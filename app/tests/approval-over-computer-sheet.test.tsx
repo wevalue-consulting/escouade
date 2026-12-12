@@ -9,11 +9,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   ConversationApprovals,
   InlineApproval,
 } from "@/components/approvals/inline-approval";
 import { DetailPanel } from "@/components/layout/detail-panel";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -63,6 +65,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   Observer.targets.clear();
+  setLocale("en");
   global.fetch = originalFetch;
 });
 afterAll(async () => {
@@ -94,7 +97,12 @@ const request = (id: string, toolCallId: string, threadId: string) => ({
 });
 
 const decisions: { url: string; body: unknown }[] = [];
-function serving() {
+function serving(
+  requests: unknown[] = [
+    request("delete-request", "delete-call", "thread-here"),
+    request("elsewhere-request", "elsewhere-call", "thread-elsewhere"),
+  ],
+) {
   decisions.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -111,17 +119,14 @@ function serving() {
         rules: [],
         teamRules: [],
         questions: [],
-        requests: [
-          request("delete-request", "delete-call", "thread-here"),
-          request("elsewhere-request", "elsewhere-call", "thread-elsewhere"),
-        ],
+        requests,
       });
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
 }
 
 /** The conversation, its Delete click waiting in the transcript, with the Computer open beside it. */
-function draw() {
+function draw(ids = ["delete-request"]) {
   return render(
     <QueryClientProvider
       client={
@@ -136,7 +141,9 @@ function draw() {
         waiting={<ConversationApprovals threadId="thread-here" />}
       >
         <section aria-label="Conversation">
-          <InlineApproval fallback={null} approvalId="delete-request" />
+          {ids.map((id) => (
+            <InlineApproval key={id} fallback={null} approvalId={id} />
+          ))}
         </section>
       </DetailPanel>
     </QueryClientProvider>,
@@ -205,3 +212,123 @@ test("beside a wide conversation the card is already in view, and the pane does 
     ),
   ).toBeTruthy();
 });
+
+// La boîte arrive par date décroissante. Les mêmes demandes sont déjà
+// présentes dans la conversation que le panneau étroit recouvre.
+const meeting = request("invitation", "agenda", "thread-here");
+const invitation = {
+  ...meeting,
+  action: {
+    ...meeting.action,
+    toolRef: "microsoft-365/create_event",
+    scope: "microsoft-365",
+    args: { subject: "Réunion", attendees: ["alice@example.test"] },
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: "Invitation",
+    },
+  },
+};
+const command = request("commande", "outil", "thread-here");
+const terminal = {
+  ...command,
+  action: {
+    ...command.action,
+    toolRef: "computer_run_command",
+    args: { command: "echo fictif" },
+    scope: "workspace",
+  },
+};
+
+for (const recent of [invitation, terminal]) {
+  const older = recent === invitation ? terminal : invitation;
+  const requests = [{ ...recent, createdAt: "2026-11-06T10:01:00Z" }, older];
+  async function panel() {
+    setLocale("fr");
+    serving(requests);
+    const view = draw([older.id, recent.id]);
+    await resize(view.container, 560);
+    const sheet = await view.findByRole("dialog", { name: "Computer" });
+    const cards = await within(sheet).findAllByRole("region", {
+      name: "En attente de votre validation",
+    });
+    expect(cards).toHaveLength(2);
+    return { view, sheet, cards };
+  }
+  test(`panneau : la dernière carte montée est la plus récente (${recent.id})`, async () => {
+    const { cards } = await panel();
+    expect(
+      cards.map((card) => within(card).getAllByRole("radio").length),
+    ).toEqual(recent === invitation ? [4, 2] : [2, 4]);
+    const user = userEvent.setup({ document });
+    await user.keyboard(recent === invitation ? "2{Enter}" : "4{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      {
+        url: `/api/approvals/${recent.id}/decision`,
+        body: { decision: "deny" },
+      },
+    ]);
+  });
+  if (recent === terminal) {
+    test("panneau : un chiffre hors des choix de l'invitation ne choisit pas une règle pour la commande", async () => {
+      const { view, sheet } = await panel();
+      const details = within(sheet).getByRole("region", {
+        name: "Détails de l'événement",
+      });
+      details.focus();
+      const user = userEvent.setup({ document });
+      await user.keyboard("3{Enter}");
+      await settleReactWork();
+      expect(
+        view.queryAllByRole("radio", { checked: true, hidden: true }),
+      ).toHaveLength(0);
+      expect(decisions).toEqual([]);
+    });
+  }
+  for (const target of [invitation, terminal]) {
+    for (const source of ["détails", "radio"]) {
+      for (const azerty of [false, true]) {
+        test(`panneau : refuser ${target.id} depuis ${source}, ${recent.id} en dernier, Maj ${azerty}`, async () => {
+          const { view, sheet } = await panel();
+          const details = within(sheet).getByRole("region", {
+            name:
+              target === invitation
+                ? "Détails de l'événement"
+                : "Ce qui serait envoyé",
+          });
+          const card = details.closest("figure");
+          if (!card) throw new Error("Carte absente");
+          const start =
+            source === "détails"
+              ? details
+              : within(card).getAllByRole("radio")[0];
+          if (!start) throw new Error("Choix absent");
+          start.focus();
+          expect(document.activeElement).toBe(start);
+          const user = userEvent.setup({ document });
+          const key = target === invitation ? "2" : "4";
+          if (azerty) {
+            const digit = { key, code: `Digit${key}`, shiftKey: true };
+            fireEvent.keyDown(start, digit);
+            fireEvent.keyUp(start, digit);
+          } else await user.keyboard(key);
+          expect(document.activeElement).toBe(
+            within(card).getByRole("radio", { checked: true }),
+          );
+          expect(view.container.querySelector("input:checked")).toBeNull();
+          await user.keyboard("{Enter}");
+          await settleReactWork();
+          expect(decisions).toEqual([
+            {
+              url: `/api/approvals/${target.id}/decision`,
+              body: { decision: "deny" },
+            },
+          ]);
+        });
+      }
+    }
+  }
+}

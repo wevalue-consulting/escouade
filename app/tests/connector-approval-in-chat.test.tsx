@@ -616,6 +616,39 @@ for (const surface of ["canal", "groupe", "/bot", "panneau"]) {
           })),
     );
   }
+  test(`${surface} : un chiffre sur le bouton radio de la première carte reste sur cette carte quand une autre arrive`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.click(view.getAllByRole("radio")[0] as HTMLElement);
+    const radio = view.getByRole("radio", { checked: true });
+    radio.focus();
+    await updateInbox([second, first]);
+    expect(document.activeElement).toBe(radio);
+    await user.keyboard(surface === "/bot" ? "4{Enter}" : "2{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/first/decision", decision: "deny" },
+    ]);
+  });
+
+  test(`${surface} : si la carte ciblée disparaît, Entrée ne valide pas le choix antérieur de la carte la plus récente`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const radio = view.getAllByRole("radio")[0];
+    if (!radio) throw new Error("Choix absent");
+    await updateInbox([second, first]);
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    expect(view.getByRole("radio", { checked: true })).not.toBe(radio);
+    radio.focus();
+    await user.keyboard(surface === "/bot" ? "4" : "2");
+    await updateInbox([second]);
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+  });
+
   test(`${surface} : le refus au clavier reste sur la nouvelle carte quand le bouton de la précédente a le focus`, async () => {
     const view = await openPair([first]);
     await settleReactWork();

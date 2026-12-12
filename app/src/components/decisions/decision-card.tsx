@@ -50,8 +50,8 @@ const COLLAPSE_SECONDS = 0.22;
  * and is named for it, so it always says what pressing it will do. Where the Bot can take words
  * instead of a choice, the last row is a field for them.
  *
- * THE KEYBOARD. 1 to 9 pick a row and Enter sends it, as in T3 Code, but only on the newest card
- * that is waiting (`useNewestDecision`), so two cards never both take a key, and never while the
+ * THE KEYBOARD. 1 to 9 pick a row and Enter sends it. An approval's focused details or radio
+ * take precedence over the newest waiting card (`useNewestDecision`). Never take a key while the
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
  * the message box keeps every digit). The rows are native radios, so Up and Down move between them.
  *
@@ -108,7 +108,20 @@ export function DecisionCard({
   // Si deux validations se côtoient, Entrée destinée à celle qui vient de
   // disparaître ne doit pas confirmer un ancien choix sur celle qui reste.
   useEffect(() => {
-    if (!pickFirst && keyed) setPicked(undefined);
+    if (pickFirst || !keyed) return;
+    setPicked(undefined);
+    // Le focus peut partir sur une carte plus ancienne puis retomber sur
+    // le document si elle disparaît, sans que la plus récente ait changé.
+    const clearOtherChoice = (event: FocusEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-slot="decision-card"]') &&
+        !card.current?.contains(event.target)
+      )
+        setPicked(undefined);
+    };
+    document.addEventListener("focusin", clearOtherChoice);
+    return () => document.removeEventListener("focusin", clearOtherChoice);
   }, [pickFirst, keyed]);
 
   const values = [...options.map((option) => option.value)];
@@ -138,27 +151,35 @@ export function DecisionCard({
     }
   };
 
-  // TanStack ignore les champs, boutons radio compris. Après la fermeture
-  // de la bulle, garder les raccourcis sur la réponse qui a reçu le focus.
-  const optionKey = (event: KeyboardEvent<HTMLInputElement>) => {
+  // Les détails et les radios d'une validation gardent leurs propres touches,
+  // même si une autre demande arrive. Ne jamais laisser un chiffre invalide
+  // atteindre le raccourci global d'une carte qui aurait plus de choix.
+  const optionKey = (event: KeyboardEvent<HTMLElement>) => {
     if (
-      !keyed ||
+      (pickFirst && !keyed) ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
       isComposing(event)
     )
       return;
+    if (event.key !== "Enter" && !/^[1-9]$/.test(event.key)) return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (submitting || !waiting) return;
     if (event.key === "Enter") {
-      event.preventDefault();
-      if (event.currentTarget.checked && !event.repeat) send();
+      if (
+        !event.repeat &&
+        event.currentTarget instanceof HTMLInputElement &&
+        event.currentTarget.checked
+      )
+        send();
       return;
     }
     const index = Number(event.key) - 1;
     const option = options[index];
-    if (!option) return;
-    event.preventDefault();
-    pickByNumber(option.value, index);
+    if (option) pickByNumber(option.value, index);
+    else if (!pickFirst) setPicked(undefined);
   };
 
   useHotkeys(
@@ -255,7 +276,14 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={fold}
           >
-            {children ? <div className="px-4 pb-3">{children}</div> : null}
+            {children ? (
+              <div
+                className="px-4 pb-3"
+                onKeyDownCapture={pickFirst ? undefined : optionKey}
+              >
+                {children}
+              </div>
+            ) : null}
             {/*
              * Native radios, one group per card, styled as rows: the browser gives them the radio
              * group's keys (Tab to the picked row, Up and Down to move) and screen readers name

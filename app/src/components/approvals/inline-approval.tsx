@@ -444,6 +444,9 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
       status === "pending" && action.threadId === threadId && action.toolCallId,
   );
   if (!waiting.length) return null;
+  // La boîte arrive par date décroissante. Inverser la copie filtrée
+  // pour que la dernière carte montée soit la plus récente, comme dans le fil.
+  waiting.reverse();
   return (
     <div className="space-y-2">
       {waiting.map(({ id }) => (
