@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { RESEARCH_ROLE_LABELS } from "./research";
 import {
+  approvalDetails,
   approvalPhrase,
   approvalWords,
   ownToolAttempt,
@@ -135,5 +136,90 @@ describe("les actions de l'application Tâches programmées", () => {
         "fr",
       ),
     ).toEqual({ title: "Send email sur Gmail", place: true });
+  });
+});
+
+describe("les validations Docs et Fichiers (#1049)", () => {
+  const docs = {
+    toolRef: "lasuite-docs/create_document",
+    scope: "lasuite-docs",
+  };
+  const drive = {
+    toolRef: "lasuite-drive/upload_file",
+    scope: "lasuite-drive",
+  };
+
+  test("le fil, la carte et la liste des validations nomment la même action", () => {
+    expect(approvalPhrase(docs, "fr")).toBe("créer un document dans Docs");
+    expect(approvalWords(drive, "fr")).toEqual({
+      action: "déposer un fichier",
+      place: "Fichiers",
+    });
+    expect(
+      readToolName("mcp__lasuite-drive__upload_file", false, "fr"),
+    ).toEqual({
+      label: "Déposer un fichier",
+      detail: "Fichiers",
+    });
+    expect(approvalPhrase({ ...docs, account: "Équipe" }, "fr")).toContain(
+      "Équipe",
+    );
+  });
+
+  test("la racine ne promet aucun accès et le contenu vient après le nom", () => {
+    expect(
+      approvalDetails(
+        { content: "Texte", filename: "note.txt" },
+        "fr",
+        drive.toolRef,
+      ),
+    ).toEqual([
+      { label: "Destination", value: "À la racine de Fichiers" },
+      { label: "Nom du fichier", value: "note.txt" },
+      { label: "Contenu", value: "Texte" },
+    ]);
+    for (const parentId of [null, "", undefined])
+      expect(
+        approvalDetails({ title: "Budget", parentId }, "fr", docs.toolRef),
+      ).toEqual([
+        { label: "Destination", value: "À la racine de Docs" },
+        { label: "Titre du document", value: "Budget" },
+      ]);
+  });
+
+  test("un parent sans titre garde son identifiant et les champs inconnus restent lisibles", () => {
+    expect(
+      approvalDetails(
+        { title: "Bilan", parentId: "p1", option: true },
+        "fr",
+        docs.toolRef,
+      ),
+    ).toEqual([
+      { label: "Identifiant du document parent", value: "p1" },
+      { label: "Titre du document", value: "Bilan" },
+      { label: "Option", value: "Oui" },
+    ]);
+    expect(approvalDetails({}, "fr", drive.toolRef)).toEqual([]);
+    expect(
+      approvalDetails(
+        { folderTitle: "Suivi", filename: "note.txt" },
+        "fr",
+        drive.toolRef,
+      ),
+    ).toEqual([
+      { label: "Dossier de destination", value: "Suivi" },
+      { label: "Nom du fichier", value: "note.txt" },
+    ]);
+  });
+
+  test("les autres applications et les cartes en anglais gardent leurs mots", () => {
+    expect(approvalPhrase(drive)).toBe("upload file on Lasuite Drive");
+    const args = { filename: "note.txt", content: "Texte" };
+    const original = [
+      { label: "Filename", value: "note.txt" },
+      { label: "Content", value: "Texte" },
+    ];
+    expect(approvalDetails(args, "en", drive.toolRef)).toEqual(original);
+    expect(approvalDetails(args, "fr", "autre/upload_file")).toEqual(original);
   });
 });

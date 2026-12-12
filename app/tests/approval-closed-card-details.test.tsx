@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -46,7 +47,7 @@ const request = (
     botId: "assistant",
     toolRef,
     effect: "write",
-    scope: "workspace",
+    scope: toolRef.includes("/") ? toolRef.split("/")[0] : "workspace",
     threadId: `thread-${id}`,
     runId: `run-${id}`,
     toolCallId: `${id}-call`,
@@ -74,6 +75,8 @@ function serving() {
               title: "Relevé de décisions",
               content: "- Lancer le pilote en janvier",
               parentId: PARENT,
+              parentTitle: "Comité",
+              parentAccess: "Visible de toute personne qui a le lien.",
             },
             {
               behaviour: "ask",
@@ -81,6 +84,23 @@ function serving() {
               kind: "sending",
               closed: true,
               reason: "Chaque création vous est soumise.",
+            },
+          ),
+          request(
+            "drive",
+            "lasuite-drive/upload_file",
+            {
+              content: "Ligne 1\nLigne 2",
+              filename: "bilan.txt",
+              folderId: PARENT,
+              folderTitle: "Bilans",
+              folderAccess: "Accès non précisé par Fichiers.",
+            },
+            {
+              behaviour: "ask",
+              source: "safety",
+              closed: true,
+              reason: "Chaque dépôt vous est soumis.",
             },
           ),
           request(
@@ -255,3 +275,48 @@ test.each([
     expect(details.textContent ?? "").not.toContain("Under page “Faux parent”");
   },
 );
+
+test("les cartes françaises présentent la destination et les accès avant le contenu", async () => {
+  serving();
+  setLocale("fr");
+  try {
+    const view = draw(
+      <>
+        <InlineApproval toolCallId="docs-call" fallback={null} />
+        <InlineApproval toolCallId="drive-call" fallback={null} />
+      </>,
+    );
+    await view.findByText("Créer un document dans Docs");
+    await view.findByText("Déposer un fichier dans Fichiers");
+    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    expect(
+      cards.map((card) =>
+        Array.from(card.querySelectorAll("dt"), (dt) => [
+          dt.textContent,
+          dt.nextElementSibling?.textContent,
+        ]),
+      ),
+    ).toEqual([
+      [
+        ["Document parent", "Comité"],
+        [
+          "Accès au document parent",
+          "Visible de toute personne qui a le lien.",
+        ],
+        ["Identifiant du document parent", PARENT],
+        ["Titre du document", "Relevé de décisions"],
+        ["Contenu", "- Lancer le pilote en janvier"],
+      ],
+      [
+        ["Dossier de destination", "Bilans"],
+        ["Accès au dossier", "Accès non précisé par Fichiers."],
+        ["Identifiant du dossier", PARENT],
+        ["Nom du fichier", "bilan.txt"],
+        ["Contenu", "Ligne 1\nLigne 2"],
+      ],
+    ]);
+    expect(view.getAllByRole("radio")).toHaveLength(4);
+  } finally {
+    setLocale("en");
+  }
+});
