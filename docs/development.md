@@ -111,6 +111,15 @@ DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun scripts/
 TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test
 ```
 
+Pour tester les migrations avec une autorité privée, utiliser une instance de test locale qui
+accepte aussi les connexions sans TLS pour la création des bases jetables. Son certificat doit
+couvrir `localhost` uniquement et provenir d’une autorité absente des racines système. Dans
+`TEST_DATABASE_URL`, utiliser `localhost` sans paramètre TLS. Depuis `server/`, lancer
+`TEST_MIGRATION_CA=/chemin/racine.pem bun test ./tests/migrate-connection.integration.test.ts`.
+Le test vérifie les refus sans cette racine et avec l’adresse `127.0.0.1`, puis exécute deux fois
+la migration avec la racine. Sur une instance sans TLS, omettre `TEST_MIGRATION_CA` pour vérifier
+le refus des modes qui imposent le chiffrement.
+
 Tests propres au fork : `tests/proconnect.test.ts` (connexion ProConnect) et
 `tests/postgres-agent-runner.integration.test.ts` (conversations conservées dans PostgreSQL).
 
