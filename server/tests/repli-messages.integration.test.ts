@@ -147,8 +147,8 @@ test("le refus de la commande ne révèle pas la connexion", async () => {
     },
   );
   expect(await processus.exited).toBe(2);
-  expect(await processus.stdout.text()).toBe("");
-  const message = await processus.stderr.text();
+  expect(await new Response(processus.stdout).text()).toBe("");
+  const message = await new Response(processus.stderr).text();
   expect(message).toContain("Suspendez le repli");
   expect(message).not.toContain("confidentiel");
   expect(message).not.toContain("base-interne");
