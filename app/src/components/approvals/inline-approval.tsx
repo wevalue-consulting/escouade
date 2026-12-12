@@ -380,6 +380,7 @@ export function InlineApproval({
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
                   : undefined)
               }
+              createdAt={request.createdAt}
               describedBy={bubble ? bubbleId : undefined}
               error={
                 decision.variables?.id === request.id
@@ -445,7 +446,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
   );
   if (!waiting.length) return null;
   // La boîte arrive par date décroissante. Inverser la copie filtrée
-  // pour que la dernière carte montée soit la plus récente, comme dans le fil.
+  // pour afficher la plus récente en bas, comme dans le fil.
   waiting.reverse();
   return (
     <div className="space-y-2">

@@ -1,15 +1,14 @@
-import { useEffect, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 
-/**
- * Which decision card answers the keyboard.
- *
- * A conversation can hold more than one card waiting on an answer: an approval behind a question,
- * or two Bots in a group asking at once. Pressing 1 must pick in exactly one of them, and the one a
- * person is looking at is the newest, at the bottom of the transcript. So every waiting card says it
- * is waiting, in the order it mounted, and only the last one takes the keys.
- */
+/** Le volet étroit recouvre le fil et y répète ses validations. */
+export const DecisionsCovered = createContext(false);
 
-type WaitingDecision = { id: string; denyKey?: string };
+type WaitingDecision = { id: string; denyKey?: string; createdAt?: number };
 let waiting: readonly WaitingDecision[] = [];
 const listeners = new Set<() => void>();
 
@@ -22,22 +21,50 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-const newest = () => waiting.at(-1);
+// Une ancienne demande peut apparaître tard dans le fil. L'heure de la
+// demande prime sur son arrivée dans React. Les questions sans date
+// gardent leur priorité à leur arrivée.
+function newest() {
+  let latest = waiting.at(-1);
+  if (latest?.createdAt === undefined) return latest;
+  let time = latest.createdAt;
+  for (const card of waiting) {
+    if (card.createdAt !== undefined && card.createdAt >= time) {
+      latest = card;
+      time = card.createdAt;
+    }
+  }
+  // À heure identique, si le même chiffre peut refuser ou autoriser,
+  // attendre que la personne cible les détails ou un choix d'une carte.
+  const denyKey = latest.denyKey;
+  if (
+    waiting.some((card) => card.createdAt === time && card.denyKey !== denyKey)
+  )
+    return undefined;
+  return latest;
+}
 
 /** The card that owns the global shortcuts, including its refusal key if any. */
 export function useNewestDecision(
   id: string,
   active: boolean,
   denyKey?: string,
+  createdAt?: string,
 ) {
-  useEffect(() => {
-    if (!active) return;
-    waiting = [...waiting.filter((each) => each.id !== id), { id, denyKey }];
+  const covered = useContext(DecisionsCovered);
+  useLayoutEffect(() => {
+    if (!active || covered) return;
+    const card = {
+      id,
+      denyKey,
+      createdAt: createdAt ? Date.parse(createdAt) : undefined,
+    };
+    waiting = [...waiting, card];
     emit();
     return () => {
-      waiting = waiting.filter((each) => each.id !== id);
+      waiting = waiting.filter((each) => each !== card);
       emit();
     };
-  }, [id, active, denyKey]);
+  }, [id, active, covered, denyKey, createdAt]);
   return useSyncExternalStore(subscribe, newest, newest);
 }

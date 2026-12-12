@@ -955,8 +955,10 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 Dans la conversation, aucune réponse n'est cochée à l'avance. Sélectionnez une réponse, puis
 confirmez-la avec le bouton qui reprend son nom. Au clavier, tapez le numéro de votre réponse
 puis appuyez sur **Entrée**. Si plusieurs cartes attendent, les chiffres s'appliquent à la plus
-récente par défaut. Pour répondre à une autre carte, placez le focus dans ses détails ou sur
-l'un de ses choix avec **Tab**. Un numéro absent ou ambigu décoche la réponse. Le bouton
+récente par défaut. Si un volet recouvre le fil, seules les cartes du volet reçoivent ces
+raccourcis. Pour répondre à une autre carte, placez le focus dans ses détails ou sur l'un de
+ses choix avec **Tab**. Faites de même si deux demandes arrivent au même instant avec des
+numéros de refus différents. Un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 

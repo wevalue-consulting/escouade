@@ -102,6 +102,7 @@ function serving(
     request("delete-request", "delete-call", "thread-here"),
     request("elsewhere-request", "elsewhere-call", "thread-elsewhere"),
   ],
+  firstDecision?: Promise<Response>,
 ) {
   decisions.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -111,6 +112,7 @@ function serving(
         url,
         body: typeof init.body === "string" ? JSON.parse(init.body) : null,
       });
+      if (decisions.length === 1 && firstDecision) return firstDecision;
       return Response.json({ ok: true });
     }
     if (url === "/api/approvals")
@@ -242,12 +244,42 @@ const terminal = {
   },
 };
 
+test("le fil masqué ne peut pas reprendre le clavier au volet, même avec une carte plus récente", async () => {
+  setLocale("fr");
+  // Seule l'invitation est répétée dans le volet.
+  serving([
+    {
+      ...terminal,
+      createdAt: "2026-11-06T10:01:00Z",
+      action: { ...terminal.action, toolCallId: undefined },
+    },
+    invitation,
+  ]);
+  const view = draw([invitation.id, terminal.id]);
+  await resize(view.container, 560);
+  const sheet = await view.findByRole("dialog", { name: "Computer" });
+  await within(sheet).findByText("Invitation");
+  expect(within(sheet).getAllByRole("radio")).toHaveLength(2);
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  expect(
+    within(sheet).getByRole("radio", { checked: true }).getAttribute("value"),
+  ).toBe("deny");
+  expect(view.container.querySelector("input:checked")).toBeNull();
+  await resize(view.container, 1200);
+  await user.keyboard("4{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([
+    { url: "/api/approvals/commande/decision", body: { decision: "deny" } },
+  ]);
+});
+
 for (const recent of [invitation, terminal]) {
   const older = recent === invitation ? terminal : invitation;
   const requests = [{ ...recent, createdAt: "2026-11-06T10:01:00Z" }, older];
-  async function panel() {
+  async function panel(firstDecision?: Promise<Response>) {
     setLocale("fr");
-    serving(requests);
+    serving(requests, firstDecision);
     const view = draw([older.id, recent.id]);
     await resize(view.container, 560);
     const sheet = await view.findByRole("dialog", { name: "Computer" });
@@ -257,7 +289,7 @@ for (const recent of [invitation, terminal]) {
     expect(cards).toHaveLength(2);
     return { view, sheet, cards };
   }
-  test(`panneau : la dernière carte montée est la plus récente (${recent.id})`, async () => {
+  test(`panneau : les raccourcis ciblent la demande la plus récente (${recent.id})`, async () => {
     const { cards } = await panel();
     expect(
       cards.map((card) => within(card).getAllByRole("radio").length),
@@ -296,6 +328,51 @@ for (const recent of [invitation, terminal]) {
         view.queryAllByRole("radio", { checked: true, hidden: true }),
       ).toHaveLength(0);
       expect(button.hasAttribute("disabled")).toBe(true);
+    });
+  }
+  for (const shiftKey of [true, false]) {
+    test(`volet : le refus global reste sur ${recent.id} après une erreur sur la commande (Maj ${shiftKey})`, async () => {
+      const response = Promise.withResolvers<Response>();
+      const { view, sheet } = await panel(response.promise);
+      const user = userEvent.setup({ document });
+      within(sheet)
+        .getByRole("region", { name: "Ce qui serait envoyé" })
+        .focus();
+      await user.keyboard("4{Enter}");
+      await within(sheet).findByRole("button", { name: "Envoi…" });
+      await user.click(within(sheet).getByText("Invitation"));
+      if (recent === terminal) {
+        // La commande la plus récente est en cours d'envoi. Le raccourci
+        // ne doit pas passer à l'invitation ni à la copie sous le volet.
+        await user.keyboard("2{Enter}");
+        expect(view.container.querySelector("input:checked")).toBeNull();
+        expect(decisions).toHaveLength(1);
+      }
+      response.resolve(
+        Response.json({ error: "Indisponible" }, { status: 503 }),
+      );
+      await within(sheet).findByRole("alert");
+      await user.click(within(sheet).getByText("Invitation"));
+      const target = document.activeElement;
+      if (!target) throw new Error("Focus absent");
+      const key = recent === invitation ? "2" : "4";
+      fireEvent.keyDown(target, { key, code: `Digit${key}`, shiftKey });
+      fireEvent.keyUp(target, { key, code: `Digit${key}`, shiftKey });
+      expect(
+        within(sheet)
+          .getByRole("radio", { checked: true })
+          .getAttribute("value"),
+      ).toBe("deny");
+      expect(view.container.querySelector("input:checked")).toBeNull();
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { url: "/api/approvals/commande/decision", body: { decision: "deny" } },
+        {
+          url: `/api/approvals/${recent.id}/decision`,
+          body: { decision: "deny" },
+        },
+      ]);
     });
   }
   if (recent === terminal) {

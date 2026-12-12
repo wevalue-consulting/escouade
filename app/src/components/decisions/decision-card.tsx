@@ -72,7 +72,10 @@ export function DecisionCard({
   submitting = false,
   error,
   describedBy,
+  createdAt,
 }: {
+  /** Date de la demande de validation, indépendante de son arrivée dans le fil. */
+  createdAt?: string;
   title: string;
   /** One line under the title: why this is being asked. */
   caption?: ReactNode;
@@ -107,13 +110,16 @@ export function DecisionCard({
   const denyIndex = options.findIndex((option) => option.value === "deny");
   const denyKey =
     !pickFirst && denyIndex >= 0 ? String(denyIndex + 1) : undefined;
-  const newest = useNewestDecision(id, waiting && !submitting, denyKey);
+  // Pendant l'envoi, garder sa place sans transmettre ses raccourcis à
+  // une autre carte dont le même chiffre peut autoriser une action.
+  const newest = useNewestDecision(id, waiting, denyKey, createdAt);
   const keyed = waiting && !submitting && newest?.id === id;
   // Si deux validations se côtoient, Entrée destinée à celle qui vient de
   // disparaître ne doit pas confirmer un ancien choix sur celle qui reste.
   useEffect(() => {
-    if (pickFirst || !keyed) return;
-    setPicked(undefined);
+    if (pickFirst) return;
+    if (keyed || !newest) setPicked(undefined);
+    if (!keyed) return;
     // Le focus peut partir sur une carte plus ancienne puis retomber sur
     // le document si elle disparaît, sans que la plus récente ait changé.
     const clearOtherChoice = (event: FocusEvent) => {
@@ -126,7 +132,7 @@ export function DecisionCard({
     };
     document.addEventListener("focusin", clearOtherChoice);
     return () => document.removeEventListener("focusin", clearOtherChoice);
-  }, [pickFirst, keyed]);
+  }, [pickFirst, keyed, newest]);
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
@@ -136,7 +142,10 @@ export function DecisionCard({
     picked !== undefined &&
     (picked !== OTHER || text.trim().length > 0);
   const send = () => {
-    if (canSend) onSubmit(picked, picked === OTHER ? text.trim() : "");
+    if (!canSend) return;
+    onSubmit(picked, picked === OTHER ? text.trim() : "");
+    // Même en cas d'erreur immédiate, une nouvelle tentative exige un choix.
+    if (!pickFirst) setPicked(undefined);
   };
   const pick = (value: string) => {
     setPicked(value);

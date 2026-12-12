@@ -38,6 +38,7 @@ const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
 const decisions: { path: string; decision: string }[] = [];
+let firstDecision: Promise<Response> | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -56,6 +57,7 @@ beforeAll(() => {
           path: url.pathname,
           decision: JSON.parse(String(init.body)).decision,
         });
+        if (decisions.length === 1 && firstDecision) return firstDecision;
         return Response.json({});
       }
       if (url.pathname === "/api/approvals")
@@ -77,6 +79,7 @@ afterEach(() => {
   queryClient.clear();
   inbox = [];
   decisions.length = 0;
+  firstDecision = undefined;
   setLocale("en");
 });
 
@@ -790,3 +793,104 @@ for (const key of ["0", "3", "9"]) {
     expect(view.queryByRole("radio", { checked: true })).toBeNull();
   });
 }
+
+for (const surface of ["canal", "groupe", "panneau"]) {
+  for (const change of ["erreur de refus", "chargement tardif"]) {
+    test(`${surface} : après ${change} de la commande, 2 refuse toujours l'invitation plus récente`, async () => {
+      setLocale("fr");
+      const older = command("thread-1", "commande");
+      const recent = event("thread-1", "invitation", "pending");
+      recent.action.toolCallId = recent.id;
+      const requests = [recent, older];
+      await updateInbox(change === "chargement tardif" ? [recent] : requests);
+      const run = commandMessage("first");
+      if (run.role !== "assistant") throw new Error("Commande absente");
+      const invite = {
+        id: recent.id,
+        type: "function" as const,
+        function: { name: "mcp__microsoft-365__create_event", arguments: "{}" },
+      };
+      const view =
+        surface === "panneau"
+          ? render(
+              <QueryClientProvider client={queryClient}>
+                <ConversationApprovals threadId="thread-1" />
+              </QueryClientProvider>,
+            )
+          : draw(
+              surface === "groupe"
+                ? [{ ...run, toolCalls: [...(run.toolCalls ?? []), invite] }]
+                : [
+                    { ...run, content: "Commande" },
+                    {
+                      id: "second",
+                      role: "assistant",
+                      content: "Réunion",
+                      toolCalls: [invite],
+                    },
+                  ],
+            );
+      const user = userEvent.setup({ document });
+      await settleReactWork();
+      if (change === "chargement tardif") {
+        expect(view.getAllByRole("radio")).toHaveLength(2);
+        await updateInbox(requests);
+      } else {
+        const response = Promise.withResolvers<Response>();
+        firstDecision = response.promise;
+        view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+        await user.keyboard("4{Enter}");
+        await view.findByRole("button", { name: "Envoi…" });
+        response.resolve(
+          Response.json({ error: "Indisponible" }, { status: 503 }),
+        );
+        await view.findByRole("alert");
+        expect(decisions).toHaveLength(1);
+      }
+      expect(view.getAllByRole("radio")).toHaveLength(6);
+      await user.click(view.getByText("Invitation"));
+      await user.keyboard("2{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        ...(change === "erreur de refus"
+          ? [{ path: "/api/approvals/commande/decision", decision: "deny" }]
+          : []),
+        { path: "/api/approvals/invitation/decision", decision: "deny" },
+      ]);
+    });
+  }
+}
+
+test("à date identique avec deux numéros de refus, il faut cibler une carte", async () => {
+  setLocale("fr");
+  const invitation = event("thread-1", "invitation", "pending");
+  invitation.action.toolCallId = invitation.id;
+  const terminal = {
+    ...command("thread-1", "commande"),
+    createdAt: invitation.createdAt,
+  };
+  await updateInbox([invitation]);
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <ConversationApprovals threadId="thread-1" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await settleReactWork();
+  await user.keyboard("1");
+  expect(view.getByRole("radio", { checked: true }).getAttribute("value")).toBe(
+    "allow_once",
+  );
+  await updateInbox([invitation, terminal]);
+  expect(view.getAllByRole("radio")).toHaveLength(6);
+  await user.keyboard("2{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([]);
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  view.getByRole("region", { name: /Détails de l.événement/ }).focus();
+  await user.keyboard("2{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([
+    { path: "/api/approvals/invitation/decision", decision: "deny" },
+  ]);
+});
