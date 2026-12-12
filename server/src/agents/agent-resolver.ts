@@ -100,6 +100,7 @@ export type ActorAgentResolverDependencies = {
     depth?: number,
     /** Escouade (#82) : l'échéance du tour, quand il en a une. */
     echeance?: number,
+    holdsTools?: HoldsTools,
   ) => HandoffForRun;
   loadInstructionsForActor?: (actorId: string) => LoadInstructions;
   loadAttachmentForActor?: (actorId: string) => LoadAttachment;
@@ -210,6 +211,7 @@ export function createActorAgentResolver(
             context?.initiator,
             context?.depth,
             context?.echeance,
+            context?.holdsTools,
           ),
       onlyAgentId,
       deps.loadInstructionsForActor?.(actor.id),

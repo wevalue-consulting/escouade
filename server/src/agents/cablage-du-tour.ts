@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import type { AbstractAgent, RunAgentInput } from "@ag-ui/client";
 import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
-import type { HandoffForRun } from "../copilot";
+import type { HandoffForRun, HoldsTools } from "../copilot";
 import { restrictCoordinationForRun } from "../proactive/restriction";
 import type { ProductSurface } from "../telemetry/product";
 import {
@@ -94,6 +94,7 @@ export function coordinationDuTour(deps: {
     initiator?: AuditInitiator,
     depth?: number,
   ) => HandoffForRun;
+  consultationTurnTimeoutMs?: number;
   sousAgentPour: (parent: SubagentParent) => SubagentTool;
   lignee: (
     actorId: string,
@@ -105,6 +106,7 @@ export function coordinationDuTour(deps: {
     initiator?: AuditInitiator,
     depth?: number,
     echeance?: number,
+    holdsTools?: HoldsTools,
   ): HandoffForRun =>
     restrictCoordinationForRun(
       initiator,
@@ -125,6 +127,10 @@ export function coordinationDuTour(deps: {
           ...(depth ? { depth } : {}),
           // L'échéance du tour sans navigateur qui demande.
           ...(echeance ? { echeance } : {}),
+          // Le serveur marque la demande du navigateur. Ni l'initiateur ni les props ne suffisent.
+          ...(deps.consultationTurnTimeoutMs && holdsTools?.(input)
+            ? { consultationTurnTimeoutMs: deps.consultationTurnTimeoutMs }
+            : {}),
         }),
       ],
     );

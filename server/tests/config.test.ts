@@ -1140,6 +1140,21 @@ describe("deployment configuration", () => {
       expect(() => lire(valeur)).toThrow("MODEL_TURN_TIMEOUT_MS");
   });
 
+  test("le délai des consultations est facultatif et indépendant du modèle", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        MODEL_TURN_TIMEOUT_MS: "456",
+        CONSULTATION_TURN_TIMEOUT_MS: valeur,
+      }).consultationTurnTimeoutMs;
+    expect(lire()).toBe(0);
+    expect(lire(" ")).toBe(0);
+    expect(lire("0")).toBe(0);
+    expect(lire("123")).toBe(123);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("CONSULTATION_TURN_TIMEOUT_MS");
+  });
+
   test("takes a timeout in milliseconds, and zero as switching it off", () => {
     expect(
       loadConfig({ ...baseEnvironment, AGENT_STALL_TIMEOUT_MS: "120000" })
