@@ -195,7 +195,7 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : une barre inverse n'ouvre plus rien, et `hote.fr\\jeton` passe avec une colonne",
+    name: "autre morceau : une barre inverse n'ouvre plus rien, et `partage\\jeton` passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
@@ -258,7 +258,7 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "autre morceau : seuls `%2F`, `%3F` et `%23` ouvrent, et `%40` ou `%5C` passent avec une colonne",
+    name: "autre morceau : seuls `%2F`, `%5C`, `%3F` et `%23` ouvrent, et `%40` passe avec une colonne",
     group: "autre morceau",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
@@ -478,7 +478,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,",
+    from: "|%(?:25)*(?:${COUPURE}[235]|[23]${COUPURE}[f35]|5${COUPURE}c))`,",
     to: ")`,",
     suites: [PORTE_TESTS],
   },
@@ -551,7 +551,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5})?${CHEMIN})${COUPURE}[^\\s?#\\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,\n",
+    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5}|${POINTS_RELATIFS})?${CHEMIN})${COUPURE}[^\\s?#\\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -560,7 +560,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\\s=<>!\\uFFFD]{0,63})${COUPURE}[^\\s=<>!\\uFFFD]{0,64}=(?!=)`,\n",
+    from: "  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\\d{1,5}(?:${CHEMIN})?|${POINTS_RELATIFS}?${CHEMIN})[?#][^\\s=<>!\\uFFFD]{0,63})${COUPURE}[^\\s=<>!\\uFFFD]{0,64}=(?!=)`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -596,7 +596,7 @@ const MUTANTS: Mutant[] = [
     name: "suite à la ligne : un bloc ou une fraction n'est plus lu après l'hôte, et `10.0.0.5/12`, une fin de ligne, puis `#jeton`, est recopié",
     group: "suite à la ligne",
     file: REGLE,
-    from: "(?::\\d{0,5})?(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?`;",
+    from: "(?::\\d{0,5})?(?:[/\\\\]\\d{1,5}[.,;:!)\\]}'\"]*)?`;",
     to: "(?::\\d{0,5})?`;",
     suites: [PORTE_TESTS],
   },
@@ -674,8 +674,8 @@ const MUTANTS: Mutant[] = [
     name: "un bloc ou une fraction suivis d'une ponctuation ne finissent plus l'hôte, et `10.0.0.5/12.`, une fin de ligne, puis `#jeton`, est recopié",
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
-    from: "(?:/\\d{1,5}[.,;:!)\\]}'\"]*)?",
-    to: "(?:/\\d{1,5})?",
+    from: "(?:[/\\\\]\\d{1,5}[.,;:!)\\]}'\"]*)?",
+    to: "(?:[/\\\\]\\d{1,5})?",
     suites: [PORTE_TESTS],
   },
   {
@@ -719,7 +719,7 @@ const MUTANTS: Mutant[] = [
     group: "suite à la ligne (revue de la PR 1026)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,\n",
+    from: "  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,\n",
     to: "",
     suites: [PORTE_TESTS],
   },
@@ -775,6 +775,93 @@ const MUTANTS: Mutant[] = [
     from: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}`,\n",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "  String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\\d{0,5})?(?=${BARRE})${REQUETE_OU_ANCRE}`,\n",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "barre inverse et segment numérique coupé, avant un point final",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "(?<=[/\\\\]\\d{1,5})",
+    to: "(?<=/\\d{1,5})",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "barre inverse et segment numérique coupé, fin de l’hôte",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "(?:[/\\\\]\\d{1,5}[.,;",
+    to: "(?:/\\d{1,5}[.,;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : barre inverse après le nom",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "const REQUETE = String.raw`(?:[/\\\\]|",
+    to: "const REQUETE = String.raw`(?:/|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : barre inverse encodée",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "(?:2f|5c|3f|23)",
+    to: "(?:2f|3f|23)",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : barre inverse encodée coupée",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "|5${COUPURE}c))`,",
+    to: "))`,",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : port vide après un nom à point",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${POINT_FINAL}(?::\\d{0,5})?${REQUETE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${POINT_FINAL}(?::\\d{1,5})?${REQUETE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : port vide après une IPv4",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?::\\d{0,5}${REQUETE}|",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "(?::\\d{1,5}${REQUETE}|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : port vide après une IPv6",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${IPV6}(?::\\d{0,5})?${REQUETE}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${IPV6}(?::\\d{1,5})?${REQUETE}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : barre inverse après une coupure",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "const CHEMIN = String.raw`[/\\\\]",
+    to: "const CHEMIN = String.raw`/",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "forme ignorée : chemin relatif précédé de deux points",
+    group: "adresses dans les erreurs (#1038)",
+    file: REGLE,
+    from: "const POINTS_RELATIFS = String.raw`(?:\\.{1,2}(?=/))`;",
+    to: "const POINTS_RELATIFS = String.raw`(?:\\.(?=/))`;",
     suites: [PORTE_TESTS],
   },
   {
@@ -936,7 +1023,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "|${FIN_D_HOTE}(?<=/\\d{1,5}))",
+    from: "|${FIN_D_HOTE}(?<=[/\\\\]\\d{1,5}))",
     to: ")",
     suites: [PORTE_TESTS],
   },
@@ -945,7 +1032,7 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${FIN_D_HOTE}(?<=/\\d{1,5})",
+    from: "${FIN_D_HOTE}(?<=[/\\\\]\\d{1,5})",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "${FIN_D_HOTE}",
     suites: [PORTE_TESTS],

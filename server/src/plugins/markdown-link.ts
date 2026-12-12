@@ -224,16 +224,16 @@ const OUVERTURE = String.raw`(?:[?#][^\s.,;:)\]}'"?]|${CLE_ET_VALEUR})`;
 
 /**
  * Un chemin, une requête ou une ancre encodés en pourcentages, une fois ou plus (#514, point 5) :
- * `%2F`, `%3F`, `%23`. `stockage.exemple.fr%2Fdepot%3FX-Amz-Signature%3D…` porte la requête de
+ * `%2F`, `%5C`, `%3F`, `%23`. `stockage.exemple.fr%2Fdepot%3FX-Amz-Signature%3D…` porte la requête de
  * l'adresse en clair.
  */
-const SUITE_ENCODEE = "%(?:25)*(?:2f|3f|23)";
+const SUITE_ENCODEE = "%(?:25)*(?:2f|5c|3f|23)";
 
 /**
- * Ce qui fait d'un hôte une adresse : un chemin (`/`), une requête (`?`) ou une ancre (`#`) qui suit,
+ * Ce qui fait d'un hôte une adresse : un chemin (`/` ou `\`), une requête (`?`) ou une ancre (`#`) qui suit,
  * en clair ou encodés.
  */
-const REQUETE = `(?:/|${OUVERTURE}|${SUITE_ENCODEE})`;
+const REQUETE = String.raw`(?:[/\\]|${OUVERTURE}|${SUITE_ENCODEE})`;
 
 /**
  * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis
@@ -384,10 +384,16 @@ const DEBUT_DE_COUPURE = String.raw`(?=[\s\uFFFD])`;
 const BARRE_ENCODEE_COUPEE = String.raw`%(?:25)*(?:${COUPURE}(?:2f|5c)|[25]${COUPURE}[fc])`;
 
 /**
+ * `./` et `../` au début du mot, seulement devant un chemin qui porte une clé (#1038).
+ * Ne pas prendre le point final d’une phrase pour un chemin, ni masquer `./src/x.ts#L12`.
+ */
+const POINTS_RELATIFS = String.raw`(?:\.{1,2}(?=/))`;
+
+/**
  * Un chemin dans un mot (#1002) : une barre, puis 2 048 caractères au plus, sans blanc, sans `?` ni
  * `#`, et sans U+FFFD, qui est une autre coupure ({@link COUPURE}) : une seule lecture par chemin.
  */
-const CHEMIN = String.raw`/[^\s?#\uFFFD]{0,2048}`;
+const CHEMIN = String.raw`[/\\][^\s?#\uFFFD]{0,2048}`;
 
 /**
  * Ce qui, après un hôte ou un morceau d'hôte passé à la ligne, fait l'adresse (#1002) : un chemin
@@ -405,12 +411,12 @@ const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|
  * ligne), une adresse IPv4 ou IPv6, un nom sans point suivi de son port, même commencé avant la
  * fin de ligne (`minio:9000`, `minio:9`, `minio:`), ou un port au début d'un mot (`:9000`). Puis un port,
  * même commencé (`hote.fr:`, `hote.fr:84`), et un segment de chiffres seuls, qu'un bloc ou une
- * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12`), suivi ou non d'une
+ * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12` ou `minio:9000\12`), suivi ou non d'une
  * ponctuation, comme un bloc (`10.0.0.5/12.`, revue de la PR 1026). Un nom à point, une adresse
  * IPv4 ou un nom sans point peuvent finir par leur point final ({@link POINT_FINAL}, #1031) :
  * `stockage.ministere.test.`, `10.0.0.5.`, `minio.:9000`.
  */
-const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
+const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:[/\\]\d{1,5}[.,;:!)\]}'"]*)?`;
 
 /**
  * Ce après quoi un point passé à la ligne continue l'adresse (#1031, revue de la PR 1036) : la
@@ -422,7 +428,7 @@ const FIN_D_HOTE = String.raw`(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|
  * (un point, une lettre, un chiffre, `[` ou `:`) : une suite de blancs ne relit pas
  * {@link FIN_D_HOTE} à chacune de ses places.
  */
-const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
+const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=[/\\]\d{1,5}))`;
 
 /**
  * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
@@ -482,7 +488,7 @@ const AVANT_UN_POINT_FINAL = String.raw`(?=[.\w\[:])(?:\.(?:[a-z]{2,63}|xn--[a-z
 const SUITE_A_LA_LIGNE = [
   `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
   String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}\.:?\d{0,5}${REQUETE_OU_ANCRE}`,
-  String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
+  String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[235]|[23]${COUPURE}[f35]|5${COUPURE}c))`,
   `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
   String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\s/\\]`,
   String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
@@ -492,10 +498,10 @@ const SUITE_A_LA_LIGNE = [
   String.raw`[a-z0-9_-]${COUPURE}(?:\.[a-z0-9_-]+)+${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`[a-z0-9_-]\.(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:\.[a-z0-9_-]+)*${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`[a-z0-9_-]\.[a-z0-9_-]*\d${COUPURE}(?:\d[a-z0-9_-]*(?:\.[a-z0-9_-]+)*|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+)${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
+  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
   String.raw`${DEBUT_D_HOTE}\[[0-9a-f:.]{0,45}(?:${COUPURE}[0-9a-f:.]{0,45}(?:%[\w.~-]{0,32})?|%[\w.~-]{0,32}${COUPURE}[\w.~-]{0,32})\](?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
-  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
+  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
+  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${POINTS_RELATIFS}?${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
 ].join("|");
 
 /** Une adresse coupée en deux mots ({@link SUITE_A_LA_LIGNE}), lue dans deux morceaux et leur blanc. */
@@ -648,6 +654,11 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * (`listening on minio:9000 ./src/x.ts#L12`, revue de la PR 1036). La cause qui précède reste au
  * registre.
  *
+ * #1038. Un fichier suivi d’une barre inverse (`module.ts\export`) ou d’un deux-points
+ * puis d’un chemin (`module.ts:/tmp/x`) se lit aussi comme une adresse. Un chemin relatif
+ * suivi d’une clé (`./guide.md?mode=texte`) est tu. Le lecteur garde `C:\Users\x` car la lettre
+ * du lecteur n’est ni un nom à point ni un nom suivi d’un port de deux chiffres.
+ *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
  *   brouillon, adressé à ce que la personne lit, et rien ne part sans elle. Dans le résultat d'un
@@ -682,12 +693,12 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     String.raw`${BARRE}{2}[^\s/\\]`,
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
-    String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}${POINT_FINAL}(?::\d{1,5})?${REQUETE}`,
-    String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
-    `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
-    String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{0,5}${REQUETE}|[/\\](?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{0,5})?${REQUETE}`,
     String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
-    String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
+    String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?(?:/[^\s?#]{0,2048})?)[?#]`,
     EXCEPTION_ET_OUVERTURE,
     SUITE_A_LA_LIGNE,
   ].join("|"),

@@ -938,6 +938,14 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       Après un port ou une adresse IPv6, ce chemin reste recopié
       (`listening on minio:9000 ./src/x.ts#L12`, `listening on [::1]:5432 ./src/x.ts#L12`).
 
+    Depuis #1038, la règle retire aussi les chemins introduits par une barre inverse après
+    un hôte (`stockage.exemple.fr\x`, `stockage.exemple.fr%5Cx`), les ports vides devant
+    un chemin, une requête ou une ancre (`stockage.exemple.fr:/x`) et les chemins relatifs
+    `./` et `../` avec une clé et une valeur au début d’un mot (`../x?sig=…`).
+    Certains messages locaux disparaissent donc aussi, comme `module.ts\export`,
+    `module.ts:/tmp/x` et `./guide.md?mode=texte`. Le lecteur garde les chemins de lecteur
+    Windows ordinaires (`C:\Users\x`) et les numéros de ligne seuls (`./src/x.ts#L12`).
+
     Mesuré sur 300 000 messages tirés au hasard de mots ordinaires et de mots d'adresse, 15 223 que
     `main` recopie sont tus ; sur 54 messages réels d'une panne, 7. Le point final (#1031) n'en tait
     aucun de plus sur ces corpus ; sur 300 000 messages tirés au hasard où des noms finissent une
@@ -978,9 +986,6 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - un nom sans point et sans port, suivi ou non de son point final, puis d'un chemin et d'une
       requête (`minio/x?sig=…`, `minio./x?sig=…`, revue de la PR 1036) : rien ne le distingue d'un
       mot suivi d'un chemin (`Done./x?y=1`) ;
-    - une barre inverse après un hôte sans schéma (`hôte.fr\x?sig=…`, `hôte.fr%5Cx?sig=…`), un port
-      vide (`hôte.fr:/x#…`), `./` ou `../` au début d'un mot (`./x?sig=…`), relevés par la revue
-      de la PR 1036 : #1038 ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
       tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
       `mot:mot/mot`.
