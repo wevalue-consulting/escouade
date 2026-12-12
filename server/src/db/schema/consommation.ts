@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -44,6 +45,12 @@ export const consommationJetons = pgTable(
     modele: text("modele"),
     jetonsEntree: integer("jetons_entree"),
     jetonsSortie: integer("jetons_sortie"),
+    /** #1186. NULL sur les anciennes lignes, qui ne prouvent pas la couverture de chaque pas. */
+    mesurePartielle: boolean("mesure_partielle"),
+    /** Déjà compris dans les jetons d'entrée ou de sortie. */
+    jetonsCacheLu: integer("jetons_cache_lu"),
+    jetonsCacheEcrit: integer("jetons_cache_ecrit"),
+    jetonsRaisonnement: integer("jetons_raisonnement"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

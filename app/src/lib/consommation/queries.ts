@@ -12,6 +12,7 @@ type Totaux = {
   executions: number;
   /** Exécutions dont l'usage est inconnu, comptées zéro. */
   inconnues: number;
+  partielles: number;
   jetonsEntree: number;
   jetonsSortie: number;
 };

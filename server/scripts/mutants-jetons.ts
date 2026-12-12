@@ -241,7 +241,7 @@ const MUTANTS: Mutant[] = [
     name: "usage inconnu : un fournisseur qui ne rend pas l'usage compte zéro jeton",
     file: RUN_USAGE,
     edits: one(
-      "  if (entree === undefined && sortie === undefined) return;\n",
+      "  if (entree === undefined && sortie === undefined && !detail) return;\n",
       // Depuis #1045, effacer le seul retour laisse aussi les deux côtés vides.
       "  if (entree === undefined && sortie === undefined) { compteur.mesures += 1; return; }\n",
     ),
@@ -393,7 +393,10 @@ const MUTANTS: Mutant[] = [
   {
     name: "OpenAI Chat : le zéro de remplacement passe pour une mesure (#1045)",
     file: RUN_USAGE,
-    edits: one("if (entree && sortie) return usage;", "return usage;"),
+    edits: one(
+      "const entree = brut.prompt_tokens != null;",
+      "if (brut) return usage;\n  const entree = brut.prompt_tokens != null;",
+    ),
     suite: FOURNISSEUR,
   },
   {

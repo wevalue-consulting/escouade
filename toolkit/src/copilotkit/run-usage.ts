@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { type BaseEvent, EventType, type TokenUsage } from "@ag-ui/client";
+import {
+  type BaseEvent,
+  EventType,
+  type RunAgentInput,
+  type TokenUsage,
+} from "@ag-ui/client";
 import {
   type BuiltInAgentClassicConfig,
   type BuiltInAgentConfiguration,
@@ -69,6 +74,11 @@ export type CompteurJetons = {
   sansSortie: number;
   entree: number;
   sortie: number;
+  /** Sous-ensembles observés, déjà compris dans les totaux. */
+  details: Pick<
+    TokenUsage,
+    "cachedInputTokens" | "cacheWriteInputTokens" | "reasoningTokens"
+  >;
 };
 
 export function nouveauCompteur(): CompteurJetons {
@@ -80,6 +90,7 @@ export function nouveauCompteur(): CompteurJetons {
     sansSortie: 0,
     entree: 0,
     sortie: 0,
+    details: {},
   };
 }
 
@@ -91,6 +102,29 @@ export function remettreAZero(compteur: CompteurJetons) {
   compteur.sansSortie = 0;
   compteur.entree = 0;
   compteur.sortie = 0;
+  compteur.details = {};
+}
+
+/**
+ * #1186. Stop (takeUntil de RunBuiltAgent) ou le détachement du lecteur peuvent
+ * désabonner le middleware sans événement de fin ni erreur. AG-UI transmet le
+ * même objet au middleware et à run, même quand la construction est différée.
+ * Ne jamais rapprocher deux exécutions par un runId fourni par le navigateur.
+ * Aucun compteur ne voyage dans les messages ni dans le flux.
+ */
+const compteurs = new WeakMap<RunAgentInput, CompteurJetons>();
+
+export function associerCompteur(
+  input: RunAgentInput,
+  compteur: CompteurJetons,
+) {
+  if (compteur.actif) compteurs.set(input, compteur);
+}
+
+export function retirerCompteur(input: RunAgentInput) {
+  const compteur = compteurs.get(input);
+  compteurs.delete(input);
+  return compteur;
 }
 
 /** Un nombre de jetons, sous la forme v3 (`{ total }`) ou plus ancienne (un nombre). */
@@ -112,9 +146,25 @@ function ajouter(compteur: CompteurJetons, usage: unknown) {
     inputTokens?: unknown;
     outputTokens?: unknown;
   };
+  const entreeDetail = inputTokens as
+    | { cacheRead?: unknown; cacheWrite?: unknown }
+    | undefined;
+  const sortieDetail = outputTokens as { reasoning?: unknown } | undefined;
+  let detail = false;
+  for (const [nom, valeur] of [
+    ["cachedInputTokens", entreeDetail?.cacheRead],
+    ["cacheWriteInputTokens", entreeDetail?.cacheWrite],
+    ["reasoningTokens", sortieDetail?.reasoning],
+  ] as const) {
+    const n = total(valeur);
+    if (n === undefined || !Number.isSafeInteger(n)) continue;
+    detail = true;
+    compteur.details[nom] = (compteur.details[nom] ?? 0) + n;
+  }
   const entree = total(inputTokens);
   const sortie = total(outputTokens);
-  if (entree === undefined && sortie === undefined) return;
+  // Un sous-compteur seul indique une activité, jamais un total.
+  if (entree === undefined && sortie === undefined && !detail) return;
   compteur.mesures += 1;
   if (entree === undefined) compteur.sansEntree += 1;
   else compteur.entree += entree;
@@ -136,15 +186,25 @@ function usageDuFournisseur(
   if (fournisseur !== "openai.chat" || !brut) return usage;
   const entree = brut.prompt_tokens != null;
   const sortie = brut.completion_tokens != null;
-  if (entree && sortie) return usage;
+  // Le SDK invente également des zéros pour le cache lu et le raisonnement.
+  const cache = brut.prompt_tokens_details as
+    | { cached_tokens?: unknown }
+    | undefined;
+  const raisonnement = brut.completion_tokens_details as
+    | { reasoning_tokens?: unknown }
+    | undefined;
   return {
     ...usage,
-    inputTokens: entree
-      ? usage.inputTokens
-      : { ...usage.inputTokens, total: undefined, noCache: undefined },
-    outputTokens: sortie
-      ? usage.outputTokens
-      : { ...usage.outputTokens, total: undefined, text: undefined },
+    inputTokens: {
+      ...usage.inputTokens,
+      ...(!entree && { total: undefined, noCache: undefined }),
+      ...(cache?.cached_tokens == null && { cacheRead: undefined }),
+    },
+    outputTokens: {
+      ...usage.outputTokens,
+      ...(!sortie && { total: undefined, text: undefined }),
+      ...(raisonnement?.reasoning_tokens == null && { reasoning: undefined }),
+    },
   };
 }
 
@@ -221,7 +281,7 @@ export function compteLesJetons(
 
 // #1045 : un pas coupé ou sans mesure ne vaut pas zéro. Même si les autres
 // pas ont fourni des jetons des deux côtés, leur somme reste un minimum.
-function incomplet(compteur: CompteurJetons): boolean {
+export function incomplet(compteur: CompteurJetons): boolean {
   return (
     compteur.mesures < compteur.appels ||
     compteur.sansEntree > 0 ||
@@ -237,6 +297,7 @@ export function usageDuCompteur(
   if (compteur.appels > 0 && compteur.mesures === 0) return undefined;
   return [
     {
+      ...compteur.details,
       ...(compteur.fournisseur ? { provider: compteur.fournisseur } : {}),
       ...(compteur.modele ? { model: compteur.modele } : {}),
       ...(compteur.appels === 0 || compteur.sansEntree < compteur.mesures
@@ -300,19 +361,27 @@ export function completerUsage(
     map((event) => {
       if (!estFin(event)) return event;
       const porte = (event as { usage?: unknown }).usage;
-      // L'AI SDK additionne aussi les seuls jetons connus et en fait un total.
-      // Garder les détails du runtime, sans transformer un sous-total en total.
-      if (
-        Array.isArray(porte) &&
-        porte.length === 1 &&
+      const ligne: TokenUsage | undefined =
+        Array.isArray(porte) && porte.length === 1 ? porte[0] : undefined;
+      // CopilotKit omet les écritures en cache. Restaurer ce détail
+      // uniquement sur le modèle du compteur, sans addition aux entrées.
+      const completerCache =
+        ligne &&
+        compteur.details.cacheWriteInputTokens !== undefined &&
+        ligne.provider === compteur.fournisseur &&
+        ligne.model === compteur.modele &&
+        ligne.cacheWriteInputTokens === undefined;
+      // Le SDK additionne les seuls jetons connus et en fait un total.
+      const retirerTotal =
+        ligne &&
         incomplet(compteur) &&
-        porte[0] &&
-        typeof porte[0] === "object" &&
-        (porte[0] as TokenUsage).totalTokens ===
-          compteur.entree + compteur.sortie
-      ) {
-        const { totalTokens: _total, ...connus } = porte[0] as TokenUsage;
-        return { ...event, usage: [connus] } as BaseEvent;
+        ligne.totalTokens === compteur.entree + compteur.sortie;
+      if (ligne && (retirerTotal || completerCache)) {
+        const mesure = { ...ligne };
+        if (retirerTotal) delete mesure.totalTokens;
+        if (completerCache)
+          mesure.cacheWriteInputTokens = compteur.details.cacheWriteInputTokens;
+        return { ...event, usage: [mesure] } as BaseEvent;
       }
       if (Array.isArray(porte) && porte.length > 0) return event;
       const usage = usageDuCompteur(compteur);

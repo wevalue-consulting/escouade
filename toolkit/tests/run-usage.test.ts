@@ -23,11 +23,15 @@ import { parametersFor } from "../src/granted-tool";
  * premiers pas. Le serveur les lit là (`server/src/consommation/enregistrement.ts`).
  */
 
-const usage = (entree: number | undefined, sortie: number | undefined) => ({
+const usage = (
+  entree: number | undefined,
+  sortie: number | undefined,
+  cacheRead?: number,
+) => ({
   inputTokens: {
     total: entree,
     noCache: entree,
-    cacheRead: undefined,
+    cacheRead,
     cacheWrite: undefined,
   },
   outputTokens: { total: sortie, text: sortie, reasoning: undefined },
@@ -430,6 +434,19 @@ describe("les jetons d'une exécution", () => {
     // La même erreur, rendue par une exécution qui n'a rien mesuré : plus aucun usage.
     echouer(0);
     expect(usageDeLErreur(erreur)).toBeUndefined();
+  });
+
+  test("une erreur conserve le seul détail communiqué puis le compteur repart à vide", async () => {
+    const pas = chercher(usage(undefined, undefined, 7));
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([pas, casser(), casser()]),
+      { observe: (run) => run },
+    );
+    const { erreur } = await issue(agent);
+    expect(usageDeLErreur(erreur)).toEqual([
+      { provider: "simule", model: "modele-simule", cachedInputTokens: 7 },
+    ]);
+    expect((await issue(agent)).usage).toBeUndefined();
   });
 
   test("un compteur inactif, faute de modèle enveloppé, n'affirme rien", () => {

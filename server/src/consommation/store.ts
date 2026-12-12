@@ -15,6 +15,10 @@ export type LigneConsommation = {
   modele: string | null;
   jetonsEntree: number | null;
   jetonsSortie: number | null;
+  mesurePartielle?: boolean;
+  jetonsCacheLu?: number;
+  jetonsCacheEcrit?: number;
+  jetonsRaisonnement?: number;
 };
 
 export async function enregistrerExecution(
@@ -67,6 +71,8 @@ export type Totaux = {
   executions: number;
   /** Exécutions dont l'usage est inconnu, comptées zéro. */
   inconnues: number;
+  /** Exécutions mesurées dont les jetons ne représentent qu'un minimum. */
+  partielles: number;
   jetonsEntree: number;
   jetonsSortie: number;
 };
@@ -76,18 +82,44 @@ export async function totauxDepuis(
   database: Database,
   depuis: Date,
 ): Promise<Totaux> {
+  // Plusieurs modèles ou tentatives peuvent partager la même exécution.
+  // Une seule ligne mesurée, même à zéro, suffit à sortir des inconnues.
+  const c = consommationJetons;
+  const executions = database
+    .select({
+      mesuree:
+        sql<boolean>`bool_or(${c.jetonsEntree} is not null or ${c.jetonsSortie} is not null)`.as(
+          "mesuree",
+        ),
+      incomplete:
+        sql<boolean>`bool_or(${c.mesurePartielle} is true or ${c.jetonsEntree} is null or ${c.jetonsSortie} is null)`.as(
+          "incomplete",
+        ),
+      entree: sql<string>`sum(${c.jetonsEntree})`.as("entree"),
+      sortie: sql<string>`sum(${c.jetonsSortie})`.as("sortie"),
+    })
+    .from(c)
+    .where(gt(c.createdAt, depuis))
+    .groupBy(
+      c.userId,
+      c.threadId,
+      c.agentId,
+      sql`coalesce(${c.runId}, ${c.id}::text)`,
+    )
+    .as("executions");
   const [ligne] = await database
     .select({
-      executions: sql<number>`count(distinct coalesce(${consommationJetons.runId}, ${consommationJetons.id}::text))::int`,
-      inconnues: sql<number>`count(*) filter (where ${consommationJetons.mesure} = 'inconnu')::int`,
-      jetonsEntree: sql<string>`coalesce(sum(${consommationJetons.jetonsEntree}), 0)`,
-      jetonsSortie: sql<string>`coalesce(sum(${consommationJetons.jetonsSortie}), 0)`,
+      executions: sql<number>`count(*)::int`,
+      inconnues: sql<number>`count(*) filter (where not ${executions.mesuree})::int`,
+      partielles: sql<number>`count(*) filter (where ${executions.mesuree} and ${executions.incomplete})::int`,
+      jetonsEntree: sql<string>`coalesce(sum(${executions.entree}), 0)`,
+      jetonsSortie: sql<string>`coalesce(sum(${executions.sortie}), 0)`,
     })
-    .from(consommationJetons)
-    .where(gt(consommationJetons.createdAt, depuis));
+    .from(executions);
   return {
     executions: ligne?.executions ?? 0,
     inconnues: ligne?.inconnues ?? 0,
+    partielles: ligne?.partielles ?? 0,
     jetonsEntree: Number(ligne?.jetonsEntree ?? 0),
     jetonsSortie: Number(ligne?.jetonsSortie ?? 0),
   };
