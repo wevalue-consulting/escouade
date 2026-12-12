@@ -8,6 +8,7 @@ import {
   PluginRefusedError,
 } from "../plugins/plugin-store/model";
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
+import { confirmedAddition, confirmedAdditionIds } from "./grist-add";
 import { confirmedUpdate, isConfirmedUpdate } from "./grist-update";
 import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
@@ -243,6 +244,8 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
     }
     if (result.isError) throw new Error(result.text);
     const content = deps.answer(result);
+    const added = confirmedAdditionIds(result);
+    if (added) return confirmedAddition({ content }, added);
     return isConfirmedUpdate(result) ? confirmedUpdate({ content }) : content;
   };
 }

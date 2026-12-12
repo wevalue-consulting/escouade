@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import {
+  GRIST_ADD,
   GRIST_UPDATE,
   GRIST_UPDATE_TOOL,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
+import { gristFor } from "../plugins/catalogue";
+import { gristOrganizationId } from "../plugins/grist-config";
+import { confirmedAdditionIds, verifiedAddScope } from "./grist-add";
 import type {
   ApprovalAction,
   ApprovalCandidate,
@@ -60,19 +64,35 @@ export function gristAccess(
     // Une attente close par l'exploitant n'est jamais une carte du mode
     // instance, même si elle ne porte pas d'organisation vérifiable.
     if (action.gristClosedByOperator !== undefined) return false;
-    if (action.toolRef !== GRIST_UPDATE) return true;
-    if (unverifiedGristHistory(status, action)) return false;
+    if (action.toolRef !== GRIST_UPDATE && action.toolRef !== GRIST_ADD)
+      return true;
+    const add = verifiedAddScope(action);
+    if (
+      action.toolRef === GRIST_ADD
+        ? !add
+        : unverifiedGristHistory(status, action)
+    )
+      return false;
     const thread = action.sourceThreadId ?? action.threadId;
     if (action.actorId !== ownerUserId || !thread) return false;
-    const organization = action.gristOrganizationId;
-    if (!organizationsOf) return organization === undefined;
     let lookup = byThread.get(thread);
-    if (!lookup) {
+    if (!lookup && organizationsOf) {
       // Un groupe devenu inaccessible ferme sa carte, sans bloquer les autres.
       lookup = organizationsOf(ownerUserId, thread).catch(() => []);
       byThread.set(thread, lookup);
     }
-    const current = await lookup;
+    const current = lookup ? await lookup : null;
+    if (add) {
+      if (current !== null)
+        return add.mode === "services" && current.includes(add.organizationId);
+      const instance = gristFor();
+      return (
+        add.mode === "instance" &&
+        !!instance &&
+        gristOrganizationId(instance) === add.organizationId
+      );
+    }
+    const organization = action.gristOrganizationId;
     // null désigne une instance sans services. En mode services, les
     // anciennes cartes sans organisation vérifiable restent privées.
     return current === null
@@ -106,7 +126,9 @@ export function isConfirmedUpdate(
  * son objet complet pour le rejeu, même quand sa relecture a réussi. */
 export function confirmedContent(output: unknown): string | undefined {
   if (
-    isConfirmedUpdate(output) &&
+    (isConfirmedUpdate(output) || confirmedAdditionIds(output)) &&
+    output !== null &&
+    typeof output === "object" &&
     "content" in output &&
     typeof output.content === "string"
   )

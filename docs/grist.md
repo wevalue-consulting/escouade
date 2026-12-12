@@ -314,6 +314,44 @@ sans recompter les cartes. À chaque changement, retour compris, il refuse de d�
 que le contrôle n'est pas vide. Un refus (`mode-grist-refuse`, sortie 78) laisse le mode,
 les décisions, les reçus et la file intacts. Suspendez les relances automatiques de l'hébergeur.
 
+#### Ajouts de lignes et anciennes attentes sans preuve
+
+Chaque nouvel accord d'ajout lie la proposition à son mode, à l'organisation sur
+le serveur Grist configuré et à la destination vérifiée. Le serveur compare le
+document, le dossier, la table et les colonnes avant d'écrire. Si l'accès change,
+l'ancienne carte ne permet plus de décider. Une reprise ne renvoie pas les lignes
+à Grist pour retrouver un reçu. Le reçu d'un autre mode reste privé, même quand
+le document est toujours disponible dans le nouveau mode.
+
+**Avant la mise à jour**, traitez les demandes d'ajout encore en attente dans leur
+contexte d'origine, avec la personne habilitée et seulement si la destination a
+pu être vérifiée. À défaut, suspendez la bascule. Les anciennes cartes d'ajout
+ne contiennent pas la preuve individuelle nécessaire, y compris en mode instance.
+La confirmation du mode d'origine ne leur attribue aucune destination. Après
+mise à jour, les attentes sans preuve restent invisibles et indécidables. Un
+accord ancien encore à exécuter ne peut plus autoriser d'ajout. Les décisions et
+les reçus sont conservés. Une carte déjà traitée sans preuve ne peut donner lieu
+qu'à la mention neutre décrite ci-dessous.
+
+Pour compter les anciennes cartes sans lire les valeurs métier, sur la base
+principale et dans les conditions d'arrêt décrites plus bas, exécutez cette
+requête en lecture seule.
+
+```sql
+SELECT status, count(*) AS ajouts_sans_preuve
+FROM approval_requests
+WHERE action->>'toolRef' = 'grist/add_records'
+  AND NOT (action ? 'gristAddScope')
+GROUP BY status;
+```
+
+Le décompte inclut les cartes terminées. Seul le contrôle de bascule ci-dessous
+tient compte des reprises en file et fait foi pour le redémarrage dans un autre
+mode. Si une ancienne attente (`pending`) reste indécidable, gardez le mode
+d'origine et signalez son nombre à l'exploitant. La commande de clôture des
+modifications ne traite aucun ajout. Ne modifiez ni la base ni la file à la main.
+Laissez le changement de mode suspendu tant que le contrôle n'est pas à zéro.
+
 #### Anciennes modifications déjà traitées
 
 La confirmation d'origine ne permet pas de retrouver la provenance des cartes déjà
@@ -330,7 +368,7 @@ ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Ell
 afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
 valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
 Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
-reconnexion, les arguments bruts et le reçu de l'outil de modification sont masqués.
+reconnexion, les arguments bruts et les reçus des ajouts et modifications sont masqués.
 Une attente laisse un marqueur dans le fil. L'instantané de reprise et les
 réponses aux interruptions restent côté serveur, y compris si un autre outil
 réutilise l'historique de la conversation. Les détails accessibles proviennent

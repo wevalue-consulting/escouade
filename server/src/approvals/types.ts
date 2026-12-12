@@ -7,7 +7,10 @@ import {
 } from "@openbot/shared/approval-card-limits";
 import { isFixedOutcome } from "@openbot/shared/approval-outcomes";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
-import type { GristUpdateOutcome } from "@openbot/shared/grist-update";
+import type {
+  GristAddOutcome,
+  GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
@@ -184,6 +187,12 @@ export type ApprovalCandidate = {
   /** #1175 : preuve explicite du mode instance fournie par le connecteur.
    * L'absence d'organisation ne permet pas de reconnaître une ancienne carte. */
   gristInstance?: true;
+  /** #1181 : origine et document canonique déterminés par le serveur avant l'accord. */
+  gristAddScope?: {
+    mode: "instance" | "services";
+    organizationId: string;
+    destinationId: string;
+  };
   actorId: string;
   botId: string;
   toolRef: string;
@@ -288,6 +297,8 @@ export type ApprovalResult = {
   content: string;
   error?: string;
   gristUpdate?: GristUpdateOutcome;
+  gristAdd?: GristAddOutcome;
+  gristAddedIds?: number[];
 };
 export type ApprovalRecord = {
   id: string;
@@ -854,6 +865,9 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.gristAddScope
+          ? { gristAddScope: candidate.gristAddScope }
+          : {}),
         ...(candidate.notionDestination
           ? { notionDestination: candidate.notionDestination }
           : {}),

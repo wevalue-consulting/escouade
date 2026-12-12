@@ -9,7 +9,10 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
-import { GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -88,6 +91,7 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { t } from "@/lib/i18n";
+import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
   outcomeForPerson,
@@ -1779,22 +1783,26 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  // #1181 : pour une écriture Grist, seul le rendu de la carte peut
+  // consulter les valeurs. Ne pas les confier à un rendu générique.
+  const drawn =
+    name === GRIST_ADD_TOOL ||
+    name === GRIST_UPDATE_TOOL ||
+    foreignCodingCall(name, args)
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),
@@ -1969,6 +1977,8 @@ export function ServerToolLine({
   const folders = useContext(FolderNamesContext);
   // #1095 : sans carte privée rattachée à cet appel, même une réponse
   // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.
+  if (name === GRIST_ADD_TOOL)
+    return <ToolLine label={unavailableGristAddition()} />;
   if (name === GRIST_UPDATE_TOOL)
     return running ? (
       <ToolLine running label={label} detail={named.detail} />

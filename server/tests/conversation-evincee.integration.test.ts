@@ -28,6 +28,10 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { count, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, of, toArray } from "rxjs";
 import { lecteurDesModeles } from "../src/admin/gate";
@@ -2248,19 +2252,22 @@ test("le contrôle du tour voit le modèle hors liste avant celui de fin de tour
   }
 });
 
-test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexion, puis le poursuivre sans perdre les preuves", async () => {
+async function verifierCycleGrist(
+  nom: typeof GRIST_ADD_TOOL | typeof GRIST_UPDATE_TOOL,
+) {
   const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
   runners.push(runner);
   const threadId = randomUUID();
   const ownerId = randomUUID();
   const { handler } = mount(runner, { id: ownerId });
   const toolCallId = randomUUID();
-  const nom = "mcp__grist__update_records";
   const args = JSON.stringify({
     docId: "prive-doc",
     tableId: "prive-table",
     columns: ["prive-colonne"],
-    updates: [{ id: 1, values: ["prive-valeur"] }],
+    ...(nom === GRIST_ADD_TOOL
+      ? { rows: [["prive-valeur"]] }
+      : { updates: [{ id: 1, values: ["prive-valeur"] }] }),
   });
   const demande = {
     id: randomUUID(),
@@ -2356,6 +2363,20 @@ test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexi
     await runner.flush();
     const conversation = await stored(threadId);
     expect(JSON.stringify(conversation)).toContain("prive-doc");
+    // La carte est encore en attente. L'onglet reconnecté ne doit pas recevoir
+    // sa copie privée, pas même dans la réponse à l'interruption.
+    const attente = await screen(handler, threadId);
+    expect(JSON.stringify(attente)).toContain(nom);
+    expect(JSON.stringify(attente)).not.toContain("prive-");
+    for (const lecture of [
+      await call(handler, `threads/${threadId}/events?agentId=echo`),
+      await connect(handler, threadId),
+    ]) {
+      expect(lecture.status).toBe(200);
+      expect(lecture.body).toContain("openbotWaiting");
+      expect(lecture.body).not.toContain("prive-");
+    }
+    expect(await stored(threadId)).toEqual(conversation);
     // Le deuxième tour est celui du serveur, avec le reçu déjà enregistré.
     const vue = serverRunnerView(runner);
     await runAsIs(
@@ -2431,4 +2452,11 @@ test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexi
     await runner.flush();
     await forget([threadId]);
   }
-}, 30000);
+}
+
+for (const nom of [GRIST_UPDATE_TOOL, GRIST_ADD_TOOL] as const)
+  test(
+    `Grist ${nom} : relire le fil et son interruption sans arguments ni reçu bruts, puis le poursuivre sans perdre les preuves`,
+    () => verifierCycleGrist(nom),
+    30000,
+  );

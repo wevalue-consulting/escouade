@@ -21,6 +21,7 @@ import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ApprovalCard } from "@/components/gallery/decisions";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
@@ -40,6 +41,7 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
+let inboxFailure = false;
 const decisions: { path: string; decision: string }[] = [];
 let firstDecision: Promise<Response> | undefined;
 
@@ -63,6 +65,8 @@ beforeAll(() => {
         if (decisions.length === 1 && firstDecision) return firstDecision;
         return Response.json({});
       }
+      if (url.pathname === "/api/approvals" && inboxFailure)
+        return Response.json({ error: "Indisponible" }, { status: 503 });
       if (url.pathname === "/api/approvals")
         return Response.json({
           enabled: false,
@@ -81,6 +85,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   inbox = [];
+  inboxFailure = false;
   decisions.length = 0;
   firstDecision = undefined;
   setLocale("en");
@@ -480,28 +485,254 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
   }
 });
 
+const gristAdd = (thread = "thread-1", doc = "Dossiers") => ({
+  id: `ajout-${thread}`,
+  status: "pending",
+  action: {
+    ...gristRequest(thread).action,
+    toolRef: "grist/add_records",
+    args: {
+      docId: doc,
+      tableId: "Suivi",
+      columns: ["Dossier", "Nom", "Montant", "Note"],
+      rows: [
+        ["0012", "Églantine", 1234.5, ""],
+        ["0100", "<img src='interdit'>", 0, null],
+      ],
+    },
+  },
+});
+
+const addedRows = {
+  ...gristAdd(),
+  status: "completed",
+  decision: "allow_once",
+  result: { gristAdd: "confirmed", gristAddedIds: [431, 427] },
+};
+
+// Après l'échec du rafraîchissement, TanStack conserve la dernière
+// réponse dans le cache. Le droit de lire ses cellules n'est plus établi.
+for (const [tool, request] of [
+  ["add_records", addedRows],
+  ["update_records", gristRequest()],
+] as const) {
+  for (const pending of [true, false]) {
+    test(`Grist · relecture impossible de ${tool}, attente ${pending}`, async () => {
+      setLocale("fr");
+      const card = pending
+        ? { ...request, status: "pending", decision: null, result: null }
+        : request;
+      const other = event("thread-2", "Autre", "pending");
+      const view = gristThread([card, other], tool, !pending);
+      await settleReactWork();
+      expect(view.container.textContent).toContain("Dossiers");
+      await act(async () => {
+        inboxFailure = true;
+        await expect(
+          queryClient.fetchQuery({
+            ...approvalInboxOptions(),
+            retry: false,
+          }),
+        ).rejects.toThrow("Indisponible");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(view.container.innerHTML).not.toContain("Dossiers");
+      expect(view.container.innerHTML).not.toContain("Modèle");
+      expect(view.queryAllByRole("radio")).toHaveLength(0);
+      expect(
+        queryClient
+          .getQueryData(approvalInboxOptions().queryKey)
+          ?.requests.map(({ id }) => id),
+      ).toEqual([other.id]);
+      inboxFailure = false;
+      await act(async () => {
+        await queryClient.fetchQuery(approvalInboxOptions());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(view.container.textContent).toContain("Dossiers");
+    });
+  }
+}
+
+test("Grist · refus de la carte ouverte après changement de service, la boîte est relue", async () => {
+  const view = gristThread([gristAdd()], "add_records", false);
+  await settleReactWork();
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+  firstDecision = Promise.resolve(
+    Response.json({ error: "Indisponible" }, { status: 400 }),
+  );
+  inbox = [];
+  await userEvent.setup({ document }).keyboard("1{Enter}");
+  await settleReactWork();
+  expect(decisions).toHaveLength(1);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+});
+
+test("Grist · l'ajout confirmé disparaît du fil ouvert après retrait des droits", async () => {
+  setLocale("fr");
+  const view = gristThread([addedRows], "add_records");
+  await settleReactWork();
+  const summary = view
+    .getByText("Ajout confirmé dans Grist")
+    .closest("summary");
+  if (!summary) throw new Error("Étape sans détail");
+  fireEvent.click(summary);
+  expect(view.getByText("Dossiers")).toBeTruthy();
+  expect(view.getByText("Suivi")).toBeTruthy();
+  expect(view.getByText(/Églantine/)).toBeTruthy();
+  expect(view.getByText(/431, 427/)).toBeTruthy();
+  expect(view.container.querySelector("img")).toBeNull();
+  expect(view.container.innerHTML).not.toContain("Modèle");
+  expect(view.container.innerHTML).not.toContain("Updated 1 record");
+  await updateInbox([]);
+  expect(
+    view.getByText("Ajout dans Grist, détails indisponibles"),
+  ).toBeTruthy();
+  for (const text of [
+    "431",
+    "427",
+    "Dossiers",
+    "Suivi",
+    "Églantine",
+    "Ajout confirmé",
+    "Modèle",
+    "Updated 1 record",
+  ])
+    expect(view.container.innerHTML).not.toContain(text);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(decisions).toEqual([]);
+});
+
+test("Grist · sans carte unique, aucune donnée de l'ajout ni décision déduite du fil", () => {
+  setLocale("fr");
+  for (const requests of [
+    [],
+    [gristAdd("thread-2")],
+    [gristAdd(), addedRows],
+    [gristRequest()],
+    [{ ...addedRows, action: { ...addedRows.action, effect: "read" } }],
+    [{ ...addedRows, action: { ...addedRows.action, scope: "autre" } }],
+  ]) {
+    const view = gristThread(requests, "add_records");
+    expect(
+      view.getByText("Ajout dans Grist, détails indisponibles"),
+    ).toBeTruthy();
+    for (const text of [
+      "431",
+      "Dossiers",
+      "Églantine",
+      "Modèle",
+      "Updated 1 record",
+    ])
+      expect(view.container.innerHTML).not.toContain(text);
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    view.unmount();
+  }
+});
+
+test("Grist · retrait d'une demande d'ajout en attente avant Entrée", async () => {
+  const view = gristThread([gristAdd()], "add_records", false);
+  await settleReactWork();
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+  const user = userEvent.setup({ document });
+  await user.keyboard("1");
+  await updateInbox([]);
+  await user.keyboard("{Enter}");
+  await settleReactWork();
+  expect(view.container.innerHTML).not.toContain("Églantine");
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(decisions).toEqual([]);
+});
+
+test("Grist · la carte d'un ajout ne répond pas à une lecture portant le même identifiant", () => {
+  const view = gristThread([gristAdd()], "read_records", false);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.container.innerHTML).not.toContain("Églantine");
+});
+
+test("Grist · des identifiants incomplets, dupliqués ou invalides ne confirment pas l'ajout", () => {
+  setLocale("fr");
+  for (const ids of [
+    undefined,
+    [],
+    [431],
+    [431, 431],
+    [431, 0],
+    [431, 1.5],
+    [431, "427"],
+    [431, 427, 429],
+  ]) {
+    const view = gristThread(
+      [{ ...addedRows, result: { ...addedRows.result, gristAddedIds: ids } }],
+      "add_records",
+    );
+    expect(
+      view.getByText("Résultat de l'ajout à vérifier dans Grist"),
+    ).toBeTruthy();
+    expect(view.container.textContent).not.toContain("431");
+    view.unmount();
+  }
+});
+
 for (const language of ["fr", "en"] as const) {
+  for (const [decision, result, fr, en] of [
+    [
+      "deny",
+      addedRows.result,
+      "Vous avez refusé l'ajout dans Grist",
+      "You declined the addition in Grist",
+    ],
+    [
+      "handled",
+      addedRows.result,
+      "Vous avez pris en charge l'ajout dans Grist",
+      "You took over the addition in Grist",
+    ],
+    [
+      "allow_once",
+      { gristAdd: "blocked" },
+      "Ajout bloqué dans Grist",
+      "Addition blocked in Grist",
+    ],
+    [
+      "allow_once",
+      { gristAdd: "uncertain" },
+      "Résultat de l'ajout à vérifier dans Grist",
+      "Check the addition in Grist",
+    ],
+    [
+      "allow_once",
+      null,
+      "Résultat de l'ajout à vérifier dans Grist",
+      "Check the addition in Grist",
+    ],
+    [
+      "allow_once",
+      addedRows.result,
+      "Ajout confirmé dans Grist",
+      "Addition confirmed in Grist",
+    ],
+  ] as const) {
+    test(`Grist (${language}) ajout après décision ${decision} / ${result?.gristAdd}`, () => {
+      setLocale(language);
+      const view = gristThread(
+        [{ ...addedRows, decision, result }],
+        "add_records",
+      );
+      expect(view.getByText(language === "fr" ? fr : en)).toBeTruthy();
+      if (decision !== "allow_once" || result?.gristAdd !== "confirmed")
+        expect(view.container.textContent).not.toContain("431");
+      expect(view.queryAllByRole("radio")).toHaveLength(0);
+      expect(view.container.innerHTML).not.toContain("Updated 1 record");
+    });
+  }
+
   test(`Grist (${language}) associe chaque valeur à sa colonne avant l'ajout et permet un refus`, async () => {
     setLocale(language);
-    const add = (thread: string, doc: string) => ({
-      id: `ajout-${thread}`,
-      status: "pending",
-      action: {
-        ...gristRequest(thread).action,
-        toolRef: "grist/add_records",
-        args: {
-          docId: doc,
-          tableId: "Suivi",
-          columns: ["Dossier", "Nom", "Montant", "Note"],
-          rows: [
-            ["0012", "Églantine", 1234.5, ""],
-            ["0100", "<img src='interdit'>", 0, null],
-          ],
-        },
-      },
-    });
     const view = gristThread(
-      [add("thread-2", "Autre"), add("thread-1", "Dossiers")],
+      [gristAdd("thread-2", "Autre"), gristAdd()],
       "add_records",
       false,
     );

@@ -1,4 +1,4 @@
-import { GRIST_UPDATE } from "@openbot/shared/grist-update";
+import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import {
   and,
@@ -29,6 +29,7 @@ import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
+import { verifiedAddScope } from "./grist-add";
 import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
 import {
   type ApprovalAction,
@@ -216,6 +217,11 @@ export function createApprovalStore(
         if (
           row.action.gristClosedByOperator !== undefined ||
           row.actionDigest !== action.actionDigest ||
+          (action.toolRef === GRIST_ADD &&
+            (!verifiedAddScope(row.action) ||
+              row.action.actionDigest !== action.actionDigest ||
+              row.action.threadId !== action.threadId ||
+              row.action.sourceThreadId !== action.sourceThreadId)) ||
           gristModeChanged(row.action, action) ||
           (row.action.toolRef === GRIST_UPDATE &&
             unverifiedGristHistory(row.status, row.action))
@@ -242,9 +248,12 @@ export function createApprovalStore(
         // Un onglet resté ouvert avant la mise à jour ne peut plus décider
         // d'une proposition dont l'organisation est invérifiable.
         if (
-          request.action.toolRef === GRIST_UPDATE &&
-          Boolean(options.servicesEnabled) !==
-            (request.action.gristOrganizationId !== undefined)
+          (request.action.toolRef === GRIST_UPDATE &&
+            Boolean(options.servicesEnabled) !==
+              (request.action.gristOrganizationId !== undefined)) ||
+          (request.action.toolRef === GRIST_ADD &&
+            verifiedAddScope(request.action)?.mode !==
+              (options.servicesEnabled ? "services" : "instance"))
         )
           throw new ApprovalRefusedError(
             personError("approval.no_longer_available"),

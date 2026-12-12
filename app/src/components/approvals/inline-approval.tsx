@@ -1,4 +1,9 @@
-import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD,
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
@@ -31,6 +36,7 @@ import {
   type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
+  recheckGristApproval,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
@@ -161,9 +167,10 @@ function forCall(
       : undefined;
   // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
   // Les cartes relues après décision exigent un seul appel de l'outil précis.
-  if (name === GRIST_UPDATE_TOOL)
+  if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
     return matches.length === 1 &&
-      matches[0]?.action.toolRef === GRIST_UPDATE &&
+      matches[0]?.action.toolRef ===
+        (name === GRIST_ADD_TOOL ? GRIST_ADD : GRIST_UPDATE) &&
       matches[0].action.scope === "grist" &&
       matches[0].action.effect === "write"
       ? matches[0]
@@ -176,7 +183,9 @@ function forCall(
   if (
     matches.some(
       ({ action }) =>
-        action.toolRef === MICROSOFT_EVENT || action.toolRef === GRIST_UPDATE,
+        action.toolRef === MICROSOFT_EVENT ||
+        action.toolRef === GRIST_UPDATE ||
+        action.toolRef === GRIST_ADD,
     )
   )
     return undefined;
@@ -275,6 +284,7 @@ export function InlineApproval({
         await decideApproval(id, choice);
         return { toolCallId: current.action.toolCallId };
       },
+      onError: (_, { id }) => recheckGristApproval(cache, id),
       onSuccess: (action, sent) => {
         if (!action) return;
         setAnswer(sent);
@@ -453,7 +463,8 @@ export function InlineApproval({
           </motion.section>
         ) : null}
       </AnimatePresence>
-      {pending ? null : request?.action.toolRef === GRIST_UPDATE ? (
+      {pending ? null : request?.action.toolRef === GRIST_UPDATE ||
+        request?.action.toolRef === GRIST_ADD ? (
         <GristReview key={request.id} request={request} />
       ) : (
         fallback

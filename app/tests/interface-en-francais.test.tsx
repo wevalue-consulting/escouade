@@ -27,11 +27,11 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { ServerToolLine } from "@/components/channels/chat-transcript";
+import { EarlierSteps } from "@/components/channels/sujet-separation";
 import { stepDetails } from "@/components/channels/tool-activity";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { client } from "@/lib/client";
 import { setLocale } from "@/lib/i18n";
-import { ENGLISH } from "./english-fragments";
 import {
   activityDetail,
   activityStatus,
@@ -43,6 +43,7 @@ import {
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 import type { RoutinesPage } from "@/lib/routines/queries";
 import { queryClient } from "@/query-client";
+import { ENGLISH } from "./english-fragments";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -204,9 +205,67 @@ describe("ce que la conversation montre", () => {
     expect(stepDetails(item).output).toBe("Vous l'avez refusé.");
   });
 
-  // Escouade (#696) : une écriture Grist que la personne a reprise et faite elle-même.
-  test("une étape que la personne a faite elle-même, seule ou dans une suite d'étapes repliée", () => {
+  test("les étapes d'un sujet précédent gardent les données Grist privées", () => {
+    for (const action of ["add_records", "update_records"]) {
+      const view = render(
+        <EarlierSteps
+          steps={[
+            {
+              kind: "tool",
+              id: "g",
+              toolCall: {
+                id: "g",
+                type: "function",
+                function: {
+                  name: `mcp__grist__${action}`,
+                  arguments: JSON.stringify({ docId: "BudgetFictif" }),
+                },
+              },
+              result: "Résultat confidentiel",
+            },
+          ]}
+        />,
+      );
+      expect(view.container.textContent).toContain("détails indisponibles");
+      expect(view.container.innerHTML).not.toContain("BudgetFictif");
+      expect(view.container.innerHTML).not.toContain("Résultat confidentiel");
+      view.unmount();
+    }
+  });
+
+  // #1181 : seule la carte accessible peut attester la reprise en main (#696).
+  test("un ajout Grist sans carte ne reprend ni décision ni valeurs du fil", () => {
     const name = "mcp__grist__add_records";
+    const args = JSON.stringify({ docId: "BudgetFictif", tableId: "Tableau" });
+    for (const result of [
+      outcomes.HANDLED_BY_PERSON,
+      "Updated 1 record",
+      "Dossier confidentiel",
+    ]) {
+      const view = line(name, args, result);
+      const neutral = "Ajout dans Grist, détails indisponibles";
+      expect(view.container.textContent).toBe(neutral);
+      expectFrench(view.container.textContent);
+      view.unmount();
+      const details = stepDetails({
+        kind: "tool",
+        id: "g",
+        toolCall: {
+          id: "g",
+          type: "function",
+          function: { name, arguments: args },
+        },
+        result,
+      });
+      expect(details.label).toBe(neutral);
+      expect(details.inputs).toEqual([]);
+      expect(details.output).toBeUndefined();
+      expect(details.technical).toBeUndefined();
+    }
+  });
+
+  test("une étape que la personne a faite elle-même, seule ou dans une suite d'étapes repliée", () => {
+    const name = "mcp__notion__notion-create-pages";
     const args = JSON.stringify({ docId: "BudgetFictif", tableId: "Tableau" });
     const done = line(name, args, outcomes.HANDLED_BY_PERSON);
     expect(done.container.textContent).toContain("Vous l'avez fait vous-même.");

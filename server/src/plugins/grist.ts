@@ -3,11 +3,17 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { de } from "@openbot/shared/elision";
+import { validAddedIds } from "@openbot/shared/grist-update";
+import { confirmedAddition } from "../approvals/grist-add";
 import {
   confirmedUpdate,
   GRIST_RECEIPT_UNAVAILABLE,
 } from "../approvals/grist-update";
-import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import {
+  APPROVAL_PREVIEW_CHARS,
+  type ApprovalCandidate,
+  shownWhole,
+} from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { gristDeploymentFor } from "./catalogue";
@@ -259,6 +265,7 @@ type Connection = {
   token?: string;
   signal?: AbortSignal;
   gristServices?: readonly string[];
+  gristAddScope?: ApprovalCandidate["gristAddScope"];
 };
 type Environment = Record<string, string | undefined>;
 type Cell = string | number | boolean | null;
@@ -938,7 +945,13 @@ async function checkedWrite(
   args: Record<string, unknown>,
   timeoutMs: number,
   arret?: AbortSignal,
-): Promise<WritePlan & { verification?: Verification }> {
+): Promise<
+  WritePlan &
+    (
+      | { verification: Verification }
+      | { verification?: undefined; destinationId: string }
+    )
+> {
   const plan = writePlan(toolName, args);
   const call: Call = {
     configuration,
@@ -980,7 +993,32 @@ async function checkedWrite(
     const verification = await verifyUpdate(call, plan, document, table, known);
     return { ...plan, docId, verification };
   }
-  return { ...plan, docId };
+  const tableRef = table.fields?.tableRef;
+  const columns = plan.columns.map((name) => known.get(name)?.fields);
+  if (
+    !positiveId(document.orgId) ||
+    !positiveId(document.workspace) ||
+    !positiveId(tableRef) ||
+    columns.some((column) => !positiveId(column?.colRef)) ||
+    (document.access !== "owners" && document.access !== "editors")
+  )
+    return refuse(
+      "La destination de l'ajout est invérifiable ou en lecture seule. Rien n'a été ajouté.",
+    );
+  const destinationId = createHash("sha256")
+    .update(
+      JSON.stringify([
+        document.orgId,
+        document.workspace,
+        document.access,
+        docId,
+        plan.tableId,
+        tableRef,
+        columns.map((column) => [column?.colRef, column?.type]),
+      ]),
+    )
+    .digest("hex");
+  return { ...plan, docId, destinationId };
 }
 
 function isWrite(
@@ -1029,18 +1067,26 @@ export async function prepareWrite(
   | string
   | SecretRefusal
   | GristUpdateRefusal
-  | { args: Record<string, unknown>; organizationId?: string }
+  | {
+      args: Record<string, unknown>;
+      organizationId: string;
+      gristAddScope?: ApprovalCandidate["gristAddScope"];
+    }
   | null
 > {
   if (!isWrite(toolName)) return null;
   try {
+    const entries = toolName === "update_records" ? "updates" : "rows";
     if (
-      toolName === "update_records" &&
       Object.keys(args).some(
-        (key) => !["docId", "tableId", "columns", "updates"].includes(key),
+        (key) => !["docId", "tableId", "columns", entries].includes(key),
       )
     )
-      return refuse(UNVERIFIABLE);
+      return refuse(
+        toolName === "update_records"
+          ? UNVERIFIABLE
+          : "La proposition d'ajout contient un champ inattendu. Rien n'a été ajouté.",
+      );
     const spaces = spacesFor(connection ?? null, environment);
     if (spaces.scoped) writePlan(toolName, args);
     const configuration = await spaceForDocument(
@@ -1075,7 +1121,16 @@ export async function prepareWrite(
         },
       };
     }
-    return null;
+    const organizationId = gristOrganizationId(configuration);
+    return {
+      args: { ...args, docId: plan.docId },
+      organizationId,
+      gristAddScope: {
+        mode: spaces.scoped ? "services" : "instance",
+        organizationId,
+        destinationId: plan.destinationId,
+      },
+    };
   } catch (error) {
     if (error instanceof Stop) {
       // Une consultation ultérieure du reçu ne prouve rien sur l’écriture
@@ -1418,6 +1473,7 @@ async function writeRecords(
   args: Record<string, unknown>,
   timeoutMs: number,
   arret?: AbortSignal,
+  addScope?: ApprovalCandidate["gristAddScope"],
 ): Promise<McpCallResult> {
   const plan = await checkedWrite(
     configuration,
@@ -1521,6 +1577,13 @@ async function writeRecords(
       },
     });
   }
+  // L'alias a pu changer depuis l'accord, même si les services et l'URL
+  // sont restés identiques. Ne jamais suivre sa nouvelle destination.
+  if (
+    addScope &&
+    (plan.verification || addScope.destinationId !== plan.destinationId)
+  )
+    return refuse("Le document de destination a changé. Rien n'a été ajouté.");
   const answer = await grist(call, "POST", path, {
     body: { records },
     write: true,
@@ -1529,21 +1592,24 @@ async function writeRecords(
     return vendorRefusal(answer.status, String(answer.body), call);
   }
   const created = (answer.body as { records?: unknown } | null)?.records;
-  const ids = Array.isArray(created)
-    ? (created as { id?: unknown }[])
-        .map((record) => record.id)
-        .filter((id): id is number => typeof id === "number")
-    : [];
-  return {
-    ...asResult(
-      `Added ${ids.length} record${ids.length === 1 ? "" : "s"} to table ${plan.tableId} of document ${plan.docId}: id ${ids.join(", ")}.`,
-    ),
-    identifiers: {
-      docId: plan.docId,
-      tableId: plan.tableId,
-      recordIds: ids.map(String),
+  const ids = Array.isArray(created) ? created.map((record) => record?.id) : [];
+  if (answer.status !== 200 || !validAddedIds(ids, records.length))
+    return fail(
+      "Grist n'a pas confirmé chaque ligne. Vérifie les ajouts dans Grist avant toute nouvelle tentative.",
+    );
+  return confirmedAddition(
+    {
+      ...asResult(
+        `Added ${ids.length} record${ids.length === 1 ? "" : "s"} to table ${plan.tableId} of document ${plan.docId}: id ${ids.join(", ")}.`,
+      ),
+      identifiers: {
+        docId: plan.docId,
+        tableId: plan.tableId,
+        recordIds: ids.map(String),
+      },
     },
-  };
+    ids,
+  );
 }
 
 /**
@@ -1597,6 +1663,16 @@ async function appeler(
         isWrite(toolName) ? "Rien n'a été écrit." : "Rien n'a été lu.",
         arret,
       );
+      const addScope = connection.gristAddScope;
+      if (
+        toolName === "add_records" &&
+        addScope &&
+        (addScope.mode !== (spaces.scoped ? "services" : "instance") ||
+          addScope.organizationId !== gristOrganizationId(configuration))
+      )
+        return refuse(
+          "L'organisation de destination a changé. Rien n'a été ajouté.",
+        );
       const result =
         toolName === "list_tables"
           ? await listTables(configuration, args, timeoutMs, arret)
@@ -1608,6 +1684,7 @@ async function appeler(
                 args,
                 timeoutMs,
                 arret,
+                addScope,
               );
       return spaces.scoped
         ? {
