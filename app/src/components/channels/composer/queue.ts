@@ -62,6 +62,8 @@ import type { ComposerDraft } from "./draft";
 export type QueuedMessage = {
   /** Question affichée lors de la mise en attente hors ligne (#1125). */
   questionId?: string;
+  /** #1113 : /respond a fermé la question. Seule la personne peut reprendre. */
+  questionClosed?: boolean;
   /**
    * Minted by the caller, because taking one back needs a handle that survives the list changing
    * around it and the text will not do: two identical corrections are two entries.

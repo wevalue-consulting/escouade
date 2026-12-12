@@ -19,7 +19,10 @@ import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import {
+  forgetOfflineOutbox,
+  waitingIn,
+} from "@/components/channels/composer/offline-outbox";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   type AgentChannel,
@@ -1194,46 +1197,118 @@ test("#1113 : une réponse déjà en file sur le serveur ne repart pas au retour
   }
 });
 
-test("#1113 : une réponse partie au retour du réseau reste en attente après un refus de lecture", async () => {
-  const pending = Promise.withResolvers<void>();
-  question = pending.promise;
-  outcome = "continueHere";
-  function network(online: boolean) {
+test.each(["sur place", "après navigation", "retour tardif hors du fil"])(
+  "#1113 : une réponse partie au retour du réseau reste en attente après un refus de lecture (%s)",
+  async (where) => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    function network(online: boolean) {
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        get: () => online,
+      });
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    }
+    try {
+      const { view, user, field, masquer, reessayer, router } =
+        await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await act(async () => network(false));
+      await user.type(field, "Mardi{Enter}");
+      await view.findByText("Mardi");
+      expect(answers).toHaveLength(0);
+      await act(async () => network(true));
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await masquer(403);
+      const leave = async () => {
+        await act(() => router.navigate({ to: "/" }));
+        await view.findByText("Home page");
+      };
+      if (where === "retour tardif hors du fil") {
+        await leave();
+        pending.resolve();
+        await waitFor(() => expect(waitingIn(channel.id)?.held).toBe(true));
+        lecture = 200;
+      } else {
+        pending.resolve();
+        await waitFor(() =>
+          expect(view.container.textContent).toContain(
+            "The question is closed",
+          ),
+        );
+        await reessayer();
+        if (where === "après navigation") await leave();
+      }
+      if (where !== "sur place") {
+        await act(async () => router.history.back());
+        await view.findByText("Compte rendu confidentiel");
+        await waitFor(() => expect(joins).toBe(2));
+      }
+      expect(await view.findByText("Mardi")).toBeTruthy();
+      expect(
+        view.queryByText(/waiting answer belongs to another question/),
+      ).toBeNull();
+      await act(async () => {
+        signalActivite(false);
+        network(false);
+        network(true);
+      });
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      expect(answers).toHaveLength(1);
+      await user.type(
+        view.getByRole("textbox", { name: "Message" }),
+        "matin{Enter}",
+      );
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mardi\nmatin");
+      expect(answers).toHaveLength(1);
+    } finally {
+      pending.resolve();
+      network(true);
+    }
+  },
+);
+
+test("#1125 : rouvrir le fil après un refus ne renvoie pas la réponse hors ligne", async () => {
+  question = Promise.resolve();
+  const network = (online: boolean) => {
     Object.defineProperty(window.navigator, "onLine", {
       configurable: true,
-      get: () => online,
+      value: online,
     });
     window.dispatchEvent(new Event(online ? "online" : "offline"));
-  }
+  };
   try {
-    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    const { view, user, field, router } = await sujetOuvert();
     await view.findByText("Quelle date ?");
     await act(async () => network(false));
     await user.type(field, "Mardi{Enter}");
     await view.findByText("Mardi");
-    expect(answers).toHaveLength(0);
     await act(async () => network(true));
-    await waitFor(() => expect(answers).toHaveLength(1));
-    await masquer(403);
-    pending.resolve();
-    await waitFor(() =>
-      expect(view.container.textContent).toContain("The question is closed"),
-    );
-    await reessayer();
-    expect(await view.findByText("Mardi")).toBeTruthy();
+    await view.findByText(refused);
+    expect(answers).toHaveLength(1);
+    await act(() => router.navigate({ to: "/" }));
+    await view.findByText("Home page");
+    await act(async () => router.history.back());
+    await view.findByText("Compte rendu confidentiel");
+    await waitFor(() => expect(joins).toBe(2));
+    await view.findByText("Mardi");
     await act(async () => {
-      signalActivite(false);
       network(false);
       network(true);
     });
-    expect([runs, activities, starts]).toEqual([0, 0, 0]);
     expect(answers).toHaveLength(1);
-    await user.type(field, "matin{Enter}");
-    await waitFor(() => expect(runs).toBe(1));
-    expect(lastWords).toBe("Mardi\nmatin");
-    expect(answers).toHaveLength(1);
+    expect(runs).toBe(0);
+    outcome = "queued";
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "matin{Enter}",
+    );
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1]).toMatchObject({ response: "Mardi\nmatin" });
+    expect(runs).toBe(0);
   } finally {
-    pending.resolve();
     network(true);
   }
 });

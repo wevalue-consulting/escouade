@@ -316,7 +316,10 @@ export function ConversationView({
     const next = reduceQueue(queuedRef.current, action);
     queuedRef.current = next.queue;
     setQueued(next.queue);
-    if (next.queue.length === 0) waitsForNetwork.current = false;
+    if (next.queue.length === 0) {
+      waitsForNetwork.current = false;
+      if (action.type === "remove") heldBack.current = false;
+    }
     // Only on an actual drop, so a settle or a remove that let go of nothing does not hand the
     // composer a fresh empty array it has no reason to react to.
     if (next.droppedAttachments.length > 0) {
@@ -470,17 +473,34 @@ export function ConversationView({
   // #1125 : vérifier aussi les messages confiés à l'onglet quand la
   // conversation a été quittée. Une ancienne réponse reste retirable.
   const otherQuestion = (message: QueuedMessage) =>
-    message.questionId !== undefined && message.questionId !== questionId;
+    message.questionId !== undefined &&
+    message.questionId !== questionId &&
+    !(message.questionClosed && questionId === undefined);
+  const staleAnswer = queued.some(otherQuestion);
   const start = async (
     draft: ComposerDraft,
     carried?: readonly QueuedMessage[],
+    explicit = false,
   ) => {
     if (outboxFrom !== outboxSession()) return;
     if (carried?.some(otherQuestion)) throw new Error("Question changed");
+    // Les copies préparées pour une éventuelle restitution suivent la file
+    // même si la vue disparaît avant le retour de /respond.
+    const closed = carried?.some((message) => message.questionClosed);
+    const watch = closed && explicit ? watchAnswer?.() : undefined;
+    if (closed && !watch) throw new Error("Confirmation required");
+    if (watch) draft.checkConfirmedAnswer = watch.check;
+    if (carried?.some((message) => message.questionId)) {
+      draft.onQuestionClosed = (id) => {
+        for (const message of carried)
+          if (message.questionId === id) message.questionClosed = true;
+      };
+    }
     setRunning(true);
     try {
       await onSubmit(draft);
     } finally {
+      watch?.unsubscribe();
       setRunning(false);
     }
   };
@@ -506,7 +526,7 @@ export function ConversationView({
         if (!isOnline()) waitsForNetwork.current = true;
         return undefined;
       }
-      const started = startRef.current(next.run, next.restoreIfRunFails);
+      const started = startRef.current(next.run, next.restoreIfRunFails, true);
       /*
        * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
        * which is the same shape the drain effect below answers, and with the same line.
@@ -579,14 +599,22 @@ export function ConversationView({
        * to it, a button inside a rendered card — so the retry is always something a person did,
        * never this effect trying again on its own.
        */
-      heldBack.current = false;
+      // La jonction lors de la réouverture peut aussi lever inFlight.
+      // Elle ne confirme jamais une réponse refusée ou interrompue.
+      if (!queuedRef.current.some((message) => message.questionId))
+        heldBack.current = false;
       return;
     }
     // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
     if (!online || claiming || outboxFrom !== outboxSession()) {
       return;
     }
-    if (disabled || heldBack.current || queuedRef.current.length === 0) {
+    if (
+      disabled ||
+      staleAnswer ||
+      heldBack.current ||
+      queuedRef.current.length === 0
+    ) {
       return;
     }
     const writtenOffline = waitsForNetwork.current;
@@ -653,6 +681,7 @@ export function ConversationView({
     online,
     outboxFrom,
     restoreFailedRun,
+    staleAnswer,
   ]);
 
   /*
@@ -862,7 +891,7 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
-        {queued.some(otherQuestion) ? (
+        {staleAnswer ? (
           <p role="status" className="pb-2 text-sm">
             {t(
               "Une réponse en attente concerne une autre question. Retirez-la avant de poursuivre.",
@@ -934,6 +963,7 @@ export function ConversationView({
         )}
         <Composer
           questionId={questionId}
+          sendBlocked={staleAnswer}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}

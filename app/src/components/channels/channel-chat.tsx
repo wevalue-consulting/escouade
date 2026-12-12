@@ -1865,6 +1865,7 @@ export function ChannelChat({
     /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
     queueMessageId?: string,
     form?: HTMLFormElement,
+    onQuestionClosed?: (id: string) => void,
   ) => {
     if (!asked || session !== outboxSession()) return;
     const queued = queueMessageId !== undefined;
@@ -1907,6 +1908,7 @@ export function ChannelChat({
         agent.setMessages([...agent.messages, sent]);
         return;
       }
+      onQuestionClosed?.(asked.id);
       // /respond a fermé la question sans enregistrer le texte. Vérifier
       // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
       checkAnswer();
@@ -2327,7 +2329,13 @@ export function ChannelChat({
                  */
                 const queued = draft.messageId !== undefined;
                 if (asked) {
-                  await answerTo(draft.text, asked, draft.messageId);
+                  await answerTo(
+                    draft.text,
+                    asked,
+                    draft.messageId,
+                    undefined,
+                    draft.onQuestionClosed,
+                  );
                   return;
                 }
                 /*

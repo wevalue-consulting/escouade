@@ -41,6 +41,8 @@ export type ComposerDraft = {
    * enregistré un message parti avant que l'onglet ait pu le dire. Absent d'un message tapé.
    */
   messageId?: string;
+  /** #1125 : le serveur a fermé la question, même si le tour échoue ensuite. */
+  onQuestionClosed?: (id: string) => void;
   /** Reprise manuelle d'une réponse dont la question est déjà fermée. */
   checkConfirmedAnswer?: () => void;
 };

@@ -232,6 +232,8 @@ export type ComposerProps = {
    * say what is missing. Unlike `disabled`, it does not stop anybody writing.
    */
   onSendHeld?: () => void;
+  /** Une réponse précédente attend un retrait. La saisie reste ouverte. */
+  sendBlocked?: boolean;
   /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
   onDraftChange?: (active: boolean) => void;
   /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
@@ -430,6 +432,7 @@ export function Composer({
   onStop,
   disabled = false,
   onSendHeld,
+  sendBlocked = false,
   onDraftChange,
   restoreQuestionnaire,
   pending = false,
@@ -1369,6 +1372,7 @@ export function Composer({
       if (
         (!firstFile?.file && !canSendDraft(submitted)) ||
         overCap(submitted) ||
+        sendBlocked ||
         disabled ||
         dictation.session.getSnapshot().phase !== "idle"
       ) {
@@ -1561,6 +1565,7 @@ export function Composer({
       onQueueToServer,
       queueBehindServer,
       onSendHeld,
+      sendBlocked,
       onSubmit,
       onAnswer,
       releaseStagedRows,
@@ -1635,6 +1640,7 @@ export function Composer({
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
   const canSend =
+    !sendBlocked &&
     !disabled &&
     !dictation.busy &&
     !dictation.live.active &&
@@ -1650,6 +1656,7 @@ export function Composer({
       ? t("Écoute…", "Listening…")
       : t("Confiez une tâche ou posez une question", "Ask anything");
   const canSendRecording =
+    !sendBlocked &&
     !disabled &&
     !tooManyStaged &&
     !draft.attachments.some(

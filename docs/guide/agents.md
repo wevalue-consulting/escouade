@@ -150,17 +150,24 @@ Si vous écriviez dans **Message**, ouvrez **Voir le texte mis de côté** pour
 relire ou copier le brouillon. Il reste dans cette page tant que vous ne
 l'effacez pas. Si la même question réapparaît, vous retrouvez ce brouillon dans
 son champ. Si la question a changé dans un fil avant le retour du réseau,
-l'ancienne réponse reste en attente. Copiez-la si besoin, puis choisissez
-**Retirer** avant d'envoyer votre nouvelle réponse.
+l'ancienne réponse reste en attente. Vous pouvez déjà écrire la nouvelle
+réponse. Elle reste dans **Message**, même si vous appuyez sur **Entrée**.
+Copiez l'ancienne réponse si besoin, choisissez **Retirer**, puis envoyez la
+nouvelle. Vous pouvez aussi le faire avant le retour du réseau.
 
 En tête-à-tête, il peut arriver que la question se ferme juste avant une coupure.
 Si votre réponse n'a pas pu partir vers le collègue IA, un message vous le précise.
 Une fois le fil accessible, retrouvez vos mots dans la zone de saisie ou dans la file
-d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente, choisissez
-**Envoyer les messages en attente** pour la renvoyer avec les messages suivants.
-Si le fil redevient inaccessible pendant cet envoi, vos messages restent en attente
-jusqu'à votre prochain clic. Recharger le fil ou l'ouvrir dans un autre onglet ne
-renvoie pas la réponse.
+d'attente. Relisez-les avant de poursuivre. Si la réponse est en attente sur le serveur,
+choisissez **Envoyer les messages en attente** pour la renvoyer avec les messages
+suivants. Si le fil redevient inaccessible pendant cet envoi, vos messages restent
+en attente jusqu'à votre prochain clic.
+
+Si vous aviez répondu hors ligne, votre réponse interrompue attend dans cet
+onglet. Revenir au fil depuis l'accueil ne l'envoie pas. Pour la reprendre,
+envoyez la suite dans **Message** une fois le réseau rétabli. Pour la remplacer,
+choisissez d'abord **Retirer**. Fermer ou recharger cet onglet perd la réponse
+hors ligne.
 
 Si le formulaire reste ouvert après un échec, corrigez votre réponse directement
 dans ce formulaire. Si la coupure masque ensuite le formulaire, vous retrouverez

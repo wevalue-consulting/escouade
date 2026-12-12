@@ -20,6 +20,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { approvalsKey } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
@@ -392,6 +393,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetOfflineOutbox();
   queryClient.clear();
   open = true;
   history = ASKED;
@@ -863,53 +865,75 @@ test.each([true, false])(
   },
 );
 
-test("#1125 : au retour du réseau, la réponse libre du fil vise encore sa question", async () => {
-  const view = conversation();
-  const user = userEvent.setup({ document });
-  await view.findByRole("region", { name: /waiting on your answer/ });
-  await view.findByText("Find weekend plans");
-  const field = view.getByRole("textbox", { name: "Message" });
-  const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
-  const network = (online: boolean) => {
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: online,
-    });
-    window.dispatchEvent(new Event(online ? "online" : "offline"));
-    onlineManager.setOnline(online);
-  };
-  try {
-    act(() => network(false));
-    await user.type(field, "Paris{Enter}");
-    await waitFor(() => expect(field.textContent).toBe(""));
-    expect(answers).toEqual([]);
+test.each(["avant", "après"])(
+  "#1125 : retrait de la réponse remplacée %s le retour du réseau",
+  async (order) => {
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    await view.findByText("Find weekend plans");
+    const field = view.getByRole("textbox", { name: "Message" });
+    const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    const network = (online: boolean) => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: online,
+      });
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+      onlineManager.setOnline(online);
+    };
+    try {
+      act(() => network(false));
+      await user.type(field, "Paris{Enter}");
+      await waitFor(() => expect(field.textContent).toBe(""));
+      expect(answers).toEqual([]);
 
-    act(replaceQuestion);
-    await view.findByText("Prénom ?");
-    await user.type(field, "Ada");
-    await act(async () => {
-      network(true);
-      await queryClient.resumePausedMutations();
-    });
-    await view.findByText(/waiting answer belongs to another question/);
-    expect(answers).toEqual([]);
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(field.textContent).toBe("Ada");
-    await user.click(view.getByRole("button", { name: "Send message" }));
-    expect(answers).toEqual([]);
-    expect(field.textContent).toBe("Ada");
-    await user.click(
-      await view.findByRole("button", { name: "Remove queued message: Paris" }),
-    );
-    await user.click(view.getByRole("button", { name: "Send message" }));
-    await waitFor(() =>
-      expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
-    );
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(runs).toEqual([]);
-  } finally {
-    act(() => network(true));
-    if (previous) Object.defineProperty(navigator, "onLine", previous);
-    else Reflect.deleteProperty(navigator, "onLine");
-  }
-});
+      act(replaceQuestion);
+      await view.findByText("Prénom ?");
+      await user.type(field, "Ada{Enter}");
+      await view.findByText(/waiting answer belongs to another question/);
+      expect(field.textContent).toBe("Ada");
+      const remove = async () => {
+        await user.click(
+          await view.findByRole("button", {
+            name: "Remove queued message: Paris",
+          }),
+        );
+        expect(
+          view.queryByText(/waiting answer belongs to another question/),
+        ).toBeNull();
+        await user.click(view.getByRole("button", { name: "Send message" }));
+      };
+      if (order === "avant") {
+        await remove();
+        await view.findByText("Ada");
+        expect(answers).toEqual([]);
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (order === "après") {
+        await view.findByText(/waiting answer belongs to another question/);
+        expect(answers).toEqual([]);
+        expect(field.textContent).toBe("Ada");
+        await remove();
+      }
+      await waitFor(() =>
+        expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
+      );
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await act(async () => {
+        network(false);
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      expect(answers).toHaveLength(1);
+      expect(runs).toEqual([]);
+    } finally {
+      act(() => network(true));
+      if (previous) Object.defineProperty(navigator, "onLine", previous);
+      else Reflect.deleteProperty(navigator, "onLine");
+    }
+  },
+);
