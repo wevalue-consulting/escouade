@@ -181,9 +181,8 @@ export function calendarBusy(
     requested.map((address) => [address.toLowerCase(), address]),
   );
   if (askedById.size !== requested.length) return null;
-  // graphDateTime envoie les bornes à la seconde.
-  const start = Math.floor(span.start.getTime() / 1000) * 1000;
-  const end = Math.floor(span.end.getTime() / 1000) * 1000;
+  const start = span.start.getTime();
+  const end = span.end.getTime();
   const seen = new Set<string>();
   const busy: [number, number][] = [];
   const unknown: (string | undefined)[] = [];

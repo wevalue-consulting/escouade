@@ -112,6 +112,7 @@ const fake = startFakeMicrosoft({
     },
   },
   freeBusy: {
+    "libre@example.test": [],
     "collegue@example.test": [
       { start: "2026-12-07T11:00:00Z", end: "2026-12-07T12:00:00Z" },
     ],
@@ -391,12 +392,102 @@ describe("l'agenda", () => {
     }
   });
 
+  test("refuse avant Graph toute borne impossible, ambiguë ou plus précise que la milliseconde", async () => {
+    const before = fake.requests.length;
+    for (const invalid of [
+      "2026-02-31T08:00:00Z",
+      "2026-02-29T00:30:00+02:00",
+      "2026-03-01",
+      "2026-03-01T08:00:00",
+      "2026-03-01T24:00:00Z",
+      "2026-03-01T08:00:00+01:60",
+      "2026-03-01T08:00:00.0000001Z",
+    ]) {
+      for (const tool of ["list_events", "find_free_slots", "create_event"]) {
+        for (const field of ["start", "end"]) {
+          const result = await callTool(alice, tool, {
+            start: "2026-02-27T00:00:00Z",
+            end: "2026-03-05T00:00:00Z",
+            subject: "Point",
+            durationMinutes: 60,
+            [field]: invalid,
+          });
+          expect(result.isError).toBe(true);
+        }
+      }
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("seules les durées entières de 5 à 480 minutes sont admises", async () => {
+    const tool = (await listTools(alice)).find(
+      (candidate) => candidate.name === "find_free_slots",
+    );
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        durationMinutes: { type: "integer", minimum: 5, maximum: 480 },
+      },
+    });
+    const before = fake.requests.length;
+    for (const durationMinutes of [4, 60.01, 481, "60"]) {
+      const result = await callTool(alice, "find_free_slots", {
+        start: "2026-12-07T08:00:00Z",
+        end: "2026-12-07T09:00:00.900Z",
+        durationMinutes,
+        attendees: ["collegue@example.test"],
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).not.toContain("→");
+    }
+    expect(fake.requests.length).toBe(before);
+    for (const durationMinutes of [5, 480]) {
+      const result = await callTool(bruno, "find_free_slots", {
+        start: "2026-12-07T08:00:00Z",
+        end: "2026-12-07T16:00:00Z",
+        durationMinutes,
+      });
+      expect(result.text).toContain("08:00:00.000Z →");
+    }
+  });
+
+  test("les deux lectures et le calcul utilisent les mêmes secondes UTC à cheval sur le 29 février", async () => {
+    const result = await callTool(bruno, "find_free_slots", {
+      start: "2028-02-29T00:59:59.900+01:30",
+      end: "2028-02-28T20:30:00.900-04:00",
+      durationMinutes: 60,
+      attendees: ["libre@example.test"],
+    });
+    expect(fake.requests.at(-2)?.query).toMatchObject({
+      startDateTime: "2028-02-28T23:30:00.000Z",
+      endDateTime: "2028-02-29T00:30:00.000Z",
+    });
+    expect(fake.requests.at(-1)?.body).toMatchObject({
+      startTime: { dateTime: "2028-02-28T23:30:00", timeZone: "UTC" },
+      endTime: { dateTime: "2028-02-29T00:30:00", timeZone: "UTC" },
+    });
+    expect(result.text).toBe(
+      "- 2028-02-28T23:30:00.000Z → 2028-02-29T00:30:00.000Z",
+    );
+    for (const [start, end] of [
+      ["2028-02-28T23:30:00.001Z", "2028-02-29T00:30:00.900Z"],
+      ["2028-02-28T23:30:00Z", "2028-02-29T00:29:59.999Z"],
+    ]) {
+      const tooShort = await callTool(bruno, "find_free_slots", {
+        start,
+        end,
+        durationMinutes: 60,
+        attendees: ["libre@example.test"],
+      });
+      expect(tooShort.text).not.toContain("→");
+    }
+  });
+
   test("propose des créneaux où la personne et ses collègues sont libres", async () => {
     const result = await callTool(alice, "find_free_slots", {
       start: "2026-12-07T08:00:00Z",
       end: "2026-12-07T13:00:00Z",
       durationMinutes: 60,
-      attendees: ["collegue@example.test", "inconnu@example.test"],
+      attendees: ["collegue@example.test"],
     });
     expect(result.isError).toBe(false);
     // 9-10 pris par Alice, 11-12 par la collègue ; « libre » ne bloque rien.
@@ -411,6 +502,19 @@ describe("l'agenda", () => {
     );
     expect(result.text).not.toContain("T09:00:00.000Z → 2026-12-07T10");
     expect(result.text).not.toContain("T11:00:00.000Z → 2026-12-07T12");
+    expect(result.identifiers).toEqual({
+      attendees: ["collegue@example.test"],
+    });
+  });
+
+  test("aucun créneau quand un seul des deux invités reste inconnu", async () => {
+    const result = await callTool(alice, "find_free_slots", {
+      start: "2026-12-07T08:00:00Z",
+      end: "2026-12-07T13:00:00Z",
+      durationMinutes: 60,
+      attendees: ["collegue@example.test", "inconnu@example.test"],
+    });
+    expect(result.text).not.toContain("→");
     expect(result.text).toContain(
       "Free/busy unknown for: inconnu@example.test",
     );

@@ -9,6 +9,7 @@ import {
 } from "@openbot/shared/attachments";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { productName } from "@openbot/shared/product-name";
+import { z } from "zod";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   officeToolResult,
@@ -127,6 +128,18 @@ const MAX_AUDITED_IDS = 50;
  */
 const MAX_GRAPH_ERROR_BODY_CHARS = 20_000;
 
+const windowFields = {
+  start: {
+    type: "string",
+    description:
+      "Start, ISO 8601 with Z or an explicit offset, e.g. 2026-12-07T08:00:00+01:00. At most millisecond precision.",
+  },
+  end: {
+    type: "string",
+    description: `End, ISO 8601 with Z or an explicit offset, at most millisecond precision. Must be after start and within ${MAX_WINDOW_DAYS} days.`,
+  },
+};
+
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_recent_mail",
@@ -200,12 +213,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description:
-            "Start of the window, ISO 8601 with a time zone, e.g. 2026-12-07T08:00:00+01:00.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields,
       },
       required: ["start", "end"],
     },
@@ -213,18 +221,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_free_slots",
     description:
-      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). Uses the person's calendar and their colleagues' free/busy. Times in UTC. Reads only.",
+      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). All requested calendars must be readable. Times in UTC. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description: "Start of the window, ISO 8601.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields,
         durationMinutes: {
-          type: "number",
-          description: "How long the meeting lasts, in minutes.",
+          type: "integer",
+          minimum: 5,
+          maximum: 480,
+          description:
+            "Meeting length in whole minutes, 5 to 480. Fractions are rejected.",
         },
         attendees: {
           type: "array",
@@ -242,11 +249,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       type: "object",
       properties: {
         subject: { type: "string", description: "The event's title." },
-        start: {
-          type: "string",
-          description: "Start, ISO 8601 with a time zone.",
-        },
-        end: { type: "string", description: "End, ISO 8601 with a time zone." },
+        ...windowFields,
         attendees: {
           type: "array",
           items: { type: "string" },
@@ -445,13 +448,21 @@ function addresses(
   return { ok: true, list };
 }
 
-/** Un instant ISO 8601 venu du modèle, ou null. Sans fuseau, il est lu en UTC. */
+// Vérifier le jour civil avant la conversion en UTC. Date seule reporte
+// le 31 février en mars et tronque les fractions de milliseconde.
+const zonedDateTime = z.iso.datetime({ offset: true });
 function instant(value: unknown): Date | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const text = value.trim();
-  const withZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
-  const date = new Date(withZone);
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (typeof value !== "string") return null;
+  const text = value
+    .trim()
+    .replace(/z$/, "Z")
+    .replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  if (!zonedDateTime.safeParse(text).success || /\.\d{3}0*[1-9]/.test(text))
+    return null;
+  const date = new Date(text);
+  // Graph reçoit une année à quatre chiffres, même après le décalage.
+  const year = date.getUTCFullYear();
+  return year >= 1 && year <= 9999 ? date : null;
 }
 
 /** Une fenêtre de temps valide, ou l'erreur à rendre au modèle. */
@@ -461,7 +472,11 @@ export function timeWindow(
   const start = instant(args.start);
   const end = instant(args.end);
   if (!start || !end) {
-    return { ok: false, message: "start and end must be ISO 8601 date-times." };
+    return {
+      ok: false,
+      message:
+        "start and end must be ISO 8601 date-times with a valid calendar date, Z or an explicit offset, and at most millisecond precision.",
+    };
   }
   if (end.getTime() <= start.getTime()) {
     return { ok: false, message: "end must be after start." };
@@ -1251,20 +1266,22 @@ async function appeler(
       typeof args.durationMinutes === "number"
         ? args.durationMinutes
         : Number.NaN;
-    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 8 * 60) {
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 8 * 60) {
       return failure(
-        "durationMinutes must be a number of minutes between 5 and 480.",
+        "durationMinutes must be a whole number of minutes between 5 and 480.",
       );
     }
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
 
-    const own = await eventsBetween(
-      connection,
-      span.start,
-      span.end,
-      BUSY_PAGE_SIZE,
-    );
+    // getSchedule reçoit des secondes entières. Resserre la période vers
+    // l’intérieur pour interroger et comparer tous les agendas aux mêmes bornes.
+    const start = new Date(Math.ceil(span.start.getTime() / 1000) * 1000);
+    const end = new Date(Math.floor(span.end.getTime() / 1000) * 1000);
+    const durationMs = minutes * 60_000;
+    if (end.getTime() - start.getTime() < durationMs)
+      return asResult("The requested duration does not fit in this window.");
+    const own = await eventsBetween(connection, start, end, BUSY_PAGE_SIZE);
     if (!own.ok) return failure(own.message);
     if (own.more)
       return failure(
@@ -1285,8 +1302,8 @@ async function appeler(
         {
           body: {
             schedules: people.list,
-            startTime: graphDateTime(span.start),
-            endTime: graphDateTime(span.end),
+            startTime: graphDateTime(start),
+            endTime: graphDateTime(end),
             availabilityViewInterval: VIEW_MINUTES,
           },
           prefer: 'outlook.timezone="UTC"',
@@ -1294,7 +1311,7 @@ async function appeler(
       );
       if (!schedule.ok) return failure(schedule.message);
       const response = await calendarResponse(schedule.response);
-      const calendars = calendarBusy(response, people.list, span);
+      const calendars = calendarBusy(response, people.list, { start, end });
       if (!calendars) {
         const failed = unavailableAttendees(response, people.list);
         const detail = failed.length
@@ -1309,27 +1326,18 @@ async function appeler(
         unknown.push(address ? markdownText(address) : "(someone)");
     }
 
-    // Une erreur non attribuable ne permet même pas de savoir quel calendrier manque.
-    const unidentified = unknown.includes("(someone)");
-    const slots = unidentified
-      ? []
-      : freeSlots(span.start, span.end, minutes * 60_000, busy);
-    const lines = slots.map(
-      ([from, to]) =>
-        `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
-    );
-    if (unidentified)
-      lines.push(
-        "The calendar error could not be matched to an attendee. Do not propose a time.",
-      );
-    else if (slots.length === 0)
-      lines.push("No slot in this window suits everybody.");
+    const lines: string[] = [];
     if (unknown.length > 0) {
-      if (slots.length)
-        lines.unshift(
-          "These times cover only the calendars that could be checked. Do not claim that everybody is available.",
+      lines.push(
+        "Availability could not be verified for everyone. Do not propose a time.",
+        `Free/busy unknown for: ${unknown.join(", ")}.`,
+      );
+    } else {
+      for (const [from, to] of freeSlots(start, end, durationMs, busy))
+        lines.push(
+          `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
         );
-      lines.push(`Free/busy unknown for: ${unknown.join(", ")}.`);
+      if (!lines.length) lines.push("No slot in this window suits everybody.");
     }
     return {
       text: lines.join("\n"),
