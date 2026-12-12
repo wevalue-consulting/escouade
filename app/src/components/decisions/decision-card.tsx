@@ -184,13 +184,7 @@ export function DecisionCard({
   // même si une autre demande arrive. Ne jamais laisser un chiffre invalide
   // atteindre le raccourci global d'une carte qui aurait plus de choix.
   const optionKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (
-      (pickFirst && !keyed) ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      isComposing(event)
-    )
+    if (event.altKey || event.ctrlKey || event.metaKey || isComposing(event))
       return;
     if (event.key !== "Enter" && !/^[0-9]$/.test(event.key)) return;
     const button = event.currentTarget instanceof HTMLButtonElement;
@@ -209,7 +203,7 @@ export function DecisionCard({
     }
     event.stopPropagation();
     event.preventDefault();
-    if (submitting || !waiting || (!pickFirst && event.repeat)) return;
+    if (submitting || !waiting || event.repeat) return;
     if (button && !keyed) {
       cancelChoice();
       return;
@@ -397,6 +391,7 @@ export function DecisionCard({
                     disabled={submitting}
                     name={id}
                     onChange={() => pick(OTHER)}
+                    onKeyDown={optionKey}
                     type="radio"
                     value={OTHER}
                   />
@@ -427,11 +422,7 @@ export function DecisionCard({
               </p>
             ) : null}
             <div className="flex justify-end px-4 py-2.5">
-              <Button
-                disabled={!canSend}
-                onClick={send}
-                onKeyDown={pickFirst ? undefined : optionKey}
-              >
+              <Button disabled={!canSend} onClick={send} onKeyDown={optionKey}>
                 {submitting
                   ? t("Envoi…", "Sending…")
                   : picked === undefined

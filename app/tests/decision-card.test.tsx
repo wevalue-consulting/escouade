@@ -202,3 +202,31 @@ for (const from of ["radio", "button", "page"]) {
     });
   }
 }
+
+for (const delayed of [false, true])
+  for (const words of [false, true])
+    for (const shiftKey of [false, true]) {
+      test(`une question ne donne pas la main à une autre (arrivée tardive ${delayed}, texte ${words}, Maj ${shiftKey})`, async () => {
+        const first: [string, string][] = [];
+        const second: [string, string][] = [];
+        const pair = (show: boolean) => (
+          <>
+            {card(first, { title: "Request A", other: true })}
+            {show ? card(second, { title: "Request B", other: true }) : null}
+          </>
+        );
+        const view = render(pair(!delayed));
+        const user = userEvent.setup({ document });
+        if (words) await user.type(view.getAllByRole("textbox")[0]!, "Wait");
+        const button = view.getAllByRole("button")[0]!;
+        button.focus();
+        if (delayed) view.rerender(pair(true));
+        expect(document.activeElement).toBe(button);
+        const event = { key: "1", code: "Digit1", shiftKey };
+        fireEvent.keyDown(button, event);
+        fireEvent.keyUp(button, event);
+        await user.keyboard("{Enter}");
+        expect(second).toEqual([]);
+        expect(first).toEqual([]);
+      });
+    }
