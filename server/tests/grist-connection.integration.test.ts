@@ -28,6 +28,7 @@ import {
 import { createDatabase } from "../src/db/client";
 import {
   agents,
+  approvalRequests,
   auditEvents,
   credentials,
   mcpServers,
@@ -942,6 +943,30 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       }
     });
   }
+
+  test("une attente Grist close par l’exploitant ne relit pas la ligne au rejeu du même appel", async () => {
+    const continuation = inConversation("update_records", update);
+    await expect(callIn(continuation)).rejects.toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("Carte absente");
+    // Même état que la commande à l’arrêt, sans toucher au mode de la base de cette suite.
+    await database
+      .update(approvalRequests)
+      .set({
+        action: sql`${approvalRequests.action} || '{"gristClosedByOperator":true}'::jsonb`,
+        status: "completed",
+        completedAt: new Date(),
+        result: { content: "close", error: "close" },
+      })
+      .where(eq(approvalRequests.id, request.id));
+    const avant = fake.requests.length;
+    await expect(callIn(continuation)).rejects.toBeInstanceOf(
+      PluginRefusedError,
+    );
+    expect(fake.requests.slice(avant)).toEqual([]);
+  });
 
   async function approve() {
     const continuation = inConversation("update_records", update);
