@@ -9,6 +9,7 @@ import {
   TAB_TURN_HEARTBEAT_MS,
 } from "@openbot/shared/file-d-attente";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
 import {
   claimQueue,
@@ -16,7 +17,10 @@ import {
   queueMessageMutationOptions,
   removeQueuedMessageMutationOptions,
 } from "@/lib/channels/mutations";
-import { channelQueueQueryOptions } from "@/lib/channels/queries";
+import {
+  channelQueueQueryOptions,
+  QUEUE_REREAD_WHILE_WORKING_MS,
+} from "@/lib/channels/queries";
 import { newId } from "@/lib/new-id";
 import type { ComposerDraft } from "./draft";
 import { outboxSession } from "./offline-outbox";
@@ -216,6 +220,47 @@ export function useServerQueue(
   const filters = { queryKey: options.queryKey };
   const add = useMutation(queueMessageMutationOptions(queryClient));
   const remove = useMutation(removeQueuedMessageMutationOptions(queryClient));
+  // Après une lecture ambiguë, redemander la restitution, jamais le tour.
+  // Le serveur ne touche qu'aux lignes encore « sent » sous ce messageId.
+  // La restitution peut elle-même notifier la file. En cas de coupure répétée,
+  // limiter les tentatives au rythme de la relecture périodique.
+  const release = queue.data?.release;
+  const releasing = useRef<{ messageId: string; retryAt: number } | null>(null);
+  useEffect(() => {
+    if (
+      !enabled ||
+      !release?.checks ||
+      release.session !== outboxSession() ||
+      (releasing.current?.messageId === release.messageId &&
+        performance.now() < releasing.current.retryAt)
+    )
+      return;
+    const { messageId } = release;
+    const attempt = { messageId, retryAt: Infinity };
+    releasing.current = attempt;
+    void (async () => {
+      try {
+        const confirmed = await finishQueueClaim(channelId, messageId, false);
+        if (!confirmed || release.session !== outboxSession()) return;
+        const key = channelQueueQueryOptions(channelId).queryKey;
+        if (queryClient.getQueryData(key)?.release?.messageId !== messageId)
+          return;
+        // La prise reste invisible jusqu'à la lecture postérieure à l'accusé.
+        const filters = { queryKey: key };
+        await queryClient.cancelQueries(filters);
+        if (release.session !== outboxSession()) return;
+        queryClient.setQueryData(key, (current) =>
+          current?.release?.messageId === messageId
+            ? { messages: current.messages, working: current.working }
+            : current,
+        );
+        await queryClient.invalidateQueries(filters);
+      } finally {
+        attempt.retryAt = performance.now() + QUEUE_REREAD_WHILE_WORKING_MS;
+      }
+    })();
+  }, [channelId, enabled, queryClient, release]);
+
   /*
    * Sans première lecture (un serveur sans cette route), la file de l'onglet garde son rôle.
    * Si une relecture échoue, l'ancienne file reste utile : une prise peut attendre la confirmation
@@ -224,14 +269,17 @@ export function useServerQueue(
   if (!enabled || !Array.isArray(queue.data?.messages)) return undefined;
   // #1103 : garder les lignes de la prise dans leur état « sent », invisible et non
   // retirable. Le serveur ne renvoie que « pending » et « read » à la lecture.
-  // Une lecture réussie remplace donc cette marque, même si la file est vide.
-  const remember = (claim: ClaimWire) => {
+  // Sans accusé de restitution, une lecture vide ne suffit pas à lever la marque.
+  const remember = (claim: ClaimWire, uncertain = false) => {
     const ids = new Set(claim.messages.map((message) => message.id));
     queryClient.setQueryData(
       options.queryKey,
       (current) =>
         current && {
           ...current,
+          ...(uncertain && {
+            release: { messageId: claim.messageId, session, checks: 0 },
+          }),
           messages: [
             ...claim.messages,
             ...current.messages.filter((message) => !ids.has(message.id)),
@@ -280,16 +328,20 @@ export function useServerQueue(
     },
     finish: async (claim, settled) => {
       if (session !== outboxSession()) return;
-      // La perte de l'accusé ne doit pas annuler une relance déjà mise en file.
-      // Dans les deux cas, on s'en remet à la prochaine lecture du serveur.
-      await finishQueueClaim(channelId, claim.messageId, settled).catch(
-        () => undefined,
+      const confirmed = await finishQueueClaim(
+        channelId,
+        claim.messageId,
+        settled,
       );
       if (session !== outboxSession()) return;
       // Un évènement pendant le tour a pu effacer la prise. Après un échec,
       // seule une lecture postérieure à la restitution fait foi : hors ligne,
       // invalidateQueries peut se résoudre sans avoir obtenu la réponse.
-      if (!settled) remember(claim);
+      if (!settled) {
+        await queryClient.cancelQueries(filters);
+        if (session !== outboxSession()) return;
+        remember(claim, !confirmed);
+      }
       await queryClient.invalidateQueries(filters);
     },
   };

@@ -358,6 +358,11 @@ export function subjectListQueryOptions(agentId: string) {
  */
 export const QUEUE_REREAD_WHILE_WORKING_MS = 15_000;
 
+type CachedQueue = QueueWire & {
+  /** Restitution sans accusé et nombre de lectures qui ne l'ont pas confirmée. */
+  release?: { messageId: string; session: number; checks: number };
+};
+
 /**
  * Escouade (#427) : la file de la personne dans cette conversation, et si le serveur la sait au
  * travail. Relue quand la WebSocket des conversations dit que la file a changé, qu'un tour a
@@ -365,14 +370,14 @@ export const QUEUE_REREAD_WHILE_WORKING_MS = 15_000;
  * qu'un tour est en cours ou qu'une prise n'a pas pu être confirmée (#1103).
  */
 export function channelQueueQueryOptions(channelId: string) {
-  return queryOptions({
+  return queryOptions<CachedQueue>({
     queryKey: channelKeys.queue(channelId),
     refetchInterval: (query) =>
       query.state.data?.working ||
       query.state.data?.messages?.some((m) => m.state === "sent")
         ? QUEUE_REREAD_WHILE_WORKING_MS
         : false,
-    queryFn: async (): Promise<QueueWire> => {
+    queryFn: async ({ client: cache, queryKey }): Promise<CachedQueue> => {
       const response = await client(
         `/api/channels/${encodeURIComponent(channelId)}/queue`,
         {
@@ -382,7 +387,21 @@ export function channelQueueQueryOptions(channelId: string) {
           ),
         },
       );
-      return (await response.json()) as QueueWire;
+      const fresh = (await response.json()) as QueueWire;
+      const previous = cache.getQueryData<CachedQueue>(queryKey);
+      if (!previous?.release) return fresh;
+
+      // #1103 : le serveur cache les lignes « sent ». Même une lecture réussie
+      // peut donc précéder la restitution. Leur retour prouve que celle-ci a eu lieu,
+      // sinon on conserve la prise en plus des nouveaux messages.
+      const sent = previous.messages.filter((m) => m.state === "sent");
+      if (sent.some((m) => fresh.messages.some(({ id }) => id === m.id)))
+        return fresh;
+      return {
+        ...fresh,
+        messages: [...sent, ...fresh.messages],
+        release: { ...previous.release, checks: previous.release.checks + 1 },
+      };
     },
   });
 }

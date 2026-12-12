@@ -332,7 +332,8 @@ const premier: QueuedMessageWire = {
 
 function fileDuPremierMessage(recorded = false) {
   const pause: Record<string, Promise<void>> = {};
-  const failures = { reads: 0, release: false };
+  const failures = { reads: 0, release: false, gateway: false };
+  const releases: string[] = [];
   const duringClaim: QueuedMessageWire[] = [];
   let claims = 0;
   const client = new QueryClient({
@@ -385,11 +386,13 @@ function fileDuPremierMessage(recorded = false) {
           },
         });
       }
-      await pause[action];
       if (action === "release") {
+        releases.push(JSON.parse(String(init.body)).messageId);
+        await pause[releases.length === 1 ? "release" : "retry"];
         if (!recorded) messages.unshift(premier);
+        if (failures.gateway) return new NativeResponse(null, { status: 504 });
         if (failures.release) throw new TypeError("Accusé perdu");
-      }
+      } else await pause[action];
       return new NativeResponse(null, { status: 204 });
     },
     { preconnect: previous.preconnect },
@@ -400,6 +403,8 @@ function fileDuPremierMessage(recorded = false) {
     reads,
     pause,
     failures,
+    releases,
+    giveBack: () => messages.unshift(premier),
     duringClaim,
     observe: () =>
       renderHook(() => useServerQueue("c1", "fil", true), {
@@ -716,6 +721,77 @@ for (const offline of [true, false]) {
     });
   }
 }
+
+for (const gateway of [true, false]) {
+  test(`restitution tardive après ${gateway ? "504" : "coupure"} : une lecture vide ne permet ni relance ni dépassement`, async () => {
+    const { client, failures, posts, reads, releases, giveBack, restore } =
+      fileDuPremierMessage(true);
+    failures.gateway = gateway;
+    failures.release = !gateway;
+    const key = channelQueueQueryOptions("c1").queryKey;
+    try {
+      const view = ouvrirFil(client, true);
+      await waitFor(() => expect(reads).toEqual([[premier.id], []]));
+      await settleReactWork();
+      expect(view.retry()).toBeNull();
+      await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+      if (gateway) {
+        await type(view.container, "La suite");
+        await waitFor(() => expect(posts).toContain("add"));
+        await waitFor(() => expect(reads.at(-1)).toEqual(["ligne-2"]));
+        await settleReactWork();
+        expect(view.sends).toEqual([premier.text]);
+      }
+      // Même si la restitution déclenche une notification, pas de boucle
+      // de restitution quand la passerelle ne livre toujours pas l'accusé.
+      await act(async () => client.invalidateQueries({ queryKey: key }));
+      await settleReactWork();
+      expect(releases).toEqual(["prise-1", "prise-1"]);
+      expect(view.retry()).toBeNull();
+      giveBack();
+      await act(async () => client.invalidateQueries({ queryKey: key }));
+      if (gateway) {
+        await waitFor(() => expect(posts.at(-1)).toBe("settle"));
+        expect(view.sends).toEqual([premier.text, `${premier.text}\nLa suite`]);
+      } else {
+        await view.findByRole("button", { name: /Retirer|Remove/ });
+        expect(view.retry()).toBeNull();
+        expect(view.sends).toEqual([premier.text]);
+        expect(posts).toEqual(["claim", "release", "release"]);
+      }
+    } finally {
+      restore();
+    }
+  });
+}
+
+test("prise enregistrée : seule une lecture après confirmation de la restitution autorise la relance", async () => {
+  const { client, failures, pause, releases, reads, restore } =
+    fileDuPremierMessage(true);
+  failures.gateway = true;
+  const retry = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>();
+  pause.retry = retry.promise;
+  try {
+    const view = ouvrirFil(client, true);
+    await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+    expect(reads).toEqual([[premier.id], []]);
+    expect(view.retry()).toBeNull();
+    failures.gateway = false;
+    pause.read = read.promise;
+    await act(async () => retry.resolve());
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(view.retry()).toBeNull();
+    await act(async () => read.resolve());
+    await waitFor(() => expect(view.retry()).not.toBeNull());
+    expect(view.sends).toEqual([premier.text]);
+    expect(releases).toEqual(["prise-1", "prise-1"]);
+  } finally {
+    retry.resolve();
+    read.resolve();
+    restore();
+  }
+});
 
 test("une prise reçue après la déconnexion ne touche plus la file de la session suivante", async () => {
   const { client, observe, posts, restore, pause } = fileDuPremierMessage();
