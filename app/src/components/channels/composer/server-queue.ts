@@ -8,7 +8,8 @@ import {
   type QueuedMessageWire,
   TAB_TURN_HEARTBEAT_MS,
 } from "@openbot/shared/file-d-attente";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
 import {
   claimQueue,
@@ -16,9 +17,11 @@ import {
   queueMessageMutationOptions,
   removeQueuedMessageMutationOptions,
 } from "@/lib/channels/mutations";
-import { channelQueueQueryOptions } from "@/lib/channels/queries";
+import {
+  channelQueueQueryOptions,
+  QUEUE_REREAD_WHILE_WORKING_MS,
+} from "@/lib/channels/queries";
 import { newId } from "@/lib/new-id";
-import { queryClient } from "@/query-client";
 import type { ComposerDraft } from "./draft";
 import { outboxSession } from "./offline-outbox";
 import type { QueuedMessage } from "./queue";
@@ -44,17 +47,17 @@ export type ServerQueue = {
   read?: readonly string[];
   /** Le serveur sait qu'un tour tourne : celui de cet onglet, d'un autre, ou du serveur. */
   working: boolean;
+  /** Les lignes prises ne se retirent plus. La file relue dira si elles lui sont revenues. */
+  reconciling?: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
   add: (draft: ComposerDraft) => Promise<void>;
   /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
   remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
-  claim: () => Promise<ServerClaim | null>;
+  claim: () => Promise<ClaimWire | null>;
   /** Le tour de la prise est parti (`true`) ou a échoué : la prise s'efface ou revient en file. */
-  finish: (messageId: string, settled: boolean) => Promise<void>;
+  finish: (claim: ClaimWire, settled: boolean) => Promise<void>;
 };
-
-export type ServerClaim = { messageId: string; draft: ComposerDraft };
 
 /**
  * Le battement du tour de cet onglet, du premier tour au dernier (`channel-chat.tsx`, `takeTurn`) :
@@ -215,24 +218,86 @@ export function useServerQueue(
   threadId: string,
   enabled: boolean,
 ): ServerQueue | undefined {
-  const queue = useQuery({
-    ...channelQueueQueryOptions(channelId),
-    enabled,
-  });
+  const session = outboxSession();
+  const queryClient = useQueryClient();
+  const options = channelQueueQueryOptions(channelId);
+  const queue = useQuery({ ...options, enabled });
+  const filters = { queryKey: options.queryKey };
   const add = useMutation(queueMessageMutationOptions(queryClient));
   const remove = useMutation(removeQueuedMessageMutationOptions(queryClient));
+  // Après une lecture ambiguë, redemander la restitution, jamais le tour.
+  // Le serveur ne touche qu'aux lignes encore « sent » sous ce messageId.
+  // La restitution peut elle-même notifier la file. En cas de coupure répétée,
+  // limiter les tentatives au rythme de la relecture périodique.
+  const release = queue.data?.release;
+  const releasing = useRef<{ messageId: string; retryAt: number } | null>(null);
+  useEffect(() => {
+    if (
+      !enabled ||
+      !release?.checks ||
+      release.session !== outboxSession() ||
+      (releasing.current?.messageId === release.messageId &&
+        performance.now() < releasing.current.retryAt)
+    )
+      return;
+    const { messageId } = release;
+    const attempt = { messageId, retryAt: Infinity };
+    releasing.current = attempt;
+    void (async () => {
+      try {
+        const confirmed = await finishQueueClaim(channelId, messageId, false);
+        if (!confirmed || release.session !== outboxSession()) return;
+        const key = channelQueueQueryOptions(channelId).queryKey;
+        if (queryClient.getQueryData(key)?.release?.messageId !== messageId)
+          return;
+        // La prise reste invisible jusqu'à la lecture postérieure à l'accusé.
+        const filters = { queryKey: key };
+        await queryClient.cancelQueries(filters);
+        if (release.session !== outboxSession()) return;
+        queryClient.setQueryData(key, (current) =>
+          current?.release?.messageId === messageId
+            ? { messages: current.messages, working: current.working }
+            : current,
+        );
+        await queryClient.invalidateQueries(filters);
+      } finally {
+        attempt.retryAt = performance.now() + QUEUE_REREAD_WHILE_WORKING_MS;
+      }
+    })();
+  }, [channelId, enabled, queryClient, release]);
+
   /*
-   * Tant que la file n'a pas été lue, ou si elle ne peut pas l'être (un serveur sans cette route,
-   * pendant une mise à jour), la file de l'onglet garde son rôle d'avant : un message écrit pendant
-   * un tour attend dans cet onglet plutôt que d'être refusé.
+   * Sans première lecture (un serveur sans cette route), la file de l'onglet garde son rôle.
+   * Si une relecture échoue, l'ancienne file reste utile : une prise peut attendre la confirmation
+   * de sa restitution et les ajouts doivent rester derrière elle.
    */
-  if (!enabled || !queue.isSuccess || !Array.isArray(queue.data?.messages))
-    return undefined;
+  if (!enabled || !Array.isArray(queue.data?.messages)) return undefined;
+  // #1103 : garder les lignes de la prise dans leur état « sent », invisible et non
+  // retirable. Le serveur ne renvoie que « pending » et « read » à la lecture.
+  // Sans accusé de restitution, une lecture vide ne suffit pas à lever la marque.
+  const remember = (claim: ClaimWire, uncertain = false) => {
+    const ids = new Set(claim.messages.map((message) => message.id));
+    queryClient.setQueryData(
+      options.queryKey,
+      (current) =>
+        current && {
+          ...current,
+          ...(uncertain && {
+            release: { messageId: claim.messageId, session, checks: 0 },
+          }),
+          messages: [
+            ...claim.messages,
+            ...current.messages.filter((message) => !ids.has(message.id)),
+          ],
+        },
+    );
+  };
   const { messages, read } = ceQueMontreLaFile(queue.data.messages);
   return {
     messages,
     read,
     working: queue.data.working,
+    reconciling: queue.data.messages.some((m) => m.state === "sent"),
     add: async (draft) => {
       await add.mutateAsync({
         channelId,
@@ -249,12 +314,40 @@ export function useServerQueue(
       await remove.mutateAsync({ channelId, id });
     },
     claim: async () => {
+      if (session !== outboxSession()) return null;
       const claimed = await claimQueue(channelId);
-      return claimed
-        ? { messageId: claimed.messageId, draft: claimedDraft(claimed) }
-        : null;
+      if (session !== outboxSession()) return null;
+      if (!claimed) {
+        // Un autre onglet a pu les prendre, ou un tour commencer entre-temps.
+        await queryClient.invalidateQueries(filters);
+        return null;
+      }
+      // Une lecture partie avant la prise ne doit pas rendre ces lignes retirables.
+      const reading = queryClient.isFetching(filters) > 0;
+      await queryClient.cancelQueries(filters);
+      if (session !== outboxSession()) return null;
+      remember(claimed);
+      // La lecture annulée pouvait aussi annoncer un ajout pendant la prise.
+      if (reading) void queryClient.invalidateQueries(filters);
+      return claimed;
     },
-    finish: (messageId, settled) =>
-      finishQueueClaim(channelId, messageId, settled),
+    finish: async (claim, settled) => {
+      if (session !== outboxSession()) return;
+      const confirmed = await finishQueueClaim(
+        channelId,
+        claim.messageId,
+        settled,
+      );
+      if (session !== outboxSession()) return;
+      // Un évènement pendant le tour a pu effacer la prise. Après un échec,
+      // seule une lecture postérieure à la restitution fait foi : hors ligne,
+      // invalidateQueries peut se résoudre sans avoir obtenu la réponse.
+      if (!settled) {
+        await queryClient.cancelQueries(filters);
+        if (session !== outboxSession()) return;
+        remember(claim, !confirmed);
+      }
+      await queryClient.invalidateQueries(filters);
+    },
   };
 }

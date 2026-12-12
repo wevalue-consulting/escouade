@@ -2,9 +2,18 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type ClaimWire,
+  type QueuedMessageWire,
+  TAB_TURN_HEARTBEAT_MS,
+} from "@openbot/shared/file-d-attente";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,19 +25,21 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { toMessageContent } from "@/components/channels/channel-chat";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
   beatTurn,
-  claimedDraft,
   queuedAttachment,
-  type ServerClaim,
   type ServerQueue,
   tabTurnSignals,
+  useServerQueue,
 } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -117,7 +128,7 @@ function fakeQueue(overrides: Partial<ServerQueue> = {}) {
       calls.claims += 1;
       return null;
     },
-    finish: async (messageId, settled) => {
+    finish: async ({ messageId }, settled) => {
       finished.push([messageId, settled]);
     },
     ...overrides,
@@ -269,29 +280,26 @@ test("ce qui attend est dessiné d'après le serveur : après un rechargement, d
 });
 
 test("à la fin du tour, l'onglet prend ce qui attend et l'envoie en un seul message, sous l'identifiant de la prise", async () => {
-  const claim: ServerClaim = {
+  const claim: ClaimWire = {
     messageId: "prise-1",
-    draft: claimedDraft({
-      messageId: "prise-1",
-      messages: [
-        {
-          id: "q1",
-          text: "Premier",
-          commandIds: ["resumer"],
-          attachments: [FILE],
-          state: "sent",
-          createdAt: "2026-12-08T10:00:00.000Z",
-        },
-        {
-          id: "q2",
-          text: "Second",
-          commandIds: [],
-          attachments: [],
-          state: "sent",
-          createdAt: "2026-12-08T10:00:01.000Z",
-        },
-      ],
-    }),
+    messages: [
+      {
+        id: "q1",
+        text: "Premier",
+        commandIds: ["resumer"],
+        attachments: [FILE],
+        state: "sent",
+        createdAt: "2026-12-08T10:00:00.000Z",
+      },
+      {
+        id: "q2",
+        text: "Second",
+        commandIds: [],
+        attachments: [],
+        state: "sent",
+        createdAt: "2026-12-08T10:00:01.000Z",
+      },
+    ],
   };
   let claims = 0;
   const { queue, finished } = fakeQueue({
@@ -342,7 +350,7 @@ test("à la fin du tour, l'onglet prend ce qui attend et l'envoie en un seul mes
 test.each([true, false])(
   "ne pas envoyer ni confirmer une prise d'une session fermée (prise déjà reçue : %s)",
   async (received) => {
-    const claim = Promise.withResolvers<ServerClaim>();
+    const claim = Promise.withResolvers<ClaimWire>();
     const sent = Promise.withResolvers<void>();
     let starts = 0;
     let claims = 0;
@@ -372,7 +380,7 @@ test.each([true, false])(
     await act(async () => {
       claim.resolve({
         messageId: "prise",
-        draft: claimedDraft({ messageId: "prise", messages: [] }),
+        messages: [],
       });
       await settleReactWork();
     });
@@ -389,11 +397,505 @@ test.each([true, false])(
   },
 );
 
-test("un envoi raté rend la prise au serveur, et l'onglet ne la reprend pas avant le tour suivant", async () => {
-  const claim: ServerClaim = {
-    messageId: "prise-2",
-    draft: claimedDraft({ messageId: "prise-2", messages: [] }),
+// #1103 : le premier message avec pièce arrive dans la file. Aucun évènement
+// WebSocket ici : l'onglet doit tenir compte de sa propre prise.
+const premier: QueuedMessageWire = {
+  id: "ligne-1",
+  text: "Vérifier trois citations",
+  commandIds: [],
+  attachments: [
+    { ...FILE, name: "comite-accueil.srt", mimeType: "application/x-subrip" },
+  ],
+  state: "pending",
+  createdAt: "2026-12-08T10:00:00.000Z",
+};
+
+function fileDuPremierMessage(recorded = false) {
+  const pause: Record<string, Promise<void>> = {};
+  const failures = { reads: 0, release: false, gateway: false };
+  const releases: string[] = [];
+  const duringClaim: QueuedMessageWire[] = [];
+  let claims = 0;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const base = "/api/channels/c1/queue";
+  const posts: string[] = [];
+  const reads: string[][] = [];
+  let messages = [premier];
+  const previous = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const path = String(input);
+      if (path === attachmentUrl(FILE.id)) return new NativeResponse(null);
+      if (path === base && init?.method === "POST") {
+        posts.push("add");
+        const { text } = JSON.parse(String(init.body));
+        const message = { ...premier, id: "ligne-2", text, attachments: [] };
+        messages.push(message);
+        return NativeResponse.json({ message }, { status: 201 });
+      }
+      if (path === base) {
+        reads.push(messages.map((message) => message.id));
+        if (failures.reads > 0) {
+          failures.reads--;
+          throw new TypeError("Lecture interrompue");
+        }
+        const result = NativeResponse.json({ messages, working: false });
+        await pause.read;
+        return result;
+      }
+      if (!path.startsWith(`${base}/`)) return previous(input, init);
+      if (init?.method === "DELETE" && path === `${base}/${premier.id}`) {
+        messages = messages.filter((m) => m.id !== premier.id);
+        return new NativeResponse(null, { status: 204 });
+      }
+      if (init?.method !== "POST") throw new Error("POST attendu");
+      const action = path.slice(base.length + 1);
+      posts.push(action);
+      if (action === "claim") {
+        if (messages.length === 0)
+          return NativeResponse.json({ claimed: null });
+        const taken = messages;
+        messages = duringClaim.splice(0);
+        await pause.claim;
+        return NativeResponse.json({
+          claimed: {
+            messageId: `prise-${++claims}`,
+            messages: taken.map((m) => ({ ...m, state: "sent" })),
+          },
+        });
+      }
+      if (action === "release") {
+        releases.push(JSON.parse(String(init.body)).messageId);
+        await pause[releases.length === 1 ? "release" : "retry"];
+        if (!recorded) messages.unshift(premier);
+        if (failures.gateway) return new NativeResponse(null, { status: 504 });
+        if (failures.release) throw new TypeError("Accusé perdu");
+      } else await pause[action];
+      return new NativeResponse(null, { status: 204 });
+    },
+    { preconnect: previous.preconnect },
+  ) as typeof fetch;
+  return {
+    client,
+    posts,
+    reads,
+    pause,
+    failures,
+    releases,
+    giveBack: () => messages.unshift(premier),
+    duringClaim,
+    observe: () =>
+      renderHook(() => useServerQueue("c1", "fil", true), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }),
+    restore: () => {
+      globalThis.fetch = previous;
+      client.clear();
+    },
   };
+}
+
+for (const delayed of [false, true]) {
+  test(`premier message avec pièce, réponse ${delayed ? "différée" : "immédiate"} : une seule demande et une seule pièce sans Retirer`, async () => {
+    const { client, posts, restore } = fileDuPremierMessage();
+    const response = Promise.withResolvers<void>();
+    const sent: ComposerDraft[] = [];
+    function Fil() {
+      const queue = useServerQueue("c1", "fil", true);
+      const [history, setHistory] = useState<Message[]>([]);
+      return (
+        <ConversationView
+          channelId="c1"
+          messages={history}
+          queueWhileBusy
+          serverQueue={queue}
+          onSubmit={async (draft) => {
+            if (!draft.messageId) throw new Error("Prise sans identifiant");
+            sent.push(draft);
+            setHistory([
+              {
+                id: draft.messageId,
+                role: "user",
+                content: toMessageContent(draft.text, draft.attachments),
+              },
+            ]);
+            if (delayed) await response.promise;
+            setHistory((previous) => [
+              ...previous,
+              {
+                id: "reponse",
+                role: "assistant",
+                content: "Citations vérifiées",
+              },
+            ]);
+          }}
+        />
+      );
+    }
+    try {
+      const view = render(
+        <QueryClientProvider client={client}>
+          <Fil />
+        </QueryClientProvider>,
+      );
+      const uneSeuleFois = () => {
+        expect(view.queryAllByText(premier.text)).toHaveLength(1);
+        expect(view.queryAllByTitle("comite-accueil.srt")).toHaveLength(1);
+        expect(
+          view.queryByRole("button", { name: /Retirer|Remove/ }),
+        ).toBeNull();
+      };
+      if (delayed) {
+        await waitFor(() => expect(sent).toHaveLength(1));
+        await waitFor(uneSeuleFois);
+        await act(async () => response.resolve());
+      }
+      await view.findByText("Citations vérifiées");
+      await waitFor(uneSeuleFois);
+      expect(sent.map((draft) => draft.messageId)).toEqual(["prise-1"]);
+      expect(posts).toEqual(["claim", "settle"]);
+    } finally {
+      restore();
+    }
+  });
+}
+
+test("une lecture ancienne ne rétablit pas la prise et un autre message identique reste en file", async () => {
+  const { client, observe, restore, duringClaim, pause, reads } =
+    fileDuPremierMessage();
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const key = channelQueueQueryOptions("c1").queryKey;
+    // Un ajout concurrent est déjà visible à la réception de la prise.
+    const autre = { ...premier, id: "ligne-2", attachments: [] };
+    duringClaim.push(autre);
+    const avant = { messages: [premier, autre], working: false };
+    const retard = Promise.withResolvers<void>();
+    await act(async () => {
+      client.setQueryData(key, avant);
+      pause.read = retard.promise;
+      const lecture = client.invalidateQueries({ queryKey: key });
+      await result.current?.claim();
+      expect(client.getQueryData(key)?.messages).toEqual([
+        { ...premier, state: "sent" },
+        autre,
+      ]);
+      retard.resolve();
+      await lecture;
+    });
+    expect(reads).toEqual([[premier.id], [premier.id], [autre.id]]);
+    await waitFor(() =>
+      expect(result.current?.messages.map((m) => m.id)).toEqual([autre.id]),
+    );
+  } finally {
+    restore();
+  }
+});
+
+function ouvrirFil(client: QueryClient, fail: boolean) {
+  const sends: string[] = [];
+  function Fil() {
+    const queue = useServerQueue("c1", "fil", true);
+    const [history, setHistory] = useState<Message[]>([]);
+    return (
+      <ConversationView
+        channelId="c1"
+        queueWhileBusy
+        serverQueue={queue}
+        messages={history}
+        stopped={fail && history.length > 0 ? "Échec" : undefined}
+        onRetry={() => sends.push("Réessayer")}
+        onSubmit={async (draft) => {
+          sends.push(draft.text);
+          if (!draft.messageId) throw new Error("Envoi direct");
+          setHistory([
+            { id: draft.messageId, role: "user", content: draft.text },
+          ]);
+          if (fail && sends.length === 1) throw new Error("Coupure");
+        }}
+      />
+    );
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Fil />
+    </QueryClientProvider>,
+  );
+  return {
+    ...view,
+    sends,
+    retry: () => view.queryByRole("button", { name: /Réessayer|Retry/ }),
+  };
+}
+
+for (const recorded of [false, true]) {
+  test(`restitution puis relecture lentes : relance ${recorded ? "proposée pour le message enregistré" : "masquée pour le message rendu à la file"} seulement après réconciliation`, async () => {
+    const { client, pause, posts, reads, restore } =
+      fileDuPremierMessage(recorded);
+    const release = Promise.withResolvers<void>();
+    const read = Promise.withResolvers<void>();
+    pause.release = release.promise;
+    try {
+      const view = ouvrirFil(client, true);
+      await waitFor(() => expect(posts).toEqual(["claim", "release"]));
+      expect(view.retry()).toBeNull();
+      pause.read = read.promise;
+      await act(async () => release.resolve());
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(view.retry()).toBeNull();
+      await act(async () => read.resolve());
+      if (recorded) await waitFor(() => expect(view.retry()).not.toBeNull());
+      else {
+        await view.findByRole("button", { name: /Retirer|Remove/ });
+        expect(view.retry()).toBeNull();
+      }
+      expect(view.sends).toEqual([premier.text]);
+      expect(posts).toEqual(["claim", "release"]);
+      expect(reads).toEqual([[premier.id], recorded ? [] : [premier.id]]);
+    } finally {
+      release.resolve();
+      read.resolve();
+      restore();
+    }
+  });
+}
+
+for (const stage of ["claim", "settle", "release", "read"]) {
+  test(`sans notification, un ajout pendant ${stage} part dans l'ordre et une fois`, async () => {
+    const { client, pause, posts, reads, restore, failures } =
+      fileDuPremierMessage();
+    failures.release = stage === "release";
+    const held = Promise.withResolvers<void>();
+    const failed = stage === "release" || stage === "read";
+    const step = stage === "read" ? "release" : stage;
+    const release = Promise.withResolvers<void>();
+    if (stage === "read") pause.release = release.promise;
+    else pause[stage] = held.promise;
+    try {
+      const view = ouvrirFil(client, failed);
+      await waitFor(() => expect(posts).toContain(step));
+      if (stage === "read") {
+        pause.read = held.promise;
+        await act(async () => release.resolve());
+        await waitFor(() => expect(reads).toHaveLength(2));
+      }
+      await type(view.container, "Je relance");
+      await waitFor(() => expect(posts).toContain("add"));
+      expect(view.retry()).toBeNull();
+      expect(view.sends).toEqual(stage === "claim" ? [] : [premier.text]);
+      await act(async () => held.resolve());
+      await waitFor(() =>
+        expect(view.sends).toEqual([
+          premier.text,
+          failed ? `${premier.text}\nJe relance` : "Je relance",
+        ]),
+      );
+      await waitFor(() =>
+        expect(posts).toEqual(
+          stage === "claim"
+            ? ["claim", "add", "settle", "claim", "settle"]
+            : [
+                "claim",
+                failed ? "release" : "settle",
+                "add",
+                "claim",
+                "settle",
+              ],
+        ),
+      );
+    } finally {
+      release.resolve();
+      held.resolve();
+      restore();
+    }
+  });
+}
+
+function network(online: boolean) {
+  Object.defineProperty(window.navigator, "onLine", {
+    configurable: true,
+    value: online,
+  });
+  window.dispatchEvent(new Event(online ? "online" : "offline"));
+  onlineManager.setOnline(online);
+}
+
+for (const offline of [true, false]) {
+  for (const add of [true, false]) {
+    test(`restitution sans accusé, ${offline ? "lecture suspendue" : "deux lectures en échec"} : ${add ? "la suite passe par la file" : "aucune relance en double, retrait possible"}`, async () => {
+      const { client, pause, posts, reads, restore, failures } =
+        fileDuPremierMessage();
+      client.setDefaultOptions({ queries: { retry: 1, retryDelay: 0 } });
+      const key = channelQueueQueryOptions("c1").queryKey;
+      const release = Promise.withResolvers<void>();
+      const read = Promise.withResolvers<void>();
+      pause.release = release.promise;
+      failures.release = true;
+      try {
+        const view = ouvrirFil(client, true);
+        await waitFor(() => expect(posts).toEqual(["claim", "release"]));
+        // Une lecture pendant le tour ne contient déjà plus la ligne prise.
+        await act(async () => client.invalidateQueries({ queryKey: key }));
+        expect(reads.at(-1)).toEqual([]);
+        pause.read = read.promise;
+        if (offline) act(() => network(false));
+        else failures.reads = 2;
+        await act(async () => release.resolve());
+        if (offline) {
+          await waitFor(() =>
+            expect(client.getQueryState(key)?.fetchStatus).toBe("paused"),
+          );
+          act(() => network(true));
+          await waitFor(() => expect(reads.at(-1)).toEqual([premier.id]));
+        } else {
+          await waitFor(() =>
+            expect(client.getQueryState(key)?.status).toBe("error"),
+          );
+          expect(failures.reads).toBe(0);
+        }
+        await settleReactWork();
+        expect(view.retry()).toBeNull();
+        if (add) {
+          await type(view.container, "Je relance");
+          await waitFor(() => expect(posts).toContain("add"));
+          expect(view.sends).toEqual([premier.text]);
+        } else if (!offline) {
+          void client.invalidateQueries({ queryKey: key });
+        }
+        await act(async () => read.resolve());
+        if (add) {
+          await waitFor(() =>
+            expect(posts).toEqual([
+              "claim",
+              "release",
+              "add",
+              "claim",
+              "settle",
+            ]),
+          );
+          expect(view.sends).toEqual([
+            premier.text,
+            `${premier.text}\nJe relance`,
+          ]);
+        } else {
+          const remove = await view.findByRole("button", {
+            name: /Retirer|Remove/,
+          });
+          expect(view.retry()).toBeNull();
+          fireEvent.click(remove);
+          await waitFor(() => expect(view.retry()).not.toBeNull());
+          expect(posts).toEqual(["claim", "release"]);
+          expect(view.sends).toEqual([premier.text]);
+        }
+      } finally {
+        act(() => network(true));
+        release.resolve();
+        read.resolve();
+        restore();
+      }
+    });
+  }
+}
+
+for (const gateway of [true, false]) {
+  test(`restitution tardive après ${gateway ? "504" : "coupure"} : une lecture vide ne permet ni relance ni dépassement`, async () => {
+    const { client, failures, posts, reads, releases, giveBack, restore } =
+      fileDuPremierMessage(true);
+    failures.gateway = gateway;
+    failures.release = !gateway;
+    const key = channelQueueQueryOptions("c1").queryKey;
+    try {
+      const view = ouvrirFil(client, true);
+      await waitFor(() => expect(reads).toEqual([[premier.id], []]));
+      await settleReactWork();
+      expect(view.retry()).toBeNull();
+      await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+      if (gateway) {
+        await type(view.container, "La suite");
+        await waitFor(() => expect(posts).toContain("add"));
+        await waitFor(() => expect(reads.at(-1)).toEqual(["ligne-2"]));
+        await settleReactWork();
+        expect(view.sends).toEqual([premier.text]);
+      }
+      // Même si la restitution déclenche une notification, pas de boucle
+      // de restitution quand la passerelle ne livre toujours pas l'accusé.
+      await act(async () => client.invalidateQueries({ queryKey: key }));
+      await settleReactWork();
+      expect(releases).toEqual(["prise-1", "prise-1"]);
+      expect(view.retry()).toBeNull();
+      giveBack();
+      await act(async () => client.invalidateQueries({ queryKey: key }));
+      if (gateway) {
+        await waitFor(() => expect(posts.at(-1)).toBe("settle"));
+        expect(view.sends).toEqual([premier.text, `${premier.text}\nLa suite`]);
+      } else {
+        await view.findByRole("button", { name: /Retirer|Remove/ });
+        expect(view.retry()).toBeNull();
+        expect(view.sends).toEqual([premier.text]);
+        expect(posts).toEqual(["claim", "release", "release"]);
+      }
+    } finally {
+      restore();
+    }
+  });
+}
+
+test("prise enregistrée : seule une lecture après confirmation de la restitution autorise la relance", async () => {
+  const { client, failures, pause, releases, reads, restore } =
+    fileDuPremierMessage(true);
+  failures.gateway = true;
+  const retry = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>();
+  pause.retry = retry.promise;
+  try {
+    const view = ouvrirFil(client, true);
+    await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+    expect(reads).toEqual([[premier.id], []]);
+    expect(view.retry()).toBeNull();
+    failures.gateway = false;
+    pause.read = read.promise;
+    await act(async () => retry.resolve());
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(view.retry()).toBeNull();
+    await act(async () => read.resolve());
+    await waitFor(() => expect(view.retry()).not.toBeNull());
+    expect(view.sends).toEqual([premier.text]);
+    expect(releases).toEqual(["prise-1", "prise-1"]);
+  } finally {
+    retry.resolve();
+    read.resolve();
+    restore();
+  }
+});
+
+test("une prise reçue après la déconnexion ne touche plus la file de la session suivante", async () => {
+  const { client, observe, posts, restore, pause } = fileDuPremierMessage();
+  const response = Promise.withResolvers<void>();
+  pause.claim = response.promise;
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const claim = result.current?.claim();
+    await waitFor(() => expect(posts).toEqual(["claim"]));
+    forgetOfflineOutbox();
+    response.resolve();
+    expect(await claim).toBeNull();
+    expect(
+      client.getQueryData(channelQueueQueryOptions("c1").queryKey)?.messages,
+    ).toEqual([premier]);
+  } finally {
+    response.resolve();
+    restore();
+  }
+});
+
+test("un envoi raté rend la prise au serveur, et l'onglet ne la reprend pas avant le tour suivant", async () => {
+  const claim: ClaimWire = { messageId: "prise-2", messages: [] };
   let claims = 0;
   const { queue, finished } = fakeQueue({
     messages: [waiting("q1", "Raté")],
@@ -445,7 +947,7 @@ test("après un envoi raté, ce que la personne écrit se met derrière ce qui a
     claim: async () => {
       claims += 1;
       const messageId = `prise-${claims}`;
-      return { messageId, draft: claimedDraft({ messageId, messages: [] }) };
+      return { messageId, messages: [] };
     },
   });
   const view = (current: ServerQueue) => (
@@ -647,18 +1149,25 @@ test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour,
   expect(sent).toHaveLength(5);
 });
 
-test("l'écran relit la file tant que le serveur sait un tour en cours, et pas au-delà", () => {
+test("l'écran relit la file pendant un tour ou une prise à confirmer, et pas au-delà", () => {
   const interval = channelQueueQueryOptions("c1").refetchInterval;
   if (typeof interval !== "function") throw new Error("relecture fixe");
-  const at = (working: boolean | undefined) =>
+  const at = (
+    working: boolean | undefined,
+    messages: QueuedMessageWire[] = [],
+  ) =>
     interval({
       state: {
-        data: working === undefined ? undefined : { messages: [], working },
+        data: working === undefined ? undefined : { messages, working },
       },
     } as Parameters<typeof interval>[0]);
   expect(at(true)).toBe(QUEUE_REREAD_WHILE_WORKING_MS);
   // Moins que les 30 secondes après lesquelles le serveur prendrait la file à la place de l'onglet.
   expect(QUEUE_REREAD_WHILE_WORKING_MS).toBeLessThan(30_000);
+  expect(at(false, [{ ...premier, state: "sent" }])).toBe(
+    QUEUE_REREAD_WHILE_WORKING_MS,
+  );
+  expect(at(false, [premier])).toBe(false);
   expect(at(false)).toBe(false);
   expect(at(undefined)).toBe(false);
 });

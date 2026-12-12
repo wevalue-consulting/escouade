@@ -420,17 +420,21 @@ export async function claimQueue(channelId: string): Promise<ClaimWire | null> {
  * Le tour qui portait la prise a réussi (`settled`) : ses lignes s'effacent. Ou il a échoué : entré
  * dans le fil, son message y est déjà et les lignes s'effacent aussi ; sinon elles reviennent en
  * attente, à leur place, et attendent la personne (le serveur ne les renvoie pas de lui-même). Sans
- * réponse, le ménage du serveur s'en charge.
+ * réponse, la restitution reste incertaine : le même messageId peut être présenté de nouveau.
  */
 export async function finishQueueClaim(
   channelId: string,
   messageId: string,
   settled: boolean,
-): Promise<void> {
-  await tryClient(`${queuePath(channelId)}/${settled ? "settle" : "release"}`, {
-    method: "POST",
-    body: { messageId },
-  });
+): Promise<boolean> {
+  const response = await tryClient(
+    `${queuePath(channelId)}/${settled ? "settle" : "release"}`,
+    {
+      method: "POST",
+      body: { messageId },
+    },
+  ).catch(() => undefined);
+  return response?.status === 204;
 }
 
 /**
