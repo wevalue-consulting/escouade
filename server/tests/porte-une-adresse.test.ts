@@ -1343,6 +1343,9 @@ describe("un nom suivi de son point final : tu (#1031)", () => {
       ["minio.:9000", "/x#jeton-nu"],
       ["minio", ".:9000/x#jeton-nu"],
       ["minio.", ":9000/x#jeton-nu"],
+      // La seconde partie seule n’est pas un nom à plusieurs étiquettes
+      // (#1040). C’est bien la lecture à travers la coupure qui protège ici.
+      ["stockage", ".test./x#jeton-nu"],
       ["stockage", ".ministere.test./x#jeton-nu"],
       ["stockage.ministere.", "test./x#jeton-nu"],
       ["stockage.ministere.tes", "t./x#jeton-nu"],

@@ -966,7 +966,7 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne finit plus par son point final, et `stockage`, une fin de ligne, puis `.ministere.test./x#jeton`, est recopié",
+    name: "suite à la ligne : le reste d'un nom passé à la ligne avant un point ne finit plus par son point final, et `stockage`, une fin de ligne, puis `.test./x#jeton`, est recopié",
     group: "point final (#1031)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
