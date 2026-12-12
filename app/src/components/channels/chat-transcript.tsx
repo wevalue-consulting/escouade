@@ -34,6 +34,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -928,6 +929,72 @@ function ResponsibilityFiring({
   );
 }
 
+function isPreviewCut(element: HTMLElement) {
+  return element.scrollHeight > element.clientHeight + 1;
+}
+
+/**
+ * #1210. Le début de la demande reste en haut du fil (#530). Un long
+ * collage laisse aussi voir le début de la réponse. Le texte reste entier
+ * dans le même élément, y compris pour la sélection et la copie.
+ */
+function SentText({
+  text,
+  children,
+}: {
+  text: string;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  const content = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Éviter un observateur sur chaque courte question de l'historique.
+  const preview = text.length > 160 || text.includes("\n");
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element || !preview || open) return;
+    const measure = () => setCut(isPreviewCut(element));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, preview]);
+
+  return (
+    <>
+      {preview && cut ? (
+        <button
+          aria-controls={id}
+          aria-expanded={open}
+          className="mb-1 flex min-h-6 select-none items-center gap-1 rounded-sm font-medium text-xs underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setOpen((was) => !was)}
+          type="button"
+        >
+          {open
+            ? t("Réduire le message", "Collapse message")
+            : t("Afficher le message entier", "Show full message")}
+          <IconChevronDown
+            aria-hidden
+            className={cn("size-3.5", open && "rotate-180")}
+          />
+        </button>
+      ) : null}
+      <span
+        className={cn(
+          "whitespace-pre-wrap",
+          preview && !open && "line-clamp-6",
+        )}
+        data-sent-preview={preview && !open ? "" : undefined}
+        id={id}
+        ref={content}
+      >
+        {children}
+      </span>
+    </>
+  );
+}
+
 /**
  * One drawn message, and it is memoised on PRIMITIVES ON PURPOSE.
  *
@@ -1071,7 +1138,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
                 // the thing that was already a chip in the composer as a chip here too, so the
                 // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
+                <SentText text={said}>
                   {origin && (
                     <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
                       via {origin.via}
@@ -1094,7 +1161,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                   ) : (
                     said
                   )}
-                </span>
+                </SentText>
               ) : (
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
@@ -2311,7 +2378,7 @@ function useSmoothSendScroll(
   viewport: React.RefObject<HTMLDivElement | null>,
   newestUserMessageId: string | null,
   restoring: boolean,
-  onSend: () => void,
+  onSend: (preview: boolean) => void,
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2330,14 +2397,19 @@ function useSmoothSendScroll(
     seenRef.current = restoring ? null : newestUserMessageId;
     openRef.current = !restoring;
 
-    // A send picks following back up whatever the motion setting; only the glide depends on it.
+    // Seul le glissement dépend du réglage de mouvement.
     if (
       wasOpen &&
       !restoring &&
       newestUserMessageId !== null &&
       newestUserMessageId !== previous
     ) {
-      onSend();
+      // #1210. La demande ancrée laisse voir le début de la réponse. Quand celle-ci
+      // dépasse l'écran, le suivi automatique sauterait à sa dernière ligne.
+      const preview = element?.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(newestUserMessageId)}"] [data-sent-preview]`,
+      );
+      onSend(preview ? isPreviewCut(preview) : false);
     }
 
     if (
@@ -2622,7 +2694,7 @@ export function ChatTranscript({
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
   const followOnSend = useCallback(
-    () => dispatchFollow({ type: "send" }),
+    (preview: boolean) => dispatchFollow({ type: "send", preview }),
     [dispatchFollow],
   );
   const followOnQueued = useCallback(

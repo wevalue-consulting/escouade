@@ -27,7 +27,11 @@ declare global {
 }
 
 const ENTIERE: Message[] = [
-  { id: "u0", role: "user", content: "A question about the numbers" },
+  {
+    id: "u0",
+    role: "user",
+    content: "A question about the numbers. ".repeat(30),
+  },
   {
     id: "a0",
     role: "assistant",
