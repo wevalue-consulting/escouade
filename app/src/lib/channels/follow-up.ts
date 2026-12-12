@@ -10,10 +10,15 @@ declare module "@tanstack/react-router" {
     createdFrom?: string;
   }
 }
-let next: { path: string; value: Segment[] } | undefined;
+let next: { path: string; value: Segment[]; release: () => void } | undefined;
 
-export function carryFollowUp(path: string, value: Segment[]) {
-  next = { path, value };
+export function carryFollowUp(
+  path: string,
+  value: Segment[],
+  release: () => void,
+) {
+  forgetFollowUp();
+  next = { path, value, release };
 }
 
 export function followUpFor(path: string | undefined) {
@@ -21,5 +26,6 @@ export function followUpFor(path: string | undefined) {
 }
 
 export function forgetFollowUp() {
+  next?.release();
   next = undefined;
 }

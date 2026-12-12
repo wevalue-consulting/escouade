@@ -4,7 +4,7 @@
 import { useRouter } from "@tanstack/react-router";
 import type { Segment } from "prompt-area/helpers";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { carryFollowUp } from "@/lib/channels/follow-up";
+import { carryFollowUp, forgetFollowUp } from "@/lib/channels/follow-up";
 import {
   cancelDraftDeparture,
   guardDraftNavigation,
@@ -31,7 +31,10 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
 
   useLayoutEffect(() => {
     if (!hasDraft) return;
-    const atRisk = () => !sent.current && session === outboxSession();
+    let transferredTo: string | undefined;
+    const atRisk = () =>
+      (transferredTo !== undefined || !sent.current) &&
+      session === outboxSession();
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!atRisk()) return;
       event.preventDefault();
@@ -75,6 +78,7 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
       return true;
     });
     window.addEventListener("beforeunload", beforeUnload);
+    let unsubscribe: (() => void) | undefined;
     const unblock = history?.block({
       enableBeforeUnload: false,
       blockerFn: ({ action, nextLocation }) => {
@@ -90,7 +94,27 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
           /^\/(channel|group)\/[^/]+$/.test(nextLocation.pathname) &&
           nextLocation.pathname !== current.pathname
         ) {
-          carryFollowUp(nextLocation.pathname, latest.current);
+          // Attendre le vrai changement d'adresse : un autre garde peut encore
+          // annuler le remplacement. Tant que le nouveau champ attend ses données,
+          // la suite garde la même protection, y compris si le chargement échoue.
+          const path = nextLocation.pathname;
+          const value = latest.current;
+          unsubscribe?.();
+          unsubscribe = history.subscribe(({ location, action }) => {
+            if (transferredTo) {
+              if (location.pathname !== transferredTo) forgetFollowUp();
+              return;
+            }
+            if (
+              action.type === "REPLACE" &&
+              location.pathname === path &&
+              location.state.createdFrom === current.state.newConversation &&
+              session === outboxSession()
+            ) {
+              transferredTo = path;
+              carryFollowUp(path, value, dispose);
+            } else unsubscribe?.();
+          });
           return false;
         }
         return cancelDeparture(
@@ -99,10 +123,14 @@ export function useDraftGuard(hasDraft: boolean, followUp?: Segment[]) {
         );
       },
     });
-    return () => {
+    function dispose() {
+      unsubscribe?.();
       window.removeEventListener("beforeunload", beforeUnload);
       unguard();
       unblock?.();
+    }
+    return () => {
+      if (!transferredTo) dispose();
     };
   }, [hasDraft, router, session]);
 

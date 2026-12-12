@@ -12,8 +12,10 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "@/components/channels/composer";
+import { GroupChat } from "@/components/channels/group-chat";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { followUpFor } from "@/lib/channels/follow-up";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -174,15 +176,23 @@ const testChannelNewRoute = ChannelNewRoute.update({
   getParentRoute: () => appRoute,
 } as TestFileRouteWiring);
 /** Where a started conversation opens. Only that it was opened matters here. */
+let waitForGroup = false;
 const groupRoute = createRoute({
   path: "/group/$channelId",
   getParentRoute: () => appRoute,
-  component: () => (
-    <>
-      <p>The group</p>
-      <Composer groupId={groupRoute.useParams().channelId} />
-    </>
-  ),
+  component: () => {
+    const { channelId } = groupRoute.useParams();
+    return (
+      <>
+        <p>The group</p>
+        {waitForGroup ? (
+          <GroupChat channelId={channelId} />
+        ) : (
+          <Composer groupId={channelId} />
+        )}
+      </>
+    );
+  },
 });
 const channelRoute = createRoute({
   path: "/channel/$channelId",
@@ -410,8 +420,11 @@ test("#628 : sans service, la création du groupe reste fermée", async () => {
   expect(sent).toEqual([]);
 });
 
-for (const group of [false, true])
-  test(`#1098 : la suite reste à envoyer dans le ${group ? "groupe" : "sujet"} qui vient de s'ouvrir`, async () => {
+for (const mode of ["sujet", "groupe", "groupe lent", "abandon"])
+  test(`#1098 : la suite reste protégée à l’ouverture (${mode})`, async () => {
+    const group = mode !== "sujet";
+    waitForGroup = mode === "groupe lent" || mode === "abandon";
+    const loaded = Promise.withResolvers<void>();
     const ready = Promise.withResolvers<void>();
     const message = Promise.withResolvers<void>();
     if (group) memberServices = ["Finances", "RH"];
@@ -419,6 +432,18 @@ for (const group of [false, true])
     const destination = group ? "/api/groups" : "/api/channels";
     globalThis.fetch = (async (input, init) => {
       const response = await fetchBefore(input, init);
+      if (
+        waitForGroup &&
+        String(input) === "/api/groups/group-1" &&
+        init?.method !== "POST"
+      ) {
+        await loaded.promise;
+        return NativeResponse.json({
+          bots: [CLAUDE, ASSISTANT],
+          messages: [],
+          service: "Finances",
+        });
+      }
       if (String(input) === destination && init?.method === "POST")
         await ready.promise;
       if (String(input) === "/api/groups/group-1" && init?.method === "POST")
@@ -482,7 +507,39 @@ for (const group of [false, true])
         "suite",
       );
       expect(JSON.stringify(sent)).not.toContain("suite");
+      if (waitForGroup) {
+        await settleReactWork();
+        expect(view.queryByRole("textbox")).toBeNull();
+        const warns = () =>
+          !window.dispatchEvent(
+            new Event("beforeunload", { cancelable: true }),
+          );
+        expect(warns()).toBe(true);
+        expect(followUpFor("/group/group-1")).toBeDefined();
+        void view.router.navigate({ to: "/channel/new" });
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+        expect(view.router.history.location.pathname).toBe("/group/group-1");
+        expect(warns()).toBe(true);
+        if (mode === "abandon") {
+          confirm.mockReturnValue(true);
+          await view.router.navigate({ to: "/channel/new" });
+          expect(confirm).toHaveBeenCalledTimes(2);
+          expect(followUpFor("/group/group-1")).toBeUndefined();
+          expect(warns()).toBe(false);
+          expect(
+            (
+              await view.findByRole("textbox", {
+                name: "Message",
+                hidden: true,
+              })
+            ).textContent,
+          ).toBe("");
+          return;
+        }
+        loaded.resolve();
+      }
       const draft = await view.findByRole("textbox", { name: "Message" });
+      expect(followUpFor("/group/group-1")).toBeUndefined();
       await waitFor(() => expect(draft.textContent).toBe("suite"));
       expect(
         view
@@ -494,6 +551,8 @@ for (const group of [false, true])
         expect(takeFirstMessage("channel-1")).toBeNull();
       }
     } finally {
+      waitForGroup = false;
+      loaded.resolve();
       ready.resolve();
       message.resolve();
       confirm.mockRestore();
