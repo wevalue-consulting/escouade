@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -6,7 +10,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentCard } from "@/components/agents/agent-card";
 import {
@@ -14,6 +18,7 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { WorkingNow } from "@/components/channels/working-now";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
@@ -22,7 +27,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { defaultAgentProfile } from "@/lib/agents/default-agent";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting } from "@/lib/auth/greeting";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
+import {
+  type AuthenticatedUser,
+  currentUserQueryOptions,
+} from "@/lib/auth/queries";
+import { useConfirmedSession } from "@/lib/auth/session-watch";
+import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
 import {
   beginPendingStart,
   endPendingStart,
@@ -32,7 +42,7 @@ import {
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
-import { channelListQueryOptions } from "@/lib/channels/queries";
+import { channelKeys, channelListQueryOptions } from "@/lib/channels/queries";
 import {
   CoworkerRoutingRefusedError,
   routeMessage,
@@ -44,6 +54,7 @@ import { locale, t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
 import { PRODUCT } from "@/lib/product-name";
+import { settingsKeys } from "@/lib/settings/queries";
 
 /** How many Bots the home page shows before pointing to the rest. Two rows of two. */
 const EXPLORE_SHOWN = 4;
@@ -64,6 +75,25 @@ export const Route = createFileRoute("/_authed/_app/")({
 
 function RouteComponent() {
   const { data: user } = useQuery(currentUserQueryOptions());
+  const session = useConfirmedSession();
+  if (session === null) return null;
+  // Le champ et sa pièce ne survivent jamais à un changement de session.
+  return (
+    <Home
+      key={JSON.stringify([session, user?.id])}
+      user={user}
+      session={session}
+    />
+  );
+}
+
+function Home({
+  user,
+  session,
+}: {
+  user: AuthenticatedUser | undefined | null;
+  session: number;
+}) {
   const channels = useInfiniteQuery(channelListQueryOptions());
   const {
     data: agents,
@@ -89,8 +119,54 @@ function RouteComponent() {
   const ask = useSearch({ strict: false }).ask;
   const [asked] = useState(ask);
   const [hasDraft, setHasDraft] = useState(false);
+  const queryClient = useQueryClient();
+  const [first, setFirst] = useState<FirstFile>();
+  const [sendingFile, setSendingFile] = useState(false);
+  const [requestId, setRequestId] = useState(newId);
+  const [sentTopic, setSentTopic] = useState<{
+    channelId: string;
+    location: typeof router.state.location;
+  }>();
+  // Attendre que le champ ait levé la protection du brouillon après confirmation.
+  // Une navigation entre-temps laisse la main à la personne, même sur l'accueil.
+  useEffect(() => {
+    if (
+      !sentTopic ||
+      router.state.location !== sentTopic.location ||
+      session !== outboxSession() ||
+      queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
+        user?.id
+    )
+      return;
+    void router.navigate({
+      to: "/channel/$channelId",
+      params: { channelId: sentTopic.channelId },
+    });
+  }, [router, sentTopic, session, user?.id, queryClient]);
+  const recipient = useRef<HTMLSelectElement>(null);
+  const options = toAgentOptions(agents);
+  const destination = agents?.find((agent) => agent.id === first?.agentId);
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const [restores, setRestores] = useState(0);
   const [error, setError] = useState<string | null>(restored?.error ?? null);
+  // Un collègue retiré puis rétabli ne redevient pas destinataire sans un nouveau choix.
+  useEffect(() => {
+    if (first?.agentId && !destination && !sendingFile) {
+      setFirst({ ...first, agentId: "" });
+      setError(
+        t(
+          "Ce collègue IA n'est plus disponible. Votre texte et la pièce restent ici. Choisissez un autre destinataire.",
+          "This Bot is no longer available. Your text and file are still here. Choose another recipient.",
+        ),
+      );
+    }
+  }, [first, destination, sendingFile]);
   /*
    * Whether the person has typed in the box since it was last filled. A start that fails while they
    * are writing something else does not overwrite it: it stays stashed, for the next home page.
@@ -115,7 +191,7 @@ function RouteComponent() {
    * routed to after sending, so the menu offers them all and sending picks a Bot that has the one
    * used. Without this the box fell back to a placeholder command no Bot has.
    */
-  const { commands: skillCommands } = useAnyBotSkillCommands(
+  const { commands: skillCommands, botsFor } = useAnyBotSkillCommands(
     agents?.map((agent) => agent.id) ?? [],
   );
   const fallback = defaultAgentProfile(
@@ -186,6 +262,70 @@ function RouteComponent() {
     }
   };
 
+  // #1169 : la même création atomique que dans Nouveau sujet. Le fichier et
+  // le texte ne passent ni par le routeur de collègues ni par la page d'attente.
+  const submitFile = async (selected: FirstFile, draft: ComposerDraft) => {
+    const current = () =>
+      active.current &&
+      session === outboxSession() &&
+      queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id ===
+        selected.owner;
+    if (
+      !current() ||
+      !destination ||
+      !queryClient
+        .getQueryData(agentListQueryOptions().queryKey)
+        ?.some((agent) => agent.id === selected.agentId) ||
+      (draft.agentId && draft.agentId !== selected.agentId)
+    ) {
+      const message = t(
+        "Vérifiez le destinataire de la pièce et la mention dans votre message. Rien n'a été envoyé.",
+        "Check the file recipient and the mention in your message. Nothing was sent.",
+      );
+      setError(message);
+      throw new Error(message);
+    }
+    if (
+      draft.commandIds.some((slug) => !botsFor(slug).includes(selected.agentId))
+    ) {
+      const message = t(
+        "Ce collègue IA ne dispose pas de la compétence choisie. Changez de destinataire ou retirez la commande.",
+        "This Bot doesn't offer the selected skill. Choose another recipient or remove the command.",
+      );
+      setError(message);
+      throw new Error(message);
+    }
+    const location = router.state.location;
+    setSendingFile(true);
+    try {
+      const channelId = await sendFirstFile(
+        selected,
+        draft.text,
+        null,
+        requestId,
+      );
+      if (!current()) return;
+      void queryClient.invalidateQueries({ queryKey: channelKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: [...settingsKeys.all, "preferences"],
+      });
+      // Seul un accusé reçu termine cet envoi. En cas de doute, garder la même clé.
+      setFirst(undefined);
+      setRequestId(newId());
+      setSentTopic({ channelId, location });
+    } catch (caught) {
+      if (current())
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : t("Envoi non confirmé.", "Send not confirmed."),
+        );
+      throw caught;
+    } finally {
+      setSendingFile(false);
+    }
+  };
+
   return (
     <>
       {/* Escouade (#84, spec 03 §6) : sans le lien vers l'édition commerciale de l'amont. */}
@@ -212,19 +352,77 @@ function RouteComponent() {
         >
           <StarterSuggestions
             agentId={fallback?.id}
-            disabled={pending || hasDraft}
+            disabled={pending || hasDraft || Boolean(first)}
             home
             // Escouade (#84) : la proposition part au collègue IA qui la porte, dans une conversation avec lui seul.
             onSelect={async (message, agentId) => {
               await startChosen(agentId, message);
             }}
           />
+          {first ? (
+            <label className="mb-2 flex w-full max-w-2xl flex-wrap items-center gap-2 text-sm">
+              {t("Destinataire de la pièce", "File recipient")}
+              <select
+                className="min-w-0 max-w-full flex-1 basis-60 rounded-md border border-input bg-background px-2 py-2"
+                ref={recipient}
+                required
+                disabled={sendingFile}
+                value={destination?.id ?? ""}
+                onChange={(event) => {
+                  setFirst({ ...first, agentId: event.currentTarget.value });
+                  setError(null);
+                }}
+              >
+                <option value="">
+                  {t("Choisir un collègue IA", "Choose a Bot")}
+                </option>
+                {options.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                    {agent.description ? ` · ${agent.description}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <Composer
-            agents={toAgentOptions(agents)}
+            agents={options}
             commands={skillCommands}
             className="w-full max-w-2xl"
             onDraftChange={setHasDraft}
-            disabled={!fallback || pending}
+            disabled={!fallback || pending || sendingFile}
+            preparingMessage={sendingFile}
+            firstFile={
+              user && !sendingFile
+                ? {
+                    destination: user.id,
+                    file: first?.file,
+                    change: (file, mention) => {
+                      typed.current = true;
+                      setSentTopic(undefined);
+                      setError(null);
+                      setFirst(
+                        file
+                          ? { file, owner: user.id, agentId: mention ?? "" }
+                          : undefined,
+                      );
+                    },
+                  }
+                : undefined
+            }
+            {...(first && !destination
+              ? {
+                  onSendHeld: () => {
+                    recipient.current?.focus();
+                    setError(
+                      t(
+                        "Choisissez le collègue IA qui recevra votre message et sa pièce jointe.",
+                        "Choose the Bot to receive your message and file.",
+                      ),
+                    );
+                  },
+                }
+              : {})}
             // The box reads its words once, when it mounts; a start that fails while this page is
             // open is a new box with them in it.
             key={restores}
@@ -238,6 +436,8 @@ function RouteComponent() {
               // picked and the channel made behind it; see `pending-start.ts`. Waiting here for
               // both is what kept send looking dead for seconds.
               setError(null);
+              setSentTopic(undefined);
+              if (first) return submitFile(first, draft);
               const pendingId = newId();
               beginPendingStart(pendingId, {
                 text: draft.text,
@@ -250,7 +450,33 @@ function RouteComponent() {
               void startBehind(pendingId, draft);
             }}
           />
-          {fallback ? (
+          {sentTopic ? (
+            <p className="mt-2 text-sm" role="status">
+              {t("Message et pièce envoyés.", "Message and file sent.")}{" "}
+              <Link
+                className="underline"
+                to="/channel/$channelId"
+                params={{ channelId: sentTopic.channelId }}
+              >
+                {t("Ouvrir le sujet", "Open the topic")}
+              </Link>
+            </p>
+          ) : first ? (
+            <p
+              className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center"
+              role="status"
+            >
+              {sendingFile
+                ? t(
+                    "Vérification et envoi de la pièce jointe…",
+                    "Checking and sending your file…",
+                  )
+                : t(
+                    "Vérifiez le destinataire avant l'envoi. Changer de compte efface le texte et la pièce.",
+                    "Check the recipient before sending. Switching accounts clears your text and file.",
+                  )}
+            </p>
+          ) : fallback ? (
             // Said out loud: a message that silently reaches somebody you did not choose is the
             // kind of surprise that costs trust the first time it happens.
             <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
