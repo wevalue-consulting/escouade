@@ -20,6 +20,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
   beatTurn,
@@ -211,6 +212,36 @@ test("un refus du serveur est dit, et rend les mots à la zone de saisie", async
   );
 });
 
+test("un refus tardif de mise en file ne rétablit pas le message après déconnexion", async () => {
+  const response = Promise.withResolvers<void>();
+  let sent = false;
+  const { queue } = fakeQueue({
+    add: () => {
+      sent = true;
+      return response.promise;
+    },
+  });
+  const { container, getByRole } = render(
+    <ConversationView
+      channelId="c1"
+      messages={[]}
+      onSubmit={() => {}}
+      pending
+      queueWhileBusy
+      serverQueue={queue}
+    />,
+  );
+  await type(container, "privé");
+  await waitFor(() => expect(sent).toBe(true));
+  forgetOfflineOutbox();
+  await act(async () => {
+    response.reject(new Error("ancienne erreur"));
+    await settleReactWork();
+  });
+  expect(getByRole("textbox").textContent).not.toContain("privé");
+  expect(container.textContent).not.toContain("ancienne erreur");
+});
+
 test("ce qui attend est dessiné d'après le serveur : après un rechargement, d'un autre appareil", async () => {
   const { queue, calls } = fakeQueue({
     messages: [
@@ -307,6 +338,56 @@ test("à la fin du tour, l'onglet prend ce qui attend et l'envoie en un seul mes
     { attachmentId: FILE.id, filename: FILE.name },
   ]);
 });
+
+test.each([true, false])(
+  "ne pas envoyer ni confirmer une prise d'une session fermée (prise déjà reçue : %s)",
+  async (received) => {
+    const claim = Promise.withResolvers<ServerClaim>();
+    const sent = Promise.withResolvers<void>();
+    let starts = 0;
+    let claims = 0;
+    const { queue, finished } = fakeQueue({
+      messages: [waiting("q1", "privé")],
+      claim: () => {
+        claims++;
+        return claim.promise;
+      },
+    });
+    const view = (pending: boolean) => (
+      <ConversationView
+        channelId="c1"
+        messages={[]}
+        onSubmit={() => {
+          starts++;
+          return sent.promise;
+        }}
+        pending={pending}
+        queueWhileBusy
+        serverQueue={queue}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(claims).toBe(1));
+    if (!received) forgetOfflineOutbox();
+    await act(async () => {
+      claim.resolve({
+        messageId: "prise",
+        draft: claimedDraft({ messageId: "prise", messages: [] }),
+      });
+      await settleReactWork();
+    });
+    expect(starts).toBe(received ? 1 : 0);
+    if (received) forgetOfflineOutbox();
+    await act(async () => {
+      sent.resolve();
+      await settleReactWork();
+    });
+    rerender(view(true));
+    rerender(view(false));
+    expect(finished).toEqual([]);
+    expect(claims).toBe(1);
+  },
+);
 
 test("un envoi raté rend la prise au serveur, et l'onglet ne la reprend pas avant le tour suivant", async () => {
   const claim: ServerClaim = {
@@ -554,6 +635,15 @@ test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour,
   answers.shift()?.reject(new Error("réseau"));
   await flush();
   expect(sent.at(-1)).toBe("c2 a fini t2");
+  expect(sent).toHaveLength(5);
+
+  // Le prochain tour, son battement et sa fin attendent encore « a fini ».
+  turns.push("t3");
+  signals.start("c3");
+  beat?.();
+  signals.end();
+  forgetOfflineOutbox();
+  await answer();
   expect(sent).toHaveLength(5);
 });
 

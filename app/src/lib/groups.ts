@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -274,7 +275,7 @@ export function useOutgoingGroupLines(channelId: string): OutgoingGroupLine[] {
 
 /** Start a group; the Bots answer in the order given. */
 export function createGroupMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (input: {
       agentIds: string[];
       service?: string;
@@ -299,7 +300,7 @@ export function addGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (email: string) => {
       await client(`/api/groups/${encodeURIComponent(channelId)}/members`, {
         method: "POST",
@@ -321,7 +322,7 @@ export function removeGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (userId: string) => {
       await client(
         `/api/groups/${encodeURIComponent(channelId)}/members/${encodeURIComponent(userId)}`,

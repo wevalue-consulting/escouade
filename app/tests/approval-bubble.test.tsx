@@ -3,8 +3,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { DEFAULT_USER_PREFERENCES } from "@openbot/shared/user-preferences";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,6 +18,7 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -292,4 +298,30 @@ test("a bubble shown and lost to a reload, without an answer, shows again", asyn
 
   const again = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
   expect(await bubbleOf(again)).toBeTruthy();
+});
+
+test("la décision suspendue sur la carte ne part pas au retour du réseau après déconnexion", async () => {
+  const state = serving(["ordinary"]);
+  const view = draw(<InlineApproval toolCallId="r0-call" fallback={null} />);
+  await bubbleOf(view);
+  try {
+    act(() => onlineManager.setOnline(false));
+    fireEvent.click(view.getByRole("button", { name: "Allow once" }));
+    await waitFor(() => expect(view.client.isMutating()).toBe(1));
+    forgetOfflineOutbox();
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <InlineApproval toolCallId="r0-call" fallback={null} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await view.client.resumePausedMutations();
+    });
+    expect(state.decisions).toEqual([]);
+    expect(state.patches).toEqual([]);
+    expect(view.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });

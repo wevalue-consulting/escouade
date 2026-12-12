@@ -20,6 +20,7 @@ import { channelQueueQueryOptions } from "@/lib/channels/queries";
 import { newId } from "@/lib/new-id";
 import { queryClient } from "@/query-client";
 import type { ComposerDraft } from "./draft";
+import { outboxSession } from "./offline-outbox";
 import type { QueuedMessage } from "./queue";
 
 /**
@@ -101,6 +102,7 @@ export function tabTurnSignals(
     beat?: (beat: () => void) => () => void;
   } = {},
 ): { start: (channelId: string) => void; end: () => void } {
+  const session = outboxSession();
   const newTurn = options.newTurn ?? newId;
   const beat = options.beat ?? ((run: () => void) => beatTurn(run));
   let chain: Promise<unknown> = Promise.resolve();
@@ -108,7 +110,11 @@ export function tabTurnSignals(
   let stopBeat: (() => void) | undefined;
   let beatWaiting = false;
   const next = (signal: () => Promise<unknown>) => {
-    chain = chain.then(signal).catch(() => undefined);
+    // #1101 : un battement ou une fin de tour a pu attendre une réponse
+    // du serveur jusque dans la session suivante.
+    chain = chain
+      .then(() => (session === outboxSession() ? signal() : undefined))
+      .catch(() => undefined);
   };
   return {
     start(channelId) {

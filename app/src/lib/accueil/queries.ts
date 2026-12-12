@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { UserPreferences } from "@openbot/shared/user-preferences";
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -60,7 +57,7 @@ export function approvalCardExplainedMutationOptions(
   userId: string | undefined,
 ) {
   const queryKey = userPreferencesQueryOptions(userId).queryKey;
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: (): Promise<UserPreferences> =>
       client("/api/settings/preferences", "preferences", {
         method: "PATCH",

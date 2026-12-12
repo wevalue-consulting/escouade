@@ -1,11 +1,11 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
-import { forgetFirstMessages } from "@/components/channels/transcript-messages";
-import { forgetPendingStarts } from "@/lib/channels/pending-start";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
 import { authKeys } from "./queries";
+import { checkSession, sessionMutationOptions } from "./session-mutation";
+import { signedOutLocally } from "./session-watch";
 
 /** Quitte l'application pour l'adresse de déconnexion du fournisseur d'identité. */
 export type LeaveForProviderLogout = (url: string) => void;
@@ -37,7 +37,12 @@ export function providerLogoutUrl(answer: unknown): string | undefined {
   }
 }
 
-async function signOut(leave: LeaveForProviderLogout, departureMs: number) {
+async function signOut(
+  leave: LeaveForProviderLogout,
+  departureMs: number,
+  session: number,
+) {
+  checkSession(session);
   const response = await client("/api/auth/sign-out", {
     method: "POST",
     // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
@@ -48,11 +53,8 @@ async function signOut(leave: LeaveForProviderLogout, departureMs: number) {
       "Signing out did not finish. Try again.",
     ),
   });
-  // #555, #1098 : dès la fermeture de session, même avant le départ vers ProConnect,
-  // oublier la file hors ligne et ne plus retenir la page pour un brouillon.
-  forgetOfflineOutbox();
-  forgetPendingStarts();
-  forgetFirstMessages();
+  checkSession(session);
+  signedOutLocally();
   const providerLogout = providerLogoutUrl(
     await response.json().catch(() => null),
   );
@@ -90,8 +92,20 @@ export function signOutMutationOptions(
   leave: LeaveForProviderLogout = (url) => window.location.replace(url),
   departureMs = PROVIDER_LOGOUT_DEPARTURE_MS,
 ) {
-  return mutationOptions({
-    mutationFn: () => signOut(leave, departureMs),
+  // TanStack fige le contexte au clic, même si les options changent pendant
+  // la pause. Changer de clé ici détacherait le bouton dès la déconnexion
+  // locale, avant la fin du départ vers ProConnect.
+  const session = outboxSession();
+  return mutationOptions<void>({
+    meta: { session },
+    mutationFn: (_, context) =>
+      signOut(
+        leave,
+        departureMs,
+        typeof context?.meta?.session === "number"
+          ? context.meta.session
+          : session,
+      ),
     onSuccess: () => {
       clearSkin();
       queryClient.removeQueries({ queryKey: authKeys.all });
@@ -101,7 +115,7 @@ export function signOutMutationOptions(
 
 /** Saves the person's display name, then refreshes who they are. */
 export function updateProfileNameMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: (name: string) =>
       client("/api/me/profile", "profile", {
         method: "PATCH",

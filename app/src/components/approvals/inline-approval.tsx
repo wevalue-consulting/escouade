@@ -16,7 +16,7 @@ import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
   type ApprovalDecision,
   approvalInboxOptions,
-  decideApproval,
+  decideApprovalMutationOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useInSubject } from "@/lib/channels/sujet";
@@ -146,17 +146,14 @@ export function InlineApproval({
    * what came of it.
    */
   const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
-  const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
+  const decision = useMutation(
+    decideApprovalMutationOptions(cache, (id, choice) => {
+      if (request?.id !== id) return;
       setAnswered(choice);
       if (notYetExplained) explained.mutate();
-      // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
       if (toolCallId) noteWatched(toolCallId);
-      return cache.invalidateQueries({ queryKey: ["approvals"] });
-    },
-  });
+    }),
+  );
   const request = toolCallId
     ? inbox.data?.requests.find(
         (candidate) => candidate.action.toolCallId === toolCallId,
@@ -279,7 +276,12 @@ export function InlineApproval({
               }
               describedBy={bubble ? bubbleId : undefined}
               error={decision.error?.message ?? null}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              onSubmit={(value) =>
+                decision.mutate({
+                  id: request.id,
+                  choice: value as ApprovalDecision,
+                })
+              }
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.

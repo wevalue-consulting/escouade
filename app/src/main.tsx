@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { watchSession } from "./lib/auth/session-watch";
 import { queryClient } from "./query-client";
 import { router } from "./router";
 import "@copilotkit/react-core/v2/styles.css";
@@ -13,6 +14,7 @@ if (!rootElement) {
   throw new Error("OpenBot could not find the application root element.");
 }
 
+watchSession(queryClient);
 createRoot(rootElement).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
