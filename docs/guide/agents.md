@@ -47,7 +47,9 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
 **Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente jusqu'à quatre collègues
-avec leur rôle. Si vous en avez davantage, le bouton au-dessus de la liste permet de les voir tous.
+avec leur rôle. Vous y retrouvez l'Assistant général et, si votre administration en a installé,
+des collègues du catalogue. Le bouton au-dessus de la liste permet de voir tous vos collègues.
+Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
 
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
 sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui ou un nouveau sujet,
@@ -67,8 +69,9 @@ tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : cherch
 faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Créer un collègue IA**,
 commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
 voyez que celles que vous pouvez lancer :
-l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
-l'envoie à son collègue, dans une conversation avec lui seul. Si le collègue choisi ne propose
+l'application est ouverte, et connectée à votre compte si elle le demande. Pour un travail
+d'équipe, chaque collègue chargé de lire une source doit déjà y avoir accès. Choisir une tâche
+l'envoie au collègue indiqué, dans une conversation avec lui seul. Si le collègue choisi ne propose
 aucune tâche, écrivez-lui directement. Si aucune tâche de votre équipe ne vous est ouverte, la
 page d'accueil propose trois tâches sans application. Vous pouvez faire la synthèse d'un
 document que vous joignez ou dont vous collez le texte (voir « Faire la

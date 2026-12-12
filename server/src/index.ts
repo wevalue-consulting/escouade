@@ -13,6 +13,10 @@ import {
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import {
+  cataloguePourAccueil,
+  installationsVisibles,
+} from "./accueil/catalogue";
 import { createAccueil, departPour } from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
 import {
@@ -2398,6 +2402,19 @@ const routineRunner = createRoutineRunner({
   }),
 });
 
+const equipes = createEquipes({
+  // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
+  actorFor: (userId) => actorFor(userId).catch(() => null),
+  roster: (actor) => agentProfileStore.list(actor),
+  atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
+  enPause: isBotPaused,
+  lignes: lignesDAgents(database),
+  // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
+  ...(config.managedAgent?.endpoint
+    ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
+    : {}),
+});
+
 /**
  * Subagents: every Bot's way to give part of its work to a fresh run of itself (agents/subagent.ts).
  *
@@ -2453,18 +2470,7 @@ const subagents = createSubagents({
    * `bot`, la visibilité et la pause, relus à chaque tour et à chaque appel (agents/equipe.ts).
    */
   consultation: {
-    equipes: createEquipes({
-      // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
-      actorFor: (userId) => actorFor(userId).catch(() => null),
-      roster: (actor) => agentProfileStore.list(actor),
-      atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
-      enPause: isBotPaused,
-      lignes: lignesDAgents(database),
-      // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
-      ...(config.managedAgent?.endpoint
-        ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
-        : {}),
-    }),
+    equipes,
     // Escouade (#152) : chaque consultation lancée écrit sa ligne au registre quand elle finit.
     registre: auditSink(bootAuditStore),
   },
@@ -3346,6 +3352,23 @@ const identityGithubCallback =
  */
 const userPreferencesStore = createUserPreferencesStore(database);
 const accueil = createAccueil({
+  catalogue:
+    config.edition === "personal"
+      ? undefined
+      : cataloguePourAccueil({
+          catalogue: catalogueLivre,
+          installations: installationsVisibles(database),
+          equipes,
+          enPause: isBotPaused,
+        }),
+  sourceOuverte: async (actorId, serverId, toolName) => {
+    if (!servicesEnabled) return true;
+    if (serverId === "grist")
+      return Boolean((await pluginStore.gristOrganizationsOf(actorId))?.length);
+    return (
+      await pluginStore.decideSourceService({ actorId, serverId, toolName })
+    ).allowed;
+  },
   paquet: tenantPackage.agents,
   collegues: (actor) => agentProfileStore.list(actor),
   serveurs: () => pluginStore.listServers(),

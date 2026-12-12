@@ -9,13 +9,14 @@ import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
  * Escouade (#84) : ce que le serveur calcule pour l'accueil de la personne (`GET /api/accueil`,
- * `server/src/accueil/propositions.ts`). Le navigateur l'affiche tel quel et ne filtre rien.
+ * `server/src/accueil/propositions.ts`). Seul le serveur décide des droits et des tâches retenues.
  */
 export type CollegueAccueil = {
   id: string;
   name: string;
   roleDescription: string;
   avatarSeed: string;
+  catalogue?: true;
 };
 
 export type PropositionMontree = {
@@ -33,9 +34,24 @@ export type Accueil = {
   depart: string[];
 };
 
+/** Distinguer une installation homonyme sans renommer le collègue ni changer le destinataire. */
+export function nomAccueil(collegue: CollegueAccueil, tous: CollegueAccueil[]) {
+  if (!collegue.catalogue) return collegue.name;
+  const homonymes = tous.filter((c) => c.name === collegue.name);
+  if (homonymes.length === 1) return collegue.name;
+  const installes = homonymes.filter((c) => c.catalogue);
+  const rang =
+    installes.length > 1
+      ? ` ${installes.findIndex((c) => c.id === collegue.id) + 1}`
+      : "";
+  return `${collegue.name} (catalogue${rang})`;
+}
+
+export const accueilKey = ["accueil"] as const;
+
 export function accueilQueryOptions() {
   return queryOptions({
-    queryKey: ["accueil"] as const,
+    queryKey: accueilKey,
     queryFn: ({ signal }): Promise<Accueil> =>
       client("/api/accueil", "accueil", {
         signal,

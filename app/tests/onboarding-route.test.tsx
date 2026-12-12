@@ -882,6 +882,93 @@ test("the selected Bot is the one named on the button and opened on first use", 
   expect(requested).not.toContain("/api/channels/current?agentId=chef-equipe");
 });
 
+test("la Veille installée apparaît une seule fois dans la sélection et ouvre son propre sujet", async () => {
+  const veille = {
+    id: "veille",
+    name: "Veille",
+    roleDescription: "Textes publiés.",
+    avatarSeed: "tete-03",
+  };
+  const id = "agent_42";
+  const proposition = {
+    agentId: id,
+    title: "Synthétiser",
+    message: "Faites une synthèse.",
+  };
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      { ...veille, id: "general-assistant", name: "General Assistant" },
+      veille,
+      { ...veille, id, catalogue: true },
+    ],
+    propositions: [proposition],
+    retenues: [proposition],
+    generales: false,
+    depart: [id],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "chef-equipe",
+  );
+  expect(within(list).queryByText("Veille")).toBeNull();
+  expect(within(list).getByText("Veille (catalogue)")).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "veille",
+  );
+  expect(within(list).queryByText("Veille (catalogue)")).toBeNull();
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille (catalogue)"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByText("General Assistant")).toBeTruthy();
+  expect(within(list).getByText("Team Lead")).toBeTruthy();
+  await user.click(await ready(view, "Message Veille (catalogue)"));
+  await waitFor(() =>
+    expect(view.router.state.location.search).toEqual({ agent: id }),
+  );
+  expect(requested).toContain("/api/channels/current?agentId=agent_42");
+  expect(requested).not.toContain("/api/channels/current?agentId=veille");
+});
+
+test("une installation visible garde sa place même sans proposition disponible", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["general-assistant", "archives", "veille"].map((id) => ({
+        id,
+        name: id,
+        avatarSeed: id,
+        roleDescription: "",
+      })),
+      {
+        id: "agent_7",
+        name: "Suivi",
+        avatarSeed: "suivi",
+        roleDescription: "Dossiers",
+        catalogue: true,
+      },
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("Suivi")).toBeTruthy();
+  expect(within(list).getByText("general-assistant")).toBeTruthy();
+  expect(requested.some((path) => path.includes("/api/admin/catalogue"))).toBe(
+    false,
+  );
+});
+
 test("showing everyone and choosing by keyboard keeps that choice in the short list", async () => {
   accueil = {
     ...ACCUEIL,

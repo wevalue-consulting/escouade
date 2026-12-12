@@ -324,11 +324,11 @@ trois propositions, montrées dans la première conversation d'une personne :
   quand même, et le journal le dit, par exemple : « Proposition “Lister les subventions” écartée :
   elle demande grist/add_records, qui n'est pas une lecture relue. » (ligne JSON de type
   `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
-- **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
-  collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
-  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue,
-  dans l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
-  générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
+- **Pour chaque personne**, chaque lecture doit être accordée au collègue qui l'effectue et
+  disponible dans son service. La personne doit avoir connecté son compte si nécessaire.
+  L'accueil présente jusqu'à trois tâches, d'abord la première de chacun, puis les suivantes.
+  Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
+  récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
 Le paquet par défaut en livre quatre : Chef d'équipe (présenter l'équipe), Courrier (Docs),
 Subventions (Grist) et Veille (un texte collé).
@@ -2442,11 +2442,17 @@ raison.
 
 Une proposition déclare tous les outils dont elle dépend, même ceux d'un collègue qu'elle consulte.
 Celle de Coordination des subventions demande au suivi de lire le tableau : elle déclare les
-lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`). L'accueil ne
-montre aujourd'hui que les collègues du paquet de l'instance et leurs propositions : un collègue
-installé depuis le catalogue n'y paraît pas, et ses propositions non plus. Pour une équipe, l'accueil
-ne retient une proposition que si chacun de ses outils est accordé au collègue qui la porte. La règle
-pour une proposition qui consulte un autre collègue reste à décider.
+lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`).
+
+**Les collègues installés à l'accueil** (#895). Une installation visible peut apparaître dans
+la sélection courte même si aucune de ses tâches n'est disponible. La mention **(catalogue)**
+distingue les homonymes. Une fiche dont la version installée diffère de la version livrée
+ne propose pas de première tâche.
+
+Si une proposition d'équipe manque, vérifiez qui doit effectuer chaque lecture. La fiche doit
+permettre d'identifier un seul lecteur pour chaque outil, dans la même installation. Vérifiez
+ses droits, les accès du service et, pour une consultation, le droit de le solliciter.
+Un droit accordé à un autre membre ne suffit pas. L'accueil ne crée aucun accès.
 
 Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
 écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être
