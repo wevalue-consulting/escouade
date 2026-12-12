@@ -477,9 +477,11 @@ export function ConversationView({
   // #1125 : vérifier aussi les messages confiés à l'onglet quand la
   // conversation a été quittée. Une ancienne réponse reste retirable.
   const otherQuestion = (message: QueuedMessage) =>
-    message.questionId !== undefined &&
-    message.questionId !== questionId &&
-    !(message.questionClosed && questionId === undefined);
+    message.followUpTo !== undefined
+      ? questionId !== undefined && message.followUpTo !== questionId
+      : message.questionId !== undefined &&
+        message.questionId !== questionId &&
+        !(message.questionClosed && questionId === undefined);
   const staleAnswer = queued.some(otherQuestion);
   const start = async (
     draft: ComposerDraft,
@@ -488,6 +490,10 @@ export function ConversationView({
   ) => {
     if (outboxFrom !== outboxSession()) return;
     if (carried?.some(otherQuestion)) throw new Error("Question changed");
+    const followUpTo = carried?.find(
+      (message) => message.followUpTo,
+    )?.followUpTo;
+    if (followUpTo) draft.followUpTo = followUpTo;
     // Les copies préparées pour une éventuelle restitution suivent la file
     // même si la vue disparaît avant le retour de /respond.
     const closed = carried?.some((message) => message.questionClosed);
@@ -518,10 +524,16 @@ export function ConversationView({
    */
   const submit = useCallback(
     (draft: ComposerDraft, whileBusy: boolean, answering?: string) => {
+      // Après validation du formulaire, Message garde sa saisie. Sa suite
+      // peut partir normalement, mais jamais répondre à une autre question.
+      const followUpTo = !attached ? questionId : undefined;
       const writtenOffline = waitsForNetwork.current;
       const next = apply({
         busy: whileBusy,
         ...(answering && { questionId: answering }),
+        ...(followUpTo &&
+          !draft.attachments.length &&
+          !draft.commandIds.length && { followUpTo }),
         draft,
         id: newId(),
         type: "submit",
@@ -569,7 +581,7 @@ export function ConversationView({
       }
       return started;
     },
-    [apply, channelId, outboxFrom, restoreFailedRun],
+    [apply, attached, channelId, questionId, outboxFrom, restoreFailedRun],
   );
 
   /**

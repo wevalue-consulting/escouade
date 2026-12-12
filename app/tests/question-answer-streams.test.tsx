@@ -910,6 +910,91 @@ test("#1125 : Annuler et Rétablir restent propres à la question affichée", as
   expect(runs).toEqual([]);
 });
 
+function changeNetwork() {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
+  const network = (online: boolean) => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+    onlineManager.setOnline(online);
+  };
+  return {
+    network,
+    restore() {
+      act(() => network(true));
+      if (previous) Object.defineProperty(navigator, "onLine", previous);
+      else Reflect.deleteProperty(navigator, "onLine");
+    },
+  };
+}
+
+test.each(["visible", "relue", "absente"])(
+  "#1125 : suite hors ligne après validation du formulaire (nouvelle question %s)",
+  async (next) => {
+    questionnaire = true;
+    serverCarriesOn = true;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByText("Find weekend plans");
+    const field = () => view.getByRole("textbox", { name: "Message" });
+    const city = await view.findByRole("textbox", { name: /Ville/ });
+    await user.type(field(), "Paris");
+    await user.type(city, "Nice");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(city.isConnected).toBe(false));
+    expect(field().textContent).toBe("Paris");
+    const first = { response: "Ville: Nice", inConversation: true };
+    expect(answers).toEqual([first]);
+    const { network, restore } = changeNetwork();
+    try {
+      act(() => network(false));
+      await user.click(field());
+      await user.keyboard("{Enter}");
+      await view.findByRole("button", { name: "Remove queued message: Paris" });
+      if (next === "visible") {
+        act(replaceQuestion);
+        await view.findByRole("textbox", { name: /Prénom/ });
+      } else if (next === "relue") {
+        replaced = true;
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (next === "absente") {
+        await waitFor(() => expect(runs).toHaveLength(1));
+        await act(async () => finishRun?.());
+        expect(runs[0]?.messages.at(-1)?.content).toBe("Paris");
+        expect(answers).toEqual([first]);
+        return;
+      }
+      const name = await view.findByRole("textbox", { name: /Prénom/ });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(answers).toEqual([first]);
+      expect(runs).toEqual([]);
+      expect(field().textContent).toBe("");
+      expect(name).toMatchObject({ value: "" });
+      await user.click(
+        view.getByRole("button", { name: "Remove queued message: Paris" }),
+      );
+      await user.type(name, "Ada");
+      expect(answers).toEqual([first]);
+      await user.click(view.getByRole("button", { name: "Send answer" }));
+      await waitFor(() =>
+        expect(answers).toEqual([
+          first,
+          { response: "Prénom: Ada", inConversation: true },
+        ]),
+      );
+      expect(runs).toEqual([]);
+    } finally {
+      restore();
+    }
+  },
+);
+
 test.each(["avant", "après"])(
   "#1125 : retrait de la réponse remplacée %s le retour du réseau",
   async (order) => {
@@ -918,15 +1003,7 @@ test.each(["avant", "après"])(
     await view.findByRole("region", { name: /waiting on your answer/ });
     await view.findByText("Find weekend plans");
     const field = () => view.getByRole("textbox", { name: "Message" });
-    const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
-    const network = (online: boolean) => {
-      Object.defineProperty(navigator, "onLine", {
-        configurable: true,
-        value: online,
-      });
-      window.dispatchEvent(new Event(online ? "online" : "offline"));
-      onlineManager.setOnline(online);
-    };
+    const { network, restore } = changeNetwork();
     try {
       act(() => network(false));
       await user.type(field(), "Paris{Enter}");
@@ -976,9 +1053,7 @@ test.each(["avant", "après"])(
       expect(answers).toHaveLength(1);
       expect(runs).toEqual([]);
     } finally {
-      act(() => network(true));
-      if (previous) Object.defineProperty(navigator, "onLine", previous);
-      else Reflect.deleteProperty(navigator, "onLine");
+      restore();
     }
   },
 );

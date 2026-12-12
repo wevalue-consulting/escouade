@@ -62,6 +62,8 @@ import type { ComposerDraft } from "./draft";
 export type QueuedMessage = {
   /** Question affichée lors de la mise en attente hors ligne (#1125). */
   questionId?: string;
+  /** Suite saisie sous une question déjà fermée dans cet onglet. */
+  followUpTo?: string;
   /** #1113 : /respond a fermé la question. Seule la personne peut reprendre. */
   questionClosed?: boolean;
   /**
@@ -98,6 +100,7 @@ export type QueueAction =
       draft: ComposerDraft;
       busy: boolean;
       questionId?: string;
+      followUpTo?: string;
     }
   /** The turn is over, however it ended: finished, failed, or stopped. */
   | { type: "settle" }
@@ -296,6 +299,7 @@ export function reduceQueue(
           {
             id: action.id,
             ...(action.questionId && { questionId: action.questionId }),
+            ...(action.followUpTo && { followUpTo: action.followUpTo }),
             text: action.draft.text,
             commandIds: [...action.draft.commandIds],
             attachments: [...action.draft.attachments],

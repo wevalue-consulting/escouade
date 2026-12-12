@@ -1763,12 +1763,20 @@ export function ChannelChat({
    * open, and its card and badge came back after the turn it should have closed. So when the
    * transcript shows the Bot asked since the person last spoke, the inbox is read again first.
    */
-  const waitingQuestion = async () => {
-    if (question || !askedSinceLastMessage(agentRef.current.messages))
+  const waitingQuestion = async (followUpTo?: string) => {
+    // Une suite hors ligne peut avoir été écrite après la fermeture locale :
+    // l’historique ne montre alors plus la question, même si une autre arrive.
+    if (
+      question ||
+      (!followUpTo && !askedSinceLastMessage(agentRef.current.messages))
+    )
       return question;
     const inbox = await queryClient
       .fetchQuery({ ...approvalInboxOptions(), staleTime: 0 })
-      .catch(() => undefined);
+      .catch((error) => {
+        if (followUpTo) throw error;
+        return undefined;
+      });
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };
   // Le cache est mis à jour avant le rendu et reste disponible après une
@@ -2367,7 +2375,7 @@ export function ChannelChat({
                     !draft.checkConfirmedAnswer &&
                     draft.attachments.length === 0 &&
                     draft.commandIds.length === 0
-                      ? await waitingQuestion()
+                      ? await waitingQuestion(draft.followUpTo)
                       : undefined;
                   /*
                    * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
@@ -2377,6 +2385,8 @@ export function ChannelChat({
                   const queued = draft.messageId !== undefined;
                   check?.();
                   if (asked) {
+                    // La relecture peut découvrir une question avant son affichage.
+                    if (draft.followUpTo) throw new Error(NOT_SENT);
                     if (protect) setPreparingMessage(false);
                     await answerTo(
                       draft.text,
