@@ -826,6 +826,9 @@ describe("une colonne après le port d'un nom sans point : recopiée (#558)", ()
     );
     tuCommeAvant("parse error at line:12/col:5 hote.fr%5Cx", coupe);
     tuCommeAvant("parse error at line:12/col:5 hote.fr\\jeton-nu", coupe);
+    // La barre après un nom à point suffit à elle seule depuis #1038.
+    // La protection de la colonne reste nécessaire pour un mot sans point.
+    tuCommeAvant("parse error at line:12/col:5 partage\\jeton-nu", coupe);
     // Les sosies pleine chasse et petits (U+FF03 `＃`, U+FF20 `＠`, U+FF1F `？`…).
     tuCommeAvant("parse error at line:12/col:5 \uFF03jeton-nu", coupe);
     tuCommeAvant("parse error at line:12/col:5 nom:secret\uFF20hote.fr", coupe);
@@ -1558,6 +1561,8 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `${HOTE}.\n#jeton-nu ${suite("a. \u000B ")}`,
       // Revue de la PR 1036 : un point au début d'un mot après un port, une adresse IPv6 ou un
       // segment.
+      `x ${suite("../x? ./y? ")} y`,
+      `x ${suite("a.fr: %5 a.fr\\ ")} y`,
       `x ${suite("a:99 .")} y`,
       `x ${suite("[::1] .")} y`,
       `x ${suite("1.2.3.4/5 .")} y`,
@@ -1642,5 +1647,73 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       // 300 unités, dont chacune prend au plus une barre d'échappement (`[` devient `\[`).
       expect(failureForTheTrail(new TypeError(texte)).length).toBeLessThan(610);
     }
+  });
+});
+
+describe("messages de panne protégés avant copie (#1038)", () => {
+  test("barre inverse après un hôte, même encodée ou après un port", () => {
+    for (const hote of [
+      HOTE,
+      `${HOTE}.`,
+      "10.0.0.5.",
+      "[fd00::1]",
+      "minio.:9000",
+    ]) {
+      for (const barre of ["\\", "%5c", "%255C"]) {
+        nonRecopie("fetch failed:", `${hote}${barre}x?${SIGNATURE}`);
+      }
+    }
+    nonRecopie("fetch failed:", `${HOTE}:443\\partage`);
+    recopie("file missing C:\\Users\\x");
+  });
+
+  test("port vide suivi du chemin, de la requête ou de l’ancre", () => {
+    for (const hote of [HOTE, `${HOTE}.`, "10.0.0.5", "[fd00::1]"]) {
+      for (const suite of ["/x#fragment", "#fragment", "?q=v", "%5Cx", "\\x"]) {
+        nonRecopie("fetch failed:", `${hote}:${suite}`);
+      }
+    }
+    recopie("fetch failed: stockage.ministere.test: timeout");
+  });
+
+  test("chemin relatif au début du mot avec une clé et une valeur", () => {
+    for (const base of ["./", "../"]) {
+      nonRecopie("fetch failed:", `${base}x?${SIGNATURE}`);
+      nonRecopie("fetch failed:", `${base}x#code=valeur`);
+      recopie(`file missing ${base}src/x.ts#L12`);
+    }
+    recopie("Done./x?y=1");
+  });
+
+  test("une coupure laisse au registre au plus la cause et le premier morceau", () => {
+    for (const [avant, apres] of [
+      [HOTE, "\\x#fragment"],
+      [HOTE, ".\\x#fragment"],
+      [`${HOTE}.%`, "5Cx"],
+      [`${HOTE}%5`, "Cx"],
+      [`${HOTE}.`, ":/x#fragment"],
+      [`${HOTE}:`, "#fragment"],
+      ["stockage", ".ministere.test.\\x#fragment"],
+      ["./de", "pot?sig=valeur"],
+      ["../x?si", "g=valeur"],
+    ] as const) {
+      const message = `fetch failed: ${avant}\n${apres}`;
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      expect(failureForTheTrail(new TypeError(message))).toBe(
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
+    }
+  });
+
+  test("coût accepté pour les chemins locaux ou les noms de fichier ambigus", () => {
+    for (const texte of [
+      "module.ts\\export",
+      "module.ts:/tmp/x",
+      "./guide.md?mode=texte",
+    ])
+      nonRecopie("error:", texte);
   });
 });
