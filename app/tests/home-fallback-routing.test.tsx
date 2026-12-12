@@ -11,7 +11,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -502,6 +502,7 @@ test("accueil avec pièce : choix obligatoire puis reprise du même envoi direct
   expect(box.textContent).toBe("Summarise.");
   await send();
   await view.findByText(/Couldn't confirm/);
+  expect(reloadWarns()).toBe(true);
   expect(box.textContent).toBe("Summarise.");
   expect(view.getByText("meeting.vtt")).toBeTruthy();
   await send();
@@ -604,4 +605,71 @@ test("accueil : une réponse tardive n'ouvre pas le sujet dans le compte suivant
     "Other request.",
   );
   expect(posts).toEqual(["/api/channels/first-message"]);
+});
+
+function reloadWarns() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+for (const search of [{}, { ask: "other" }]) {
+  test(`accueil : revenir sur / avec ${JSON.stringify(search)} pendant l'envoi ne recycle ni la pièce ni la clé`, async () => {
+    const pending = Promise.withResolvers<Response>();
+    let first = true;
+    const { view, user, box, attach, send, sends } = await homeWithFile(
+      async () => {
+        if (first) {
+          first = false;
+          return pending.promise;
+        }
+        return NativeResponse.json({ channelId: "second" });
+      },
+    );
+    await user.type(box, "First.");
+    await user.selectOptions(await attach(), "b");
+    await send();
+    await view.findByText(/Checking and sending your file/);
+    await act(async () => {
+      await view.router.navigate({ to: "/", search });
+    });
+    pending.resolve(NativeResponse.json({ channelId: "first" }));
+    await waitFor(() =>
+      expect(view.queryByText(/Checking and sending your file/)).toBeNull(),
+    );
+    expect(view.queryByText("meeting.vtt")).toBeNull();
+    expect(view.queryByRole("combobox", { name: "File recipient" })).toBeNull();
+    expect(view.router.state.location.pathname).toBe("/");
+    expect(
+      (await view.findByRole("link", { name: "Open the topic" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/channel/first");
+    expect(reloadWarns()).toBe(false);
+    await user.type(box, "Second.");
+    await user.selectOptions(await attach(), "a");
+    await send();
+    await view.findByText("Opened");
+    expect(sends).toHaveLength(2);
+    expect(sends[1].get("requestId")).toBeTruthy();
+    expect(sends[1].get("requestId")).not.toBe(sends[0].get("requestId"));
+    expect(sends[1].get("text")).toBe("Second.");
+    expect(sends[1].get("agentId")).toBe("a");
+  });
+}
+
+test("accueil : avertir jusqu'à confirmation de la pièce sans gêner l'ouverture du sujet", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { view, user, attach, send } = await homeWithFile(
+    () => pending.promise,
+  );
+  await user.selectOptions(await attach(), "b");
+  expect(reloadWarns()).toBe(true);
+  await send();
+  await view.findByText(/Checking and sending your file/);
+  expect(reloadWarns()).toBe(true);
+  pending.resolve(NativeResponse.json({ channelId: "confirmed" }));
+  await view.findByText("Opened");
+  expect(view.router.state.location.pathname).toBe("/channel/confirmed");
+  expect(reloadWarns()).toBe(false);
 });

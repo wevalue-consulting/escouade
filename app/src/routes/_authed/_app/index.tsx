@@ -122,7 +122,27 @@ function Home({
   const queryClient = useQueryClient();
   const [first, setFirst] = useState<FirstFile>();
   const [sendingFile, setSendingFile] = useState(false);
-  const [requestId] = useState(newId);
+  const [requestId, setRequestId] = useState(newId);
+  const [sentTopic, setSentTopic] = useState<{
+    channelId: string;
+    location: typeof router.state.location;
+  }>();
+  // Attendre que le champ ait levé la protection du brouillon après confirmation.
+  // Une navigation entre-temps laisse la main à la personne, même sur l'accueil.
+  useEffect(() => {
+    if (
+      !sentTopic ||
+      router.state.location !== sentTopic.location ||
+      session !== outboxSession() ||
+      queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
+        user?.id
+    )
+      return;
+    void router.navigate({
+      to: "/channel/$channelId",
+      params: { channelId: sentTopic.channelId },
+    });
+  }, [router, sentTopic, session, user?.id, queryClient]);
   const recipient = useRef<HTMLSelectElement>(null);
   const options = toAgentOptions(agents);
   const destination = agents?.find((agent) => agent.id === first?.agentId);
@@ -289,8 +309,10 @@ function Home({
       void queryClient.invalidateQueries({
         queryKey: [...settingsKeys.all, "preferences"],
       });
-      if (router.state.location === location)
-        await navigate({ to: "/channel/$channelId", params: { channelId } });
+      // Seul un accusé reçu termine cet envoi. En cas de doute, garder la même clé.
+      setFirst(undefined);
+      setRequestId(newId());
+      setSentTopic({ channelId, location });
     } catch (caught) {
       if (current())
         setError(
@@ -369,6 +391,7 @@ function Home({
             className="w-full max-w-2xl"
             onDraftChange={setHasDraft}
             disabled={!fallback || pending || sendingFile}
+            preparingMessage={sendingFile}
             firstFile={
               user && !sendingFile
                 ? {
@@ -376,6 +399,7 @@ function Home({
                     file: first?.file,
                     change: (file, mention) => {
                       typed.current = true;
+                      setSentTopic(undefined);
                       setError(null);
                       setFirst(
                         file
@@ -412,6 +436,7 @@ function Home({
               // picked and the channel made behind it; see `pending-start.ts`. Waiting here for
               // both is what kept send looking dead for seconds.
               setError(null);
+              setSentTopic(undefined);
               if (first) return submitFile(first, draft);
               const pendingId = newId();
               beginPendingStart(pendingId, {
@@ -425,7 +450,18 @@ function Home({
               void startBehind(pendingId, draft);
             }}
           />
-          {first ? (
+          {sentTopic ? (
+            <p className="mt-2 text-sm" role="status">
+              {t("Message et pièce envoyés.", "Message and file sent.")}{" "}
+              <Link
+                className="underline"
+                to="/channel/$channelId"
+                params={{ channelId: sentTopic.channelId }}
+              >
+                {t("Ouvrir le sujet", "Open the topic")}
+              </Link>
+            </p>
+          ) : first ? (
             <p
               className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center"
               role="status"
