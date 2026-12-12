@@ -965,9 +965,10 @@ Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 
-Si un volet se referme et que le curseur revient dans une réponse libre, le texte reste
-dans le champ. Relisez-le, puis utilisez **Envoyer** avec la souris ou avec **Tab** et
-**Entrée**. Vous pouvez aussi modifier le texte et appuyer sur **Entrée** dans le champ.
+Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
+Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
+le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous
+pouvez aussi modifier le texte et appuyer sur **Entrée** dans le champ.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">

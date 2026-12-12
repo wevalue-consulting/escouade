@@ -14,7 +14,7 @@ import {
   ConversationApprovals,
   InlineApproval,
 } from "@/components/approvals/inline-approval";
-import { ApprovalCard } from "@/components/gallery/decisions";
+import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
@@ -553,3 +553,68 @@ for (const number of ["1", "2", "3"])
     await settleReactWork();
     expect(decisions).toEqual([]);
   });
+
+for (const draft of [true, false]) {
+  test(`#1112 : le retour au bouton de la question ne l'envoie pas (texte libre ${draft})`, async () => {
+    serving([invitation]);
+    const answers: unknown[] = [];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <DetailPanel
+          detail={<p>Browser preview</p>}
+          onClose={() => {}}
+          open
+          title="Computer"
+          waiting={<ConversationApprovals threadId="thread-here" />}
+        >
+          <ChoiceCard
+            status="executing"
+            result={undefined}
+            args={{
+              title: "Transmettre ?",
+              options: [
+                { id: "yes", label: "Transmettre" },
+                { id: "no", label: "Attendre" },
+              ],
+            }}
+            respond={async (a) => {
+              answers.push(a);
+            }}
+          />
+          <InlineApproval approvalId="invitation" fallback={null} />
+        </DetailPanel>
+      </QueryClientProvider>,
+    );
+    await resize(view.container, 1200);
+    const user = userEvent.setup({ document });
+    const box = view.getByRole("textbox");
+    if (draft) {
+      await user.type(box, "Décider lundi");
+      await user.tab();
+    } else {
+      await user.click(view.getByRole("radio", { name: "Attendre" }));
+      view.getByRole("button", { name: "Attendre" }).focus();
+    }
+    expect(document.activeElement).toBe(
+      view.getByRole("button", { name: draft ? "Send" : "Attendre" }),
+    );
+    await resize(view.container, 560);
+    const sheet = await view.findByRole("dialog", { name: "Computer" });
+    await user.click(await within(sheet).findByRole("radio", { name: "Deny" }));
+    await resize(view.container, 1200);
+    await settleReactWork();
+    await user.keyboard("{Enter}");
+    expect(answers).toEqual([]);
+    expect(decisions).toEqual([]);
+    if (draft) {
+      expect((box as HTMLInputElement).value).toBe("Décider lundi");
+      await user.click(box);
+      await user.tab();
+      await user.keyboard("{Enter}");
+      expect(answers).toEqual([{ answer: "Décider lundi" }]);
+    }
+  });
+}

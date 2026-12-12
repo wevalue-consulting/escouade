@@ -4,8 +4,10 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -15,7 +17,7 @@ import { isComposing } from "@/lib/composing";
 import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { useNewestDecision } from "./newest-decision";
+import { DecisionsCovered, useNewestDecision } from "./newest-decision";
 
 /** One answer a person can give. */
 export type DecisionOption = {
@@ -127,6 +129,19 @@ export function DecisionCard({
   // #1112 : le volet peut rendre le focus au champ après un choix sur
   // une autre carte. Retrouver son texte ne suffit pas pour l'envoyer.
   const editing = useRef(false);
+  const covered = useContext(DecisionsCovered);
+  const wasCovered = useRef(covered);
+  useLayoutEffect(() => {
+    // Le volet peut aussi rendre le focus au bouton de confirmation.
+    // Demander un nouveau choix, y compris pour une simple question.
+    // Le texte libre reste dans le champ.
+    if (covered && !wasCovered.current) {
+      editing.current = false;
+      localChoice.current = undefined;
+      setPicked(undefined);
+    }
+    wasCovered.current = covered;
+  }, [covered]);
   const shortcutChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
     shortcutChoice.current = undefined;
