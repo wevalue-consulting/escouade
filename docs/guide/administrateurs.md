@@ -3575,6 +3575,31 @@ pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé ava
 (`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
 et **Refuser**.
 
+**Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
+et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par
+appel et s’arrêtent sur une ligne entière. Si la liste continue, une note invite le collègue IA à
+reprendre le même appel avec le repère `cursor`. Une recherche limitée au premier niveau le reste.
+Chaque reprise relit le début avec le compte courant. Si le nombre de résultats change ou si le
+début de la liste n’est plus le même, il faut recommencer. Escouade demande lui-même les pages
+numérotées à Fichiers et ne suit aucune adresse de suite.
+
+Chaque lecture s’arrête à 100 éléments ou cinq pages du service, selon la première limite atteinte.
+La note signale ce qui reste à vérifier dans Fichiers. Un accès refusé, une coupure ou une réponse
+incohérente donne une erreur. Une liste partielle ne permet jamais de conclure à l’absence d’un fichier.
+
+**Vérifier le nom avant le dépôt.** Dans un dossier, avant la carte et à la reprise après accord,
+Escouade lit aussi les noms visibles directement dans ce dossier avec les mêmes limites
+(`GET children`, droit `children_list`). Il compare les noms sur place, sans envoyer le nom proposé
+ni le contenu. Un nom identique, y compris la casse et l’extension, ou une erreur de lecture arrête
+le dépôt. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
+Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
+Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
+
+Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
+pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation. Au premier niveau,
+il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
+jusqu’au bout et suspendez le dépôt au moindre doute.
+
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
@@ -4202,7 +4227,7 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 |---|---|---|
 | Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF ou d'un document | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
 | Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
-| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Fichiers | Listes et recherches, 30 s pour cinq pages au plus par lecture (le repli sur le premier niveau a son propre délai). `upload_file` : la lecture du dossier et de ses éléments avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
 | Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |

@@ -87,7 +87,10 @@ const headerSafe = (value: string) => value.replace(/[^\x20-\x7e]/g, "");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BUCKET = "/drive-media-storage";
 
-export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
+export function startFakeLaSuiteDrive(input: {
+  items: FakeItem[];
+  pageSize?: number;
+}) {
   const items = new Map(input.items.map((item) => [item.id, { ...item }]));
   const requests: DriveRequest[] = [];
   const forbiddenRequests: DriveRequest[] = [];
@@ -220,13 +223,21 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       ).size,
     };
   };
-  const page = (list: FakeItem[]) =>
-    json(200, {
+  // #1081 : pagination de Drive par numéro, mais l'adresse proposée part
+  // exprès « ailleurs ». Le connecteur doit reconstruire sa propre requête.
+  const page = (url: URL, list: FakeItem[]) => {
+    const size = input.pageSize ?? 20;
+    const number = Number(url.searchParams.get("page") ?? 1);
+    const start = (number - 1) * size;
+    const link = (n: number) =>
+      `${elsewhereOrigin}/piege?page=${n}&token=secret-de-suite`;
+    return json(200, {
       count: list.length,
-      next: null,
-      previous: null,
-      results: list.map(summary),
+      next: start + size < list.length ? link(number + 1) : null,
+      previous: start > 0 ? link(number - 1) : null,
+      results: list.slice(start, start + size).map(summary),
     });
+  };
 
   const driveServer = Bun.serve({
     port: 0,
@@ -320,6 +331,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       if (request.method === "GET" && segments.join("/") === "items") {
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         return page(
+          url,
           [...items.values()]
             .filter(
               (item) =>
@@ -366,6 +378,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
         }
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         return page(
+          url,
           [...items.values()]
             .filter((item) => canRead(item, owner))
             .filter(listed)
@@ -501,6 +514,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           });
         }
         return page(
+          url,
           [...items.values()].filter(
             (child) => child.parentId === item.id && listed(child),
           ),
