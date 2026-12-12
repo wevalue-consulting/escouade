@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { SQL } from "bun";
+
+// Sur un banc réservé à une demande. Les bornes sont prises avant l'envoi
+// et après le dernier compteur enregistré, titre compris. Ne pas prendre
+// le dernier fil d'une personne pour sa demande, ni rapprocher par heure.
+type Passage = Record<
+  "personne" | "fil" | "execution" | "debut" | "fin",
+  string
+>;
+// Les bornes de clock_timestamp() ont jusqu'à six décimales. Date.parse
+// perdrait les microsecondes et accepterait le 31 février par normalisation.
+function instant(utc: string) {
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z$/.exec(utc);
+  const seconde = match?.[1];
+  if (
+    !seconde ||
+    seconde.startsWith("0000-") ||
+    !Number.isFinite(Date.parse(utc)) ||
+    new Date(utc).toISOString().slice(0, 19) !== seconde
+  )
+    throw new Error("Passage invalide.");
+  return seconde + (match?.[2] ?? "").padEnd(6, "0");
+}
+
+function lirePassage(x: unknown): Passage {
+  const cles = ["personne", "fil", "execution", "debut", "fin"] as const;
+  const p = x as Passage;
+  if (
+    !p ||
+    typeof p !== "object" ||
+    Object.keys(p).length !== cles.length ||
+    !cles.every(
+      (k) =>
+        Object.hasOwn(p, k) &&
+        typeof p[k] === "string" &&
+        p[k].trim() &&
+        p[k].length <= 512,
+    ) ||
+    instant(p.debut) >= instant(p.fin)
+  )
+    throw new Error("Passage invalide.");
+  return p;
+}
+
+function nombre(n: unknown) {
+  const x = Number(n);
+  if (!Number.isSafeInteger(x) || x < 0 || n == null)
+    throw new Error("Compteur illisible.");
+  return x;
+}
+
+/**
+ * #1045. Une seule lecture, sur le même instantané PostgreSQL. Ni les messages,
+ * ni les événements, ni les identifiants ne sortent de la requête.
+ * Une exécution admet plusieurs lignes de consommation et une seule chaîne.
+ * Les événements relayés n'ajoutent ni exécution ni jetons.
+ */
+export async function compteurs(sql: SQL, entree: unknown) {
+  const p = lirePassage(entree);
+  const [r] = await sql`
+    WITH historique AS (
+      SELECT t.id AS fil, r.run_id, r.agent_id,
+        r.created_at >= ${p.debut}::timestamptz AND r.created_at < ${p.fin}::timestamptz AS dans_periode,
+        CASE WHEN count(*) FILTER (WHERE e IS NOT NULL) = 1
+              AND max(e #>> '{input,forwardedProps,escouadeChaine}')
+                  ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+             THEN max(e #>> '{input,forwardedProps,escouadeChaine}') END AS chaine
+      FROM local_threads t
+      JOIN local_thread_runs r ON r.thread_id = t.id
+      LEFT JOIN LATERAL jsonb_array_elements(r.events) e
+        ON e->>'type' = 'RUN_STARTED' AND e->>'threadId' = t.id
+        AND e->>'runId' = r.run_id AND coalesce(e->>'subagentRunId','') = ''
+      WHERE t.owner_id = ${p.personne}
+      GROUP BY t.id, r.run_id, r.agent_id, r.created_at
+    ), executions AS (
+      SELECT * FROM historique WHERE dans_periode
+    ), racine AS (
+      SELECT chaine FROM executions
+      WHERE fil = ${p.fil} AND run_id = ${p.execution} AND chaine IS NOT NULL
+    ), lignes AS (
+      SELECT c.*, e.chaine, e.dans_periode AS execution_dans_periode,
+        c.created_at >= ${p.debut}::timestamptz AND c.created_at < ${p.fin}::timestamptz AS dans_periode
+      FROM consommation_jetons c
+      LEFT JOIN historique e ON e.fil = c.thread_id AND e.run_id = c.run_id AND e.agent_id = c.agent_id
+      WHERE c.user_id = ${p.personne}
+    ), retenues AS (
+      SELECT *, count(*) OVER (PARTITION BY thread_id, run_id, agent_id, fournisseur, modele) AS repetitions
+      FROM lignes WHERE dans_periode AND execution_dans_periode
+        AND chaine = (SELECT chaine FROM racine) AND agent_id <> 'channel.summary'
+    ), fins AS (
+      -- Si un pas manque, le toolkit garde les jetons connus sans total.
+      -- Vérifier la fin de chaque exécution, sans additionner ses jetons à ceux de la table.
+      SELECT x.fil, x.run_id, count(f) AS nb, jsonb_agg(f->'usage')->0 AS usage
+      FROM executions x JOIN local_thread_runs r ON r.thread_id=x.fil AND r.run_id=x.run_id
+      LEFT JOIN LATERAL jsonb_array_elements(r.events) f
+        ON f->>'type' IN ('RUN_FINISHED', 'RUN_ERROR') AND coalesce(f->>'subagentRunId','') = ''
+        AND coalesce(f->>'runId', x.run_id) = x.run_id AND coalesce(f->>'threadId', x.fil) = x.fil
+      WHERE x.chaine = (SELECT chaine FROM racine)
+      GROUP BY x.fil, x.run_id
+    ), totaux AS (
+      SELECT fil, run_id, count(*) AS nb,
+        sum(CASE WHEN jsonb_typeof(u->'totalTokens') = 'number'
+          THEN (u->>'totalTokens')::numeric END) AS total
+      FROM fins CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN nb = 1 AND jsonb_typeof(usage) = 'array' THEN usage ELSE '[]' END) u
+      GROUP BY fil, run_id
+      HAVING bool_and(coalesce(jsonb_typeof(u->'totalTokens') = 'number', false))
+    ), consultations AS (
+      SELECT created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz AS dans_periode
+      FROM audit_events WHERE actor_user_id = ${p.personne}
+        AND payload->>'chaine' = (SELECT chaine FROM racine)
+        AND event_type IN ('agent.consulted', 'agent.consultation_failed')
+    )
+    SELECT
+      (SELECT count(*) FROM racine) AS racines,
+      (SELECT count(*) FROM executions WHERE chaine = (SELECT chaine FROM racine)) AS executions,
+      (SELECT count(*) FROM executions WHERE chaine IS NULL) AS sans_chaine,
+      (SELECT count(*) FROM executions WHERE chaine <> (SELECT chaine FROM racine)) AS hors_chaine,
+      (SELECT count(*) FROM executions e WHERE e.chaine = (SELECT chaine FROM racine)
+         AND NOT EXISTS (SELECT 1 FROM retenues c WHERE c.thread_id = e.fil
+            AND c.run_id = e.run_id AND c.agent_id = e.agent_id)) AS sans_compteur,
+      (SELECT count(*) FROM (
+          SELECT thread_id, run_id, count(*) AS nb, sum(jetons_entree::bigint + jetons_sortie) AS total
+          FROM retenues GROUP BY thread_id, run_id
+        ) c LEFT JOIN totaux t ON t.fil = c.thread_id AND t.run_id = c.run_id
+        WHERE t.nb IS DISTINCT FROM c.nb OR t.total IS DISTINCT FROM c.total) AS sans_total,
+      (SELECT count(*) FROM lignes WHERE dans_periode AND (chaine IS NULL OR NOT execution_dans_periode)
+        AND agent_id <> 'channel.summary') AS non_attribuees,
+      (SELECT count(*) FROM lignes WHERE dans_periode AND agent_id = 'channel.summary') AS lignes_titre,
+      (SELECT count(*) FROM consultations WHERE dans_periode) AS consultations,
+      (SELECT count(*) FROM historique WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
+        + (SELECT count(*) FROM lignes WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
+        + (SELECT count(*) FROM consultations WHERE NOT dans_periode) AS hors_periode,
+      count(*) AS lignes,
+      count(DISTINCT (fournisseur,modele)) FILTER (WHERE mesure='mesure'
+        AND btrim(fournisseur) <> '' AND btrim(modele) <> '') AS modeles,
+      count(*) FILTER (WHERE mesure <> 'mesure' OR jetons_entree IS NULL OR jetons_sortie IS NULL
+        OR coalesce(btrim(fournisseur),'') = '' OR coalesce(btrim(modele),'') = '') AS incompletes,
+      count(*) FILTER (WHERE repetitions > 1) AS ambigues,
+      sum(jetons_entree) FILTER (WHERE mesure='mesure') AS entree,
+      sum(jetons_sortie) FILTER (WHERE mesure='mesure') AS sortie
+    FROM retenues`;
+  if (!r || nombre(r.racines) !== 1)
+    throw new Error("Chaîne absente ou ambiguë.");
+  const ecarts = {
+    executions_sans_chaine: nombre(r.sans_chaine),
+    executions_hors_chaine: nombre(r.hors_chaine),
+    executions_sans_compteur: nombre(r.sans_compteur),
+    lignes_non_attribuees: nombre(r.non_attribuees),
+    executions_sans_total_concordant: nombre(r.sans_total),
+    lignes_incompletes: nombre(r.incompletes),
+    lignes_ambigues: nombre(r.ambigues),
+    traces_hors_periode: nombre(r.hors_periode),
+  };
+  return {
+    executions: nombre(r.executions),
+    consultations_terminees: nombre(r.consultations),
+    lignes: nombre(r.lignes),
+    modeles: nombre(r.modeles),
+    lignes_titre_a_part: nombre(r.lignes_titre),
+    entree_observee:
+      ecarts.lignes_ambigues || r.entree === null ? null : nombre(r.entree),
+    sortie_observee:
+      ecarts.lignes_ambigues || r.sortie === null ? null : nombre(r.sortie),
+    ecarts,
+    // Les lignes mesurées elles-mêmes peuvent ne couvrir qu'une partie des pas.
+    etat: Object.values(ecarts).some(Boolean)
+      ? "incomplet"
+      : "a_rapprocher_du_fournisseur",
+  };
+}
+
+if (import.meta.main) {
+  let sql: SQL | undefined;
+  try {
+    const url = process.env.TEST_DATABASE_URL;
+    if (!url || !/^postgres(ql)?:$/.test(new URL(url).protocol))
+      throw new Error();
+    sql = new SQL({ url, max: 1 });
+    const resultat = await compteurs(sql, await Bun.stdin.json());
+    console.log(JSON.stringify(resultat, null, 2));
+  } catch {
+    // Ne jamais recopier l'erreur brute de connexion ni les arguments.
+    console.error(
+      "Relevé impossible. Vérifiez la base de test, la période et l'exécution initiale.",
+    );
+    process.exitCode = 1;
+  } finally {
+    await sql?.close({ timeout: 5 }).catch(() => {});
+  }
+}

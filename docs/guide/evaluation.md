@@ -445,6 +445,43 @@ désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels a
 `appels_modele` du tour. D'autres appels annexes, dont le routage, restent hors
 du relevé. Seul le fournisseur peut confirmer la facturation.
 
+### Vérifier qu'une seule chaîne couvre le passage
+
+Sur une petite instance de test réservée au passage, on peut contrôler la somme précédente.
+Le script lit l'historique du compte fictif pour repérer les bornes trop courtes. L'utiliser
+avec une connexion PostgreSQL de lecture seule dans `TEST_DATABASE_URL`, hors production.
+Recueillir au premier envoi les identifiants de personne, de fil et d'exécution. Prendre
+les bornes sur l'horloge de la base en UTC, avant l'envoi puis après la fin des écritures.
+Transmettre ces cinq valeurs par l'entrée standard, sans les joindre au bilan. Exemple fictif
+avec début inclus et fin exclue.
+
+```sh
+bun --no-env-file scripts/evaluation/compteurs-chaine.ts <<'JSON'
+{
+  "personne": "agent-de-test",
+  "fil": "sujet-fictif",
+  "execution": "premier-tour",
+  "debut": "2026-12-11T09:00:00.123456Z",
+  "fin": "2026-12-11T09:02:35Z"
+}
+JSON
+```
+
+La commande s'arrête si elle ne retrouve pas une chaîne unique au départ. Elle rattache les
+exécutions de la même personne à cette chaîne, même dans un autre fil. Elle compte uniquement
+les lignes de consommation et vérifie leur somme avec les événements de fin. Les consultations
+terminées au registre incluent les échecs. Les titres du compte dans la période restent à part.
+Le relevé ne restitue aucun identifiant ni message.
+
+- Avec `incomplet`, examiner les écarts. Une reprise après connexion peut ouvrir une autre
+  chaîne dans le même fil. Ne pas l'ajouter par simple proximité de temps. Une fin sans
+  total concordant peut indiquer qu'un appel a échappé au comptage. Les jetons observés
+  restent partiels. En cas de doublon possible sur une même exécution et un même modèle,
+  les deux sommes sont masquées.
+- Même avec `a_rapprocher_du_fournisseur`, comparer aux compteurs du fournisseur avant
+  de chiffrer. Un appel sans aucune trace locale reste indétectable. Une exécution peut
+  regrouper plusieurs appels. Le script ne modifie ni le plafond ni les données du banc.
+
 Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
 avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
 `null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu

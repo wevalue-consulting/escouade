@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { SQL } from "bun";
+import { CHAINE_PROP } from "../../../shared/chaine";
+import { compteurs } from "../compteurs-chaine";
+
+const passage = {
+  personne: "privé-personne",
+  fil: "privé-fil",
+  execution: "privé-racine",
+  debut: "2026-12-01T10:00:00.000001Z",
+  fin: "2026-12-01T10:01:00Z",
+};
+const { personne, debut, fin } = passage;
+const chaine = crypto.randomUUID();
+const autre = crypto.randomUUID();
+const racine = { fil: passage.fil, id: passage.execution, agent: "privé-chef" };
+const a = { fil: "privé-fil-a", id: "privé-a", agent: "privé-ambre" };
+const b = { fil: "privé-fil-b", id: "privé-b", agent: "privé-basalte" };
+type Execution = typeof racine;
+let sql: SQL;
+
+beforeEach(async () => {
+  const url = process.env.TEST_DATABASE_URL?.trim();
+  if (!url)
+    throw new Error("TEST_DATABASE_URL : une PostgreSQL de test migrée.");
+  sql = new SQL({ url, max: 1 });
+  // Même schéma que le banc, sans données, contraintes ni déclencheurs du registre.
+  await sql`CREATE TEMP TABLE local_threads AS TABLE public.local_threads WITH NO DATA`;
+  await sql`CREATE TEMP TABLE local_thread_runs AS TABLE public.local_thread_runs WITH NO DATA`;
+  await sql`CREATE TEMP TABLE consommation_jetons AS TABLE public.consommation_jetons WITH NO DATA`;
+  await sql`CREATE TEMP TABLE audit_events AS TABLE public.audit_events WITH NO DATA`;
+  await sql`INSERT INTO pg_temp.local_threads (id, owner_id, messages) VALUES
+    (${racine.fil}, ${personne}, '[{"content":"privé-message"}]'),
+    (${a.fil}, ${personne}, '[]'), (${b.fil}, ${personne}, '[]'),
+    ('privé-tiers', 'tiers', '[]')`;
+});
+
+afterEach(async () => {
+  await sql?.close();
+});
+
+function depart(r: Execution, valeur: string | null = chaine) {
+  return {
+    type: "RUN_STARTED",
+    threadId: r.fil,
+    runId: r.id,
+    input: { forwardedProps: { [CHAINE_PROP]: valeur }, texte: "privé-texte" },
+  };
+}
+
+function finMesuree(...totaux: number[]) {
+  return {
+    type: "RUN_FINISHED",
+    usage: totaux.map((totalTokens) => ({ totalTokens })),
+  };
+}
+
+async function execution(
+  r: Execution,
+  evenements: unknown[] = [depart(r)],
+  date = debut,
+) {
+  await sql`INSERT INTO pg_temp.local_thread_runs (thread_id, run_id, agent_id, events, created_at)
+    VALUES (${r.fil}, ${r.id}, ${r.agent}, ${JSON.stringify(evenements)}::text::jsonb, ${date})`;
+}
+
+async function mesure(
+  r: Execution,
+  entree: number | null,
+  sortie: number | null,
+  modele = "privé-modele",
+  date = debut,
+  auteur = personne,
+) {
+  await sql`INSERT INTO pg_temp.consommation_jetons
+    (thread_id, run_id, agent_id, user_id, mesure, jetons_entree, jetons_sortie, fournisseur, modele, created_at)
+    VALUES (${r.fil}, ${r.id}, ${r.agent}, ${auteur}, 'mesure', ${entree}, ${sortie}, 'privé-fournisseur', ${modele}, ${date})`;
+}
+
+test("deux consultations parallèles et une reprise après accord, sans doubler les événements relayés", async () => {
+  const reprise = { ...racine, id: "privé-reprise" };
+  await execution(racine, [
+    depart(racine),
+    { ...depart(racine), subagentRunId: a.id },
+    { ...depart(b), subagentRunId: b.id },
+    {
+      type: "RUN_FINISHED",
+      subagentRunId: a.id,
+      usage: [{ inputTokens: 999 }],
+    },
+    finMesuree(11, 22),
+  ]);
+  await execution(a, [depart(a), finMesuree(33)]);
+  await execution(b, [depart(b), finMesuree(44)]);
+  await execution(
+    reprise,
+    [depart(reprise), finMesuree(55)],
+    "2026-12-01T10:00:59.999999Z",
+  );
+  await mesure(racine, 10, 1);
+  await mesure(racine, 20, 2, "privé-second");
+  await mesure(a, 30, 3);
+  await mesure(b, 40, 4);
+  await mesure(reprise, 50, 5, "privé-modele", "2026-12-01T10:00:59.999999Z");
+  await mesure({ ...racine, id: "titre", agent: "channel.summary" }, 999, 99);
+  const charge = JSON.stringify({ chaine, run: racine.id });
+  await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at) VALUES
+    (${personne}, 'agent.consulted', ${charge}::text::jsonb, ${debut}::timestamptz),
+    (${personne}, 'agent.consultation_failed', ${charge}::text::jsonb, ${debut}::timestamptz)`;
+  const r = await compteurs(sql, passage);
+  expect(r.executions).toBe(4);
+  expect(r.consultations_terminees).toBe(2);
+  expect(r.lignes).toBe(5);
+  expect(r.modeles).toBe(2);
+  expect(r.lignes_titre_a_part).toBe(1);
+  expect(r.entree_observee).toBe(150);
+  expect(r.sortie_observee).toBe(15);
+  expect(r.etat).toBe("a_rapprocher_du_fournisseur");
+  expect(JSON.stringify(r)).not.toContain("privé-");
+  expect(JSON.stringify(r)).not.toContain(chaine);
+});
+
+test("zéro mesuré, sans les compteurs et audits d’un tiers ni les audits étrangers à la consultation", async () => {
+  const tiers = { ...a, fil: "privé-tiers" };
+  await execution(racine, [depart(racine), finMesuree(0)]);
+  await execution(tiers);
+  await mesure(tiers, 900, 90, "x", debut, "tiers");
+  await mesure(racine, 900, 90, "x", debut, "tiers");
+  await mesure(racine, 0, 0);
+  const charge = JSON.stringify({ chaine });
+  await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at) VALUES
+    ('tiers', 'agent.consulted', ${charge}::text::jsonb, ${debut}::timestamptz),
+    (${personne}, 'autre', ${charge}::text::jsonb, ${debut}::timestamptz),
+    (${personne}, 'agent.consulted', ${JSON.stringify({ chaine: autre })}::text::jsonb, ${debut}::timestamptz)`;
+  const r = await compteurs(sql, passage);
+  expect(r.executions).toBe(1);
+  expect(r.consultations_terminees).toBe(0);
+  expect(r.lignes).toBe(1);
+  expect(r.entree_observee).toBe(0);
+  expect(r.sortie_observee).toBe(0);
+  expect(r.etat).toBe("a_rapprocher_du_fournisseur");
+});
+
+test("une chaîne débordant la fenêtre reste incomplète, sans ajouter les jetons ni les audits hors période", async () => {
+  const avant = "2026-12-01T10:00:00Z";
+  const charge = JSON.stringify({ chaine });
+  await execution(racine);
+  await mesure(racine, 7, 1);
+  for (const date of [avant, fin]) {
+    const hors = { ...a, id: date };
+    await execution(hors, [depart(hors, autre)], date);
+    await mesure(racine, 900, 90, "x", date);
+    await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at)
+      VALUES (${personne}, 'agent.consulted', ${charge}::text::jsonb, ${date})`;
+  }
+  const r = await compteurs(sql, passage);
+  expect(r.executions).toBe(1);
+  expect(r.ecarts.executions_hors_chaine).toBe(0);
+  expect(r.consultations_terminees).toBe(0);
+  expect(r.lignes).toBe(1);
+  expect(r.entree_observee).toBe(7);
+  expect(r.sortie_observee).toBe(1);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("une autre chaîne du même fil, une chaîne absente et un mauvais agent restent à part", async () => {
+  const voisin = { ...racine, id: "voisin" };
+  await execution(racine);
+  await execution(voisin, [depart(voisin, autre)]);
+  await execution(a, [depart(a, null)]);
+  await mesure(racine, 8, 1);
+  await mesure(voisin, 100, 10);
+  await mesure(a, 200, 20);
+  await mesure({ ...racine, agent: b.agent }, 400, 40);
+  const r = await compteurs(sql, passage);
+  expect(r.entree_observee).toBe(8);
+  expect(r.sortie_observee).toBe(1);
+  expect(r.ecarts.executions_hors_chaine).toBe(1);
+  expect(r.ecarts.executions_sans_chaine).toBe(1);
+  expect(r.ecarts.lignes_non_attribuees).toBe(2);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("une exécution sans compteur et une mesure inconnue ne valent pas zéro", async () => {
+  await execution(racine);
+  await execution(a);
+  await sql`INSERT INTO pg_temp.consommation_jetons (thread_id, run_id, agent_id, user_id, mesure, created_at)
+    VALUES (${a.fil}, ${a.id}, ${a.agent}, ${personne}, 'inconnu', ${debut})`;
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.executions_sans_compteur).toBe(1);
+  expect(r.ecarts.lignes_incompletes).toBe(1);
+  expect(r.modeles).toBe(0);
+  expect(r.entree_observee).toBeNull();
+  expect(r.sortie_observee).toBeNull();
+  expect(r.etat).toBe("incomplet");
+});
+
+test("une mesure partielle ne complète pas la sortie manquante", async () => {
+  await execution(racine);
+  await mesure(racine, 6, null);
+  const r = await compteurs(sql, passage);
+  expect(r.entree_observee).toBe(6);
+  expect(r.sortie_observee).toBeNull();
+  expect(r.ecarts.lignes_incompletes).toBe(1);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("aucune racine par défaut, même si le fil porte une autre exécution valide", async () => {
+  await execution({ ...racine, id: "autre" });
+  await expect(compteurs(sql, passage)).rejects.toThrow(
+    "Chaîne absente ou ambiguë.",
+  );
+  await execution(racine, [depart(racine), depart(racine, autre)]);
+  await expect(compteurs(sql, passage)).rejects.toThrow(
+    "Chaîne absente ou ambiguë.",
+  );
+});
+
+test("une chaîne fournie ou une période vide invalide le passage", async () => {
+  await expect(compteurs(sql, { ...passage, chaine })).rejects.toThrow(
+    "Passage invalide.",
+  );
+  await expect(compteurs(sql, { ...passage, fin: debut })).rejects.toThrow(
+    "Passage invalide.",
+  );
+});
+
+test("la commande ne divulgue ni le passage ni l'adresse invalide", () => {
+  const resultat = Bun.spawnSync({
+    cmd: [process.execPath, "../compteurs-chaine.ts"],
+    cwd: import.meta.dir,
+    env: {
+      TEST_DATABASE_URL: "postgres://test:secret-test@localhost:invalide/test",
+    },
+    stdin: Buffer.from(JSON.stringify(passage)),
+  });
+  expect(resultat.exitCode).toBe(1);
+  expect(resultat.stdout.toString()).toBe("");
+  const message = resultat.stderr.toString();
+  expect(message).toContain("Relevé impossible");
+  expect(message).not.toContain("privé-");
+  expect(message).not.toContain("secret-test");
+  expect(message).not.toContain("localhost");
+});
+
+test("une mesure répétée pour un même modèle ne double pas les jetons", async () => {
+  await execution(racine);
+  await mesure(racine, 2, 1);
+  await mesure(racine, 2, 1);
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.lignes_ambigues).toBe(2);
+  expect(r.entree_observee).toBeNull();
+  expect(r.sortie_observee).toBeNull();
+  expect(r.etat).toBe("incomplet");
+});
+
+test("une mesure sans modèle connu conserve les jetons mais pas de tarif implicite", async () => {
+  await execution(racine);
+  await mesure(racine, 2, 1, " ");
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.lignes_incompletes).toBe(1);
+  expect(r.modeles).toBe(0);
+  expect(r.entree_observee).toBe(2);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("la reprise hors des bornes du passage est signalée même sans consommation", async () => {
+  await execution(racine);
+  await execution(a, [depart(a)], fin);
+  await mesure(racine, 3, 0);
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.traces_hors_periode).toBe(1);
+  expect(r.executions).toBe(1);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("les bornes UTC rejettent les dates inexistantes et conservent les microsecondes", async () => {
+  for (const debut of ["2026-02-29T10:00:00Z", "2026-11-30T24:00:00Z"]) {
+    await expect(compteurs(sql, { ...passage, debut })).rejects.toThrow(
+      "Passage invalide.",
+    );
+  }
+  await execution(racine);
+  await mesure(racine, 1, 0);
+  const r = await compteurs(sql, {
+    ...passage,
+    fin: "2026-12-01T10:00:00.000002Z",
+  });
+  expect(r.entree_observee).toBe(1);
+});
+
+test("la somme des pas connus reste partielle si le total manque ou diffère", async () => {
+  await execution(racine, [
+    depart(racine),
+    { type: "RUN_FINISHED", usage: [{ inputTokens: 100, outputTokens: 10 }] },
+  ]);
+  await execution(a, [depart(a), finMesuree(300)]);
+  await mesure(racine, 100, 10);
+  await mesure(a, 200, 20);
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.executions_sans_total_concordant).toBe(2);
+  expect(r.ecarts.lignes_incompletes).toBe(0);
+  expect(r.entree_observee).toBe(300);
+  expect(r.sortie_observee).toBe(30);
+  expect(r.etat).toBe("incomplet");
+});
