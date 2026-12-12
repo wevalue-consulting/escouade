@@ -114,7 +114,7 @@ test("le serveur vérifie le mode Grist avant toute reprise, dans les deux sens"
     expect(await confirmer("services", 2)).toContain("illisible");
   } finally {
     modele.stop(true);
-    await sql.close();
+    await db.$client.close();
     await base.drop();
   }
 }, 240_000);
@@ -122,7 +122,8 @@ test("le serveur vérifie le mode Grist avant toute reprise, dans les deux sens"
 test("une base neuve enregistre le mode automatiquement et refuse ensuite tout marqueur invalide", async () => {
   const base = await createBootDatabase();
   const modele = startFakeModel();
-  const sql = createDatabase(base.url, { max: 1 }).$client;
+  const db = createDatabase(base.url, { max: 1 });
+  const sql = db.$client;
   try {
     const server = await startServer({
       databaseUrl: base.url,
@@ -151,7 +152,7 @@ test("une base neuve enregistre le mode automatiquement et refuse ensuite tout m
     }
   } finally {
     modele.stop(true);
-    await sql.close();
+    await db.$client.close();
     await base.drop();
   }
 }, 120_000);
