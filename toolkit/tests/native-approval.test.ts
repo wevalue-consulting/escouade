@@ -6,6 +6,7 @@ import {
   type BaseEvent,
   type Message,
   type RunAgentInput,
+  verifyEvents,
 } from "@ag-ui/client";
 import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import {
@@ -14,6 +15,7 @@ import {
   of,
   Subject,
   takeUntil,
+  tap,
   toArray,
 } from "rxjs";
 import { currentApprovalContext } from "../src/continuation";
@@ -45,13 +47,16 @@ function entrelaces(
   avecVoisin = true,
   parent: "commun" | "absent" | "distinct" = "commun",
   ecritureApres = false,
+  fragment?: string,
 ) {
+  const vus: BaseEvent[] = [];
   const scope = nativeRunScope();
   const flux = new Subject<BaseEvent>();
   const desabonnement = new Subject<void>();
   const fin = lastValueFrom(
     nativeApprovalRun(input, () => flux, scope).pipe(
       takeUntil(desabonnement),
+      tap((event) => vus.push(event)),
       toArray(),
     ),
   );
@@ -82,9 +87,15 @@ function entrelaces(
     }
   }
   debut("pret", "{}");
+  if (fragment !== undefined) {
+    emit("TEXT_MESSAGE_START", { messageId: "texte", role: "assistant" });
+    if (fragment)
+      emit("TEXT_MESSAGE_CONTENT", { messageId: "texte", delta: fragment });
+  }
   emit("TOOL_CALL_END", { toolCallId: "pret" });
   return {
     fin,
+    vus,
     arreter: () => scope.run?.abort(),
     desabonner: () => desabonnement.next(),
     fermer: () => flux.complete(),
@@ -170,6 +181,10 @@ test("la reprise garde l’écriture devenue complète pendant la validation, sa
   });
   await entree.promise;
   debut("partiel", '{"y":');
+  emit("TEXT_MESSAGE_START", { messageId: "ici", role: "assistant" });
+  emit("TEXT_MESSAGE_CONTENT", { messageId: "ici", delta: "Je " });
+  emit("TEXT_MESSAGE_CONTENT", { messageId: "ici", delta: "lis." });
+  emit("TEXT_MESSAGE_END", { messageId: "ici" });
   emit("TOOL_CALL_ARGS", { toolCallId: "lent", delta: "1}" });
   emit("TOOL_CALL_END", { toolCallId: "lent" });
   emit("TOOL_CALL_RESULT", {
@@ -178,6 +193,12 @@ test("la reprise garde l’écriture devenue complète pendant la validation, sa
     messageId: "resultat",
     content: "fait",
   });
+  emit("TEXT_MESSAGE_START", { messageId: "plus-tard", role: "assistant" });
+  emit("TEXT_MESSAGE_CONTENT", {
+    messageId: "plus-tard",
+    delta: "Pas suivant.",
+  });
+  emit("TEXT_MESSAGE_END", { messageId: "plus-tard" });
   // Un autre pas sert de repère après le résultat et ne rejoint pas la reprise.
   emit("TOOL_CALL_START", {
     toolCallId: "autre",
@@ -190,8 +211,9 @@ test("la reprise garde l’écriture devenue complète pendant la validation, sa
   valider.resolve();
   await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
   await fin;
-  expect(reprise?.map((message) => message.id)).toEqual(["q", "pas"]);
-  expect(reprise?.[1]).toMatchObject({
+  expect(reprise?.map((message) => message.id)).toEqual(["q", "ici", "pas"]);
+  expect(reprise?.[1]?.content).toBe("Je lis.");
+  expect(reprise?.[2]).toMatchObject({
     toolCalls: [
       { id: "lent", function: { arguments: '{"x":1}' } },
       { id: "pret", function: { arguments: "{}" } },
@@ -520,4 +542,199 @@ for (const parent of ["pas", undefined])
       "autre",
     ]);
     expect(reprise?.map((m) => m.id)).toEqual(agent.messages.map((m) => m.id));
+  });
+
+// #1154. La validation coupe le texte entre son START et son END, pendant
+// qu’un autre appel, encore incomplet, retient l’appel prêt à publier.
+for (const fragment of ["Je lis.", ""])
+  test(`une seule validation clôt le texte et permet la reprise (fragment : « ${fragment} »)`, async () => {
+    const { executer, fin, vus } = entrelaces(true, "commun", false, fragment);
+    let reprise: Message[] = [];
+    let executions = 0;
+    await expect(
+      executer(async () => {
+        executions++;
+        reprise = structuredClone(currentApprovalContext()?.messages ?? []);
+        expect(vus.at(-1)?.type).toBe(
+          fragment ? "TEXT_MESSAGE_CONTENT" : "TEXT_MESSAGE_START",
+        );
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+          continuation: currentApprovalContext(),
+        });
+      }),
+    ).rejects.toBeInstanceOf(HeadlessToolSuspension);
+    const events = await fin;
+    expect(events.map((e) => e.type)).toEqual([
+      "RUN_STARTED",
+      "TEXT_MESSAGE_START",
+      ...(fragment ? ["TEXT_MESSAGE_CONTENT"] : []),
+      "TOOL_CALL_START",
+      "TOOL_CALL_ARGS",
+      "TOOL_CALL_END",
+      "TEXT_MESSAGE_END",
+      "CUSTOM",
+      "RUN_FINISHED",
+    ]);
+    expect(events.at(-2)).toMatchObject({
+      name: "openbot.headless.waiting",
+      value: { requestId: "carte" },
+    });
+    expect(events.at(-1)?.outcome).toMatchObject({
+      type: "interrupt",
+      interrupts: [{ id: "pret" }],
+    });
+    class Lecture extends AbstractAgent {
+      run(tour: RunAgentInput) {
+        if (!tour.resume?.length) return of(...events);
+        const ids = { runId: tour.runId, threadId: tour.threadId };
+        return nativeApprovalRun(
+          tour,
+          () =>
+            of(
+              { type: "RUN_STARTED", ...ids },
+              {
+                type: "TOOL_CALL_RESULT",
+                messageId: "resultat",
+                toolCallId: tour.resume?.[0]?.interruptId,
+                content: "Fait.",
+              },
+              {
+                type: "TEXT_MESSAGE_START",
+                messageId: "suite",
+                role: "assistant",
+              },
+              {
+                type: "TEXT_MESSAGE_CONTENT",
+                messageId: "suite",
+                delta: "Terminé.",
+              },
+              { type: "TEXT_MESSAGE_END", messageId: "suite" },
+              { type: "RUN_FINISHED", ...ids },
+            ) as Observable<BaseEvent>,
+        );
+      }
+    }
+    const agent = new Lecture({
+      initialMessages: input.messages,
+      threadId: input.threadId,
+    });
+    await agent.runAgent({ runId: input.runId });
+    expect(agent.messages).toEqual(reprise);
+    expect(reprise.map((m) => m.id)).toEqual(["q", "texte", "pas"]);
+    expect(reprise[1]?.content).toBe(fragment);
+    await agent.runAgent({
+      runId: "reprise",
+      resume: [{ interruptId: "pret", status: "resolved", payload: "Fait." }],
+    });
+    expect(agent.messages.map((m) => m.id)).toEqual([
+      "q",
+      "texte",
+      "pas",
+      "resultat",
+      "suite",
+    ]);
+    expect(agent.messages[1]?.content).toBe(fragment);
+    await expect(
+      executer(async () => {
+        executions++;
+      }),
+    ).rejects.toThrow("stopped");
+    expect(executions).toBe(1);
+  });
+
+for (const raison of ["annulation", "Stop", "coupure", "erreur"] as const)
+  test(`le texte se ferme une seule fois sans perdre la cause de l’arrêt (${raison})`, async () => {
+    const { capture, arreter, terminer, fermer, echouer, fin, vus } =
+      entrelaces(true, "commun", false, "Début");
+    await capture();
+    if (raison === "erreur") {
+      echouer();
+      await expect(fin).rejects.toThrow("Flux rompu.");
+      expect(vus.at(-1)).toMatchObject({
+        type: "RUN_ERROR",
+        message: "Flux rompu.",
+      });
+    } else {
+      if (raison === "annulation") terminer("annulation");
+      else if (raison === "Stop") arreter();
+      else fermer();
+      await fin;
+      if (raison === "annulation")
+        expect(vus.at(-1)).toMatchObject({
+          type: "RUN_FINISHED",
+          outcome: { type: "cancelled" },
+        });
+    }
+    expect(
+      vus
+        .filter((e) => e.type.startsWith("TEXT_MESSAGE"))
+        .map((e) => [e.type, e.messageId, e.delta]),
+    ).toEqual([
+      ["TEXT_MESSAGE_START", "texte", undefined],
+      ["TEXT_MESSAGE_CONTENT", "texte", "Début"],
+      ["TEXT_MESSAGE_END", "texte", undefined],
+    ]);
+    expect(vus.some((e) => e.toolCallId === "lent")).toBe(false);
+  });
+
+test("une fin normale ne répare pas le texte incomplet après RUN_FINISHED", async () => {
+  const { fin, terminer } = entrelaces(false, "commun", false, "Début");
+  terminer("incomplet");
+  const events = await fin;
+  expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+  await expect(
+    lastValueFrom(of(...events).pipe(verifyEvents())),
+  ).rejects.toThrow("texte");
+});
+
+for (const texteInitial of [false, true])
+  test(`un voisin terminé après le changement de pas ne rapporte pas le texte tardif de son parent (texte initial : ${texteInitial})`, async () => {
+    const { executer, emit, capture, fin, debut } = entrelaces(false);
+    const entree = Promise.withResolvers<void>();
+    const valider = Promise.withResolvers<void>();
+    let reprise: Message[] = [];
+    const action = executer(async () => {
+      entree.resolve();
+      await valider.promise;
+      reprise = structuredClone(currentApprovalContext()?.messages ?? []);
+      throw new HeadlessToolSuspension("Valider ?", {
+        kind: "approval",
+        requestId: "carte",
+      });
+    });
+    await entree.promise;
+    debut("lecture", "{}");
+    emit("TOOL_CALL_END", { toolCallId: "lecture" });
+    emit("TOOL_CALL_START", {
+      toolCallId: "voisin",
+      toolCallName: "mcp__mail__send",
+      parentMessageId: "parent",
+    });
+    emit("TOOL_CALL_ARGS", { toolCallId: "voisin", delta: "{}" });
+    const texte = (delta: string) => {
+      emit("TEXT_MESSAGE_START", { messageId: "parent", role: "assistant" });
+      emit("TEXT_MESSAGE_CONTENT", { messageId: "parent", delta });
+      emit("TEXT_MESSAGE_END", { messageId: "parent" });
+    };
+    if (texteInitial) texte("Au bon pas.");
+    emit("TOOL_CALL_RESULT", {
+      toolCallId: "lecture",
+      role: "tool",
+      messageId: "resultat",
+      content: "Fait.",
+    });
+    texte("Pas suivant.");
+    emit("TOOL_CALL_END", { toolCallId: "voisin" });
+    await capture("voisin");
+    valider.resolve();
+    await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+    await fin;
+    expect(reprise.map((m) => m.id)).toEqual(["q", "pas", "parent"]);
+    expect(reprise[2]).toMatchObject({
+      role: "assistant",
+      toolCalls: [{ id: "voisin" }],
+    });
+    expect(reprise[2]?.content).toBe(texteInitial ? "Au bon pas." : undefined);
   });

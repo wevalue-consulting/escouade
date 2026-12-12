@@ -9,6 +9,10 @@ import {
   QUEUED_MESSAGE_NOTICE_WITH_REACTION,
 } from "@openbot/shared/run-notices";
 import { concat, concatMap, of, takeWhile, tap } from "rxjs";
+import {
+  type ApprovalContinuation,
+  currentApprovalContext,
+} from "../src/continuation";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
 import {
   avecLaReaction,
@@ -24,6 +28,7 @@ import {
 import { parametersFor } from "../src/granted-tool";
 import { HeadlessToolSuspension } from "../src/headless-tools";
 import { executeNativeApprovalTool } from "../src/native-approval";
+import { turnMessages } from "../src/run-turn";
 
 /**
  * Escouade (#429, spec 14 §4) : la réaction d'un collègue IA intégré sur un message de la personne,
@@ -724,3 +729,74 @@ describe("quand l'outil est offert", () => {
     expect(posees.map((posee) => posee.messageId)).toEqual(["q"]);
   });
 });
+
+for (const ordre of ["avant", "après"] as const)
+  test(`le texte publié ${ordre} l’appel retenu reste dans le prompt de reprise (#1154)`, async () => {
+    const pas = appelsOutils(1, [{ nom: "send" }]);
+    pas.splice(
+      ordre === "avant" ? 1 : 2,
+      0,
+      ...repondre("Du texte").slice(1, -1),
+    );
+    const visible = Promise.withResolvers<void>();
+    let snapshot: ApprovalContinuation | undefined;
+    let envois = 0;
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([pas], [], true, async () => {
+        envois++;
+        await visible.promise;
+        snapshot = structuredClone(currentApprovalContext());
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+          continuation: snapshot,
+        });
+      }),
+      { observe: (run) => run },
+    );
+    agent.use((input, next) =>
+      next.run(input).pipe(
+        tap((event) => {
+          if (
+            event.type === "TEXT_MESSAGE_CONTENT" &&
+            event.delta === "Du texte"
+          )
+            visible.resolve();
+        }),
+      ),
+    );
+    const { messages, erreur } = await lancer(agent);
+    expect(erreur).toBeUndefined();
+    if (!snapshot) throw new Error("Validation hors contexte");
+    expect(messages.filter((m) => m.content === "Du texte")).toHaveLength(1);
+    expect(snapshot.messages).toEqual(messages);
+    const reprise = turnMessages({
+      seeded: [],
+      historicIds: new Set(messages.map((m) => m.id)),
+      turn: QUESTION,
+      stored: messages,
+      continuation: {
+        snapshot,
+        messageId: "resultat",
+        result: { content: "Envoyé." },
+      },
+    });
+    expect(
+      reprise.messages.filter((m) => m.content === "Du texte"),
+    ).toHaveLength(1);
+    expect(reprise.persistedInputMessages.map((m) => m.id)).toEqual([
+      "resultat",
+    ]);
+    const appels: Appel[] = [];
+    const suite = new BuiltInAgentWithSaneHistory(
+      configuration([repondre("Terminé.")], appels, true, async () => {
+        envois++;
+        return "Doublon";
+      }),
+      { observe: (run) => run },
+    );
+    expect((await lancer(suite, reprise.messages)).erreur).toBeUndefined();
+    expect(appels).toHaveLength(1);
+    expect(JSON.stringify(appels[0].prompt).match(/Du texte/g)).toHaveLength(1);
+    expect(envois).toBe(1);
+  });

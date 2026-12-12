@@ -35,6 +35,10 @@ function stepOf(messages: Message[], id: string) {
 const orderOf = (messages: Message[]) =>
   new Map(messages.map((message, index) => [message.id, index]));
 
+const inOrder =
+  (rank: ReadonlyMap<string, number>) => (a: Message, b: Message) =>
+    (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size);
+
 // The runtime can change parent when streaming text, or omit it. Restore only
 // the newly completed call, in its original message and in publication order.
 function includeCompletedCall(
@@ -50,15 +54,36 @@ function includeCompletedCall(
     ids.add(id);
     prior.toolCalls = owner.toolCalls?.filter((call) => ids.has(call.id));
   } else if (!prior) {
+    // The parent may have acquired text in a later step while this call was
+    // open. Text from our own step already has a message in the snapshot.
     step.messages.push({
-      ...owner,
+      id: owner.id,
+      role: owner.role,
+      ...(owner.subagentRunId !== undefined && {
+        subagentRunId: owner.subagentRunId,
+      }),
       toolCalls: owner.toolCalls?.filter((call) => call.id === id),
     });
-    const rank = orderOf(current);
-    step.messages.sort(
-      (a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size),
-    );
+    step.messages.sort(inOrder(orderOf(current)));
   }
+}
+
+// A tool may reach its gate before CopilotKit has streamed the text of the
+// same step. Keep just that assistant text in the snapshot. Its parent can
+// also own unfinished calls, which only includeCompletedCall may admit.
+function includePublishedText(
+  step: PendingStep,
+  text: Assistant,
+  reorder?: ReadonlyMap<string, number>,
+) {
+  const prior = step.messages.find((message) => message.id === text.id);
+  if (prior?.role === "assistant") {
+    prior.content = text.content;
+  } else if (!prior) {
+    step.messages.push({ ...text, toolCalls: undefined });
+  }
+  // A published text can overtake a call held behind a slower neighbour.
+  if (reorder) step.messages.sort(inOrder(reorder));
 }
 
 type NativeRun = {
@@ -235,7 +260,15 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
       // message order for a continuation as the client sees when it applies our events.
       let published = orderOf(input.messages);
       let interleaved = false;
+      // #1154. Track only what the client saw, including START without a delta.
+      const openTexts = new Set<string>();
       const publish = (event: BaseEvent) => {
+        if (typeof event.messageId === "string") {
+          if (event.type === EventType.TEXT_MESSAGE_START)
+            openTexts.add(event.messageId);
+          if (event.type === EventType.TEXT_MESSAGE_END)
+            openTexts.delete(event.messageId);
+        }
         if (event.type === EventType.MESSAGES_SNAPSHOT) {
           published = orderOf(messages);
           interleaved = false;
@@ -248,6 +281,23 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           if (held.length) interleaved = true;
           published.set(id, published.size);
         }
+        if (
+          run.pending.size &&
+          (event.type === EventType.TEXT_MESSAGE_START ||
+            event.type === EventType.TEXT_MESSAGE_CONTENT)
+        ) {
+          const text = messages.find(
+            (message) => message.id === event.messageId,
+          );
+          if (text?.role === "assistant") {
+            const reorder =
+              interleaved && event.type === EventType.TEXT_MESSAGE_START
+                ? published
+                : undefined;
+            for (const step of run.pending.values())
+              if (step.collecting) includePublishedText(step, text, reorder);
+          }
+        }
         subscriber.next(event);
       };
       const flush = () => {
@@ -255,6 +305,13 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         held = [];
         heldIds.clear();
         for (const { id, event } of parts) if (!open.has(id)) publish(event);
+      };
+      const interrupt = () => {
+        flush();
+        // An interrupted text ends at its last published fragment. An incomplete
+        // tool call, by contrast, must never be made executable by an invented END.
+        for (const messageId of openTexts)
+          publish({ type: EventType.TEXT_MESSAGE_END, messageId });
       };
       const awaiting = new Map<
         string,
@@ -269,11 +326,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         messages() {
           // A continuation must not retain an unfinished call that an interruption drops.
           const ordered = interleaved
-            ? messages.toSorted(
-                (a, b) =>
-                  (published.get(a.id) ?? published.size) -
-                  (published.get(b.id) ?? published.size),
-              )
+            ? messages.toSorted(inOrder(published))
             : messages;
           if (!open.size) return ordered;
           return ordered.flatMap((message): Message[] => {
@@ -292,7 +345,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
         pending: new Map(),
         abort() {
           run.stopped = new Error("The native tool run was stopped.");
-          flush();
+          interrupt();
           subscriber.complete();
         },
         waitForCall(id) {
@@ -316,7 +369,7 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           subscription?.unsubscribe();
           await Promise.allSettled(run.pending.keys());
           if (subscriber.closed) return;
-          flush();
+          interrupt();
           subscriber.next({
             type: EventType.CUSTOM,
             name: "openbot.headless.waiting",
@@ -395,11 +448,21 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
               event.type === EventType.RUN_ERROR ||
               event.type === EventType.RUN_FINISHED
             ) {
-              const cancelled =
-                event.type === EventType.RUN_FINISHED &&
-                (event.outcome as { type?: string } | undefined)?.type ===
-                  "cancelled";
-              flush();
+              const outcome = (event.outcome as { type?: string } | undefined)
+                ?.type;
+              const cancelled = outcome === "cancelled";
+              if (
+                event.type === EventType.RUN_ERROR ||
+                cancelled ||
+                outcome === "interrupt"
+              )
+                interrupt();
+              else {
+                flush();
+                // Leave malformed success to AG-UI verification. EOF must never
+                // append an END after RUN_FINISHED.
+                openTexts.clear();
+              }
               if (
                 open.size &&
                 event.type === EventType.RUN_FINISHED &&
@@ -433,11 +496,11 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
             }
           },
           error: (error) => {
-            flush();
+            interrupt();
             subscriber.error(error);
           },
           complete: () => {
-            flush();
+            interrupt();
             subscriber.complete();
           },
         }),
