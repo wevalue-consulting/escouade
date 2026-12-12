@@ -470,7 +470,9 @@ JSON
 La commande s'arrête si elle ne retrouve pas une chaîne unique au départ. Elle rattache les
 exécutions de la même personne à cette chaîne, même dans un autre fil. Elle compte uniquement
 les lignes de consommation et vérifie leur somme avec les événements de fin. Les consultations
-terminées au registre incluent les échecs. Les titres du compte dans la période restent à part.
+terminées au registre incluent les échecs. Pour chaque réussite, le contrôle cherche un
+sous-fil distinct du spécialiste relié au fil parent. Un refus peut précéder tout appel.
+Les titres du compte dans la période restent à part.
 Le relevé ne restitue aucun identifiant ni message.
 
 - Avec `incomplet`, examiner les écarts. Une reprise après connexion peut ouvrir une autre

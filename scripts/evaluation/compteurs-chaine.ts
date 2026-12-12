@@ -62,6 +62,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
   const [r] = await sql`
     WITH historique AS (
       SELECT t.id AS fil, r.run_id, r.agent_id,
+        max(e #>> '{input,forwardedProps,escouadeSousFil,parent}') AS parent,
         r.created_at >= ${p.debut}::timestamptz AND r.created_at < ${p.fin}::timestamptz AS dans_periode,
         CASE WHEN count(*) FILTER (WHERE e IS NOT NULL) = 1
               AND max(e #>> '{input,forwardedProps,escouadeChaine}')
@@ -108,10 +109,24 @@ export async function compteurs(sql: SQL, entree: unknown) {
       GROUP BY fil, run_id
       HAVING bool_and(coalesce(jsonb_typeof(u->'totalTokens') = 'number', false))
     ), consultations AS (
-      SELECT created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz AS dans_periode
+      SELECT payload->>'run' AS depart, payload->>'to' AS specialiste, event_type,
+        created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz AS dans_periode
       FROM audit_events WHERE actor_user_id = ${p.personne}
         AND payload->>'chaine' = (SELECT chaine FROM racine)
         AND event_type IN ('agent.consulted', 'agent.consultation_failed')
+    ), attendues AS (
+      -- Un refus peut précéder tout appel. Une consultation réussie doit en
+      -- revanche avoir laissé un sous-fil distinct pour le bon spécialiste.
+      SELECT p.fil, c.specialiste, count(*) AS nb
+      FROM consultations c LEFT JOIN executions p ON p.run_id=c.depart
+        AND p.chaine = (SELECT chaine FROM racine)
+      WHERE c.dans_periode AND c.event_type='agent.consulted'
+      GROUP BY p.fil, c.specialiste
+    ), trouvees AS (
+      SELECT parent, agent_id, count(DISTINCT fil) AS nb
+      FROM executions WHERE chaine = (SELECT chaine FROM racine)
+        AND parent <> fil AND fil <> ${p.fil}
+      GROUP BY parent, agent_id
     )
     SELECT
       (SELECT count(*) FROM racine) AS racines,
@@ -130,6 +145,9 @@ export async function compteurs(sql: SQL, entree: unknown) {
         AND agent_id <> 'channel.summary') AS non_attribuees,
       (SELECT count(*) FROM lignes WHERE dans_periode AND agent_id = 'channel.summary') AS lignes_titre,
       (SELECT count(*) FROM consultations WHERE dans_periode) AS consultations,
+      (SELECT coalesce(sum(greatest(a.nb - coalesce(t.nb, 0), 0)), 0)
+         FROM attendues a LEFT JOIN trouvees t ON t.parent = a.fil
+            AND t.agent_id = a.specialiste) AS manquantes,
       (SELECT count(*) FROM historique WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
         + (SELECT count(*) FROM lignes WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
         + (SELECT count(*) FROM consultations WHERE NOT dans_periode) AS hors_periode,
@@ -148,6 +166,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
     executions_sans_chaine: nombre(r.sans_chaine),
     executions_hors_chaine: nombre(r.hors_chaine),
     executions_sans_compteur: nombre(r.sans_compteur),
+    consultations_sans_sous_fil: nombre(r.manquantes),
     lignes_non_attribuees: nombre(r.non_attribuees),
     executions_sans_total_concordant: nombre(r.sans_total),
     lignes_incompletes: nombre(r.incompletes),

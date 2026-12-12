@@ -46,7 +46,15 @@ function depart(r: Execution, valeur: string | null = chaine) {
     type: "RUN_STARTED",
     threadId: r.fil,
     runId: r.id,
-    input: { forwardedProps: { [CHAINE_PROP]: valeur }, texte: "privé-texte" },
+    input: {
+      forwardedProps: {
+        [CHAINE_PROP]: valeur,
+        ...(r.fil !== racine.fil
+          ? { escouadeSousFil: { parent: racine.fil, appel: r.id } }
+          : {}),
+      },
+      texte: "privé-texte",
+    },
   };
 }
 
@@ -105,7 +113,7 @@ test("deux consultations parallèles et une reprise après accord, sans doubler 
   await mesure(b, 40, 4);
   await mesure(reprise, 50, 5, "privé-modele", "2026-12-01T10:00:59.999999Z");
   await mesure({ ...racine, id: "titre", agent: "channel.summary" }, 999, 99);
-  const charge = JSON.stringify({ chaine, run: racine.id });
+  const charge = JSON.stringify({ chaine, run: racine.id, to: a.agent });
   await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at) VALUES
     (${personne}, 'agent.consulted', ${charge}::text::jsonb, ${debut}::timestamptz),
     (${personne}, 'agent.consultation_failed', ${charge}::text::jsonb, ${debut}::timestamptz)`;
@@ -304,5 +312,20 @@ test("la somme des pas connus reste partielle si le total manque ou diffère", a
   expect(r.ecarts.lignes_incompletes).toBe(0);
   expect(r.entree_observee).toBe(300);
   expect(r.sortie_observee).toBe(30);
+  expect(r.etat).toBe("incomplet");
+});
+
+test("un autre spécialiste ou une reprise ne remplacent pas une consultation absente", async () => {
+  await execution(racine, [depart(racine), finMesuree(11)]);
+  const reprise = { ...racine, id: "suite" };
+  await execution(reprise, [depart(reprise), finMesuree(11)]);
+  await execution(b, [depart(b), finMesuree(11)]);
+  for (const r of [racine, reprise, b]) await mesure(r, 10, 1);
+  for (const to of [a.agent, b.agent, b.agent]) {
+    await sql`INSERT INTO pg_temp.audit_events (actor_user_id,event_type,payload,created_at)
+      VALUES (${personne},'agent.consulted',${JSON.stringify({ chaine, run: racine.id, to })}::text::jsonb,${debut})`;
+  }
+  const r = await compteurs(sql, passage);
+  expect(r.ecarts.consultations_sans_sous_fil).toBe(2);
   expect(r.etat).toBe("incomplet");
 });
