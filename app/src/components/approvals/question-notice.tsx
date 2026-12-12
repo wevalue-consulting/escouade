@@ -23,6 +23,7 @@ import {
   approvalInboxOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
@@ -292,6 +293,7 @@ export function QuestionNotice({
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
   );
+  if (!useSessionView()) return null;
   const parts = question.parts?.length ? question.parts : undefined;
   return (
     <section

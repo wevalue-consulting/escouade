@@ -32,6 +32,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
@@ -281,7 +282,8 @@ export function InlineApproval({
    */
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
-  const pending = Boolean(pendingId);
+  const active = useSessionView();
+  const pending = active && Boolean(pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -329,6 +331,7 @@ export function InlineApproval({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
+  if (!active) return null;
   return (
     <>
       {/* Seule une vraie réponse garde la carte pendant son repli. Toute
