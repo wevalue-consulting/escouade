@@ -41,13 +41,14 @@ en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés �
 gauche, comme sur un ordinateur, et l'écran Bienvenue n'a pas d'image : ses phrases et la Vigilance
 renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
-Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
-**Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
-collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
-fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre votre
-sujet en cours avec lui, ou l'accueil d'un nouveau sujet si vous n'en avez pas encore (voir
-[Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Trois clics suffisent, deux quand votre
-nom est connu.
+Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
+**Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente jusqu'à quatre collègues
+avec leur rôle. Si vous en avez davantage, le bouton au-dessus de la liste permet de les voir tous.
+
+Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
+sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui ou un nouveau sujet,
+sans envoyer de message.
+Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
@@ -63,9 +64,10 @@ faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Cré
 commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
 voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
-l'envoie à son collègue, dans une conversation avec lui seul. Si aucune ne vous est ouverte, trois
-tâches sans application s'affichent dans la conversation qu'ouvre le bouton de Vos collègues IA :
-faire la synthèse d'un document que vous joignez, ou dont vous collez le texte (voir « Faire la
+l'envoie à son collègue, dans une conversation avec lui seul. Si le collègue choisi ne propose
+aucune tâche, écrivez-lui directement. Si aucune tâche de votre équipe ne vous est ouverte, la
+page d'accueil propose trois tâches sans application. Vous pouvez faire la synthèse d'un
+document que vous joignez ou dont vous collez le texte (voir « Faire la
 synthèse d'un document »), reformuler un courrier, et extraire les dates d'un texte.
 
 ### Votre première demande de validation
