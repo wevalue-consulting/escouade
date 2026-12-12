@@ -1360,6 +1360,103 @@ describe("mise à jour conditionnelle d'une seule ligne (#1093)", () => {
     }
   });
 
+  test("un reçu contradictoire ne prouve ni le succès ni l’absence d’écriture", async () => {
+    const args = await preparedUpdate();
+    const confirme = {
+      recordIds: [[3]],
+      addRecordIds: [],
+      updateRecordIds: [[3]],
+    };
+    for (const receipt of [
+      { recordIds: [[3]] },
+      { recordIds: [[]] },
+      { ...confirme, addRecordIds: [[3]] },
+      { ...confirme, updateRecordIds: [[2]] },
+      { ...confirme, recordIds: [[]] },
+      { ...confirme, updateRecordIds: [] },
+    ]) {
+      const before = fake.requests.length;
+      fake.answerFirst((req) =>
+        req.method === "PUT" ? Response.json(receipt) : undefined,
+      );
+      try {
+        const result = await run("update_records", args);
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+        expect(requestsSince(before).at(-1)?.method).toBe("PUT");
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("un reçu complet ne suffit pas si la relecture diverge ou échoue", async () => {
+    const args = await preparedUpdate();
+    for (const mode of ["valeur", "accès", "périmètre", "interruption"]) {
+      const before = fake.requests.length;
+      let sent = false;
+      fake.answerFirst((req) => {
+        if (req.method === "PUT") {
+          sent = true;
+          return Response.json({
+            recordIds: [[3]],
+            addRecordIds: [],
+            updateRecordIds: [[3]],
+          });
+        }
+        if (!sent) return undefined;
+        if (mode === "accès")
+          return Response.json({ error: "confidentiel" }, { status: 403 });
+        if (mode === "interruption") return new Response("lecture coupée");
+        if (mode === "périmètre") {
+          if (req.path.endsWith("/Suivi1"))
+            return Response.json({
+              id: "Suivi1",
+              workspace: { id: 2, org: { id: 7 } },
+              access: "editors",
+            });
+          if (req.path.endsWith("/records"))
+            return Response.json({
+              records: [{ id: 3, fields: { Montant: 35.25 } }],
+            });
+        }
+        return undefined;
+      });
+      try {
+        const result = await run("update_records", args);
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Ne la relance pas");
+        expect(result.text).not.toContain("confidentiel");
+        expect(
+          requestsSince(before)
+            .map((req) => req.method)
+            .filter((method) => method !== "GET"),
+        ).toEqual(["PUT"]);
+        expect(requestsSince(before).at(-1)?.method).toBe("GET");
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
+  test("aucun fractionnement proposé même si le lot dépasse aussi la limite de colonnes", async () => {
+    const before = fake.requests.length;
+    const args = {
+      ...amountUpdate,
+      columns: Array.from({ length: 21 }, (_, i) => `C${i}`),
+      updates: [...amountUpdate.updates, { id: 1, values: [45] }],
+    };
+    expect(
+      await refusalBeforeApproval("update_records", args, ENVIRONMENT),
+    ).toContain("Ne découpe pas");
+    expect(requestsSince(before)).toEqual([]);
+  });
+
   test("un reçu absent, ambigu ou pour une autre ligne ne vaut pas succès et ne déclenche aucun repli", async () => {
     const args = await preparedUpdate();
     const before = fake.requests.length;

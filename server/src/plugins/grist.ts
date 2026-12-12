@@ -695,6 +695,7 @@ export function writePlan(
     );
   }
   if (args.columns.length > MAX_FIELDS) {
+    if (toolName === "update_records") return refuse(BATCH_REFUSAL);
     return refuse(
       `Au plus ${MAX_FIELDS} colonnes par écriture, pour que la personne les lise toutes sur la carte. ${nothing} Découpe l'écriture.`,
     );
@@ -1019,7 +1020,12 @@ export async function prepareWrite(
   timeoutMs: number = GRIST_TIMEOUT_MS,
   connection?: Connection,
   saved?: { verification: unknown; answered: boolean },
-): Promise<string | SecretRefusal | { args: Record<string, unknown> } | null> {
+): Promise<
+  | string
+  | SecretRefusal
+  | { args: Record<string, unknown>; organizationId?: string }
+  | null
+> {
   if (!isWrite(toolName)) return null;
   try {
     if (
@@ -1057,6 +1063,7 @@ export async function prepareWrite(
           return refuse(CONFLICT);
       }
       return {
+        organizationId: gristOrganizationId(configuration),
         args: {
           ...args,
           verification: saved ? saved.verification : plan.verification,
@@ -1450,13 +1457,45 @@ async function writeRecords(
       return refuse(
         "Grist refuse la mise à jour protégée avec les droits actuels. Demande à la personne de vérifier la ligne dans Grist et de la modifier elle-même.",
       );
-    const ids = (answer.body as { recordIds?: unknown } | null)?.recordIds;
-    if (answer.status === 200 && isDeepStrictEqual(ids, [[]]))
+    const receipt = answer.body as {
+      recordIds?: unknown;
+      addRecordIds?: unknown;
+      updateRecordIds?: unknown;
+    } | null;
+    const uncertain =
+      "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
+    if (answer.status !== 200 || !isDeepStrictEqual(receipt?.addRecordIds, []))
+      return fail(uncertain);
+    if (
+      isDeepStrictEqual(receipt?.recordIds, [[]]) &&
+      isDeepStrictEqual(receipt?.updateRecordIds, [])
+    )
       return refuse(CONFLICT);
-    if (answer.status !== 200 || !isDeepStrictEqual(ids, [[id]]))
-      return fail(
-        "Grist n'a pas confirmé la mise à jour. Ne la relance pas. Demande à la personne de vérifier la ligne dans Grist.",
-      );
+    if (
+      !isDeepStrictEqual(receipt?.recordIds, [[id]]) ||
+      !isDeepStrictEqual(receipt?.updateRecordIds, [[id]]) ||
+      arret?.aborted
+    )
+      return fail(uncertain);
+
+    // Après le PUT, la réponse d’une lecture ne peut plus affirmer que rien
+    // n’a été écrit. Ne laisser sortir ni la valeur relue ni une erreur brute.
+    const relecture = await checkedWrite(
+      configuration,
+      toolName,
+      args,
+      timeoutMs,
+      arret,
+    ).catch(() => null);
+    const attendu = {
+      perimetre: verification.perimetre,
+      cellules: verification.cellules.map((cell) => ({
+        ...cell,
+        avant: cell.apres,
+      })),
+    };
+    if (!isDeepStrictEqual(relecture?.verification, attendu))
+      return fail(uncertain);
     return {
       ...asResult(
         `Updated 1 record in table ${plan.tableId} of document ${plan.docId}: id ${id}.`,

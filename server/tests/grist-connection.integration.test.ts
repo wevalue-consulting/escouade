@@ -34,7 +34,12 @@ import {
 } from "../src/db/schema";
 import { catalogueEntry, GRIST_WRITE_REASON } from "../src/plugins/catalogue";
 import { GRIST_SECRET_REFUSAL } from "../src/plugins/grist";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  createPluginStore,
+  PluginRefusedError,
+  type PluginStoreOptions,
+} from "../src/plugins/store";
+import { vendorAnswer } from "../src/plugins/tools";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SERVICE_KEY, startFakeGrist } from "./support/fake-grist";
 import {
@@ -133,7 +138,7 @@ const CONFIGURATION = fake.environment();
 const approvals = createApprovalStore(database);
 const service = createApprovalService(approvals);
 
-const store = createPluginStore({
+const options: PluginStoreOptions = {
   brokerProvider: "composio",
   database,
   auditStore: createAuditStore(database),
@@ -142,7 +147,8 @@ const store = createPluginStore({
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   approvalGate: (candidate) => service.gate(candidate),
   // Aucun `callVendor` : le transport est celui que le registre choisit pour l'entrée.
-});
+};
+const store = createPluginStore(options);
 
 const environmentBefore: Record<string, string | undefined> = {};
 let serverExisted = false;
@@ -155,8 +161,12 @@ async function trail() {
     .orderBy(asc(auditEvents.createdAt));
 }
 
-const call = (toolName: string, args: Record<string, unknown> = {}) =>
-  store.callTool({
+const call = (
+  toolName: string,
+  args: Record<string, unknown> = {},
+  plugins = store,
+) =>
+  plugins.callTool({
     ref: `${serverId}/${toolName}`,
     args,
     botId,
@@ -187,11 +197,12 @@ function inConversation(
   };
 }
 
-const callIn = (continuation: ApprovalContinuation) =>
+const callIn = (continuation: ApprovalContinuation, plugins = store) =>
   withApprovalContext(continuation, () =>
     call(
       continuation.toolName.split("__")[2] ?? "",
       continuation.args as Record<string, unknown>,
+      plugins,
     ),
   );
 
@@ -600,7 +611,9 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
           callIn(parseApprovalContinuation(action.continuation)),
         ),
       execute: (action) =>
-        callIn(parseApprovalContinuation(action.continuation)),
+        callIn(parseApprovalContinuation(action.continuation)).then(
+          vendorAnswer,
+        ),
       continue: async () => undefined,
     });
     expect(writesSince(before)).toEqual([
@@ -623,7 +636,11 @@ describe("écrire passe par la personne, à chaque fois, Vigilance renforcée d�
         ?.tables.find((table) => table.id === "Dossiers")
         ?.records.find((record) => record.id === 1)?.fields,
     ).toMatchObject({ Nom: "Martin", Statut: "Clos", Passation: "M. Roux" });
-    expect((await callIn(continuation)).text).toContain("Updated 1 record");
+    const receipt = (await approvals.get(aliceId, request.id)).result?.content;
+    expect(receipt).toContain("Updated 1 record");
+    const replay = await callIn(continuation);
+    expect(replay).toEqual({ text: receipt, isError: false });
+    expect(vendorAnswer(replay)).toBe(receipt);
     expect(writesSince(before)).toHaveLength(1);
     const updated = (await trail()).filter(
       (row) =>
@@ -866,6 +883,90 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     expect((await resume(id))?.error).toBe(OUTCOME_UNKNOWN);
     await resume(id);
     expect(fake.requests.slice(before)).toEqual([]);
+  });
+
+  test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
+    const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
+    const config = {
+      OPENBOT_SERVICES: "Pilotage",
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [
+          { service: "Pilotage", organisation: "escouade", variableCle },
+        ],
+      }),
+      [variableCle]: SERVICE_KEY,
+      LASUITE_GRIST_ORG: "",
+      LASUITE_GRIST_API_KEY: "",
+    };
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    let authorized = true;
+    let revokeAtGate = false;
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => (authorized ? ["Pilotage"] : []),
+      approvalGate: async (candidate) => {
+        const result = await service.gate(candidate);
+        if (revokeAtGate) authorized = false;
+        return result;
+      },
+    });
+    const continuation = inConversation("update_records", {
+      ...update,
+      columns: ["Passation"],
+      updates: [{ id: 1, values: ["Suivi"] }],
+    });
+    const before = fake.requests.length;
+    try {
+      Object.assign(process.env, config);
+      expect(
+        (await settled(callIn(continuation, scoped))).error,
+      ).toBeInstanceOf(HeadlessToolSuspension);
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("Carte absente");
+      expect(request.action.args).not.toHaveProperty("organizationId");
+      await service.decide(aliceId, request.id, "allow_once");
+      await service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () =>
+            callIn(parseApprovalContinuation(action.continuation), scoped),
+          ),
+        execute: (action) =>
+          callIn(parseApprovalContinuation(action.continuation), scoped).then(
+            vendorAnswer,
+          ),
+        continue: async () => undefined,
+      });
+      const receipt = (await approvals.get(aliceId, request.id)).result
+        ?.content;
+      expect(receipt).toContain("Updated 1 record");
+      const replay = await callIn(continuation, scoped);
+      expect(replay).toEqual({
+        text: receipt,
+        isError: false,
+        gristOrganizations: await scoped.gristOrganizationsOf(aliceId),
+        recheckSourceService: true,
+      });
+      revokeAtGate = true;
+      await expect(callIn(continuation, scoped)).rejects.toThrow(
+        "ne sont plus autorisées",
+      );
+      const after = fake.requests.length;
+      await expect(callIn(continuation, scoped)).rejects.toThrow(
+        "Aucune organisation Grist",
+      );
+      expect(fake.requests).toHaveLength(after);
+      expect(writesSince(before).map((request) => request.method)).toEqual([
+        "PUT",
+      ]);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 
   test("un double accord suivi de deux reprises n'envoie qu'un seul PUT", async () => {

@@ -2199,7 +2199,10 @@ le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans s
 - **Ce que Grist garantit.** Pour une seule ligne, le `PUT` sur `records` avec `noadd=true`,
   `onmany=none` et `noparse=true` compare l'identifiant et toutes les valeurs initiales dans
   `require` au moment d'appliquer les nouvelles valeurs de `fields`. Grist 1.7.23 renvoie
-  `recordIds: [[]]` en cas de conflit. Seule la confirmation de l'identifiant attendu vaut succès.
+  `recordIds: [[]]` avec deux listes vides pour les ajouts et modifications en cas de conflit.
+  Pour annoncer un succès, Escouade vérifie que `recordIds` et `updateRecordIds` désignent la seule
+  ligne attendue, que `addRecordIds` est vide, puis relit le périmètre et les cellules modifiées.
+  Un reçu ambigu, une interruption de la relecture ou une différence impose une vérification manuelle.
   Aucun nouvel essai automatique ni écriture de secours. La mise à jour de plusieurs lignes est
   refusée car Grist peut en appliquer une partie.
 - **Limites.** La comparaison porte sur les cellules visées. Elle ne détecte pas un aller-retour à

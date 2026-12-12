@@ -870,9 +870,12 @@ export function callMethods(context: StoreContext) {
               vendorArgs,
               gristByService ? await gristConnection() : undefined,
             );
+      let updateOrganization: string | undefined;
       let early = prepared;
       if (early && typeof early !== "string" && "args" in early) {
         vendorArgs = early.args;
+        if (answeredUpdate && gristByService)
+          updateOrganization = early.organizationId;
         early = null;
       }
       if (early) {
@@ -1407,10 +1410,17 @@ export function callMethods(context: StoreContext) {
         // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
         // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
         // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
+        // #1093 : la chaîne de vendorAnswer ne porte pas l’organisation. Pour
+        // une mise à jour déjà exécutée, prepareWrite a revérifié le périmètre
+        // de la carte. Seule cette organisation est à contrôler à la sortie.
         const answer = (
-          depotFichiers && typeof approval.replay === "string"
+          (depotFichiers || answeredUpdate) &&
+          typeof approval.replay === "string"
             ? {
                 text: approval.replay,
+                ...(updateOrganization
+                  ? { gristOrganizations: [updateOrganization] }
+                  : {}),
                 isError: !isMarkedUntrusted(
                   approval.replay,
                   "connector result",

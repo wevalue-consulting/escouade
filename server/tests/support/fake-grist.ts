@@ -341,9 +341,17 @@ export function startFakeGrist(input: {
                   name === "id" || existing.fields[name] === value,
               )
             )
-              return json(200, { recordIds: [[]] });
+              return json(200, {
+                recordIds: [[]],
+                addRecordIds: [],
+                updateRecordIds: [],
+              });
             Object.assign(existing.fields, item.fields);
-            return json(200, { recordIds: [[existing.id]] });
+            return json(200, {
+              recordIds: [[existing.id]],
+              addRecordIds: [],
+              updateRecordIds: [[existing.id]],
+            });
           }
         }
       }

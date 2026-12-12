@@ -1830,7 +1830,8 @@ l'ancienne valeur ne vaut pas pour la nouvelle.
 
 Une mise à jour concerne une seule ligne et jusqu'à 20 colonnes. Pour modifier plusieurs lignes
 ensemble, ou si Escouade ne peut pas vérifier une valeur, faites la modification dans Grist.
-Si Grist n'a pas confirmé une écriture, vérifiez son résultat dans le tableau avant toute autre action.
+Après une correction, Escouade relit les cellules. Si la vérification échoue, l’écriture a pu
+avoir lieu. Vérifiez le résultat dans Grist avant toute autre action.
 
 Si une règle « Vous laisser la main » vise ces écritures, la carte vous les laisse : vous les faites
 vous-même dans Grist, puis vous choisissez **Je l'ai fait moi-même** (#696). Le collègue IA n'écrit

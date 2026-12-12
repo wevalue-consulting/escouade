@@ -204,6 +204,15 @@ test("une mise à jour en attente perd son accès quand le service ou le documen
   );
   if (!carte || typeof carte === "string" || !("args" in carte))
     throw new Error("La carte Grist manque.");
+  expect(carte.organizationId).toBe(
+    gristOrganizationId({
+      org: organisation,
+      origin: origine,
+      apiUrl: url,
+      apiKey: "",
+    }),
+  );
+  expect(carte.args).not.toHaveProperty("organizationId");
   traces.length = 0;
   await expect(
     callTool({ url, gristServices: [] }, "update_records", carte.args, env),
