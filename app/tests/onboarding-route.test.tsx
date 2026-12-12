@@ -27,6 +27,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Accueil } from "@/lib/accueil/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -44,7 +45,7 @@ const PRODUCT = appConfig.brand.productName;
  * opens the app.
  *
  * Escouade (#84, spec 03) : trois étapes au plus, Bienvenue, le nom (laissé de côté quand il est
- * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le chef d'équipe. Chaque
+ * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le collègue choisi. Chaque
  * étape a « Passer », qui n'écrit rien pour elle.
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
@@ -115,6 +116,7 @@ const ACCUEIL = {
 };
 
 const originalFetch = globalThis.fetch;
+let accueil: Accueil;
 let saved: number;
 let saves: number[];
 let completed: boolean;
@@ -137,6 +139,7 @@ beforeEach(() => {
     queries: { ...defaults.queries, retry: false },
     mutations: { ...defaults.mutations, retry: false },
   });
+  accueil = ACCUEIL;
   saved = 0;
   saves = [];
   completed = false;
@@ -206,7 +209,7 @@ beforeEach(() => {
       if (path.startsWith("/api/channels/current"))
         return Response.json({ channelId: null });
       if (path === "/api/setup") return Response.json({ checklist });
-      if (path === "/api/accueil") return Response.json({ accueil: ACCUEIL });
+      if (path === "/api/accueil") return Response.json({ accueil });
       if (path === "/api/approvals")
         return Response.json({ enabled: askFirst, rules: [], pending: [] });
       if (path === "/api/approvals/preferences" && method === "PATCH") {
@@ -832,6 +835,84 @@ test("Your Bots shows the colleagues in the server's order, each with a face, a 
   expect(list.querySelector("[data-mark='team-lead']")).toBeNull();
   // Its button names who it opens a conversation with.
   expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
+});
+
+test("the selected Bot is the one named on the button and opened on first use", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["finance", "archives", "watch", "general-assistant", "records"].map(
+        (id) => ({
+          id,
+          name: id === "general-assistant" ? "General Assistant" : id,
+          roleDescription: `Role ${id}`,
+          avatarSeed: id,
+        }),
+      ),
+    ],
+    propositions: [
+      { agentId: "watch", title: "News", message: "Show the news" },
+    ],
+    generales: false,
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("watch")).toBeTruthy();
+  expect(within(list).queryByText("archives")).toBeNull();
+
+  const user = userEvent.setup({ document });
+  await user.click(within(list).getByText("General Assistant"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "general-assistant",
+  );
+  expect(completed).toBe(false);
+  await user.click(await ready(view, "Message General Assistant"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.router.state.location.search).toEqual({
+    agent: "general-assistant",
+  });
+  expect(requested).toContain(
+    "/api/channels/current?agentId=general-assistant",
+  );
+  expect(requested).not.toContain("/api/channels/current?agentId=chef-equipe");
+});
+
+test("showing everyone and choosing by keyboard keeps that choice in the short list", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["Alice", "Bruno", "Chloé"].map((name) => ({
+        id: name,
+        name,
+        roleDescription: "",
+        avatarSeed: name,
+      })),
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const user = userEvent.setup({ document });
+  const more = await ready(view, "Show all 5 Bots");
+  await user.click(more);
+  const choice = view.getByRole("radio", { name: "Chloé" });
+  choice.focus();
+  await user.keyboard(" ");
+  expect(await ready(view, "Message Chloé")).toBeTruthy();
+  await user.click(more);
+  expect(view.getAllByRole("radio")).toHaveLength(4);
+  expect(view.getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "Chloé",
+  );
+  await user.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
 });
 
 /*

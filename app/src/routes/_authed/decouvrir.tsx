@@ -55,6 +55,7 @@ function RouteComponent() {
     "needs_setup";
 
   const colleagues = useColleaguesStep({
+    preview: true,
     finish: () => {},
     finished: false,
     pending: false,
