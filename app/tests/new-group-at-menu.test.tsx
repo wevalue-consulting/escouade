@@ -421,7 +421,7 @@ test("#628 : sans service, la création du groupe reste fermée", async () => {
 });
 
 for (const mode of ["sujet", "groupe", "groupe lent", "abandon"])
-  test(`#1098 : la suite reste protégée à l’ouverture (${mode})`, async () => {
+  test(`#1098 : la suite reste protégée à l'ouverture (${mode})`, async () => {
     const group = mode !== "sujet";
     waitForGroup = mode === "groupe lent" || mode === "abandon";
     const loaded = Promise.withResolvers<void>();
