@@ -7,7 +7,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ApprovalCard } from "@/components/gallery/decisions";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
@@ -425,6 +426,48 @@ function gristThread(
     });
   return draw(messages);
 }
+
+test("un accord Grist suspendu ne part pas au retour du réseau sous un autre compte", async () => {
+  setLocale("en");
+  const pending = (doc: string) => ({
+    ...gristRequest("thread-1", doc),
+    status: "pending",
+    decision: null,
+    result: null,
+  });
+  const view = gristThread([pending("Premier")], "update_records", false);
+  await settleReactWork();
+  try {
+    act(() => onlineManager.setOnline(false));
+    fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
+    fireEvent.click(view.getByRole("button", { name: "Allow once" }));
+    await settleReactWork();
+    expect(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .some((m) => m.state.isPaused),
+    ).toBe(true);
+    // Même fil, même identifiant de carte. Un nouveau rendu peut actualiser
+    // les options de la mutation suspendue avant la reprise de la connexion.
+    forgetOfflineOutbox();
+    inbox = [pending("Second")];
+    act(() => {
+      queryClient.setQueryData(["approvals"], { requests: inbox });
+    });
+    await settleReactWork();
+    expect(await view.findByText(/Second/)).toBeTruthy();
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+    });
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
 
 for (const language of ["fr", "en"] as const) {
   test(`Grist (${language}) affiche les valeurs vérifiées et permet de refuser au clavier`, async () => {
