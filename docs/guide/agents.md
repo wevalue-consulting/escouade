@@ -721,7 +721,13 @@ et demandez une relecture seule.
 > indiqué ». Signale les mots inaudibles. Distingue une demande d’envoi citée d’une décision de
 > diffusion. Ne crée aucun document et n’envoie rien.
 
-Dans le fil, retrouvez **la bonne pièce envoyée** au format SRT ou VTT et choisissez **Relire**.
+Si la transcription SRT ou VTT est la seule pièce de votre demande, essayez d’abord
+**Relire dans la transcription** sous la réponse. Sélectionnez un repère cité, par exemple
+`00:07`, pour lire directement les mots du fichier. Vérifiez le nom du fichier et le sens des
+propos. Si aucun passage ne commence à cet instant, recherchez quelques mots de la citation
+dans la même fenêtre.
+
+Pour chercher vous-même, retrouvez **la bonne pièce envoyée** dans le fil et choisissez **Relire**.
 Au clavier, appuyez sur Entrée pour ouvrir la pièce, puis sur Échap pour la fermer.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules

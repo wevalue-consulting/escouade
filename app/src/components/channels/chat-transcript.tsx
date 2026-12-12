@@ -30,6 +30,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "motion/react";
 import {
+  createContext,
   memo,
   useCallback,
   useContext,
@@ -944,6 +945,7 @@ function ResponsibilityFiring({
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copyText,
+  transcription,
   lastAnswer = false,
   onRetry,
   role,
@@ -962,6 +964,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * entière, que « Copier » met dans le presse-papiers (`answersToCopy`). Absent ailleurs.
    */
   copyText?: string | undefined;
+  transcription?: TranscriptionJointe | undefined;
   /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
   lastAnswer?: boolean;
   /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
@@ -1128,6 +1131,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
               />
             ) : null}
           </Bubble>
+          {finished && transcription && (
+            <RelireTranscription
+              key={transcription.source.id}
+              {...transcription}
+              reponse={copyText}
+            />
+          )}
           {finished ? (
             <AnswerActions
               justFinished={!finishedOnArrival}
@@ -1439,6 +1449,54 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
   return ask && probe?.url === url && probe.id === id ? probe : undefined;
 }
 
+type TranscriptionJointe = { source: Source; nom: string };
+
+// Seule la tuile de la pièce envoyée connaît le format vérifié par le serveur.
+// Partager cette indication dans le fil, sans deuxième HEAD ni lecture du texte.
+const SignalerTranscription = createContext<
+  ((id: string, piece: TranscriptionJointe) => () => void) | null
+>(null);
+
+function useTranscriptions(items: readonly TranscriptItem[]) {
+  const [pieces, changer] = useState(
+    () => new Map<string, TranscriptionJointe>(),
+  );
+  const signaler = useCallback((id: string, piece: TranscriptionJointe) => {
+    changer((avant) => new Map(avant).set(id, piece));
+    return () =>
+      changer((avant) => {
+        const suite = new Map(avant);
+        suite.delete(id);
+        return suite;
+      });
+  }, []);
+
+  const reponses = new Map<string, TranscriptionJointe>();
+  let piece: TranscriptionJointe | undefined;
+  let demande: string | undefined;
+  if (!pieces.size) return { signaler, reponses };
+  for (const item of items) {
+    if (item.kind === "attachments") {
+      demande = turnOf(item);
+      const fichier =
+        item.attachments.length === 1 ? item.attachments[0] : undefined;
+      piece = fichier ? pieces.get(fichier.id) : undefined;
+      if (
+        piece &&
+        (piece.source.id !== fichier?.attachmentId ||
+          attachmentUrl(piece.source.id) !== fichier.url)
+      )
+        piece = undefined;
+    } else if (item.kind === "text" && piece) {
+      // La légende de la pièce fait partie de la même demande.
+      if (item.role === "user") {
+        if (item.id !== demande) piece = undefined;
+      } else reponses.set(item.id, piece);
+    }
+  }
+  return { signaler, reponses };
+}
+
 function SentAttachmentTile({
   attachment,
   sent,
@@ -1471,6 +1529,15 @@ function SentAttachmentTile({
     servable && modality === "document",
   );
   const unavailable = failedToLoad || probe?.gone || !servable;
+  const signaler = useContext(SignalerTranscription);
+  const source = probe?.source;
+  useEffect(() => {
+    if (signaler && source)
+      return signaler(attachment.id, {
+        source,
+        nom: filename ?? t("Transcription", "Transcript"),
+      });
+  }, [signaler, source, attachment.id, filename]);
 
   /*
    * ABSENCE IS DECIDED BEFORE MODALITY IS, and that ordering is the whole point of this block
@@ -2651,6 +2718,7 @@ export function ChatTranscript({
   );
   /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
   const answers = answersToCopy(items);
+  const transcriptions = useTranscriptions(items);
   /*
    * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
    * qu'aucun échec ne le porte déjà sous le fil. Passé par une référence, pour que la ligne garde une
@@ -3039,6 +3107,7 @@ export function ChatTranscript({
           settled={!busy || index < turnStart}
           commandLabels={commandLabels}
           copyText={answers.get(item.id)}
+          transcription={transcriptions.reponses.get(item.id)}
           lastAnswer={index === lastBotWords && index >= turnStart}
           onRetry={
             retryUnderAnswer && index === lastBotWords && index >= turnStart
@@ -3070,7 +3139,11 @@ export function ChatTranscript({
         scrollAnchor={anchorRows.has(item.id)}
         {...openingProps(item.id)}
       >
-        <TranscriptAttachments attachments={item.attachments} />
+        <SignalerTranscription.Provider
+          value={item.attachments.length === 1 ? transcriptions.signaler : null}
+        >
+          <TranscriptAttachments attachments={item.attachments} />
+        </SignalerTranscription.Provider>
       </MessageScrollerItem>
     ) : item.kind === "reasoning" ? (
       <MessageScrollerItem
