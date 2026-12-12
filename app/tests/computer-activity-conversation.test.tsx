@@ -1164,6 +1164,15 @@ test("a command allowed on the Bot's own approval card is listed once, as the co
     "Run the command rm -f notes.md in your workspace.",
   );
 
+  const choice = await view.findByRole(
+    "radio",
+    { name: "Delete file", checked: false },
+    { timeout: 5000 },
+  );
+  expect(view.queryByRole("button", { name: "Delete file" })).toBeNull();
+  expect(gated).toHaveLength(0);
+  await user.click(choice);
+  expect(gated).toHaveLength(0);
   await user.click(
     await view.findByRole("button", { name: "Delete file" }, { timeout: 5000 }),
   );

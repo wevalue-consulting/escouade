@@ -14,6 +14,7 @@ import {
   ConversationApprovals,
   InlineApproval,
 } from "@/components/approvals/inline-approval";
+import { ApprovalCard } from "@/components/gallery/decisions";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
@@ -435,3 +436,105 @@ for (const recent of [invitation, terminal]) {
     }
   }
 }
+
+for (const mode of ["click", "key", "shift"])
+  for (const held of [true, false])
+    test(`Retour du volet vers la galerie sans confirmation (touche maintenue ${held}, ${mode})`, async () => {
+      serving([invitation]);
+      const answers: unknown[] = [];
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const app = (open: boolean) => (
+        <QueryClientProvider client={client}>
+          <DetailPanel
+            detail={<p>Browser preview</p>}
+            onClose={() => {}}
+            open={open}
+            title="Computer"
+            waiting={<ConversationApprovals threadId="thread-here" />}
+          >
+            <ApprovalCard
+              status="executing"
+              result={undefined}
+              args={{ title: "Rembourser ?", summary: "Confirmer." }}
+              respond={async (a) => {
+                answers.push(a);
+              }}
+            />
+            <InlineApproval approvalId="invitation" fallback={null} />
+          </DetailPanel>
+        </QueryClientProvider>
+      );
+      const view = render(app(true));
+      await resize(view.container, 1200);
+      const user = userEvent.setup({ document });
+      await user.tab();
+      expect(document.activeElement).toBe(
+        view.getByRole("radio", { name: "Approve" }),
+      );
+      await resize(view.container, 560);
+      const sheet = await view.findByRole("dialog", { name: "Computer" });
+      const details = await within(sheet).findByRole("region", {
+        name: "What it would send",
+      });
+      details.focus();
+      if (mode === "click")
+        await user.click(within(sheet).getByRole("radio", { name: "Deny" }));
+      else {
+        const digit = { key: "2", code: "Digit2", shiftKey: mode === "shift" };
+        fireEvent.keyDown(details, digit);
+        fireEvent.keyUp(document.activeElement!, digit);
+      }
+      expect(document.activeElement).toBe(
+        within(sheet).getByRole("radio", { name: "Deny", checked: true }),
+      );
+      if (held)
+        fireEvent.keyDown(document.activeElement!, {
+          code: "Enter",
+          key: "Enter",
+        });
+      await resize(view.container, 1200);
+      await settleReactWork();
+      expect(document.activeElement).toBe(
+        view.getByRole("radio", { name: "Approve" }),
+      );
+      fireEvent.keyDown(document.activeElement!, {
+        code: "Enter",
+        key: "Enter",
+        repeat: held,
+      });
+      fireEvent.keyUp(document.activeElement!, { code: "Enter", key: "Enter" });
+      expect(answers).toEqual([]);
+    });
+for (const number of ["1", "2", "3"])
+  test(`Retour du volet vers une commande sans confirmation (choix ${number})`, async () => {
+    serving([{ ...invitation, createdAt: "2026-11-06T10:01:00Z" }, terminal]);
+    const view = draw(["commande", "invitation"]);
+    await resize(view.container, 1200);
+    const user = userEvent.setup({ document });
+    await settleReactWork();
+    const first = within(
+      view.getAllByRole("region", { name: "Waiting for your approval" })[0]!,
+    );
+    first.getByRole("region", { name: "What it would send" }).focus();
+    await user.keyboard(number);
+    const radio = first.getByRole("radio", { checked: true });
+    expect(document.activeElement).toBe(radio);
+    await resize(view.container, 560);
+    const sheet = await view.findByRole("dialog", { name: "Computer" });
+    const invite = within(
+      (await within(sheet).findByText("Invitation")).closest("figure")!,
+    );
+    invite.getByRole("region").focus();
+    await user.keyboard("2");
+    expect(document.activeElement).toBe(
+      invite.getByRole("radio", { name: "Deny", checked: true }),
+    );
+    await resize(view.container, 1200);
+    await settleReactWork();
+
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+  });

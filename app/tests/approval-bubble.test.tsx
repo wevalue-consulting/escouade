@@ -499,7 +499,7 @@ for (const shiftKey of [true, false]) {
       fireEvent.keyUp(document.body, enter);
       expect(answers).toEqual([]);
       expect(
-        view.getByRole("radio", { name: "Approve", checked: true }),
+        view.getByRole("radio", { name: "Approve", checked: false }),
       ).toBeTruthy();
       await userEvent.setup({ document }).keyboard("2{Enter}");
       expect(answers).toEqual([{ decision: "declined" }]);

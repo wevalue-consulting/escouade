@@ -304,3 +304,21 @@ for (const target of ["button", "textbox"] as const) {
     expect(sent).toEqual([[OTHER, "Demain"]]);
   });
 }
+
+test("restaurer le focus d'une radio cochée ne suffit pas pour répondre", async () => {
+  const sent: [string, string][] = [];
+  const view = render(card(sent));
+  const user = userEvent.setup({ document });
+  const first = view.getByRole("radio", { name: "Staging" });
+  first.focus();
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("2");
+  const second = view.getByRole("radio", { name: "Production", checked: true });
+  second.blur();
+  second.focus();
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("2{Enter}");
+  expect(sent).toEqual([["production", ""]]);
+});

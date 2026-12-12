@@ -117,6 +117,9 @@ export function DecisionCard({
   // La première réponse d'une question peut être cochée par défaut. Depuis
   // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
   // sans changement de focus ni de propriétaire des raccourcis entre-temps.
+  // Un changement de largeur peut rendre le focus à une radio cochée.
+  // Seul un choix fait depuis ce focus permet de répondre avec Entrée.
+  const localChoice = useRef<string | undefined>(undefined);
   const shortcutChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
     shortcutChoice.current = undefined;
@@ -147,6 +150,7 @@ export function DecisionCard({
     (picked !== OTHER || text.trim().length > 0);
   const send = () => {
     if (!canSend) return;
+    localChoice.current = undefined;
     shortcutChoice.current = undefined;
     onSubmit(picked, picked === OTHER ? text.trim() : "");
     // Même en cas d'erreur immédiate, une nouvelle tentative exige un choix.
@@ -182,8 +186,10 @@ export function DecisionCard({
       return;
     }
     pick(value);
-    if (value !== OTHER && document.activeElement !== document.body)
+    if (value !== OTHER && document.activeElement !== document.body) {
       focusChoice(index);
+      localChoice.current = value;
+    }
   };
 
   // Les détails et les radios d'une validation gardent leurs propres touches,
@@ -193,6 +199,8 @@ export function DecisionCard({
     if (event.altKey || event.ctrlKey || event.metaKey || isComposing(event))
       return;
     if (event.key !== "Enter" && !/^[0-9]$/.test(event.key)) return;
+    // Un lien dans le résumé garde son comportement natif.
+    if (event.target instanceof Element && event.target.closest("a")) return;
     const button = event.currentTarget instanceof HTMLButtonElement;
     if (event.repeat) {
       event.stopPropagation();
@@ -222,6 +230,7 @@ export function DecisionCard({
     if (event.key === "Enter") {
       if (
         event.currentTarget instanceof HTMLInputElement &&
+        localChoice.current === picked &&
         event.currentTarget.checked
       )
         send();
@@ -381,7 +390,13 @@ export function DecisionCard({
                     className="peer sr-only"
                     disabled={submitting}
                     name={id}
-                    onChange={() => pick(option.value)}
+                    onBlur={() => {
+                      localChoice.current = undefined;
+                    }}
+                    onChange={() => {
+                      localChoice.current = option.value;
+                      pick(option.value);
+                    }}
                     onKeyDown={optionKey}
                     type="radio"
                     value={option.value}
