@@ -3,6 +3,7 @@
 
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { guardDraftNavigation } from "@/lib/draft-navigation";
 import { t } from "@/lib/i18n";
 import { outboxSession } from "./offline-outbox";
 
@@ -51,20 +52,20 @@ export function useDraftGuard(hasDraft: boolean) {
     // @tanstack/history 1.162.1 annule tout popstate par go(1), même « Suivant » ou un
     // saut de plusieurs pages. Intervenir avant son écouteur : le navigateur a déjà changé
     // d'entrée, le routeur est encore sur le sujet d'origine. Le retour ne quitte pas ce sujet.
-    const pop = (event: PopStateEvent) => {
-      if (!history) return;
+    const unguard = guardDraftNavigation((event) => {
+      if (!history) return false;
       const back =
         history.location.state.__TSR_index - event.state?.__TSR_index;
-      if (!Number.isSafeInteger(back) || back === 0) return;
+      if (!Number.isSafeInteger(back) || back === 0) return false;
       if (
         !cancelDeparture(window.location.pathname, event.state.newConversation)
       )
-        return;
+        return false;
       event.stopImmediatePropagation();
       window.history.go(back);
-    };
+      return true;
+    });
     window.addEventListener("beforeunload", beforeUnload);
-    window.addEventListener("popstate", pop, true);
     const unblock = history?.block({
       enableBeforeUnload: false,
       blockerFn: ({ action, nextLocation }) =>
@@ -76,7 +77,7 @@ export function useDraftGuard(hasDraft: boolean) {
     });
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
-      window.removeEventListener("popstate", pop, true);
+      unguard();
       unblock?.();
     };
   }, [hasDraft, router, session]);
