@@ -4,8 +4,8 @@ import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
 import { authKeys } from "./queries";
-import { checkSession, sessionMutationOptions } from "./session-mutation";
-import { signedOutLocally } from "./session-watch";
+import { sessionMutationOptions } from "./session-mutation";
+import { beginSignOut } from "./session-watch";
 
 /** Quitte l'application pour l'adresse de déconnexion du fournisseur d'identité. */
 export type LeaveForProviderLogout = (url: string) => void;
@@ -38,41 +38,50 @@ export function providerLogoutUrl(answer: unknown): string | undefined {
 }
 
 async function signOut(
+  queryClient: QueryClient,
   leave: LeaveForProviderLogout,
   departureMs: number,
   session: number,
 ) {
-  checkSession(session);
-  const response = await client("/api/auth/sign-out", {
-    method: "POST",
-    // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
-    body: { disableRedirect: true },
-    // What a refused sign-out means whoever answers it (Better Auth puts its sentence where `client` does not read).
-    fallback: t(
-      "La déconnexion n'a pas abouti. Réessayez.",
-      "Signing out did not finish. Try again.",
-    ),
-  });
-  checkSession(session);
-  signedOutLocally();
-  const providerLogout = providerLogoutUrl(
-    await response.json().catch(() => null),
-  );
-  if (!providerLogout) return;
-  clearSkin();
-  leave(providerLogout);
-  /*
-   * La page s'en va vers ProConnect, qui ramène sur la page de connexion. La déconnexion reste en
-   * cours jusque-là, pour qu'aucun appelant ne navigue dans l'application entre-temps : une
-   * navigation de l'application pourrait couper le départ.
-   *
-   * Escouade (#324) : jusque-là, mais pas au-delà de `departureMs`. Si la page est encore là (le
-   * navigateur, une extension ou une politique a bloqué le départ), la déconnexion se termine comme
-   * sans fournisseur : la session d'ici est déjà fermée, l'appelant va à la page de connexion, et le
-   * bouton n'attend plus un départ qui ne viendra pas. La session chez le fournisseur reste alors
-   * ouverte.
-   */
-  await new Promise<void>((resolve) => setTimeout(resolve, departureMs));
+  const attempt = beginSignOut(queryClient, session);
+  try {
+    const response = await client("/api/auth/sign-out", {
+      method: "POST",
+      // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
+      body: { disableRedirect: true },
+      // What a refused sign-out means whoever answers it (Better Auth puts its sentence where `client` does not read).
+      fallback: t(
+        "La déconnexion n'a pas abouti. Réessayez.",
+        "Signing out did not finish. Try again.",
+      ),
+    });
+    attempt.accept();
+    const providerLogout = providerLogoutUrl(
+      await response.json().catch(() => null),
+    );
+    attempt.check();
+    if (providerLogout) {
+      clearSkin();
+      leave(providerLogout);
+      /*
+       * La page s'en va vers ProConnect, qui ramène sur la page de connexion. La déconnexion reste en
+       * cours jusque-là, pour qu'aucun appelant ne navigue dans l'application entre-temps : une
+       * navigation de l'application pourrait couper le départ.
+       *
+       * Escouade (#324) : jusque-là, mais pas au-delà de `departureMs`. Si la page est encore là (le
+       * navigateur, une extension ou une politique a bloqué le départ), la déconnexion se termine comme
+       * sans fournisseur : la session d'ici est déjà fermée, l'appelant va à la page de connexion, et le
+       * bouton n'attend plus un départ qui ne viendra pas. La session chez le fournisseur reste alors
+       * ouverte.
+       */
+      await new Promise<void>((resolve) => setTimeout(resolve, departureMs));
+      attempt.check();
+    }
+    clearSkin();
+    queryClient.removeQueries({ queryKey: authKeys.all });
+  } finally {
+    attempt.finish();
+  }
 }
 
 /**
@@ -100,16 +109,13 @@ export function signOutMutationOptions(
     meta: { session },
     mutationFn: (_, context) =>
       signOut(
+        queryClient,
         leave,
         departureMs,
         typeof context?.meta?.session === "number"
           ? context.meta.session
           : session,
       ),
-    onSuccess: () => {
-      clearSkin();
-      queryClient.removeQueries({ queryKey: authKeys.all });
-    },
   });
 }
 
