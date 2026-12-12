@@ -603,6 +603,7 @@ test("depuis la réponse, Entrée affiche directement le passage. Chaque clic re
   const bouton = await vue.findByRole("button", {
     name: "Relire à 00:58 dans Atlas.vtt",
   });
+  const libre = vue.getByRole("button", { name: "Rechercher dans Atlas.vtt" });
   expect(vue.getAllByRole("button", { name: /^Relire à / })).toHaveLength(2);
   expect(
     vue.container.querySelector("a[href='https://example.org/']"),
@@ -624,8 +625,16 @@ test("depuis la réponse, Entrée affiche directement le passage. Chaque clic re
   );
   await vue.findByText("Aucun passage à ce repère.");
   expect(vue.queryByText(/Nous validons/)).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(vue.queryByRole("dialog")).toBeNull());
+  await user.click(libre);
+  await vue.findByText(/Nous validons/);
+  expect(
+    (vue.getByLabelText("Début du passage") as HTMLInputElement).value,
+  ).toBe("");
   expect(appels.map((a) => [a.url, a.init?.method])).toEqual([
     [url, "HEAD"],
+    [url, "GET"],
     [url, "GET"],
     [url, "GET"],
   ]);
@@ -663,11 +672,56 @@ test("une seule transcription confirmée sur la demande ouvre des raccourcis en 
   const vue = render(fil(true, false));
   await vue.findByRole("button", { name: /^Relire la transcription/ });
   expect(vue.queryByRole("button", { name: /^Relire à / })).toBeNull();
+  expect(vue.queryByRole("button", { name: /^Rechercher dans / })).toBeNull();
   vue.rerender(fil(false, false));
   await vue.findByRole("button", { name: /^Relire à 00:00:07,100/ });
   vue.rerender(fil(false, true));
   await waitFor(() =>
     expect(vue.queryByRole("button", { name: /^Relire à / })).toBeNull(),
   );
+  expect(vue.queryByRole("button", { name: /^Rechercher dans / })).toBeNull();
+  client.clear();
+});
+
+test("sans repère dans la réponse, on peut chercher des mots au clavier sans remonter à la pièce", async () => {
+  const client = new QueryClient();
+  envoyer = () => reponse(vtt, VTT_MIME);
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        messages={[
+          { id: "piece", role: "user", content: [piece] },
+          {
+            id: "reponse",
+            role: "assistant",
+            content: "Le comité a décidé de reporter.",
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const libre = await vue.findByRole("button", {
+    name: "Rechercher dans Atlas.vtt",
+  });
+  expect(vue.queryByRole("button", { name: /^Relire à / })).toBeNull();
+  expect(appels.map((a) => a.init?.method)).toEqual(["HEAD"]);
+  const user = userEvent.setup({ document });
+  libre.focus();
+  await user.keyboard("{Enter}");
+  await vue.findByText("3 passages");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      vue.getByLabelText("Citation ou extrait"),
+    ),
+  );
+  await user.keyboard("continue{Enter}");
+  await vue.findByText("Un passage retrouvé");
+  expect(vue.getByText(/L'essai continue/)).toBeTruthy();
+  expect(vue.queryByText("Décision reportée.")).toBeNull();
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual([
+    [url, "HEAD"],
+    [url, "GET"],
+    [url, "GET"],
+  ]);
   client.clear();
 });

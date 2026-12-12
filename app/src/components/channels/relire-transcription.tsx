@@ -403,7 +403,6 @@ export function RelireTranscription({
   const titre = useRef<HTMLHeadingElement>(null);
   if (!useSessionView()) return null;
   const reperes = reponse === undefined ? undefined : reperesCites(reponse);
-  if (reperes?.length === 0) return null;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
       {reperes ? (
@@ -431,6 +430,13 @@ export function RelireTranscription({
               {valeur}
             </DialogTrigger>
           ))}
+          <DialogTrigger
+            aria-label={t(`Rechercher dans ${nom}`, `Search in ${nom}`)}
+            onClick={() => placer("")}
+            render={<Button type="button" size="sm" variant="outline" />}
+          >
+            {t("Rechercher", "Search")}
+          </DialogTrigger>
         </div>
       ) : (
         <DialogTrigger
@@ -456,7 +462,7 @@ export function RelireTranscription({
       )}
       <DialogContent
         className="max-w-xl"
-        initialFocus={reperes ? titre : undefined}
+        initialFocus={debut ? titre : undefined}
       >
         <DialogHeader>
           <DialogTitle

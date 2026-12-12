@@ -729,14 +729,17 @@ et demandez une relecture seule.
 > indiqué ». Signale les mots inaudibles. Distingue une demande d’envoi citée d’une décision de
 > diffusion. Ne crée aucun document et n’envoie rien.
 
-Si la transcription SRT ou VTT est la seule pièce de votre demande, essayez d’abord
-**Relire dans la transcription** sous la réponse. Sélectionnez un repère cité, par exemple
-`00:07`, pour lire directement les mots du fichier. Vérifiez le nom du fichier et le sens des
-propos. Si aucun passage ne commence à cet instant, recherchez quelques mots de la citation
-dans la même fenêtre.
+Si la transcription SRT ou VTT est la seule pièce de votre demande, **Relire dans la transcription**
+apparaît sous la réponse terminée. Choisissez **Rechercher** pour retrouver un nom ou quelques
+mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinataires, comparez par
+exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
-Pour chercher vous-même, retrouvez **la bonne pièce envoyée** dans le fil et choisissez **Relire**.
-Au clavier, appuyez sur Entrée pour ouvrir la pièce, puis sur Échap pour la fermer.
+Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`, pour lire directement
+les mots du fichier. Si aucun passage ne commence à cet instant, recherchez quelques mots de
+la citation dans la même fenêtre. Vérifiez le nom du fichier et le sens des propos.
+
+La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
+Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »
