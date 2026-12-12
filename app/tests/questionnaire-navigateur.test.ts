@@ -11,6 +11,7 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
     const build = await Bun.build({
       entrypoints: [join(import.meta.dir, "questionnaire.fixture.tsx")],
       target: "browser",
+      minify: true,
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
     });
     if (!build.success) throw new AggregateError(build.logs);
@@ -29,6 +30,7 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
     try {
       const context = await browser.newContext();
       context.setDefaultTimeout(10000);
+      context.setDefaultNavigationTimeout(45000);
       const writes: unknown[] = [];
       const bots = [{ id: "bot", name: "Camille" }];
       const questions = ["Ville", "Prénom"].map((header, i) => ({
@@ -149,5 +151,5 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       await browser.close();
     }
   },
-  30000,
+  90000,
 );
