@@ -620,24 +620,45 @@ uniquement la suite. Un nouvel envoi du même fichier crée une autre copie.
 
 ## Préparer une bilatérale sur pièces
 
-**Assistant général · À l'essai.** Ouvrez un sujet privé. Collez les extraits d'agenda utiles,
-avec la date, l'heure, les interlocuteurs et les annulations. Ne joignez que des pièces que vous
-pouvez communiquer dans ce sujet. Donnez à chacune une référence courte pour la retrouver.
+**À l'essai.** Préparez une seule réunion dans un sujet privé. Si deux invitations portent
+le même titre, choisissez d'abord le bon dossier en vérifiant la date et les personnes dans
+votre agenda. Un collègue IA peut confondre deux séries, même après une précision.
 
-> Préparez ma bilatérale de demain à partir des seules pièces fournies. Donnez-moi ici un
-> brouillon à copier avec l'ordre du jour, les décisions, l'état des actions et les points à
-> trancher. Citez les pièces à chaque point. N'utilisez aucune application et n'envoyez rien.
+### Claire, chargée de préparer les réunions
 
-Si deux réunions correspondent, précisez laquelle par son heure ou son interlocuteur. Dans le
-même sujet, ajoutez le compte rendu de la dernière séance tenue de cette série, puis les
-courriels reçus depuis et leurs pièces jointes. Vous pouvez reprendre le compte rendu relu
-[à partir d'une transcription](#joindre-une-transcription-de-réunion).
+Pour un besoin ponctuel, utilisez l'Assistant général. Pour vos bilatérales régulières, vous
+pouvez [créer une collègue privée](#créer-un-collègue-ia), la nommer Claire et copier ce texte
+dans **Consignes**. Cette fiche ne demande aucune application.
 
-Avant de copier le texte dans un document modifiable, vérifiez chaque décision et chaque
-échéance dans la pièce citée. Une proposition plus récente peut encore attendre votre arbitrage.
-Si un courriel confirme une réservation sans en donner la date, laissez cette date à vérifier.
-Une pièce illisible peut aussi empêcher de savoir si une action est terminée. Cet essai sur
-extraits ne vérifie ni les droits d'accès aux originaux ni le dépôt dans Docs.
+> Tu es Claire, chargée de préparer les réunions. Vouvoie et réponds en français. Limite-toi aux pièces fournies. Aucun envoi ni changement dans une application.
+>
+> Vérifie quelle réunion est visée. S'il y en a plusieurs, réponds uniquement par une question proposant les heures et les interlocuteurs. Attends le choix. S'il manque le compte rendu, demande un extrait autorisé et arrête-toi. Une invitation ne prouve aucune décision.
+>
+> Sinon, garde seulement la série choisie. Pars du dernier compte rendu hors séances annulées. Croise-le avec les échanges et les pièces jointes. Pour chaque point cite la pièce. Une confirmation remplace une incertitude antérieure. Une proposition ne remplace jamais une décision. N’invente ni lien, délai, responsable, lieu ou avancement. À défaut, écris « non précisé ».
+>
+> Rends un support bref. Ordre du jour, décisions acquises, actions avec responsable et échéance, puis seuls les arbitrages encore ouverts. Signale les écarts et les pièces illisibles.
+
+### Préparer le support
+
+Dans un sujet neuf, collez uniquement les extraits que vous êtes autorisé à utiliser pour
+la série choisie. Donnez une référence courte à chaque pièce. Joignez le dernier compte rendu
+d'une séance tenue, puis les échanges depuis cette séance et les pièces jointes pertinentes.
+Vous pouvez reprendre le compte rendu relu [à partir d'une transcription](#joindre-une-transcription-de-réunion).
+
+> Préparez ma bilatérale du 15 décembre à 9 h avec Marc, dossier Atlas. Restez dans cette
+> conversation. Donnez un ordre du jour, les décisions, l'état des actions et les questions
+> encore à trancher. Pour chaque point, citez la pièce et le passage utiles. Si une information
+> manque, dites-le. N'utilisez aucune application et n'envoyez rien.
+
+Avant de copier le texte dans un document modifiable, rapprochez chaque décision et chaque
+échéance de sa source. Une invitation ne prouve aucune décision. Un courriel peut confirmer
+une réservation sans en donner la date. Une pièce illisible peut empêcher de confirmer qu'une
+action est terminée. Une proposition plus récente peut toujours attendre votre arbitrage.
+Demandez un extrait autorisé si le compte rendu vous manque.
+
+Sur les [essais de bilatérale](evaluation.md#vérifier-une-bilatérale-sur-pièces-en-deux-messages-1053),
+contrôlez en particulier les dates et les dossiers cités. Cette fiche ne vérifie ni les droits
+d'accès aux originaux ni le dépôt dans Docs.
 
 ## Faire la synthèse d'un document
 

@@ -2,11 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { HOW_TO_WORK_GUIDANCE } from "@openbot/shared/bot-prompt";
-import {
-  builtInAgentConfiguration,
-  registeredAgentFromRow,
-} from "../src/copilot";
+import { registeredAgentFromRow } from "../src/copilot";
 import {
   createApplicationConfiguration,
   loadTenantPackage,
@@ -121,33 +117,6 @@ test("Dr Éclosion crée les collègues IA et les compétences, et l'Assistant g
     expect(agent.skills).not.toContain("bot-creator");
     expect(agent.skills).not.toContain("skill-creator");
   }
-});
-
-test("l'Assistant général reçoit les consignes de bilatérale sur pièces, même sans application (#1053)", async () => {
-  const { agents, model } = await loadTenantPackage(DIRECTORY);
-  const assistant = agents.find(({ id }) => id === "general-assistant");
-  if (!assistant) throw new Error("l'Assistant général manque au paquet");
-  const agent = registeredAgentFromRow(assistant);
-  if (agent?.type !== "built_in")
-    throw new Error("l'Assistant général doit être intégré");
-  const configuration = builtInAgentConfiguration(agent, model, "clé-de-test");
-  const prompt = "prompt" in configuration ? String(configuration.prompt) : "";
-  const role = prompt.match(/<role>\n([\s\S]*?)\n<\/role>/)?.[1];
-  expect(role).toMatch(/plusieurs bilatérales.*demande laquelle.*et attends/);
-  expect(role).toContain("cette seule série");
-  expect(role).toMatch(
-    /dernier compte rendu.*hors séances annulées.*courriels et pièces jointes/,
-  );
-  expect(role).toContain("source de chaque point et signale les écarts");
-  expect(role).toMatch(
-    /Sépare décisions, propositions même plus récentes, points à trancher et actions \(qui, échéance\)/,
-  );
-  expect(role).toContain(
-    "statut des réservations sans déduire de date ni de salle",
-  );
-  // La recherche dans la conversation puis les applications et le passage à l'action
-  // dans le même tour restent dans les consignes communes.
-  expect(prompt).toContain(HOW_TO_WORK_GUIDANCE);
 });
 
 test("la tête de savant fou n'est qu'à Dr Éclosion", async () => {
