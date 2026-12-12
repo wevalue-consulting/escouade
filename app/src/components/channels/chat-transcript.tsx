@@ -144,7 +144,11 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
-import { RelireTranscription } from "./relire-transcription";
+import {
+  RelireTranscription,
+  type TranscriptionJointe,
+  TranscriptionsDuFil,
+} from "./relire-transcription";
 import { ResearchResults } from "./research-results";
 import {
   LiveSpeaker,
@@ -1516,8 +1520,6 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
   return ask && probe?.url === url && probe.id === id ? probe : undefined;
 }
 
-type TranscriptionJointe = { source: Source; nom: string };
-
 // Seule la tuile de la pièce envoyée connaît le format vérifié par le serveur.
 // Partager cette indication dans le fil, sans deuxième HEAD ni lecture du texte.
 const SignalerTranscription = createContext<
@@ -1539,21 +1541,39 @@ function useTranscriptions(items: readonly TranscriptItem[]) {
   }, []);
 
   const reponses = new Map<string, TranscriptionJointe>();
+  // #1052. Contrairement au raccourci sous la réponse, une comparaison
+  // laisse choisir parmi les pièces déjà envoyées dans ce fil. Chaque carte
+  // ne voit que les pièces antérieures, y compris après un rechargement.
+  const avant = new Map<TranscriptItem, readonly TranscriptionJointe[]>();
+  const presentes = new Map<string, TranscriptionJointe>();
+  let liste: readonly TranscriptionJointe[] | undefined;
   let piece: TranscriptionJointe | undefined;
   let demande: string | undefined;
-  if (!pieces.size) return { signaler, reponses };
+  if (!pieces.size) return { signaler, reponses, avant };
   for (const item of items) {
     if (item.kind === "attachments") {
       demande = turnOf(item);
-      const fichier =
-        item.attachments.length === 1 ? item.attachments[0] : undefined;
-      piece = fichier ? pieces.get(fichier.id) : undefined;
-      if (
-        piece &&
-        (piece.source.id !== fichier?.attachmentId ||
-          attachmentUrl(piece.source.id) !== fichier.url)
-      )
-        piece = undefined;
+      piece = undefined;
+      for (const fichier of item.attachments) {
+        const jointe = pieces.get(fichier.id);
+        if (
+          !jointe ||
+          jointe.source.id !== fichier.attachmentId ||
+          attachmentUrl(jointe.source.id) !== fichier.url
+        )
+          continue;
+        if (item.attachments.length === 1) piece = jointe;
+        if (!presentes.has(jointe.source.id)) {
+          presentes.set(jointe.source.id, jointe);
+          liste = undefined;
+        }
+      }
+    } else if (
+      (item.kind === "tools" || item.kind === "tool") &&
+      presentes.size
+    ) {
+      liste ??= [...presentes.values()];
+      avant.set(item, liste);
     } else if (item.kind === "text" && piece) {
       // La légende de la pièce fait partie de la même demande.
       if (item.role === "user") {
@@ -1561,7 +1581,7 @@ function useTranscriptions(items: readonly TranscriptItem[]) {
       } else reponses.set(item.id, piece);
     }
   }
-  return { signaler, reponses };
+  return { signaler, reponses, avant };
 }
 
 function SentAttachmentTile({
@@ -3145,16 +3165,18 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         {speakerAt(item.id, index)}
-        <ToolRow
-          threadId={threadId}
-          ambiguousCalls={ambiguous.size ? ambiguous : undefined}
-          active={busy && index === items.length - 1}
-          id={item.id}
-          inFlight={busy && index >= turnStart}
-          latest={index >= latestIndex}
-          spokeAfter={lastBotWords > index}
-          steps={item.kind === "tools" ? item.steps : [item]}
-        />
+        <TranscriptionsDuFil.Provider value={transcriptions.avant.get(item)}>
+          <ToolRow
+            threadId={threadId}
+            ambiguousCalls={ambiguous.size ? ambiguous : undefined}
+            active={busy && index === items.length - 1}
+            id={item.id}
+            inFlight={busy && index >= turnStart}
+            latest={index >= latestIndex}
+            spokeAfter={lastBotWords > index}
+            steps={item.kind === "tools" ? item.steps : [item]}
+          />
+        </TranscriptionsDuFil.Provider>
       </MessageScrollerItem>
     ) : item.kind === "activity" ? (
       <MessageScrollerItem
@@ -3211,9 +3233,7 @@ export function ChatTranscript({
         scrollAnchor={anchorRows.has(item.id)}
         {...openingProps(item.id)}
       >
-        <SignalerTranscription.Provider
-          value={item.attachments.length === 1 ? transcriptions.signaler : null}
-        >
+        <SignalerTranscription.Provider value={transcriptions.signaler}>
           <TranscriptAttachments attachments={item.attachments} />
         </SignalerTranscription.Provider>
       </MessageScrollerItem>

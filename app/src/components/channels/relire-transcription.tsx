@@ -2,7 +2,14 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { IconFile } from "@tabler/icons-react";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type Ref,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -272,8 +279,10 @@ function Resultats({
 export function RechercheTranscription({
   source,
   debutInitial = "",
+  champ,
 }: {
   source: Source;
+  champ?: Ref<HTMLInputElement>;
   debutInitial?: string;
 }) {
   const id = useId();
@@ -327,6 +336,7 @@ export function RechercheTranscription({
         <label className="block space-y-1" htmlFor={id}>
           {t("Citation ou extrait", "Quote or excerpt")}
           <Input
+            ref={champ}
             id={id}
             spellCheck={false}
             value={citation}
@@ -389,23 +399,46 @@ export function reperesCites(texte: string) {
   return [...reperes];
 }
 
+export type TranscriptionJointe = { source: Source; nom: string };
+export const TranscriptionsDuFil = createContext<
+  readonly TranscriptionJointe[] | undefined
+>(undefined);
+
 export function RelireTranscription({
   source,
   nom,
   reponse,
-}: {
-  source: Source;
-  nom: string;
+  diffusion,
+}: TranscriptionJointe & {
+  diffusion?: readonly { label: string; value: string }[];
   reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
   const [debut, placer] = useState("");
   const titre = useRef<HTMLHeadingElement>(null);
+  const champ = useRef<HTMLInputElement>(null);
   if (!useSessionView()) return null;
   const reperes = reponse === undefined ? undefined : reperesCites(reponse);
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
-      {reperes ? (
+      {diffusion ? (
+        <DialogTrigger
+          aria-label={t(`Comparer avec ${nom}`, `Compare with ${nom}`)}
+          render={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-auto max-w-full py-1.5 whitespace-normal"
+            />
+          }
+        >
+          <IconFile aria-hidden="true" />
+          <span className="min-w-0 text-left [overflow-wrap:anywhere]">
+            {nom}
+          </span>
+        </DialogTrigger>
+      ) : reperes ? (
         <div className="flex flex-wrap items-center gap-1 py-1 text-sm text-muted-foreground">
           <span className="w-full sm:w-auto">
             {t("Relire dans la transcription", "Read in transcript")}
@@ -462,7 +495,7 @@ export function RelireTranscription({
       )}
       <DialogContent
         className="max-w-xl"
-        initialFocus={debut ? titre : undefined}
+        initialFocus={debut ? titre : diffusion ? champ : undefined}
       >
         <DialogHeader>
           <DialogTitle
@@ -473,16 +506,48 @@ export function RelireTranscription({
           >
             {nom}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "Recherchez des mots ou un repère de début. Vérifiez qui parle, le sens et les destinataires dans la source.",
-              "Search for words or a start time. Check the speaker, meaning and recipients against the source.",
-            )}
-          </DialogDescription>
+          {diffusion ? (
+            <DialogDescription>
+              {t(
+                "Comparez les adresses du brouillon avec les consignes de diffusion.",
+                "Check the draft addresses against the distribution instructions.",
+              )}
+            </DialogDescription>
+          ) : (
+            <DialogDescription>
+              {t(
+                "Recherchez des mots ou un repère de début. Vérifiez qui parle, le sens et les destinataires dans la source.",
+                "Search for words or a start time. Check the speaker, meaning and recipients against the source.",
+              )}
+            </DialogDescription>
+          )}
         </DialogHeader>
+        {diffusion && (
+          <section
+            aria-label={t("Adresses du brouillon", "Draft addresses")}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: la liste des adresses peut défiler au clavier.
+            tabIndex={0}
+            className="max-h-[18svh] shrink-0 overflow-y-auto rounded-md bg-muted px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <dl className="space-y-1">
+              {diffusion.map(({ label, value }) => (
+                <div key={label} className="flex flex-wrap gap-x-2">
+                  <dt className="font-medium">{label}</dt>
+                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <DialogBody>
           {ouverte && (
-            <RechercheTranscription source={source} debutInitial={debut} />
+            <RechercheTranscription
+              source={source}
+              debutInitial={debut}
+              champ={champ}
+            />
           )}
         </DialogBody>
       </DialogContent>
