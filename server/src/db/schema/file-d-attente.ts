@@ -70,8 +70,10 @@ export const queuedMessages = pgTable(
       .notNull()
       .default([]),
     state: text("state").$type<QueuedState>().notNull().default("pending"),
-    /** Le message de l'historique qui le transporte, dès qu'il est pris. */
+    /** L'identifiant de la prise, également celui du message pour un tour ordinaire. */
     messageId: text("message_id"),
+    /** Dans un onglet, une réponse à une question entre dans le fil sous cet autre identifiant. */
+    answerMessageId: text("answer_message_id"),
     /** Quand il a été pris pour un tour. */
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     /**

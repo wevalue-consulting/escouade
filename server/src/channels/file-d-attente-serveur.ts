@@ -279,7 +279,8 @@ export function answersFromQueue(
 }
 
 /** Le message dont l'identifiant est déjà dans l'historique enregistré du fil. */
-const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${queuedMessages.messageId})))`;
+const historyId = sql`coalesce(${queuedMessages.answerMessageId}, ${queuedMessages.messageId})`;
+const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${historyId})))`;
 
 /** Le fil de la ligne travaille, d'après la base. */
 const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;

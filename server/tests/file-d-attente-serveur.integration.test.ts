@@ -625,6 +625,158 @@ describe("après un tour fini sur une question", () => {
     return key;
   }
 
+  for (const cas of [
+    "avant expiration",
+    "après expiration",
+    "mémoire",
+    "restitution",
+  ] as const) {
+    test(`#1124 : réponse inscrite sans accusé de la prise, rien à renvoyer (${cas})`, async () => {
+      const c = await conversation();
+      const key = await question(c, { kind: "person" });
+      const answerId = `person-response:${key}`;
+      const file = createFileDAttente({ database });
+      await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Merci"));
+      const claim = await file.claim(c.userId, c.channelId);
+      if (!claim) throw new Error("Prise absente");
+      const questions = createApprovalQuestions(
+        database,
+        async () => undefined,
+      );
+      expect(
+        await questions.respond(c.userId, key, "Le second\nMerci", {
+          inConversation: true,
+          queueMessageId: claim.messageId,
+        }),
+      ).toEqual({ id: key, continueHere: true });
+      if (cas !== "mémoire")
+        await database
+          .update(localThreads)
+          .set({
+            messages: [
+              { id: answerId, role: "user", content: "Le second\nMerci" },
+            ],
+          })
+          .where(eq(localThreads.id, c.threadId));
+      // Sans /settle, un autre onglet et un autre processus relisent la base.
+      const other = createFileDAttente({
+        database,
+        inMemory: (thread, id) =>
+          cas === "mémoire" && thread === c.threadId && id === answerId,
+      });
+      if (cas === "restitution")
+        await other.release(c.userId, c.channelId, claim.messageId);
+      else {
+        if (cas !== "avant expiration")
+          await database
+            .update(queuedMessages)
+            .set({ claimedAt: sql`now() - interval '3 minutes'` })
+            .where(eq(queuedMessages.threadId, c.threadId));
+        await serveur({ file: other }).drain.tidy();
+      }
+      expect((await other.list(c.userId, c.channelId)).messages).toEqual([]);
+      expect(await queued(c.threadId)).toEqual([]);
+    });
+  }
+
+  test("#1124 : le mauvais fil ou d'autres mots ne ferment pas la question et ne consomment pas la prise", async () => {
+    const c = await conversation();
+    const other = await conversation();
+    const key = await question(c, { kind: "routine", id: "r1" });
+    const questions = createApprovalQuestions(database, async () => undefined);
+    for (const target of [other, c]) {
+      const file = createFileDAttente({ database });
+      await file.add(
+        target.userId,
+        target.channelId,
+        words(target.threadId, "Le second"),
+      );
+      const claim = await file.claim(target.userId, target.channelId);
+      if (!claim) throw new Error("Prise absente");
+      await expect(
+        questions.respond(
+          c.userId,
+          key,
+          target === other ? "Le second" : "Le premier",
+          {
+            inConversation: true,
+            queueMessageId: claim.messageId,
+          },
+        ),
+      ).rejects.toThrow();
+      expect((await questions.list(c.userId)).map((q) => q.id)).toContain(key);
+      expect((await queued(target.threadId)).map((row) => row.text)).toEqual([
+        "Le second",
+      ]);
+    }
+  });
+
+  test("#1124 : la correspondance est propre à une prise, y compris si une ancienne réponse arrive en retard", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "person" });
+    const questions = createApprovalQuestions(database, async () => undefined);
+    const file = createFileDAttente({ database });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+    const claim = await file.claim(c.userId, c.channelId);
+    if (!claim) throw new Error("Prise absente");
+    await questions.respond(c.userId, key, "Le second", {
+      inConversation: true,
+      queueMessageId: claim.messageId,
+    });
+    const next = await question(c, { kind: "person" });
+    await expect(
+      questions.respond(c.userId, next, "Le second", {
+        inConversation: true,
+        queueMessageId: claim.messageId,
+      }),
+    ).rejects.toThrow();
+    await file.release(c.userId, c.channelId, claim.messageId);
+    await file.add(c.userId, c.channelId, words(c.threadId, "Autre précision"));
+    const { confirmation } = await file.list(c.userId, c.channelId);
+    expect(confirmation).toBeDefined();
+    const again = await file.claim(c.userId, c.channelId, confirmation);
+    if (!again) throw new Error("Prise absente");
+    await database
+      .update(localThreads)
+      .set({
+        messages: [
+          { id: `person-response:${key}`, role: "user", content: "Le second" },
+        ],
+      })
+      .where(eq(localThreads.id, c.threadId));
+    await serveur().drain.tidy();
+    await file.release(c.userId, c.channelId, again.messageId);
+    expect(
+      (await file.list(c.userId, c.channelId)).messages.map((m) => m.text),
+    ).toEqual(["Le second", "Autre précision"]);
+  });
+
+  test("#1124 : la réponse reçue par la routine survit à la perte de l'accusé sans repartir", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "routine", id: "r1" });
+    const file = createFileDAttente({ database });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
+    const claim = await file.claim(c.userId, c.channelId);
+    if (!claim) throw new Error("Prise absente");
+    const questions = createApprovalQuestions(database, async () => undefined);
+    expect(
+      await questions.respond(c.userId, key, "Le second", {
+        inConversation: true,
+        queueMessageId: claim.messageId,
+      }),
+    ).toEqual({ id: key, queued: true });
+    await file.release(c.userId, c.channelId, claim.messageId);
+    expect(await queued(c.threadId)).toEqual([]);
+    const [response] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+      );
+    expect(response?.payload).toMatchObject({ response: "Le second" });
+  });
+
   test("une question du tour de la personne : close, et les messages partent comme sa réponse", async () => {
     const c = await conversation();
     const key = await question(c, { kind: "person" });

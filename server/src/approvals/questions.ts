@@ -1,5 +1,6 @@
+import { textesReunis } from "@openbot/shared/file-d-attente";
 import { personError } from "@openbot/shared/person-messages";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { questionPartSchema } from "../agents/escalation";
 import {
@@ -185,6 +186,55 @@ export function createApprovalQuestions(
           throw new ApprovalRefusedError(
             personError("approval.question_answered"),
           );
+        const continueHere =
+          !group &&
+          inConversation &&
+          questionContinuesInConversation(parsed.data);
+        if (queueMessageId) {
+          // #1124 : une seule réponse pour cette prise, dans le fil de la
+          // personne. Ne retirer ni des mots différents ni une pièce jointe.
+          const claim = and(
+            eq(queuedMessages.userId, owner),
+            eq(queuedMessages.threadId, parsed.data.threadId),
+            parsed.data.channelId
+              ? eq(queuedMessages.channelId, parsed.data.channelId)
+              : undefined,
+            eq(queuedMessages.state, "sent"),
+            eq(queuedMessages.messageId, queueMessageId),
+            isNull(queuedMessages.answerMessageId),
+          );
+          const held = await tx
+            .select({
+              text: queuedMessages.text,
+              files: queuedMessages.attachmentIds,
+              commands: queuedMessages.commandIds,
+            })
+            .from(queuedMessages)
+            .where(claim)
+            .orderBy(asc(queuedMessages.arrival))
+            .for("update");
+          if (
+            !held.length ||
+            held.some((m) => m.files.length || m.commands.length) ||
+            textesReunis(held).trim() !== answer
+          )
+            throw new ApprovalRefusedError(personError("queue.not_found"));
+          if (continueHere) {
+            // #1113 : si le tour est interrompu, attendre une confirmation.
+            // S'il entre dans le fil, le reconnaître même en l'absence de /settle.
+            await tx
+              .update(queuedMessages)
+              .set({
+                requiresConfirmation: true,
+                answerMessageId: `person-response:${id}`,
+              })
+              .where(claim);
+          } else {
+            // Le groupe ou la boucle des réponses reçoit les mots dans cette
+            // même transaction. Une erreur restitue aussi la prise.
+            await tx.delete(queuedMessages).where(claim);
+          }
+        }
         if (group) {
           if (
             parsed.data.sourceThreadId &&
@@ -230,26 +280,7 @@ export function createApprovalQuestions(
           });
           return { id, queued: true as const };
         }
-        if (inConversation && questionContinuesInConversation(parsed.data)) {
-          // #1113 : si le tour est interrompu, aucun autre onglet ne doit reprendre
-          // cette réponse comme un nouveau message. Dès la fermeture de la question,
-          // même si la prise expire avant que l'onglet puisse la restituer.
-          if (queueMessageId) {
-            const held = await tx
-              .update(queuedMessages)
-              .set({ requiresConfirmation: true })
-              .where(
-                and(
-                  eq(queuedMessages.userId, owner),
-                  eq(queuedMessages.threadId, parsed.data.threadId),
-                  eq(queuedMessages.state, "sent"),
-                  eq(queuedMessages.messageId, queueMessageId),
-                ),
-              )
-              .returning({ id: queuedMessages.id });
-            if (!held.length)
-              throw new ApprovalRefusedError(personError("queue.not_found"));
-          }
+        if (continueHere) {
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })
