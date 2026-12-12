@@ -314,6 +314,34 @@ sans recompter les cartes. À chaque changement, retour compris, il refuse de d�
 que le contrôle n'est pas vide. Un refus (`mode-grist-refuse`, sortie 78) laisse le mode,
 les décisions, les reçus et la file intacts. Suspendez les relances automatiques de l'hébergeur.
 
+#### Anciennes modifications déjà traitées
+
+La confirmation d'origine ne permet pas de retrouver la provenance des cartes déjà
+terminées ou refusées. Escouade ne restitue plus les données de ces anciennes modifications
+lorsqu'il ne peut établir ni leur organisation de service, ni leur création en mode instance.
+Cette protection s'applique aussi aux installations qui n'ont jamais changé de mode.
+Elle concerne la boîte de l'auteur et le rejeu de l'appel initial. Les cartes, décisions,
+reçus et traces restent intacts dans la base.
+
+Les nouvelles propositions enregistrent leur mode instance ou l'empreinte de leur
+organisation de service. Les demandes encore en cours restent soumises au contrôle du mode
+d'origine. Pour les anciennes demandes déjà traitées sans preuve individuelle, la boîte
+ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Elle peut
+afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
+valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
+Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
+reconnexion, les arguments bruts et le reçu de l'outil de modification sont masqués.
+Une attente laisse un marqueur dans le fil. L'instantané de reprise et les
+réponses aux interruptions restent côté serveur, y compris si un autre outil
+réutilise l'historique de la conversation. Les détails accessibles proviennent
+de la carte de validation, après contrôle des droits.
+Cette protection n'efface pas un texte que la personne a elle-même saisi.
+
+Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et
+consultez le registre avant toute autre action. Ne relancez pas la modification pour
+reconstituer l'historique. Une ancienne version peut réafficher ces données après un
+retour en arrière.
+
 #### Contrôle à l'arrêt
 
 1. Bloquez les nouvelles demandes et décisions, puis arrêtez tous les serveurs et processus

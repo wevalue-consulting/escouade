@@ -15,9 +15,10 @@ import {
 import { personError } from "@openbot/shared/person-messages";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { of } from "rxjs";
+import { map, of } from "rxjs";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
+import { conserverPreuvesGrist, historiqueGrist } from "./historique-grist";
 import {
   installThreadLoader,
   isServerRun,
@@ -205,6 +206,7 @@ function hookStore(store: Store) {
       run.messages = withNotices(history, pending);
       noticesDuringRun.delete(writer);
     }
+    run.messages = conserverPreuvesGrist(writer.messagesSnapshot, run.messages);
     original(threadId, writer, run);
     const accepted =
       store.peek(threadId) === writer && writer.historicRuns.at(-1) === run;
@@ -822,7 +824,37 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     if (typeof agent === "object" && agent !== null) {
       this.#sent.set(agent, sent);
     }
-    return super.run(request);
+    // Une reprise serveur utilise sa continuation contrôlée. Un onglet
+    // ancien peut en revanche remettre une copie antérieure à la protection.
+    if (isServerRun(request)) return super.run(request);
+    const scope =
+      request.ownerId === undefined ? undefined : { ownerId: request.ownerId };
+    const filtre = historiqueGrist(
+      request.input.resume?.length
+        ? super.getThreadMessages(request.threadId, scope)
+        : request.input.messages,
+    );
+    const state = filtre.instantane(request.input.state);
+    const messages = filtre.messages(request.input.messages);
+    const resume = request.input.resume?.length
+      ? filtre.reprisesNavigateur(
+          request.input.resume,
+          super.getThreadEvents(request.threadId, scope),
+        )
+      : request.input.resume;
+    if (messages !== request.input.messages)
+      request.agent.setMessages(messages);
+    if (state !== request.input.state) request.agent.setState(state);
+    if (
+      messages !== request.input.messages ||
+      state !== request.input.state ||
+      resume !== request.input.resume
+    )
+      request = {
+        ...request,
+        input: { ...request.input, messages, state, resume },
+      };
+    return super.run(request).pipe(map(filtre.evenement));
   }
 
   /**
@@ -1026,7 +1058,28 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       store?.ownerId === ɵresolveThreadOwner(args[1]?.ownerId)
         ? noticesDuringRun.get(store)
         : undefined;
-    return pending ? withNotices(messages, pending) : messages;
+    return historiqueGrist().messages(
+      pending ? withNotices(messages, pending) : messages,
+    );
+  }
+
+  override getThreadEvents(
+    ...args: Parameters<InMemoryAgentRunner["getThreadEvents"]>
+  ) {
+    const filtre = historiqueGrist(super.getThreadMessages(...args));
+    return super.getThreadEvents(...args).map(filtre.evenement);
+  }
+
+  override connect(request: Parameters<InMemoryAgentRunner["connect"]>[0]) {
+    const filtre = historiqueGrist(
+      super.getThreadMessages(
+        request.threadId,
+        request.ownerId === undefined
+          ? undefined
+          : { ownerId: request.ownerId },
+      ),
+    );
+    return super.connect(request).pipe(map(filtre.evenement));
   }
 
   /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */

@@ -222,13 +222,17 @@ test("à l’arrêt, une attente Grist sans décision peut être close une fois,
     ).toHaveLength(0);
     expect(await diagnostic()).toEqual([]);
     expect((await verifierBascule(sql)).total).toBe(0);
-    expect((await services.inbox("a")).requests).toEqual([]);
+    const apresCloture = await services.inbox("a");
+    expect(apresCloture.requests).toEqual([]);
+    expect(apresCloture).not.toHaveProperty("gristHistoryUnavailableCount");
     expect(await controlerModeGrist(sql, "instance", "demarrage")).toBeNull();
     for (const mode of [
       instance,
       createApprovalService(createApprovalStore(db)),
     ]) {
-      expect((await mode.inbox("a")).requests).toEqual([]);
+      const boite = await mode.inbox("a");
+      expect(boite.requests).toEqual([]);
+      expect(boite).not.toHaveProperty("gristHistoryUnavailableCount");
       await expect(mode.decide("a", id, "allow_once")).rejects.toBeInstanceOf(
         ApprovalRefusedError,
       );
@@ -250,6 +254,8 @@ test("une clôture Grist laisse intacts les accords, reçus, reprises et cartes 
   try {
     await ouvrir("a", { gristOrganizationId: "b".repeat(64) });
     await ouvrir("a", { gristOrganizationId: null });
+    await ouvrir("a", { gristInstance: true });
+    await ouvrir("a", { gristInstance: null });
     await ouvrir("a", { gristClosedByOperator: true });
     await ouvrir("a", { actorId: "b" });
     await ouvrir("a", { toolRef: "grist/add_records" });

@@ -716,6 +716,32 @@ test("Grist ne déduit aucun résultat d'une réponse libre sans carte unique", 
   }
 });
 
+test("Grist · le décompte global ne rattache aucune donnée masquée au fil", async () => {
+  setLocale("fr");
+  const view = gristThread([gristRequest()]);
+  await settleReactWork();
+  expect(view.getByText("Avant 32 Après 35,25")).toBeTruthy();
+  await updateInbox([], undefined, 1);
+  const summary = view
+    .getByText("Résultat à vérifier dans Grist")
+    .closest("summary");
+  if (!summary) throw new Error("Étape sans détail");
+  fireEvent.click(summary);
+  expect(view.getByText(/Ne la relancez pas/)).toBeTruthy();
+  for (const text of [
+    "Ancienne demande Grist",
+    "Modification confirmée",
+    "Dossiers",
+    "35,25",
+    "Modèle",
+    "Updated 1 record",
+    "empreinte-interne",
+  ])
+    expect(view.container.innerHTML).not.toContain(text);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(decisions).toEqual([]);
+});
+
 test("une lecture Grist ne peut pas faire apparaître la carte de modification", () => {
   const view = gristThread(
     [{ ...gristRequest(), status: "pending" }],
@@ -867,10 +893,17 @@ test("/bot écarte une demande du fil portant sur un autre outil", async () => {
 });
 
 // Les appels ne changent pas. Seule la boîte de validations est actualisée.
-async function updateInbox(requests: unknown[], beforeRender?: () => void) {
+async function updateInbox(
+  requests: unknown[],
+  beforeRender?: () => void,
+  gristHistoryUnavailableCount?: number,
+) {
   inbox = requests;
   await act(async () => {
-    queryClient.setQueryData(["approvals"], { requests });
+    queryClient.setQueryData(["approvals"], {
+      requests,
+      gristHistoryUnavailableCount,
+    });
     beforeRender?.();
     // Laisser TanStack Query notifier ses abonnés.
     await new Promise((resolve) => setTimeout(resolve, 0));

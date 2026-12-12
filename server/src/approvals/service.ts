@@ -33,6 +33,7 @@ import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
 } from "../proactive/private-share";
+import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import {
   confirmedContent,
   GRIST_RECEIPT_UNAVAILABLE,
@@ -230,20 +231,41 @@ export function createApprovalService(
 ) {
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
   // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
-  async function continuationResult(
+  async function continuationForThread(
     request: ApprovalRecord,
+    continuation: ApprovalContinuation,
     result: ApprovalResult,
   ) {
     const canRead = gristAccess(
       request.ownerUserId,
       options.gristOrganizationsOf,
     );
-    return (await canRead(request.action))
-      ? parseApprovalResult(result)
-      : {
-          content: GRIST_RECEIPT_UNAVAILABLE,
-          error: GRIST_RECEIPT_UNAVAILABLE,
-        };
+    const allowed = await canRead(request.action, request.status);
+    // La reprise conserve les arguments de l'appel autorisé, mais ne rend
+    // pas au modèle une autre modification présente dans son instantané.
+    const current =
+      allowed &&
+      estEcritureGrist(continuation.toolName, request.action.toolRef) &&
+      continuation.toolCallId === request.action.toolCallId &&
+      continuation.threadId === request.action.threadId &&
+      continuation.runId === request.action.runId
+        ? continuation.toolCallId
+        : undefined;
+    const filtre = historiqueGrist([], current);
+    return {
+      continuation: {
+        ...continuation,
+        ...(!allowed ? { args: {} } : {}),
+        messages: filtre.messages(continuation.messages),
+        state: filtre.instantane(continuation.state),
+      },
+      result: allowed
+        ? parseApprovalResult(result)
+        : {
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
+          },
+    };
   }
 
   function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
@@ -740,9 +762,9 @@ export function createApprovalService(
       // Un onglet ouvert peut encore porter une carte que la boîte ne
       // remet plus. Relire le périmètre avant la transaction de décision.
       if (options.gristOrganizationsOf) {
-        const { action } = await store.get(ownerUserId, id);
+        const { action, status } = await store.get(ownerUserId, id);
         const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
-        if (!(await canRead(action)))
+        if (!(await canRead(action, status)))
           throw new ApprovalRefusedError(
             personError("approval.no_longer_available"),
           );
@@ -779,6 +801,19 @@ export function createApprovalService(
     },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
+      // #1175 : seule une mention neutre est possible, sans rattachement
+      // à un fil. Ne jamais signaler un retrait par l'exploitant (#1167),
+      // une carte d'un autre service, ou une identité incohérente.
+      const gristHistoryUnavailableCount = requests.filter(
+        ({ ownerUserId: owner, status, action }) =>
+          (status === "completed" || status === "denied") &&
+          action.toolRef === GRIST_UPDATE &&
+          owner === ownerUserId &&
+          action.actorId === ownerUserId &&
+          !Object.hasOwn(action, "gristClosedByOperator") &&
+          !Object.hasOwn(action, "gristInstance") &&
+          !Object.hasOwn(action, "gristOrganizationId"),
+      ).length;
       const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
       const policy = store.policy;
       const [preferences, team, teamRules] = policy
@@ -790,6 +825,9 @@ export function createApprovalService(
         : [undefined, undefined, []];
       return {
         enabled: await store.enabled(ownerUserId),
+        ...(gristHistoryUnavailableCount
+          ? { gristHistoryUnavailableCount }
+          : {}),
         /*
          * Escouade (#511, point 3) : la carte d'un partage privé en attente avertit dès qu'un même
          * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les
@@ -800,7 +838,7 @@ export function createApprovalService(
         requests: (
           await Promise.all(
             requests.map(async (request) => {
-              if (!(await canRead(request.action))) return null;
+              if (!(await canRead(request.action, request.status))) return null;
               return publicApproval(
                 await withUsedBeforeWarning(
                   store,
@@ -1116,14 +1154,12 @@ export function createApprovalService(
         if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
           return;
       }
-      // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = await continuationResult(request, result);
+      const suite = await continuationForThread(request, continuation, result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
           messageId: `approval:${id}`,
-          continuation,
-          result: finalResult,
+          ...suite,
         }),
       );
       await store.finish(ownerUserId, id);
@@ -1168,17 +1204,20 @@ export function createApprovalService(
           return;
         result = { content: text, error: text };
       }
-      // Seul le texte destiné à la continuation quitte la validation.
-      const finalResult = await continuationResult(request, result);
-      if (continuation)
+      if (continuation) {
+        const suite = await continuationForThread(
+          request,
+          continuation,
+          result,
+        );
         await inSource(() =>
           dependencies.continue({
             approvalId: id,
             messageId: `approval:${id}`,
-            continuation,
-            result: finalResult,
+            ...suite,
           }),
         );
+      }
       await store.finish(ownerUserId, id);
     },
   };

@@ -29,7 +29,7 @@ import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import { inCheckInTask } from "../tasks/check-in-thread";
-import { gristModeChanged } from "./grist-update";
+import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
 import {
   type ApprovalAction,
   ApprovalNotFoundError,
@@ -216,7 +216,9 @@ export function createApprovalStore(
         if (
           row.action.gristClosedByOperator !== undefined ||
           row.actionDigest !== action.actionDigest ||
-          gristModeChanged(row.action, action)
+          gristModeChanged(row.action, action) ||
+          (row.action.toolRef === GRIST_UPDATE &&
+            unverifiedGristHistory(row.status, row.action))
         )
           throw new ApprovalRefusedError(
             personError("approval.action_changed"),

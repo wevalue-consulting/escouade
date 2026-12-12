@@ -67,6 +67,13 @@ const runners: PostgresAgentRunner[] = [];
 let bot: ReturnType<typeof Bun.serve>;
 /** Le dernier message de chaque run que le Bot factice a reçu, dans l'ordre : ce qu'il a fait. */
 const heard: string[] = [];
+let dernierHistorique: RunAgentInput["messages"] = [];
+let dernierEtat: RunAgentInput["state"];
+let dernieresReprises: RunAgentInput["resume"];
+const reponsesEnAttente = new Map<
+  string,
+  (input: RunAgentInput) => unknown[]
+>();
 
 /** Un Bot AG-UI factice : il répond « Reçu : » suivi du dernier message. */
 beforeAll(() => {
@@ -75,6 +82,9 @@ beforeAll(() => {
     port: 0,
     async fetch(request) {
       const input = (await request.json()) as RunAgentInput;
+      dernierHistorique = input.messages;
+      dernierEtat = input.state;
+      dernieresReprises = input.resume;
       const last = input.messages.at(-1);
       const said = last && typeof last.content === "string" ? last.content : "";
       heard.push(said);
@@ -122,7 +132,9 @@ beforeAll(() => {
         { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
       ];
       return new Response(
-        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        (reponsesEnAttente.get(input.threadId)?.(input) ?? events)
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
         { headers: { "content-type": "text/event-stream" } },
       );
     },
@@ -201,6 +213,8 @@ async function say(
   threadId: string,
   text: string,
   prior: unknown[] = [],
+  state: RunAgentInput["state"] = {},
+  resume?: RunAgentInput["resume"],
 ) {
   const runId = `run-${randomUUID()}`;
   const response = await handler.fetch(
@@ -213,7 +227,8 @@ async function say(
       body: JSON.stringify({
         threadId,
         runId,
-        state: {},
+        state,
+        resume,
         messages: [
           ...(prior as RunAgentInput["messages"]),
           { id: `m-${runId}`, role: "user", content: text },
@@ -2156,3 +2171,188 @@ describe("« Réessayer » et « Régénérer » après une action du collègue 
     expect(await stored(threadId)).toEqual(before);
   }, 30_000);
 });
+
+test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexion, puis le poursuivre sans perdre les preuves", async () => {
+  const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+  runners.push(runner);
+  const threadId = randomUUID();
+  const ownerId = randomUUID();
+  const { handler } = mount(runner, { id: ownerId });
+  const toolCallId = randomUUID();
+  const nom = "mcp__grist__update_records";
+  const args = JSON.stringify({
+    docId: "prive-doc",
+    tableId: "prive-table",
+    columns: ["prive-colonne"],
+    updates: [{ id: 1, values: ["prive-valeur"] }],
+  });
+  const demande = {
+    id: randomUUID(),
+    role: "user",
+    content: "Ma demande initiale, document Atlas.",
+  };
+  const appel = {
+    id: randomUUID(),
+    role: "assistant",
+    toolCalls: [
+      {
+        id: toolCallId,
+        type: "function",
+        function: { name: nom, arguments: args },
+      },
+    ],
+  };
+  const resultat = {
+    id: randomUUID(),
+    role: "tool",
+    toolCallId,
+    content: "prive-recu",
+  };
+  const reprise = [
+    {
+      interruptId: toolCallId,
+      status: "resolved" as const,
+      payload: resultat.content,
+    },
+  ];
+  // Le premier tour s'interrompt. L'attente native est dupliquée dans
+  // CUSTOM et RUN_FINISHED, indépendamment du flux de l'outil lui-même.
+  reponsesEnAttente.set(threadId, (input) => {
+    const { runId } = input;
+    const value = {
+      kind: "approval",
+      message: "Attente",
+      requestId: "prive-demande",
+      continuation: {
+        threadId,
+        runId,
+        toolName: nom,
+        toolCallId,
+        state: {},
+        context: [],
+        forwardedProps: {},
+        args: JSON.parse(args),
+        messages: [demande, appel],
+      },
+    };
+    return [
+      { type: "RUN_STARTED", threadId, runId },
+      {
+        type: "TOOL_CALL_START",
+        toolCallName: nom,
+        toolCallId,
+        parentMessageId: appel.id,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: args },
+      { type: "TOOL_CALL_END", toolCallId },
+      { type: "CUSTOM", name: "openbot.headless.waiting", value },
+      {
+        type: "RUN_FINISHED",
+        threadId,
+        runId,
+        outcome: {
+          type: "interrupt",
+          interrupts: [
+            {
+              id: toolCallId,
+              reason: "human_input",
+              metadata: { openbotWaiting: value },
+            },
+          ],
+        },
+      },
+    ];
+  });
+  const preuves = async () =>
+    (
+      await database
+        .select({ events: localThreadRuns.events })
+        .from(localThreadRuns)
+        .where(eq(localThreadRuns.threadId, threadId))
+        .orderBy(localThreadRuns.createdAt)
+    ).map((row) => row.events);
+  try {
+    const premier = await say(handler, threadId, demande.content);
+    reponsesEnAttente.delete(threadId);
+    expect(premier.status).toBe(200);
+    expect(premier.body).toContain("openbotWaiting");
+    expect(premier.body).not.toContain("prive-");
+    await runner.flush();
+    const conversation = await stored(threadId);
+    expect(JSON.stringify(conversation)).toContain("prive-doc");
+    // Le deuxième tour est celui du serveur, avec le reçu déjà enregistré.
+    const vue = serverRunnerView(runner);
+    await runAsIs(
+      vue.run.bind(vue) as never,
+      threadId,
+      [
+        ...conversation,
+        resultat,
+        { id: randomUUID(), role: "assistant", content: "Terminé." },
+      ],
+      { resume: reprise },
+    );
+    await runner.flush();
+    const avant = await preuves();
+    expect(avant).toHaveLength(2);
+    expect(JSON.stringify(avant[0])).toContain("prive-demande");
+    expect(JSON.stringify(avant[1])).toContain('"payload":"prive-recu"');
+    const messages = await stored(threadId);
+    expect(JSON.stringify(messages)).toContain("prive-recu");
+
+    // Une éviction force la relecture depuis les preuves brutes, comme au redémarrage.
+    resetStore();
+    const shown = await screen(handler, threadId);
+    expect(JSON.stringify(shown)).not.toContain("prive-");
+    expect(shown[0]).toEqual(conversation[0]);
+    expect(shown[1]).toMatchObject({
+      role: "assistant",
+      toolCalls: [{ id: toolCallId, name: nom, args: "{}" }],
+    });
+    for (const lecture of [
+      await call(handler, `threads/${threadId}/events?agentId=echo`),
+      await connect(handler, threadId),
+    ]) {
+      expect(lecture.status).toBe(200);
+      expect(lecture.body).toContain(nom);
+      expect(lecture.body).toContain("openbotWaiting");
+      expect(lecture.body).not.toContain("prive-");
+    }
+    const autre = mount(runner, { id: randomUUID() });
+    expect(await screen(autre.handler, threadId)).toEqual([]);
+    expect((await connect(autre.handler, threadId)).body).not.toContain(
+      demande.content,
+    );
+    expect(await stored(threadId)).toEqual(messages);
+    expect(ɵGLOBAL_STORE.peek(threadId)?.messagesSnapshot).toEqual(
+      messages as RunAgentInput["messages"],
+    );
+
+    // Un ancien onglet renvoie les valeurs brutes. Ni l'écho HTTP ni le modèle ne les reçoivent.
+    const suite = await say(
+      handler,
+      threadId,
+      "La suite",
+      messages,
+      { messages },
+      reprise,
+    );
+    expect(suite.status).toBe(200);
+    expect(suite.body).toContain("Reçu : La suite");
+    expect(suite.body).not.toContain("prive-");
+    expect(dernieresReprises ?? []).toEqual([]);
+    expect(JSON.stringify(dernierHistorique)).not.toContain("prive-");
+    expect(JSON.stringify(dernierEtat)).not.toContain("prive-");
+    expect(JSON.stringify(dernierEtat)).toContain(demande.content);
+    expect(JSON.stringify(dernierHistorique)).toContain(demande.content);
+    await runner.flush();
+    expect((await stored(threadId)).slice(0, messages.length)).toEqual(
+      messages,
+    );
+    expect((await preuves()).slice(0, 2)).toEqual(avant);
+  } finally {
+    reponsesEnAttente.delete(threadId);
+    await runner.flush();
+    await forget([threadId]);
+  }
+}, 30000);

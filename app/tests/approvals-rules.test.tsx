@@ -342,6 +342,59 @@ test("en français, règles personnelles désactivées, ce qui demande à chaque
   }
 });
 
+test.each(["team", "personal"] as const)(
+  "Grist · une mention sans décision ni action dans l'historique personnel (%s)",
+  async (edition) => {
+    setLocale("fr");
+    try {
+      inboxOverride = {
+        gristHistoryUnavailableCount: edition === "team" ? 1 : 3,
+      };
+      const view = draw(<ApprovalSettings />, edition);
+      const heading = await view.findByRole("heading", {
+        name: "Historique des validations",
+        level: 2,
+      });
+      const section = heading.closest("section");
+      if (!section) throw new Error("Historique absent");
+      const history = within(section);
+      expect(
+        history.getByText("Ancienne demande Grist, détails indisponibles"),
+      ).toBeTruthy();
+      expect(history.queryAllByText("3 demandes concernées")).toHaveLength(
+        edition === "team" ? 0 : 1,
+      );
+      expect(
+        section.querySelector("a, button, input, details, [tabindex]"),
+      ).toBeNull();
+      expect(section.textContent).not.toContain("Pay now");
+      expect(sent).toEqual([]);
+    } finally {
+      setLocale("en");
+    }
+  },
+);
+
+test("Grist · une page entière ne produit qu'une seule mention", async () => {
+  inboxOverride = { gristHistoryUnavailableCount: 100, requests: [] };
+  const view = draw();
+  expect(
+    await view.findByText("Earlier Grist request, details unavailable"),
+  ).toBeTruthy();
+  expect(view.getByText("100 requests affected")).toBeTruthy();
+});
+
+test.each([undefined, 0, -1, 1.5, 101, "2", "<img>"])(
+  "Grist · pas de mention avec un décompte absent ou invalide (%s)",
+  async (count) => {
+    inboxOverride = { gristHistoryUnavailableCount: count };
+    const view = draw();
+    await view.findByText("Ask before taking action (team rule)");
+    expect(view.queryByText("Approval history")).toBeNull();
+    expect(view.queryByText(/Grist/)).toBeNull();
+  },
+);
+
 test("an administrator is told where team settings are", async () => {
   role = "admin";
   const view = draw(<ApprovalSettings />);
