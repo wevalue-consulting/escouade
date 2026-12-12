@@ -46,7 +46,7 @@ import {
   folderStepBody,
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
-import { plural, t } from "@/lib/i18n";
+import { locale, plural, t } from "@/lib/i18n";
 import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
@@ -620,7 +620,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     kind: "connector",
     ...(detail ? { detail } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: connectorName(server, locale()),
   };
 }
 

@@ -13,6 +13,7 @@ import {
   OUTLOOK_REPLY_FIELDS_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
+  READ_STEPS_FR,
   ROUTINES_APP_FR,
   ROUTINES_TOOLS_FR,
   SUITE_WRITES_FR,
@@ -45,8 +46,8 @@ export type ToolName = {
 
 /**
  * Escouade (#24) : `language` dit les étapes propres d'un collègue IA en français pour l'interface
- * (`app/src/lib/i18n/tool-words.ts`). Le nom d'un outil d'application reste celui que l'application
- * lui donne. Anglais par défaut, mot pour mot : le serveur ne change pas.
+ * (`app/src/lib/i18n/tool-words.ts`). Les outils propres au produit peuvent aussi avoir un
+ * libellé français. Anglais par défaut, mot pour mot : le serveur ne change pas.
  */
 export function readToolName(
   name: string,
@@ -65,6 +66,10 @@ export function readToolName(
     };
 
   const [, rawServer, ...rest] = parts;
+  // Les lectures du fil ont leur propre libellé, sans toucher aux cartes de validation.
+  const read = language === "fr" && READ_STEPS_FR.get(name);
+  if (read && rawServer)
+    return { label: read, detail: connectorName(rawServer, language) };
   /*
    * OpenBot's own Routines app also carries a goal's tools for a conversation. They are the tools a
    * goal's run holds, so they read in its words, "Created a goal", and not "Create goal" beside
@@ -214,7 +219,11 @@ export function appToolName(
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
  * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
  */
-export function connectorName(server: string): string {
+export function connectorName(
+  server: string,
+  language: ToolLanguage = "en",
+): string {
+  if (language === "fr" && server === "lasuite-docs") return "Docs";
   return wordsOf(brokeredApp(server) ?? server)
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join(" ");

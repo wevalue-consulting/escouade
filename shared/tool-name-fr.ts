@@ -252,6 +252,19 @@ export function ownToolWords(
   return language === "fr" ? (table.get(english) ?? english) : english;
 }
 
+/** #1220 : lectures dans le fil. Le nom complet distingue les outils homonymes. */
+export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
+  ["mcp__lasuite-docs__search_documents", "Rechercher des documents"],
+  ["mcp__lasuite-docs__list_recent_documents", "Voir les documents récents"],
+  ["mcp__lasuite-docs__read_document", "Lire un document"],
+  ["mcp__lasuite-docs__list_child_documents", "Voir les sous-pages"],
+  ["mcp__messagerie__list_folders", "Voir les dossiers"],
+  ["mcp__messagerie__search_mail", "Rechercher des courriels"],
+  ["mcp__messagerie__read_mail", "Lire un courriel"],
+  ["mcp__messagerie__read_attachment", "Lire une pièce jointe"],
+  ["mcp__messagerie__summarize_mail", "Consulter les derniers courriels"],
+]);
+
 /** #1050 : les écritures de courrier dont le produit définit les arguments. */
 export const MAIL_WRITES_FR: ReadonlyMap<string, string> = new Map([
   ["messagerie/create_draft", "Enregistrer un brouillon"],

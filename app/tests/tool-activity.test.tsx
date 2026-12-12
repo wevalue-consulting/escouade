@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { locale, setLocale } from "@/lib/i18n";
 import type { VisibleChatItem } from "../src/components/channels/chat-messages";
 import {
   dropRepeatedAppCards,
@@ -324,6 +325,38 @@ test("the summary says what was done, never which provider searched", () => {
       ),
     ),
   ).toBe("Used Google Drive");
+});
+
+test("les lectures du dossier conservent le nom de Docs dans le résumé français", () => {
+  const langue = locale();
+  try {
+    setLocale("fr");
+    const docs = [
+      call(
+        "d1",
+        "mcp__lasuite-docs__search_documents",
+        { query: "Atlas" },
+        '"x"',
+      ),
+      call("d2", "mcp__lasuite-docs__read_document", {}, '"x"'),
+    ].map(stepDetails);
+    expect(summarise(docs)).toBe("Utilisé Docs");
+    expect(docs[1]).toMatchObject({
+      label: "Lire un document",
+      detail: "Docs",
+    });
+    const piece = stepDetails(
+      call("m", "mcp__messagerie__read_attachment", { attachment: 2 }),
+    );
+    expect(piece).toMatchObject({
+      label: "Lire une pièce jointe",
+      detail: "Messagerie",
+      pending: true,
+    });
+    expect(summarise([...docs, piece])).toContain("2 applications");
+  } finally {
+    setLocale(langue);
+  }
 });
 
 test("a brokered app is summarised as the app, never with its broker's name", () => {
