@@ -325,8 +325,11 @@ reçus et traces restent intacts dans la base.
 
 Les nouvelles propositions enregistrent leur mode instance ou l'empreinte de leur
 organisation de service. Les demandes encore en cours restent soumises au contrôle du mode
-d'origine. Une fois traitées, celles sans preuve individuelle peuvent disparaître de la
-boîte. Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et
+d'origine. Pour les anciennes demandes déjà traitées sans preuve individuelle, la boîte
+ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Elle peut
+afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
+valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
+Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et
 consultez le registre avant toute autre action. Ne relancez pas la modification pour
 reconstituer l'historique. Une ancienne version peut réafficher ces données après un
 retour en arrière.

@@ -779,6 +779,19 @@ export function createApprovalService(
     },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
+      // #1175 : seule une mention neutre est possible, sans rattachement
+      // à un fil. Ne jamais signaler un retrait par l'exploitant (#1167),
+      // une carte d'un autre service, ou une identité incohérente.
+      const gristHistoryUnavailableCount = requests.filter(
+        ({ ownerUserId: owner, status, action }) =>
+          (status === "completed" || status === "denied") &&
+          action.toolRef === GRIST_UPDATE &&
+          owner === ownerUserId &&
+          action.actorId === ownerUserId &&
+          !Object.hasOwn(action, "gristClosedByOperator") &&
+          !Object.hasOwn(action, "gristInstance") &&
+          !Object.hasOwn(action, "gristOrganizationId"),
+      ).length;
       const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
       const policy = store.policy;
       const [preferences, team, teamRules] = policy
@@ -790,6 +803,9 @@ export function createApprovalService(
         : [undefined, undefined, []];
       return {
         enabled: await store.enabled(ownerUserId),
+        ...(gristHistoryUnavailableCount
+          ? { gristHistoryUnavailableCount }
+          : {}),
         /*
          * Escouade (#511, point 3) : la carte d'un partage privé en attente avertit dès qu'un même
          * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les

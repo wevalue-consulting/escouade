@@ -62,11 +62,17 @@ test("les anciennes décisions Grist sans preuve restent privées dans les deux 
   }
   try {
     await sql`insert into users(id,email) values ('a','a@atlas.test')`;
+    const vide = await instance.inbox("a");
+    expect(vide).not.toHaveProperty("gristHistoryUnavailableCount");
     const ancienne = await creer("historique");
     await creer("refus");
     await creer("bloquee");
     await creer("remplacee");
     await creer("illisible", { gristInstance: "true" });
+    await creer("mauvais-acteur", { actorId: "b" });
+    await creer("autre-service", { gristOrganizationId: "autre" });
+    await creer("cloture", { gristClosedByOperator: true });
+    await sql`update approval_requests set decision=null,decided_at=null,consumed_at=null,result='{"content":"clôture","error":"clôture"}' where id='cloture'`;
     await creer("contradictoire", {
       gristInstance: true,
       gristOrganizationId: "RH",
@@ -93,7 +99,15 @@ test("les anciennes décisions Grist sans preuve restent privées dans les deux 
       });
       const boite = await routes.request("/");
       expect(boite.status).toBe(200);
-      expect(await boite.json()).toMatchObject({ requests: [] });
+      // Seul le nombre des quatre demandes sans provenance peut sortir.
+      // Aucun identifiant, date, service, détail de carte, statut ou reçu.
+      expect(await boite.json()).toEqual({
+        ...vide,
+        gristHistoryUnavailableCount: 4,
+      });
+      expect(await service.inbox("b")).not.toHaveProperty(
+        "gristHistoryUnavailableCount",
+      );
       const decision = await routes.request("/historique/decision", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -108,7 +122,10 @@ test("les anciennes décisions Grist sans preuve restent privées dans les deux 
       expect(await cartes()).toEqual(avant);
     }
     const sansResolution = createApprovalService(createApprovalStore(db));
-    expect((await sansResolution.inbox("a")).requests).toEqual([]);
+    expect(await sansResolution.inbox("a")).toEqual({
+      ...vide,
+      gristHistoryUnavailableCount: 4,
+    });
     // Dans le même fil, les décisions dont on connaît l'origine restent consultables.
     await creer("instance", { gristInstance: true });
     await creer("service", { gristOrganizationId: "RH" });
