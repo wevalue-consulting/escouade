@@ -177,8 +177,10 @@ exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langag
 
 **Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
 Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant
-l'exécution d'un outil ou quand le collègue IA attend votre accord. Tant qu'il écrit ou que
-son raisonnement arrive, il peut continuer. Avant de reprendre, vérifiez dans l'application
+l'exécution d'un outil ou quand le collègue IA attend votre accord. Votre organisation peut
+aussi limiter la durée totale de réponse du modèle pendant le tour, même s'il continue
+à réfléchir ou à écrire. Une réponse interrompue peut être incomplète.
+Avant de reprendre, vérifiez dans l'application
 concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade ne la relance
 pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
 collègue IA intégré.

@@ -391,6 +391,8 @@ export type DeploymentConfig = {
   agentStallTimeoutMs: number;
   /** Silence du modèle intégré pendant une demande du navigateur, hors outils. Zéro désactive la limite. */
   modelStallTimeoutMs: number;
+  /** Temps cumulé attendu du modèle pendant un tour du navigateur. Zéro désactive la limite. */
+  modelTurnTimeoutMs: number;
   /**
    * How many days of audit trail this deployment keeps, or undefined to keep everything.
    *
@@ -1857,14 +1859,18 @@ function auditRetentionDays(environment: Environment): number | undefined {
   return days;
 }
 
-function modelStallTimeoutMs(environment: Environment): number {
-  const raw = optional(environment, "MODEL_STALL_TIMEOUT_MS");
-  if (!raw) return 60_000;
+function modelTimeoutMs(
+  environment: Environment,
+  name: "MODEL_STALL_TIMEOUT_MS" | "MODEL_TURN_TIMEOUT_MS",
+  fallback: number,
+): number {
+  const raw = optional(environment, name);
+  if (!raw) return fallback;
   const ms = Number(raw);
   // Au-delà, setTimeout ramène la durée à une milliseconde.
   if (!Number.isInteger(ms) || ms < 0 || ms > 2_147_483_647)
     throw new Error(
-      "MODEL_STALL_TIMEOUT_MS must be a whole number of milliseconds between 0 and 2147483647",
+      `${name} must be a whole number of milliseconds between 0 and 2147483647`,
     );
   return ms;
 }
@@ -2093,7 +2099,12 @@ export function loadConfig(
     },
     memoireRappelParSens: lireReglagesRappelParSens(environment),
     agentStallTimeoutMs: agentStallTimeoutMs(environment),
-    modelStallTimeoutMs: modelStallTimeoutMs(environment),
+    modelStallTimeoutMs: modelTimeoutMs(
+      environment,
+      "MODEL_STALL_TIMEOUT_MS",
+      60_000,
+    ),
+    modelTurnTimeoutMs: modelTimeoutMs(environment, "MODEL_TURN_TIMEOUT_MS", 0),
     auditRetentionDays: auditRetentionDays(environment),
     oauth: { google },
     auth,
