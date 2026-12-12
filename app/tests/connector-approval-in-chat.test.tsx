@@ -514,7 +514,9 @@ for (const language of ["fr", "en"] as const) {
     ).toBeTruthy();
     expect(
       view.getByText(
-        fr ? /Les lignes seront immédiatement/ : /Everyone with access/,
+        fr
+          ? /Leur visibilité dépend des droits dans Grist/
+          : /Grist permissions determine who can see them/,
       ),
     ).toBeTruthy();
     const details = view.getByRole("region", {

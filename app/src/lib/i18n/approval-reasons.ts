@@ -95,8 +95,8 @@ export function approvalReasonForPerson(
 ): string {
   if (action?.toolRef === GRIST_ADD && policy.reason === GRIST_WRITE_REASON)
     return t(
-      "Les lignes seront immédiatement visibles par toutes les personnes qui ont accès au document. Chaque ajout demande votre accord.",
-      "Everyone with access to the document will see the new rows immediately. Each addition needs your approval.",
+      "Les lignes seront immédiatement ajoutées au document. Leur visibilité dépend des droits dans Grist. Chaque ajout demande votre accord.",
+      "The rows will be added to the document immediately. Grist permissions determine who can see them. Each addition needs your approval.",
     );
   if (action?.toolRef === GRIST_UPDATE && policy.reason === GRIST_WRITE_REASON)
     return t(
