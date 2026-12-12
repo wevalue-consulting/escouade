@@ -847,6 +847,7 @@ const authoriseQuestion = createQuestionAuthority({
 });
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
+  servicesEnabled,
   askBeforeChangesDefault: config.askBeforeChangesDefault,
 });
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
@@ -1001,6 +1002,8 @@ const approvalComputerTools = async (
 };
 
 const approvalService = createServerApprovalService({
+  gristOrganizationsOf: (owner, thread) =>
+    pluginStore.gristOrganizationsOf(owner, thread),
   storedApprovals,
   config,
   sourceForCoordinationRun,

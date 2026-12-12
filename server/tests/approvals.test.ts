@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AbstractAgent } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { readSubagentResult } from "@openbot/shared/subagent";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createSubagents } from "../src/agents/subagent";
+import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import * as serviceModule from "../src/approvals/service";
 import {
@@ -135,7 +137,7 @@ function storeFixture() {
       const row = require(owner, id);
       if (row.action.actionDigest !== digest)
         throw new ApprovalRefusedError("The approved action has changed.");
-      if (row.status !== "approved") return false;
+      if (row.status !== "approved" || row.result !== null) return false;
       if (
         row.decision === "allow_always" &&
         !rules.some(
@@ -150,9 +152,10 @@ function storeFixture() {
       row.consumedAt = new Date();
       return true;
     },
-    saveResult: async (owner, id, result) => {
+    saveResult: async (owner, id, result, expectedStatus) => {
       const row = require(owner, id);
-      if (row.result) return false;
+      if (row.result || (expectedStatus && row.status !== expectedStatus))
+        return false;
       row.result = result;
       return true;
     },
@@ -698,6 +701,57 @@ test("owner inbox exposes sanitized context and rejects another owner's decision
   });
 });
 
+test("la boîte et la fin des reprises Grist exigent l'organisation exacte, y compris pour les anciennes cartes", async () => {
+  const store = storeFixture();
+  const open = (toolCallId: string, gristOrganizationId?: string) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef: GRIST_UPDATE,
+        scope: "grist",
+        gristOrganizationId,
+        continuation: { ...context, toolName: GRIST_UPDATE_TOOL, toolCallId },
+      }),
+    );
+  const visible = await open("accessible", "pilotage");
+  const other = await open("autre", "finances");
+  await open("ancienne");
+  await store.decide("owner", other.id, "allow_once");
+  await store.consume("owner", other.id, other.action.actionDigest);
+  await store.saveResult("owner", other.id, {
+    content: "reçu réservé aux finances",
+    gristUpdate: "confirmed",
+  });
+
+  const reads: string[] = [];
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    {
+      gristOrganizationsOf: async (owner, thread) => {
+        reads.push(`${owner}/${thread}`);
+        return ["pilotage"];
+      },
+    },
+  );
+  const { requests } = await service.inbox("owner");
+  expect(requests.map((request) => request.id)).toEqual([visible.id]);
+  expect(reads).toEqual(["owner/thread"]);
+  await service.abandon("owner", other.id, "interruption", {
+    continue: async ({ result }) => {
+      expect(result).toEqual({
+        content: GRIST_RECEIPT_UNAVAILABLE,
+        error: GRIST_RECEIPT_UNAVAILABLE,
+      });
+    },
+  });
+  expect(reads).toEqual(["owner/thread", "owner/thread"]);
+  expect((await store.get("owner", other.id)).result?.gristUpdate).toBe(
+    "confirmed",
+  );
+});
+
 test("an approved action whose re-check refuses tells the Bot and continues the conversation", async () => {
   const store = storeFixture();
   const service = serviceModule.createApprovalService(store);
@@ -898,6 +952,32 @@ test("an approved action the deployment no longer allows is not carried out, and
   expect(stored.result?.error).toContain("Use Bots is turned off");
 });
 
+test("un refus de déploiement ne clôt pas un accord pris pendant la vérification", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  const unexpected = async () => {
+    throw new Error("La reprise doit laisser la main à l'appel en cours.");
+  };
+  await service.resume("owner", row.id, {
+    refusal: async () => {
+      expect(
+        await store.consume("owner", row.id, row.action.actionDigest),
+      ).toBe(true);
+      return "Use Bots is turned off for you.";
+    },
+    validate: unexpected,
+    execute: unexpected,
+    continue: unexpected,
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("consumed");
+  expect(stored.result).toBeNull();
+});
+
 test("a permanent failure during the re-check is an answer for the Bot, not a retry", async () => {
   const store = storeFixture();
   const service = serviceModule.createApprovalService(store);
@@ -953,6 +1033,28 @@ test("an approved action that ran out of tries tells the Bot once, across replic
   expect(continued).toHaveLength(1);
   expect(continued[0]?.result.error).toContain("could not be carried out");
   expect((await store.get("owner", row.id)).status).toBe("completed");
+});
+
+test("après consommation de l'accord, l'abandon signale un résultat inconnu", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  expect(await store.consume("owner", row.id, row.action.actionDigest)).toBe(
+    true,
+  );
+  const continued: unknown[] = [];
+  await service.abandon("owner", row.id, "the platform was unreachable", {
+    continue: async ({ result }) => {
+      continued.push(result);
+    },
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("completed");
+  expect(stored.result?.error).toBe(serviceModule.OUTCOME_UNKNOWN);
+  expect(continued).toEqual([stored.result]);
 });
 
 test.each([
