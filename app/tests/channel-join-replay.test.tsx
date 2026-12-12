@@ -931,6 +931,9 @@ test("#1113 : en file, seule la personne peut renvoyer la réponse depuis un aut
       await Promise.all([refresh(queryClient), refresh(other)]);
     });
     expect(otherView.getByText("Mardi")).toBeTruthy();
+    expect(
+      otherView.getByText(/Your answer is still waiting.*regular message/i),
+    ).toBeTruthy();
     expect(claims).toEqual([{}]);
     expect([runs, starts]).toEqual([0, 0]);
     // Refus pendant la prise, déjà levé quand la réponse revient.

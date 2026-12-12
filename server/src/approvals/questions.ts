@@ -152,7 +152,12 @@ export function createApprovalQuestions(
       {
         inConversation = false,
         queueMessageId,
-      }: { inConversation?: boolean; queueMessageId?: string } = {},
+        queueSource = "tab",
+      }: {
+        inConversation?: boolean;
+        queueMessageId?: string;
+        queueSource?: "tab" | "server";
+      } = {},
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
@@ -220,13 +225,17 @@ export function createApprovalQuestions(
           )
             throw new ApprovalRefusedError(personError("queue.not_found"));
           if (continueHere) {
-            // #1113 : si le tour est interrompu, attendre une confirmation.
-            // S'il entre dans le fil, le reconnaître même en l'absence de /settle.
+            // #1113, #1131 : après interruption, attendre une confirmation.
+            // Le serveur écrit sous l'identifiant de la prise, l'onglet sous
+            // celui de la réponse. Dans les deux cas, la prise est déjà liée.
             await tx
               .update(queuedMessages)
               .set({
                 requiresConfirmation: true,
-                answerMessageId: `person-response:${id}`,
+                answerMessageId:
+                  queueSource === "server"
+                    ? queueMessageId
+                    : `person-response:${id}`,
               })
               .where(claim);
           } else {
@@ -287,7 +296,7 @@ export function createApprovalQuestions(
             .where(owned(owner, id));
           return { id, continueHere: true as const };
         }
-        await tx
+        const [created] = await tx
           .insert(workItems)
           .values({
             kind: "person.response",
@@ -298,7 +307,14 @@ export function createApprovalQuestions(
               response: answer,
             },
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ key: workItems.key });
+        // Un travail antérieur ne porte pas nécessairement cette saisie.
+        // Annuler aussi la suppression de la prise dans ce cas.
+        if (!created)
+          throw new ApprovalRefusedError(
+            personError("approval.question_answered"),
+          );
         await tx
           .update(workItems)
           .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })

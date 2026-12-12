@@ -20,7 +20,16 @@ import type {
   RemiseEntreDeuxPas,
 } from "@openbot/toolkit/copilotkit/remise";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
@@ -580,6 +589,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held" = "same",
+    onlyIf?: SQL,
   ): Promise<void> => {
     const back = await database
       .update(queuedMessages)
@@ -601,6 +611,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           eq(queuedMessages.threadId, thread.threadId),
           eq(queuedMessages.messageId, messageId),
           eq(queuedMessages.state, "sent"),
+          onlyIf,
         ),
       )
       .returning({ id: queuedMessages.id });
@@ -632,13 +643,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held",
+    onlyIf?: SQL,
   ): Promise<"dropped" | "back"> => {
     if (await delivered(thread, messageId)) {
       await drop(thread, messageId);
       await announce(thread);
       return "dropped";
     }
-    await giveBack(thread, messageId, attempts);
+    await giveBack(thread, messageId, attempts, onlyIf);
     return "back";
   };
 

@@ -72,7 +72,7 @@ export const queuedMessages = pgTable(
     state: text("state").$type<QueuedState>().notNull().default("pending"),
     /** L'identifiant de la prise, également celui du message pour un tour ordinaire. */
     messageId: text("message_id"),
-    /** Dans un onglet, une réponse à une question entre dans le fil sous cet autre identifiant. */
+    /** Identifiant de la réponse dans le fil, celui de la prise sur le serveur ou de la question dans l'onglet. */
     answerMessageId: text("answer_message_id"),
     /** Quand il a été pris pour un tour. */
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
@@ -81,7 +81,7 @@ export const queuedMessages = pgTable(
      * `SERVER_DRAIN_ATTEMPTS`, le serveur ne le reprend plus : il attend l'onglet de la personne.
      */
     serverAttempts: integer("server_attempts").notNull().default(0),
-    /** Une question a été fermée pour cette prise. Après restitution, seule la personne peut la renvoyer. */
+    /** Une réponse a été tentée pour cette prise. Après restitution, seule la personne peut la renvoyer. */
     requiresConfirmation: boolean("requires_confirmation")
       .notNull()
       .default(false),
