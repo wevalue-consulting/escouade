@@ -405,9 +405,9 @@ for (const mode of ["services", "instance"] as const) {
       });
       expect(await ajout(["--clore", ref])).toEqual({ cloturee: ref });
       await ajout(["--clore", ref], 2);
-      expect(
-        await sql`select status, decision, consumed_at, action->'gristClosedByOperator' as marque from approval_requests`,
-      ).toEqual([
+      const demandes =
+        await sql`select status, decision, consumed_at, action->'gristClosedByOperator' as marque from approval_requests`;
+      expect([...demandes]).toEqual([
         {
           status: "completed",
           decision: null,
