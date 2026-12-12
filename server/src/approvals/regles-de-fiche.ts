@@ -10,8 +10,8 @@
  *
  * SEULS `ask` ET `hand_off`. Une règle d'équipe `allow` n'a pas de genre d'action (`kind`, voir
  * `types.ts`), donc elle n'atteint jamais une suppression ni un envoi (`reachesKind` de `policy.ts`),
- * mais elle fait passer sans carte une écriture ordinaire, même pour une personne qui a activé
- * « Vigilance renforcée ». `pre_approved` la fait passer aussi, quand le modèle juge que la personne
+ * mais elle fait passer sans carte une écriture ordinaire quand la vigilance renforcée est
+ * désactivée. `pre_approved` la fait passer aussi, quand le modèle juge que la personne
  * l'a demandée. Les deux élargissent : une fiche qui en porte une est écartée au chargement, en
  * entier, et le serveur démarre quand même (`catalogue/fiches.ts`). Une fiche ne peut que resserrer.
  *

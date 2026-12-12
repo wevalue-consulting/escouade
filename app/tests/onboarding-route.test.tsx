@@ -585,7 +585,7 @@ test("Welcome says what always asks before the switch, and the switch says what 
   const row = ask.closest("[data-slot='item']");
   expect(row?.textContent).toContain("Extra vigilant");
   expect(row?.textContent).toContain(
-    "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+    "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
   );
 
   const later = view.getByText("You can change this anytime in Settings.");

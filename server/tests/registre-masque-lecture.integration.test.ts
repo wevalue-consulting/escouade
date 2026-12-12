@@ -476,9 +476,14 @@ describe("une écriture dans un dossier dont le nom porte une clé, devant la vr
     // chacune compterait deux fois, sa ligne et sa demande.
     expect(report).toMatchObject({
       matched: 2,
-      removedAsks: 2,
-      removedDenied: 1,
+      fixed: 2,
+      removedAsks: 0,
+      removedDenied: 0,
     });
+    expect(report.changes.map((change) => change.person).sort()).toEqual([
+      "allow_once",
+      "deny",
+    ]);
     expect(report.changes.map((change) => change.scope)).toEqual([
       DOSSIER_MASQUE,
       DOSSIER_MASQUE,

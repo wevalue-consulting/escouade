@@ -1,7 +1,7 @@
 # Validations
 
 Un collègue IA demande l'accord de l'agent avant certaines actions. Ce qui déclenche une demande est
-décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première réponse l'emporte :
+défini dans `server/src/approvals/policy.ts`. Une autorisation reste soumise à la vigilance renforcée.
 
 1. **Catégories d'actions.** Supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier
    un mot de passe ou des paramètres de compte : ces actions demandent toujours, quel que soit le réglage
@@ -13,7 +13,9 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
    conversation. La plus stricte l'emporte : une règle d'équipe qui demande prime sur toute
    autorisation personnelle.
 3. **Relecture automatique**, si l'agent ou l'administrateur l'active.
-4. **Vigilance renforcée**, réglage personnel dans **Paramètres → Validations**. Pour qui ne l'a pas
+4. **Vigilance renforcée**, réglage personnel dans **Paramètres → Validations**. Quand elle est
+   active, chaque modification exige un accord ponctuel, même après une autorisation des étapes
+   précédentes. Les refus, reprises en main et lectures restent inchangés. Pour qui ne l'a pas
    encore réglée, le déploiement fixe sa valeur (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`) ; sans la
    variable, elle est désactivée.
 

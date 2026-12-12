@@ -145,7 +145,10 @@ type Recorded = {
   scope: string;
   account?: string;
   subject: ReturnType<typeof targetSubject>;
-  outcome: Pick<ApprovalPolicyOutcome, "behaviour" | "source" | "review">;
+  outcome: Pick<
+    ApprovalPolicyOutcome,
+    "behaviour" | "source" | "review" | "closed"
+  >;
   person: PersonAnswer | null;
 };
 
@@ -154,7 +157,10 @@ const text = (value: unknown): string =>
 
 function outcomeOf(value: unknown): Recorded["outcome"] | null {
   if (!value || typeof value !== "object") return null;
-  const { behaviour, source, review } = value as Record<string, unknown>;
+  const { behaviour, source, review, closed } = value as Record<
+    string,
+    unknown
+  >;
   if (
     behaviour !== "allow" &&
     behaviour !== "ask" &&
@@ -166,6 +172,7 @@ function outcomeOf(value: unknown): Recorded["outcome"] | null {
   return {
     behaviour,
     source: source as ApprovalPolicyOutcome["source"],
+    ...(closed === true ? { closed: true } : {}),
     ...(review && typeof review === "object"
       ? { review: review as ApprovalPolicyOutcome["review"] }
       : {}),
@@ -253,13 +260,7 @@ function fromRequest(request: ApprovalRecord): Recorded {
     ...(action.account ? { account: action.account } : {}),
     subject: targetSubject(action.target),
     // A request opened by older code carries no verdict: it asked because the person's switch did.
-    outcome: action.policy
-      ? {
-          behaviour: action.policy.behaviour,
-          source: action.policy.source,
-          ...(action.policy.review ? { review: action.policy.review } : {}),
-        }
-      : { behaviour: "ask", source: "default" },
+    outcome: action.policy ?? { behaviour: "ask", source: "default" },
     person: personOf(request),
   };
 }
@@ -337,12 +338,7 @@ export function recordedActions(
       paired.add(match.id);
       match.person = personOf(request);
       // What the gate did, which a task's ask overrides the verdict row on (approvals/service.ts).
-      if (policy)
-        match.outcome = {
-          behaviour: policy.behaviour,
-          source: policy.source,
-          ...(policy.review ? { review: policy.review } : {}),
-        };
+      if (policy) match.outcome = policy;
       if (request.action.account) match.account = request.action.account;
       // The request names the action's target in full; the row only what the trail keeps.
       match.subject = {
@@ -443,7 +439,16 @@ export function backtestApprovalRules(
       reason,
     });
 
-    const fixedBecause = FIXED_SOURCES[action.outcome.source];
+    // #810 : une autorisation n'aurait pas supprimé une demande de vigilance.
+    // Une reprise en main plus stricte reste possible.
+    const fixedBecause =
+      was === "ask" &&
+      action.outcome.source === "default" &&
+      action.outcome.closed &&
+      (match.rule.behaviour === "allow" ||
+        match.rule.behaviour === "pre_approved")
+        ? "La vigilance renforcée exige un accord avant chaque modification."
+        : FIXED_SOURCES[action.outcome.source];
     if (fixedBecause) {
       report.fixed += 1;
       fixed.push(row("fixed", was, fixedBecause));
