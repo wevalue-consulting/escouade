@@ -33,6 +33,21 @@ export function gristModeChanged(
   );
 }
 
+// #1175 : la confirmation du mode d'origine (#1137) couvre les demandes
+// encore en cours, qui empêchent la bascule. Les décisions déjà traitées
+// peuvent en revanche provenir de n'importe quel mode, même si le serveur
+// n'en a enregistré qu'un seul. Ne jamais leur attribuer le mode actuel.
+export function unverifiedGristHistory(
+  status: ApprovalRecord["status"],
+  source: { gristInstance?: unknown; gristOrganizationId?: unknown },
+) {
+  if (status !== "completed" && status !== "denied") return false;
+  const { gristInstance, gristOrganizationId } = source;
+  if (gristInstance != null)
+    return gristInstance !== true || gristOrganizationId != null;
+  return typeof gristOrganizationId !== "string" || !gristOrganizationId;
+}
+
 // Le périmètre de la carte lie déjà l'organisation à l'action, mais son
 // empreinte seule ne permet pas de retrouver cette organisation à la lecture.
 // Un seul contrôle par fil pour cette lecture de la boîte, jamais entre deux lectures.
@@ -41,8 +56,9 @@ export function gristAccess(
   organizationsOf?: GristOrganizationsOf,
 ) {
   const byThread = new Map<string, ReturnType<GristOrganizationsOf>>();
-  return async (action: ApprovalAction) => {
+  return async (action: ApprovalAction, status: ApprovalRecord["status"]) => {
     if (action.toolRef !== GRIST_UPDATE) return true;
+    if (unverifiedGristHistory(status, action)) return false;
     const thread = action.sourceThreadId ?? action.threadId;
     if (action.actorId !== ownerUserId || !thread) return false;
     const organization = action.gristOrganizationId;

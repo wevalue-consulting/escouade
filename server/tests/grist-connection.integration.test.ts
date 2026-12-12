@@ -28,6 +28,7 @@ import {
 import { createDatabase } from "../src/db/client";
 import {
   agents,
+  approvalRequests,
   auditEvents,
   credentials,
   mcpServers,
@@ -1973,6 +1974,52 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       expect(writesSince(before)).toHaveLength(1);
     } finally {
       row.fields.Montant = 30;
+    }
+  });
+
+  test("une ancienne mise à jour terminée sans preuve ne relit pas Grist et ne rend pas le reçu au rejeu", async () => {
+    const continuation = inConversation("update_records", update);
+    await expect(callIn(continuation)).rejects.toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [ancienne] = await cardsFor(continuation);
+    if (!ancienne) throw new Error("Carte absente");
+    expect(ancienne.action.gristInstance).toBe(true);
+    const publique = (await service.inbox(aliceId)).requests.find(
+      (r) => r.id === ancienne.id,
+    );
+    if (!publique) throw new Error("Carte absente de la boîte");
+    expect(publique.action).not.toHaveProperty("gristInstance");
+    // Retrouver la forme antérieure, sans attribuer rétroactivement une origine.
+    await database
+      .update(approvalRequests)
+      .set({ action: sql`${approvalRequests.action} - 'gristInstance'` })
+      .where(eq(approvalRequests.id, ancienne.id));
+    const ligne = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+    if (!ligne) throw new Error("Ligne absente");
+    const avant = fake.requests.length;
+    try {
+      // La reprise en mode instance reste possible pour la carte en cours.
+      await service.decide(aliceId, ancienne.id, "allow_once");
+      expect(await resume(ancienne.id)).toMatchObject({
+        gristUpdate: "confirmed",
+      });
+      expect(writesSince(avant).map((r) => r.method)).toEqual(["PUT"]);
+      const terminee = await approvals.get(aliceId, ancienne.id);
+      expect(terminee.action).not.toHaveProperty("gristInstance");
+      expect(
+        (await service.inbox(aliceId)).requests.some(
+          (r) => r.id === ancienne.id,
+        ),
+      ).toBe(false);
+      const apres = fake.requests.length;
+      await expect(callIn(continuation)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      expect(fake.requests.slice(apres)).toEqual([]);
+      expect(await approvals.get(aliceId, ancienne.id)).toEqual(terminee);
+    } finally {
+      ligne.fields.Montant = 30;
     }
   });
 

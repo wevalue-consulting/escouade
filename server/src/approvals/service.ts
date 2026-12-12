@@ -238,7 +238,7 @@ export function createApprovalService(
       request.ownerUserId,
       options.gristOrganizationsOf,
     );
-    return (await canRead(request.action))
+    return (await canRead(request.action, request.status))
       ? parseApprovalResult(result)
       : {
           content: GRIST_RECEIPT_UNAVAILABLE,
@@ -740,9 +740,9 @@ export function createApprovalService(
       // Un onglet ouvert peut encore porter une carte que la boîte ne
       // remet plus. Relire le périmètre avant la transaction de décision.
       if (options.gristOrganizationsOf) {
-        const { action } = await store.get(ownerUserId, id);
+        const { action, status } = await store.get(ownerUserId, id);
         const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
-        if (!(await canRead(action)))
+        if (!(await canRead(action, status)))
           throw new ApprovalRefusedError(
             personError("approval.no_longer_available"),
           );
@@ -800,7 +800,7 @@ export function createApprovalService(
         requests: (
           await Promise.all(
             requests.map(async (request) => {
-              if (!(await canRead(request.action))) return null;
+              if (!(await canRead(request.action, request.status))) return null;
               return publicApproval(
                 await withUsedBeforeWarning(
                   store,
