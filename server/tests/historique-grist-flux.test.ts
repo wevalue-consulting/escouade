@@ -125,6 +125,34 @@ test("Grist : flux entrelacés, fragments compacts et identifiants réutilisés 
   ).not.toContain(prive);
 });
 
+test("seule l'identité reconnue du modèle reste dans le RAW du tour actif", () => {
+  const projection = historiqueGrist(initial);
+  for (const [event, attendu] of [
+    [{ model: "modele", content: prive }, { model: "modele" }],
+    [{ model: "x".repeat(201), content: prive }, {}],
+    [{ data: { model: prive } }, {}],
+    [{ message: { model: prive }, response: { model: prive } }, {}],
+    [null, {}],
+  ] as const) {
+    const source = {
+      type: "RAW",
+      event,
+      rawEvent: prive,
+      metadata: { copie: prive },
+    };
+    const copie = structuredClone(source);
+    expect(projection.evenementDuTour(source as BaseEvent)).toEqual({
+      type: "RAW",
+      event: attendu,
+    } as BaseEvent);
+    expect(projection.evenement(source as BaseEvent)).toEqual({
+      type: "RAW",
+      event: {},
+    } as BaseEvent);
+    expect(source).toEqual(copie);
+  }
+});
+
 test("Grist : protéger aussi les appels au format de lecture dans un ancien état", () => {
   const etat = {
     messages: [
@@ -234,6 +262,7 @@ test("une entrée de reprise sans historique ne restitue aucun reçu, même en d
         { payload: { recu: prive } },
       ],
       rawEvent: prive,
+      tools: [{ name: "outil", description: prive }],
       forwardedProps: { cle: prive },
       context: [{ description: "reçu", value: prive }],
     },

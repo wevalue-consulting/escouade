@@ -3,6 +3,7 @@
 import type { BaseEvent, Message, RunAgentInput } from "@ag-ui/client";
 import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
+import { modelesDeLaReponse } from "./modeles-de-la-reponse";
 
 // #1175 : seuls les détails de la boîte de validations sont soumis au
 // contrôle des droits actuel. Le fil conserve la liaison avec la carte,
@@ -232,7 +233,22 @@ export function historiqueGrist(
       return { ...e, snapshot: instantane(e.snapshot) } as BaseEvent;
     return e;
   }
-  return { messages, evenement, instantane, reprisesNavigateur };
+  // La porte contrôle le flux actif après sa projection (#308, #352).
+  // Seul le nom du modèle lui est nécessaire. À la relecture ou à la
+  // reconnexion, même ce nom est inutile dans un événement RAW.
+  function evenementDuTour(source: BaseEvent): BaseEvent {
+    if (source.type !== "RAW") return evenement(source);
+    const [model] = modelesDeLaReponse(source);
+    return { type: source.type, event: model ? { model } : {} } as BaseEvent;
+  }
+
+  return {
+    messages,
+    evenement,
+    evenementDuTour,
+    instantane,
+    reprisesNavigateur,
+  };
 }
 
 // Un nouveau tour renvoie la copie de lecture. Elle ne doit pas écraser

@@ -854,7 +854,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         ...request,
         input: { ...request.input, messages, state, resume },
       };
-    return super.run(request).pipe(map(filtre.evenement));
+    return super.run(request).pipe(map(filtre.evenementDuTour));
   }
 
   /**

@@ -30,6 +30,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { count, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, of, toArray } from "rxjs";
+import { lecteurDesModeles } from "../src/admin/gate";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { createThreadReader } from "../src/channels/thread-status";
@@ -2170,6 +2171,81 @@ describe("« Réessayer » et « Régénérer » après une action du collègue 
     await runner.flush();
     expect(await stored(threadId)).toEqual(before);
   }, 30_000);
+});
+
+// #308, #352, #1175. La porte relève les modèles sur le flux HTTP du tour,
+// après la projection des événements du fournisseur par le runner.
+test("le contrôle du tour voit le modèle hors liste avant celui de fin de tour, sans aucune copie brute", async () => {
+  const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+  runners.push(runner);
+  const threadId = randomUUID();
+  const { handler } = mount(runner, { id: randomUUID() });
+  const prive = "contenu-prive-du-fournisseur";
+  reponsesEnAttente.set(threadId, ({ runId }) => [
+    { type: "RUN_STARTED", threadId, runId },
+    {
+      type: "RAW",
+      event: { model: "hors-liste", choices: [{ delta: prive }] },
+    },
+    {
+      type: "RAW",
+      event: {
+        type: "response.completed",
+        response: { model: "deuxieme", output: prive },
+      },
+    },
+    {
+      type: "RAW",
+      event: {
+        type: "message_start",
+        message: { model: "troisieme", content: prive },
+      },
+    },
+    {
+      type: "RAW",
+      event: {
+        type: "content_block_start",
+        content_block: {
+          type: "tool_use",
+          input: { model: "leurre", text: prive },
+        },
+      },
+    },
+    {
+      type: "RUN_FINISHED",
+      threadId,
+      runId,
+      usage: [{ model: "autorise", inputTokens: 41, outputTokens: 20 }],
+    },
+  ]);
+  try {
+    const tour = await say(handler, threadId, "Examine le dossier.");
+    expect(tour.status).toBe(200);
+    expect(tour.body).not.toContain(prive);
+    expect(tour.body).not.toContain("leurre");
+    expect(lecteurDesModeles()(tour.body)).toEqual([
+      "hors-liste",
+      "deuxieme",
+      "troisieme",
+      "autorise",
+    ]);
+    await runner.flush();
+    resetStore();
+    // Les relectures ne repassent pas par le contrôle du tour.
+    for (const lecture of [
+      await call(handler, `threads/${threadId}/events?agentId=echo`),
+      await connect(handler, threadId),
+    ]) {
+      expect(lecture.status).toBe(200);
+      expect(lecture.body).toContain("RUN_FINISHED");
+      expect(lecture.body).not.toContain(prive);
+      expect(lecture.body).not.toContain("hors-liste");
+    }
+  } finally {
+    reponsesEnAttente.delete(threadId);
+    await runner.flush();
+    await forget([threadId]);
+  }
 });
 
 test("Grist : relire le fil sans arguments ni reçu bruts, même à la reconnexion, puis le poursuivre sans perdre les preuves", async () => {
