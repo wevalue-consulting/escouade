@@ -400,6 +400,31 @@ export function callMethods(context: StoreContext) {
         }
       };
       const gristByService = scopedGrist && access.transport === "grist";
+      // #1129 : la clôture du permis enregistre le reçu. Elle ne donne pas
+      // le droit de le remettre si, entre-temps, le fil a perdu son service.
+      // Vérifier toutes les organisations, y compris pour la première remise.
+      const deliverGrist = async <
+        T extends { gristOrganizations?: readonly string[] },
+      >(
+        answer: T,
+      ) => {
+        const current = await gristOrganizationsOf(
+          input.actorId,
+          input.threadId,
+        ).catch(() => null);
+        if (
+          !Array.isArray(answer?.gristOrganizations) ||
+          !answer.gristOrganizations.length ||
+          !answer.gristOrganizations.every((id) => current?.includes(id))
+        ) {
+          return rejectService(
+            current
+              ? "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis."
+              : "Les accès aux organisations Grist n'ont pas pu être vérifiés. Le résultat n'a pas été remis.",
+          );
+        }
+        return { ...answer, recheckSourceService: true as const };
+      };
       const gristConnection = async () => {
         const base = { url: effectiveUrl(row, entry), signal: input.signal };
         const deployment = gristDeploymentFor();
@@ -1476,22 +1501,8 @@ export function callMethods(context: StoreContext) {
           note?: string;
           gristOrganizations?: readonly string[];
         };
-        if (gristByService) {
-          const current = await gristOrganizationsOf(
-            input.actorId,
-            input.threadId,
-          );
-          if (
-            !Array.isArray(answer?.gristOrganizations) ||
-            !answer.gristOrganizations.length ||
-            !answer.gristOrganizations.every((id) => current?.includes(id))
-          ) {
-            return rejectService(
-              "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis.",
-            );
-          }
-        }
-        return sourceService || gristByService
+        if (gristByService) return deliverGrist(answer);
+        return sourceService
           ? { ...answer, recheckSourceService: true }
           : answer;
       }
@@ -1739,6 +1750,10 @@ export function callMethods(context: StoreContext) {
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
         if (!result.accountGone && !result.actionNotAllowed) {
+          // Renvoyer la promesse sans l'attendre ici. Un refus de remise
+          // ne doit pas inscrire un échec de l'écriture déjà constatée.
+          if (gristByService && (!answer.isError || answer.gristOrganizations))
+            return deliverGrist(answer);
           return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }
             : answer;

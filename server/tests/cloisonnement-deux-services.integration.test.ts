@@ -3090,11 +3090,17 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     });
     const preuve = derniereLecture.gristOrganizations;
     expect(preuve?.length).toBe(1);
+    // #1129 : la personne garde accès à l'organisation commune après mutation.
+    // Cet accès ne suffit pas pour rendre un reçu portant aussi sur les finances.
+    const deuxOrganisations = await magasin.gristOrganizationsOf(financesA);
+    expect(deuxOrganisations).toHaveLength(2);
     try {
-      for (const { dejaExecute, retrait } of [
+      for (const { dejaExecute, retrait, partage } of [
         { dejaExecute: false, retrait: true },
         { dejaExecute: true, retrait: true },
         { dejaExecute: true, retrait: false },
+        { dejaExecute: true, retrait: true, partage: true },
+        { dejaExecute: true, retrait: false, partage: true },
       ]) {
         await affecter(financesA, [finances.service]);
         let cartes = 0;
@@ -3111,7 +3117,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
                     replay: {
                       text: "Écriture terminée.",
                       isError: false,
-                      gristOrganizations: preuve,
+                      gristOrganizations: partage ? deuxOrganisations : preuve,
                     },
                   }
                 : {}),
