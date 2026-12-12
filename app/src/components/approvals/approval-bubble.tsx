@@ -5,6 +5,16 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
+/** Rendre le focus à la carte sans cocher une réponse à la place de la personne. */
+export function focusApprovalChoice(section: HTMLElement | null) {
+  const checked = section?.querySelector<HTMLInputElement>(
+    'input[type="radio"]:checked',
+  );
+  (
+    checked ?? section?.querySelector<HTMLInputElement>('input[type="radio"]')
+  )?.focus();
+}
+
 /**
  * Escouade (#84, spec 03 §4) : la bulle de la première carte de validation.
  *
@@ -60,6 +70,12 @@ export function ApprovalBubble({
               </li>
             ))}
           </ul>
+          <p className="mt-2">
+            {t(
+              "Choisissez une réponse, puis confirmez-la avec le bouton. Au clavier, tapez son numéro puis appuyez sur Entrée.",
+              "Select an answer, then confirm it with the button. On the keyboard, press its number and then Enter.",
+            )}
+          </p>
           <p className="mt-2 text-muted-foreground">
             {t(
               `« ${denyLabel} » est sans conséquence : rien n'est fait, et vous pourrez toujours le redemander.`,

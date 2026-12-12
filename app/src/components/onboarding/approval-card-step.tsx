@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { type KeyboardEvent, useId, useRef, useState } from "react";
-import { ApprovalBubble } from "@/components/approvals/approval-bubble";
+import {
+  ApprovalBubble,
+  focusApprovalChoice,
+} from "@/components/approvals/approval-bubble";
 import { CHOICE_WORDS } from "@/components/approvals/inline-approval";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { ApprovalDecision } from "@/lib/approvals";
@@ -76,12 +79,10 @@ export function ExampleApprovalCard() {
     label: CHOICE_WORDS[choice].label,
     description: CHOICE_WORDS[choice].description,
   }));
-  /** Comme sur la vraie carte : le focus revient au choix coché. */
+  /** Comme sur la vraie carte, fermer la bulle ne choisit pas de réponse. */
   const close = () => {
     setBubbleOpen(false);
-    section.current
-      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
-      ?.focus();
+    focusApprovalChoice(section.current);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !bubbleOpen || event.defaultPrevented) return;
@@ -123,6 +124,7 @@ export function ExampleApprovalCard() {
           setAnswer(value as ApprovalDecision);
         }}
         options={options}
+        pickFirst={false}
         title={t(
           "Enregistrer le fichier compte-rendu.md dans votre espace de travail",
           "Save the file compte-rendu.md in your workspace",

@@ -224,6 +224,71 @@ describe("les validations Docs et Fichiers (#1049)", () => {
   });
 });
 
+describe("l'événement Microsoft 365 (#1087)", () => {
+  const tool = "microsoft-365/create_event";
+
+  test("le jour, les secondes et le décalage sont ceux reçus, même à la limite du jour UTC", () => {
+    for (const [value, expected] of [
+      ["2026-12-14T09:25:00+01:00", "14 décembre 2026 à 09:25 (UTC+01:00)"],
+      [
+        "2028-02-29T00:05:01.230+0545",
+        "29 février 2028 à 00:05:01.230 (UTC+05:45)",
+      ],
+      ["2026-12-31T23:59-03:30", "31 décembre 2026 à 23:59 (UTC-03:30)"],
+      ["2027-01-01T00:01:10Z", "1 janvier 2027 à 00:01:10 (UTC)"],
+    ]) {
+      const args = Object.freeze({ start: value, end: value });
+      expect(approvalDetails(args, "fr", tool).slice(-2)).toEqual([
+        { label: "Début", value: expected },
+        { label: "Fin", value: expected },
+      ]);
+    }
+  });
+
+  test("une date ambiguë ou invalide reste intacte, sans correction silencieuse", () => {
+    for (const start of [
+      "2026-12-14T09:25:00",
+      "2026-02-29T10:00Z",
+      "2026-01-01T24:00Z",
+      "2026-12-14T09:25:00-00:00",
+      "2026-12-14T09:25:00+25:00",
+      "demain",
+    ]) {
+      expect(approvalDetails({ start }, "fr", tool)).toContainEqual({
+        label: "Début",
+        value: start,
+      });
+    }
+  });
+
+  test("les arguments supplémentaires et les valeurs inattendues ne disparaissent pas", () => {
+    const args = Object.freeze({
+      teams: false,
+      attendees: "Ali+Test@exemple.test",
+      ref: "dossier",
+      constructor: null,
+      options: { mode: "perso" },
+      Objet: "autre",
+    });
+    expect(approvalDetails(args, "fr", tool)).toEqual([
+      { label: "Invités", value: args.attendees },
+      { label: "Lien Teams", value: "Non" },
+      { label: "Autre champ « ref »", value: "dossier" },
+      { label: "Autre champ « constructor »", value: "null" },
+      {
+        label: "Autre champ « options »",
+        value: JSON.stringify(args.options, null, 2),
+      },
+      { label: "Autre champ « Objet »", value: "autre" },
+    ]);
+    const original = [{ label: "Subject", value: "Point" }];
+    expect(approvalDetails({ subject: "Point" }, "en", tool)).toEqual(original);
+    expect(
+      approvalDetails({ subject: "Point" }, "fr", "autre/create_event"),
+    ).toEqual(original);
+  });
+});
+
 test("Grist montre les valeurs contrôlées et proposées sur la ligne de chaque colonne", () => {
   const args = {
     docId: "Suivi1",

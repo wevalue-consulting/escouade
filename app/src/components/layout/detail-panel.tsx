@@ -1,6 +1,7 @@
 import { IconX } from "@tabler/icons-react";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { DecisionsCovered } from "@/components/decisions/newest-decision";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { t } from "@/lib/i18n";
@@ -73,7 +74,9 @@ export function DetailPanel({
 
   return (
     <div ref={container} className="flex h-full min-h-0">
-      <div className="flex flex-1 min-w-0 flex-col">{children}</div>
+      <DecisionsCovered value={overlay && open}>
+        <div className="flex flex-1 min-w-0 flex-col">{children}</div>
+      </DecisionsCovered>
       {overlay ? (
         <Sheet
           open={open}

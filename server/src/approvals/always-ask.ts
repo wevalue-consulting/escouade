@@ -4,6 +4,7 @@ import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
 } from "@openbot/shared/approval-card-limits";
+import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
 import {
   APPROVAL_PREVIEW_CHARS,
@@ -36,8 +37,7 @@ import {
  *   l'action à la personne (`hand_off`) ;
  * - elle ne touche que les outils nommés : le brouillon (`create_draft`) n'est pas concerné.
  */
-export const ALWAYS_ASK_REASON =
-  "Une invitation part chez les invités dès que l'événement est créé : elle vous est soumise à chaque fois.";
+export const ALWAYS_ASK_REASON = INVITATION_REASON;
 
 export function alwaysAsks(
   candidate: Pick<ApprovalCandidate, "toolRef">,

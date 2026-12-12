@@ -1,11 +1,21 @@
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { ownApprovalTool } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import {
   ApprovalBubble,
+  focusApprovalChoice,
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
 import { ApprovalDetails } from "@/components/approvals/waiting";
@@ -15,6 +25,7 @@ import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
   type ApprovalDecision,
+  type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
 } from "@/lib/approvals";
@@ -22,7 +33,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
@@ -114,10 +125,78 @@ export const SUBJECT_CHOICE_WORDS: typeof CHOICE_WORDS = {
   },
 };
 
+// #1087 : après la décision, relire seulement l'aperçu conservé par le serveur,
+// jamais l'appel brut du modèle (avant masquage et préparation du texte).
+type ApprovalRequest = ApprovalInboxData["requests"][number];
+
+// L'identifiant fourni par le modèle peut être réutilisé dans un autre fil ou une
+// autre exécution. Le fil identifie ses appels et écarte les doublons avant tout affichage.
+type ApprovalScope = { threadId: string; tools: ReadonlyMap<string, string> };
+export const ApprovalScopeContext = createContext<ApprovalScope | undefined>(
+  undefined,
+);
+
+function forCall(
+  requests: readonly ApprovalRequest[],
+  scope: ApprovalScope | undefined,
+  toolCallId: string | undefined,
+) {
+  if (!toolCallId || !scope?.threadId) return undefined;
+  const name = scope.tools.get(toolCallId);
+  if (!name) return undefined;
+  const matches = requests.filter(
+    ({ action }) =>
+      action.threadId === scope.threadId && action.toolCallId === toolCallId,
+  );
+  if (name.startsWith("computer_"))
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === name &&
+      matches[0].status === "pending"
+      ? matches[0]
+      : undefined;
+  // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
+  // Une création Outlook, elle, doit correspondre à un unique appel de cet outil précis.
+  if (name === "mcp__microsoft-365__create_event")
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === MICROSOFT_EVENT
+      ? matches[0]
+      : undefined;
+  if (matches.some(({ action }) => action.toolRef === MICROSOFT_EVENT))
+    return undefined;
+  const pending = matches.filter((request) => request.status === "pending");
+  return pending.length === 1 ? pending[0] : undefined;
+}
+
+function reviewedEvent(request: ApprovalRequest) {
+  return (
+    request.status === "completed" &&
+    request.action.toolRef === MICROSOFT_EVENT &&
+    locale() === "fr"
+  );
+}
+
+function EventReview({ request }: { request: ApprovalRequest }) {
+  return (
+    <details className="my-1.5 min-w-0 text-sm">
+      <summary className="cursor-pointer">
+        {t("Relire l'événement proposé", "Review the proposed event")}
+      </summary>
+      <ApprovalDetails
+        args={request.action.args}
+        toolRef={request.action.toolRef}
+        className="mt-1"
+      />
+    </details>
+  );
+}
+
 export function InlineApproval({
+  approvalId,
   toolCallId,
   fallback,
 }: {
+  /** Une demande explicitement choisie dans la liste d'attente, hors du fil. */
+  approvalId?: string;
   toolCallId?: string;
   fallback: ReactNode;
 }) {
@@ -145,23 +224,45 @@ export function InlineApproval({
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
    */
-  const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
+  const scope = useContext(ApprovalScopeContext);
+  const resolveRequest = (requests: readonly ApprovalRequest[]) =>
+    approvalId
+      ? requests.find(
+          (candidate) =>
+            candidate.id === approvalId && candidate.status === "pending",
+        )
+      : forCall(requests, scope, toolCallId);
+  const request = resolveRequest(inbox.data?.requests ?? []);
+  const pendingId = request?.status === "pending" ? request.id : undefined;
+  type Answer = { id: string; choice: ApprovalDecision };
+  const [answer, setAnswer] = useState<Answer>();
+  const answered = answer?.id === pendingId ? answer?.choice : undefined;
   const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
-      setAnswered(choice);
+    mutationFn: async ({ id, choice }: Answer) => {
+      // La boîte peut déjà avoir changé avant que React n'actualise la carte.
+      // Ne jamais appliquer le choix à une autre demande du même appel.
+      const current = resolveRequest(
+        cache.getQueryData(approvalInboxOptions().queryKey)?.requests ?? [],
+      );
+      if (
+        !id ||
+        answer?.id === id ||
+        current?.id !== id ||
+        current.status !== "pending"
+      )
+        return null;
+      await decideApproval(id, choice);
+      return { toolCallId: current.action.toolCallId };
+    },
+    onSuccess: (action, sent) => {
+      if (!action) return;
+      setAnswer(sent);
       if (notYetExplained) explained.mutate();
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
-      if (toolCallId) noteWatched(toolCallId);
+      if (action.toolCallId) noteWatched(action.toolCallId);
       return cache.invalidateQueries({ queryKey: ["approvals"] });
     },
   });
-  const request = toolCallId
-    ? inbox.data?.requests.find(
-        (candidate) => candidate.action.toolCallId === toolCallId,
-      )
-    : undefined;
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -173,7 +274,7 @@ export function InlineApproval({
    */
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
-  const pending = request?.status === "pending";
+  const pending = Boolean(pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -200,13 +301,11 @@ export function InlineApproval({
     bubbleId,
     pending && Boolean(request) && notYetExplained && !bubbleClosed,
   );
-  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient au choix de la carte. */
+  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
     setBubbleClosed(true);
     explained.mutate();
-    section.current
-      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
-      ?.focus();
+    focusApprovalChoice(section.current);
   };
   const closeRef = useRef(closeBubble);
   closeRef.current = closeBubble;
@@ -224,8 +323,9 @@ export function InlineApproval({
   }, [bubble]);
   return (
     <>
-      {/* The card leaves by folding away; what is left behind is the tool's own line. */}
-      <AnimatePresence initial={false}>
+      {/* Seule une vraie réponse garde la carte pendant son repli. Toute
+          autre disparition ou substitution retire ses raccourcis aussitôt. */}
+      <AnimatePresence key={pendingId ?? answer?.id} initial={false}>
         {pending && request ? (
           <motion.section
             aria-label={t(
@@ -271,15 +371,29 @@ export function InlineApproval({
               }
               caption={
                 (request.action.policy
-                  ? approvalReasonForPerson(request.action.policy)
+                  ? approvalReasonForPerson(
+                      request.action.policy,
+                      request.action,
+                    )
                   : undefined) ??
                 (handOff
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
                   : undefined)
               }
+              createdAt={request.createdAt}
               describedBy={bubble ? bubbleId : undefined}
-              error={decision.error?.message ?? null}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              error={
+                decision.variables?.id === request.id
+                  ? decision.error?.message
+                  : null
+              }
+              pickFirst={false}
+              onSubmit={(value) =>
+                decision.mutate({
+                  id: request.id,
+                  choice: value as ApprovalDecision,
+                })
+              }
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
@@ -303,13 +417,18 @@ export function InlineApproval({
                   }
                 : {})}
               options={options}
-              submitting={decision.isPending}
+              submitting={
+                decision.isPending && decision.variables.id === request.id
+              }
               title={title.charAt(0).toUpperCase() + title.slice(1)}
             />
           </motion.section>
         ) : null}
       </AnimatePresence>
       {pending ? null : fallback}
+      {request && reviewedEvent(request) ? (
+        <EventReview key={request.id} request={request} />
+      ) : null}
     </>
   );
 }
@@ -321,18 +440,18 @@ export function InlineApproval({
  */
 export function ConversationApprovals({ threadId }: { threadId: string }) {
   const inbox = useQuery(approvalInboxOptions());
-  const ids = (inbox.data?.requests ?? []).flatMap((request) =>
-    request.status === "pending" &&
-    request.action.threadId === threadId &&
-    request.action.toolCallId
-      ? [request.action.toolCallId]
-      : [],
+  const waiting = (inbox.data?.requests ?? []).filter(
+    ({ status, action }) =>
+      status === "pending" && action.threadId === threadId && action.toolCallId,
   );
-  if (ids.length === 0) return null;
+  if (!waiting.length) return null;
+  // La boîte arrive par date décroissante. Inverser la copie filtrée
+  // pour afficher la plus récente en bas, comme dans le fil.
+  waiting.reverse();
   return (
     <div className="space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
+      {waiting.map(({ id }) => (
+        <InlineApproval key={id} approvalId={id} fallback={null} />
       ))}
     </div>
   );
@@ -342,7 +461,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * The pending approvals for a group of tool calls, for a transcript that draws those calls itself
  * rather than through each tool's renderer: the browser-activity group folds every click and field
  * into one collapsed line, so a card inside a step would never be seen. Drawn beside the group,
- * outside the fold, one card per waiting call; nothing at all when none is waiting.
+ * outside the fold, one card per waiting call. A completed Outlook proposal can be reread here too.
  */
 export function PendingApprovals({
   toolCallIds,
@@ -350,20 +469,15 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const inbox = useQuery(approvalInboxOptions());
-  const waiting = new Set(
-    (inbox.data?.requests ?? [])
-      .filter((request) => request.status === "pending")
-      .flatMap((request) =>
-        request.action.toolCallId ? [request.action.toolCallId] : [],
-      ),
-  );
-  const ids = toolCallIds.filter((id) => waiting.has(id));
-  if (ids.length === 0) return null;
-  return (
-    <div className="mt-2 space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
-      ))}
-    </div>
-  );
+  const scope = useContext(ApprovalScopeContext);
+  const cards = toolCallIds.flatMap((id) => {
+    const request = forCall(inbox.data?.requests ?? [], scope, id);
+    if (!request) return [];
+    if (reviewedEvent(request))
+      return [<EventReview key={request.id} request={request} />];
+    return request.status === "pending"
+      ? [<InlineApproval key={id} toolCallId={id} fallback={null} />]
+      : [];
+  });
+  return cards.length ? <div className="mt-2 space-y-2">{cards}</div> : null;
 }

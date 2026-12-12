@@ -1,10 +1,28 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
-import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotChatView,
+  CopilotKitProvider,
+} from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConversationApprovals } from "@/components/approvals/inline-approval";
+import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ApprovalCard } from "@/components/gallery/decisions";
+import { ActiveBotProvider } from "@/lib/copilot/active-bot";
+import { chatLabels } from "@/lib/copilot/chat-labels";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -20,11 +38,13 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
+const decisions: { path: string; decision: string }[] = [];
+let firstDecision: Promise<Response> | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.fetch = Object.assign(
-    async (input: Parameters<typeof fetch>[0]) => {
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
         typeof input === "string"
           ? input
@@ -33,6 +53,14 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (init?.method === "POST" && url.pathname.endsWith("/decision")) {
+        decisions.push({
+          path: url.pathname,
+          decision: JSON.parse(String(init.body)).decision,
+        });
+        if (decisions.length === 1 && firstDecision) return firstDecision;
+        return Response.json({});
+      }
       if (url.pathname === "/api/approvals")
         return Response.json({
           enabled: false,
@@ -51,6 +79,9 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   inbox = [];
+  decisions.length = 0;
+  firstDecision = undefined;
+  setLocale("en");
 });
 
 afterAll(async () => {
@@ -86,11 +117,16 @@ const invited: Message[] = [
   },
 ];
 
-function draw() {
+function draw(messages: Message[] = invited, threadId = "thread-1") {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider>
-        <ChatTranscript busy={false} messages={invited} restoring={false} />
+        <ChatTranscript
+          threadId={threadId}
+          busy={false}
+          messages={messages}
+          restoring={false}
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -182,3 +218,754 @@ test("with nothing waiting, the call is the line it always was", async () => {
     view.queryByRole("region", { name: "Waiting for your approval" }),
   ).toBeNull();
 });
+
+// #1087 : l'identifiant d'appel n'est unique qu'au sein d'une exécution.
+const event = (threadId: string, subject: string, status = "completed") => ({
+  id: subject,
+  status,
+  createdAt: "2026-12-12T10:00:00Z",
+  action: {
+    threadId,
+    toolCallId: CALL,
+    toolRef: "microsoft-365/create_event",
+    scope: "microsoft-365",
+    args: { subject, attendees: ["alice@example.test"] },
+    policy: { behaviour: "ask", closed: true, reason: "Invitation" },
+  },
+});
+
+function transcript(
+  requests: unknown[],
+  tool = "create_event",
+  grouped = false,
+  threadId = "thread-1",
+) {
+  setLocale("fr");
+  inbox = requests;
+  queryClient.setQueryData(["approvals"], { requests });
+  return draw(
+    [
+      {
+        id: "m",
+        role: "assistant",
+        content: "",
+        toolCalls: [tool, ...(grouped ? ["list_events"] : [])].map(
+          (name, index) => ({
+            id: index ? "other" : CALL,
+            type: "function",
+            function: { name: `mcp__microsoft-365__${name}`, arguments: "{}" },
+          }),
+        ),
+      },
+    ],
+    threadId,
+  );
+}
+
+test("un groupe ne relit que l'événement de son fil malgré un même identifiant d'appel", () => {
+  const view = transcript(
+    [event("thread-2", "Autre fil"), event("thread-1", "Ce fil")],
+    "create_event",
+    true,
+  );
+  expect(view.getByText("Ce fil")).toBeTruthy();
+  expect(view.queryByText("Autre fil")).toBeNull();
+});
+
+for (const status of ["pending", "completed"]) {
+  for (const [thread, tool] of [
+    ["thread-2", "create_event"],
+    ["thread-1", "list_events"],
+    ["thread-2", "list_events"],
+  ]) {
+    test(`pas de carte ${status} d'un autre fil ou outil (${thread}, ${tool})`, () => {
+      const view = transcript([event(thread, "Réservé", status)], tool);
+      expect(view.queryByText("Réservé")).toBeNull();
+      expect(view.queryAllByRole("radio")).toHaveLength(0);
+    });
+  }
+}
+test("deux validations d'un même appel dans le même fil ne sont pas départagées au hasard", () => {
+  const view = transcript([
+    event("thread-1", "Première"),
+    event("thread-1", "Seconde"),
+  ]);
+  expect(view.queryByText("Relire l'événement proposé")).toBeNull();
+});
+
+test("un fil absent ne permet aucune relecture", () => {
+  const view = transcript(
+    [event("thread-1", "Confidentiel")],
+    "create_event",
+    false,
+    "",
+  );
+  expect(view.queryByText("Confidentiel")).toBeNull();
+});
+
+test("une carte en attente se rattache à la bonne création dans le groupe", () => {
+  const view = transcript(
+    [
+      event("thread-2", "Autre fil", "pending"),
+      event("thread-1", "Ce fil", "pending"),
+    ],
+    "create_event",
+    true,
+  );
+  expect(view.getByText("Ce fil")).toBeTruthy();
+  expect(view.queryByText("Autre fil")).toBeNull();
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+});
+
+test("une même étape répétée dans le fil ne peut pas recevoir une carte sans ambiguïté", () => {
+  setLocale("fr");
+  inbox = [event("thread-1", "Confidentiel")];
+  queryClient.setQueryData(["approvals"], { requests: inbox });
+  const view = draw(
+    ["premier", "second"].map(
+      (id): Message => ({
+        id,
+        role: "assistant",
+        content: id,
+        toolCalls: [
+          {
+            id: `list-${id}`,
+            type: "function",
+            function: {
+              name: "mcp__microsoft-365__list_events",
+              arguments: "{}",
+            },
+          },
+          {
+            id: CALL,
+            type: "function",
+            function: {
+              name: "mcp__microsoft-365__create_event",
+              arguments: "{}",
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  expect(view.queryByText("Confidentiel")).toBeNull();
+});
+
+// /bot confie les appels au SDK, sans passer par les lignes de ChatTranscript.
+const command = (threadId: string, id: string) => ({
+  id,
+  status: "pending",
+  createdAt: "2026-12-11T00:00:00Z",
+  action: {
+    threadId,
+    toolCallId: CALL,
+    toolRef: "computer_run_command",
+    botId: "assistant",
+    scope: "workspace",
+    effect: "write",
+    args: { command: `echo ${id}` },
+    policy: { behaviour: "ask", source: "default", reason: "Review required" },
+  },
+});
+
+const commandMessage = (id: string, callId = CALL): Message => ({
+  id,
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id: callId,
+      type: "function",
+      function: {
+        name: "computer_run_command",
+        arguments: JSON.stringify({ command: "echo hello" }),
+      },
+    },
+  ],
+});
+
+function bot(messages: Message[]) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <ActiveBotProvider>
+          <ComputerTools />
+          <CopilotChatConfigurationProvider
+            labels={chatLabels()}
+            threadId="thread-1"
+          >
+            <CopilotChatView
+              isRunning={false}
+              messages={messages}
+              messageView={BotMessageView}
+            />
+          </CopilotChatConfigurationProvider>
+        </ActiveBotProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>
+  );
+}
+
+async function direct(
+  requests: unknown[],
+  messages = [commandMessage("first")],
+) {
+  inbox = requests;
+  queryClient.setQueryData(["approvals"], { requests });
+  // Enregistrer les outils avant de restituer les messages du fil.
+  const view = render(bot([]));
+  await settleReactWork();
+  view.rerender(bot(messages));
+  await settleReactWork();
+  return view;
+}
+
+test("/bot propose les quatre réponses de son fil puis écarte un appel devenu ambigu", async () => {
+  const view = await direct([
+    command("thread-2", "privé"),
+    command("thread-1", "ici"),
+  ]);
+  expect(
+    view.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual([
+    "Allow once",
+    "Allow for this conversation",
+    "Always allow here",
+    "Deny",
+  ]);
+  expect(view.getByText("echo ici")).toBeTruthy();
+  expect(view.queryByText("echo privé")).toBeNull();
+
+  view.rerender(bot([commandMessage("first"), commandMessage("second")]));
+  await settleReactWork();
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.queryByText("echo ici")).toBeNull();
+});
+
+test("/bot ne reprend jamais la seule demande d'un autre fil", async () => {
+  const view = await direct([command("thread-2", "privé")]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.queryByText("echo privé")).toBeNull();
+});
+
+test("/bot écarte deux demandes pour le même appel dans le fil", async () => {
+  const view = await direct([
+    command("thread-1", "un"),
+    command("thread-1", "deux"),
+  ]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+// Le SDK dédoublonne les appels d'un même message avant de mémoriser sa ligne.
+// Elle semble inchangée, mais la carte doit suivre les appels du fil d'origine.
+for (const args of ["", JSON.stringify({ command: "echo autre" })]) {
+  const message = commandMessage("first");
+  const call = message.role === "assistant" && message.toolCalls?.[0];
+  if (!call) throw new Error("Appel manquant");
+  const extra = { ...call, function: { ...call.function, arguments: args } };
+  const duplicate: Message = { ...message, toolCalls: [call, extra] };
+
+  test(`/bot retire les choix dès qu'un doublon rejoint le même message (${args || "rejeu"})`, async () => {
+    const view = await direct([command("thread-1", "ici")], [message]);
+    expect(view.queryAllByRole("radio")).toHaveLength(4);
+    view.rerender(bot([duplicate]));
+    await settleReactWork();
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(view.queryByText("echo ici")).toBeNull();
+  });
+
+  test(`/bot rétablit les choix dès que le doublon disparaît du même message (${args || "rejeu"})`, async () => {
+    const view = await direct([command("thread-1", "ici")], [duplicate]);
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    view.rerender(bot([message]));
+    await settleReactWork();
+    expect(view.queryAllByRole("radio")).toHaveLength(4);
+    expect(view.getByText("echo ici")).toBeTruthy();
+  });
+}
+
+test("/bot écarte une demande du fil portant sur un autre outil", async () => {
+  const request = command("thread-1", "ici");
+  request.action.toolRef = "computer_click";
+  const view = await direct([request]);
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+// Les appels ne changent pas. Seule la boîte de validations est actualisée.
+async function updateInbox(requests: unknown[], beforeRender?: () => void) {
+  inbox = requests;
+  await act(async () => {
+    queryClient.setQueryData(["approvals"], { requests });
+    beforeRender?.();
+    // Laisser TanStack Query notifier ses abonnés.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+for (const surface of ["canal", "groupe", "/bot"]) {
+  const request = (id: string) =>
+    surface !== "/bot"
+      ? event("thread-1", id, "pending")
+      : command("thread-1", id);
+  const open = async () => {
+    const view =
+      surface !== "/bot"
+        ? transcript([request("first")], "create_event", surface === "groupe")
+        : await direct([request("first")]);
+    await settleReactWork();
+    return view;
+  };
+
+  test(`${surface} : aucune décision au clavier pendant le retrait d'une carte devenue ambiguë`, async () => {
+    const view = await open();
+    const user = userEvent.setup({ document });
+    expect(view.getAllByRole("radio").length).toBeGreaterThan(0);
+    await updateInbox([request("first"), request("second")]);
+    await user.keyboard("1{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+  });
+
+  test(`${surface} : une actualisation juste avant Entrée invalide le choix affiché`, async () => {
+    await open();
+    const user = userEvent.setup({ document });
+    await user.keyboard("2");
+    await updateInbox([request("first"), request("second")], () => {
+      fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+    });
+    expect(decisions).toEqual([]);
+  });
+
+  for (const transition of ["directe", "boîte vide", "ambiguïté"]) {
+    test(`${surface} : un refus ne passe pas à la carte suivante (transition ${transition})`, async () => {
+      const view = await open();
+      const user = userEvent.setup({ document });
+      await user.keyboard(surface === "/bot" ? "4" : "2");
+      expect(
+        (view.getByRole("radio", { checked: true }) as HTMLInputElement).value,
+      ).toBe("deny");
+      if (transition !== "directe") {
+        await updateInbox(
+          transition === "boîte vide"
+            ? []
+            : [request("first"), request("second")],
+        );
+        expect(view.queryAllByRole("radio")).toHaveLength(0);
+      }
+      await updateInbox([request("second")]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      await user.keyboard("{Enter}");
+      expect(decisions).toEqual([]);
+      await user.keyboard("1{Enter}");
+      await view.findAllByText(/Allowed once|Autorisé une fois/);
+      await updateInbox([]);
+      // La carte qui vient de recevoir une réponse se replie sans accepter de nouvelle décision.
+      await user.keyboard("2{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/second/decision", decision: "allow_once" },
+      ]);
+    });
+  }
+}
+
+for (const surface of ["canal", "groupe", "/bot", "panneau"]) {
+  const request = (id: string) => {
+    const item =
+      surface === "/bot"
+        ? command("thread-1", id)
+        : event("thread-1", id, "pending");
+    item.action.toolCallId = id;
+    return item;
+  };
+  const first = request("first");
+  const second = request("second");
+  async function openPair(requests: unknown[]) {
+    const ids = ["first", "second"];
+    if (surface === "/bot")
+      return direct(
+        requests,
+        ids.map((id) => commandMessage(id, id)),
+      );
+    setLocale("fr");
+    inbox = requests;
+    queryClient.setQueryData(["approvals"], { requests });
+    if (surface === "panneau")
+      return render(
+        <QueryClientProvider client={queryClient}>
+          <ConversationApprovals threadId="thread-1" />
+        </QueryClientProvider>,
+      );
+    const call = (id: string) => ({
+      id,
+      type: "function" as const,
+      function: { name: "mcp__microsoft-365__create_event", arguments: "{}" },
+    });
+    return draw(
+      surface === "groupe"
+        ? [
+            {
+              id: "m",
+              role: "assistant",
+              content: "",
+              toolCalls: ids.map(call),
+            },
+          ]
+        : ids.map((id) => ({
+            id,
+            role: "assistant",
+            content: id,
+            toolCalls: [call(id)],
+          })),
+    );
+  }
+  test(`${surface} : un chiffre sur le bouton radio de la première carte reste sur cette carte quand une autre arrive`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.click(view.getAllByRole("radio")[0] as HTMLElement);
+    const radio = view.getByRole("radio", { checked: true });
+    radio.focus();
+    await updateInbox([second, first]);
+    expect(document.activeElement).toBe(radio);
+    await user.keyboard(surface === "/bot" ? "4{Enter}" : "2{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/first/decision", decision: "deny" },
+    ]);
+  });
+
+  test(`${surface} : si la carte ciblée disparaît, Entrée ne valide pas le choix antérieur de la carte la plus récente`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const radio = view.getAllByRole("radio")[0];
+    if (!radio) throw new Error("Choix absent");
+    await updateInbox([second, first]);
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    expect(view.getByRole("radio", { checked: true })).not.toBe(radio);
+    radio.focus();
+    await user.keyboard(surface === "/bot" ? "4" : "2");
+    await updateInbox([second]);
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+  });
+
+  test(`${surface} : le refus au clavier reste sur la nouvelle carte quand le bouton de la précédente a le focus`, async () => {
+    const view = await openPair([first]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    const button = view.getByRole("button", {
+      name: /Allow once|Autoriser une fois/,
+    });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await updateInbox([first, second]);
+    await user.keyboard(surface === "/bot" ? "4" : "2");
+    expect(
+      view
+        .getAllByRole("radio", { checked: true })
+        .map((x) => x.getAttribute("value")),
+    ).toContain("deny");
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([
+      { path: "/api/approvals/second/decision", decision: "deny" },
+    ]);
+  });
+
+  for (const together of [false, true]) {
+    test(`${surface} : Entrée après un refus ne confirme pas une autre demande (${together ? "cartes simultanées" : "appels distincts"})`, async () => {
+      const view = await openPair([together ? second : first]);
+      await settleReactWork();
+      const user = userEvent.setup({ document });
+      if (together) {
+        // Même si une réponse était déjà cochée sur la carte qui reprendra les raccourcis.
+        await user.keyboard("1");
+        expect(
+          (view.getByRole("radio", { checked: true }) as HTMLInputElement)
+            .value,
+        ).toBe("allow_once");
+        await updateInbox([first, second]);
+        expect(view.getAllByRole("radio")).toHaveLength(
+          surface === "/bot" ? 8 : 4,
+        );
+      }
+      await user.keyboard(surface === "/bot" ? "4" : "2");
+      expect(
+        view
+          .getAllByRole("radio", { checked: true })
+          .map((r) => r.getAttribute("value")),
+      ).toContain("deny");
+      await updateInbox([{ ...first, status: "completed" }, second]);
+      expect(view.getAllByRole("radio").length).toBeGreaterThan(0);
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      await user.keyboard("1{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/second/decision", decision: "allow_once" },
+      ]);
+    });
+  }
+}
+
+test("depuis les détails, seul le chiffre 2 choisit le refus, y compris avec Maj en AZERTY", async () => {
+  const view = transcript([event("thread-1", "first", "pending")]);
+  await settleReactWork();
+  const details = view.getByRole("region", { name: /Détails de l.événement/ });
+  details.focus();
+  for (const [key, shiftKey] of [
+    ["é", false],
+    ["@", true],
+  ] as const) {
+    fireEvent.keyDown(details, { key, code: "Digit2", shiftKey });
+    fireEvent.keyUp(details, { key, code: "Digit2", shiftKey });
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  }
+  fireEvent.keyDown(details, { key: "2", code: "Digit2", shiftKey: true });
+  await settleReactWork();
+  expect(
+    view.getByRole("radio", { checked: true }).getAttribute("value"),
+  ).toEqual("deny");
+  expect(document.activeElement).toBe(
+    view.getByRole("radio", { checked: true }),
+  );
+  expect(decisions).toEqual([]);
+});
+
+for (const initial of ["1", "2", "3"]) {
+  for (const shiftKey of [false, true]) {
+    test(`panneau : la touche 4 après l'arrivée de l'invitation ne confirme pas le choix ${initial} sur la commande (Maj ${shiftKey})`, async () => {
+      setLocale("fr");
+      const first = command("thread-1", "commande");
+      const second = event("thread-1", "invitation", "pending");
+      second.action.toolCallId = "invitation";
+      await updateInbox([first]);
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <ConversationApprovals threadId="thread-1" />
+        </QueryClientProvider>,
+      );
+      const user = userEvent.setup({ document });
+      view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+      await user.keyboard(initial);
+      await user.tab();
+      const button = view.getByRole("button");
+      expect(document.activeElement).toBe(button);
+      await updateInbox([second, first]);
+      expect(document.activeElement).toBe(button);
+      fireEvent.keyDown(button, { key: "4", code: "Digit4", shiftKey });
+      fireEvent.keyUp(button, { key: "4", code: "Digit4", shiftKey });
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      expect(button.hasAttribute("disabled")).toBe(true);
+      expect(button.textContent).toBe("Choisir une réponse");
+      expect(document.activeElement).toBe(view.getAllByRole("radio")[3]);
+      await user.keyboard("4{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/commande/decision", decision: "deny" },
+      ]);
+    });
+  }
+}
+
+for (const key of ["0", "3", "9"]) {
+  test(`depuis le document, ${key} hors plage annule l'autorisation avant Entrée`, async () => {
+    const view = transcript([event("thread-1", "invitation", "pending")]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    expect(document.activeElement).toBe(document.body);
+    expect(
+      view.getByRole("radio", { checked: true }).getAttribute("value"),
+    ).toBe("allow_once");
+    await user.keyboard(`${key}{Enter}`);
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  });
+}
+
+for (const surface of ["canal", "groupe", "panneau"]) {
+  for (const change of ["erreur de refus", "chargement tardif"]) {
+    test(`${surface} : après ${change} de la commande, 2 refuse toujours l'invitation plus récente`, async () => {
+      setLocale("fr");
+      const older = command("thread-1", "commande");
+      const recent = event("thread-1", "invitation", "pending");
+      recent.action.toolCallId = recent.id;
+      const requests = [recent, older];
+      await updateInbox(change === "chargement tardif" ? [recent] : requests);
+      const run = commandMessage("first");
+      if (run.role !== "assistant") throw new Error("Commande absente");
+      const invite = {
+        id: recent.id,
+        type: "function" as const,
+        function: { name: "mcp__microsoft-365__create_event", arguments: "{}" },
+      };
+      const view =
+        surface === "panneau"
+          ? render(
+              <QueryClientProvider client={queryClient}>
+                <ConversationApprovals threadId="thread-1" />
+              </QueryClientProvider>,
+            )
+          : draw(
+              surface === "groupe"
+                ? [{ ...run, toolCalls: [...(run.toolCalls ?? []), invite] }]
+                : [
+                    { ...run, content: "Commande" },
+                    {
+                      id: "second",
+                      role: "assistant",
+                      content: "Réunion",
+                      toolCalls: [invite],
+                    },
+                  ],
+            );
+      const user = userEvent.setup({ document });
+      await settleReactWork();
+      if (change === "chargement tardif") {
+        expect(view.getAllByRole("radio")).toHaveLength(2);
+        await updateInbox(requests);
+      } else {
+        const response = Promise.withResolvers<Response>();
+        firstDecision = response.promise;
+        view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+        await user.keyboard("4{Enter}");
+        await view.findByRole("button", { name: "Envoi…" });
+        response.resolve(
+          Response.json({ error: "Indisponible" }, { status: 503 }),
+        );
+        await view.findByRole("alert");
+        expect(decisions).toHaveLength(1);
+      }
+      expect(view.getAllByRole("radio")).toHaveLength(6);
+      await user.click(view.getByText("Invitation"));
+      await user.keyboard("2{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        ...(change === "erreur de refus"
+          ? [{ path: "/api/approvals/commande/decision", decision: "deny" }]
+          : []),
+        { path: "/api/approvals/invitation/decision", decision: "deny" },
+      ]);
+    });
+  }
+}
+
+test("à date identique avec deux numéros de refus, il faut cibler une carte", async () => {
+  setLocale("fr");
+  const invitation = event("thread-1", "invitation", "pending");
+  invitation.action.toolCallId = invitation.id;
+  const terminal = {
+    ...command("thread-1", "commande"),
+    createdAt: invitation.createdAt,
+  };
+  await updateInbox([invitation]);
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <ConversationApprovals threadId="thread-1" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await settleReactWork();
+  await user.keyboard("1");
+  expect(view.getByRole("radio", { checked: true }).getAttribute("value")).toBe(
+    "allow_once",
+  );
+  await updateInbox([invitation, terminal]);
+  expect(view.getAllByRole("radio")).toHaveLength(6);
+  await user.keyboard("2{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([]);
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  view.getByRole("region", { name: /Détails de l.événement/ }).focus();
+  await user.keyboard("2{Enter}");
+  await settleReactWork();
+  expect(decisions).toEqual([
+    { path: "/api/approvals/invitation/decision", decision: "deny" },
+  ]);
+});
+
+for (const shiftKey of [true, false])
+  test(`une ancienne invitation n'attribue pas le raccourci de refus de la galerie à une commande (Maj ${shiftKey})`, async () => {
+    setLocale("fr");
+    const answers: unknown[] = [];
+    const old = event("thread-1", "invitation", "pending");
+    old.action.toolCallId = old.id;
+    const recent = {
+      ...command("thread-1", "commande"),
+      createdAt: "2026-12-12T10:01:00Z",
+    };
+    await updateInbox([recent]);
+    const run = commandMessage("first");
+    if (run.role !== "assistant") throw new Error("Commande absente");
+    run.content = "Commande";
+    const invite: Message = {
+      id: "second",
+      role: "assistant",
+      content: "Réunion",
+      toolCalls: [
+        {
+          id: old.id,
+          type: "function",
+          function: {
+            name: "mcp__microsoft-365__create_event",
+            arguments: "{}",
+          },
+        },
+      ],
+    };
+    const app = (showQuestion: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider>
+          <ChatTranscript
+            threadId="thread-1"
+            busy={false}
+            messages={[invite, run]}
+            restoring={false}
+          />
+          {showQuestion ? (
+            <ApprovalCard
+              status="executing"
+              result={undefined}
+              args={{ title: "Rembourser ?", summary: "Confirmer." }}
+              respond={async (a) => {
+                answers.push(a);
+              }}
+            />
+          ) : null}
+        </CopilotKitProvider>
+      </QueryClientProvider>
+    );
+    const view = render(app(false));
+    await settleReactWork();
+    view.rerender(app(true));
+    await settleReactWork();
+    await updateInbox([recent, old]);
+    await settleReactWork();
+    expect(view.getAllByRole("radio")).toHaveLength(9);
+    expect(document.activeElement).toBe(document.body);
+    const digit = { key: "2", code: "Digit2", shiftKey };
+    fireEvent.keyDown(document.body, digit);
+    fireEvent.keyUp(document.body, digit);
+    const user = userEvent.setup({ document });
+    await user.keyboard("{Enter}");
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(answers).toEqual([]);
+    view.getByRole("radio", { name: "Valider" }).focus();
+    await user.keyboard("2{Enter}");
+    await settleReactWork();
+    expect(answers).toEqual([{ decision: "declined" }]);
+    expect(decisions).toEqual([]);
+  });

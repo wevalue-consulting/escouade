@@ -1,14 +1,23 @@
 import { IconCheck } from "@tabler/icons-react";
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
 import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { useNewestDecision } from "./newest-decision";
+import { DecisionsCovered, useNewestDecision } from "./newest-decision";
 
 /** One answer a person can give. */
 export type DecisionOption = {
@@ -39,12 +48,12 @@ const COLLAPSE_SECONDS = 0.22;
  * asking before a Bot uses an app.
  *
  * Laid out as T3 Code lays out its questions: the answers are rows, each with what it does under
- * it, the first picked to start with, and one button at the bottom right that sends the picked one
+ * it, the first picked only for questions, and one button at the bottom right that sends the picked one
  * and is named for it, so it always says what pressing it will do. Where the Bot can take words
  * instead of a choice, the last row is a field for them.
  *
- * THE KEYBOARD. 1 to 9 pick a row and Enter sends it, as in T3 Code, but only on the newest card
- * that is waiting (`useNewestDecision`), so two cards never both take a key, and never while the
+ * THE KEYBOARD. 1 to 9 pick a row and Enter sends it. An approval's focused details or radio
+ * take precedence over the newest waiting card (`useNewestDecision`). Never take a key while the
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
  * the message box keeps every digit). The rows are native radios, so Up and Down move between them.
  *
@@ -61,10 +70,14 @@ export function DecisionCard({
   other,
   answer,
   onSubmit,
+  pickFirst = true,
   submitting = false,
   error,
   describedBy,
+  createdAt,
 }: {
+  /** Date de la demande de validation, indépendante de son arrivée dans le fil. */
+  createdAt?: string;
   title: string;
   /** One line under the title: why this is being asked. */
   caption?: ReactNode;
@@ -76,6 +89,8 @@ export function DecisionCard({
   /** Set once answered. */
   answer?: DecisionAnswer;
   onSubmit: (value: string, text: string) => void;
+  /** Questions start on the first answer. Approvals always require an explicit choice. */
+  pickFirst?: boolean;
   /** An answer is on its way: everything holds still. */
   submitting?: boolean;
   error?: string | null;
@@ -87,43 +102,227 @@ export function DecisionCard({
 }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
-  const [picked, setPicked] = useState(options[0]?.value ?? OTHER);
+  const [picked, setPicked] = useState(
+    pickFirst ? (options[0]?.value ?? OTHER) : undefined,
+  );
   const [text, setText] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
   const waiting = !answer;
-  const keyed = useNewestDecision(id, waiting && !submitting);
+  const denyIndex = options.findIndex((option) => option.value === "deny");
+  const denyKey =
+    !pickFirst && denyIndex >= 0 ? String(denyIndex + 1) : undefined;
+  // Pendant l'envoi, garder sa place sans transmettre ses raccourcis à
+  // une autre carte dont le même chiffre peut autoriser une action.
+  const newest = useNewestDecision(id, waiting, {
+    approval: !pickFirst,
+    denyKey,
+    createdAt,
+  });
+  const keyed = waiting && !submitting && newest?.id === id;
+  // La première réponse d'une question peut être cochée par défaut. Depuis
+  // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
+  // sans changement de focus ni de propriétaire des raccourcis entre-temps.
+  // Un changement de largeur peut rendre le focus à une radio cochée.
+  // Seul un choix fait depuis ce focus permet de répondre avec Entrée.
+  const localChoice = useRef<string | undefined>(undefined);
+  // #1112 : le volet peut rendre le focus au champ après un choix sur
+  // une autre carte. Retrouver son texte ne suffit pas pour l'envoyer.
+  const editing = useRef(false);
+  const covered = useContext(DecisionsCovered);
+  const wasCovered = useRef(covered);
+  useLayoutEffect(() => {
+    // Le volet peut aussi rendre le focus au bouton de confirmation.
+    // Demander un nouveau choix, y compris pour une simple question.
+    // Le texte libre reste dans le champ.
+    if (covered && !wasCovered.current) {
+      editing.current = false;
+      localChoice.current = undefined;
+      setPicked(undefined);
+    }
+    wasCovered.current = covered;
+  }, [covered]);
+  const shortcutChoice = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    shortcutChoice.current = undefined;
+    if (!pickFirst && (keyed || !newest))
+      setPicked((choice) =>
+        choice === OTHER &&
+        (field.current === document.activeElement ||
+          card.current?.querySelector("[data-decision-submit]") ===
+            document.activeElement)
+          ? OTHER
+          : undefined,
+      );
+    if (!keyed) return;
+    // Le focus peut partir sur une carte plus ancienne puis retomber sur
+    // le document si elle disparaît, sans que la plus récente ait changé.
+    const clearOtherChoice = (event: FocusEvent) => {
+      shortcutChoice.current = undefined;
+      if (
+        !pickFirst &&
+        event.target instanceof Element &&
+        event.target.closest('[data-slot="decision-card"]') &&
+        !card.current?.contains(event.target)
+      )
+        setPicked(undefined);
+    };
+    document.addEventListener("focusin", clearOtherChoice);
+    return () => document.removeEventListener("focusin", clearOtherChoice);
+  }, [pickFirst, keyed, newest]);
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
   const pickedOption = options.find((option) => option.value === picked);
-  const canSend = !submitting && (picked !== OTHER || text.trim().length > 0);
+  const canSend =
+    !submitting &&
+    picked !== undefined &&
+    (picked !== OTHER || text.trim().length > 0);
   const send = () => {
-    if (canSend) onSubmit(picked, picked === OTHER ? text.trim() : "");
+    if (!canSend) return;
+    localChoice.current = undefined;
+    shortcutChoice.current = undefined;
+    onSubmit(picked, picked === OTHER ? text.trim() : "");
+    // Même en cas d'erreur immédiate, une nouvelle tentative exige un choix.
+    if (!pickFirst) setPicked(undefined);
   };
   const pick = (value: string) => {
     setPicked(value);
-    if (value === OTHER) field.current?.focus();
+    if (value === OTHER) {
+      field.current?.focus();
+      editing.current = true;
+    }
   };
 
+  const focusChoice = (index: number) => {
+    card.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      [index]?.focus();
+  };
+  const cancelChoice = () => {
+    setPicked(undefined);
+    // Le bouton va se désactiver. Garder le clavier sur cette carte sans
+    // cocher de réponse pour que la personne puisse refaire son choix.
+    if (
+      document.activeElement instanceof HTMLButtonElement &&
+      card.current?.contains(document.activeElement)
+    ) {
+      focusChoice(denyIndex >= 0 ? denyIndex : 0);
+    }
+  };
+  const pickByNumber = (digit: string, fromDocument = false) => {
+    const index = Number(digit) - 1;
+    const value = values[index];
+    shortcutChoice.current = fromDocument ? value : undefined;
+    if (value === undefined) {
+      cancelChoice();
+      return;
+    }
+    pick(value);
+    if (value !== OTHER && document.activeElement !== document.body) {
+      focusChoice(index);
+      localChoice.current = value;
+    }
+  };
+
+  // Les détails et les radios d'une validation gardent leurs propres touches,
+  // même si une autre demande arrive. Ne jamais laisser un chiffre invalide
+  // atteindre le raccourci global d'une carte qui aurait plus de choix.
+  const optionKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || isComposing(event))
+      return;
+    if (event.key !== "Enter" && !/^[0-9]$/.test(event.key)) return;
+    // Un lien dans le résumé garde son comportement natif.
+    if (event.target instanceof Element && event.target.closest("a")) return;
+    const button = event.currentTarget instanceof HTMLButtonElement;
+    if (event.repeat) {
+      event.stopPropagation();
+      event.preventDefault();
+      return;
+    }
+    if (button && event.key === "Enter") return;
+    // Depuis un ancien bouton, seul un refus identique sur les deux cartes
+    // peut passer au raccourci de la plus récente. Toute autorisation serait
+    // ambiguë, même si les deux cartes proposent « Autoriser une fois ».
+    if (
+      button &&
+      !keyed &&
+      event.key === denyKey &&
+      event.key === newest?.denyKey
+    ) {
+      setPicked(undefined);
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    if (submitting || !waiting) return;
+    if (button && !keyed) {
+      cancelChoice();
+      return;
+    }
+    if (event.key === "Enter") {
+      if (
+        event.currentTarget instanceof HTMLInputElement &&
+        localChoice.current === picked &&
+        event.currentTarget.checked
+      )
+        send();
+      return;
+    }
+    pickByNumber(event.key);
+  };
+
+  // Même un chiffre hors plage doit annuler une validation en cours.
+  const digits = "0123456789";
   useHotkeys(
     [
-      ...values.slice(0, 9).map((value, index) => ({
-        hotkey: String(index + 1) as RegisterableHotkey,
-        callback: () => pick(value),
-      })),
+      ...Array.from(digits).flatMap((digit) => {
+        // Maj produit les chiffres en AZERTY. Le code physique Digit2
+        // peut aussi donner « é » ou « @ » : seul le chiffre choisit.
+        return [digit, `Shift+${digit}`].map((hotkey) => ({
+          hotkey: hotkey as RegisterableHotkey,
+          callback: (event: globalThis.KeyboardEvent) => {
+            if (
+              event.key !== digit ||
+              event.repeat ||
+              event.isComposing ||
+              event.keyCode === 229
+            )
+              return;
+            // Le chiffre global n’appartient qu’au fond du fil ou au volet
+            // qui porte cette carte. Un lien ou une bulle garde son clavier.
+            // optionKey ne laisse passer du bouton que le refus commun.
+            const focus = document.activeElement;
+            const surface = focus?.matches('[data-slot="sheet-close"]')
+              ? focus.closest('[data-slot="sheet-content"]')
+              : focus;
+            if (
+              focus &&
+              focus !== document.body &&
+              !(
+                surface?.matches(
+                  '[data-slot="sheet-content"],[data-slot="message-scroller-viewport"]',
+                ) && surface.contains(card.current)
+              ) &&
+              !(focus.hasAttribute("data-decision-submit") && digit === denyKey)
+            )
+              return;
+            event.preventDefault();
+            pickByNumber(digit, focus === document.body);
+          },
+          options: { preventDefault: false },
+        }));
+      }),
       {
         hotkey: "Enter" as RegisterableHotkey,
-        /*
-         * Only when nothing else has focus, or this card does. Enter on a focused link or button
-         * elsewhere is that control's, and must not answer a card the person is not looking at.
-         */
         callback: (event) => {
-          const focused = document.activeElement;
           if (
-            focused &&
-            focused !== document.body &&
-            !card.current?.contains(focused)
+            event.repeat ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            document.activeElement !== document.body ||
+            shortcutChoice.current === undefined ||
+            shortcutChoice.current !== picked
           )
             return;
           event.preventDefault();
@@ -185,7 +384,14 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={fold}
           >
-            {children ? <div className="px-4 pb-3">{children}</div> : null}
+            {children ? (
+              <div
+                className="px-4 pb-3"
+                onKeyDownCapture={pickFirst ? undefined : optionKey}
+              >
+                {children}
+              </div>
+            ) : null}
             {/*
              * Native radios, one group per card, styled as rows: the browser gives them the radio
              * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
@@ -217,7 +423,14 @@ export function DecisionCard({
                     className="peer sr-only"
                     disabled={submitting}
                     name={id}
-                    onChange={() => pick(option.value)}
+                    onBlur={() => {
+                      localChoice.current = undefined;
+                    }}
+                    onChange={() => {
+                      localChoice.current = option.value;
+                      pick(option.value);
+                    }}
+                    onKeyDown={optionKey}
                     type="radio"
                     value={option.value}
                   />
@@ -252,6 +465,7 @@ export function DecisionCard({
                     disabled={submitting}
                     name={id}
                     onChange={() => pick(OTHER)}
+                    onKeyDown={optionKey}
                     type="radio"
                     value={OTHER}
                   />
@@ -260,12 +474,23 @@ export function DecisionCard({
                     aria-label={t("Votre réponse", "Your answer")}
                     className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     disabled={submitting}
-                    onChange={(event) => setText(event.target.value)}
+                    onChange={(event) => {
+                      editing.current = true;
+                      setPicked(OTHER);
+                      setText(event.target.value);
+                    }}
+                    onClick={() => {
+                      editing.current = true;
+                      setPicked(OTHER);
+                    }}
+                    onBlur={() => {
+                      editing.current = false;
+                    }}
                     onFocus={() => setPicked(OTHER)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !isComposing(event)) {
                         event.preventDefault();
-                        send();
+                        if (!event.repeat && editing.current) send();
                       }
                     }}
                     placeholder={other.placeholder}
@@ -282,11 +507,16 @@ export function DecisionCard({
               </p>
             ) : null}
             <div className="flex justify-end px-4 py-2.5">
-              <Button disabled={!canSend} onClick={send}>
+              <Button
+                data-decision-submit=""
+                disabled={!canSend}
+                onClick={send}
+                onKeyDown={optionKey}
+              >
                 {submitting
                   ? t("Envoi…", "Sending…")
-                  : picked === OTHER
-                    ? t("Envoyer", "Send")
+                  : picked === undefined
+                    ? t("Choisir une réponse", "Choose an answer")
                     : (pickedOption?.label ?? t("Envoyer", "Send"))}
               </Button>
             </div>

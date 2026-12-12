@@ -36,7 +36,10 @@ import {
   useState,
 } from "react";
 import { Streamdown } from "streamdown";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  ApprovalScopeContext,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -1834,6 +1837,8 @@ const ToolCallBody = memo(function ToolCallBody({
  * `groupToolSteps`.
  */
 type ToolRowProps = {
+  threadId?: string;
+  ambiguousCalls?: ReadonlySet<string>;
   id: string;
   steps: ToolGroup["steps"];
   active: boolean;
@@ -1854,6 +1859,8 @@ type ToolRowProps = {
 export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
   return (
     a.id === b.id &&
+    a.threadId === b.threadId &&
+    a.ambiguousCalls === b.ambiguousCalls &&
     a.active === b.active &&
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
@@ -1873,6 +1880,8 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
 }
 
 const ToolRow = memo(function ToolRow({
+  threadId,
+  ambiguousCalls,
   id,
   steps,
   active,
@@ -1881,29 +1890,44 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
 }: ToolRowProps) {
   const [only] = steps;
+  const scope = threadId
+    ? {
+        threadId,
+        tools: new Map(
+          steps
+            .filter(({ toolCall }) => !ambiguousCalls?.has(toolCall.id))
+            .map(({ toolCall }) => [toolCall.id, toolCall.function.name]),
+        ),
+      }
+    : undefined;
   return (
-    <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {steps.length === 1 &&
-        only &&
-        !isBrowserStep(only) &&
-        // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
-        only.toolCall.function.name !== SUBAGENT_TOOL ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <ToolCallBody
-              args={only.toolCall.function.arguments}
-              latest={latest}
-              name={only.toolCall.function.name}
-              result={only.result}
-              spokeAfter={spokeAfter}
-              toolCallId={only.toolCall.id}
+    <ApprovalScopeContext.Provider value={scope}>
+      <TurnInFlightContext.Provider value={inFlight}>
+        <Arriving>
+          {steps.length === 1 &&
+          only &&
+          !isBrowserStep(only) &&
+          // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
+          only.toolCall.function.name !== SUBAGENT_TOOL ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <ToolCallBody
+                args={only.toolCall.function.arguments}
+                latest={latest}
+                name={only.toolCall.function.name}
+                result={only.result}
+                spokeAfter={spokeAfter}
+                toolCallId={only.toolCall.id}
+              />
+            </ArgumentsArrivingContext.Provider>
+          ) : (
+            <ToolActivity
+              active={active}
+              group={{ kind: "tools", id, steps }}
             />
-          </ArgumentsArrivingContext.Provider>
-        ) : (
-          <ToolActivity active={active} group={{ kind: "tools", id, steps }} />
-        )}
-      </Arriving>
-    </TurnInFlightContext.Provider>
+          )}
+        </Arriving>
+      </TurnInFlightContext.Provider>
+    </ApprovalScopeContext.Provider>
   );
 }, sameToolRow);
 
@@ -2459,6 +2483,14 @@ export function ChatTranscript({
     toVisibleChatItems(messages, isComponent),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // #1087 : une même clé d'appel dans deux tours du fil ne désigne plus une étape unique.
+  const calls = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const item of visible) {
+    if (item.kind !== "tool") continue;
+    if (calls.has(item.toolCall.id)) ambiguous.add(item.toolCall.id);
+    calls.add(item.toolCall.id);
+  }
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2910,6 +2942,8 @@ export function ChatTranscript({
       >
         {speakerAt(item.id, index)}
         <ToolRow
+          threadId={threadId}
+          ambiguousCalls={ambiguous.size ? ambiguous : undefined}
           active={busy && index === items.length - 1}
           id={item.id}
           inFlight={busy && index >= turnStart}

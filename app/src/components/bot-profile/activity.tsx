@@ -136,7 +136,7 @@ function ActivityRow({
     ? phrase.charAt(0).toUpperCase() + phrase.slice(1)
     : activityTitle(item.title);
   const detail = item.approval?.policy
-    ? approvalReasonForPerson(item.approval.policy)
+    ? approvalReasonForPerson(item.approval.policy, item.approval.action)
     : item.detail
       ? activityDetail(item)
       : null;
