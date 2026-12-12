@@ -2110,6 +2110,10 @@ relevez de deux services ayant chacun une organisation, vous voyez les deux. L'o
 commune, quand elle existe, est aussi accessible aux personnes sans service. En mode historique,
 les outils accordés au collègue IA portent sur une seule organisation réservée aux documents communs.
 
+Pour vous exercer sur quatre dossiers fictifs, suivez le guide
+[Vérifier des remboursements avant de passer d’Excel à Grist](remboursements-grist.md).
+La première demande est en lecture seule.
+
 Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête sur une carte qui
 montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
