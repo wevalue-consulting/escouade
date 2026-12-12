@@ -514,34 +514,45 @@ export function createRecorderLauncher(input: {
       return result(await call("disconnect"));
     },
     /*
-     * Read through the worker's own debugger: enabling it reports every script the worker has parsed,
-     * each before the answer to the enable, and the source of the one asked for is then read by its
-     * id. After `ready`, so the worker's script has run and is among them.
+     * Enabling the debugger reports the scripts the worker has parsed. Even after ready(), Chrome
+     * has sometimes given us no source at the Recorder's URL (#1010). A missing read alone says
+     * nothing about the version. Ask for a fresh inventory once, without sleeping or giving it a
+     * new timeout. A source we actually read is final, even if it is the old one. If both reads
+     * miss, keepRecorderCurrent still reloads, or refuses the unverified replacement.
      */
     async workerSource(url) {
       await ready();
-      const parsed = new Map<string, string>();
-      const listener = (event: WorkerEvent) => {
-        if (event.method !== "Debugger.scriptParsed") return;
-        const script = event.params as { scriptId?: string; url?: string };
-        if (script.url && script.scriptId)
-          parsed.set(script.url, script.scriptId);
-      };
-      listeners.add(listener);
-      try {
-        await send("Debugger.enable", {}, CALL_MS);
-        const scriptId = parsed.get(url);
-        if (!scriptId) return undefined;
-        const { scriptSource } = (await send(
-          "Debugger.getScriptSource",
-          { scriptId },
-          CALL_MS,
-        )) as { scriptSource?: string };
-        return scriptSource;
-      } finally {
-        listeners.delete(listener);
-        await send("Debugger.disable", {}, CALL_MS).catch(() => undefined);
+      const started = performance.now();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // Keep the full per-command allowance on the first read, including cleanup. On a
+        // retry deduct the entire first read from each allowance, so no command gets extra time.
+        const timeoutMs =
+          attempt === 0
+            ? CALL_MS
+            : CALL_MS - Math.ceil(performance.now() - started);
+        if (timeoutMs <= 0) break;
+        let scriptId: string | undefined;
+        const listener = (event: WorkerEvent) => {
+          if (event.method !== "Debugger.scriptParsed") return;
+          const script = event.params as { scriptId?: string; url?: string };
+          if (script.url === url && script.scriptId) scriptId = script.scriptId;
+        };
+        listeners.add(listener);
+        try {
+          await send("Debugger.enable", {}, timeoutMs);
+          if (!scriptId) continue;
+          const { scriptSource } = (await send(
+            "Debugger.getScriptSource",
+            { scriptId },
+            timeoutMs,
+          )) as { scriptSource?: string };
+          if (scriptSource !== undefined) return scriptSource;
+        } finally {
+          listeners.delete(listener);
+          await send("Debugger.disable", {}, timeoutMs).catch(() => undefined);
+        }
       }
+      return undefined;
     },
     async retireWorker() {
       const running = await findWorker();
