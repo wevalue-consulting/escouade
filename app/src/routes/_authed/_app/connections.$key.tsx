@@ -665,6 +665,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     );
   }
 
+  const firstDocsConnection = enabled && !connection && key === "lasuite-docs";
   return (
     <PageShell
       backButton={back}
@@ -688,11 +689,13 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageSection>
         <PageRows className="mt-0">
           <Item size="sm">
-            <ItemContent>
+            <ItemContent
+              className={firstDocsConnection ? "basis-60" : undefined}
+            >
               {/* Not "Connect your account": the row is also the connected state, and a title has to
                   read for both. */}
               <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-              {enabled && !connection && key === "lasuite-docs" ? (
+              {firstDocsConnection ? (
                 <DocsFirstConnection origin={entry.docsOrigin} />
               ) : (
                 <ItemDescription>
@@ -713,7 +716,9 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                 </ItemDescription>
               )}
             </ItemContent>
-            <ItemActions>
+            <ItemActions
+              className={firstDocsConnection ? "ml-auto" : undefined}
+            >
               {connection ? (
                 /*
                  * A state and a menu, not a switch. Connected is a fact about a grant that lives at

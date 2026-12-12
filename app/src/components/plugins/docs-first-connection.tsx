@@ -14,7 +14,7 @@ export function OpenDocsLink({ origin }: { origin?: string }) {
   if (!origin) return null;
   return (
     <a
-      className="text-sm text-link underline underline-offset-4"
+      className="whitespace-nowrap text-sm text-link underline underline-offset-4"
       href={origin}
       rel="noopener noreferrer"
       target="_blank"

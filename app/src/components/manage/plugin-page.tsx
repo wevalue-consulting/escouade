@@ -452,6 +452,7 @@ export function PluginPage({
     },
   });
   const entry = plugins.data?.catalogue.find((item) => item.key === key);
+  const firstDocsConnection = !youConnected && entry?.key === "lasuite-docs";
   const server = plugins.data?.servers.find((item) => item.id === key);
   /*
    * Everybody on the roster, and anybody hidden from it who holds one of this app's grants,
@@ -1364,9 +1365,11 @@ export function PluginPage({
                   <ConnectionStateUnreadable />
                 ) : (
                   <Item size="sm">
-                    <ItemContent>
+                    <ItemContent
+                      className={firstDocsConnection ? "basis-60" : undefined}
+                    >
                       <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-                      {!youConnected && entry?.key === "lasuite-docs" ? (
+                      {firstDocsConnection ? (
                         <DocsFirstConnection origin={entry.docsOrigin} />
                       ) : (
                         <ItemDescription>
@@ -1392,7 +1395,9 @@ export function PluginPage({
                         </ItemDescription>
                       )}
                     </ItemContent>
-                    <ItemActions>
+                    <ItemActions
+                      className={firstDocsConnection ? "ml-auto" : undefined}
+                    >
                       {youConnected ? (
                         <>
                           {/* Decorative: the word beside it already says which. */}
