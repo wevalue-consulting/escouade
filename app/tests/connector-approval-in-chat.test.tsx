@@ -734,3 +734,59 @@ test("depuis les détails, seul le chiffre 2 choisit le refus, y compris avec Ma
   );
   expect(decisions).toEqual([]);
 });
+
+for (const initial of ["1", "2", "3"]) {
+  for (const shiftKey of [false, true]) {
+    test(`panneau : la touche 4 après l'arrivée de l'invitation ne confirme pas le choix ${initial} sur la commande (Maj ${shiftKey})`, async () => {
+      setLocale("fr");
+      const first = command("thread-1", "commande");
+      const second = event("thread-1", "invitation", "pending");
+      second.action.toolCallId = "invitation";
+      await updateInbox([first]);
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <ConversationApprovals threadId="thread-1" />
+        </QueryClientProvider>,
+      );
+      const user = userEvent.setup({ document });
+      view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
+      await user.keyboard(initial);
+      await user.tab();
+      const button = view.getByRole("button");
+      expect(document.activeElement).toBe(button);
+      await updateInbox([second, first]);
+      expect(document.activeElement).toBe(button);
+      fireEvent.keyDown(button, { key: "4", code: "Digit4", shiftKey });
+      fireEvent.keyUp(button, { key: "4", code: "Digit4", shiftKey });
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      expect(button.hasAttribute("disabled")).toBe(true);
+      expect(button.textContent).toBe("Choisir une réponse");
+      expect(document.activeElement).toBe(view.getAllByRole("radio")[3]);
+      await user.keyboard("4{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([
+        { path: "/api/approvals/commande/decision", decision: "deny" },
+      ]);
+    });
+  }
+}
+
+for (const key of ["0", "3", "9"]) {
+  test(`depuis le document, ${key} hors plage annule l'autorisation avant Entrée`, async () => {
+    const view = transcript([event("thread-1", "invitation", "pending")]);
+    await settleReactWork();
+    const user = userEvent.setup({ document });
+    await user.keyboard("1");
+    expect(document.activeElement).toBe(document.body);
+    expect(
+      view.getByRole("radio", { checked: true }).getAttribute("value"),
+    ).toBe("allow_once");
+    await user.keyboard(`${key}{Enter}`);
+    await settleReactWork();
+    expect(decisions).toEqual([]);
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  });
+}

@@ -272,6 +272,32 @@ for (const recent of [invitation, terminal]) {
       },
     ]);
   });
+  for (const key of ["1", "2", "4"]) {
+    test(`panneau : le chiffre ${key} depuis le bouton de ${older.id} ne confirme aucun des deux choix`, async () => {
+      const { view, cards } = await panel();
+      const old = cards[0];
+      if (!old) throw new Error("Carte absente");
+      const user = userEvent.setup({ document });
+      within(old).getByRole("region").focus();
+      await user.keyboard(older === terminal ? "3" : "1");
+      await user.tab();
+      const button = within(old).getByRole("button");
+      expect(document.activeElement).toBe(button);
+      await user.keyboard(key);
+      // Maintenir la touche ne doit pas transformer un raccourci ambigu
+      // en choix explicite quand le focus revient aux réponses.
+      const focused = document.activeElement;
+      if (!focused) throw new Error("Focus absent");
+      fireEvent.keyDown(focused, { key, code: `Digit${key}`, repeat: true });
+      await user.keyboard("{Enter}");
+      await settleReactWork();
+      expect(decisions).toEqual([]);
+      expect(
+        view.queryAllByRole("radio", { checked: true, hidden: true }),
+      ).toHaveLength(0);
+      expect(button.hasAttribute("disabled")).toBe(true);
+    });
+  }
   if (recent === terminal) {
     test("panneau : un chiffre hors des choix de l'invitation ne choisit pas une règle pour la commande", async () => {
       const { view, sheet } = await panel();

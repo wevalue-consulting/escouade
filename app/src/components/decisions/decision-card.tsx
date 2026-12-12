@@ -104,7 +104,11 @@ export function DecisionCard({
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
   const waiting = !answer;
-  const keyed = useNewestDecision(id, waiting && !submitting);
+  const denyIndex = options.findIndex((option) => option.value === "deny");
+  const denyKey =
+    !pickFirst && denyIndex >= 0 ? String(denyIndex + 1) : undefined;
+  const newest = useNewestDecision(id, waiting && !submitting, denyKey);
+  const keyed = waiting && !submitting && newest?.id === id;
   // Si deux validations se côtoient, Entrée destinée à celle qui vient de
   // disparaître ne doit pas confirmer un ancien choix sur celle qui reste.
   useEffect(() => {
@@ -139,16 +143,32 @@ export function DecisionCard({
     if (value === OTHER) field.current?.focus();
   };
 
-  // Un bouton de validation précédent peut encore avoir le focus. Si le
-  // raccourci choisit sur une autre carte, Entrée ne doit jamais cliquer
-  // sur ce bouton par le comportement natif du navigateur.
-  const pickByNumber = (value: string, index: number) => {
-    pick(value);
-    if (value !== OTHER && document.activeElement !== document.body) {
-      card.current
-        ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
-        [index]?.focus();
+  const focusChoice = (index: number) => {
+    card.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      [index]?.focus();
+  };
+  const cancelChoice = () => {
+    setPicked(undefined);
+    // Le bouton va se désactiver. Garder le clavier sur cette carte sans
+    // cocher de réponse pour que la personne puisse refaire son choix.
+    if (
+      document.activeElement instanceof HTMLButtonElement &&
+      card.current?.contains(document.activeElement)
+    ) {
+      focusChoice(denyIndex >= 0 ? denyIndex : 0);
     }
+  };
+  const pickByNumber = (digit: string) => {
+    const index = Number(digit) - 1;
+    const value = values[index];
+    if (value === undefined) {
+      if (!pickFirst) cancelChoice();
+      return;
+    }
+    pick(value);
+    if (value !== OTHER && document.activeElement !== document.body)
+      focusChoice(index);
   };
 
   // Les détails et les radios d'une validation gardent leurs propres touches,
@@ -163,10 +183,28 @@ export function DecisionCard({
       isComposing(event)
     )
       return;
-    if (event.key !== "Enter" && !/^[1-9]$/.test(event.key)) return;
+    if (event.key !== "Enter" && !/^[0-9]$/.test(event.key)) return;
+    const button = event.currentTarget instanceof HTMLButtonElement;
+    if (button && event.key === "Enter") return;
+    // Depuis un ancien bouton, seul un refus identique sur les deux cartes
+    // peut passer au raccourci de la plus récente. Toute autorisation serait
+    // ambiguë, même si les deux cartes proposent « Autoriser une fois ».
+    if (
+      button &&
+      !keyed &&
+      event.key === denyKey &&
+      event.key === newest?.denyKey
+    ) {
+      setPicked(undefined);
+      return;
+    }
     event.stopPropagation();
     event.preventDefault();
-    if (submitting || !waiting) return;
+    if (submitting || !waiting || (!pickFirst && event.repeat)) return;
+    if (button && !keyed) {
+      cancelChoice();
+      return;
+    }
     if (event.key === "Enter") {
       if (
         !event.repeat &&
@@ -176,29 +214,28 @@ export function DecisionCard({
         send();
       return;
     }
-    const index = Number(event.key) - 1;
-    const option = options[index];
-    if (option) pickByNumber(option.value, index);
-    else if (!pickFirst) setPicked(undefined);
+    if (!pickFirst || options[Number(event.key) - 1]) pickByNumber(event.key);
   };
 
+  // Même un chiffre hors plage doit annuler une validation en cours.
+  const digits = pickFirst ? "123456789".slice(0, values.length) : "0123456789";
   useHotkeys(
     [
-      ...values.slice(0, 9).flatMap((value, index) => {
+      ...Array.from(digits).flatMap((digit) => {
         // Maj produit les chiffres en AZERTY. Le code physique Digit2
         // peut aussi donner « é » ou « @ » : seul le chiffre choisit.
-        const digit = String(index + 1);
         return [digit, `Shift+${digit}`].map((hotkey) => ({
           hotkey: hotkey as RegisterableHotkey,
           callback: (event: globalThis.KeyboardEvent) => {
             if (
               event.key !== digit ||
+              (!pickFirst && event.repeat) ||
               event.isComposing ||
               event.keyCode === 229
             )
               return;
             event.preventDefault();
-            pickByNumber(value, index);
+            pickByNumber(digit);
           },
           options: { preventDefault: false },
         }));
@@ -381,7 +418,11 @@ export function DecisionCard({
               </p>
             ) : null}
             <div className="flex justify-end px-4 py-2.5">
-              <Button disabled={!canSend} onClick={send}>
+              <Button
+                disabled={!canSend}
+                onClick={send}
+                onKeyDown={pickFirst ? undefined : optionKey}
+              >
                 {submitting
                   ? t("Envoi…", "Sending…")
                   : picked === undefined

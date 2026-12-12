@@ -956,8 +956,9 @@ Dans la conversation, aucune réponse n'est cochée à l'avance. Sélectionnez u
 confirmez-la avec le bouton qui reprend son nom. Au clavier, tapez le numéro de votre réponse
 puis appuyez sur **Entrée**. Si plusieurs cartes attendent, les chiffres s'appliquent à la plus
 récente par défaut. Pour répondre à une autre carte, placez le focus dans ses détails ou sur
-l'un de ses choix avec **Tab**. Quand une carte disparaît, choisissez à nouveau votre réponse
-sur la carte suivante.
+l'un de ses choix avec **Tab**. Un numéro absent ou ambigu décoche la réponse. Le bouton
+affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
+votre réponse sur la carte suivante.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">

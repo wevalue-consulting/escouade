@@ -9,7 +9,8 @@ import { useEffect, useSyncExternalStore } from "react";
  * is waiting, in the order it mounted, and only the last one takes the keys.
  */
 
-let waiting: readonly string[] = [];
+type WaitingDecision = { id: string; denyKey?: string };
+let waiting: readonly WaitingDecision[] = [];
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -23,16 +24,20 @@ function subscribe(listener: () => void) {
 
 const newest = () => waiting.at(-1);
 
-/** Whether this card, while `active`, is the newest card waiting on an answer. */
-export function useNewestDecision(id: string, active: boolean): boolean {
+/** The card that owns the global shortcuts, including its refusal key if any. */
+export function useNewestDecision(
+  id: string,
+  active: boolean,
+  denyKey?: string,
+) {
   useEffect(() => {
     if (!active) return;
-    waiting = [...waiting.filter((each) => each !== id), id];
+    waiting = [...waiting.filter((each) => each.id !== id), { id, denyKey }];
     emit();
     return () => {
-      waiting = waiting.filter((each) => each !== id);
+      waiting = waiting.filter((each) => each.id !== id);
       emit();
     };
-  }, [id, active]);
-  return useSyncExternalStore(subscribe, newest, newest) === id && active;
+  }, [id, active, denyKey]);
+  return useSyncExternalStore(subscribe, newest, newest);
 }
