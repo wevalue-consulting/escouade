@@ -944,7 +944,9 @@ test.each(["visible", "relue", "absente"])(
     await user.type(city, "Nice");
     await user.click(view.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(city.isConnected).toBe(false));
-    expect(field().textContent).toBe("Paris");
+    await user.click(await view.findByText(/View unsent text/));
+    expect(view.getByText("Paris")).toBeTruthy();
+    expect(field().textContent).toBe("");
     const first = { response: "Ville: Nice", inConversation: true };
     expect(answers).toEqual([first]);
     const { network, restore } = changeNetwork();
@@ -952,12 +954,19 @@ test.each(["visible", "relue", "absente"])(
       act(() => network(false));
       await user.click(field());
       await user.keyboard("{Enter}");
-      await view.findByRole("button", { name: "Remove queued message: Paris" });
+      expect(
+        view.queryByRole("button", { name: "Remove queued message: Paris" }),
+      ).toBeNull();
       if (next === "visible") {
         act(replaceQuestion);
         await view.findByRole("textbox", { name: /Prénom/ });
       } else if (next === "relue") {
         replaced = true;
+      } else {
+        await user.type(field(), "Merci{Enter}");
+        await view.findByRole("button", {
+          name: "Remove queued message: Merci",
+        });
       }
       await act(async () => {
         network(true);
@@ -966,7 +975,8 @@ test.each(["visible", "relue", "absente"])(
       if (next === "absente") {
         await waitFor(() => expect(runs).toHaveLength(1));
         await act(async () => finishRun?.());
-        expect(runs[0]?.messages.at(-1)?.content).toBe("Paris");
+        expect(runs[0]?.messages.at(-1)?.content).toBe("Merci");
+        expect(view.getByText("Paris")).toBeTruthy();
         expect(answers).toEqual([first]);
         return;
       }
@@ -976,9 +986,7 @@ test.each(["visible", "relue", "absente"])(
       expect(runs).toEqual([]);
       expect(field().textContent).toBe("");
       expect(name).toMatchObject({ value: "" });
-      await user.click(
-        view.getByRole("button", { name: "Remove queued message: Paris" }),
-      );
+      expect(view.getByText("Paris")).toBeTruthy();
       await user.type(name, "Ada");
       expect(answers).toEqual([first]);
       await user.click(view.getByRole("button", { name: "Send answer" }));

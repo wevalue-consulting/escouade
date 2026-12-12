@@ -523,17 +523,15 @@ export function ConversationView({
    * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
    */
   const submit = useCallback(
-    (draft: ComposerDraft, whileBusy: boolean, answering?: string) => {
-      // Après validation du formulaire, Message garde sa saisie. Sa suite
-      // peut partir normalement, mais jamais répondre à une autre question.
-      const followUpTo = !attached ? questionId : undefined;
+    (
+      draft: ComposerDraft,
+      whileBusy: boolean,
+      origin?: Pick<QueuedMessage, "questionId" | "followUpTo">,
+    ) => {
       const writtenOffline = waitsForNetwork.current;
       const next = apply({
         busy: whileBusy,
-        ...(answering && { questionId: answering }),
-        ...(followUpTo &&
-          !draft.attachments.length &&
-          !draft.commandIds.length && { followUpTo }),
+        ...origin,
         draft,
         id: newId(),
         type: "submit",
@@ -542,6 +540,9 @@ export function ConversationView({
         if (!isOnline()) waitsForNetwork.current = true;
         return undefined;
       }
+      // #1113 : la reprise volontaire reste liée à la question fermée,
+      // même si elle part directement ou rejoint une file déjà remplie.
+      if (origin?.followUpTo) next.run.followUpTo = origin.followUpTo;
       const started = startRef.current(next.run, next.restoreIfRunFails, true);
       /*
        * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
@@ -581,7 +582,7 @@ export function ConversationView({
       }
       return started;
     },
-    [apply, attached, channelId, questionId, outboxFrom, restoreFailedRun],
+    [apply, channelId, outboxFrom, restoreFailedRun],
   );
 
   /**
@@ -979,7 +980,7 @@ export function ConversationView({
         )}
         <Composer
           questionId={questionId}
-          sendBlocked={staleAnswer}
+          sendBlocked={staleAnswer || !!preparingAnswer}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}
@@ -1013,8 +1014,13 @@ export function ConversationView({
             : {})}
           onStop={onStop}
           onAnswer={
-            questionId && attached
-              ? async (draft) => submit(draft, parkOffline, questionId)
+            questionId
+              ? async (draft) =>
+                  submit(
+                    draft,
+                    parkOffline,
+                    attached ? { questionId } : { followUpTo: questionId },
+                  )
               : undefined
           }
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.

@@ -154,11 +154,13 @@ onglet. Les champs du formulaire disparaissent avec la question.
 Si vous écriviez dans **Message**, ouvrez **Voir le texte mis de côté** pour
 relire ou copier le brouillon. Il reste dans cette page tant que vous ne
 l'effacez pas. Si la même question réapparaît, vous retrouvez ce brouillon dans
-son champ.
+son champ. Quand vous validez le formulaire, le texte écrit en parallèle dans
+**Message** est lui aussi mis de côté. Vous pouvez le copier puis le coller
+dans **Message** si vous souhaitez l'envoyer. Les pièces jointes restent dans
+la zone de saisie. Vérifiez-les avant l'envoi.
 
 Si la question a changé dans un fil avant le retour du réseau, l'ancienne
-réponse reste en attente. C'est aussi le cas du texte envoyé hors ligne depuis
-**Message** après avoir validé le formulaire. Vous pouvez déjà écrire la nouvelle
+réponse reste en attente. Vous pouvez déjà écrire la nouvelle
 réponse. Elle reste dans **Message**, même si vous appuyez sur **Entrée**.
 Copiez l'ancienne réponse si besoin, choisissez **Retirer**, puis envoyez la
 nouvelle. Vous pouvez aussi le faire avant le retour du réseau.

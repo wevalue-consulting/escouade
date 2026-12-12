@@ -1821,16 +1821,19 @@ export function ChannelChat({
   const [closedAnswer, setClosedAnswer] = useState<string>();
   const [preparingMessage, setPreparingMessage] = useState(false);
   const [preparingAnswers, setPreparingAnswers] = useState(0);
-  // #1125 : si cet onglet vient de répondre, garder la suite déjà tapée
-  // et la reprise de #1113 dans le même champ. Une fermeture extérieure
-  // ou une autre question met le brouillon de côté.
+  // #1125 : la fermeture locale met aussi la saisie de Message de côté,
+  // avant toute bifurcation vers la file du serveur ou celle de l'onglet.
+  // Seule la restitution de #1113 garde le champ de départ après fermeture.
+  const [interruptedQuestion, setInterruptedQuestion] = useState<string>();
   const [lastQuestion, setLastQuestion] = useState(question?.id);
-  if (question && lastQuestion !== question.id) setLastQuestion(question.id);
-  const draftQuestion =
-    question?.id ??
-    (answer.variables?.id === lastQuestion && !answer.isError
-      ? lastQuestion
-      : undefined);
+  if (question && lastQuestion !== question.id) {
+    setLastQuestion(question.id);
+    setInterruptedQuestion(undefined);
+  }
+  const keepDraft =
+    lastQuestion === interruptedQuestion ||
+    (preparingAnswers > 0 && answer.variables?.id === lastQuestion);
+  const draftQuestion = question?.id ?? (keepDraft ? lastQuestion : undefined);
   const restoreQuestionnaire =
     useRef<(words: string, id: string) => void>(null);
   // Après un échec, garder le formulaire comme seule source tant qu'il
@@ -1904,9 +1907,10 @@ export function ChannelChat({
       refused,
       check: verifyAnswer,
       unsubscribe,
-    } = watchAnswer(
-      form ? () => restoreQuestionnaire.current?.(text, asked.id) : undefined,
-    );
+    } = watchAnswer(() => {
+      if (!queued) setInterruptedQuestion(asked.id);
+      if (form) restoreQuestionnaire.current?.(text, asked.id);
+    });
     failedQuestionnaire.current = null;
     // #1138 : tant que /respond ou la préparation du tour peut échouer,
     // seule cette vue sait rendre la réponse à la personne. Une prise du
@@ -2418,6 +2422,10 @@ export function ChannelChat({
                     queued,
                     () => {
                       check?.();
+                      if (draft.followUpTo)
+                        setInterruptedQuestion((id) =>
+                          id === draft.followUpTo ? undefined : id,
+                        );
                       if (protect) setPreparingMessage(false);
                     },
                   );
