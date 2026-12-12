@@ -1,13 +1,14 @@
 import { IconSettings } from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ConversationAvatar } from "@/components/channels/conversation-avatar";
 import { SubjectHeaderActions } from "@/components/channels/subjects-menu";
@@ -54,12 +55,14 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 function RouteComponent() {
   const { channelId } = Route.useParams();
   const { settings, watch } = Route.useSearch();
-  const channel = useQuery(channelQueryOptions(channelId));
+  const query = useQuery(channelQueryOptions(channelId));
+  // #1106 : en erreur, ni l'en-tête ni le volet ne doivent reprendre les droits du cache.
+  const channel = query.isError ? undefined : query.data;
   const navigate = Route.useNavigate();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
   /** Channel routing currently supports one coworker. */
-  const agentId = channel.data?.agentIds[0];
+  const agentId = channel?.agentIds[0];
   const profile = useQuery({
     ...agentQueryOptions(agentId ?? ""),
     enabled: Boolean(agentId),
@@ -73,16 +76,16 @@ function RouteComponent() {
    * d'une tâche confiée, qui garde les mots d'une conversation. Nouveau sujet n'est pas proposé pour
    * un collègue IA supprimé ou que la personne ne peut plus utiliser : la conversation s'y lit.
    */
-  const subject = channel.data ? isSubject(channel.data) : false;
+  const subject = channel ? isSubject(channel) : false;
   const newSubject = offersNewSubject(
-    channel.data,
+    channel,
     profile.data !== undefined && !profile.isError,
   );
 
   // Escouade (#505) : lue aussi dans la liste des sujets de ce collègue IA, celle de Sujets.
   useMarkOpenChannelRead(
     channelId,
-    channel.data?.agentIds.length === 1 ? agentId : undefined,
+    channel?.agentIds.length === 1 ? agentId : undefined,
   );
 
   // Browser activity may auto-open the screen once per run unless this run was dismissed.
@@ -127,35 +130,31 @@ function RouteComponent() {
         detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
         title={isWatching ? t("Ordinateur", "Computer") : undefined}
         waiting={
-          channel.data ? (
-            <ConversationApprovals threadId={channel.data.threadId} />
-          ) : null
+          channel ? <ConversationApprovals threadId={channel.threadId} /> : null
         }
         detail={
           agentId === undefined ? null : isWatching ? (
             // Manual watch remains active even when there is no current browser action.
-            <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
+            <ComputerViewPanel agentId={agentId} name={channel?.name} />
           ) : (
             <AgentProfile
               agentId={agentId}
               footer={
-                channel.data ? (
+                channel ? (
                   <ConversationActions
                     channelId={channelId}
                     leave={() => navigate({ to: "/" })}
                     // Escouade (#505) : un sujet se nomme par son titre, pas par son collègue IA.
                     name={
-                      subject && channel.data.title
-                        ? channel.data.title
-                        : channel.data.name
+                      subject && channel.title ? channel.title : channel.name
                     }
                     subject={subject}
                     // Escouade (#506) : Épingler épingle le collègue IA, ses sujets ne s'épinglent plus.
                     colleague={
-                      channel.data.agentIds.length === 1 && agentId
+                      channel.agentIds.length === 1 && agentId
                         ? {
                             agentId,
-                            name: profile.data?.name ?? channel.data.name,
+                            name: profile.data?.name ?? channel.name,
                             pinned: profile.data?.pinned,
                             assigned: profile.data?.assignedToMe,
                           }
@@ -181,21 +180,21 @@ function RouteComponent() {
                 animate={{ opacity: 1 }}
                 className="shrink-0"
                 initial={prefersReducedMotion ? false : { opacity: 0 }}
-                key={`avatar:${channel.data?.name ?? channelId}`}
+                key={`avatar:${channel?.name ?? channelId}`}
                 transition={{
                   duration: ENTRANCE_SECONDS,
                   ease: EASE_OUT,
                 }}
               >
                 <ConversationAvatar
-                  agentIds={channel.data?.agentIds ?? []}
+                  agentIds={channel?.agentIds ?? []}
                   channelId={channelId}
                   // Remontée à chaque conversation : pas de « a fini » hérité de la précédente.
                   key={channelId}
                   size={22}
-                  threadId={channel.data?.threadId}
+                  threadId={channel?.threadId}
                   turn={turn}
-                  work={channel.data?.work}
+                  work={channel?.work}
                 />
               </motion.div>
               <motion.span
@@ -206,28 +205,28 @@ function RouteComponent() {
                     ? false
                     : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
                 }
-                key={`name:${channel.data?.name ?? channelId}`}
+                key={`name:${channel?.name ?? channelId}`}
                 transition={{
                   duration: ENTRANCE_SECONDS,
                   ease: EASE_OUT,
                 }}
               >
-                {channel.data?.name ?? t("Conversation", "Channel")}
+                {channel?.name ?? t("Conversation", "Channel")}
                 {/* Escouade (#505) : le nom du collègue IA, puis le titre du sujet. */}
-                {channel.data?.agentIds.length === 1 && channel.data.title ? (
+                {channel?.agentIds.length === 1 && channel.title ? (
                   <span
                     className="text-muted-foreground"
                     data-slot="subject-title"
                   >
                     <span aria-hidden> · </span>
-                    {channel.data.title}
+                    {channel.title}
                   </span>
                 ) : null}
               </motion.span>
             </div>
             <div className="flex flex-row gap-1.5">
               {/* Escouade (#505) : Nouveau sujet et Sujets, pour une conversation avec ce collègue IA seul. */}
-              {agentId && channel.data?.agentIds.length === 1 ? (
+              {agentId && channel?.agentIds.length === 1 ? (
                 <SubjectHeaderActions
                   agentId={agentId}
                   channelId={channelId}
@@ -257,16 +256,10 @@ function RouteComponent() {
             </div>
           </div>
         </div>
-        {agentId && channel.data?.agentIds.length === 1 ? (
+        {agentId && channel?.agentIds.length === 1 ? (
           <BotPausedBanner agentId={agentId} />
         ) : null}
-        <ChannelBody
-          computerId={computerId}
-          channel={channel.data}
-          isPending={channel.isPending}
-          hasError={Boolean(channel.error)}
-          onTurn={setTurn}
-        />
+        <ChannelBody computerId={computerId} query={query} onTurn={setTurn} />
       </DetailPanel>
     </SujetContext.Provider>
   );
@@ -277,36 +270,32 @@ function RouteComponent() {
  * redirects to its shared transcript at `/group/$channelId`.
  */
 function ChannelBody({
-  channel,
+  query,
   computerId,
-  isPending,
-  hasError,
   onTurn,
 }: {
-  channel: AgentChannel | undefined;
+  query: UseQueryResult<AgentChannel>;
   computerId?: string;
-  isPending: boolean;
-  hasError: boolean;
   onTurn: (turn: ConversationTurn) => void;
 }) {
-  // Nothing while the channel loads: a placeholder inside a local round-trip is a flicker.
-  if (isPending) return null;
-  if (hasError || !channel) {
-    return (
-      <p className="p-8 text-sm text-destructive" role="alert">
-        {t(
-          "Impossible de charger cette conversation. Rechargez la page.",
-          "Couldn't load this conversation. Reload the page.",
-        )}
-      </p>
-    );
-  }
-
+  const { data: channel, isError } = query;
   const runtimeAgentId =
-    channel.agentIds.length === 1 ? channel.agentIds[0] : undefined;
-  // Two or more Bots is a group conversation, with its own shared transcript. Every link to a
-  // channel lands here, so this is the one redirect they all need.
-  if (!runtimeAgentId) {
+    channel?.agentIds.length === 1 ? channel.agentIds[0] : undefined;
+  // #1106 : ne maintenir que le champ déjà ouvert pour ce sujet et cette session.
+  // Une erreur en cache à l'ouverture ne doit jamais lancer une jonction du fil.
+  const key = JSON.stringify([
+    outboxSession(),
+    channel?.id,
+    channel?.threadId,
+    runtimeAgentId,
+  ]);
+  const [opened, setOpened] = useState<string>();
+  useLayoutEffect(() => {
+    if (!isError) setOpened(key);
+  }, [isError, key]);
+
+  if (query.isPending) return null;
+  if (channel && !isError && !runtimeAgentId) {
     return (
       <Navigate
         params={{ channelId: channel.id }}
@@ -316,14 +305,36 @@ function ChannelBody({
     );
   }
 
-  // Remount on channel changes so CopilotKit agent/thread state cannot leak between channels.
   return (
-    <ChannelChat
-      channel={channel}
-      computerId={computerId}
-      key={channel.id}
-      onTurn={onTurn}
-      runtimeAgentId={runtimeAgentId}
-    />
+    <>
+      {isError || !channel ? (
+        <div className="p-8" role="alert">
+          <p className="text-sm text-destructive">
+            {t(
+              "Impossible de charger cette conversation.",
+              "Couldn't load this conversation.",
+            )}
+          </p>
+          <button
+            className="mt-2 text-sm underline"
+            disabled={query.isFetching}
+            type="button"
+            onClick={() => void query.refetch()}
+          >
+            {t("Recharger le fil", "Reload conversation")}
+          </button>
+        </div>
+      ) : null}
+      {channel && runtimeAgentId && (!isError || opened === key) ? (
+        <ChannelChat
+          channel={channel}
+          computerId={computerId}
+          key={key}
+          onTurn={onTurn}
+          runtimeAgentId={runtimeAgentId}
+          unavailable={isError}
+        />
+      ) : null}
+    </>
   );
 }

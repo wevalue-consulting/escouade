@@ -14,6 +14,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   type AgentChannel,
@@ -21,8 +22,11 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import {
+  applyChannelEvent,
+  followChannelWork,
+} from "@/lib/channels/use-channel-events";
 import { forgetHandoff } from "@/lib/computers/handoff";
-import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import {
@@ -83,6 +87,12 @@ let script: Script = async () => {};
 let joins = 0;
 let history: () => Response;
 let historyReads = 0;
+let lecture = 200;
+let runs = 0;
+let runHeld: Promise<void> | undefined;
+const answers: unknown[] = [];
+let question: Promise<void> | undefined;
+const refused = "The answer was refused.";
 const initialProfile = {
   id: "join-bot",
   visibility: "public" as const,
@@ -158,7 +168,7 @@ beforeAll(() => {
   globalThis.WebSocket = NativeWebSocket;
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
-    async (input: Parameters<typeof fetch>[0]) => {
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
         typeof input === "string"
           ? input
@@ -197,8 +207,25 @@ beforeAll(() => {
           requests: [],
           rules: [],
           teamRules: [],
-          questions: [],
+          questions: question
+            ? [
+                {
+                  id: "q",
+                  botId: "join-bot",
+                  conversationBotId: "join-bot",
+                  threadId: channel.threadId,
+                  channelId: channel.id,
+                  question: "Quelle date ?",
+                  createdAt: "2026-12-08T09:00:00.000Z",
+                },
+              ]
+            : [],
         });
+      if (url.pathname === "/api/approvals/questions/q/respond") {
+        answers.push(JSON.parse(String(init?.body)));
+        await question;
+        return NativeResponse.json({ error: refused }, { status: 503 });
+      }
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
@@ -227,7 +254,14 @@ beforeAll(() => {
       }
       // The conversation's own page, for the test that goes through the router.
       if (url.pathname === `/api/channels/${channel.id}`)
-        return NativeResponse.json({ channel });
+        return lecture === 200
+          ? NativeResponse.json({ channel })
+          : new NativeResponse(null, { status: lecture });
+      if (url.pathname.endsWith("/run")) {
+        runs++;
+        await runHeld;
+        return NativeResponse.json({ error: refused }, { status: 503 });
+      }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
     },
     {
@@ -241,6 +275,11 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   historyReads = 0;
+  lecture = 200;
+  runs = 0;
+  runHeld = undefined;
+  answers.length = 0;
+  question = undefined;
   appelsPoste.length = 0;
   attenteProfil = null;
   forgetHandoff("join-bot", "relais-fictif");
@@ -461,6 +500,170 @@ function drawConversation(search = "") {
   );
   return { router, view };
 }
+
+async function sujetOuvert() {
+  script = async (send) => {
+    send("replay_complete", { latestEventId: null });
+    send("stream_idle", { latestEventId: null });
+  };
+  const precedent = "Compte rendu confidentiel";
+  history = () =>
+    NativeResponse.json({
+      messages: [{ id: "ancien", role: "user", content: precedent }],
+    });
+  const { view } = drawConversation();
+  const user = userEvent.setup({ document });
+  await view.findByText(precedent);
+  const field = view.getByRole("textbox", { name: "Message" });
+  const masquer = async (status: number) => {
+    lecture = status;
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(channel.id),
+      });
+    });
+    await view.findByRole("alert");
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByText(precedent)).toBeNull();
+    expect(view.queryByText(channel.name)).toBeNull();
+    expect(view.queryByText("Quelle date ?")).toBeNull();
+    await user.keyboard("1{Enter}");
+  };
+  const reessayer = async () => {
+    lecture = 200;
+    await user.click(view.getByRole("button", { name: "Reload conversation" }));
+    await view.findByText(precedent);
+    return view.getByRole("textbox", { name: "Message" });
+  };
+  return { view, user, field, masquer, reessayer };
+}
+
+function signalActivite(busy: boolean) {
+  followChannelWork(queryClient, {
+    channelId: channel.id,
+    lastMessage: null,
+    lastMessageAt: null,
+    lastMessageAgentId: null,
+    busy,
+    work: busy
+      ? [
+          {
+            kind: "handoff",
+            key: "hop-1",
+            botId: "ana",
+            botName: "Ana",
+            since: "2026-10-26T10:00:00.000Z",
+          },
+        ]
+      : [],
+  });
+}
+
+test("#1111 : la fin du travail ne relance pas la file locale après un refus de lecture", async () => {
+  const pending = Promise.withResolvers<void>();
+  runHeld = pending.promise;
+  try {
+    const { view, user, field, masquer } = await sujetOuvert();
+    await user.type(field, "Brouillon initial{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    await user.type(field, "Correction en file{Enter}");
+    await view.findByText("Correction en file");
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Brouillon initial"));
+    await act(async () => {
+      signalActivite(false);
+    });
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByText("Compte rendu confidentiel")).toBeNull();
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(runs).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+for (const status of [503, 403])
+  test(`#1106 : brouillon protégé et sujet masqué après une relecture ${status}`, async () => {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await user.type(field, "Brouillon privé");
+    await masquer(status);
+    await act(async () => {
+      signalActivite(true);
+    });
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    const again = await reessayer();
+    expect(again.textContent).toBe("Brouillon privé");
+    expect(again).toBe(field);
+    expect(joins).toBe(1);
+    expect(runs).toBe(0);
+  });
+
+test("#1106 : message refusé pendant une erreur de relecture, sans nouvel envoi", async () => {
+  const pending = Promise.withResolvers<void>();
+  runHeld = pending.promise;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await user.type(field, "Relire le bilan{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    expect(field.textContent).toBe("");
+    await masquer(503);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Relire le bilan"));
+    const again = await reessayer();
+    expect(again).toBe(field);
+    expect(again.textContent).toBe("Relire le bilan");
+    expect(await view.findByTestId("transcript-stopped")).toBeTruthy();
+    expect(runs).toBe(1);
+    expect(joins).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1106 : réponse refusée après la relecture 503, sans effacer la suite", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Mercredi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(field.textContent).toBe("");
+    await user.type(field, "matin");
+    await masquer(503);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+    const again = await reessayer();
+    expect(again).toBe(field);
+    expect(again.textContent).toBe("Mercredi matin");
+    expect(await view.findByText(refused)).toBeTruthy();
+    expect(answers).toEqual([{ response: "Mercredi", inConversation: true }]);
+    expect(runs).toBe(0);
+    expect(joins).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1106 : le brouillon masqué ne passe pas à la session suivante", async () => {
+  const { user, field, masquer, reessayer } = await sujetOuvert();
+  await user.type(field, "Brouillon privé");
+  await masquer(503);
+  forgetOfflineOutbox();
+  const again = await reessayer();
+  expect(again.textContent).toBe("");
+  expect(again).not.toBe(field);
+  expect(runs).toBe(0);
+});
 
 test("la conversation garde le volet fermé quand le profil refuse le poste, même avec watch", async () => {
   script = async (send) => {

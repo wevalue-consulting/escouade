@@ -5,7 +5,6 @@ import {
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
 import { Streamdown } from "streamdown";
-import { cn } from "@/lib/utils";
 import {
   markdownComponents,
   markdownPlugins,
@@ -18,6 +17,7 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
 
 const ResultContext = createContext<{
   reference?: ResultReference;

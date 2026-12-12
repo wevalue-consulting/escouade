@@ -23,7 +23,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  ApprovalScopeContext,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
 import { ApprovalSettings } from "@/components/approvals/settings";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import {
@@ -419,11 +422,24 @@ test("a pending change is drawn in the conversation where the action was, and de
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <InlineApproval toolCallId="pay-call" fallback={<p>Clicked on page</p>} />
-      <InlineApproval
-        toolCallId="other-call"
-        fallback={<p>Filled in field</p>}
-      />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([
+            ["pay-call", "computer_click"],
+            ["other-call", "computer_type"],
+          ]),
+        }}
+      >
+        <InlineApproval
+          toolCallId="pay-call"
+          fallback={<p>Clicked on page</p>}
+        />
+        <InlineApproval
+          toolCallId="other-call"
+          fallback={<p>Filled in field</p>}
+        />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });
@@ -431,6 +447,7 @@ test("a pending change is drawn in the conversation where the action was, and de
   // Another call's line is left to its own renderer.
   expect(view.getByText("Filled in field")).toBeTruthy();
   expect(view.queryByText("Clicked on page")).toBeNull();
+  fireEvent.click(view.getByRole("radio", { name: "I did it myself" }));
   fireEvent.click(view.getByRole("button", { name: "I did it myself" }));
   await waitFor(() =>
     expect(sent).toContainEqual({
@@ -489,7 +506,14 @@ test("in the real transcript shape a waiting click is folded into browser activi
       }
     >
       {/* ToolActivity mounts the waiting cards beside its folded line itself. */}
-      <ToolActivity group={group} active={false} />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([["pay-call", "computer_click"]]),
+        }}
+      >
+        <ToolActivity group={group} active={false} />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });
@@ -497,7 +521,9 @@ test("in the real transcript shape a waiting click is folded into browser activi
   expect(
     view.getAllByRole("region", { name: "Waiting for your approval" }),
   ).toHaveLength(1);
-  expect(view.getByRole("button", { name: "I did it myself" })).toBeTruthy();
+  expect(
+    view.getByRole("radio", { name: "I did it myself", checked: false }),
+  ).toBeTruthy();
 });
 
 test("personal approvals keep the person's controls without team-only explanations or shared Bots", async () => {

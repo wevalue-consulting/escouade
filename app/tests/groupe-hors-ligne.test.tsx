@@ -134,7 +134,10 @@ beforeAll(() => {
           text: string;
         };
         groupSends.push(body);
-        if (refusing) return Response.json({ error: REFUSED }, { status: 503 });
+        if (refusing) {
+          await answerHeld;
+          return Response.json({ error: REFUSED }, { status: 503 });
+        }
         messages = [
           ...messages,
           line(body.id, null, body.text),
@@ -182,6 +185,10 @@ beforeAll(() => {
     // id it gives every answer there (`approvals/questions.ts`).
     if (url.pathname === "/api/approvals/questions/q-1/respond") {
       answers.push(JSON.parse(String(init?.body)));
+      if (refusing) {
+        await answerHeld;
+        return Response.json({ error: REFUSED }, { status: 503 });
+      }
       questionOpen = false;
       messages = [...messages, line("person-response:q-1", null, ANSWER)];
       return Response.json({ id: "q-1", queued: true });
@@ -534,7 +541,10 @@ for (const status of [503, 403, 200])
     lecture = 200;
     readOnly = false;
     if (status === 200) await reload();
-    else await user.click(view.getByRole("button", { name: "Retry" }));
+    else
+      await user.click(
+        view.getByRole("button", { name: "Reload conversation" }),
+      );
     await waitFor(() =>
       expect(
         view
@@ -546,3 +556,52 @@ for (const status of [503, 403, 200])
     expect(field.textContent).toBe("Brouillon privé");
     expect(groupSends).toHaveLength(0);
   });
+
+for (const question of [false, true])
+  for (const suite of ["", "suite"])
+    test(`#1106 : refus tardif après une erreur de lecture (réponse ${question}, suite ${!!suite})`, async () => {
+      questionOpen = question;
+      const { view, user, queryClient } = group();
+      const field = await view.findByRole("textbox", { name: "Message" });
+      if (question)
+        await view.findByRole("region", {
+          name: "Errand Helper is waiting on your answer",
+        });
+      const pending = Promise.withResolvers<void>();
+      answerHeld = pending.promise;
+      refusing = true;
+      const text = question ? ANSWER : TEXT;
+      const writes = question ? answers : groupSends;
+      try {
+        await user.type(field, text);
+        await user.keyboard("{Enter}");
+        await waitFor(() => expect(writes).toHaveLength(1));
+        expect(field.textContent).toBe("");
+        if (suite) await user.type(field, suite);
+        lecture = 503;
+        await act(async () => {
+          await queryClient.invalidateQueries({
+            queryKey: groupKeys.detail(CHANNEL),
+          });
+        });
+        await view.findByRole("alert");
+        expect(view.queryByRole("textbox")).toBeNull();
+        pending.resolve();
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        await settleReactWork();
+        expect(
+          window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+        ).toBe(false);
+        lecture = 200;
+        await user.click(
+          view.getByRole("button", { name: "Reload conversation" }),
+        );
+        const again = await view.findByRole("textbox", { name: "Message" });
+        expect(again).toBe(field);
+        expect(again.textContent).toBe([text, suite].filter(Boolean).join(" "));
+        expect(writes).toHaveLength(1);
+        expect(view.getByRole("alert").textContent).toBe(REFUSED);
+      } finally {
+        pending.resolve();
+      }
+    });

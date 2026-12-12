@@ -312,6 +312,20 @@ export function applyChannelWork(
   };
 }
 
+export function followChannelWork(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  if (activity.work === undefined) return;
+  const key = channelKeys.detail(activity.channelId);
+  // #1111 : même une mise à jour à l’identique repasse la requête en
+  // succès. Seule une lecture autorisée peut rouvrir le fil et sa file.
+  if (queryClient.getQueryState(key)?.status !== "success") return;
+  queryClient.setQueryData(key, (channel: AgentChannel | undefined) =>
+    applyChannelWork(channel, activity),
+  );
+}
+
 /**
  * Escouade (#505) : ce qu'un évènement fait à la liste des sujets d'un collègue IA.
  *
@@ -554,13 +568,7 @@ export function useChannelEvents() {
           });
         });
 
-        if (activity.work !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyChannelWork(channel, activity),
-          );
-        }
+        followChannelWork(queryClient, activity);
 
         /*
          * Escouade (#86) : un travail vient de s'arrêter, et une validation l'a peut-être arrêté. La

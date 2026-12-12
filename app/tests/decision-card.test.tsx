@@ -165,3 +165,160 @@ test("answered, it folds into one line with the answer, and takes no keys", asyn
   await user.keyboard("1{Enter}");
   expect(sent).toEqual([]);
 });
+
+for (const from of ["radio", "button", "page"]) {
+  for (const shiftKey of [true, false]) {
+    test(`réponse libre depuis ${from} (Maj ${shiftKey}) : le choix précédent ne part pas`, async () => {
+      const sent: [string, string][] = [];
+      const view = render(card(sent, { other: true }));
+      const user = userEvent.setup({ document });
+      if (from === "button") view.getByRole("button").focus();
+      if (from === "radio") await user.tab();
+      for (const key of ["2", "3"]) {
+        const digit = { key, code: `Digit${key}`, shiftKey };
+        fireEvent.keyDown(document.activeElement!, digit);
+        fireEvent.keyUp(document.activeElement!, digit);
+      }
+      await user.keyboard("{Enter}");
+      expect(sent).toEqual([]);
+      expect(document.activeElement).toBe(
+        view.getByRole("textbox", { name: "Your answer" }),
+      );
+      await user.keyboard("demain{Enter}");
+      expect(sent).toEqual([[OTHER, "demain"]]);
+    });
+  }
+  for (const key of ["0", "4", "9"]) {
+    test(`réponse hors plage depuis ${from} : ${key} puis Entrée ne valide rien`, async () => {
+      const sent: [string, string][] = [];
+      const view = render(card(sent, { other: true }));
+      const user = userEvent.setup({ document });
+      if (from === "button") view.getByRole("button").focus();
+      if (from === "radio") await user.tab();
+      await user.keyboard(`1${key}{Enter}`);
+      expect(sent).toEqual([]);
+      await user.keyboard("2{Enter}");
+      expect(sent).toEqual([["production", ""]]);
+    });
+  }
+}
+
+for (const delayed of [false, true])
+  for (const words of [false, true])
+    for (const shiftKey of [false, true]) {
+      test(`une question ne donne pas la main à une autre (arrivée tardive ${delayed}, texte ${words}, Maj ${shiftKey})`, async () => {
+        const first: [string, string][] = [];
+        const second: [string, string][] = [];
+        const pair = (show: boolean) => (
+          <>
+            {card(first, { title: "Request A", other: true })}
+            {show ? card(second, { title: "Request B", other: true }) : null}
+          </>
+        );
+        const view = render(pair(!delayed));
+        const user = userEvent.setup({ document });
+        if (words) await user.type(view.getAllByRole("textbox")[0]!, "Wait");
+        const button = view.getAllByRole("button")[0]!;
+        button.focus();
+        if (delayed) view.rerender(pair(true));
+        expect(document.activeElement).toBe(button);
+        const event = { key: "1", code: "Digit1", shiftKey };
+        fireEvent.keyDown(button, event);
+        fireEvent.keyUp(button, event);
+        await user.keyboard("{Enter}");
+        expect(second).toEqual([]);
+        expect(first).toEqual([]);
+      });
+    }
+
+test("Entrée globale exige un nouveau chiffre après un changement de carte active", async () => {
+  const sent: [string, string][] = [];
+  const pair = (show: boolean) => (
+    <>
+      {card(sent)}
+      {show && card([], { title: "Another question" })}
+    </>
+  );
+  const view = render(pair(false));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  view.rerender(pair(true));
+  view.rerender(pair(false));
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("1{Enter}");
+  expect(sent).toEqual([["staging", ""]]);
+});
+
+test("viser une ancienne carte annule le raccourci de la question la plus récente", async () => {
+  const sent: [string, string][] = [];
+  const pair = (show: boolean) => (
+    <>
+      {show && card([], { title: "Older question" })}
+      {card(sent)}
+    </>
+  );
+  const view = render(pair(true));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  expect(view.getByRole("button", { name: "Production" })).toBeTruthy();
+  view.getAllByRole("radio")[0]!.focus();
+  await user.keyboard("1");
+  view.rerender(pair(false));
+  expect(document.activeElement).toBe(document.body);
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("1{Enter}");
+  expect(sent).toEqual([["staging", ""]]);
+});
+
+test("Entrée maintenue ne confirme pas le choix numérique de la question", async () => {
+  const sent: [string, string][] = [];
+  render(card(sent));
+  const user = userEvent.setup({ document });
+  await user.keyboard("2");
+  fireEvent.keyDown(document.body, {
+    key: "Enter",
+    code: "Enter",
+    repeat: true,
+  });
+  fireEvent.keyUp(document.body, { key: "Enter", code: "Enter" });
+  expect(sent).toEqual([]);
+  await user.keyboard("{Enter}{Enter}");
+  expect(sent).toEqual([["production", ""]]);
+});
+
+for (const target of ["button", "textbox"] as const) {
+  test(`Entrée maintenue sur ${target} ne confirme pas une réponse libre`, async () => {
+    const sent: [string, string][] = [];
+    const view = render(card(sent, { other: true }));
+    const user = userEvent.setup({ document });
+    await user.type(view.getByRole("textbox"), "Demain");
+    const control = view.getByRole(target);
+    control.focus();
+    const enter = { key: "Enter", code: "Enter" };
+    expect(fireEvent.keyDown(control, { ...enter, repeat: true })).toBe(false);
+    fireEvent.keyUp(control, enter);
+    expect(sent).toEqual([]);
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([[OTHER, "Demain"]]);
+  });
+}
+
+test("restaurer le focus d'une radio cochée ne suffit pas pour répondre", async () => {
+  const sent: [string, string][] = [];
+  const view = render(card(sent));
+  const user = userEvent.setup({ document });
+  const first = view.getByRole("radio", { name: "Staging" });
+  first.focus();
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("2");
+  const second = view.getByRole("radio", { name: "Production", checked: true });
+  second.blur();
+  second.focus();
+  await user.keyboard("{Enter}");
+  expect(sent).toEqual([]);
+  await user.keyboard("2{Enter}");
+  expect(sent).toEqual([["production", ""]]);
+});

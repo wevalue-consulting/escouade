@@ -563,12 +563,15 @@ export function ChannelChat({
   channel,
   computerId,
   runtimeAgentId,
+  unavailable = false,
   onTurn,
 }: {
   channel: AgentChannel;
   /** Poste que la personne a le droit de consulter dans cette conversation. */
   computerId?: string;
   runtimeAgentId: string;
+  /** #1106 : la relecture du sujet a échoué. */
+  unavailable?: boolean;
   /**
    * Escouade (#86) : au travail et réfléchit, à chaque changement, pour la tête du collègue IA dans
    * l'en-tête de la conversation, qui est hors de ce composant. Au repos quand il se démonte.
@@ -577,6 +580,7 @@ export function ChannelChat({
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
+  const writable = !unavailable && channel.active;
   // Mentions are scoped to the channel's permitted agents.
   const { data: agentProfiles } = useQuery(agentListQueryOptions());
   const botProfile = agentProfiles?.find(
@@ -973,7 +977,7 @@ export function ChannelChat({
   ]);
 
   // Tool calls from this conversation act on this coworker's own computer.
-  useActiveBot(runtimeAgentId);
+  useActiveBot(unavailable ? undefined : runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
   useConversationActivity(runtimeAgentId, agent.messages);
 
@@ -1729,7 +1733,7 @@ export function ChannelChat({
   const serverQueue = useServerQueue(
     channel.id,
     channel.threadId,
-    channel.agentIds.length === 1,
+    !unavailable && channel.agentIds.length === 1,
   );
   /*
    * Escouade (#429) : les réactions du collègue IA sur les messages de la personne. Seulement avec un
@@ -1860,7 +1864,7 @@ export function ChannelChat({
 
   const call = useVoiceCall({
     channelId: channel.id,
-    disabled: !channel.active,
+    disabled: !writable,
     context: async () =>
       [
         voiceArchiveContext(await loadVoiceArchive(channel.id)).slice(-6000),
@@ -1935,7 +1939,7 @@ export function ChannelChat({
    */
   const retryOffered =
     (runError === null || runError.retryable === true) &&
-    channel.active &&
+    writable &&
     !question &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
     lastRequestIndex(agent.messages) !== -1 &&
@@ -1972,7 +1976,15 @@ export function ChannelChat({
       labels={chatLabels()}
     >
       <ConversationProvider ask={askFromComponent} retry={retryLastRequest}>
-        <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          hidden={unavailable}
+          inert={unavailable}
+          className={
+            unavailable
+              ? "hidden"
+              : "relative isolate flex min-h-0 min-w-0 flex-1 flex-col"
+          }
+        >
           <VoiceCallWidget
             call={call}
             name={
@@ -1998,7 +2010,7 @@ export function ChannelChat({
               earlier={earlier}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
-                channel.active
+                writable
                   ? { agentId: runtimeAgentId, channelId: channel.id }
                   : undefined
               }
@@ -2014,12 +2026,12 @@ export function ChannelChat({
               agents={toAgentOptions(agentProfiles, channel.agentIds)}
               channelId={channel.id}
               starterSuggestions={
-                channel.agentIds.length === 1 ? (
+                !unavailable && channel.agentIds.length === 1 ? (
                   <StarterSuggestions
                     agentId={runtimeAgentId}
                     channelId={channel.id}
                     disabled={
-                      !channel.active ||
+                      !writable ||
                       historyLoading ||
                       agent.isRunning ||
                       turnsInFlight > 0 ||
@@ -2051,24 +2063,25 @@ export function ChannelChat({
               // The `/` menu exposes only skills granted to this Bot.
               commands={skillCommands}
               modelPicker={
-                <ModelPicker
-                  catalogue={
-                    botProfile?.runsOnOpenBotModel ? models.data : undefined
-                  }
-                  disabled={!channel.active}
-                  onChange={runModel.choose}
-                  saving={runModel.saving}
-                  value={runModel.value}
-                />
+                unavailable ? null : (
+                  <ModelPicker
+                    catalogue={
+                      botProfile?.runsOnOpenBotModel ? models.data : undefined
+                    }
+                    disabled={!writable}
+                    onChange={runModel.choose}
+                    saving={runModel.saving}
+                    value={runModel.value}
+                  />
+                )
               }
-              // Readiness is handled by `say`; deletion is the only disabled-chat state.
-              disabled={!channel.active}
+              disabled={!writable}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
               )}
               attached={
-                question && channel.active ? (
+                question && writable ? (
                   <QuestionNotice
                     avatarSeed={botSeed}
                     botName={botName}
@@ -2084,14 +2097,14 @@ export function ChannelChat({
                  */
                 <>
                   {/* What the person allowed for this conversation, each with Turn off. */}
-                  {channel.active ? (
+                  {writable ? (
                     <ConversationAllowances threadId={channel.threadId} />
                   ) : null}
-                  {computerId ? (
+                  {computerId && !unavailable ? (
                     <HandoffResumeNotice
                       botId={computerId}
                       agent={agent}
-                      ready={isReady && !restoring && channel.active}
+                      ready={isReady && !restoring && writable}
                       run={async () => {
                         if (session !== outboxSession()) return;
                         setRunsInFlight((count) => count + 1);
@@ -2148,6 +2161,8 @@ export function ChannelChat({
                 </>
               }
               onSubmit={async (draft) => {
+                // Une prise de file déjà partie peut revenir pendant l'erreur.
+                if (!writable) throw new Error(NOT_SENT);
                 await runModel.beforeSend();
                 // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                 // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
@@ -2213,7 +2228,9 @@ export function ChannelChat({
               queueWhileBusy
               {...(serverQueue ? { serverQueue } : {})}
               reactions={reactions}
-              restoring={historyLoading}
+              // #1106 : retirer les cartes et leurs raccourcis globaux. Le champ et
+              // sa garde restent montés, sans rejouer la jonction ni vider les files.
+              restoring={unavailable || historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that
                * controller does not exist until `say` has finished waiting for the runtime agent — so

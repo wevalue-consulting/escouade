@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { CopilotChatReasoningMessage } from "@copilotkit/react-core/v2";
-import type { ComponentProps } from "react";
+import {
+  CopilotChatMessageView,
+  CopilotChatReasoningMessage,
+  useCopilotChatConfiguration,
+} from "@copilotkit/react-core/v2";
+import { type ComponentProps, useMemo } from "react";
 import { Streamdown } from "streamdown";
+import { ApprovalScopeContext } from "@/components/approvals/inline-approval";
 import { TranscriptReasoning } from "@/components/channels/chat-transcript";
 import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
 import {
@@ -106,8 +111,7 @@ export const BotReasoningMessage = Object.assign(
  * Escouade (#387) : ce que le chat du SDK dessine avec les rendus d'Escouade, sur la page `/bot`. La
  * réponse (`TelemetryAssistantMessage`) et le raisonnement (`BotReasoningMessage`, qui passe son
  * texte par `BotReasoningContent`) passent par le rendu Markdown de l'application, et aucun par
- * celui du SDK. Chaque `<CopilotChat>` et chaque `<CopilotChatMessageView>` de l'interface le reçoit
- * (`app/tests/images-markdown.test.tsx`).
+ * celui du SDK. La page les reçoit par `BotMessageView` (`app/tests/images-markdown.test.tsx`).
  */
 export const BOT_MESSAGE_VIEW = {
   userMessage: {
@@ -116,3 +120,36 @@ export const BOT_MESSAGE_VIEW = {
   assistantMessage: TelemetryAssistantMessage,
   reasoningMessage: BotReasoningMessage,
 };
+
+// #1087 : le SDK dédoublonne les appels de chaque réponse puis mémorise ses
+// lignes. Calculer la portée avant ces deux opérations pour que la carte
+// réagisse même si le seul changement est l'arrivée ou le retrait d'un doublon.
+function ScopedMessageView(
+  props: ComponentProps<typeof CopilotChatMessageView>,
+) {
+  const threadId = useCopilotChatConfiguration()?.threadId;
+  const scope = useMemo(() => {
+    if (!threadId) return undefined;
+    const tools = new Map<string, string>();
+    const seen = new Set<string>();
+    for (const message of props.messages ?? []) {
+      if (message.role !== "assistant") continue;
+      for (const call of message.toolCalls ?? []) {
+        if (seen.has(call.id)) tools.delete(call.id);
+        else tools.set(call.id, call.function.name);
+        seen.add(call.id);
+      }
+    }
+    return { threadId, tools };
+  }, [threadId, props.messages]);
+  return (
+    <ApprovalScopeContext.Provider value={scope}>
+      <CopilotChatMessageView {...props} {...BOT_MESSAGE_VIEW} />
+    </ApprovalScopeContext.Provider>
+  );
+}
+
+export const BotMessageView = Object.assign(
+  ScopedMessageView,
+  CopilotChatMessageView,
+);

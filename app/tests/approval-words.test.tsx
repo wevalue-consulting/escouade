@@ -129,9 +129,9 @@ test("in the conversation, an app's approval names the action in words and the a
   serving();
   const view = draw(
     <>
-      <InlineApproval toolCallId="call-mcp" fallback={null} />
-      <InlineApproval toolCallId="call-brokered" fallback={null} />
-      <InlineApproval toolCallId="call-computer" fallback={null} />
+      <InlineApproval approvalId="mcp" fallback={null} />
+      <InlineApproval approvalId="brokered" fallback={null} />
+      <InlineApproval approvalId="computer" fallback={null} />
     </>,
   );
   const cards = await view.findAllByRole("region", {
@@ -153,8 +153,8 @@ test("a file save's card names it as its step and its Activity row do", async ()
   serving();
   const view = draw(
     <>
-      <InlineApproval toolCallId="call-folder-file" fallback={null} />
-      <InlineApproval toolCallId="call-computer-file" fallback={null} />
+      <InlineApproval approvalId="folder-file" fallback={null} />
+      <InlineApproval approvalId="computer-file" fallback={null} />
     </>,
   );
   const cards = await view.findAllByRole("region", {
