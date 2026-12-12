@@ -639,7 +639,12 @@ function addressesInText(
     const whole = asAParserReadsIt(text);
     if (/^https?:/i.test(whole)) found.push(readAddress(whole));
   }
-  for (const word of text.split(/[ \t\n\r\f\v]+/)) {
+  // En français, le rappel accepte aussi les espaces insécables, normale et fine.
+  // Pour la sécurité, conserver la découpe ASCII de l'adresse.
+  const separator = directOnly
+    ? /[ \t\n\r\f\v\u00a0\u202f]+/
+    : /[ \t\n\r\f\v]+/;
+  for (const word of text.split(separator)) {
     if (found.length >= room) {
       found.push(TOO_MANY);
       break;

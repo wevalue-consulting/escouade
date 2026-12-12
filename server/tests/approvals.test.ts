@@ -750,6 +750,8 @@ test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divu
   const send = await open("messagerie/send_mail", {
     body: `Voir https://DOCS.atlas.test:443${path}?page=2`,
   });
+  const nbsp = await open(draft, { body: `Voir\u00a0${link}\u00a0ici` });
+  const narrow = await open(draft, { body: `Voir\u202f${link}\u202fici` });
   await open("another/create_draft", { body: link });
   await open(draft, {
     subject: link,
@@ -771,11 +773,12 @@ test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divu
     `https://autre.test/?url=${link}`,
     `texte${link}`,
     "https://autre.test/ ".repeat(1001) + link,
+    "https://autre.test/\u202f".repeat(1001) + link,
   ])
     await open(draft, { body });
   const { requests } = await service.inbox("owner");
   expect(requests.filter((r) => r.action.linksToDocs).map((r) => r.id)).toEqual(
-    [reply.id, send.id],
+    [reply.id, send.id, nbsp.id, narrow.id],
   );
 });
 

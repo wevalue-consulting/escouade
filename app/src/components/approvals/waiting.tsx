@@ -179,7 +179,7 @@ export function ApprovalDetails({
       {linksToDocs && (
         <p id={notice} className="text-sm font-medium">
           {t(
-            "Accès Docs non vérifié. Avant l’envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
+            "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
             "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
           )}
         </p>
