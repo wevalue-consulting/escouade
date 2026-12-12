@@ -2003,7 +2003,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
   déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
-  collègues. Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
+  collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
+  vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
+  droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
+  réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+
+  Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
   création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
   l'événement à votre agenda.

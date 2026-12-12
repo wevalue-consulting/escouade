@@ -42,6 +42,7 @@ import {
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
 import { inCheckInTask } from "../../tasks/check-in-thread";
+import { isMarkedUntrusted } from "../../untrusted-content";
 import { accountArgumentFor } from "../account-argument";
 import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import {
@@ -232,6 +233,11 @@ export function callMethods(context: StoreContext) {
       credentialActorId?: string;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
       refusOAuth?: PluginRefusedError["refusOAuth"];
+      /** #1044 : refus de Graph pour cette lecture dans le tour, par connexion. */
+      refusAgenda?: {
+        precedent: string | undefined;
+        retenir: (connexion: string) => void;
+      };
       /**
        * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
        * person's validation have let it through, and before anything reaches the vendor: spending
@@ -905,7 +911,7 @@ export function callMethods(context: StoreContext) {
        * plus bas. Son jeton resservira à l'appel lui-même s'il est encore frais (`earlyToken`).
        */
       let earlyToken:
-        | { token?: string; vendorUserId?: string; at: number }
+        | (Awaited<ReturnType<typeof connectionTokenFor>> & { at: number })
         | undefined;
       /*
        * Ce qui lève ici (la personne n'a pas connecté son compte, le fournisseur d'identité refuse ou
@@ -921,6 +927,8 @@ export function callMethods(context: StoreContext) {
           >
         | undefined;
       let destination: NotionDestination | undefined;
+      const depotFichiers =
+        access.transport === "lasuite-drive" && toolName === "upload_file";
       let answeredUpload: { partial: boolean } | undefined;
       try {
         const openConnection = async () => {
@@ -943,12 +951,7 @@ export function callMethods(context: StoreContext) {
           // présence de l’avertissement sur la carte. La porte reste seule à
           // comparer l’empreinte et à restituer le résultat. Aucun envoi permis.
           const call = currentApprovalContext();
-          if (
-            options.approvalGate &&
-            access.transport === "lasuite-drive" &&
-            toolName === "upload_file" &&
-            call
-          ) {
+          if (options.approvalGate && depotFichiers && call) {
             [answeredUpload] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
@@ -1309,15 +1312,57 @@ export function callMethods(context: StoreContext) {
           isError: false,
           handledByPerson: true,
         };
+      const connexionLocale = async () => {
+        const [compte] = await database
+          .select({ id: credentialRows.id, retrait: credentialRows.revokedAt })
+          .from(mcpUserCredentials)
+          .innerJoin(
+            credentialRows,
+            eq(credentialRows.id, mcpUserCredentials.credentialId),
+          )
+          .where(
+            and(
+              eq(mcpUserCredentials.serverId, serverId),
+              eq(mcpUserCredentials.userId, opensAs),
+            ),
+          )
+          .limit(1)
+          .catch(async (error: unknown) => {
+            await recordCallFailed(error);
+            throw error;
+          });
+        return {
+          compte,
+          motif: !compte ? "absente" : compte.retrait ? "revoquee" : null,
+        } as const;
+      };
       // La carte a pu rester ouverte pendant un changement de service. Un résultat
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
       if (approval && sourceService) await verifyService();
       if (approval && "replay" in approval) {
-        // La reprise par createApprovedActionExecutor a déjà enveloppé le reçu
-        // dans vendorAnswer. Un appel direct a enregistré l'objet de réponse.
+        // À la racine, la lecture du dossier n’a pas ouvert la connexion.
+        // Vérifier son retrait localement, sans redemander de jeton.
+        if (depotFichiers && !earlyToken && (await connexionLocale()).motif) {
+          const raison =
+            "La connexion à Fichiers a été retirée. Le reçu reste indisponible. Le dépôt n’a pas été répété.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("connection_removed", raison),
+          );
+          throw new PluginRefusedError(raison, null);
+        }
+        // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
+        // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
+        // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
         const answer = (
-          answeredUpload && typeof approval.replay === "string"
-            ? { text: approval.replay, isError: false }
+          depotFichiers && typeof approval.replay === "string"
+            ? {
+                text: approval.replay,
+                isError: !isMarkedUntrusted(
+                  approval.replay,
+                  "connector result",
+                ),
+              }
             : approval.replay
         ) as {
           text: string;
@@ -1365,32 +1410,35 @@ export function callMethods(context: StoreContext) {
       // Aucun accord à terminer ici. Un refus identique ne doit ni consommer
       // un accord à usage unique ni ouvrir le coffre. Le compte a pu changer,
       // même si la date de première connexion n'a pas bougé.
+      const agenda =
+        access.transport === "microsoft-graph" &&
+        toolName === "list_events" &&
+        effect === "read" &&
+        access.credential === "person-oauth"
+          ? input.refusAgenda
+          : undefined;
       if (
-        input.refusOAuth &&
+        (input.refusOAuth || agenda?.precedent) &&
         !approval &&
         !input.signal?.aborted &&
         effect === "read" &&
         access.credential === "person-oauth"
       ) {
-        const [compte] = await database
-          .select({ retrait: credentialRows.revokedAt })
-          .from(mcpUserCredentials)
-          .innerJoin(
-            credentialRows,
-            eq(credentialRows.id, mcpUserCredentials.credentialId),
-          )
-          .where(
-            and(
-              eq(mcpUserCredentials.serverId, serverId),
-              eq(mcpUserCredentials.userId, opensAs),
-            ),
-          )
-          .limit(1)
-          .catch(async (error: unknown) => {
-            await recordCallFailed(error);
-            throw error;
-          });
-        const motif = !compte ? "absente" : compte.retrait ? "revoquee" : null;
+        const { compte, motif } = await connexionLocale();
+        if (
+          compte &&
+          !compte.retrait &&
+          compte.id === agenda?.precedent &&
+          !input.signal?.aborted
+        ) {
+          const raison =
+            "Microsoft 365 a déjà refusé cette lecture de l'agenda. Escouade ne l'a pas relancée. Les créneaux restent à vérifier.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("calendar_access_denied", raison),
+          );
+          throw new PluginRefusedError(raison, null);
+        }
         if (motif === input.refusOAuth && !input.signal?.aborted) {
           const raison =
             "La connexion reste nécessaire. Escouade n'a pas relancé cette lecture.";
@@ -1435,7 +1483,7 @@ export function callMethods(context: StoreContext) {
          * appel (elle le suspend, et la reprise rouvre le jeton), donc il a toujours quelques
          * millisecondes ; si un jour elle s'y attendait, un jeton plus vieux serait rouvert.
          */
-        const { token, vendorUserId } =
+        const { token, vendorUserId, oauthCredentialId } =
           earlyToken && Date.now() - earlyToken.at < EARLY_TOKEN_MAX_AGE_MS
             ? earlyToken
             : await connectionTokenFor(
@@ -1527,6 +1575,8 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
+        if (result.isError && result.calendarAccessDenied && oauthCredentialId)
+          agenda?.retenir(oauthCredentialId);
         await recordAuditEvent(auditStore, {
           eventType: result.isError ? "mcp.call_failed" : "mcp.call_succeeded",
           targetType: "mcp_tool",
