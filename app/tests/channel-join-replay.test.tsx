@@ -29,6 +29,7 @@ import {
 import {
   applyChannelEvent,
   followChannelWork,
+  followSubjects,
 } from "@/lib/channels/use-channel-events";
 import { forgetHandoff } from "@/lib/computers/handoff";
 import { queryClient } from "@/query-client";
@@ -92,6 +93,7 @@ let joins = 0;
 let history: () => Response;
 let historyReads = 0;
 let lecture = 200;
+let detailHeld: Promise<void> | undefined;
 let runs = 0;
 let lastWords: unknown;
 let runHeld: Promise<void> | undefined;
@@ -275,10 +277,12 @@ beforeAll(() => {
         return history();
       }
       // The conversation's own page, for the test that goes through the router.
-      if (url.pathname === `/api/channels/${channel.id}`)
+      if (url.pathname === `/api/channels/${channel.id}`) {
+        await detailHeld;
         return lecture === 200
           ? NativeResponse.json({ channel })
           : new NativeResponse(null, { status: lecture });
+      }
       if (url.pathname.endsWith("/run")) {
         runs++;
         lastWords = JSON.parse(String(init?.body)).messages.at(-1)?.content;
@@ -301,6 +305,7 @@ afterEach(() => {
   queryClient.clear();
   historyReads = 0;
   lecture = 200;
+  detailHeld = undefined;
   runs = 0;
   lastWords = undefined;
   runHeld = undefined;
@@ -722,6 +727,83 @@ for (const status of [403, 503])
     }
   });
 
+for (const reprise of [
+  "deuxième invalidation",
+  "nouvel essai automatique",
+  "rechargement manuel",
+]) {
+  test(`#1113 : un 403 reste valable pour la réponse en cours après ${reprise}`, async () => {
+    const pending = Promise.withResolvers<void>();
+    const read = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await user.type(field, "Mercredi{Enter}");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await user.type(field, "matin");
+      const key = channelKeys.detail(channel.id);
+      const refreshed = () =>
+        expect(queryClient.getQueryState(key)).toMatchObject({
+          status: "success",
+          fetchStatus: "idle",
+          fetchFailureReason: null,
+        });
+      if (reprise === "rechargement manuel") {
+        await masquer(403);
+        await reessayer();
+      } else {
+        const rename = () =>
+          followSubjects(queryClient, {
+            channelId: channel.id,
+            lastMessage: null,
+            lastMessageAt: null,
+            lastMessageAgentId: null,
+            summary: "Sujet",
+          });
+        lecture = 403;
+        rename();
+        // TanStack conserve le premier échec en attendant de réessayer.
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryState(key)?.fetchFailureReason,
+          ).toMatchObject({ status: 403 }),
+        );
+        lecture = 200;
+        if (reprise === "deuxième invalidation") {
+          detailHeld = read.promise;
+          rename();
+          // Une seconde invalidation efface déjà l'erreur, avant même le nouveau GET.
+          expect(queryClient.getQueryState(key)).toMatchObject({
+            status: "success",
+            fetchStatus: "fetching",
+            fetchFailureReason: null,
+          });
+        } else {
+          await waitFor(refreshed, { timeout: 3000 });
+        }
+      }
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      expect(
+        await view.findByText(/question is closed.*access was denied/i),
+      ).toBeTruthy();
+      read.resolve();
+      await waitFor(refreshed);
+      expect(runs).toBe(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mercredi matin");
+      expect(answers).toHaveLength(1);
+    } finally {
+      pending.resolve();
+      read.resolve();
+    }
+  });
+}
+
 test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
   const voice = Promise.withResolvers<void>();
   question = Promise.resolve();
@@ -734,9 +816,9 @@ test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contex
     await user.type(field, "Jeudi{Enter}");
     await waitFor(() => expect(starts).toBe(1));
     await masquer(403);
+    await reessayer();
     voice.resolve();
     await waitFor(() => expect(field.textContent).toBe("Jeudi"));
-    await reessayer();
     expect(view.queryByText("Quelle date ?")).toBeNull();
     expect([runs, activities]).toEqual([0, 0]);
     expect(answers).toHaveLength(1);
@@ -795,6 +877,7 @@ test("#1113 : une réponse encore en pause ne ferme pas la question sur un fil d
         ...channel,
         active: false,
       });
+      queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       onlineManager.setOnline(true);
       await queryClient.resumePausedMutations();
     });

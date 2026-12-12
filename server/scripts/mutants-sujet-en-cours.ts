@@ -831,6 +831,14 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: ["app/tests/channel-join-replay.test.tsx"],
   },
+  {
+    name: "une nouvelle lecture efface le refus de la réponse déjà en cours",
+    group: "sujet inaccessible",
+    file: CHAT,
+    from: "      if (query === detail) refusal ??= closedAnswerReason();",
+    to: "      if (query === detail) refusal = closedAnswerReason();",
+    suites: ["app/tests/channel-join-replay.test.tsx"],
+  },
 ];
 
 /**

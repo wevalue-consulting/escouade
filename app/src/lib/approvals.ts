@@ -416,19 +416,19 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
     onSuccess: settle(queryClient),
   });
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
-export const answerPersonQuestionMutationOptions = (
-  queryClient: QueryClient,
-  beforeRespond?: () => void,
-) =>
+export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
   sessionMutationOptions({
     mutationFn: ({
       id,
       response,
       inConversation,
+      beforeRespond,
     }: {
       id: string;
       response: string;
       inConversation?: boolean;
+      /** Lié à cet envoi, même quand TanStack le reprend après un nouveau rendu. */
+      beforeRespond?: () => void;
     }) => {
       beforeRespond?.();
       return answerPersonQuestion(id, response, inConversation);

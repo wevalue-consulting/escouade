@@ -1785,12 +1785,7 @@ export function ChannelChat({
             "The question is closed. This conversation could no longer receive your answer.",
           );
   };
-  const answer = useMutation(
-    answerPersonQuestionMutationOptions(queryClient, () => {
-      // Une réponse mise en pause hors ligne peut ne pas avoir quitté le navigateur.
-      if (closedAnswerReason()) throw new Error(NOT_SENT);
-    }),
-  );
+  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   /** The answer sent for the server to carry on, and how many of the Bot's lines were heard then. */
   const [answered, setAnswered] = useState<{
     id: string;
@@ -1810,39 +1805,53 @@ export function ChannelChat({
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
     const heard = botLinesHeard;
-    const continueHere = await answer
-      .mutateAsync({
-        id: asked.id,
-        response: text,
-        inConversation: idle,
-      })
-      .catch((error) => {
-        // #1101 : ne pas rendre la réponse au champ après la déconnexion.
-        if (session !== outboxSession()) return;
-        if (fromQuestionnaire && closedAnswerReason())
-          restoreQuestionnaire.current?.(text);
-        throw error;
-      });
-    if (session !== outboxSession()) return;
-    if (continueHere) {
-      // #1113 : /respond a fermé la question sans enregistrer le texte. Le
-      // tour reste à lancer. Relire le détail avant de le signaler, puis
-      // avant d'ajouter la réponse au fil et de l'envoyer.
+    // #1113 : une nouvelle invalidation efface fetchFailureReason dès le
+    // départ du GET, même avant sa réussite. Garder le premier refus pour
+    // cet envoi seul, de sa mise en pause jusqu'à sa remise au collègue.
+    const cache = queries.getQueryCache();
+    const detail = cache.find({ queryKey: channelKeys.detail(channel.id) });
+    let refusal = closedAnswerReason();
+    const unsubscribe = cache.subscribe(({ query }) => {
+      if (query === detail) refusal ??= closedAnswerReason();
+    });
+    try {
+      const continueHere = await answer
+        .mutateAsync({
+          id: asked.id,
+          response: text,
+          inConversation: idle,
+          beforeRespond: () => {
+            if (refusal) throw new Error(NOT_SENT);
+          },
+        })
+        .catch((error) => {
+          // #1101 : ne pas rendre la réponse au champ après la déconnexion.
+          if (session !== outboxSession()) return;
+          if (fromQuestionnaire && refusal)
+            restoreQuestionnaire.current?.(text);
+          throw error;
+        });
+      if (session !== outboxSession()) return;
+      if (!continueHere) {
+        setAnswered({ id: sent.id, heard });
+        agent.setMessages([...agent.messages, sent]);
+        return;
+      }
+      // /respond a fermé la question sans enregistrer le texte. Vérifier
+      // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
       const checkAnswer = () => {
-        const notice = closedAnswerReason();
-        if (!notice) return;
-        setClosedAnswer(notice);
+        if (!refusal) return;
+        setClosedAnswer(refusal);
         // Le champ et les files reprennent leurs mots sur rejet. Seul le
         // questionnaire a disparu avec la question et n'a plus de champ.
         if (fromQuestionnaire) restoreQuestionnaire.current?.(text);
-        throw new Error(notice);
+        throw new Error(refusal);
       };
       checkAnswer();
       await say(text, [], sent, queued, checkAnswer);
-      return;
+    } finally {
+      unsubscribe();
     }
-    setAnswered({ id: sent.id, heard });
-    agent.setMessages([...agent.messages, sent]);
   };
   // Until the Bot says something after the answer, here or as the conversation's last line.
   const readingAnswer = stillReadingAnswer({
