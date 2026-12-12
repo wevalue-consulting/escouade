@@ -16,16 +16,29 @@ Pour les prérequis d'une base neuve ou gérée, voir [le déploiement](deployme
    et vérifier sa restauration. Conserver l'ancienne image et la configuration correspondante.
 2. Sur un volume arrêté, démarrer uniquement PostgreSQL. `VOLUME` désigne le volume existant,
    `IMAGE` la nouvelle image intégrée épinglée. Vérifier le nom du volume, la version majeure
-   et l'absence de tout autre processus qui l'utilise. Ne publier aucun port.
+   et l'absence de tout autre processus qui l'utilise. Ne publier aucun port. Pour chaque
+   passage, utiliser un terminal dédié, dans le même contexte Docker jusqu'à l'arrêt.
+   Exécuter le bloc en entier. Il efface tout identifiant précédent et refuse de poursuivre
+   si l'inspection du volume ou le démarrage échoue.
 
    ```sh
-   docker volume inspect "$VOLUME" >/dev/null &&
-   docker run --name escouade-pg-maintenance -d --network none --user postgres \
-     --mount "type=volume,source=$VOLUME,target=/var/lib/postgresql" \
-     --entrypoint /usr/lib/postgresql/16/bin/postgres "$IMAGE" \
-     -D /var/lib/postgresql/data -c listen_addresses=127.0.0.1
-   docker exec -u postgres escouade-pg-maintenance /usr/lib/postgresql/16/bin/pg_isready \
-     -h 127.0.0.1 -U openbot -d openbot
+   PG_MAINTENANCE=
+   PG_MAINTENANCE=$(
+     docker volume inspect -- "${VOLUME:?Volume requis}" >/dev/null || exit 1
+     docker run --rm -d --network none --user postgres \
+       --mount "type=volume,source=$VOLUME,target=/var/lib/postgresql,volume-nocopy" \
+       --entrypoint /usr/lib/postgresql/16/bin/postgres "${IMAGE:?Image requise}" \
+       -D /var/lib/postgresql/data -c listen_addresses=127.0.0.1
+   ) || PG_MAINTENANCE=
+   printf 'Conteneur temporaire %s\n' "${PG_MAINTENANCE:?Démarrage impossible}"
+   ```
+
+   Sans identifiant, arrêter la procédure. Vérifier ensuite que la base est prête.
+   Si le serveur démarre encore, répéter uniquement cette vérification.
+
+   ```sh
+   docker exec -u postgres "${PG_MAINTENANCE:?Démarrage requis}" \
+     /usr/lib/postgresql/16/bin/pg_isready -h 127.0.0.1 -U openbot -d openbot
    ```
 
 3. Quand PostgreSQL accepte les connexions, ouvrir une session avec le propriétaire de l'extension.
@@ -33,7 +46,7 @@ Pour les prérequis d'une base neuve ou gérée, voir [le déploiement](deployme
    Utiliser le fichier du volume sans afficher son contenu.
 
    ```sh
-   docker exec -it -u postgres escouade-pg-maintenance sh -ec '
+   docker exec -it -u postgres "${PG_MAINTENANCE:?Démarrage requis}" sh -ec '
      export PGPASSWORD=$(cat /var/lib/postgresql/pgpassword)
      exec /usr/lib/postgresql/16/bin/psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U openbot -d openbot
    '
@@ -53,9 +66,16 @@ Pour les prérequis d'une base neuve ou gérée, voir [le déploiement](deployme
    ALTER EXTENSION vector UPDATE TO '0.8.7';
    ```
 
-5. Fermer puis rouvrir la session. Contrôler à nouveau les deux versions, attendre 0.8.7 pour les
-   deux. Quitter psql et arrêter proprement la maintenance avec
-   `docker stop --time 120 escouade-pg-maintenance`. Après redémarrage normal, vérifier le journal
+5. Quitter psql avec `\q`. Dans le même terminal, reprendre les deux commandes de l'étape 3
+   pour ouvrir une nouvelle session sur ce conteneur et relire les deux versions. Attendre
+   0.8.7 pour les deux. Quitter psql puis arrêter ce conteneur. L'option `--rm` le retire
+   après l'arrêt et conserve le volume nommé.
+
+   ```sh
+   docker stop --time 120 "${PG_MAINTENANCE:?Démarrage requis}" && unset PG_MAINTENANCE
+   ```
+
+   Après redémarrage normal, vérifier le journal
    de migration et le rappel sur deux comptes de test distincts avant de rouvrir le service.
    Si le contrôle échoue, maintenir les traitements arrêtés. Pour revenir en arrière, restaurer
    la sauvegarde vérifiée dans un volume distinct avec l'ancienne image, puis vérifier les données
