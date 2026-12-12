@@ -353,6 +353,61 @@ function approvalParts(
   return { action: words, place: action.scope, joiner: "on" };
 }
 
+/**
+ * #1093 : une ligne par colonne, avec le texte entre guillemets (y compris
+ * la chaîne vide). Une ancienne carte ou une forme incohérente garde tous
+ * ses arguments dans la présentation habituelle.
+ */
+function gristUpdateDetails(args: Record<string, unknown>, fr: boolean) {
+  const { docId, tableId, columns, updates, verification } = args;
+  const cells = (verification as { cellules?: unknown } | null)?.cellules;
+  if (
+    typeof docId !== "string" ||
+    typeof tableId !== "string" ||
+    !Array.isArray(updates) ||
+    updates.length !== 1 ||
+    !Number.isSafeInteger(updates[0]?.id) ||
+    !Array.isArray(columns) ||
+    !columns.length ||
+    !Array.isArray(cells) ||
+    cells.length !== columns.length ||
+    !Array.isArray(updates[0].values) ||
+    updates[0].values.length !== columns.length ||
+    Object.keys(args).length !== 5 ||
+    Object.keys(updates[0]).length !== 2
+  )
+    return;
+  const details = [
+    { label: "Document", value: docId },
+    { label: "Table", value: tableId },
+    { label: fr ? "Ligne" : "Row", value: String(updates[0].id) },
+  ];
+  const formatCell = (value: string | number) =>
+    fr && typeof value === "number"
+      ? String(value).replace(".", ",")
+      : JSON.stringify(value);
+  for (const [index, cell] of cells.entries()) {
+    if (
+      typeof cell?.colonne !== "string" ||
+      cell.colonne !== columns[index] ||
+      typeof cell.type !== "string" ||
+      cell.apres !== updates[0].values[index] ||
+      !["string", "number"].includes(typeof cell.avant) ||
+      typeof cell.avant !== typeof cell.apres
+    )
+      return;
+    const before = formatCell(cell.avant);
+    const after = formatCell(cell.apres);
+    details.push({
+      label: `${cell.colonne} (${cell.type})`,
+      value: fr
+        ? `Avant  ${before}\nAprès  ${after}`
+        : `Before  ${before}\nAfter  ${after}`,
+    });
+  }
+  return details;
+}
+
 /** Handles the model cites and the run carries, which name nothing a person could check. */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
@@ -388,6 +443,13 @@ export function approvalDetails(
   const address = followedAddress(args, toolRef, target);
   const opens = address === undefined ? [] : [{ label: "URL", value: address }];
   if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
+  if (toolRef === "grist/update_records") {
+    const changes = gristUpdateDetails(
+      args as Record<string, unknown>,
+      language === "fr",
+    );
+    if (changes) return changes;
+  }
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
   const suite =

@@ -142,7 +142,7 @@ test("en anglais, la ligne s'écrit aussi avec ce que le serveur joint, mot pour
   }
 });
 
-test("en anglais, le profil conserve l’avertissement du bloc sans invités", async () => {
+test("en anglais, le profil conserve l'avertissement du bloc sans invités", async () => {
   setLocale("en");
   try {
     const reason = `${NO_INVITATION_REASON} Vérifiez aussi le site indiqué.`;

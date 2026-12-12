@@ -1,4 +1,3 @@
-import { withSourceThread } from "../agents/source-thread";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -22,6 +21,7 @@ import {
   propsAvecChaine,
   sansChaine,
 } from "../agents/chaine";
+import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
 import {
   PRIVATE_SHARE_TOOL_REF,
@@ -369,6 +369,18 @@ export function createApprovalService(
      * same one (./reviewer-guidance.ts). Absent where none is configured, and then the gate fails closed.
      */
     reviewer: options.review,
+    /**
+     * #1093. Une lecture nécessaire pour préparer une carte ne doit ni
+     * consommer son accord ni ouvrir une deuxième carte avec le même appel.
+     * Une tâche exige un accord pour toute lecture sur le compte de service.
+     */
+    async mayReadForApproval(candidate: ApprovalCandidate): Promise<boolean> {
+      const thread = candidate.continuation?.threadId;
+      if (candidate.effect !== "read" || !thread || !store.policy) return false;
+      if (await store.asksEveryChange?.(candidate.actorId, thread))
+        return false;
+      return (await evaluate(candidate))?.behaviour === "allow";
+    },
     async frontendAction(
       ownerUserId: string,
       botId: string,
