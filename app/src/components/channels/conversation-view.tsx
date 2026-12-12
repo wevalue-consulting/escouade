@@ -463,6 +463,7 @@ export function ConversationView({
   );
 
   const start = async (draft: ComposerDraft) => {
+    if (outboxFrom !== outboxSession()) return;
     setRunning(true);
     try {
       await onSubmit(draft);
@@ -568,7 +569,7 @@ export function ConversationView({
       return;
     }
     // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
-    if (!online || claiming) {
+    if (!online || claiming || outboxFrom !== outboxSession()) {
       return;
     }
     if (disabled || heldBack.current || queuedRef.current.length === 0) {
@@ -673,50 +674,65 @@ export function ConversationView({
   const serverBusy = online && serverWorking;
   /** Le refus du serveur pour le dernier message mis en attente (dix déjà, trop long), dit sous la conversation. */
   const [queueRefusal, setQueueRefusal] = useState<string>();
-  const queueOnServer = useCallback(async (draft: ComposerDraft) => {
-    const queue = serverQueueRef.current;
-    if (!queue) throw new Error("No server queue.");
-    try {
-      await queue.add(draft);
-      setQueueRefusal(undefined);
-      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
-      setServerHeldBack(false);
-    } catch (error) {
-      setQueueRefusal(error instanceof Error ? error.message : undefined);
-      throw error;
-    }
-  }, []);
+  const queueOnServer = useCallback(
+    async (draft: ComposerDraft) => {
+      if (outboxFrom !== outboxSession()) return;
+      const queue = serverQueueRef.current;
+      if (!queue) throw new Error("No server queue.");
+      try {
+        await queue.add(draft);
+        if (outboxFrom !== outboxSession()) return;
+        setQueueRefusal(undefined);
+        // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
+        setServerHeldBack(false);
+      } catch (error) {
+        // Ne pas restituer le brouillon de l'ancienne session au champ.
+        if (outboxFrom !== outboxSession()) return;
+        setQueueRefusal(error instanceof Error ? error.message : undefined);
+        throw error;
+      }
+    },
+    [outboxFrom],
+  );
   // Un refus dit pendant un tour ne vaut plus une fois le tour fini.
   useEffect(() => {
     if (!inFlight && !serverBusy) setQueueRefusal(undefined);
   }, [inFlight, serverBusy]);
   const confirmation = serverQueue?.confirmation;
-  const takeQueue = useCallback((queue: ServerQueue, explicit?: string) => {
-    setTaking(true);
-    void (async () => {
-      try {
-        const claimed = await queue.claim(explicit);
-        if (!claimed) return;
-        let settled = false;
+  const takeQueue = useCallback(
+    (queue: ServerQueue, explicit?: string) => {
+      // Une confirmation manuelle appartient elle aussi à la session qui a ouvert cette vue.
+      if (outboxFrom !== outboxSession()) return;
+      setTaking(true);
+      void (async () => {
         try {
-          const draft = claimedDraft(claimed);
-          if (explicit) draft.confirmedAnswer = true;
-          await startRef.current(draft);
-          settled = true;
+          const claimed = await queue.claim(explicit);
+          if (!claimed || outboxFrom !== outboxSession()) return;
+          let settled = false;
+          try {
+            const draft = claimedDraft(claimed);
+            if (explicit) draft.confirmedAnswer = true;
+            await startRef.current(draft);
+            settled = true;
+          } catch {
+            if (outboxFrom !== outboxSession()) return;
+            // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
+            setServerHeldBack(true);
+          }
+          // Une prise de la session fermée sera récupérée par le serveur.
+          if (outboxFrom !== outboxSession()) return;
+          await queue.finish(claimed, settled);
         } catch {
-          // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
-          setServerHeldBack(true);
+          if (outboxFrom === outboxSession()) setServerHeldBack(true);
+        } finally {
+          if (outboxFrom === outboxSession()) setTaking(false);
         }
-        await queue.finish(claimed, settled);
-      } catch {
-        setServerHeldBack(true);
-      } finally {
-        setTaking(false);
-      }
-    })();
-  }, []);
+      })();
+    },
+    [outboxFrom],
+  );
   useEffect(() => {
-    if (claiming || confirmation) return;
+    if (claiming || confirmation || outboxFrom !== outboxSession()) return;
     if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
       lastClaim.current = "";
       if (inFlight) setServerHeldBack(false);
@@ -734,6 +750,7 @@ export function ConversationView({
     disabled,
     inFlight,
     online,
+    outboxFrom,
     serverHeldBack,
     serverWaiting,
     serverWorking,
@@ -785,15 +802,15 @@ export function ConversationView({
             {...(orbs && intro ? { intro } : {})}
             messages={messages}
             onRemoveQueued={(id) => {
+              if (outboxFrom !== outboxSession()) return;
               if (serverQueue?.messages.some((message) => message.id === id)) {
                 // Parti entre-temps (409) : le refus est dit, comme celui d'une mise en attente.
-                void serverQueue
-                  .remove(id)
-                  .catch((error) =>
-                    setQueueRefusal(
-                      error instanceof Error ? error.message : undefined,
-                    ),
+                void serverQueue.remove(id).catch((error) => {
+                  if (outboxFrom !== outboxSession()) return;
+                  setQueueRefusal(
+                    error instanceof Error ? error.message : undefined,
                   );
+                });
                 return;
               }
               apply({ id, type: "remove" });

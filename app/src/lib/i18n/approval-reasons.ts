@@ -2,8 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import {
+  eventReason,
+  MICROSOFT_EVENT,
+  NO_INVITATION_REASON,
+} from "@openbot/shared/microsoft-event";
 import type { ActionKind } from "@/lib/approvals";
-import { locale } from "./index";
+import { locale, t } from "./index";
 
 /**
  * Escouade (#255, spec 11 §1) : la raison qu'une carte de validation montre sous son titre, dans la
@@ -67,18 +72,34 @@ const estUneCategorie = (kind: unknown): kind is ActionKind =>
 /**
  * La raison d'une carte, dans la langue de l'interface.
  *
- * En anglais, `reason` tel que le serveur l'écrit, comme avant. En français, le texte de son
+ * Pour un événement sans invités, corriger la promesse d'envoi comme dans le profil, quelle
+ * que soit la langue. Sinon, en anglais, `reason` tel quel. En français, le texte de son
  * identifiant, suivi de ce que le serveur y a ajouté (`reasonMore` : les sites qu'autoriser ouvrira,
  * déjà en français). Sans identifiant connu (une carte enregistrée avant #255, une raison écrite par
  * la relecture automatique, ou déjà en français), ou sans la catégorie que la phrase nomme : `reason`
  * tel quel, pour ne jamais rien cacher de ce que la personne doit lire avant de valider.
  */
-export function approvalReasonForPerson(policy: {
-  reason: string;
-  reasonId?: unknown;
-  reasonMore?: unknown;
-  kind?: unknown;
-}): string {
+export function approvalReasonForPerson(
+  policy: {
+    reason: string;
+    reasonId?: unknown;
+    reasonMore?: unknown;
+    kind?: unknown;
+  },
+  action?: { toolRef: string; args?: unknown },
+): string {
+  if (action?.toolRef === MICROSOFT_EVENT) {
+    // Le profil reçoit la raison déjà corrigée, sans les arguments de la carte.
+    const reason = eventReason(policy.reason, action.args);
+    if (reason?.startsWith(NO_INVITATION_REASON))
+      return reason.replace(
+        NO_INVITATION_REASON,
+        t(
+          NO_INVITATION_REASON,
+          "Creating an event always requires your approval. Outlook won't send any invitations.",
+        ),
+      );
+  }
   if (locale() !== "fr" || !estUneRaison(policy.reasonId)) return policy.reason;
   const texte = RAISONS_FR[policy.reasonId];
   let phrase: string;

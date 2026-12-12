@@ -105,14 +105,14 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-function draw(toolCallId: string) {
+function draw(approvalId: string) {
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <InlineApproval toolCallId={toolCallId} fallback={null} />
+      <InlineApproval approvalId={approvalId} fallback={null} />
     </QueryClientProvider>,
   );
 }
@@ -126,7 +126,7 @@ test.each([
   "sous Vigilance renforcée, la carte de la conversation (%s) montre le texte entier",
   async (id, whole) => {
     serving();
-    const view = draw(`${id}-call`);
+    const view = draw(id);
     await view.findByRole("region", { name: "Waiting for your approval" });
     // La carte offre ses réponses permanentes : c'est bien la carte ordinaire, la plus fréquente.
     expect(

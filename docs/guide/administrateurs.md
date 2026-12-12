@@ -517,6 +517,20 @@ serveur puis redémarrez-le. La valeur est un nombre entier de millisecondes, pa
 `60000`. Mettez `0` pour désactiver la limite. Ce réglage ne change ni les tâches
 programmées ni le délai des collègues IA distants (`AGENT_STALL_TIMEOUT_MS`).
 
+**Limiter aussi un raisonnement qui continue** (#1044). Si un modèle répond par petits
+fragments pendant plusieurs minutes, vous pouvez fixer une durée cumulée par tour avec
+`MODEL_TURN_TIMEOUT_MS` dans le même fichier. Redémarrez le serveur. Par défaut, la valeur
+est `0` et seule la limite de silence s'applique. Les deux réglages sont indépendants.
+Essayez d'abord sur des données fictives et comparez la qualité et les durées sur des demandes
+courtes et longues avant de retenir un seuil.
+
+La durée cumulée additionne les temps d'ouverture et de lecture des flux du modèle intégré,
+y compris la réflexion et les appels successifs au cours du même tour du navigateur.
+Elle exclut les outils, les validations et la préparation des pièces. La première limite
+atteinte arrête le tour. Un tour de reprise a son propre compteur. Ce réglage ne couvre
+ni les consultations d'autres collègues IA ni le coût total de la demande. Les jetons
+du dernier appel interrompu peuvent manquer au bilan.
+
 **Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
 n'a écrite :
 

@@ -22,6 +22,10 @@ function horloge() {
   const reveils = new Map<() => void, number>();
   return {
     ms: 60_000,
+    maintenant: () => maintenant,
+    sansReveil(ms: number) {
+      maintenant += ms;
+    },
     apres(ms: number, reveil: () => void) {
       armements++;
       reveils.set(reveil, maintenant + ms);
@@ -76,7 +80,12 @@ function flux(...parties: unknown[]) {
 
 function tour(
   modele: (pas: number) => Promise<ReadableStream>,
-  options: { remise?: RemiseEntreDeuxPas; outil?: () => Promise<string> } = {},
+  options: {
+    totalMs?: number;
+    silenceMs?: number;
+    remise?: RemiseEntreDeuxPas;
+    outil?: () => Promise<string>;
+  } = {},
 ) {
   const temps = horloge();
   const signaux: AbortSignal[] = [];
@@ -123,7 +132,11 @@ function tour(
     },
     {
       observe: (source) => source,
-      silence: temps,
+      silence: {
+        ...temps,
+        ms: options.silenceMs ?? temps.ms,
+        totalMs: options.totalMs,
+      },
       ...(options.remise ? { remise: options.remise } : {}),
     },
   ).clone();
@@ -384,90 +397,232 @@ test("un arrêt manuel désarme le délai même si le fournisseur ignore le sign
   expect(t.signaux[0]?.aborted).toBe(true);
 });
 
-test("le vrai trajet du navigateur libère le fil et garde le motif, le même modèle répond sans cette limite hors navigateur", async () => {
-  const origine = process.env.OPENAI_BASE_URL;
-  const telemetrie = process.env.COPILOTKIT_TELEMETRY_DISABLED;
-  const modele = new LLMock({ host: "127.0.0.1", port: 0 });
-  const runner = runnerSansBase();
-  try {
-    process.env.COPILOTKIT_TELEMETRY_DISABLED = "true";
-    process.env.OPENAI_BASE_URL = await modele.start();
-    modele.onMessage(
-      /.*/,
-      { content: "La semaine est libre." },
-      { latency: 200 },
-    );
-    const config = loadConfig(
-      testEnvironment({ MODEL_STALL_TIMEOUT_MS: "50" }),
-    );
-    const resolver = createActorAgentResolver({
-      model: {
-        provider: "openai",
-        defaultModel: "gpt-test",
-        modelStallTimeoutMs: config.modelStallTimeoutMs,
-      },
-      loadAgents: async () => [
-        { id: "ada", name: "Ada", type: "built_in", systemPrompt: "Réponds." },
-      ],
-      resolveModelApiKey: async () => "synthetique",
-    });
-    const acteur = { id: "test", role: "user" as const };
-    const runtime = mountCopilotRuntime(
-      config,
-      resolver,
-      async () => ({ id: "test", name: "Test" }),
-      async () => acteur,
-      { runner },
-    );
-    const threadId = crypto.randomUUID();
-    const messages = [
-      { role: "user" as const, id: "q", content: "Organisons ma semaine." },
-    ];
-    const reponse = await runtime.handler.fetch(
-      new Request("http://127.0.0.1/api/copilotkit/agent/ada/run", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          threadId,
-          runId: crypto.randomUUID(),
-          messages,
-          state: {},
-          context: [],
-          tools: [],
-          forwardedProps: {},
+test.each([true, false])(
+  "le navigateur garde le motif, la limite ne concerne pas les routines (cumul %s)",
+  async (cumul) => {
+    const origine = process.env.OPENAI_BASE_URL;
+    const telemetrie = process.env.COPILOTKIT_TELEMETRY_DISABLED;
+    const modele = new LLMock({ host: "127.0.0.1", port: 0 });
+    const runner = runnerSansBase();
+    try {
+      process.env.COPILOTKIT_TELEMETRY_DISABLED = "true";
+      process.env.OPENAI_BASE_URL = await modele.start();
+      modele.onMessage(
+        /.*/,
+        { content: "La semaine est libre." },
+        { latency: 200 },
+      );
+      const config = loadConfig(
+        testEnvironment({
+          MODEL_STALL_TIMEOUT_MS: cumul ? "0" : "50",
+          MODEL_TURN_TIMEOUT_MS: cumul ? "50" : "0",
         }),
-      }),
-    );
-    expect(reponse.status).toBe(200);
-    const evenements = await sseEvents(reponse);
-    expect(evenements.map((e) => e.type)).toContain("RUN_STARTED");
-    expect(evenements.at(-1)).toMatchObject({
-      type: "RUN_ERROR",
-      code: "conversation.model_stalled",
-    });
-    const fil = ɵGLOBAL_STORE.peek(threadId);
-    expect(fil?.isRunning).toBe(false);
-    expect(fil?.historicRuns.at(-1)?.events.at(-1)).toMatchObject({
-      type: "RUN_ERROR",
-      message: expect.stringContaining("Le modèle ne répond plus"),
-    });
+      );
+      const resolver = createActorAgentResolver({
+        model: {
+          provider: "openai",
+          defaultModel: "gpt-test",
+          modelStallTimeoutMs: config.modelStallTimeoutMs,
+          modelTurnTimeoutMs: config.modelTurnTimeoutMs,
+        },
+        loadAgents: async () => [
+          {
+            id: "ada",
+            name: "Ada",
+            type: "built_in",
+            systemPrompt: "Réponds.",
+          },
+        ],
+        resolveModelApiKey: async () => "synthetique",
+      });
+      const acteur = { id: "test", role: "user" as const };
+      const runtime = mountCopilotRuntime(
+        config,
+        resolver,
+        async () => ({ id: "test", name: "Test" }),
+        async () => acteur,
+        { runner },
+      );
+      const threadId = crypto.randomUUID();
+      const messages = [
+        { role: "user" as const, id: "q", content: "Organisons ma semaine." },
+      ];
+      const reponse = await runtime.handler.fetch(
+        new Request("http://127.0.0.1/api/copilotkit/agent/ada/run", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            threadId,
+            runId: crypto.randomUUID(),
+            messages,
+            state: {},
+            context: [],
+            tools: [],
+            forwardedProps: {},
+          }),
+        }),
+      );
+      expect(reponse.status).toBe(200);
+      const evenements = await sseEvents(reponse);
+      expect(evenements.map((e) => e.type)).toContain("RUN_STARTED");
+      expect(evenements.at(-1)).toMatchObject({
+        type: "RUN_ERROR",
+        code: cumul
+          ? "conversation.model_turn_timeout"
+          : "conversation.model_stalled",
+      });
+      const fil = ɵGLOBAL_STORE.peek(threadId);
+      expect(fil?.isRunning).toBe(false);
+      expect(fil?.historicRuns.at(-1)?.events.at(-1)).toMatchObject({
+        type: "RUN_ERROR",
+        message: expect.stringContaining(
+          cumul ? "Le temps prévu" : "Le modèle ne répond plus",
+        ),
+      });
 
-    const serveur = await resolver.resolveAgentForActor(acteur, "ada", {
-      initiator: { kind: "routine", id: "matin" },
+      const serveur = await resolver.resolveAgentForActor(acteur, "ada", {
+        initiator: { kind: "routine", id: "matin" },
+      });
+      serveur.threadId = crypto.randomUUID();
+      serveur.setMessages(messages);
+      await serveur.runAgent();
+      expect(serveur.messages.at(-1)).toMatchObject({
+        content: "La semaine est libre.",
+      });
+    } finally {
+      runner.dispose();
+      await modele.stop();
+      if (origine === undefined) delete process.env.OPENAI_BASE_URL;
+      else process.env.OPENAI_BASE_URL = origine;
+      if (telemetrie === undefined)
+        delete process.env.COPILOTKIT_TELEMETRY_DISABLED;
+      else process.env.COPILOTKIT_TELEMETRY_DISABLED = telemetrie;
+    }
+  },
+);
+
+test.each(["text", "reasoning"])(
+  "durée cumulée du modèle en flux %s, sans silence",
+  async (type) => {
+    let ecrire!: ReadableStreamDefaultController;
+    const t = tour(
+      async () =>
+        new ReadableStream({
+          start(sortie) {
+            ecrire = sortie;
+            sortie.enqueue(debut);
+            sortie.enqueue({ type: `${type}-start`, id: "texte" });
+          },
+        }),
+      { totalMs: 90_000 },
+    );
+    await attendre(() => t.temps.armements() >= 4);
+    for (const delta of ["Lundi ", "matin."]) {
+      t.temps.avancer(40_000);
+      const avant = t.temps.armements();
+      ecrire.enqueue({ type: `${type}-delta`, id: "texte", delta });
+      await attendre(() => t.temps.armements() > avant);
+    }
+    t.temps.avancer(9_999);
+    expect(t.fins()).toEqual([]);
+    t.temps.avancer(1);
+    expect(t.fins()).toMatchObject([
+      { type: "RUN_ERROR", code: "conversation.model_turn_timeout" },
+    ]);
+    await t.termine;
+    expect(t.signaux[0]?.aborted).toBe(true);
+    expect(t.temps.actifs()).toBe(0);
+    expect(t.executions()).toBe(0);
+  },
+);
+
+test("cumuler les pas sans imputer le temps de l'outil au modèle", async () => {
+  const livraison = Promise.withResolvers<ReadableStream>();
+  const outil = Promise.withResolvers<string>();
+  const t = tour(
+    (pas) => (pas === 1 ? livraison.promise : new Promise(() => {})),
+    { totalMs: 1000, silenceMs: 0, outil: () => outil.promise },
+  );
+  await attendre(() => t.signaux.length === 1);
+  t.temps.avancer(750);
+  livraison.resolve(flux(debut, appel, fin("tool-calls")));
+  await attendre(() => t.executions() === 1);
+  t.temps.avancer(300_000);
+  expect(t.fins()).toEqual([]);
+  outil.resolve("Fait");
+  await attendre(() => t.signaux.length === 2);
+  t.temps.avancer(249);
+  expect(t.fins()).toEqual([]);
+  t.temps.avancer(1);
+  expect(t.fins()).toMatchObject([
+    {
+      type: "RUN_ERROR",
+      code: "conversation.model_turn_timeout",
+      usage: [{ inputTokens: 15, outputTokens: 3 }],
+    },
+  ]);
+  expect(t.fins()[0]).not.toHaveProperty("usage.0.totalTokens");
+  await t.termine;
+  expect(t.executions()).toBe(1);
+  expect(t.signaux[1]?.aborted).toBe(true);
+  expect(t.temps.actifs()).toBe(0);
+});
+
+for (const entetes of [false, true]) {
+  for (const [totalMs, retard, code] of [
+    [500, 500, "conversation.model_turn_timeout"],
+    [0, 1000, "conversation.model_stalled"],
+    [2000, 1500, "conversation.model_stalled"],
+    [2000, 2000, "conversation.model_stalled"],
+    [2000, 2600, "conversation.model_stalled"],
+    [1000, 1000, "conversation.model_turn_timeout"],
+  ] as const) {
+    test(`minuterie retardée : écriture à ${retard} ms, cumul ${totalMs} ms, en-têtes tardifs ${entetes}`, async () => {
+      const livraison = Promise.withResolvers<ReadableStream>();
+      let ecrire!: ReadableStreamDefaultController;
+      const fluxOuvert = new ReadableStream({
+        start(sortie) {
+          ecrire = sortie;
+          sortie.enqueue(debut);
+        },
+      });
+      const t = tour(() => livraison.promise, { totalMs, silenceMs: 1000 });
+      if (!entetes) livraison.resolve(fluxOuvert);
+      await attendre(() => t.temps.armements() >= (entetes ? 1 : 3));
+      t.temps.sansReveil(retard);
+      ecrire.enqueue(appel);
+      ecrire.enqueue(fin("tool-calls"));
+      ecrire.close();
+      if (entetes) livraison.resolve(fluxOuvert);
+      await attendre(() => t.fins().length > 0 || t.executions() > 0);
+      expect(t.executions()).toBe(0);
+      expect(t.fins()).toMatchObject([{ type: "RUN_ERROR", code }]);
+      expect(t.temps.actifs()).toBe(0);
     });
-    serveur.threadId = crypto.randomUUID();
-    serveur.setMessages(messages);
-    await serveur.runAgent();
-    expect(serveur.messages.at(-1)).toMatchObject({
-      content: "La semaine est libre.",
-    });
-  } finally {
-    runner.dispose();
-    await modele.stop();
-    if (origine === undefined) delete process.env.OPENAI_BASE_URL;
-    else process.env.OPENAI_BASE_URL = origine;
-    if (telemetrie === undefined)
-      delete process.env.COPILOTKIT_TELEMETRY_DISABLED;
-    else process.env.COPILOTKIT_TELEMETRY_DISABLED = telemetrie;
   }
+}
+
+test("deux tours indépendants, le premier délai atteint décide du motif", async () => {
+  const silencieux = tour(() => new Promise(() => {}), {
+    totalMs: 2000,
+    silenceMs: 1000,
+  });
+  const lent = tour(() => new Promise(() => {}), {
+    totalMs: 1000,
+    silenceMs: 2000,
+  });
+  await attendre(
+    () => silencieux.signaux.length === 1 && lent.signaux.length === 1,
+  );
+  silencieux.temps.avancer(1000);
+  expect(silencieux.fins()).toMatchObject([
+    { code: "conversation.model_stalled" },
+  ]);
+  expect(lent.fins()).toEqual([]);
+  lent.temps.avancer(1000);
+  await Promise.all([lent.termine, silencieux.termine]);
+  expect(lent.fins()).toMatchObject([
+    { code: "conversation.model_turn_timeout" },
+  ]);
+  expect(silencieux.temps.actifs() + lent.temps.actifs()).toBe(0);
 });

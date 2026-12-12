@@ -138,6 +138,13 @@ const CATALOGUE = {
       "Ce modèle ne propose pas ce niveau de réflexion. Choisissez-en un autre.",
     en: () => "That model can't think at that level. Pick another one.",
   } satisfies Entry<Record<never, never>>,
+  "conversation.model_turn_timeout": {
+    params: {},
+    fr: () =>
+      "Le temps prévu pour la réponse est écoulé. Vérifiez les actions déjà effectuées, puis demandez uniquement la suite.",
+    en: () =>
+      "Time ran out for this response. Check which actions already took place, then ask only for what remains.",
+  } satisfies Entry<Record<never, never>>,
   "conversation.model_stalled": {
     params: {},
     fr: () =>

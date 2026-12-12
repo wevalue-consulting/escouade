@@ -223,6 +223,36 @@ test("un refus du serveur est dit, et rend les mots à la zone de saisie", async
   );
 });
 
+test("un refus tardif de mise en file ne rétablit pas le message après déconnexion", async () => {
+  const response = Promise.withResolvers<void>();
+  let sent = false;
+  const { queue } = fakeQueue({
+    add: () => {
+      sent = true;
+      return response.promise;
+    },
+  });
+  const { container, getByRole } = render(
+    <ConversationView
+      channelId="c1"
+      messages={[]}
+      onSubmit={() => {}}
+      pending
+      queueWhileBusy
+      serverQueue={queue}
+    />,
+  );
+  await type(container, "privé");
+  await waitFor(() => expect(sent).toBe(true));
+  forgetOfflineOutbox();
+  await act(async () => {
+    response.reject(new Error("ancienne erreur"));
+    await settleReactWork();
+  });
+  expect(getByRole("textbox").textContent).not.toContain("privé");
+  expect(container.textContent).not.toContain("ancienne erreur");
+});
+
 test("ce qui attend est dessiné d'après le serveur : après un rechargement, d'un autre appareil", async () => {
   const { queue, calls } = fakeQueue({
     messages: [
@@ -316,6 +346,96 @@ test("à la fin du tour, l'onglet prend ce qui attend et l'envoie en un seul mes
     { attachmentId: FILE.id, filename: FILE.name },
   ]);
 });
+
+test.each([true, false])(
+  "ne pas envoyer ni confirmer une prise d'une session fermée (prise déjà reçue : %s)",
+  async (received) => {
+    const claim = Promise.withResolvers<ClaimWire>();
+    const sent = Promise.withResolvers<void>();
+    let starts = 0;
+    let claims = 0;
+    const { queue, finished } = fakeQueue({
+      messages: [waiting("q1", "privé")],
+      claim: () => {
+        claims++;
+        return claim.promise;
+      },
+    });
+    const view = (pending: boolean) => (
+      <ConversationView
+        channelId="c1"
+        messages={[]}
+        onSubmit={() => {
+          starts++;
+          return sent.promise;
+        }}
+        pending={pending}
+        queueWhileBusy
+        serverQueue={queue}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(claims).toBe(1));
+    if (!received) forgetOfflineOutbox();
+    await act(async () => {
+      claim.resolve({
+        messageId: "prise",
+        messages: [],
+      });
+      await settleReactWork();
+    });
+    expect(starts).toBe(received ? 1 : 0);
+    if (received) forgetOfflineOutbox();
+    await act(async () => {
+      sent.resolve();
+      await settleReactWork();
+    });
+    rerender(view(true));
+    rerender(view(false));
+    expect(finished).toEqual([]);
+    expect(claims).toBe(1);
+  },
+);
+
+test.each([true, false])(
+  "#1113 : une reprise manuelle ne change pas de session (déconnexion avant le clic : %s)",
+  async (beforeClick) => {
+    const claim = Promise.withResolvers<ClaimWire>();
+    const claims: (string | undefined)[] = [];
+    const { queue, finished } = fakeQueue({
+      messages: [waiting("q1", "Mardi")],
+      confirmation: "q1",
+      claim: (confirmation) => {
+        claims.push(confirmation);
+        return claim.promise;
+      },
+    });
+    let starts = 0;
+    const { getByRole } = render(
+      <ConversationView
+        channelId="c1"
+        messages={[]}
+        onSubmit={async () => {
+          starts++;
+        }}
+        queueWhileBusy
+        serverQueue={queue}
+      />,
+    );
+    const confirm = getByRole("button", { name: "Send waiting messages" });
+    expect(claims).toEqual([]);
+    if (beforeClick) forgetOfflineOutbox();
+    fireEvent.click(confirm);
+    if (!beforeClick) forgetOfflineOutbox();
+    await act(async () => {
+      claim.resolve({ messageId: "prise", messages: [] });
+      await settleReactWork();
+    });
+    expect(claims).toEqual(beforeClick ? [] : ["q1"]);
+    expect(starts).toBe(0);
+    expect(finished).toEqual([]);
+  },
+);
 
 // #1103 : le premier message avec pièce arrive dans la file. Aucun évènement
 // WebSocket ici : l'onglet doit tenir compte de sa propre prise.
@@ -793,6 +913,31 @@ test("prise enregistrée : seule une lecture après confirmation de la restituti
   }
 });
 
+test("une restitution incertaine ne bloque pas la file relue sous le compte suivant", async () => {
+  const { client, observe, failures, releases, restore } =
+    fileDuPremierMessage(true);
+  failures.gateway = true;
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const key = channelQueueQueryOptions("c1").queryKey;
+    await act(async () => {
+      const claim = await result.current?.claim();
+      if (!claim) throw new Error("Prise attendue");
+      await result.current?.finish(claim, false);
+    });
+    await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+    expect(result.current?.reconciling).toBe(true);
+    forgetOfflineOutbox();
+    await act(async () => client.invalidateQueries({ queryKey: key }));
+    await waitFor(() => expect(result.current?.reconciling).toBe(false));
+    expect(client.getQueryData(key)?.messages).toEqual([]);
+    expect(releases).toEqual(["prise-1", "prise-1"]);
+  } finally {
+    restore();
+  }
+});
+
 test("une prise reçue après la déconnexion ne touche plus la file de la session suivante", async () => {
   const { client, observe, posts, restore, pause } = fileDuPremierMessage();
   const response = Promise.withResolvers<void>();
@@ -1057,6 +1202,15 @@ test("les signaux du tour de l'onglet partent dans l'ordre, sous le nom du tour,
   answers.shift()?.reject(new Error("réseau"));
   await flush();
   expect(sent.at(-1)).toBe("c2 a fini t2");
+  expect(sent).toHaveLength(5);
+
+  // Le prochain tour, son battement et sa fin attendent encore « a fini ».
+  turns.push("t3");
+  signals.start("c3");
+  beat?.();
+  signals.end();
+  forgetOfflineOutbox();
+  await answer();
   expect(sent).toHaveLength(5);
 });
 

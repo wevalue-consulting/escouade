@@ -1,9 +1,5 @@
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
@@ -356,17 +352,17 @@ const settle = (queryClient: QueryClient) => () =>
   queryClient.invalidateQueries({ queryKey: approvalsKey });
 
 export const approvalPreferencesMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: setApprovalPreferences,
     onSettled: settle(queryClient),
   });
 export const createApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: createApprovalRule,
     onSettled: settle(queryClient),
   });
 export const updateApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateApprovalRule(id, { behaviour }),
     onSettled: settle(queryClient),
@@ -375,31 +371,31 @@ export const updateApprovalRuleMutationOptions = (queryClient: QueryClient) =>
 export const revokeConversationGrantMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeConversationGrant,
     onSettled: settle(queryClient),
   });
 export const revokeApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeApprovalRule,
     onSettled: settle(queryClient),
   });
 export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: setTeamApprovalSettings,
     onSettled: settle(queryClient),
   });
 export const createTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: createTeamApprovalRule,
     onSettled: settle(queryClient),
   });
 export const updateTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateTeamApprovalRule(id, { behaviour }),
     onSettled: settle(queryClient),
@@ -407,16 +403,22 @@ export const updateTeamApprovalRuleMutationOptions = (
 export const revokeTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeTeamApprovalRule,
     onSettled: settle(queryClient),
   });
 /** Allow once, for this conversation or always, deny, or "I did it myself" on one waiting action. */
-export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+export const decideApprovalMutationOptions = (
+  queryClient: QueryClient,
+  onDecided?: (id: string, choice: ApprovalDecision) => void,
+) =>
+  sessionMutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(id, choice),
-    onSuccess: settle(queryClient),
+    onSuccess: (_, { id, choice }) => {
+      onDecided?.(id, choice);
+      return settle(queryClient)();
+    },
   });
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
@@ -464,7 +466,7 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
 export const dismissPersonQuestionMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id }: { id: string }) => dismissPersonQuestion(id),
     onSuccess: () => queryClient.invalidateQueries(),
   });

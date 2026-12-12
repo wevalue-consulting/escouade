@@ -184,8 +184,10 @@ exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langag
 
 **Si le modèle ne répond plus**, le tour s'arrête après une minute de silence par défaut.
 Vous pouvez aussi choisir **Arrêter le collègue IA** plus tôt. Le délai ne court pas pendant
-l'exécution d'un outil ou quand le collègue IA attend votre accord. Tant qu'il écrit ou que
-son raisonnement arrive, il peut continuer. Avant de reprendre, vérifiez dans l'application
+l'exécution d'un outil ou quand le collègue IA attend votre accord. Votre organisation peut
+aussi limiter la durée totale de réponse du modèle pendant le tour, même s'il continue
+à réfléchir ou à écrire. Une réponse interrompue peut être incomplète.
+Avant de reprendre, vérifiez dans l'application
 concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade ne la relance
 pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
 collègue IA intégré.
@@ -1169,6 +1171,24 @@ que vous démarrez depuis un point de suivi (#740, voir [Notifications](#notific
 **Disponible.** Avant une action sensible, le collègue IA s'arrête et vous montre une carte. Sont
 toujours concernés : supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier un
 mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist.
+
+Dans la conversation, aucune réponse n'est cochée à l'avance. Sélectionnez une réponse, puis
+confirmez-la avec le bouton qui reprend son nom. Au clavier, tapez le numéro de votre réponse
+puis appuyez sur **Entrée**. Si plusieurs cartes attendent, les chiffres s'appliquent à la plus
+récente par défaut. Si un volet recouvre le fil, seules les cartes du volet reçoivent ces
+raccourcis. Pour répondre à une autre carte, placez le focus dans ses détails ou sur l'un de
+ses choix avec **Tab**. Cette étape est nécessaire si plusieurs cartes attendent, dont une
+validation, et qu'une date manque pour les départager. Même si toutes sont sans date, les
+chiffres tapés depuis la zone **Messages** ou le fond de la page restent alors sans effet.
+Visez aussi la carte si deux demandes simultanées ont des numéros de refus différents.
+Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
+affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
+votre réponse sur la carte suivante.
+
+Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
+Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
+le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous
+pouvez aussi modifier le texte et appuyer sur **Entrée** dans le champ.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">
@@ -2231,17 +2251,33 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
   déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
-- **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues.
-  Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
+- **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
+  collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
   droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
   réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
-  Pour créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
-  invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
-  la montre en entier : 20 invités au plus, un texte de 2 000 caractères au plus. Au-delà, il ne la
-  propose pas. Un sujet, un lieu ou un texte qu'il reprend d'un événement ou d'un courriel s'y écrit
-  sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
-  (#381) : la carte montre l'invitation telle qu'elle partira.
+
+  Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
+  votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la
+  création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
+  l'événement à votre agenda.
+
+  Vérifiez le jour et le décalage par rapport à UTC au début et à la fin, surtout si la réunion
+  passe minuit. Par exemple, **14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
+  même si vous voyagez. Si une date reste en format brut ou sans fuseau, refusez la proposition et
+  demandez au collègue de préciser le créneau. Relisez aussi le lieu, le choix du lien Teams et la
+  description, quand ils sont indiqués.
+
+  Dans la conversation, utilisez **Tab** pour atteindre **Détails de l'événement**, puis les flèches
+  pour faire défiler la carte. Sur la dernière carte en attente, **1** sélectionne **Autoriser une
+  fois** et **2** sélectionne **Refuser**. Vérifiez le bouton avant d'appuyer sur **Entrée**.
+  Un refus laisse votre agenda inchangé. Après la décision, **Relire l'événement proposé** permet
+  de retrouver les détails dans le fil si la demande figure parmi vos 100 dernières validations
+  et correspond sans ambiguïté à une seule étape de ce fil.
+
+  Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de
+  2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L'objet, le lieu et la
+  description perdent les mêmes barres obliques qu'un brouillon (#381) avant la validation.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
@@ -2559,8 +2595,8 @@ Sur une carte de validation, dans **Vous attendent** et sur la ligne de ce que v
 dans la conversation, la demande et sa raison sont en français (#255) : « Enregistrer un fichier
 todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
 exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
-administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
-donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programmées**, l'application du
+administrateur l'a réglé ainsi. » Certaines opérations ont un nom français, comme « Créer un
+événement sur Microsoft 365 » (#1087). Les actions de **Tâches programmées**, l'application du
 produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
 « Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
 la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
@@ -2569,8 +2605,8 @@ ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
-« Contenu », « Oui » et « Non ». Un argument d'une application garde le nom qu'elle lui donne,
-comme ses actions : « Subject », « To ». Dans **Paramètres**, section **Validations**, une règle
+« Contenu », « Oui » et « Non ». D'autres applications gardent leurs propres
+intitulés, comme « Subject » ou « To ». Dans **Paramètres**, section **Validations**, une règle
 est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute action sur Gmail ». La
 ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :
 elle sera traduite avec les autres lignes des tâches (#196).

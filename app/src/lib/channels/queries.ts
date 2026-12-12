@@ -5,6 +5,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { client } from "@/lib/client";
 import {
   readThreadMessages,
@@ -390,6 +391,8 @@ export function channelQueueQueryOptions(channelId: string) {
       const fresh = (await response.json()) as QueueWire;
       const previous = cache.getQueryData<CachedQueue>(queryKey);
       if (!previous?.release) return fresh;
+      // #1101 : seule la session qui a pris les messages attend leur restitution.
+      if (previous.release.session !== outboxSession()) return fresh;
 
       // #1103 : le serveur cache les lignes « sent ». Même une lecture réussie
       // peut donc précéder la restitution. Leur retour prouve que celle-ci a eu lieu,

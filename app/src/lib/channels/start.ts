@@ -160,6 +160,12 @@ export function useStartChannel() {
     discardFailedStartMutationOptions(queryClient),
   );
 
+  // #1101 : une création écartée à la reprise de la file ne doit pas
+  // restituer le premier message au champ d'une autre session.
+  const reportFailure = (error: unknown) => {
+    if (!signedOut()) throw error;
+  };
+
   const start = (
     agentId: string,
     text: string,
@@ -171,6 +177,7 @@ export function useStartChannel() {
     startWithModel({
       pick: pick ?? null,
       create: async () => {
+        if (signedOut()) return null;
         const { channel, replacedSubject } = await createChannel.mutateAsync([
           agentId,
         ]);
@@ -178,7 +185,9 @@ export function useStartChannel() {
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return { id: channel.id, replacedSubject };
       },
-      save: saveConversationModel,
+      save: async (id, model) => {
+        if (!signedOut()) await saveConversationModel(id, model);
+      },
       discard: async ({ id, replacedSubject }) => {
         if (signedOut()) return;
         await discardFailedStart.mutateAsync({
@@ -207,7 +216,7 @@ export function useStartChannel() {
           to: "/channel/$channelId",
         });
       },
-    });
+    }).catch(reportFailure);
 
   const startGroup = (
     agentIds: string[],
@@ -220,6 +229,7 @@ export function useStartChannel() {
       agentIds,
       text,
       create: async (ids) => {
+        if (signedOut()) return null;
         const channel = await createGroup.mutateAsync({
           agentIds: ids,
           service,
@@ -230,11 +240,13 @@ export function useStartChannel() {
       },
       // The group's id only exists once it is made, so the send's factory is bound here, per
       // group, and run through an observer rather than a hook created ahead of time.
-      send: (channelId, message) =>
-        new MutationObserver(
+      send: async (channelId, message) => {
+        if (signedOut()) return;
+        await new MutationObserver(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
-        ).mutate({ id: newId(), text: message, agentId }),
+        ).mutate({ id: newId(), text: message, agentId });
+      },
       discard: async (channelId) => {
         if (signedOut()) return;
         await deleteChannel.mutateAsync(channelId);
@@ -248,7 +260,7 @@ export function useStartChannel() {
           to: "/group/$channelId",
         });
       },
-    });
+    }).catch(reportFailure);
 
   return {
     pending: createChannel.isPending || createGroup.isPending,
@@ -265,7 +277,9 @@ export function useStartChannel() {
       startWithChosen({
         agentId,
         text,
-        record: routeMessage,
+        record: async (message, id) => {
+          if (!signedOut()) await routeMessage(message, id);
+        },
         start: (id, message) => start(id, message, pick, pendingId),
       }),
   };

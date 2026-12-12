@@ -1,5 +1,6 @@
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -111,6 +112,8 @@ export function appToolName(
    */
   const routines = routinesActionFr(server, tool, language);
   if (routines) return { label: routines };
+  if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
+    return { label: "Créer un événement", detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
   if (suite)
     return {
@@ -432,6 +435,8 @@ export function approvalDetails(
   /** Ce que vise l'action, tel que la carte le reçoit (`target`) : l'adresse d'un lien suivi. */
   target?: unknown,
 ): { label: string; value: string }[] {
+  if (language === "fr" && toolRef === MICROSOFT_EVENT)
+    return eventDetailsFr(args);
   // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
