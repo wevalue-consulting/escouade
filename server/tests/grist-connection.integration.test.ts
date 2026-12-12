@@ -874,21 +874,29 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
         ).toBeInstanceOf(HeadlessToolSuspension);
         const [request] = await cardsFor(continuation);
         if (!request) throw new Error("Carte absente");
-        await service.decide(aliceId, request.id, "allow_once");
+        const scopedService = createApprovalService(
+          createApprovalStore(database, { servicesEnabled: true }),
+          undefined,
+          undefined,
+          { gristOrganizationsOf: scoped.gristOrganizationsOf },
+        );
+        await scopedService.decide(aliceId, request.id, "allow_once");
         if (change === "reprise interne") {
           // La reprise doit enregistrer le vrai reçu avant de décider s'il
           // peut être remis au fil. Il doit rester relisible après le retour des droits.
-          await service.resume(aliceId, request.id, {
+          const execute = executorFor(scoped);
+          let delivered: unknown;
+          await scopedService.resume(aliceId, request.id, {
             validate: (action) =>
-              service.validateReentry(action, () =>
-                callIn(parseApprovalContinuation(action.continuation), scoped),
-              ),
-            execute: (action) =>
-              callIn(
-                parseApprovalContinuation(action.continuation),
-                scoped,
-              ).then(vendorAnswer),
-            continue: async () => undefined,
+              scopedService.validateReentry(action, () => execute(action)),
+            execute,
+            continue: async ({ result }) => {
+              delivered = result;
+            },
+          });
+          expect(delivered).toEqual({
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
           });
           const saved = (await approvals.get(aliceId, request.id)).result;
           expect(saved?.error).toBeUndefined();
