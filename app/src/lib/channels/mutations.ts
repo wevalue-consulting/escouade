@@ -2,12 +2,9 @@ import type {
   ClaimWire,
   QueuedMessageWire,
 } from "@openbot/shared/file-d-attente";
-import {
-  type InfiniteData,
-  mutationOptions,
-  type QueryClient,
-} from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -44,7 +41,7 @@ export type StartedChannel = {
  * à rapporter s'il est défait avant son premier envoi ({@link discardFailedStartMutationOptions}).
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (agentIds: string[]): Promise<StartedChannel> => {
       const response = await client("/api/channels", {
         method: "POST",
@@ -76,7 +73,7 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
  * Fire-and-forget on purpose: a failed preview update is a stale roster line, not a lost message.
  */
 export function recordChannelActivityMutationOptions() {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (variables: {
       channelId: string;
       text: string;
@@ -135,7 +132,7 @@ export async function setChannelBusy(variables: {
 
 /** Pin or unpin a channel for this member. A marker, not a reorder, so no optimistic sort. */
 export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (variables: { channelId: string; pinned: boolean }) => {
       await client(`/api/channels/${variables.channelId}/pin`, {
         method: "PUT",
@@ -158,7 +155,7 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
  * sont relus ici.
  */
 export function setColleaguePinnedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (variables: { agentId: string; pinned: boolean }) => {
       await client(
         `/api/channels/colleagues/${encodeURIComponent(variables.agentId)}/pin`,
@@ -192,7 +189,7 @@ export function setColleaguePinnedMutationOptions(queryClient: QueryClient) {
  * is that same answer read ahead of time. The name is the conversation's, for every member.
  */
 export function renameChannelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (variables: { channelId: string; title: string }) => {
       await client(`/api/channels/${variables.channelId}/title`, {
         method: "PUT",
@@ -231,7 +228,7 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * le navigateur ne sait pas qui est masqué.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (channelId: string) => {
       await client(`/api/channels/${channelId}/read`, {
         method: "PUT",
@@ -302,7 +299,7 @@ const DELETE_FALLBACK = t(
 
 /** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
 export function deleteChannelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (channelId: string) => {
       await client(`/api/channels/${channelId}`, {
         method: "DELETE",
@@ -324,7 +321,7 @@ export function deleteChannelMutationOptions(queryClient: QueryClient) {
  * current topic, which goes back to `replacedSubject`, the pointer the creation replaced.
  */
 export function discardFailedStartMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async ({
       channelId,
       replacedSubject,
@@ -368,7 +365,7 @@ export type QueueMessageInput = {
 
 /** Met un message en attente de la fin du tour. Le refus du serveur (dix messages, trop long) lève. */
 export function queueMessageMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async ({
       channelId,
       ...input
@@ -385,7 +382,7 @@ export function queueMessageMutationOptions(queryClient: QueryClient) {
 
 /** **Retirer** : tant qu'il attend. Un message déjà parti au collègue IA ne se retire plus. */
 export function removeQueuedMessageMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (variables: {
       channelId: string;
       id: string;

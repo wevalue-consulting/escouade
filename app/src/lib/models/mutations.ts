@@ -1,4 +1,5 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { type ConversationModel, modelKeys } from "./queries";
@@ -30,7 +31,7 @@ export async function saveConversationModel(
 }
 
 export function setConversationModelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: (variables: { channelId: string; pick: ConversationModel }) =>
       saveConversationModel(variables.channelId, variables.pick),
     onSettled: (_data, _error, variables) =>

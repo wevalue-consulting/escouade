@@ -80,8 +80,8 @@ function flush() {
       .send(entry.messages)
       .catch(() => entry.messages)
       .then((back) => {
-        sending.delete(channelId);
         if (from !== session) return;
+        sending.delete(channelId);
         giveBack(channelId, back, entry.send);
       });
   }

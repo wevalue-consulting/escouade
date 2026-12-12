@@ -1,11 +1,11 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
-import { forgetFirstMessages } from "@/components/channels/transcript-messages";
-import { forgetPendingStarts } from "@/lib/channels/pending-start";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
 import { authKeys } from "./queries";
+import { sessionMutationOptions } from "./session-mutation";
+import { signOutOnce } from "./session-watch";
 
 /** Quitte l'application pour l'adresse de déconnexion du fournisseur d'identité. */
 export type LeaveForProviderLogout = (url: string) => void;
@@ -37,40 +37,48 @@ export function providerLogoutUrl(answer: unknown): string | undefined {
   }
 }
 
-async function signOut(leave: LeaveForProviderLogout, departureMs: number) {
-  const response = await client("/api/auth/sign-out", {
-    method: "POST",
-    // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
-    body: { disableRedirect: true },
-    // What a refused sign-out means whoever answers it (Better Auth puts its sentence where `client` does not read).
-    fallback: t(
-      "La déconnexion n'a pas abouti. Réessayez.",
-      "Signing out did not finish. Try again.",
-    ),
+async function signOut(
+  queryClient: QueryClient,
+  leave: LeaveForProviderLogout,
+  departureMs: number,
+  session: number,
+) {
+  return signOutOnce(queryClient, session, async (attempt) => {
+    const response = await client("/api/auth/sign-out", {
+      method: "POST",
+      // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
+      body: { disableRedirect: true },
+      // What a refused sign-out means whoever answers it (Better Auth puts its sentence where `client` does not read).
+      fallback: t(
+        "La déconnexion n'a pas abouti. Réessayez.",
+        "Signing out did not finish. Try again.",
+      ),
+    });
+    attempt.accept();
+    const providerLogout = providerLogoutUrl(
+      await response.json().catch(() => null),
+    );
+    attempt.check();
+    if (providerLogout) {
+      clearSkin();
+      leave(providerLogout);
+      /*
+       * La page s'en va vers ProConnect, qui ramène sur la page de connexion. La déconnexion reste en
+       * cours jusque-là, pour qu'aucun appelant ne navigue dans l'application entre-temps : une
+       * navigation de l'application pourrait couper le départ.
+       *
+       * Escouade (#324) : jusque-là, mais pas au-delà de `departureMs`. Si la page est encore là (le
+       * navigateur, une extension ou une politique a bloqué le départ), la déconnexion se termine comme
+       * sans fournisseur : la session d'ici est déjà fermée, l'appelant va à la page de connexion, et le
+       * bouton n'attend plus un départ qui ne viendra pas. La session chez le fournisseur reste alors
+       * ouverte.
+       */
+      await new Promise<void>((resolve) => setTimeout(resolve, departureMs));
+      attempt.check();
+    }
+    clearSkin();
+    queryClient.removeQueries({ queryKey: authKeys.all });
   });
-  // #555, #1098 : dès la fermeture de session, même avant le départ vers ProConnect,
-  // oublier la file hors ligne et ne plus retenir la page pour un brouillon.
-  forgetOfflineOutbox();
-  forgetPendingStarts();
-  forgetFirstMessages();
-  const providerLogout = providerLogoutUrl(
-    await response.json().catch(() => null),
-  );
-  if (!providerLogout) return;
-  clearSkin();
-  leave(providerLogout);
-  /*
-   * La page s'en va vers ProConnect, qui ramène sur la page de connexion. La déconnexion reste en
-   * cours jusque-là, pour qu'aucun appelant ne navigue dans l'application entre-temps : une
-   * navigation de l'application pourrait couper le départ.
-   *
-   * Escouade (#324) : jusque-là, mais pas au-delà de `departureMs`. Si la page est encore là (le
-   * navigateur, une extension ou une politique a bloqué le départ), la déconnexion se termine comme
-   * sans fournisseur : la session d'ici est déjà fermée, l'appelant va à la page de connexion, et le
-   * bouton n'attend plus un départ qui ne viendra pas. La session chez le fournisseur reste alors
-   * ouverte.
-   */
-  await new Promise<void>((resolve) => setTimeout(resolve, departureMs));
 }
 
 /**
@@ -90,18 +98,27 @@ export function signOutMutationOptions(
   leave: LeaveForProviderLogout = (url) => window.location.replace(url),
   departureMs = PROVIDER_LOGOUT_DEPARTURE_MS,
 ) {
-  return mutationOptions({
-    mutationFn: () => signOut(leave, departureMs),
-    onSuccess: () => {
-      clearSkin();
-      queryClient.removeQueries({ queryKey: authKeys.all });
-    },
+  // TanStack fige le contexte au clic, même si les options changent pendant
+  // la pause. Changer de clé ici détacherait le bouton dès la déconnexion
+  // locale, avant la fin du départ vers ProConnect.
+  const session = outboxSession();
+  return mutationOptions<void>({
+    meta: { session },
+    mutationFn: (_, context) =>
+      signOut(
+        queryClient,
+        leave,
+        departureMs,
+        typeof context?.meta?.session === "number"
+          ? context.meta.session
+          : session,
+      ),
   });
 }
 
 /** Saves the person's display name, then refreshes who they are. */
 export function updateProfileNameMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: (name: string) =>
       client("/api/me/profile", "profile", {
         method: "PATCH",

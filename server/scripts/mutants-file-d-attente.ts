@@ -140,8 +140,8 @@ const MUTANTS: Mutant[] = [
     name: "Retirer laisse le message sur le serveur",
     group: "écran",
     file: VUE,
-    from: "                void serverQueue\n                  .remove(id)\n",
-    to: "                void Promise.resolve()\n",
+    from: "void serverQueue.remove(id)",
+    to: "void Promise.resolve()",
     suites: [ECRAN],
   },
 
@@ -341,8 +341,8 @@ const MUTANTS: Mutant[] = [
     name: "écrire ne relance pas ce qui attend après un envoi raté",
     group: "écran",
     file: VUE,
-    from: "      setQueueRefusal(undefined);\n      // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.\n      setServerHeldBack(false);\n",
-    to: "      setQueueRefusal(undefined);\n",
+    from: "        setServerHeldBack(false);\n      } catch (error) {",
+    to: "      } catch (error) {",
     suites: [ECRAN],
   },
   {
@@ -357,8 +357,8 @@ const MUTANTS: Mutant[] = [
     name: "le refus de Retirer est tu",
     group: "écran",
     file: VUE,
-    from: "                  .catch((error) =>\n                    setQueueRefusal(\n                      error instanceof Error ? error.message : undefined,\n                    ),\n                  );",
-    to: "                  .catch(() => undefined);",
+    from: "                  setQueueRefusal(\n                    error instanceof Error ? error.message : undefined,\n                  );",
+    to: "",
     suites: [ECRAN],
   },
 
@@ -433,8 +433,8 @@ const MUTANTS: Mutant[] = [
     name: "les signaux du tour de l'onglet partent sans s'attendre",
     group: "tour par tour",
     file: BATTEMENT,
-    from: "    chain = chain.then(signal).catch(() => undefined);",
-    to: "    void Promise.resolve().then(signal).catch(() => undefined);",
+    from: "    chain = chain\n",
+    to: "    void Promise.resolve()\n",
     suites: [ECRAN],
   },
   {

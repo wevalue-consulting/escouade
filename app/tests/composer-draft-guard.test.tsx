@@ -290,6 +290,9 @@ test("la déconnexion oublie le premier message d'un sujet créé en arrière-pl
   await act(async () => {
     pending.resolve(Response.json({ channel: { id: "tardif" } }));
     await Promise.all([creating, group]);
+    // L'écran est toujours là. Un rappel tardif ne doit même plus annoncer le choix du collègue.
+    await result.current.startChosen("a", "ancien sujet");
+    await result.current.startGroup(["a", "b"], "ancien groupe");
   });
   expect(takeFirstMessage("tardif")).toBeNull();
   expect(history.location.pathname).toBe("/channel/new");
