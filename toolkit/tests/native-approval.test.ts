@@ -39,7 +39,7 @@ const input: RunAgentInput = {
 
 // #1128. Le premier appel ne livre la suite de ses arguments qu’une fois le second
 // exécuté. Une barrière commune empêcherait le second de partir jusqu’à son délai.
-function entrelaces() {
+function entrelaces(avecVoisin = true) {
   const scope = nativeRunScope();
   const flux = new Subject<BaseEvent>();
   const desabonnement = new Subject<void>();
@@ -61,7 +61,7 @@ function entrelaces() {
   };
   const ids = { threadId: input.threadId, runId: input.runId };
   emit("RUN_STARTED", ids);
-  debut("lent", '{"x":');
+  if (avecVoisin) debut("lent", '{"x":');
   debut("pret", "{}");
   emit("TOOL_CALL_END", { toolCallId: "pret" });
   return {
@@ -258,6 +258,51 @@ for (const raison of [
     ).rejects.toThrow("stopped");
     expect(executions).toBe(0);
   });
+
+for (const voisin of [false, true])
+  test(`dès l’annulation à la source, aucun départ pendant le traitement de la file AG-UI (voisin : ${voisin})`, async () => {
+    const { executer, terminer, fin, capture } = entrelaces(voisin);
+    await capture();
+    terminer("annulation");
+    let executions = 0;
+    // Invoquer l'outil immédiatement, sans attendre la consommation du RUN_FINISHED.
+    const action = executer(async () => {
+      executions++;
+    });
+    await expect(action).rejects.toThrow("stopped");
+    const events = await fin;
+    expect(events.at(-1)).toMatchObject({
+      type: "RUN_FINISHED",
+      outcome: { type: "cancelled" },
+    });
+    expect(executions).toBe(0);
+  });
+
+test("une validation déjà partie ne remplace pas l’annulation en file", async () => {
+  const { executer, terminer, fin } = entrelaces();
+  const entree = Promise.withResolvers<void>();
+  const retour = Promise.withResolvers<void>();
+  const action = executer(async () => {
+    entree.resolve();
+    await retour.promise;
+    throw new HeadlessToolSuspension("Valider ?", {
+      kind: "approval",
+      requestId: "carte",
+    });
+  });
+  await entree.promise;
+  terminer("annulation");
+  retour.resolve();
+  await expect(action).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  const events = await fin;
+  expect(
+    events.some((event) => event.name === "openbot.headless.waiting"),
+  ).toBe(false);
+  expect(events.at(-1)).toMatchObject({
+    type: "RUN_FINISHED",
+    outcome: { type: "cancelled" },
+  });
+});
 
 test("Stop entre la capture et la microtâche de l’outil empêche son départ", async () => {
   const { executer, arreter, fin, capture } = entrelaces();

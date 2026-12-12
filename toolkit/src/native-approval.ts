@@ -6,7 +6,7 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { Observable, type Subscription } from "rxjs";
+import { Observable, type Subscription, tap } from "rxjs";
 import { withApprovalContext } from "./continuation";
 import {
   HeadlessToolSuspension,
@@ -114,7 +114,11 @@ export async function executeNativeApprovalTool<T>(
   try {
     return await pending;
   } catch (error) {
-    if (error instanceof HeadlessToolSuspension && !run.waiting) {
+    if (
+      error instanceof HeadlessToolSuspension &&
+      !run.waiting &&
+      !run.stopped
+    ) {
       run.waiting = error;
       await run.suspend(error);
     }
@@ -132,7 +136,27 @@ class NativeStream extends AbstractAgent {
     super({ initialMessages: input.messages, initialState: input.state });
   }
   run() {
-    return this.source();
+    // Capture the run here, synchronously inside nativeRuns.run. The provider may lose
+    // async context. Stop admitting tools at the source, before runNextWithState queues
+    // the terminal event, while still letting AG-UI drain every event already emitted.
+    const run = nativeRuns.getStore();
+    if (!run) throw new Error("Missing native tool run.");
+    const stop = () => {
+      run.stopped ??= new Error("The native tool run was stopped.");
+    };
+    return this.source().pipe(
+      tap({
+        next(event) {
+          if (
+            event.type === EventType.RUN_FINISHED ||
+            event.type === EventType.RUN_ERROR
+          )
+            stop();
+        },
+        error: stop,
+        complete: stop,
+      }),
+    );
   }
 }
 /**
@@ -312,9 +336,6 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
                 event.type === EventType.RUN_FINISHED &&
                 (event.outcome as { type?: string } | undefined)?.type ===
                   "cancelled";
-              // The SDK can still call execute from a queued callback. Client tools
-              // dispatched after a step are owned by HeadlessToolsMiddleware instead.
-              run.stopped ??= new Error("The native tool run was stopped.");
               flush();
               if (
                 open.size &&

@@ -8,7 +8,7 @@ import {
   QUEUED_MESSAGE_NOTICE,
   QUEUED_MESSAGE_NOTICE_WITH_REACTION,
 } from "@openbot/shared/run-notices";
-import { concatMap, of, takeWhile, tap } from "rxjs";
+import { concat, concatMap, of, takeWhile, tap } from "rxjs";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
 import {
   avecLaReaction,
@@ -447,6 +447,7 @@ describe("à côté d'une action qui demande une validation", () => {
     const appels: Appel[] = [];
     const { reactions, posees } = serveur();
     const attente = Promise.withResolvers<void>();
+    const porteEntree = Promise.withResolvers<void>();
     let runId: unknown;
     const poser = reactions.poser;
     reactions.poser = async (cible) => {
@@ -474,6 +475,7 @@ describe("à côté d'une action qui demande une validation", () => {
         true,
         async () => {
           porte += 1;
+          porteEntree.resolve();
           if (attendre) await attente.promise;
           throw new HeadlessToolSuspension("En attente de la personne.", {
             kind: "approval",
@@ -490,12 +492,19 @@ describe("à côté d'une action qui demande une validation", () => {
               if (event.type === "RUN_STARTED") runId = event.runId;
               if (event.toolCallId !== "appel-2-1") return of(event);
               if (attendre === "annulation" && event.type === "TOOL_CALL_ARGS")
-                return of(event, {
-                  type: "RUN_FINISHED",
-                  threadId: "conversation",
-                  runId,
-                  outcome: { type: "cancelled" },
-                } as BaseEvent);
+                // L'action a déjà atteint la porte quand la source annonce l'arrêt.
+                return concat(
+                  of(event),
+                  porteEntree.promise.then(
+                    () =>
+                      ({
+                        type: "RUN_FINISHED",
+                        threadId: "conversation",
+                        runId,
+                        outcome: { type: "cancelled" },
+                      }) as BaseEvent,
+                  ),
+                );
               const repere = {
                 type: "CUSTOM",
                 name: "repère",
