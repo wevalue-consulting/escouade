@@ -32,7 +32,10 @@ import {
   outboxSession,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
-import type { ServerQueue } from "@/components/channels/composer/server-queue";
+import {
+  claimedDraft,
+  type ServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
 import type { TranscriptSpeaker } from "@/components/channels/speaker";
 import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
@@ -270,7 +273,8 @@ export function ConversationView({
   const inFlight = pending || running;
   // #1103 : les lignes prises ne sont plus retirables. Le tour garde sa place
   // de la demande de prise jusqu'à la relecture qui suit sa fin ou sa restitution.
-  const [claiming, setClaiming] = useState(false);
+  const [taking, setTaking] = useState(false);
+  const claiming = taking || serverQueue?.reconciling === true;
 
   /*
    * Escouade (#527) : HORS LIGNE, UN MESSAGE ATTEND DANS LA FILE AU LIEU DE PARTIR. Envoyé, il
@@ -692,24 +696,24 @@ export function ConversationView({
     if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
     if (queuedRef.current.length > 0) return;
     lastClaim.current = serverWaiting;
-    setClaiming(true);
+    setTaking(true);
     void (async () => {
       try {
         const claimed = await queue.claim();
         if (!claimed) return;
         let settled = false;
         try {
-          await startRef.current(claimed.draft);
+          await startRef.current(claimedDraft(claimed));
           settled = true;
         } catch {
           // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
           setServerHeldBack(true);
         }
-        await queue.finish(claimed.messageId, settled);
+        await queue.finish(claimed, settled);
       } catch {
         setServerHeldBack(true);
       } finally {
-        setClaiming(false);
+        setTaking(false);
       }
     })();
   }, [

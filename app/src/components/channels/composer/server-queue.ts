@@ -43,17 +43,17 @@ export type ServerQueue = {
   read?: readonly string[];
   /** Le serveur sait qu'un tour tourne : celui de cet onglet, d'un autre, ou du serveur. */
   working: boolean;
+  /** Les lignes prises ne se retirent plus. La file relue dira si elles lui sont revenues. */
+  reconciling?: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
   add: (draft: ComposerDraft) => Promise<void>;
   /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
   remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
-  claim: () => Promise<ServerClaim | null>;
+  claim: () => Promise<ClaimWire | null>;
   /** Le tour de la prise est parti (`true`) ou a échoué : la prise s'efface ou revient en file. */
-  finish: (messageId: string, settled: boolean) => Promise<void>;
+  finish: (claim: ClaimWire, settled: boolean) => Promise<void>;
 };
-
-export type ServerClaim = { messageId: string; draft: ComposerDraft };
 
 /**
  * Le battement du tour de cet onglet, du premier tour au dernier (`channel-chat.tsx`, `takeTurn`) :
@@ -217,17 +217,34 @@ export function useServerQueue(
   const add = useMutation(queueMessageMutationOptions(queryClient));
   const remove = useMutation(removeQueuedMessageMutationOptions(queryClient));
   /*
-   * Tant que la file n'a pas été lue, ou si elle ne peut pas l'être (un serveur sans cette route,
-   * pendant une mise à jour), la file de l'onglet garde son rôle d'avant : un message écrit pendant
-   * un tour attend dans cet onglet plutôt que d'être refusé.
+   * Sans première lecture (un serveur sans cette route), la file de l'onglet garde son rôle.
+   * Si une relecture échoue, l'ancienne file reste utile : une prise peut attendre la confirmation
+   * de sa restitution et les ajouts doivent rester derrière elle.
    */
-  if (!enabled || !queue.isSuccess || !Array.isArray(queue.data?.messages))
-    return undefined;
+  if (!enabled || !Array.isArray(queue.data?.messages)) return undefined;
+  // #1103 : garder les lignes de la prise dans leur état « sent », invisible et non
+  // retirable. Le serveur ne renvoie que « pending » et « read » à la lecture.
+  // Une lecture réussie remplace donc cette marque, même si la file est vide.
+  const remember = (claim: ClaimWire) => {
+    const ids = new Set(claim.messages.map((message) => message.id));
+    queryClient.setQueryData(
+      options.queryKey,
+      (current) =>
+        current && {
+          ...current,
+          messages: [
+            ...claim.messages,
+            ...current.messages.filter((message) => !ids.has(message.id)),
+          ],
+        },
+    );
+  };
   const { messages, read } = ceQueMontreLaFile(queue.data.messages);
   return {
     messages,
     read,
     working: queue.data.working,
+    reconciling: queue.data.messages.some((m) => m.state === "sent"),
     add: async (draft) => {
       await add.mutateAsync({
         channelId,
@@ -252,37 +269,28 @@ export function useServerQueue(
         await queryClient.invalidateQueries(filters);
         return null;
       }
-      // #1103 : la prise confirme quelles lignes ont quitté la file, même si
-      // l'évènement WebSocket manque. Une lecture plus ancienne ne doit pas les
-      // rétablir. Plusieurs lignes peuvent avoir les mêmes mots ou partager un tour.
-      const sent = new Set(claimed.messages.map((message) => message.id));
+      // Une lecture partie avant la prise ne doit pas rendre ces lignes retirables.
       const reading = queryClient.isFetching(filters) > 0;
       await queryClient.cancelQueries(filters);
       if (session !== outboxSession()) return null;
-      queryClient.setQueryData(
-        options.queryKey,
-        (current) =>
-          current && {
-            ...current,
-            messages: current.messages.filter(
-              (message) => !sent.has(message.id),
-            ),
-          },
-      );
+      remember(claimed);
       // La lecture annulée pouvait aussi annoncer un ajout pendant la prise.
       if (reading) void queryClient.invalidateQueries(filters);
-      return { messageId: claimed.messageId, draft: claimedDraft(claimed) };
+      return claimed;
     },
-    finish: async (messageId, settled) => {
+    finish: async (claim, settled) => {
       if (session !== outboxSession()) return;
-      try {
-        await finishQueueClaim(channelId, messageId, settled);
-      } finally {
-        // Même si l'accusé s'est perdu, le serveur sait si un échec a rendu
-        // ces lignes à la file ou si le message est déjà dans l'historique.
-        if (session === outboxSession())
-          await queryClient.invalidateQueries(filters);
-      }
+      // La perte de l'accusé ne doit pas annuler une relance déjà mise en file.
+      // Dans les deux cas, on s'en remet à la prochaine lecture du serveur.
+      await finishQueueClaim(channelId, claim.messageId, settled).catch(
+        () => undefined,
+      );
+      if (session !== outboxSession()) return;
+      // Un évènement pendant le tour a pu effacer la prise. Après un échec,
+      // seule une lecture postérieure à la restitution fait foi : hors ligne,
+      // invalidateQueries peut se résoudre sans avoir obtenu la réponse.
+      if (!settled) remember(claim);
+      await queryClient.invalidateQueries(filters);
     },
   };
 }

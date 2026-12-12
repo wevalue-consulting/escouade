@@ -362,13 +362,16 @@ export const QUEUE_REREAD_WHILE_WORKING_MS = 15_000;
  * Escouade (#427) : la file de la personne dans cette conversation, et si le serveur la sait au
  * travail. Relue quand la WebSocket des conversations dit que la file a changé, qu'un tour a
  * commencé ou fini, ou qu'elle s'est reconnectée (`use-channel-events.ts`), et régulièrement tant
- * qu'un tour est en cours.
+ * qu'un tour est en cours ou qu'une prise n'a pas pu être confirmée (#1103).
  */
 export function channelQueueQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.queue(channelId),
     refetchInterval: (query) =>
-      query.state.data?.working ? QUEUE_REREAD_WHILE_WORKING_MS : false,
+      query.state.data?.working ||
+      query.state.data?.messages?.some((m) => m.state === "sent")
+        ? QUEUE_REREAD_WHILE_WORKING_MS
+        : false,
     queryFn: async (): Promise<QueueWire> => {
       const response = await client(
         `/api/channels/${encodeURIComponent(channelId)}/queue`,
