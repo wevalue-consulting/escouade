@@ -1,4 +1,4 @@
-import type { SourceServiceScope } from "./plugin-store/source-scopes";
+import type { ApprovalCandidate } from "../approvals/types";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
@@ -13,6 +13,7 @@ import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as messagerie from "./messagerie";
 import * as microsoftGraph from "./microsoft-graph";
+import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as searxng from "./searxng";
 
 /**
@@ -106,6 +107,8 @@ export type VendorTransport = {
       /** Périmètre vérifié pour la personne de cet appel. */
       sourceService?: SourceServiceScope;
       gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
+      gristAddScope?: ApprovalCandidate["gristAddScope"];
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;

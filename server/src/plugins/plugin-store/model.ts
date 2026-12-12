@@ -527,8 +527,8 @@ export class PluginRefusedError extends Error {
   }
 }
 
-/** #1095 : au contrôle avant envoi, à la comparaison atomique ou sur refus du PUT. */
-export class GristUpdateRefusal extends PluginRefusedError {
+/** #1095 et #1191 : ajout ou modification bloqués avant envoi, comparaison atomique ou refus du PUT. */
+export class GristWriteRefusal extends PluginRefusedError {
   constructor(
     message: string,
     readonly outcome: "conflict" | "unmatched" | "blocked",
@@ -1621,6 +1621,7 @@ export type PluginStoreOptions = {
     connection: {
       sourceService?: SourceServiceScope;
       gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;

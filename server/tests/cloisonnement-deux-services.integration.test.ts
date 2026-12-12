@@ -2655,15 +2655,20 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       if (url.pathname === `/api/docs/${document}`)
         return Response.json({
           id: document,
-          workspace: { org: { id: numero } },
+          access: "editors",
+          workspace: { id: numero + 100, org: { id: numero } },
         });
       if (url.pathname === `/api/docs/${document}/tables`)
         return Response.json({
           tables: [
             {
               id: "Tableau",
+              fields: { tableRef: 1 },
               columns: [
-                { id: "Libelle", fields: { type: "Text", isFormula: false } },
+                {
+                  id: "Libelle",
+                  fields: { colRef: 2, type: "Text", isFormula: false },
+                },
               ],
             },
           ],
@@ -3125,18 +3130,23 @@ describe("#626 : les organisations Grist du service de la personne", () => {
             };
           },
         });
+        const args = {
+          docId: finances.document,
+          tableId: "Tableau",
+          columns: ["Libelle"],
+          rows: [["Essai"]],
+        };
         const reprise = avecGristFictif(() =>
-          avecCarte.callTool({
-            ref: `grist/${outil}`,
-            args: {
-              docId: finances.document,
-              tableId: "Tableau",
-              columns: ["Libelle"],
-              rows: [["Essai"]],
-            },
-            botId: collegue,
-            actorId: financesA,
-          }),
+          withApprovalContext(
+            inConversation(`mcp__grist__${outil}`, args),
+            () =>
+              avecCarte.callTool({
+                ref: `grist/${outil}`,
+                args,
+                botId: collegue,
+                actorId: financesA,
+              }),
+          ),
         );
         if (retrait)
           await expect(reprise).rejects.toThrow(
@@ -3188,10 +3198,16 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     const chemin = `/api/docs/${finances.document}/tables/Tableau/records`;
     /** Entre la porte et la reprise : le changement de service que la carte a pu voir passer. */
     let apresLaPorte: (() => Promise<unknown>) | undefined;
+    const validationsGrist = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: magasin.gristOrganizationsOf },
+    );
     const avecCartes = createPluginStore({
       ...optionsGrist,
       approvalGate: async (candidat) => {
-        const permis = await approvalService.gate(candidat);
+        const permis = await validationsGrist.gate(candidat);
         await apresLaPorte?.();
         return permis;
       },
@@ -3262,7 +3278,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         )
         .sort();
     ecritures.length = 0;
-    const regle = await approvalService.createRule(financesA, {
+    const regle = await validationsGrist.createRule(financesA, {
       botId: collegue,
       toolRef: ref,
       effect: "write",
@@ -3277,14 +3293,14 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         const { demande, attente } = await carte(continuation);
         expect(attente.handoff).toBe(true);
         expect(demande.action.policy?.behaviour).toBe("hand_off");
-        await approvalService.decide(financesA, demande.id, "handled");
+        await validationsGrist.decide(financesA, demande.id, "handled");
         // Au premier retour de la carte : la conversation lit la phrase de la reprise, sans enveloppe.
         expect(await tour(continuation, quitteLesFinances)).toBe(
           HANDLED_BY_PERSON,
         );
         // La reprise de la carte donne la même phrase à la conversation, sans rien exécuter.
         const suites: unknown[] = [];
-        await approvalService.resume(financesA, demande.id, {
+        await validationsGrist.resume(financesA, demande.id, {
           validate: async () => {
             throw new Error("une reprise par la personne n'est pas revalidée");
           },
@@ -3321,13 +3337,13 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       expect(await registre()).toEqual([]);
 
       // 2. Une écriture validée : elle part une fois, et n'est rendue qu'aux organisations de A.
-      await approvalService.revoke(financesA, regle.id);
+      await validationsGrist.revoke(financesA, regle.id);
       regleEnPlace = false;
       const continuation = inConversation(`mcp__grist__${outil}`, args);
       const { demande, attente } = await carte(continuation);
       expect(attente.handoff).toBeUndefined();
       expect(ecritures).toEqual([]);
-      await approvalService.decide(financesA, demande.id, "allow_once");
+      await validationsGrist.decide(financesA, demande.id, "allow_once");
       const resultat = await tour(continuation);
       expect(resultat).toContain(
         `Added 1 record to table Tableau of document ${finances.document}: id 2.`,
@@ -3348,7 +3364,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         "mcp.call_succeeded",
       ]);
     } finally {
-      if (regleEnPlace) await approvalService.revoke(financesA, regle.id);
+      if (regleEnPlace) await validationsGrist.revoke(financesA, regle.id);
       await database
         .delete(workItems)
         .where(
@@ -3406,18 +3422,21 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         return { replay: "Écriture terminée.", complete: async () => {} };
       },
     });
+    const args = {
+      docId: finances.document,
+      tableId: "Tableau",
+      columns: ["Libelle"],
+      rows: [["Essai"]],
+    };
     const relecture = avecGristFictif(() =>
-      avecCarte.callTool({
-        ref,
-        args: {
-          docId: finances.document,
-          tableId: "Tableau",
-          columns: ["Libelle"],
-          rows: [["Essai"]],
-        },
-        botId: collegue,
-        actorId: financesA,
-      }),
+      withApprovalContext(inConversation(`mcp__grist__${outil}`, args), () =>
+        avecCarte.callTool({
+          ref,
+          args,
+          botId: collegue,
+          actorId: financesA,
+        }),
+      ),
     );
     await expect(relecture).rejects.toThrow(
       "Les organisations Grist de ce résultat ne sont plus autorisées.",

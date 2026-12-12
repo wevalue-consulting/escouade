@@ -2137,6 +2137,17 @@ Chaque valeur figure près de sa colonne. Les guillemets indiquent du texte, com
 absente. Un montant de `0` est bien le nombre zéro. Si la carte affiche **Ajout à vérifier**,
 refusez et demandez une nouvelle proposition.
 
+Après votre accord, vérifiez dans Grist les lignes indiquées par le reçu. Un ajout
+confirmé comporte un identifiant attribué par Grist pour chaque ligne proposée.
+Si le résultat reste incertain, contrôlez d'abord la table dans Grist. Ne relancez
+pas l'ajout, vous risqueriez de créer des doublons. En cas de blocage avant envoi,
+vérifiez vos droits et la destination avec la personne responsable du tableau.
+
+Si votre conversation perd l'accès à l'organisation Grist, vous ne pouvez plus
+consulter la carte d'ajout ou son reçu, ni décider depuis un ancien onglet. Une
+ancienne demande d'ajout dont la destination ne peut plus être vérifiée reste
+inaccessible. Signalez une attente persistante à votre administrateur.
+
 Sur la carte **Modifier une ligne dans Grist**, vérifiez le document, la table, la ligne et les
 valeurs de chaque colonne. Par exemple, la carte indique **Avant 30** et **Après 35,25** pour
 le montant. Une fois votre décision prise, le fil indique le résultat (#1095).

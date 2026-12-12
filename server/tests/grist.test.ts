@@ -619,6 +619,42 @@ describe("les identifiants, vérifiés avant tout appel", () => {
 });
 
 describe("écrire, avec les règles de la carte", () => {
+  test("#1181 : seul un identifiant unique et valide par ligne atteste l'ajout, sans deuxième POST", async () => {
+    const args = {
+      docId: "Suivi1",
+      tableId: "Dossiers",
+      columns: ["Nom"],
+      rows: [["Petit"], ["Moreau"]],
+    };
+    for (const records of [
+      null,
+      [],
+      [null, { id: 1 }],
+      [{ id: 1 }],
+      [{ id: 1 }, { id: 1 }],
+      [{ id: 0 }, { id: 2 }],
+      [{ id: 1 }, { id: 1.5 }],
+      [{ id: 1 }, { id: "2" }],
+      [{ id: 1 }, { id: 2 }, { id: 3 }],
+    ]) {
+      const before = fake.requests.length;
+      fake.answerFirst((req) =>
+        req.method === "POST" ? Response.json({ records }) : undefined,
+      );
+      try {
+        const response = await run("add_records", args);
+        expect(response.isError).toBe(true);
+        expect(response.text).toContain("Vérifie les ajouts");
+        expect(response.identifiers).toBeUndefined();
+        expect(
+          requestsSince(before).filter((req) => req.method === "POST"),
+        ).toHaveLength(1);
+      } finally {
+        fake.answerFirst(null);
+      }
+    }
+  });
+
   test("add_records : une colonne Passation s'écrit comme les autres, avec la clé de service", async () => {
     const before = fake.requests.length;
     const result = await run("add_records", {

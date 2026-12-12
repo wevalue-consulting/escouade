@@ -2,11 +2,16 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { withSourceThread } from "../src/agents/source-thread";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
+import { createApprovalRoutes } from "../src/approvals/routes";
 import {
   createApprovalService,
   OUTCOME_UNKNOWN,
@@ -787,6 +792,27 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     updates: [{ id: 1, values: [35.25] }],
   };
 
+  function twoServices() {
+    const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
+    return {
+      OPENBOT_SERVICES: "Pilotage,Finances",
+      LASUITE_GRIST_SERVICES: JSON.stringify({
+        services: [
+          { service: "Pilotage", organisation: "escouade", variableCle },
+          {
+            service: "Finances",
+            organisation: "finances",
+            variableCle: "LASUITE_GRIST_CLE_FINANCES",
+          },
+        ],
+      }),
+      [variableCle]: SERVICE_KEY,
+      LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
+      LASUITE_GRIST_ORG: "",
+      LASUITE_GRIST_API_KEY: "",
+    };
+  }
+
   for (const change of [
     "retrait",
     "indisponibilité",
@@ -796,24 +822,7 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     "aucun",
   ] as const) {
     test(`#1129 : première remise après l'écriture et la clôture du permis, changement du service : ${change}`, async () => {
-      const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
-      const config = {
-        OPENBOT_SERVICES: "Pilotage,Finances",
-        LASUITE_GRIST_SERVICES: JSON.stringify({
-          services: [
-            { service: "Pilotage", organisation: "escouade", variableCle },
-            {
-              service: "Finances",
-              organisation: "finances",
-              variableCle: "LASUITE_GRIST_CLE_FINANCES",
-            },
-          ],
-        }),
-        [variableCle]: SERVICE_KEY,
-        LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
-        LASUITE_GRIST_ORG: "",
-        LASUITE_GRIST_API_KEY: "",
-      };
+      const config = twoServices();
       const previous = Object.keys(config).map(
         (key) => [key, process.env[key]] as const,
       );
@@ -2044,6 +2053,768 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
       expect(await approvals.get(aliceId, ancienne.id)).toEqual(terminee);
     } finally {
       ligne.fields.Montant = 30;
+    }
+  });
+
+  async function proposeAdd(plugins = store) {
+    const continuation = inConversation("add_records", PASSATION);
+    await expect(callIn(continuation, plugins)).rejects.toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("Proposition d'ajout absente");
+    return { continuation, request };
+  }
+
+  for (const tool of ["add_records", "update_records"] as const) {
+    for (const route of ["direct", "reprise"] as const) {
+      for (const moment of [
+        "témoin",
+        "avant transport",
+        "retrait total",
+        "autre service conservé",
+        "groupe en lecture seule",
+        "annuaire indisponible",
+        "après envoi",
+        "changement en instance",
+        "services vers instance",
+        "instance vers services",
+        "Stop pendant le contrôle",
+        "Stop après envoi",
+        "Stop pendant les colonnes",
+        "403 inventaire",
+        "403 document",
+        "403 colonnes",
+        "réponse illisible",
+        "réponse incomplète",
+        ...(tool === "update_records" ? ["403 relecture"] : []),
+      ]) {
+        test(`#1191 : ${tool}, ${route}, ${moment}`, async () => {
+          const scoped =
+            moment !== "changement en instance" &&
+            moment !== "instance vers services";
+          const config = twoServices();
+          const previous = Object.keys(config).map(
+            (key) => [key, process.env[key]] as const,
+          );
+          const origin = randomUUID();
+          const controller = new AbortController();
+          const row = fake.documents.get("Suivi1")?.tables[0]?.records[0];
+          if (!row) throw new Error("Ligne absente");
+          const original = row.fields.Passation;
+          const adding = tool === "add_records";
+          const method = adding ? "POST" : "PUT";
+          const args = adding
+            ? PASSATION
+            : {
+                ...update,
+                columns: ["Passation"],
+                updates: [{ id: 1, values: [randomUUID()] }],
+              };
+          const continuation = inConversation(tool, args);
+          let gate = false;
+          let controls = false;
+          let sent = false;
+          const plugins = createPluginStore({
+            ...options,
+            declaredSourceServices: scoped ? ["Pilotage", "Finances"] : [],
+            sourceGroupOfThread: async (thread, actor) => {
+              if (
+                moment !== "groupe en lecture seule" ||
+                thread !== origin ||
+                actor !== aliceId
+              )
+                return null;
+              return { service: "Pilotage", readOnly: controls };
+            },
+            sourceServicesOf: async () => {
+              if (gate && moment === "avant transport") return [];
+              if (controls && moment === "retrait total") return [];
+              if (controls && moment === "autre service conservé")
+                return ["Finances"];
+              if (controls && moment === "annuaire indisponible")
+                throw new Error("panne privée");
+              if (controls && moment === "Stop pendant le contrôle")
+                controller.abort();
+              if (sent && moment === "après envoi") return [];
+              return ["Pilotage", "Finances"];
+            },
+            approvalGate: async (candidate) => {
+              const permit = await service.gate(candidate);
+              gate = true;
+              return permit;
+            },
+          });
+          const approvalsService = createApprovalService(
+            createApprovalStore(database, { servicesEnabled: scoped }),
+            undefined,
+            undefined,
+            { gristOrganizationsOf: plugins.gristOrganizationsOf },
+          );
+          const invoke = () =>
+            withSourceThread(origin, () =>
+              withApprovalContext(continuation, () =>
+                plugins.callTool({
+                  ref: `grist/${tool}`,
+                  args,
+                  botId,
+                  actorId: aliceId,
+                  signal: controller.signal,
+                }),
+              ),
+            );
+          try {
+            if (scoped) Object.assign(process.env, config);
+            await expect(invoke()).rejects.toBeInstanceOf(
+              HeadlessToolSuspension,
+            );
+            const [request] = await cardsFor(continuation);
+            if (!request) throw new Error("Carte absente");
+            await approvalsService.decide(aliceId, request.id, "allow_once");
+            const before = fake.requests.length;
+            fake.answerFirst((req) => {
+              if (
+                gate &&
+                req.method === "GET" &&
+                ((moment === "403 inventaire" &&
+                  req.path.endsWith("/workspaces")) ||
+                  (moment === "403 document" &&
+                    req.path.endsWith("/docs/Suivi1")))
+              )
+                return Response.json({}, { status: 403 });
+              if (
+                gate &&
+                req.method === "GET" &&
+                req.path.endsWith("/tables")
+              ) {
+                controls = true;
+                if (moment === "Stop pendant les colonnes") controller.abort();
+                if (
+                  moment === "403 colonnes" ||
+                  (moment === "403 relecture" && sent)
+                )
+                  return Response.json({}, { status: 403 });
+                if (moment === "changement en instance")
+                  process.env.LASUITE_GRIST_ORG = "autre";
+                if (moment === "instance vers services")
+                  Object.assign(process.env, config);
+                if (moment === "services vers instance")
+                  Object.assign(process.env, CONFIGURATION, {
+                    OPENBOT_SERVICES: "instance",
+                    LASUITE_GRIST_SERVICES: "",
+                  });
+              }
+              if (req.method === method) {
+                sent = true;
+                if (moment === "Stop après envoi") controller.abort();
+                if (moment === "réponse illisible")
+                  return new Response('{"records":');
+                if (moment === "réponse incomplète")
+                  return Response.json({ records: [] });
+              }
+              return undefined;
+            });
+            const uncertain = [
+              "réponse illisible",
+              "réponse incomplète",
+              "403 relecture",
+            ].includes(moment);
+            const expected =
+              uncertain ||
+              ["témoin", "après envoi", "Stop après envoi"].includes(moment);
+            if (route === "direct") {
+              const attempt = await settled(invoke());
+              if (expected && moment !== "après envoi")
+                expect(attempt.value?.isError).toBe(uncertain);
+              else expect(attempt.error).toBeInstanceOf(PluginRefusedError);
+            } else {
+              const execute = executorFor({
+                ...plugins,
+                callTool: (input) =>
+                  plugins.callTool({ ...input, signal: controller.signal }),
+              });
+              await approvalsService.resume(aliceId, request.id, {
+                validate: (action) =>
+                  service.validateReentry(action, () => execute(action)),
+                execute,
+                continue: async ({ result }) => {
+                  if (moment === "après envoi")
+                    expect(result.content).toBe(GRIST_RECEIPT_UNAVAILABLE);
+                },
+              });
+            }
+            expect(gate).toBe(true);
+            expect(controls).toBe(
+              !["avant transport", "403 inventaire", "403 document"].includes(
+                moment,
+              ),
+            );
+            expect(writesSince(before).map((r) => r.method)).toEqual(
+              expected ? [method] : [],
+            );
+            const saved = await approvals.get(aliceId, request.id);
+            expect(saved.status).toBe("completed");
+            expect(saved.decision).toBe("allow_once");
+            const outcome = uncertain
+              ? "uncertain"
+              : expected
+                ? "confirmed"
+                : "blocked";
+            const field = adding ? "gristAdd" : "gristUpdate";
+            expect(saved.result?.[field]).toBe(outcome);
+            if (
+              [
+                "Stop pendant le contrôle",
+                "Stop après envoi",
+                "Stop pendant les colonnes",
+                "403 inventaire",
+                "403 document",
+                "403 colonnes",
+                "témoin",
+              ].includes(moment) ||
+              uncertain
+            ) {
+              const card = (
+                await approvalsService.inbox(aliceId)
+              ).requests.find((r) => r.id === request.id);
+              expect(card?.result).toMatchObject({ [field]: outcome });
+            }
+            expect(JSON.stringify(saved.result)).not.toContain("panne privée");
+            expect(controller.signal.aborted).toBe(moment.startsWith("Stop"));
+            if (!expected) expect(row.fields.Passation).toBe(original);
+          } finally {
+            fake.answerFirst(null);
+            row.fields.Passation = original;
+            for (const [key, value] of previous) {
+              if (value === undefined) delete process.env[key];
+              else process.env[key] = value;
+            }
+          }
+        });
+      }
+    }
+  }
+
+  for (const mode of ["instance", "services"] as const) {
+    test(`#1181 : en mode ${mode}, l'enveloppe d'un ajout ne suffit pas à prouver son résultat`, async () => {
+      const scoped = mode === "services";
+      const config = scoped ? pilotage() : {};
+      const previous = Object.keys(config).map(
+        (key) => [key, process.env[key]] as const,
+      );
+      const access = scoped
+        ? {
+            declaredSourceServices: ["Pilotage"],
+            sourceServicesOf: async () => ["Pilotage"],
+          }
+        : {};
+      const content = vendorAnswer({ text: "Added 1 record", isError: false });
+      const before = fake.requests.length;
+      try {
+        Object.assign(process.env, config);
+        // Une chaîne seule, même au format du fournisseur, n'atteste aucune carte.
+        const bare = createPluginStore({
+          ...options,
+          ...access,
+          approvalGate: async () => ({
+            replay: content,
+            complete: async () => undefined,
+          }),
+        });
+        await expect(
+          callIn(inConversation("add_records", PASSATION), bare),
+        ).rejects.toBeInstanceOf(
+          scoped ? PluginRefusedError : ApprovalAlreadyAnsweredError,
+        );
+
+        // Une carte authentique, consommée, ne suffit pas sans les identifiants
+        // que le transport a effectivement reçus pour les lignes ajoutées.
+        const plugins = createPluginStore({ ...options, ...access });
+        const cards = createApprovalStore(database, {
+          servicesEnabled: scoped,
+        });
+        const validations = createApprovalService(cards, undefined, undefined, {
+          gristOrganizationsOf: plugins.gristOrganizationsOf,
+        });
+        const { continuation, request } = await proposeAdd(plugins);
+        await validations.decide(aliceId, request.id, "allow_once");
+        expect(
+          await cards.consume(aliceId, request.id, request.action.actionDigest),
+        ).toBe(true);
+        const incomplete = { content, gristAdd: "confirmed" as const };
+        expect(await cards.saveResult(aliceId, request.id, incomplete)).toBe(
+          true,
+        );
+        await expect(callIn(continuation, plugins)).rejects.toThrow(
+          GRIST_RECEIPT_UNAVAILABLE,
+        );
+        expect((await cards.get(aliceId, request.id)).result).toEqual(
+          incomplete,
+        );
+        expect(writesSince(before)).toEqual([]);
+      } finally {
+        for (const [key, value] of previous) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+  }
+
+  test("#1181 : les deux modes refusent les cartes d'ajout de l'autre mode, même pour le même document", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    const restore = () => {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+    let allowed = true;
+    let revokeAtGate = false;
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => (allowed ? ["Pilotage"] : []),
+      approvalGate: async (candidate) => {
+        const permit = await service.gate(candidate);
+        if (revokeAtGate) allowed = false;
+        return permit;
+      },
+    });
+    const reload = () =>
+      createApprovalService(
+        createApprovalStore(database, { servicesEnabled: true }),
+        undefined,
+        undefined,
+        { gristOrganizationsOf: scoped.gristOrganizationsOf },
+      );
+    const scopedCard = async (id: string) =>
+      (await reload().inbox(aliceId)).requests.find((r) => r.id === id);
+    const execute = executorFor(scoped);
+    const before = fake.requests.length;
+    try {
+      const instance = await proposeAdd();
+      await service.decide(aliceId, instance.request.id, "allow_once");
+      const original = await resume(instance.request.id);
+      if (!original) throw new Error("Reçu d’ajout en instance absent");
+      expect(original).toMatchObject({
+        gristAdd: "confirmed",
+        gristAddedIds: [expect.any(Number)],
+      });
+      expect((await reviewed(instance.request.id)).result).toEqual({
+        gristAdd: "confirmed",
+        gristAddedIds: original.gristAddedIds,
+      });
+      expect(await callIn(instance.continuation)).toEqual({
+        text: original.content,
+        isError: false,
+      });
+
+      Object.assign(process.env, config);
+      expect(await scopedCard(instance.request.id)).toBeUndefined();
+      await expect(
+        callIn(instance.continuation, scoped),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      const { continuation, request } = await proposeAdd(scoped);
+      const { request: blocked } = await proposeAdd(scoped);
+      const scope = request.action.gristAddScope;
+      if (!scope) throw new Error("Périmètre de l'ajout absent");
+      expect(scope.mode).toBe("services");
+      expect((await scopedCard(request.id))?.action).not.toHaveProperty(
+        "gristAddScope",
+      );
+      await reload().decide(aliceId, blocked.id, "allow_once");
+      allowed = false;
+      expect(await scopedCard(request.id)).toBeUndefined();
+      for (const choice of ["allow_once", "deny"] as const)
+        await expect(
+          reload().decide(aliceId, request.id, choice),
+        ).rejects.toBeInstanceOf(ApprovalRefusedError);
+      expect(await approvals.get(aliceId, request.id)).toEqual(request);
+      const validate = (action: typeof request.action) =>
+        service.validateReentry(action, () => execute(action));
+      const count = fake.requests.length;
+      await reload().resume(aliceId, blocked.id, {
+        validate,
+        execute,
+        continue: async ({ result }) => {
+          expect(result).toEqual({
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
+          });
+        },
+      });
+      expect(fake.requests.length).toBe(count);
+      allowed = true;
+      expect((await scopedCard(blocked.id))?.result).toEqual({
+        gristAdd: "blocked",
+      });
+      await reload().decide(aliceId, request.id, "allow_once");
+      await expect(
+        reload().resume(aliceId, request.id, {
+          validate,
+          execute,
+          continue: async () => {
+            throw new Error("interruption du fil");
+          },
+        }),
+      ).rejects.toThrow("interruption du fil");
+      const saved = await approvals.get(aliceId, request.id);
+      if (!saved.result) throw new Error("Reçu d’ajout en service absent");
+      expect(saved.result.content).toContain("Added 1 record");
+      expect((await scopedCard(request.id))?.result).toEqual({
+        gristAdd: "confirmed",
+        gristAddedIds: [expect.any(Number)],
+      });
+      allowed = false;
+      expect(await scopedCard(request.id)).toBeUndefined();
+      await reload().resume(aliceId, request.id, {
+        validate,
+        execute,
+        continue: async ({ result }) => {
+          expect(result).toEqual({
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
+          });
+        },
+      });
+      allowed = true;
+      expect(await callIn(continuation, scoped)).toEqual({
+        text: saved.result.content,
+        isError: false,
+        gristOrganizations: [scope.organizationId],
+        recheckSourceService: true,
+      });
+      revokeAtGate = true;
+      await expect(callIn(continuation, scoped)).rejects.toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect(await scopedCard(request.id)).toBeUndefined();
+      restore();
+      expect(
+        (await service.inbox(aliceId)).requests.some(
+          (r) => r.id === request.id,
+        ),
+      ).toBe(false);
+      await expect(callIn(continuation)).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      expect((await approvals.get(aliceId, request.id)).result).toEqual(
+        saved.result,
+      );
+      expect(
+        (await approvals.get(aliceId, instance.request.id)).result,
+      ).toEqual(original);
+      expect(writesSince(before).map((r) => r.method)).toEqual([
+        "POST",
+        "POST",
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("#1181 : seule la personne encore autorisée peut refuser l'ajout, même depuis un onglet déjà ouvert", async () => {
+    const { request, continuation } = await proposeAdd();
+    const before = fake.requests.length;
+    let available = true;
+    const instance = createApprovalService(approvals, undefined, undefined, {
+      gristOrganizationsOf: async () => (available ? null : []),
+    });
+    const routes = (id: string, role: "user" | "admin") =>
+      createApprovalRoutes(instance, async (ctx, next) => {
+        ctx.set("actor", { id, email: "fictif@atlas.test", role });
+        await next();
+      });
+    const person = routes(aliceId, "user");
+    const outsider = routes(randomUUID(), "admin");
+    const deny = (actor: typeof person) =>
+      actor.request(`/${request.id}/decision`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decision: "deny" }),
+      });
+    expect(await (await person.request("/")).text()).toContain(request.id);
+    expect(await (await outsider.request("/")).text()).not.toContain(
+      request.id,
+    );
+    expect((await deny(outsider)).status).toBe(404);
+    available = false;
+    const closed = await person.request("/");
+    expect(closed.status).toBe(200);
+    expect(await closed.text()).not.toContain(request.id);
+    const stale = await deny(person);
+    expect(stale.status).toBe(400);
+    expect(await stale.text()).not.toContain("Suivi1");
+    expect(await approvals.get(aliceId, request.id)).toEqual(request);
+    available = true;
+    expect((await deny(person)).status).toBe(200);
+    await resume(request.id);
+    expect(await reviewed(request.id)).toMatchObject({
+      decision: "deny",
+      result: {},
+    });
+    expect(fake.requests.length).toBe(before);
+    await expect(callIn(continuation)).rejects.toBeInstanceOf(
+      ApprovalAlreadyAnsweredError,
+    );
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("#1181 : une ancienne attente sans preuve reste privée et indécidable, une ancienne réponse reste intacte", async () => {
+    const pending = await proposeAdd();
+    const approved = await proposeAdd();
+    const done = await proposeAdd();
+    await service.decide(aliceId, approved.request.id, "allow_once");
+    await service.decide(aliceId, done.request.id, "allow_once");
+    const receipt = await resume(done.request.id);
+    const before = fake.requests.length;
+    const initial =
+      (await service.inbox(aliceId)).gristHistoryUnavailableCount ?? 0;
+    for (const { request } of [pending, approved, done]) {
+      await database
+        .update(approvalRequests)
+        .set({ action: sql`${approvalRequests.action} - 'gristAddScope'` })
+        .where(eq(approvalRequests.id, request.id));
+    }
+    const inbox = await service.inbox(aliceId);
+    expect(inbox.gristHistoryUnavailableCount).toBe(initial + 1);
+    for (const { request } of [pending, approved, done])
+      expect(inbox.requests.some((r) => r.id === request.id)).toBe(false);
+    await expect(
+      service.decide(aliceId, pending.request.id, "allow_once"),
+    ).rejects.toBeInstanceOf(ApprovalRefusedError);
+    await expect(
+      approvals.decide(aliceId, pending.request.id, "deny"),
+    ).rejects.toBeInstanceOf(ApprovalRefusedError);
+    expect((await approvals.get(aliceId, pending.request.id)).status).toBe(
+      "pending",
+    );
+    await resume(approved.request.id);
+    expect(await approvals.get(aliceId, approved.request.id)).toMatchObject({
+      decision: "allow_once",
+      consumedAt: null,
+      status: "completed",
+      result: { gristAdd: "blocked" },
+    });
+    expect(fake.requests.length).toBe(before);
+    await expect(callIn(done.continuation)).rejects.toBeInstanceOf(
+      ApprovalRefusedError,
+    );
+    expect((await approvals.get(aliceId, done.request.id)).result).toEqual(
+      receipt,
+    );
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("#1181 : le retrait à la première remise protège le reçu d'un ajout direct, sans seconde écriture", async () => {
+    const config = pilotage();
+    const previous = Object.keys(config).map(
+      (key) => [key, process.env[key]] as const,
+    );
+    let allowed = true;
+    const scoped = createPluginStore({
+      ...options,
+      declaredSourceServices: ["Pilotage"],
+      sourceServicesOf: async () => (allowed ? ["Pilotage"] : []),
+      approvalGate: async (candidate) => {
+        const permit = await service.gate(candidate);
+        if (!permit || "replay" in permit) return permit;
+        return {
+          complete: async (output) => {
+            await permit.complete(output);
+            allowed = false;
+          },
+        };
+      },
+    });
+    const scopedService = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: scoped.gristOrganizationsOf },
+    );
+    const before = fake.requests.length;
+    try {
+      Object.assign(process.env, config);
+      const { continuation, request } = await proposeAdd(scoped);
+      await scopedService.decide(aliceId, request.id, "allow_once");
+      await expect(callIn(continuation, scoped)).rejects.toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect(
+        (await scopedService.inbox(aliceId)).requests.some(
+          (r) => r.id === request.id,
+        ),
+      ).toBe(false);
+      const saved = await approvals.get(aliceId, request.id);
+      expect(saved.result?.gristAdd).toBe("confirmed");
+      allowed = true;
+      expect((await callIn(continuation, scoped)).text).toContain(
+        "Added 1 record",
+      );
+      expect(await approvals.get(aliceId, request.id)).toEqual(saved);
+      expect(writesSince(before).map((r) => r.method)).toEqual(["POST"]);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test("#1181 : aucun ajout sans validation, même si les arguments imitent une preuve", async () => {
+    const before = fake.requests.length;
+    for (const approvalGate of [undefined, async () => undefined]) {
+      const plugins = createPluginStore({ ...options, approvalGate });
+      await expect(
+        callIn(inConversation("add_records", PASSATION), plugins),
+      ).rejects.toBeInstanceOf(ApprovalRefusedError);
+    }
+    const forged = inConversation("add_records", {
+      ...PASSATION,
+      gristAddScope: { mode: "instance" },
+      gristAdd: "confirmed",
+    });
+    await expect(callIn(forged)).rejects.toBeInstanceOf(PluginRefusedError);
+    expect(await cardsFor(forged)).toEqual([]);
+    expect(writesSince(before)).toEqual([]);
+  });
+
+  test("#1181 : la reprise d'un ajout garde le seul appel autorisé, puis l'abandon protège le reçu après retrait", async () => {
+    const continuation = inConversation("add_records", PASSATION);
+    const call = (id: string, name: string, args: unknown) => ({
+      id,
+      role: "assistant" as const,
+      toolCalls: [
+        {
+          id,
+          type: "function" as const,
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    });
+    const text = "Ma demande, à conserver telle quelle.";
+    const messages = [
+      { id: "demande", role: "user" as const, content: text },
+      call("avant", GRIST_ADD_TOOL, { docId: "ancien-ajout" }),
+      {
+        id: "réponse",
+        role: "tool" as const,
+        toolCallId: "avant",
+        content: "ancien-reçu",
+      },
+      call("correction", GRIST_UPDATE_TOOL, { docId: "ancienne-modification" }),
+      {
+        id: "corrigé",
+        role: "tool" as const,
+        toolCallId: "correction",
+        content: "ancienne-réponse",
+      },
+      call(continuation.toolCallId, GRIST_ADD_TOOL, PASSATION),
+    ];
+    const snapshot = { ...continuation, messages, state: { messages } };
+    await expect(callIn(snapshot)).rejects.toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [request] = await cardsFor(snapshot);
+    if (!request) throw new Error("Proposition d'ajout absente");
+    await service.decide(aliceId, request.id, "allow_once");
+    const before = fake.requests.length;
+    await expect(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async ({ continuation: next, result }) => {
+          expect(next.args).toEqual(PASSATION);
+          for (const data of [next.messages, next.state]) {
+            const value = JSON.stringify(data);
+            expect(value).toContain(text);
+            expect(value).toContain("Lefèvre");
+            expect(value).not.toContain("ancien");
+          }
+          expect(result.content).toContain("Added 1 record");
+          throw new Error("interruption du fil");
+        },
+      }),
+    ).rejects.toThrow("interruption du fil");
+    const saved = await approvals.get(aliceId, request.id);
+    const changed = createApprovalService(approvals, undefined, undefined, {
+      gristOrganizationsOf: async () => [],
+    });
+    let delivered = false;
+    await changed.abandon(aliceId, request.id, "interruption du fil", {
+      continue: async ({ continuation: next, result }) => {
+        delivered = true;
+        expect(next.args).toEqual({});
+        for (const data of [next.messages, next.state]) {
+          const value = JSON.stringify(data);
+          expect(value).toContain(text);
+          for (const privateValue of [
+            "Lefèvre",
+            "Suivi1",
+            "Dossiers",
+            "ancien",
+          ])
+            expect(value).not.toContain(privateValue);
+        }
+        expect(result).toEqual({
+          content: GRIST_RECEIPT_UNAVAILABLE,
+          error: GRIST_RECEIPT_UNAVAILABLE,
+        });
+      },
+    });
+    expect(delivered).toBe(true);
+    const completed = await approvals.get(aliceId, request.id);
+    expect(completed.status).toBe("completed");
+    expect(completed.action).toEqual(saved.action);
+    expect(completed.result).toEqual(saved.result);
+    expect(writesSince(before).map((r) => r.method)).toEqual(["POST"]);
+  });
+
+  test("#1181 : l'identité de la table est contrôlée jusque dans le transport juste avant le POST", async () => {
+    let afterGate = false;
+    const shifted = createPluginStore({
+      ...options,
+      approvalGate: async (candidate) => {
+        const permit = await service.gate(candidate);
+        afterGate = true;
+        return permit;
+      },
+    });
+    const { request, continuation } = await proposeAdd(shifted);
+    await service.decide(aliceId, request.id, "allow_once");
+    fake.answerFirst((req) =>
+      afterGate && req.path.endsWith("/tables")
+        ? Response.json({
+            tables: [
+              {
+                id: "Dossiers",
+                fields: { tableRef: 91 },
+                columns: PASSATION.columns.map((id, i) => ({
+                  id,
+                  fields: { type: "Text", colRef: i + 1, isFormula: false },
+                })),
+              },
+            ],
+          })
+        : undefined,
+    );
+    const before = fake.requests.length;
+    try {
+      await expect(callIn(continuation, shifted)).rejects.toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect(writesSince(before)).toEqual([]);
+      expect((await reviewed(request.id)).result).toEqual({
+        gristAdd: "blocked",
+      });
+    } finally {
+      fake.answerFirst(null);
     }
   });
 

@@ -13,6 +13,7 @@ import {
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
 import {
+  GRIST_ADD,
   GRIST_UPDATE,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
@@ -35,6 +36,8 @@ import {
   withUsedBeforeWarning,
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
+import { isMarkedUntrusted } from "../untrusted-content";
+import { additionResult, reviewedAddition } from "./grist-add";
 import {
   confirmedContent,
   GRIST_RECEIPT_UNAVAILABLE,
@@ -243,7 +246,7 @@ export function createApprovalService(
     );
     const allowed = await canRead(request.action, request.status);
     // La reprise conserve les arguments de l'appel autorisé, mais ne rend
-    // pas au modèle une autre modification présente dans son instantané.
+    // pas au modèle une autre écriture présente dans son instantané.
     const current =
       allowed &&
       estEcritureGrist(continuation.toolName, request.action.toolRef) &&
@@ -733,6 +736,25 @@ export function createApprovalService(
         } catch {
           replay = result.content;
         }
+        if (action.toolRef === GRIST_ADD) {
+          // #1181 : seul le reçu confirmé de cette carte fait foi. La reprise
+          // enregistre l'enveloppe de vendorAnswer, sans les organisations de
+          // l'objet d'un appel direct. Rétablir celle de la carte d'origine.
+          const scope = request.action.gristAddScope;
+          if (!scope || reviewedAddition(request).gristAdd !== "confirmed")
+            throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+          if (typeof replay === "string") {
+            if (!isMarkedUntrusted(replay, "connector result"))
+              throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+            replay = {
+              text: replay,
+              isError: false,
+              ...(scope.mode === "services"
+                ? { gristOrganizations: [scope.organizationId] }
+                : {}),
+            };
+          }
+        }
         return { replay, complete: async () => undefined };
       }
       if (request.status === "denied")
@@ -746,7 +768,8 @@ export function createApprovalService(
             // Le magasin transmet une exception interne, jamais le texte
             // ou la forme JSON d'une réponse du fournisseur.
             const failure =
-              action.toolRef === GRIST_UPDATE &&
+              (action.toolRef === GRIST_UPDATE ||
+                action.toolRef === GRIST_ADD) &&
               output instanceof ApprovalRefusedError
                 ? output
                 : undefined;
@@ -758,9 +781,10 @@ export function createApprovalService(
             await store.saveResult(action.actorId, request.id, {
               content,
               ...(failure ? { error: content } : {}),
+              ...additionResult(action, output),
               ...updateResult(
                 action,
-                failure?.gristUpdate ??
+                failure?.gristWrite ??
                   (isConfirmedUpdate(output) ? "confirmed" : "uncertain"),
               ),
             });
@@ -792,8 +816,8 @@ export function createApprovalService(
         );
       // Un onglet ouvert peut encore porter une carte que la boîte ne
       // remet plus. Relire le périmètre avant la transaction de décision.
-      if (options.gristOrganizationsOf) {
-        const { action, status } = await store.get(ownerUserId, id);
+      const { action, status } = await store.get(ownerUserId, id);
+      if (options.gristOrganizationsOf || action.toolRef === GRIST_ADD) {
         const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
         if (!(await canRead(action, status)))
           throw new ApprovalRefusedError(
@@ -838,7 +862,9 @@ export function createApprovalService(
       const gristHistoryUnavailableCount = requests.filter(
         ({ ownerUserId: owner, status, action }) =>
           (status === "completed" || status === "denied") &&
-          action.toolRef === GRIST_UPDATE &&
+          (action.toolRef === GRIST_UPDATE ||
+            (action.toolRef === GRIST_ADD &&
+              !Object.hasOwn(action, "gristAddScope"))) &&
           owner === ownerUserId &&
           action.actorId === ownerUserId &&
           !Object.hasOwn(action, "gristClosedByOperator") &&
@@ -1085,6 +1111,16 @@ export function createApprovalService(
           let refusedUpdate: GristUpdateOutcome = "blocked";
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
+            if (
+              request.action.toolRef === GRIST_ADD &&
+              !(await gristAccess(ownerUserId, options.gristOrganizationsOf)(
+                request.action,
+                request.status,
+              ))
+            )
+              throw new ApprovalRefusedError(
+                personError("approval.no_longer_available"),
+              );
             current = await inSource(() =>
               dependencies.validate(request.action),
             );
@@ -1118,8 +1154,8 @@ export function createApprovalService(
           } catch (error) {
             if (!(error instanceof ApprovalRefusedError) && !isPermanent(error))
               throw error;
-            if (error instanceof ApprovalRefusedError && error.gristUpdate)
-              refusedUpdate = error.gristUpdate;
+            if (error instanceof ApprovalRefusedError && error.gristWrite)
+              refusedUpdate = error.gristWrite;
             refusal = notDoneOnRecheck(
               error instanceof ApprovalRefusedError
                 ? error.message
@@ -1132,6 +1168,9 @@ export function createApprovalService(
               content: reason,
               error: reason,
               ...updateResult(request.action, refusedUpdate),
+              ...(request.action.toolRef === GRIST_ADD
+                ? { gristAdd: "blocked" as const }
+                : {}),
             };
           } else {
             expectedStatus = "consumed";
@@ -1160,6 +1199,7 @@ export function createApprovalService(
                 throw new Error("The approved action returned no result.");
               result = {
                 content,
+                ...additionResult(request.action, output),
                 ...updateResult(
                   request.action,
                   verified !== undefined ? "confirmed" : "uncertain",
@@ -1171,10 +1211,11 @@ export function createApprovalService(
               result = {
                 content: reason,
                 error: reason,
+                ...additionResult(request.action, error),
                 ...updateResult(
                   request.action,
-                  error instanceof ApprovalRefusedError && error.gristUpdate
-                    ? error.gristUpdate
+                  error instanceof ApprovalRefusedError && error.gristWrite
+                    ? error.gristWrite
                     : "uncertain",
                 ),
               };
@@ -1319,7 +1360,9 @@ function publicApproval(request: ApprovalRecord, docsOrigin?: string) {
     result: request.result
       ? action.toolRef === GRIST_UPDATE
         ? reviewedUpdate(request)
-        : { error: request.result.error }
+        : action.toolRef === GRIST_ADD
+          ? reviewedAddition(request)
+          : { error: request.result.error }
       : null,
     action: {
       botId: action.botId,

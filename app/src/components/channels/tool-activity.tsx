@@ -5,7 +5,10 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
-import { GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -44,6 +47,7 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { plural, t } from "@/lib/i18n";
+import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
   outcomeForPerson,
@@ -208,7 +212,12 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    */
   // #1095 : le résultat de la mise à jour doit rester visible, même
   // entre deux lectures. Son détail vient de la carte privée du fil.
-  if (name === SHOW_APP_ACCESS_TOOL || name === GRIST_UPDATE_TOOL) return false;
+  if (
+    name === SHOW_APP_ACCESS_TOOL ||
+    name === GRIST_UPDATE_TOOL ||
+    name === GRIST_ADD_TOOL
+  )
+    return false;
   return !asksThePerson(item.result);
 }
 
@@ -262,7 +271,8 @@ function asksThePerson(result: string | undefined): boolean {
 function cardApp(item: ToolItem): string | null {
   if (
     item.result === undefined ||
-    item.toolCall.function.name === GRIST_UPDATE_TOOL
+    item.toolCall.function.name === GRIST_UPDATE_TOOL ||
+    item.toolCall.function.name === GRIST_ADD_TOOL
   )
     return null;
   const answer = asText(item.result);
@@ -436,6 +446,26 @@ export function stepDetailsIn(
 }
 
 function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
+  // #1181 : les étapes d'un sujet précédent ou d'une consultation n'ont
+  // pas la carte privée. Ni les arguments ni le résultat ne font foi ici.
+  const name = step.toolCall.function.name;
+  if (name === GRIST_ADD_TOOL || name === GRIST_UPDATE_TOOL)
+    return {
+      id: step.id,
+      kind: "connector",
+      label:
+        name === GRIST_ADD_TOOL
+          ? unavailableGristAddition()
+          : t(
+              "Modification dans Grist, détails indisponibles",
+              "Grist change, details unavailable",
+            ),
+      pending: false,
+      failed: false,
+      refused: false,
+      pages: 0,
+      inputs: [],
+    };
   const args = objectOf(step.toolCall.function.arguments);
   const inputs = readableInputs(step.toolCall.function.name, args);
   if (isBrowserStep(step)) {
@@ -456,7 +486,6 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     };
   }
 
-  const name = step.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {

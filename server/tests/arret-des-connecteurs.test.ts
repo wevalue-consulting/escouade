@@ -792,12 +792,22 @@ describe("collections Albert (#379)", () => {
 describe("Grist (#379)", () => {
   const reponses: Record<string, unknown> = {
     "GET /api/orgs/escouade": { id: 1 },
-    "GET /api/docs/Doc1": { id: "Doc1", workspace: { org: { id: 1 } } },
+    "GET /api/docs/Doc1": {
+      id: "Doc1",
+      access: "editors",
+      workspace: { id: 2, org: { id: 1 } },
+    },
     "GET /api/docs/Doc1/tables": {
       tables: [
         {
           id: "Projets",
-          columns: [{ id: "Nom", fields: { isFormula: false, type: "Text" } }],
+          fields: { tableRef: 1 },
+          columns: [
+            {
+              id: "Nom",
+              fields: { colRef: 2, isFormula: false, type: "Text" },
+            },
+          ],
         },
       ],
     },

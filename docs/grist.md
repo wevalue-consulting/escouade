@@ -295,6 +295,22 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
+### Retrait des droits pendant une écriture
+
+La boîte et la décision vérifient l'accès de la personne et du fil à l'organisation
+de la demande. Le connecteur contrôle ensuite le document, la table et les colonnes
+auprès de Grist. En mode services, il relit les droits du fil après ces lectures,
+juste avant d'envoyer un ajout ou une modification. La perte du service concerné
+bloque l'envoi même si une autre organisation reste accessible. Un changement
+de mode, d'organisation ou de compte technique pendant la préparation bloque
+également l'envoi. Si l'annuaire ne répond pas, l'écriture est bloquée.
+
+Ce contrôle et l'écriture distante sont deux opérations distinctes. Un retrait ou
+un arrêt après le départ de la requête ne peut pas l'annuler. Escouade conserve
+le reçu et termine la vérification d'une modification déjà envoyée. Une personne
+ayant perdu l'accès ne reçoit plus ce résultat. Si le reçu reste incertain, faites
+contrôler les lignes dans Grist par une personne habilitée avant toute autre action.
+
 ### Avant de passer du mode services au mode instance ou inversement
 
 Certaines anciennes cartes ne permettent pas de distinguer un accord donné pour un service
@@ -314,6 +330,44 @@ sans recompter les cartes. À chaque changement, retour compris, il refuse de d�
 que le contrôle n'est pas vide. Un refus (`mode-grist-refuse`, sortie 78) laisse le mode,
 les décisions, les reçus et la file intacts. Suspendez les relances automatiques de l'hébergeur.
 
+#### Ajouts de lignes et anciennes attentes sans preuve
+
+Chaque nouvel accord d'ajout lie la proposition à son mode, à l'organisation sur
+le serveur Grist configuré et à la destination vérifiée. Le serveur compare le
+document, le dossier, la table et les colonnes avant d'écrire. Si l'accès change,
+l'ancienne carte ne permet plus de décider. Une reprise ne renvoie pas les lignes
+à Grist pour retrouver un reçu. Le reçu d'un autre mode reste privé, même quand
+le document est toujours disponible dans le nouveau mode.
+
+**Avant la mise à jour**, traitez les demandes d'ajout encore en attente dans leur
+contexte d'origine, avec la personne habilitée et seulement si la destination a
+pu être vérifiée. À défaut, suspendez la bascule. Les anciennes cartes d'ajout
+ne contiennent pas la preuve individuelle nécessaire, y compris en mode instance.
+La confirmation du mode d'origine ne leur attribue aucune destination. Après
+mise à jour, les attentes sans preuve restent invisibles et indécidables. Un
+accord ancien encore à exécuter ne peut plus autoriser d'ajout. Les décisions et
+les reçus sont conservés. Une carte déjà traitée sans preuve ne peut donner lieu
+qu'à la mention neutre décrite ci-dessous.
+
+Pour compter les anciennes cartes sans lire les valeurs métier, sur la base
+principale et dans les conditions d'arrêt décrites plus bas, exécutez cette
+requête en lecture seule.
+
+```sql
+SELECT status, count(*) AS ajouts_sans_preuve
+FROM approval_requests
+WHERE action->>'toolRef' = 'grist/add_records'
+  AND NOT (action ? 'gristAddScope')
+GROUP BY status;
+```
+
+Le décompte inclut les cartes terminées. Seul le contrôle de bascule ci-dessous
+tient compte des reprises en file et fait foi pour le redémarrage dans un autre
+mode. Si une ancienne attente (`pending`) reste indécidable, gardez le mode
+d'origine et signalez son nombre à l'exploitant. La commande de clôture des
+modifications ne traite aucun ajout. Ne modifiez ni la base ni la file à la main.
+Laissez le changement de mode suspendu tant que le contrôle n'est pas à zéro.
+
 #### Anciennes modifications déjà traitées
 
 La confirmation d'origine ne permet pas de retrouver la provenance des cartes déjà
@@ -330,7 +384,7 @@ ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Ell
 afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
 valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
 Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
-reconnexion, les arguments bruts et le reçu de l'outil de modification sont masqués.
+reconnexion, les arguments bruts et les reçus des ajouts et modifications sont masqués.
 Une attente laisse un marqueur dans le fil. L'instantané de reprise et les
 réponses aux interruptions restent côté serveur, y compris si un autre outil
 réutilise l'historique de la conversation. Les détails accessibles proviennent

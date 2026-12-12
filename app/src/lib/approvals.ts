@@ -1,5 +1,10 @@
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
-import type { GristUpdateOutcome } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD,
+  GRIST_UPDATE,
+  type GristAddOutcome,
+  type GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
@@ -68,7 +73,11 @@ export type ApprovalInboxData = {
     /** When the person (or a rule) decided it; null while it waits. */
     decidedAt?: string | null;
     decision?: ApprovalDecision | null;
-    result?: { gristUpdate?: GristUpdateOutcome } | null;
+    result?: {
+      gristUpdate?: GristUpdateOutcome;
+      gristAdd?: GristAddOutcome;
+      gristAddedIds?: number[];
+    } | null;
     action: {
       botId: string;
       toolRef: string;
@@ -139,17 +148,56 @@ export type ApprovalInboxData = {
     createdAt: string;
   }[];
 };
+// #1181 : une décision peut être refusée après un changement de service
+// sur un autre écran. Retirer la carte avant de revérifier sa visibilité.
+export function recheckGristApproval(cache: QueryClient, id: string) {
+  const requests =
+    cache.getQueryData<ApprovalInboxData>(approvalsKey)?.requests;
+  if (!requests?.some((request) => request.id === id && isGristWrite(request)))
+    return;
+  cache.setQueryData<ApprovalInboxData>(
+    approvalsKey,
+    (inbox) =>
+      inbox && {
+        ...inbox,
+        requests: inbox.requests.filter((request) => request.id !== id),
+      },
+  );
+  return cache.invalidateQueries({ queryKey: approvalsKey });
+}
+
+function isGristWrite({ action }: ApprovalInboxData["requests"][number]) {
+  return action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE;
+}
+
 export const approvalInboxOptions = () =>
   queryOptions({
     queryKey: ["approvals"],
-    queryFn: async (): Promise<ApprovalInboxData> => {
-      const response = await client("/api/approvals", {
-        fallback: t(
-          "Vos validations n'ont pas pu être chargées.",
-          "Your approvals could not be loaded.",
-        ),
-      });
-      return response.json();
+    queryFn: async ({ client: cache, signal }): Promise<ApprovalInboxData> => {
+      try {
+        const response = await client("/api/approvals", {
+          signal,
+          fallback: t(
+            "Vos validations n'ont pas pu être chargées.",
+            "Your approvals could not be loaded.",
+          ),
+        });
+        return await response.json();
+      } catch (error) {
+        // #1181 : après un échec, TanStack conserve la dernière réponse.
+        // Le droit de relire ces cellules ne peut plus être vérifié. Les
+        // retirer aussi pour les autres vues, sans toucher à une autre session.
+        if (!signal.aborted)
+          cache.setQueryData<ApprovalInboxData>(approvalsKey, (inbox) => {
+            if (!inbox?.requests) return;
+            const requests = inbox.requests.filter(
+              (request) => !isGristWrite(request),
+            );
+            if (requests.length !== inbox.requests.length)
+              return { ...inbox, requests };
+          });
+        throw error;
+      }
     },
     refetchInterval: 10_000,
   });
@@ -421,6 +469,7 @@ export const decideApprovalMutationOptions = (
   sessionMutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(id, choice),
+    onError: (_, { id }) => recheckGristApproval(queryClient, id),
     onSuccess: (_, { id, choice }) => {
       onDecided?.(id, choice);
       return settle(queryClient)();

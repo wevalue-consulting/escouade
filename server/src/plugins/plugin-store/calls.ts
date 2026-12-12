@@ -21,7 +21,12 @@ import {
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
 import {
+  confirmedAddition,
+  confirmedAdditionIds,
+} from "../../approvals/grist-add";
+import {
   confirmedUpdate,
+  GRIST_RECEIPT_UNAVAILABLE,
   isConfirmedUpdate,
   unverifiedGristHistory,
 } from "../../approvals/grist-update";
@@ -29,6 +34,7 @@ import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
+  type ApprovalCandidate,
   ApprovalNeedsConversationError,
   ApprovalRefusedError,
   currentApprovalContext,
@@ -62,7 +68,10 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
-import { prepareWrite as prepareGristWrite } from "../grist";
+import {
+  isBlockedGristWrite,
+  prepareWrite as prepareGristWrite,
+} from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
 import type { EchecAgenda } from "../microsoft-calendar";
@@ -84,7 +93,7 @@ import type { StoreContext } from "./context";
 import {
   effectiveUrl,
   failureForTheTrail,
-  GristUpdateRefusal,
+  GristWriteRefusal,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -405,6 +414,8 @@ export function callMethods(context: StoreContext) {
         }
       };
       const gristByService = scopedGrist && access.transport === "grist";
+      const unauthorizedGristReceipt =
+        "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis.";
       // #1129 : la clôture du permis enregistre le reçu. Elle ne donne pas
       // le droit de le remettre si, entre-temps, le fil a perdu son service.
       // Vérifier toutes les organisations, y compris pour la première remise.
@@ -424,20 +435,20 @@ export function callMethods(context: StoreContext) {
         ) {
           return rejectService(
             current
-              ? "Les organisations Grist de ce résultat ne sont plus autorisées. Le résultat n'a pas été remis."
+              ? unauthorizedGristReceipt
               : "Les accès aux organisations Grist n'ont pas pu être vérifiés. Le résultat n'a pas été remis.",
           );
         }
         return { ...answer, recheckSourceService: true as const };
       };
+      // Même personne et même fil source à chaque lecture, sans réutiliser
+      // les appartenances obtenues avant les lectures réseau du transport.
+      const reloadGristServices = () =>
+        sourceMemberships(options, input.actorId, input.threadId);
       const gristConnection = async () => {
         const base = { url: effectiveUrl(row, entry), signal: input.signal };
+        const gristServices = await reloadGristServices();
         const deployment = gristDeploymentFor();
-        const gristServices = await sourceMemberships(
-          options,
-          input.actorId,
-          input.threadId,
-        );
         if (
           !input.actorId ||
           deployment?.mode !== "services" ||
@@ -935,19 +946,33 @@ export function callMethods(context: StoreContext) {
       };
       const gristUpdate =
         access.transport === "grist" && toolName === "update_records";
+      const gristAdd =
+        access.transport === "grist" && toolName === "add_records";
       const prepared = gristUpdate
         ? await prepareUpdate()
-        : await refusalBeforeApprovalFor(
-            access.transport,
-            toolName,
-            vendorArgs,
-            gristByService ? await gristConnection() : undefined,
-          );
-      let updateOrganization: string | undefined;
+        : gristAdd
+          ? await prepareGristWrite(
+              toolName,
+              vendorArgs,
+              undefined,
+              undefined,
+              gristByService
+                ? await gristConnection()
+                : { url: effectiveUrl(row, entry), signal: input.signal },
+            )
+          : await refusalBeforeApprovalFor(
+              access.transport,
+              toolName,
+              vendorArgs,
+              gristByService ? await gristConnection() : undefined,
+            );
+      let gristAddScope: ApprovalCandidate["gristAddScope"];
+      let writeOrganization: string | undefined;
       let early = prepared;
       if (early && typeof early !== "string" && "args" in early) {
         vendorArgs = early.args;
-        if (gristByService) updateOrganization = early.organizationId;
+        gristAddScope = early.gristAddScope;
+        if (gristByService) writeOrganization = early.organizationId;
         early = null;
       }
       if (early) {
@@ -974,7 +999,7 @@ export function callMethods(context: StoreContext) {
               : { refusal: "before_approval" }),
           },
         });
-        if (early instanceof GristUpdateRefusal) throw early;
+        if (early instanceof GristWriteRefusal) throw early;
         throw new PluginRefusedError(
           typeof early === "string" ? early : early.message,
           null,
@@ -1199,8 +1224,9 @@ export function callMethods(context: StoreContext) {
         args: vendorArgs,
         target: { serverId, toolName, url: row.url, effect },
         ...(destination ? { notionDestination: destination } : {}),
-        ...(updateOrganization
-          ? { gristOrganizationId: updateOrganization }
+        ...(gristAddScope ? { gristAddScope } : {}),
+        ...(gristUpdate && writeOrganization
+          ? { gristOrganizationId: writeOrganization }
           : {}),
         ...(gristUpdate && !gristByService
           ? { gristInstance: true as const }
@@ -1410,6 +1436,17 @@ export function callMethods(context: StoreContext) {
           reason,
         },
       });
+      const addCall = gristAdd && currentApprovalContext();
+      if (
+        gristAdd &&
+        (!options.approvalGate ||
+          !gristAddScope ||
+          !addCall ||
+          (input.threadId && input.threadId !== addCall.threadId))
+      )
+        throw new ApprovalRefusedError(
+          "Impossible de vérifier l'accord d'ajout dans cette conversation. Rien n'a été ajouté.",
+        );
       const approval = await options
         .approvalGate?.({
           ...gateCandidate,
@@ -1433,6 +1470,10 @@ export function callMethods(context: StoreContext) {
             );
           throw error;
         });
+      if (gristAdd && !approval && !approvalBeingCarriedOut())
+        throw new ApprovalRefusedError(
+          "L'ajout exige un accord pour cette demande. Rien n'a été ajouté.",
+        );
       /*
        * Escouade (#696) : la personne a repris l'action et l'a faite elle-même (« Vous laisser la
        * main »). La porte rend alors la phrase de la reprise, au premier retour comme à la relecture
@@ -1481,10 +1522,10 @@ export function callMethods(context: StoreContext) {
       // #1095 : une fois l'accord pris, la reprise concurrente s'efface.
       // L'appel direct clôt aussi son permis quand le transport lève. Seul
       // le refus typé de Grist atteste que l'écriture n'a pas eu lieu.
-      const closeFailedUpdate = async (error: unknown) => {
-        if (gristUpdate && approval && !("replay" in approval))
+      const closeFailedGristWrite = async (error: unknown) => {
+        if ((gristUpdate || gristAdd) && approval && !("replay" in approval))
           await approval.complete(
-            error instanceof GristUpdateRefusal
+            error instanceof GristWriteRefusal
               ? new ApprovalRefusedError(error.message, error.outcome)
               : new ApprovalRefusedError(OUTCOME_UNKNOWN),
           );
@@ -1493,7 +1534,7 @@ export function callMethods(context: StoreContext) {
         try {
           await check();
         } catch (error) {
-          await closeFailedUpdate(error);
+          await closeFailedGristWrite(error);
           throw error;
         }
       };
@@ -1512,19 +1553,25 @@ export function callMethods(context: StoreContext) {
           );
           throw new PluginRefusedError(raison, null);
         }
+        // #696, #1181 : la porte associe les reçus d'ajout vérifiés à leur
+        // carte. Un texte seul ne peut pas hériter de l'organisation actuelle.
+        if (gristAdd && typeof approval.replay === "string") {
+          if (gristByService) return rejectService(unauthorizedGristReceipt);
+          throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+        }
         // #1085 : à la racine aussi, sans lecture de dossier, la reprise garde
         // le reçu de vendorAnswer. Seule son enveloppe de succès fait foi.
         // La porte a déjà refusé les erreurs. Un appel direct garde son objet.
         // #1093 : la chaîne de vendorAnswer ne porte pas l’organisation. Pour
-        // une mise à jour déjà exécutée, prepareWrite a revérifié le périmètre
+        // une écriture déjà exécutée, prepareWrite a revérifié le périmètre
         // de la carte. Seule cette organisation est à contrôler à la sortie.
         const answer = (
           (depotFichiers || answeredUpdate) &&
           typeof approval.replay === "string"
             ? {
                 text: approval.replay,
-                ...(updateOrganization
-                  ? { gristOrganizations: [updateOrganization] }
+                ...(writeOrganization
+                  ? { gristOrganizations: [writeOrganization] }
                   : {}),
                 isError: !isMarkedUntrusted(
                   approval.replay,
@@ -1610,13 +1657,18 @@ export function callMethods(context: StoreContext) {
       if (input.signal?.aborted) {
         const { text, isError } = arretAvantEnvoi();
         await beforeSend(() => recordCallFailed(new Error(text)));
+        if (gristAdd || gristUpdate) {
+          const refusal = new GristWriteRefusal(text, "blocked");
+          await closeFailedGristWrite(refusal);
+          throw refusal;
+        }
         await approval?.complete({ text, isError });
         return { text, isError };
       }
       try {
         await input.beforeVendorCall?.();
       } catch (error) {
-        await closeFailedUpdate(error);
+        await closeFailedGristWrite(error);
         throw error;
       }
 
@@ -1700,10 +1752,23 @@ export function callMethods(context: StoreContext) {
         const callVendor = async () => {
           // Une nouvelle tentative réseau peut suivre un changement de service.
           const currentService = sourceService ? await verifyService() : null;
-          const grist = gristByService ? await gristConnection() : {};
+          const grist = gristByService
+            ? await gristConnection().catch((error) => {
+                if (gristUpdate || gristAdd)
+                  throw new GristWriteRefusal(
+                    "Les droits Grist ne sont plus vérifiables. Rien n'a été écrit.",
+                    "blocked",
+                  );
+                throw error;
+              })
+            : {};
           // Dernier contrôle après les attentes (accord, compte, service), à
           // chaque tentative. Une écriture déjà partie garde son vrai résultat.
-          if (input.signal?.aborted) return arretAvantEnvoi();
+          if (input.signal?.aborted) {
+            if (gristAdd || gristUpdate)
+              throw new GristWriteRefusal(arretAvantEnvoi().text, "blocked");
+            return arretAvantEnvoi();
+          }
           return vendor(
             {
               url: effectiveUrl(row, entry),
@@ -1711,6 +1776,10 @@ export function callMethods(context: StoreContext) {
               tokenHeader: tokenHeaderFor(entry),
               ...(currentService ? { sourceService: currentService } : {}),
               ...grist,
+              ...(gristByService && (gristUpdate || gristAdd)
+                ? { reloadGristServices }
+                : {}),
+              ...(gristAddScope ? { gristAddScope } : {}),
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
@@ -1745,6 +1814,8 @@ export function callMethods(context: StoreContext) {
           effect === "read"
             ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
+        if ((gristAdd || gristUpdate) && isBlockedGristWrite(result))
+          throw new GristWriteRefusal(result.text, "blocked");
         if (
           agenda &&
           result.isError &&
@@ -1805,8 +1876,11 @@ export function callMethods(context: StoreContext) {
             ? { gristOrganizations: result.gristOrganizations }
             : {}),
         };
-        const answer =
-          gristUpdate && !result.isError && isConfirmedUpdate(result)
+        const added =
+          gristAdd && !result.isError && confirmedAdditionIds(result);
+        const answer = added
+          ? confirmedAddition(response, added)
+          : gristUpdate && !result.isError && isConfirmedUpdate(result)
             ? confirmedUpdate(response)
             : response;
         completing = true;
@@ -1816,12 +1890,12 @@ export function callMethods(context: StoreContext) {
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
         if (!result.accountGone && !result.actionNotAllowed) {
-          // La reprise d'une mise à jour par le service de validation doit
+          // La reprise d'une écriture par le service de validation doit
           // d'abord enregistrer le reçu exact. C'est elle qui en contrôle
           // ensuite la remise au fil, y compris si elle est interrompue.
           if (
             gristByService &&
-            toolName === "update_records" &&
+            (gristUpdate || gristAdd) &&
             !approval &&
             approvalBeingCarriedOut()
           )
@@ -1876,7 +1950,7 @@ export function callMethods(context: StoreContext) {
         } finally {
           // Un échec du registre ne laisse pas le permis ouvert. Une panne
           // de la clôture elle-même ne donne pas une seconde réponse.
-          if (!completing) await closeFailedUpdate(error);
+          if (!completing) await closeFailedGristWrite(error);
         }
         throw error;
       }

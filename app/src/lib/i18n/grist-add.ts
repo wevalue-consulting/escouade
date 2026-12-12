@@ -3,6 +3,14 @@
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import { locale, t } from "./index";
 
+/** Sans carte accessible, le fil ne dit rien du résultat de l'ajout. */
+export function unavailableGristAddition() {
+  return t(
+    "Ajout dans Grist, détails indisponibles",
+    "Grist addition, details unavailable",
+  );
+}
+
 function cellText(value: unknown): string | undefined {
   if (value === null) return t("Sans valeur", "No value");
   if (typeof value === "boolean")

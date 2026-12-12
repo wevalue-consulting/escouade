@@ -3,11 +3,17 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { de } from "@openbot/shared/elision";
+import { validAddedIds } from "@openbot/shared/grist-update";
+import { confirmedAddition } from "../approvals/grist-add";
 import {
   confirmedUpdate,
   GRIST_RECEIPT_UNAVAILABLE,
 } from "../approvals/grist-update";
-import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import {
+  APPROVAL_PREVIEW_CHARS,
+  type ApprovalCandidate,
+  shownWhole,
+} from "../approvals/types";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { gristDeploymentFor } from "./catalogue";
@@ -31,7 +37,7 @@ import {
   messageDuReseau,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
-import { GristUpdateRefusal, PluginRefusedError } from "./plugin-store/model";
+import { GristWriteRefusal, PluginRefusedError } from "./plugin-store/model";
 import type { SecretRefusal } from "./transport";
 
 /**
@@ -259,6 +265,9 @@ type Connection = {
   token?: string;
   signal?: AbortSignal;
   gristServices?: readonly string[];
+  /** Relit les appartenances du fil source au dernier instant avant écriture. */
+  reloadGristServices?: () => Promise<readonly string[]>;
+  gristAddScope?: ApprovalCandidate["gristAddScope"];
 };
 type Environment = Record<string, string | undefined>;
 type Cell = string | number | boolean | null;
@@ -938,7 +947,13 @@ async function checkedWrite(
   args: Record<string, unknown>,
   timeoutMs: number,
   arret?: AbortSignal,
-): Promise<WritePlan & { verification?: Verification }> {
+): Promise<
+  WritePlan &
+    (
+      | { verification: Verification }
+      | { verification?: undefined; destinationId: string }
+    )
+> {
   const plan = writePlan(toolName, args);
   const call: Call = {
     configuration,
@@ -980,7 +995,32 @@ async function checkedWrite(
     const verification = await verifyUpdate(call, plan, document, table, known);
     return { ...plan, docId, verification };
   }
-  return { ...plan, docId };
+  const tableRef = table.fields?.tableRef;
+  const columns = plan.columns.map((name) => known.get(name)?.fields);
+  if (
+    !positiveId(document.orgId) ||
+    !positiveId(document.workspace) ||
+    !positiveId(tableRef) ||
+    columns.some((column) => !positiveId(column?.colRef)) ||
+    (document.access !== "owners" && document.access !== "editors")
+  )
+    return refuse(
+      "La destination de l'ajout est invérifiable ou en lecture seule. Rien n'a été ajouté.",
+    );
+  const destinationId = createHash("sha256")
+    .update(
+      JSON.stringify([
+        document.orgId,
+        document.workspace,
+        document.access,
+        docId,
+        plan.tableId,
+        tableRef,
+        columns.map((column) => [column?.colRef, column?.type]),
+      ]),
+    )
+    .digest("hex");
+  return { ...plan, docId, destinationId };
 }
 
 function isWrite(
@@ -1011,7 +1051,7 @@ export async function refusalBeforeApproval(
     timeoutMs,
     connection,
   );
-  if (result instanceof GristUpdateRefusal) return result.message;
+  if (result instanceof GristWriteRefusal) return result.message;
   return result && typeof result !== "string" && "args" in result
     ? null
     : result;
@@ -1028,19 +1068,27 @@ export async function prepareWrite(
 ): Promise<
   | string
   | SecretRefusal
-  | GristUpdateRefusal
-  | { args: Record<string, unknown>; organizationId?: string }
+  | GristWriteRefusal
+  | {
+      args: Record<string, unknown>;
+      organizationId: string;
+      gristAddScope?: ApprovalCandidate["gristAddScope"];
+    }
   | null
 > {
   if (!isWrite(toolName)) return null;
   try {
+    const entries = toolName === "update_records" ? "updates" : "rows";
     if (
-      toolName === "update_records" &&
       Object.keys(args).some(
-        (key) => !["docId", "tableId", "columns", "updates"].includes(key),
+        (key) => !["docId", "tableId", "columns", entries].includes(key),
       )
     )
-      return refuse(UNVERIFIABLE);
+      return refuse(
+        toolName === "update_records"
+          ? UNVERIFIABLE
+          : "La proposition d'ajout contient un champ inattendu. Rien n'a été ajouté.",
+      );
     const spaces = spacesFor(connection ?? null, environment);
     if (spaces.scoped) writePlan(toolName, args);
     const configuration = await spaceForDocument(
@@ -1062,8 +1110,7 @@ export async function prepareWrite(
       // des cellules. Même lui ne traverse pas un changement de périmètre.
       if (saved && !isDeepStrictEqual(saved.verification, plan.verification)) {
         const previous = saved.verification as Partial<Verification> | null;
-        if (!saved.answered)
-          return new GristUpdateRefusal(CONFLICT, "conflict");
+        if (!saved.answered) return new GristWriteRefusal(CONFLICT, "conflict");
         if (previous?.perimetre !== plan.verification.perimetre)
           return refuse(CONFLICT);
       }
@@ -1075,7 +1122,16 @@ export async function prepareWrite(
         },
       };
     }
-    return null;
+    const organizationId = gristOrganizationId(configuration);
+    return {
+      args: { ...args, docId: plan.docId },
+      organizationId,
+      gristAddScope: {
+        mode: spaces.scoped ? "services" : "instance",
+        organizationId,
+        destinationId: plan.destinationId,
+      },
+    };
   } catch (error) {
     if (error instanceof Stop) {
       // Une consultation ultérieure du reçu ne prouve rien sur l’écriture
@@ -1412,13 +1468,50 @@ async function readRecords(
   };
 }
 
+// #1191 : ne jamais considérer la liste fournie à l'entrée dans le
+// transport comme une autorisation d'écrire. Seule la relecture du
+// magasin compte, y compris si une autre organisation reste accessible.
+async function currentServices(connection: Connection, timeoutMs: number) {
+  if (!connection.reloadGristServices) return null;
+  const signal = delaiOuArret(timeoutMs, connection.signal);
+  if (signal.aborted) return null;
+  const stop = Promise.withResolvers<null>();
+  const cancel = () => stop.resolve(null);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const services = await Promise.race([
+      connection.reloadGristServices(),
+      stop.promise,
+    ]);
+    return !signal.aborted && Array.isArray(services) ? services : null;
+  } catch {
+    // Ne jamais reprendre le détail d'une erreur de l'annuaire.
+    return null;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+// #1191 : une erreur de lecture dans la préparation garde la forme attendue
+// par les appelants du transport. Seul le magasin reçoit cette preuve interne
+// de non-envoi, qui ne peut pas provenir du JSON de Grist.
+const blockedBeforeSend = Symbol("Grist write blocked before dispatch");
+
+export function isBlockedGristWrite(result: Pick<McpCallResult, "isError">) {
+  return result.isError && Object.hasOwn(result, blockedBeforeSend);
+}
+
 async function writeRecords(
   configuration: GristConfiguration,
   toolName: "add_records" | "update_records",
   args: Record<string, unknown>,
   timeoutMs: number,
-  arret?: AbortSignal,
+  connection: Connection,
+  environment: Environment,
+  scoped: boolean,
+  onSend: () => void,
 ): Promise<McpCallResult> {
+  const { signal: arret, gristAddScope: addScope } = connection;
   const plan = await checkedWrite(
     configuration,
     toolName,
@@ -1426,13 +1519,26 @@ async function writeRecords(
     timeoutMs,
     arret,
   );
-  /*
-   * Escouade (#379) : les lectures ci-dessus s'arrêtent avec le tour, et rien n'est alors écrit.
-   * Entre la dernière et l'écriture, rien n'attend : l'arrêt tombe avant (la lecture est coupée) ou
-   * après (l'écriture est partie). Partie, elle ne reçoit que son délai (`write`, qui seul en
-   * décide, comme pour les autres connecteurs) et va à son terme : coupée en route, on ne saurait
-   * plus si elle a eu lieu.
-   */
+  // Après les métadonnées et la lecture éventuelle de la ligne, relire
+  // les droits et la configuration. Aucune attente entre cette vérification
+  // et le départ du POST ou PUT. Une écriture partie va à son terme (#379).
+  const services = scoped ? await currentServices(connection, timeoutMs) : null;
+  if (arret?.aborted)
+    throw new GristWriteRefusal(phraseAppelArrete("Grist"), "blocked");
+  const current = gristDeploymentFor(environment);
+  const permitted = scoped
+    ? current?.mode === "services" &&
+      services &&
+      gristForServices(current, services).some((space) =>
+        isDeepStrictEqual(space, configuration),
+      )
+    : current?.mode === "instance" &&
+      isDeepStrictEqual(current.configuration, configuration);
+  if (!permitted)
+    throw new GristWriteRefusal(
+      "Impossible de confirmer les droits sur l'organisation Grist de cette demande. Rien n'a été écrit.",
+      "blocked",
+    );
   const call: Call = {
     configuration,
     timeoutMs,
@@ -1446,7 +1552,7 @@ async function writeRecords(
     const id = plan.ids[0];
     const verification = plan.verification;
     if (!verification || !isDeepStrictEqual(args.verification, verification))
-      throw new GristUpdateRefusal(CONFLICT, "conflict");
+      throw new GristWriteRefusal(CONFLICT, "conflict");
     const require = {
       id,
       ...Object.fromEntries(
@@ -1459,6 +1565,7 @@ async function writeRecords(
     if (arret?.aborted) return fail(phraseAppelArrete("Grist"));
     const uncertain =
       "La mise à jour dans Grist reste à vérifier. Ne la relance pas. Demande à la personne de contrôler la ligne dans Grist.";
+    onSend();
     const answer = await grist(call, "PUT", path, {
       body,
       write: true,
@@ -1469,7 +1576,7 @@ async function writeRecords(
     if (!answer) return fail(uncertain);
     // Aucun détail du fournisseur au registre : il peut reprendre les valeurs de require.
     if (answer.status === 403)
-      throw new GristUpdateRefusal(
+      throw new GristWriteRefusal(
         "Grist refuse la mise à jour protégée avec les droits actuels. Demande à la personne de vérifier la ligne dans Grist et de la modifier elle-même.",
         "blocked",
       );
@@ -1484,22 +1591,21 @@ async function writeRecords(
       isDeepStrictEqual(receipt?.recordIds, [[]]) &&
       isDeepStrictEqual(receipt?.updateRecordIds, [])
     )
-      throw new GristUpdateRefusal(CONFLICT, "unmatched");
+      throw new GristWriteRefusal(CONFLICT, "unmatched");
     if (
       !isDeepStrictEqual(receipt?.recordIds, [[id]]) ||
-      !isDeepStrictEqual(receipt?.updateRecordIds, [[id]]) ||
-      arret?.aborted
+      !isDeepStrictEqual(receipt?.updateRecordIds, [[id]])
     )
       return fail(uncertain);
 
     // Après le PUT, la réponse d’une lecture ne peut plus affirmer que rien
-    // n’a été écrit. Ne laisser sortir ni la valeur relue ni une erreur brute.
+    // n’a été écrit. La relecture du reçu fait partie de l'écriture déjà
+    // partie, même si le tour est arrêté. Les valeurs relues ne sortent pas.
     const relecture = await checkedWrite(
       configuration,
       toolName,
       args,
       timeoutMs,
-      arret,
     ).catch(() => null);
     const attendu = {
       perimetre: verification.perimetre,
@@ -1521,6 +1627,17 @@ async function writeRecords(
       },
     });
   }
+  // L'alias a pu changer depuis l'accord, même si les services et l'URL
+  // sont restés identiques. Ne jamais suivre sa nouvelle destination.
+  if (
+    addScope &&
+    (plan.verification || addScope.destinationId !== plan.destinationId)
+  )
+    throw new GristWriteRefusal(
+      "Le document de destination a changé. Rien n'a été ajouté.",
+      "blocked",
+    );
+  onSend();
   const answer = await grist(call, "POST", path, {
     body: { records },
     write: true,
@@ -1529,21 +1646,24 @@ async function writeRecords(
     return vendorRefusal(answer.status, String(answer.body), call);
   }
   const created = (answer.body as { records?: unknown } | null)?.records;
-  const ids = Array.isArray(created)
-    ? (created as { id?: unknown }[])
-        .map((record) => record.id)
-        .filter((id): id is number => typeof id === "number")
-    : [];
-  return {
-    ...asResult(
-      `Added ${ids.length} record${ids.length === 1 ? "" : "s"} to table ${plan.tableId} of document ${plan.docId}: id ${ids.join(", ")}.`,
-    ),
-    identifiers: {
-      docId: plan.docId,
-      tableId: plan.tableId,
-      recordIds: ids.map(String),
+  const ids = Array.isArray(created) ? created.map((record) => record?.id) : [];
+  if (answer.status !== 200 || !validAddedIds(ids, records.length))
+    return fail(
+      "Grist n'a pas confirmé chaque ligne. Vérifie les ajouts dans Grist avant toute nouvelle tentative.",
+    );
+  return confirmedAddition(
+    {
+      ...asResult(
+        `Added ${ids.length} record${ids.length === 1 ? "" : "s"} to table ${plan.tableId} of document ${plan.docId}: id ${ids.join(", ")}.`,
+      ),
+      identifiers: {
+        docId: plan.docId,
+        tableId: plan.tableId,
+        recordIds: ids.map(String),
+      },
     },
-  };
+    ids,
+  );
 }
 
 /**
@@ -1575,6 +1695,7 @@ async function appeler(
   timeoutMs: number,
 ): Promise<McpCallResult> {
   const arret = connection.signal;
+  let preparing = isWrite(toolName);
   try {
     const spaces = spacesFor(connection, environment);
     if (toolName === "list_documents")
@@ -1597,6 +1718,17 @@ async function appeler(
         isWrite(toolName) ? "Rien n'a été écrit." : "Rien n'a été lu.",
         arret,
       );
+      const addScope = connection.gristAddScope;
+      if (
+        toolName === "add_records" &&
+        addScope &&
+        (addScope.mode !== (spaces.scoped ? "services" : "instance") ||
+          addScope.organizationId !== gristOrganizationId(configuration))
+      )
+        throw new GristWriteRefusal(
+          "L'organisation de destination a changé. Rien n'a été ajouté.",
+          "blocked",
+        );
       const result =
         toolName === "list_tables"
           ? await listTables(configuration, args, timeoutMs, arret)
@@ -1607,7 +1739,12 @@ async function appeler(
                 toolName,
                 args,
                 timeoutMs,
-                arret,
+                connection,
+                environment,
+                spaces.scoped,
+                () => {
+                  preparing = false;
+                },
               );
       return spaces.scoped
         ? {
@@ -1623,8 +1760,15 @@ async function appeler(
     };
   } catch (error) {
     if (error instanceof Stop) {
+      if (preparing && error.refusal)
+        throw new GristWriteRefusal(error.message, "blocked");
       if (error.refusal) throw new PluginRefusedError(error.message, null);
-      return { text: error.message, isError: true, truncated: false };
+      return {
+        text: error.message,
+        isError: true,
+        truncated: false,
+        ...(preparing ? { [blockedBeforeSend]: true } : {}),
+      };
     }
     throw error;
   }

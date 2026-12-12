@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { BaseEvent, Message, RunAgentInput } from "@ag-ui/client";
-import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
+import {
+  GRIST_ADD,
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
 import { modelesDeLaReponse } from "./modeles-de-la-reponse";
 
@@ -10,8 +15,10 @@ import { modelesDeLaReponse } from "./modeles-de-la-reponse";
 // jamais une deuxième copie publique des arguments ou du reçu.
 export function estEcritureGrist(nom: unknown, reference?: string) {
   return (
-    nom === GRIST_UPDATE_TOOL &&
-    (reference === undefined || reference === GRIST_UPDATE)
+    (nom === GRIST_UPDATE_TOOL &&
+      (reference === undefined || reference === GRIST_UPDATE)) ||
+    (nom === GRIST_ADD_TOOL &&
+      (reference === undefined || reference === GRIST_ADD))
   );
 }
 

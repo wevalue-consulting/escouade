@@ -170,7 +170,17 @@ test("l'écriture vérifie l'inventaire avant la carte et de nouveau à l'exécu
   ];
   expect(traces).toEqual(lectures);
   traces.length = 0;
-  const succes = await callTool(connexion, "add_records", args, env);
+  await expect(callTool(connexion, "add_records", args, env)).rejects.toThrow(
+    "Impossible de confirmer les droits",
+  );
+  expect(traces).toEqual(lectures);
+  traces.length = 0;
+  const succes = await callTool(
+    { ...connexion, reloadGristServices: async () => ["Service un"] },
+    "add_records",
+    args,
+    env,
+  );
   expect(succes.isError).toBe(false);
   expect(traces).toEqual([
     ...lectures,
@@ -185,6 +195,34 @@ test("l'écriture vérifie l'inventaire avant la carte et de nouveau à l'exécu
     `${organisation} GET /api/orgs/${organisation}/workspaces`,
     `${commune} GET /api/orgs/${commune}/workspaces`,
   ]);
+});
+
+test("#1191 : une réponse tardive de l'annuaire ne débloque pas l'écriture", async () => {
+  const { traces } = inventaire();
+  const directory = Promise.withResolvers<string[]>();
+  const args = {
+    docId: "Exercice",
+    tableId: "Liste",
+    columns: ["Objet"],
+    rows: [["Essai"]],
+  };
+  await expect(
+    callTool(
+      {
+        url,
+        gristServices: ["Service un"],
+        reloadGristServices: () => directory.promise,
+      },
+      "add_records",
+      args,
+      env,
+      100,
+    ),
+  ).rejects.toThrow("Impossible de confirmer les droits");
+  directory.resolve(["Service un"]);
+  await Bun.sleep(0);
+  expect(traces.at(-1)).toContain("GET /api/docs/Exercice/tables");
+  expect(traces.some((trace) => trace.includes("POST"))).toBe(false);
 });
 
 test("une mise à jour en attente perd son accès quand le service ou le document est retiré", async () => {
