@@ -95,9 +95,14 @@ export function agendaForPerson(name: string, answer: string | undefined) {
   const prefix = "The vendor reported an error:\n";
   if (!cause.startsWith(prefix) || !cause.endsWith("</untrusted_data>"))
     return undefined;
+  // Avec cette consigne, seul le 403 indique un refus. Tout autre statut
+  // a été reçu avant que le délai expire pendant la lecture du corps.
   const message = withoutUntrustedEnvelope(cause.slice(prefix.length)).replace(
-    /^Microsoft 365 refused this request /,
-    "Microsoft 365 a refusé la lecture de l’agenda ",
+    /^Microsoft 365 refused this request (?=\((\d{3})[,)])/,
+    (_match, status: string) =>
+      status === "403"
+        ? "Microsoft 365 a refusé la lecture de l'agenda "
+        : "Le délai de lecture de l'agenda Microsoft 365 est dépassé ",
   );
   return `${message}\n\n${verification}`;
 }
