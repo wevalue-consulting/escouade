@@ -618,6 +618,27 @@ préparez des extraits successifs sans couper de prise de parole. Gardez les hor
 l'en-tête de chaque extrait VTT. Pour reprendre, vérifiez le dernier passage traité et joignez
 uniquement la suite. Un nouvel envoi du même fichier crée une autre copie.
 
+## Préparer une bilatérale sur pièces
+
+**Assistant général · À l'essai.** Ouvrez un sujet privé. Collez les extraits d'agenda utiles,
+avec la date, l'heure, les interlocuteurs et les annulations. Ne joignez que des pièces que vous
+pouvez communiquer dans ce sujet. Donnez à chacune une référence courte pour la retrouver.
+
+> Préparez ma bilatérale de demain à partir des seules pièces fournies. Donnez-moi ici un
+> brouillon à copier avec l'ordre du jour, les décisions, l'état des actions et les points à
+> trancher. Citez les pièces à chaque point. N'utilisez aucune application et n'envoyez rien.
+
+Si deux réunions correspondent, précisez laquelle par son heure ou son interlocuteur. Dans le
+même sujet, ajoutez le compte rendu de la dernière séance tenue de cette série, puis les
+courriels reçus depuis et leurs pièces jointes. Vous pouvez reprendre le compte rendu relu
+[à partir d'une transcription](#joindre-une-transcription-de-réunion).
+
+Avant de copier le texte dans un document modifiable, vérifiez chaque décision et chaque
+échéance dans la pièce citée. Une proposition plus récente peut encore attendre votre arbitrage.
+Si un courriel confirme une réservation sans en donner la date, laissez cette date à vérifier.
+Une pièce illisible peut aussi empêcher de savoir si une action est terminée. Cet essai sur
+extraits ne vérifie ni les droits d'accès aux originaux ni le dépôt dans Docs.
+
 ## Faire la synthèse d'un document
 
 **Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
