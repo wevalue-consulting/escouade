@@ -781,6 +781,121 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     updates: [{ id: 1, values: [35.25] }],
   };
 
+  for (const change of [
+    "retrait",
+    "indisponibilité",
+    "autre service",
+    "lecture seule",
+    "aucun",
+  ] as const) {
+    test(`#1129 : première remise après l'écriture et la clôture du permis, changement du service : ${change}`, async () => {
+      const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
+      const config = {
+        OPENBOT_SERVICES: "Pilotage,Finances",
+        LASUITE_GRIST_SERVICES: JSON.stringify({
+          services: [
+            { service: "Pilotage", organisation: "escouade", variableCle },
+            {
+              service: "Finances",
+              organisation: "finances",
+              variableCle: "LASUITE_GRIST_CLE_FINANCES",
+            },
+          ],
+        }),
+        [variableCle]: SERVICE_KEY,
+        LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
+        LASUITE_GRIST_ORG: "",
+        LASUITE_GRIST_API_KEY: "",
+      };
+      const previous = Object.keys(config).map(
+        (key) => [key, process.env[key]] as const,
+      );
+      let completed = false;
+      let restored = false;
+      const scoped = createPluginStore({
+        ...options,
+        declaredSourceServices: ["Pilotage", "Finances"],
+        sourceGroupOfThread: async (thread, actor) => {
+          if (change !== "autre service" && change !== "lecture seule")
+            return null;
+          if (thread !== continuation.threadId || actor !== aliceId)
+            return null;
+          // La personne conserve les deux services à titre individuel.
+          const moved = completed && !restored;
+          return {
+            service:
+              moved && change === "autre service" ? "Finances" : "Pilotage",
+            readOnly: moved && change === "lecture seule",
+          };
+        },
+        sourceServicesOf: async () => {
+          if (change === "autre service" || change === "lecture seule")
+            return ["Pilotage", "Finances"];
+          if (completed && !restored) {
+            if (change === "retrait") return [];
+            if (change === "indisponibilité")
+              throw new Error("Annuaire momentanément inaccessible");
+          }
+          return ["Pilotage"];
+        },
+        approvalGate: async (candidate) => {
+          const permit = await service.gate(candidate);
+          if (!permit || "replay" in permit) return permit;
+          return {
+            complete: async (output) => {
+              await permit.complete(output);
+              completed = true;
+            },
+          };
+        },
+      });
+      const continuation = inConversation("update_records", {
+        ...update,
+        columns: ["Passation"],
+        updates: [{ id: 1, values: [`Suivi ${change}`] }],
+      });
+      const before = fake.requests.length;
+      try {
+        Object.assign(process.env, config);
+        expect(
+          (await settled(callIn(continuation, scoped))).error,
+        ).toBeInstanceOf(HeadlessToolSuspension);
+        const [request] = await cardsFor(continuation);
+        if (!request) throw new Error("Carte absente");
+        await service.decide(aliceId, request.id, "allow_once");
+        const start = (await trail()).length;
+        const result = await settled(callIn(continuation, scoped));
+        expect(completed).toBe(true);
+        expect(
+          (await approvals.get(aliceId, request.id)).result?.content,
+        ).toContain("Updated 1 record");
+        if (change === "aucun") {
+          expect(result.value?.text).toContain("Updated 1 record");
+        } else {
+          expect(result.value).toBeUndefined();
+          expect(result.error).toBeInstanceOf(PluginRefusedError);
+          expect(String(result.error)).toContain("pas été remis");
+          expect(String(result.error)).not.toContain("Updated");
+        }
+        const events = (await trail()).slice(start).map((e) => e.eventType);
+        expect(
+          events.filter((event) => event === "mcp.call_succeeded"),
+        ).toHaveLength(1);
+        expect(events).not.toContain("mcp.call_failed");
+        if (change !== "aucun") expect(events).toContain("mcp.call_rejected");
+        restored = true;
+        const replay = await callIn(continuation, scoped);
+        expect(replay.text).toContain("Updated 1 record");
+        expect(writesSince(before).map((r) => r.method)).toEqual(["PUT"]);
+      } finally {
+        for (const [key, value] of previous) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+  }
+
   async function approve() {
     const continuation = inConversation("update_records", update);
     expect((await settled(callIn(continuation))).error).toBeInstanceOf(
@@ -943,121 +1058,6 @@ describe("reprise de la mise à jour Grist (#1093)", () => {
     await resume(id);
     expect(fake.requests.slice(before)).toEqual([]);
   });
-
-  for (const change of [
-    "retrait",
-    "indisponibilité",
-    "autre service",
-    "lecture seule",
-    "aucun",
-  ] as const) {
-    test(`#1129 : première remise après l'écriture et la clôture du permis, changement du service : ${change}`, async () => {
-      const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
-      const config = {
-        OPENBOT_SERVICES: "Pilotage,Finances",
-        LASUITE_GRIST_SERVICES: JSON.stringify({
-          services: [
-            { service: "Pilotage", organisation: "escouade", variableCle },
-            {
-              service: "Finances",
-              organisation: "finances",
-              variableCle: "LASUITE_GRIST_CLE_FINANCES",
-            },
-          ],
-        }),
-        [variableCle]: SERVICE_KEY,
-        LASUITE_GRIST_CLE_FINANCES: `${SERVICE_KEY}01`,
-        LASUITE_GRIST_ORG: "",
-        LASUITE_GRIST_API_KEY: "",
-      };
-      const previous = Object.keys(config).map(
-        (key) => [key, process.env[key]] as const,
-      );
-      let completed = false;
-      let restored = false;
-      const scoped = createPluginStore({
-        ...options,
-        declaredSourceServices: ["Pilotage", "Finances"],
-        sourceGroupOfThread: async (thread, actor) => {
-          if (change !== "autre service" && change !== "lecture seule")
-            return null;
-          if (thread !== continuation.threadId || actor !== aliceId)
-            return null;
-          // La personne conserve les deux services à titre individuel.
-          const moved = completed && !restored;
-          return {
-            service:
-              moved && change === "autre service" ? "Finances" : "Pilotage",
-            readOnly: moved && change === "lecture seule",
-          };
-        },
-        sourceServicesOf: async () => {
-          if (change === "autre service" || change === "lecture seule")
-            return ["Pilotage", "Finances"];
-          if (completed && !restored) {
-            if (change === "retrait") return [];
-            if (change === "indisponibilité")
-              throw new Error("Annuaire momentanément inaccessible");
-          }
-          return ["Pilotage"];
-        },
-        approvalGate: async (candidate) => {
-          const permit = await service.gate(candidate);
-          if (!permit || "replay" in permit) return permit;
-          return {
-            complete: async (output) => {
-              await permit.complete(output);
-              completed = true;
-            },
-          };
-        },
-      });
-      const continuation = inConversation("update_records", {
-        ...update,
-        columns: ["Passation"],
-        updates: [{ id: 1, values: [`Suivi ${change}`] }],
-      });
-      const before = fake.requests.length;
-      try {
-        Object.assign(process.env, config);
-        expect(
-          (await settled(callIn(continuation, scoped))).error,
-        ).toBeInstanceOf(HeadlessToolSuspension);
-        const [request] = await cardsFor(continuation);
-        if (!request) throw new Error("Carte absente");
-        await service.decide(aliceId, request.id, "allow_once");
-        const start = (await trail()).length;
-        const result = await settled(callIn(continuation, scoped));
-        expect(completed).toBe(true);
-        expect(
-          (await approvals.get(aliceId, request.id)).result?.content,
-        ).toContain("Updated 1 record");
-        if (change === "aucun") {
-          expect(result.value?.text).toContain("Updated 1 record");
-        } else {
-          expect(result.value).toBeUndefined();
-          expect(result.error).toBeInstanceOf(PluginRefusedError);
-          expect(String(result.error)).toContain("pas été remis");
-          expect(String(result.error)).not.toContain("Updated");
-        }
-        const events = (await trail()).slice(start).map((e) => e.eventType);
-        expect(
-          events.filter((event) => event === "mcp.call_succeeded"),
-        ).toHaveLength(1);
-        expect(events).not.toContain("mcp.call_failed");
-        if (change !== "aucun") expect(events).toContain("mcp.call_rejected");
-        restored = true;
-        const replay = await callIn(continuation, scoped);
-        expect(replay.text).toContain("Updated 1 record");
-        expect(writesSince(before).map((r) => r.method)).toEqual(["PUT"]);
-      } finally {
-        for (const [key, value] of previous) {
-          if (value === undefined) delete process.env[key];
-          else process.env[key] = value;
-        }
-      }
-    });
-  }
 
   test("le reçu de production reste réservé au service de la mise à jour, y compris si le retrait intervient à la porte", async () => {
     const variableCle = "LASUITE_GRIST_CLE_PILOTAGE";
