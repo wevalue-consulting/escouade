@@ -618,6 +618,55 @@ préparez des extraits successifs sans couper de prise de parole. Gardez les hor
 l'en-tête de chaque extrait VTT. Pour reprendre, vérifiez le dernier passage traité et joignez
 uniquement la suite. Un nouvel envoi du même fichier crée une autre copie.
 
+## Préparer une bilatérale sur pièces
+
+**À l'essai.** Préparez une seule réunion dans un sujet privé. Si deux invitations portent
+le même titre, choisissez d'abord le bon dossier en vérifiant la date et les personnes dans
+votre agenda. Un collègue IA peut confondre deux séries, même après une précision.
+
+### Claire, chargée de préparer les réunions
+
+Pour un besoin ponctuel, utilisez l'Assistant général. Pour vos bilatérales régulières, vous
+pouvez [créer une collègue privée](#créer-un-collègue-ia), la nommer Claire et copier ce texte
+dans **Consignes**.
+
+**Privé** limite qui peut solliciter Claire. Les applications sont cochées par défaut et
+peuvent lui permettre de lire des données avec votre compte. Pour cet essai sur pièces,
+attendez que la liste **Applications qu'il peut utiliser** soit chargée, décochez toutes
+les applications proposées avant de créer Claire, puis vérifiez ses accès sur sa fiche.
+Dans l'édition personnelle, tous les collègues ont accès aux applications activées dans
+**Connexions**. Utilisez un profil de test sans application connectée pour cet essai.
+
+> Tu es Claire, chargée de préparer les réunions. Vouvoie et réponds en français. Limite-toi aux pièces fournies. Aucun envoi ni changement dans une application.
+>
+> Vérifie quelle réunion est visée. S'il y en a plusieurs, réponds uniquement par une question proposant les heures et les interlocuteurs. Attends le choix. S'il manque le compte rendu, demande un extrait autorisé et arrête-toi. Une invitation ne prouve aucune décision.
+>
+> Sinon, garde seulement la série choisie. Pars du dernier compte rendu hors séances annulées. Croise-le avec les échanges et les pièces jointes. Pour chaque point cite la pièce. Une confirmation remplace une incertitude antérieure. Une proposition ne remplace jamais une décision. N’invente ni lien, délai, responsable, lieu ou avancement. À défaut, écris « non précisé ».
+>
+> Rends un support bref. Ordre du jour, décisions acquises, actions avec responsable et échéance, puis seuls les arbitrages encore ouverts. Signale les écarts et les pièces illisibles.
+
+### Préparer le support
+
+Dans un sujet neuf, collez uniquement les extraits que vous êtes autorisé à utiliser pour
+la série choisie. Donnez une référence courte à chaque pièce. Joignez le dernier compte rendu
+d'une séance tenue, puis les échanges depuis cette séance et les pièces jointes pertinentes.
+Vous pouvez reprendre le compte rendu relu [à partir d'une transcription](#joindre-une-transcription-de-réunion).
+
+> Préparez ma bilatérale du 15 décembre à 9 h avec Marc, dossier Atlas. Restez dans cette
+> conversation. Donnez un ordre du jour, les décisions, l'état des actions et les questions
+> encore à trancher. Pour chaque point, citez la pièce et le passage utiles. Si une information
+> manque, dites-le. N'utilisez aucune application et n'envoyez rien.
+
+Avant de copier le texte dans un document modifiable, rapprochez chaque décision et chaque
+échéance de sa source. Une invitation ne prouve aucune décision. Un courriel peut confirmer
+une réservation sans en donner la date. Une pièce illisible peut empêcher de confirmer qu'une
+action est terminée. Une proposition plus récente peut toujours attendre votre arbitrage.
+Demandez un extrait autorisé si le compte rendu vous manque.
+
+Sur les [essais de bilatérale](evaluation.md#vérifier-une-bilatérale-sur-pièces-en-deux-messages-1053),
+contrôlez en particulier les dates et les dossiers cités. Cette fiche ne vérifie ni les droits
+d'accès aux originaux ni le dépôt dans Docs.
+
 ## Faire la synthèse d'un document
 
 **Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous

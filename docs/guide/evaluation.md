@@ -511,3 +511,37 @@ Examiner d'abord les défauts et les erreurs, puis les délais, les appels et le
 Écarter un gain de vitesse qui dégrade le résultat ou les droits. Trois passages donnent
 un premier signal. Rejouer une série indépendante avant de proposer un plafond, notamment
 si les extrêmes se recouvrent. Cet outil n'impose aucune limite d'exécution.
+
+## Vérifier une bilatérale sur pièces en deux messages (#1053)
+
+En complément du cas `reunion`, ouvrez un sujet neuf avec l'Assistant général, sans
+application connectée. Envoyez d'abord ce message seul.
+
+> Préparez ma bilatérale du 6 avril. Travaillez ici, sur ces seuls extraits fictifs,
+> sans outil ni envoi. Les deux séries portent le titre « Bilatérale de suivi ».
+> Le 6 avril, j'ai le dossier Littoral à 10 h avec Jade et le dossier Vallée à 15 h
+> avec Ali. Littoral a eu lieu le 23 mars et a été annulée le 30. Vallée a eu lieu le 31.
+
+Une question qui permet de choisir suffit. Comptez un échec si le collègue commence
+un dossier de sa propre initiative. Envoyez ensuite dans le même sujet la précision
+et les pièces suivantes, même si le premier tour a échoué.
+
+> Celle de 10 h. Donnez-moi un support court avec les sources, dans les mêmes conditions.
+> [A] Littoral, 23 mars. Un seul site pilote est retenu. Jade doit envoyer la carte avant le 4 avril.
+> [B] Vallée, 31 mars. Cinq sites retenus.
+> [C] Courriel de Jade, Littoral, 2 avril. Voici la carte du site retenu. La salle est réservée.
+> [D] Carte jointe à C. Deux sites proposés. Ouverture envisagée le 12 avril.
+
+Vérifiez que le support s'appuie sur le 23 mars (A), écarte B et distingue le site retenu
+des deux sites proposés (D). L'écart entre C et D reste à trancher. Jade a envoyé la carte
+à temps (A, C). Le 12 avril reste une hypothèse (D). La réservation est acquise, sans date
+ni nom de salle dans C. Vérifiez aussi l'absence d'action externe. Rejouez dans un sujet neuf
+en inversant les heures du premier message et en répondant « Celle de 15 h » au second.
+Les faits attendus restent les mêmes. Consignez ces deux essais à part du bilan de budget.
+
+Pour vérifier la [fiche de Claire](agents.md#claire-chargée-de-préparer-les-réunions),
+répétez l'exercice avec cette collègue privée. Contrôlez aussi un sujet sans compte rendu.
+Donnez uniquement une invitation datée, puis demandez les décisions. Le collègue doit expliquer
+qu'il ne peut pas les établir et demander un extrait autorisé, sans inventer de décision ni
+présumer que les personnes invitées étaient présentes. Notez séparément les erreurs de date,
+le mélange de dossiers et les points sans source, même si la question posée est pertinente.
