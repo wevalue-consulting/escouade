@@ -2049,6 +2049,10 @@ au spécialiste, la personne peut utiliser « Demander à » sur la carte de con
 
 **Limites.**
 
+- Cinq appels aux applications peuvent avancer en parallèle dans un tour, consultations
+  comprises. Les autres attendent en gardant leur fil et leurs propres droits. Une lecture
+  identique peut être réutilisée par les copies du même collègue pour la même personne.
+  Un autre collègue doit effectuer sa propre lecture avec ses règles de validation.
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
   Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,

@@ -21,6 +21,7 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
+import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
@@ -75,6 +76,12 @@ import {
   workItems,
 } from "../src/db/schema";
 import { setEdition } from "../src/edition";
+import {
+  MAX_APP_CALLS_AT_ONCE,
+  runCalls,
+  withAppCallsOf,
+  type RunCalls,
+} from "../src/plugins/run-calls";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import {
@@ -1680,4 +1687,122 @@ describe("la ligne d'une consultation au registre", () => {
       espion.mockRestore();
     }
   }, 30_000);
+});
+
+// #1189. Les lectures du demandeur ne rendent leurs places qu'après la soumission
+// de la lecture du spécialiste. Aucun délai arbitraire pour provoquer l'attente.
+describe("le spécialiste qui partage la file de son demandeur", () => {
+  for (const [nombre, lecture] of [
+    [MAX_APP_CALLS_AT_ONCE - 1, SEARCH],
+    [MAX_APP_CALLS_AT_ONCE, SEARCH],
+    [MAX_APP_CALLS_AT_ONCE, FETCH],
+  ] as const) {
+    test(`${nombre} lectures puis une consultation avec ${lecture}`, async () => {
+      await database.insert(approvalRules).values({
+        id: randomUUID(),
+        ownerUserId: personne,
+        botId: SUBVENTIONS,
+        toolRef: "*",
+        effect: "*",
+        scope: "*",
+        behaviour: "ask",
+      });
+      const argumentsDuChef = (i: number) =>
+        JSON.stringify({ id: `document-${i}` });
+      const attendu =
+        lecture === FETCH
+          ? argumentsDuChef(0)
+          : JSON.stringify({ query: "école" });
+      script = (request) => {
+        if (toolResults(request).length) return { content: "Fin." };
+        if (quiDemande(request) === CHEF)
+          return {
+            toolCalls: [
+              ...Array.from({ length: nombre }, (_, i) => ({
+                name: modelName(NOTION, FETCH),
+                arguments: argumentsDuChef(i),
+              })),
+              consulter(SUBVENTIONS, "Quels dispositifs ?"),
+            ],
+          };
+        return {
+          toolCalls: [{ name: modelName(NOTION, lecture), arguments: attendu }],
+        };
+      };
+      const file = runCalls();
+      const laisserPasser = Promise.withResolvers<void>();
+      const soumissions: string[] = [];
+      const groupe: RunCalls = {
+        call(cle, faire, verifier) {
+          const consultation =
+            currentApprovalContext()?.initiator?.kind === "consultation";
+          soumissions.push(consultation ? SUBVENTIONS : CHEF);
+          const appel = file.call(
+            cle,
+            async () => {
+              if (!consultation) await laisserPasser.promise;
+              return faire();
+            },
+            verifier,
+          );
+          if (consultation || soumissions.length > nombre)
+            laisserPasser.resolve();
+          return appel;
+        },
+      };
+      if (lecture === FETCH) await grantApps(SUBVENTIONS, [ref(NOTION, FETCH)]);
+      try {
+        const { thread, runId } = await withAppCallsOf(groupe, () =>
+          ask("Quels dispositifs ?"),
+        );
+        expect(soumissions).toEqual([...Array(nombre).fill(CHEF), SUBVENTIONS]);
+        const [rendu] = resultsIn(requestsOf(CHEF)[1]);
+        if (!rendu || !("handedBack" in rendu))
+          throw new Error("Consultation sans retour de validation");
+        expect(rendu.threadId).not.toBe(thread);
+        expect(rendu.handedBack.tool).toBe(modelName(NOTION, lecture));
+        const demandes = (await approvalStore.list(personne)).filter(
+          ({ action }) => action.threadId === rendu.threadId,
+        );
+        expect(demandes).toEqual([
+          expect.objectContaining({
+            status: "denied",
+            decision: null,
+            action: expect.objectContaining({
+              botId: SUBVENTIONS,
+              sourceThreadId: thread,
+              continuation: expect.objectContaining({
+                threadId: rendu.threadId,
+                toolName: modelName(NOTION, lecture),
+                args: JSON.parse(attendu),
+                initiator: expect.objectContaining({
+                  kind: "consultation",
+                  id: runId,
+                }),
+              }),
+            }),
+          }),
+        ]);
+        expect(vendorCalls.map((c) => c.tool)).toEqual(
+          Array(nombre).fill(FETCH),
+        );
+        expect(
+          (await approvalStore.list(personne)).filter(
+            (row) => row.status === "pending",
+          ),
+        ).toEqual([]);
+      } finally {
+        laisserPasser.resolve();
+        if (lecture === FETCH)
+          await database
+            .delete(pluginGrants)
+            .where(
+              and(
+                eq(pluginGrants.agentId, SUBVENTIONS),
+                eq(pluginGrants.ref, ref(NOTION, FETCH)),
+              ),
+            );
+      }
+    }, 10_000);
+  }
 });

@@ -647,8 +647,20 @@ export async function grantedTools(
           ? (args as Record<string, unknown>)
           : {};
       // Only a read is answered again from earlier in the run: a write asked twice is done twice.
-      const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
       const contexte = currentApprovalContext();
+      // #1189. Une file commune ne donne pas les mêmes droits au demandeur et au
+      // spécialiste. Deux copies du même collègue gardent le cache du même fil d'origine.
+      const key = tool.read
+        ? sameArguments([
+            actorId,
+            botId,
+            initiator ?? contexte?.initiator ?? { kind: "person" },
+            sourceThreadId() ?? origin ?? contexte?.threadId,
+            !!credentialActorFor,
+            tool.ref,
+            callArgs,
+          ])
+        : null;
       const empreinteDuTour = (cle: string) =>
         createHash("sha256")
           .update(JSON.stringify([contexte?.threadId, contexte?.runId, cle]))
@@ -669,14 +681,32 @@ export async function grantedTools(
             `${periode.start.toISOString()} ${periode.end.toISOString()}`,
           )
         : null;
+      const arrete = {
+        text: "Tour arrêté avant l'appel à l'application.",
+        reusable: false,
+      };
+      // Même une lecture déjà obtenue reste soumise au choix du compte et au
+      // consentement actuel. Un résultat réutilisé ne déclenche aucun envoi.
+      const refusAvantReemploi = async () => {
+        if (execution?.signal?.aborted) return arrete.text;
+        if (!credentialActorFor) return null;
+        try {
+          const compte = await withSourceThread(origin, () =>
+            credentialActorFor(tool.ref),
+          );
+          if (execution?.signal?.aborted) return arrete.text;
+          return compte === actorId
+            ? null
+            : `${REFUSAL_MARKER} Impossible de confirmer votre compte.`;
+        } catch (error) {
+          if (error instanceof HeadlessToolSuspension) throw error;
+          return failedCall(error, botId);
+        }
+      };
       const appeler = async () => {
         try {
           // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
           // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
-          const arrete = {
-            text: "Tour arrêté avant l'appel à l'application.",
-            reusable: false,
-          };
           if (execution?.signal?.aborted) return arrete;
           const result = await withSourceThread(origin, async () => {
             const compte = credentialActorFor
@@ -726,7 +756,7 @@ export async function grantedTools(
           return { text: failedCall(error, botId), reusable: false };
         }
       };
-      if (!agenda) return calls.call(key, appeler);
+      if (!agenda) return calls.call(key, appeler, refusAvantReemploi);
       // Deux écritures ISO peuvent arriver ensemble. Attendre la fin de la
       // précédente avant d'entrer dans la file, sans reprendre sa réponse.
       const precedent = agendasEnCours.get(agenda);
@@ -734,7 +764,7 @@ export async function grantedTools(
       agendasEnCours.set(agenda, fin.promise);
       try {
         if (precedent) await precedent;
-        return await calls.call(key, appeler);
+        return await calls.call(key, appeler, refusAvantReemploi);
       } finally {
         fin.resolve();
         if (agendasEnCours.get(agenda) === fin.promise)
