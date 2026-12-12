@@ -3,7 +3,10 @@
 
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { guardDraftNavigation } from "@/lib/draft-navigation";
+import {
+  cancelDraftDeparture,
+  guardDraftNavigation,
+} from "@/lib/draft-navigation";
 import { t } from "@/lib/i18n";
 import { outboxSession } from "./offline-outbox";
 
@@ -41,12 +44,14 @@ export function useDraftGuard(hasDraft: boolean) {
         current.state.newConversation === composition
       )
         return false;
-      return !window.confirm(
+      const cancel = !window.confirm(
         t(
           "Quitter cette page ? Votre message non envoyé et ses éventuelles pièces jointes seront perdus.",
           "Leave this page? Your unsent message and any attachments will be lost.",
         ),
       );
+      if (cancel) cancelDraftDeparture();
+      return cancel;
     };
 
     // @tanstack/history 1.162.1 annule tout popstate par go(1), même « Suivant » ou un

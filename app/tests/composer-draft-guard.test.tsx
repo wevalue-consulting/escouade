@@ -20,6 +20,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "@/components/channels/composer";
+import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import {
@@ -291,3 +292,62 @@ test("la déconnexion oublie le premier message d'un sujet créé en arrière-pl
   expect(history.location.pathname).toBe("/channel/new");
   expect(calls.at(-1)).toBe("/api/auth/sign-out");
 });
+
+test("une suppression annulée pour garder le brouillon ne reprend pas au changement de page suivant", async () => {
+  const confirm = mock(() => false);
+  window.confirm = confirm;
+  const history = createBrowserHistory();
+
+  const calls: string[] = [];
+  global.fetch = Object.assign(
+    async (path: RequestInfo | URL, options?: RequestInit) => {
+      if (options?.method === "DELETE") calls.push(String(path));
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    history.push("/channel/a");
+    history.flush();
+    const router = createRouter({ routeTree: createRootRoute(), history });
+    const leave = mock(() => router.navigate({ to: "/" }));
+    const show = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <RouterContextProvider router={router}>
+          <Composer channelId="a" initialValue="Atlas" />
+          <DeleteConversationDialog
+            channelId="a"
+            name="Atlas"
+            leave={leave}
+            open={open}
+            onOpenChange={() => {}}
+          />
+        </RouterContextProvider>
+      </QueryClientProvider>
+    );
+    const view = render(show(true));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Delete" }));
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(history.location.pathname).toBe("/channel/a");
+    view.rerender(show(false));
+    await act(async () => {
+      await router.navigate({
+        to: "/channel/a",
+        search: { watch: true },
+      } as never);
+    });
+    await settleReactWork();
+    expect(calls).toEqual([]);
+    confirm.mockReturnValue(true);
+    view.rerender(show(true));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Delete" }));
+    });
+    await settleReactWork();
+    expect(calls).toEqual(["/api/channels/a"]);
+  } finally {
+    history.destroy();
+  }
+}, 10000);

@@ -23,3 +23,16 @@ export function guardDraftNavigation(guard: Guard) {
   guards.add(guard);
   return () => guards.delete(guard);
 }
+
+// Une navigation bloquée peut rester en attente dans TanStack et se résoudre
+// à la navigation suivante. Son annulation doit rester définitive pour une
+// suppression, y compris si la boîte de dialogue a déjà été démontée.
+let departure = Symbol();
+export function cancelDraftDeparture() {
+  departure = Symbol();
+}
+export async function leftWithoutCancellation(leave: () => Promise<unknown>) {
+  const attempt = departure;
+  await leave();
+  return attempt === departure;
+}

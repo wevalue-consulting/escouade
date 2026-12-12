@@ -11,16 +11,30 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  MutationObserver,
   onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { GroupChat } from "@/components/channels/group-chat";
-import { type GroupMessage, groupKeys } from "@/lib/groups";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  answerGroupQuestionMutationOptions,
+  type GroupMessage,
+  groupKeys,
+  sendGroupMessageMutationOptions,
+  useOutgoingGroupLines,
+} from "@/lib/groups";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -69,6 +83,7 @@ let answerHeld: Promise<void> = Promise.resolve();
 /** The server refuses every message. */
 let refusing = false;
 let originalFetch: typeof fetch;
+let signOutResponse: Promise<Response> | undefined;
 
 /** Le réseau tombe ou revient, comme le navigateur le dit. */
 function network(online: boolean) {
@@ -95,6 +110,8 @@ beforeAll(() => {
       "http://localhost",
     );
     const method = init?.method ?? "GET";
+    if (url.pathname === "/api/auth/sign-out" && signOutResponse)
+      return signOutResponse;
     if (url.pathname === "/api/me")
       return Response.json({
         user: { id: "me", role: "user", email: "me@example.test" },
@@ -175,6 +192,7 @@ beforeEach(() => {
   questionOpen = false;
   answerHeld = Promise.resolve();
   refusing = false;
+  signOutResponse = undefined;
 });
 afterEach(() => {
   // Back online before anything unmounts, so TanStack Query hears it too.
@@ -351,6 +369,59 @@ test("la déconnexion avant le retour du réseau empêche l'envoi du message au 
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
   expect(groupSends).toHaveLength(0);
 });
+
+test.each([true, false])(
+  "message et réponse en attente pendant la déconnexion (réussie : %s)",
+  async (accepted) => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      provider(client)(children);
+    const lines = () =>
+      renderHook(() => useOutgoingGroupLines(CHANNEL), { wrapper });
+    const first = lines();
+    const ending = Promise.withResolvers<Response>();
+    signOutResponse = ending.promise;
+    const signingOut = new MutationObserver(
+      client,
+      signOutMutationOptions(client),
+    ).mutate();
+    await settleReactWork();
+    act(() => network(false));
+    const message = new MutationObserver(
+      client,
+      sendGroupMessageMutationOptions(client, CHANNEL),
+    ).mutate({ id: "m", text: TEXT, agentId: null });
+    const answer = new MutationObserver(
+      client,
+      answerGroupQuestionMutationOptions(client, CHANNEL),
+    ).mutate({ id: "q-1", response: ANSWER });
+    await waitFor(() =>
+      expect(first.result.current.map((line) => line.text)).toEqual([
+        TEXT,
+        ANSWER,
+      ]),
+    );
+    await act(async () => {
+      ending.resolve(Response.json({}, { status: accepted ? 200 : 503 }));
+      if (accepted) await signingOut;
+      else await expect(signingOut).rejects.toThrow();
+    });
+    const next = lines();
+    const expected = accepted ? [] : [TEXT, ANSWER];
+    expect(next.result.current.map((line) => line.text)).toEqual(expected);
+    await waitFor(() =>
+      expect(first.result.current.map((line) => line.text)).toEqual(expected),
+    );
+    // Les deux vues ont été quittées avant la reprise de la file.
+    first.unmount();
+    next.unmount();
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    await Promise.all([message, answer]);
+    expect(groupSends.map((line) => line.text)).toEqual(accepted ? [] : [TEXT]);
+    expect(answers).toEqual(accepted ? [] : [{ response: ANSWER }]);
+  },
+);
 
 test("an answer to a Bot's question, written offline, waits on screen too, and is answered once", async () => {
   questionOpen = true;

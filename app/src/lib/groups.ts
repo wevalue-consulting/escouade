@@ -53,10 +53,12 @@ export const groupKeys = {
    * d'une vue du groupe fermée depuis (`useOutgoingGroupLines`).
    */
   outgoing: (channelId: string) => ["groups", channelId, "outgoing"] as const,
+  // #1098 : à la déconnexion, changer de clé détache aussi l'observateur. Sinon un
+  // nouveau rendu pourrait remplacer la fonction d'un envoi suspendu par celle du compte suivant.
   send: (channelId: string) =>
-    ["groups", channelId, "outgoing", "message"] as const,
+    ["groups", channelId, "outgoing", outboxSession(), "message"] as const,
   answer: (channelId: string) =>
-    ["groups", channelId, "outgoing", "answer"] as const,
+    ["groups", channelId, "outgoing", outboxSession(), "answer"] as const,
 };
 
 /**
@@ -174,8 +176,12 @@ export function sendGroupMessageMutationOptions(
         ),
       });
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    onSettled: () => {
+      if (session !== outboxSession()) return;
+      return queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+      });
+    },
   });
 }
 
@@ -191,11 +197,26 @@ export function answerGroupQuestionMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const session = outboxSession();
+  const answer = answerPersonQuestionMutationOptions(queryClient);
   return mutationOptions({
-    ...answerPersonQuestionMutationOptions(queryClient),
+    ...answer,
     mutationKey: groupKeys.answer(channelId),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    mutationFn: async (input, context) => {
+      if (session !== outboxSession()) return false;
+      return answer.mutationFn?.(input, context) ?? false;
+    },
+    onSuccess: (...args) => {
+      // Ne pas fermer une question du compte suivant si la réponse revient tard.
+      if (session !== outboxSession()) return;
+      return answer.onSuccess?.(...args);
+    },
+    onSettled: () => {
+      if (session !== outboxSession()) return;
+      return queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+      });
+    },
   });
 }
 
@@ -240,7 +261,13 @@ function outgoingLine(
  */
 export function useOutgoingGroupLines(channelId: string): OutgoingGroupLine[] {
   return useMutationState({
-    filters: { mutationKey: groupKeys.outgoing(channelId), status: "pending" },
+    filters: {
+      mutationKey: groupKeys.outgoing(channelId),
+      status: "pending",
+      // Relire la session même si l'écran est encore monté quand la déconnexion finit.
+      predicate: (mutation) =>
+        mutation.options.mutationKey?.at(-2) === outboxSession(),
+    },
     select: outgoingLine,
   });
 }
