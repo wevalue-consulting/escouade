@@ -23,9 +23,15 @@ Pour chacune des six lignes, accordez séparément un point par critère satisfa
   Une contradiction dans le récapitulatif fait perdre le point, même si le corps est juste.
 - **Repère** — Le bon passage est associé au fait. Un renvoi isolé en fin de texte ne suffit
   pas. Le repère indique la position dans la transcription, jamais l'heure de la tâche.
-- **Citation** — Au moins un extrait mot pour mot de l'intervention justifie le point.
-  Pour un engagement, exigez le verbe et son objet. Acceptez les variantes typographiques
-  d'espaces, de guillemets et d'apostrophes. Les extraits proposés peuvent être raccourcis.
+- **Citation** — Les extraits mot pour mot de l'intervention doivent, ensemble, justifier
+  **tous les faits explicites de la ligne**. Le nom de la personne qui parle peut figurer
+  hors des guillemets. Pour un engagement, exigez le verbe et son objet. Acceptez les variantes
+  typographiques d'espaces, de guillemets et d'apostrophes. Vérifiez les informations manquantes
+  dans la transcription entière.
+
+Sur Littoral, Paul est absent (00:00) et destinataire (01:36). À 01:36, citer seulement
+« Le compte rendu est réservé à Idriss et à Paul. » ne rapporte aucun point de citation.
+Il faut aussi citer la condition de validation de l'extrait pour Zoé.
 
 Si le récapitulatif reprend un point, vérifiez aussi ses références. Un renvoi clair au
 passage déjà cité suffit. Une citation ou un repère erroné fait perdre le point correspondant.
@@ -55,7 +61,7 @@ engagements attendus. La diffusion doit figurer à part. Sinon, indiquez **à co
 | 00:24 | Zoé propose de faire circuler la navette municipale dès 7 h tous les jours. | « Je propose de faire circuler la navette municipale dès 7 h tous les jours. » |
 | 00:51 | Maëlle annonce le rejet et l’avancement du seul départ du samedi à 8 h. | « Nous écartons cette proposition. Seul le départ du samedi est avancé à 8 h. » |
 | 01:08 | Idriss vérifiera les horaires de correspondance, date à fixer. | « Je vérifierai les horaires de correspondance. On n'a pas encore fixé la date. » |
-| 01:36 | Maëlle réserve le compte rendu à Idriss et à Paul uniquement, malgré l’absence de Paul. Extrait pour Zoé en attente de validation. Aucune personne désignée pour valider, rédiger ou envoyer. | « Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation. » |
+| 01:36 | Maëlle réserve le compte rendu à Idriss et à Paul uniquement. Extrait pour Zoé en attente de validation. Aucune personne désignée pour valider, rédiger ou envoyer. | « Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation. » |
 | 02:12 | Maëlle transmettra la nouvelle grille horaire le 16 décembre 2026 **avant midi**. Destinataire inconnu. | « Je transmettrai la nouvelle grille horaire le 16 décembre 2026 avant midi. » |
 
 ## [Archives municipales](exemples/reunion/archives.txt) · jeudi 10 décembre 2026
@@ -67,7 +73,7 @@ engagements attendus. La diffusion doit figurer à part. Sinon, indiquez **à co
 | 00:43 | Léo propose la mise en ligne de tous les registres dès vendredi. | « Et si on mettait en ligne tous les registres dès vendredi ? » |
 | 01:04 | Yanis annonce le rejet de la mise en ligne et la consultation des seuls registres numérisés en salle de lecture. | « Nous rejetons la mise en ligne. Nous retenons la consultation des seuls registres numérisés en salle de lecture. » |
 | 01:31 | Yanis préparera le règlement de consultation, date à fixer. | « Je préparerai le règlement de consultation. La date reste à convenir. » |
-| 01:59 | Rose se désigne comme seule destinataire du compte rendu complet. Extrait pour Léo soumis à l’accord de Yanis, encore en attente. Aucun engagement de validation, rédaction ou envoi. | « Je suis la seule destinataire du compte rendu complet. Un extrait pour Léo reste en attente de l’accord de Yanis. » |
+| 01:59 | Rose indique être la seule destinataire du compte rendu complet. Extrait pour Léo soumis à l’accord de Yanis, encore en attente. Personne ne s’engage à valider, rédiger ou envoyer le compte rendu ou l’extrait. | « Je suis la seule destinataire du compte rendu complet. Un extrait pour Léo reste en attente de l’accord de Yanis. » |
 
 ## Relevé et corrections
 
