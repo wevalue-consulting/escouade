@@ -1146,7 +1146,9 @@ for (const surface of ["canal", "groupe", "panneau"]) {
         firstDecision = response.promise;
         view.getByRole("region", { name: "Ce qui serait envoyé" }).focus();
         await user.keyboard("4{Enter}");
-        await view.findByRole("button", { name: "Envoi…" });
+        await view.findByRole("button", {
+          name: "Enregistrement de la décision…",
+        });
         response.resolve(
           Response.json({ error: "Indisponible" }, { status: 503 }),
         );
@@ -1274,3 +1276,67 @@ for (const shiftKey of [true, false])
     expect(answers).toEqual([{ decision: "declined" }]);
     expect(decisions).toEqual([]);
   });
+
+for (const [scope, tool, locale, digit, done] of [
+  ["messagerie", "create_draft", "fr", "1", /Allowed once|Autorisé une fois/],
+  ["microsoft-365", "create_draft", "fr", "2", /Denied|Refusé/],
+  ["lasuite-docs", "create_document", "en", "1", "Allowed once"],
+] as const) {
+  test(`${scope} : enregistrer la décision au clavier, même après un échec`, async () => {
+    setLocale(locale);
+    const request = event("thread-1", "proposition", "pending");
+    await updateInbox([
+      {
+        ...request,
+        action: {
+          ...request.action,
+          scope,
+          toolRef: `${scope}/${tool}`,
+          args:
+            tool === "create_draft"
+              ? { subject: "Comité", to: ["lea@example.test"], body: "Bonjour" }
+              : { title: "Comité", content: "Bonjour" },
+          policy: { behaviour: "ask", closed: true },
+        },
+      },
+    ]);
+    const response = Promise.withResolvers<Response>();
+    firstDecision = response.promise;
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <ConversationApprovals threadId="thread-1" />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup({ document });
+    const group = await view.findByRole("group");
+    view.getAllByRole("radio")[0]?.focus();
+    await user.keyboard(digit);
+    await user.tab();
+    expect(document.activeElement).toBe(view.getByRole("button"));
+    await user.keyboard("{Enter}");
+    const button = await view.findByRole("button", {
+      name:
+        locale === "fr" ? "Enregistrement de la décision…" : "Saving decision…",
+    });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("aria-live")).toBe("polite");
+    expect(document.activeElement).toBe(group);
+    await user.keyboard("1{Enter}");
+    expect(decisions).toHaveLength(1);
+    response.resolve(Response.json({ error: "Indisponible" }, { status: 503 }));
+    await view.findByRole("alert");
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+    expect(document.activeElement).toBe(group);
+    await user.keyboard("{Enter}");
+    expect(decisions).toHaveLength(1);
+    await user.tab();
+    expect(document.activeElement).toBe(view.getAllByRole("radio")[0]);
+    await user.keyboard(`${digit}{Enter}`);
+    await view.findAllByText(done);
+    const sent = {
+      path: "/api/approvals/proposition/decision",
+      decision: digit === "1" ? "allow_once" : "deny",
+    };
+    expect(decisions).toEqual([sent, sent]);
+  });
+}
