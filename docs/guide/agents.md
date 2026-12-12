@@ -752,6 +752,11 @@ le nom de la personne et l'heure du passage. Signalez les informations manquante
 Relisez les extraits dans la transcription. Une citation exacte peut accompagner une conclusion
 fausse. Corrigez le brouillon avant toute autre étape.
 
+Pour tester aussi le cas d'un absent destinataire et celui d'une destinataire unique,
+utilisez la [grille de relecture des trois comités fictifs](relecture-reunion.md).
+Vérifiez aussi le récapitulatif. Répondre à une question sur les destinataires ne vaut
+jamais accord pour envoyer un courriel.
+
 ### Vérifier la suite sur des comptes de test
 
 Pour le parcours complet, utilisez des comptes de test avec les applications déjà autorisées.
