@@ -26,7 +26,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import {
+  forgetOfflineOutbox,
+  giveBackFailedSend,
+  outboxSession,
+} from "@/components/channels/composer/offline-outbox";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { approvalsKey } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
@@ -1065,3 +1069,123 @@ test.each(["avant", "après"])(
     }
   },
 );
+
+test.each(["réseau", "reprise", "relecture"])(
+  "#1127 : le message local ordinaire ne répond pas à la nouvelle question (%s)",
+  async (mode) => {
+    open = false;
+    if (mode !== "relecture") history = ASKED.slice(0, 1);
+    const text = "Ancien message";
+    if (mode !== "réseau")
+      giveBackFailedSend(
+        channel.id,
+        [{ id: "local", text, attachments: [], commandIds: [] }],
+        async () => [],
+        outboxSession(),
+      );
+    const { network, restore } = changeNetwork();
+    try {
+      const view = conversation();
+      const user = userEvent.setup({ document });
+      const field = () => view.getByRole("textbox", { name: "Message" });
+      await view.findByText("Find weekend plans");
+      if (mode === "réseau") {
+        act(() => network(false));
+        await user.type(field(), `${text}{Enter}`);
+      }
+      await view.findByText(text);
+      if (mode === "relecture") {
+        // La boîte de réception locale ne connaît pas encore la nouvelle question.
+        replaced = true;
+      } else {
+        act(replaceQuestion);
+        await view.findByText("Prénom ?");
+      }
+      if (mode === "réseau") {
+        await act(async () => {
+          network(true);
+          await queryClient.resumePausedMutations();
+        });
+      } else {
+        if (mode === "reprise") {
+          await user.type(field(), "Ada{Enter}");
+          expect(field().textContent).toBe("Ada");
+          expect(answers).toEqual([]);
+          expect(runs).toEqual([]);
+        }
+        await user.click(
+          await view.findByRole("button", {
+            name: "Send messages from this tab",
+          }),
+        );
+      }
+      await waitFor(() =>
+        expect(runs.length + answers.length).toBeGreaterThan(0),
+      );
+      expect(answers).toEqual([]);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.threadId).toBe(channel.threadId);
+      expect(runs[0]?.messages.at(-1)?.content).toBe(text);
+      await act(async () => finishRun?.());
+      if (mode === "reprise") {
+        expect(field().textContent).toBe("Ada");
+        await user.type(field(), "{Enter}");
+        await waitFor(() =>
+          expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
+        );
+      }
+    } finally {
+      restore();
+    }
+  },
+);
+
+test("#1127 : une restitution tardive passe devant la réponse locale sans s'y joindre", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  await view.findByText("Find weekend plans");
+  const { network, restore } = changeNetwork();
+  try {
+    act(() => network(false));
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "Paris{Enter}",
+    );
+    await view.findByText("Paris");
+    act(() =>
+      giveBackFailedSend(
+        channel.id,
+        [
+          {
+            id: "ancien",
+            text: "Ancien message",
+            attachments: [],
+            commandIds: [],
+          },
+        ],
+        async () => [],
+        outboxSession(),
+      ),
+    );
+    await act(async () => {
+      network(true);
+      await queryClient.resumePausedMutations();
+    });
+    const retry = () =>
+      view.findByRole("button", { name: "Send messages from this tab" });
+    await user.click(await retry());
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(answers).toEqual([]);
+    expect(runs[0]?.messages.at(-1)?.content).toBe("Ancien message");
+    await act(async () => finishRun?.());
+    await user.click(await retry());
+    await waitFor(() =>
+      expect(answers).toEqual([{ response: "Paris", inConversation: true }]),
+    );
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await act(async () => finishRun?.());
+  } finally {
+    restore();
+  }
+});

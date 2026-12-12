@@ -32,7 +32,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toMessageContent } from "@/components/channels/channel-chat";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import {
+  forgetOfflineOutbox,
+  giveBackFailedSend,
+  outboxSession,
+} from "@/components/channels/composer/offline-outbox";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
   beatTurn,
@@ -1295,3 +1299,115 @@ test("au retour de la WebSocket, et sur une resynchronisation, l'écran relit la
     globalThis.WebSocket = originalSocket;
   }
 });
+
+test.each(["protégée", "ordinaire"])(
+  "#1127 : reprendre dans cet onglet avant la file serveur %s",
+  async (mode) => {
+    const protectedQueue = mode === "protégée";
+    const claims: (string | undefined)[] = [];
+    const { queue } = fakeQueue({
+      messages: [waiting("s", "Serveur")],
+      ...(protectedQueue && { confirmation: "s" }),
+      claim: async (token) => {
+        claims.push(token);
+        return null;
+      },
+    });
+    const starts: string[] = [];
+    try {
+      network(false);
+      const { container, getByRole, findByRole } = render(
+        <ConversationView
+          channelId="reprise"
+          messages={[]}
+          queueWhileBusy
+          serverQueue={queue}
+          onSubmit={async (draft) => {
+            starts.push(draft.text);
+            if (starts.length < 3) throw new Error("Indisponible");
+          }}
+        />,
+      );
+      await type(container, "Local");
+      await act(async () => network(true));
+      expect(starts).toEqual(["Local"]);
+      expect(claims).toEqual([]);
+      const box = getByRole("textbox");
+      await act(async () => {
+        await userEvent
+          .setup({ document: container.ownerDocument })
+          .type(box, "Brouillon");
+      });
+      const retry = () =>
+        findByRole("button", { name: "Send messages from this tab" });
+      const confirm = () =>
+        getByRole("button", { name: "Send waiting messages" });
+      if (protectedQueue) fireEvent.click(confirm());
+      expect(claims).toEqual([]);
+      fireEvent.click(await retry());
+      await retry();
+      expect(starts).toEqual(["Local", "Local"]);
+      expect(claims).toEqual([]);
+      expect(container.textContent).toMatch(/Local.*Serveur/);
+      await act(async () => {
+        fireEvent.click(await retry());
+      });
+      if (protectedQueue) {
+        expect(claims).toEqual([]);
+        fireEvent.click(confirm());
+      }
+      expect(starts).toEqual(["Local", "Local", "Local"]);
+      expect(claims).toEqual([protectedQueue ? "s" : undefined]);
+      expect(box.textContent).toBe("Brouillon");
+    } finally {
+      network(true);
+      forgetOfflineOutbox();
+    }
+  },
+);
+
+test.each(["même session", "déconnexion", "autre question"])(
+  "#1127 : confirmation locale après fermeture de la question (%s)",
+  async (mode) => {
+    const id = "reprise-question";
+    const starts: ComposerDraft[] = [];
+    const message = {
+      ...waiting("r", "Mardi"),
+      questionId: "q",
+      questionClosed: true,
+    };
+    giveBackFailedSend(id, [message], async () => [], outboxSession());
+    try {
+      const { getByRole, queryByRole } = render(
+        <ConversationView
+          channelId={id}
+          queueWhileBusy
+          messages={[]}
+          questionId={mode === "autre question" ? "q2" : undefined}
+          watchAnswer={() => ({ check: () => {}, unsubscribe: () => {} })}
+          onSubmit={async (draft) => {
+            starts.push(draft);
+          }}
+        />,
+      );
+      expect(starts).toHaveLength(0);
+      const button = { name: "Send messages from this tab" };
+      if (mode === "autre question") {
+        expect(queryByRole("button", button)).toBeNull();
+        return;
+      }
+      const retry = getByRole("button", button);
+      if (mode === "déconnexion") forgetOfflineOutbox();
+      await act(async () => {
+        fireEvent.click(retry);
+      });
+      if (mode === "déconnexion") expect(starts).toHaveLength(0);
+      else {
+        expect(starts.map((draft) => draft.text)).toEqual(["Mardi"]);
+        expect(starts[0]?.checkConfirmedAnswer).toBeFunction();
+      }
+    } finally {
+      forgetOfflineOutbox();
+    }
+  },
+);

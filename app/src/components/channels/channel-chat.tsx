@@ -2375,7 +2375,10 @@ export function ChannelChat({
                     void queries.invalidateQueries({
                       queryKey: approvalInboxOptions().queryKey,
                     });
+                  // #1127 : la question peut être apparue après la mise en
+                  // attente, même si seule la relecture la découvre.
                   const asked =
+                    !draft.ordinaryLocalMessage &&
                     !draft.checkConfirmedAnswer &&
                     draft.attachments.length === 0 &&
                     draft.commandIds.length === 0
