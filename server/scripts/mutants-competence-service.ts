@@ -158,8 +158,8 @@ const MUTANTS: Mutant[] = [
     name: "le routage de l'accueil lit les compétences du collègue IA sans dire pour qui",
     group: "branchement",
     file: APP,
-    from: "                    (await pluginStore.listForAgent(agentId, qui)).skills.map(\n",
-    to: "                    (await pluginStore.listForAgent(agentId)).skills.map(\n",
+    from: "pluginStore.listForAgent(agentId, qui)",
+    to: "pluginStore.listForAgent(agentId)",
     suites: [ESSAI],
   },
   {

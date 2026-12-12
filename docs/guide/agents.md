@@ -1467,13 +1467,13 @@ nouveau sujet, avec le texte qu'il confie ; un message tapé sur la page d'accue
 collègue IA. Cliquez sur **+** (**Joindre un fichier**), choisissez par exemple la transcription
 texte de votre réunion, écrivez votre demande et appuyez sur **Entrée**. Vous pouvez aussi déposer
 le fichier dans la zone de saisie. Le premier message accepte une pièce. Une fois le sujet ouvert,
-vous pouvez en joindre jusqu’à huit par message.
+vous pouvez en joindre jusqu'à huit par message.
 
-Avant l’envoi, le fichier reste dans l’onglet. Vous pouvez le retirer avec la croix. Changer de
+Avant l'envoi, le fichier reste dans l'onglet. Vous pouvez le retirer avec la croix. Changer de
 destinataire, former un groupe ou recharger la page retire la pièce. Si le serveur refuse le fichier
-ou le modèle, le brouillon reste à l’écran pour vous permettre de le corriger. Si la connexion se
-coupe pendant l’envoi, réessayez sans modifier votre demande. Si vous avez quitté la page, vérifiez
-d’abord **Sujets**. Une demande déjà reçue y reste disponible, même quand elle attend encore son tour.
+ou le modèle, le brouillon reste à l'écran pour vous permettre de le corriger. Si la connexion se
+coupe pendant l'envoi, réessayez sans modifier votre demande. Si vous avez quitté la page, vérifiez
+d'abord **Sujets**. Une demande déjà reçue y reste disponible, même quand elle attend encore son tour.
 
 **Une seule conversation, de sujet en sujet.** Dans le sujet en cours, vos sujets précédents avec ce
 collègue IA se suivent au-dessus de lui : le sujet en cours en bas, le précédent juste au-dessus,

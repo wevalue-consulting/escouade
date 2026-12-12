@@ -278,7 +278,7 @@ function NewConversation({ composition }: { composition: string }) {
         if (changed || to || (draft.agentId && draft.agentId !== first.agentId))
           throw new Error(
             t(
-              "Vérifiez le destinataire avant l’envoi.",
+              "Vérifiez le destinataire avant l'envoi.",
               "Check the recipient before sending.",
             ),
           );
