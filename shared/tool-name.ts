@@ -381,10 +381,8 @@ export function approvalDetails(
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
   const address = followedAddress(args, toolRef, target);
-  const firstLines =
-    address === undefined ? [] : [{ label: "URL", value: address }];
-  if (!args || typeof args !== "object" || Array.isArray(args))
-    return firstLines;
+  const opens = address === undefined ? [] : [{ label: "URL", value: address }];
+  if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
   const suite =
@@ -403,7 +401,7 @@ export function approvalDetails(
       !fields.has(`${suite.container}Title`) &&
       !fields.has(`${suite.container}Access`)
     ) {
-      firstLines.push({
+      opens.push({
         label: "Destination",
         value: `À la racine de ${suite.place}`,
       });
@@ -439,7 +437,7 @@ export function approvalDetails(
     const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
     return [{ label, value: text }];
   });
-  return [...firstLines, ...lines];
+  return [...opens, ...lines];
 }
 
 /**
