@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { sql } from "drizzle-orm";
 import { type ApprovalAction, approvalAction } from "../src/approvals/types";
 import {
@@ -9,20 +10,24 @@ import {
 } from "../src/audit";
 import { createDatabase, type Database } from "../src/db/client";
 import { declareServices } from "../src/identity/service-declaration";
+import { writePlan } from "../src/plugins/grist";
 import { VERROU_INSTANCE } from "../src/verrou-instance";
 
-const motif =
-  "L’exploitant a clos cette ancienne demande Grist sans décision de la personne. Aucune modification envoyée.";
+type Outil = typeof GRIST_ADD | typeof GRIST_UPDATE;
 
-// #1167. L’empreinte du périmètre ne révèle pas le service. Seule la
-// confirmation d’origine par l’exploitant permet de distinguer ces cartes
-// des demandes sans organisation, légitimes en mode instance.
 async function examiner(
   database: Database,
   base: string,
   services: string[],
+  outil: Outil,
   reference?: string,
 ) {
+  const ajout = outil === GRIST_ADD;
+  const motif = ajout
+    ? "L’exploitant a clos cette ancienne demande Grist sans décision de la personne. Aucun ajout envoyé."
+    : "L’exploitant a clos cette ancienne demande Grist sans décision de la personne. Aucune modification envoyée.";
+  const origine = services.length ? "services" : "instance";
+  if (!ajout && origine !== "services") throw new Error();
   return database.transaction(async (tx) => {
     if (!reference)
       await tx.execute(
@@ -59,10 +64,33 @@ async function examiner(
     `);
     const [mode] = await tx.execute(sql`
       select 1 from enterprise_settings where key = 'grist_approval_mode'
-        and value = '{"mode":"services"}'::jsonb
+        and value = jsonb_build_object('mode', ${origine}::text)
         and isfinite(updated_at) and updated_at <= now()
     `);
     if (!mode) throw new Error();
+
+    // #1183. Une ancienne demande d’ajout peut être postérieure à la
+    // confirmation du mode. Depuis #1188, l’empreinte porte aussi sur la
+    // destination. Enlever cette preuve invalide donc l’empreinte.
+    // #1167. Une modification sans organisation peut être légitime en mode
+    // instance. Ne retenir que celles d’avant la confirmation des services.
+    const ancienne = ajout
+      ? sql`a.created_at < now()
+        and a.action @> '{"toolRef":"grist/add_records","effect":"write","scope":"grist",
+          "target":{"serverId":"grist","toolName":"add_records","effect":"write"},
+          "continuation":{"toolName":"mcp__grist__add_records"},"policy":{"behaviour":"ask"}}'
+        and not (a.action ? 'gristAddScope')
+        and a.action #> '{continuation,args}' = a.action->'args'
+        and (a.action->'args') - array['docId','tableId','columns','rows'] = '{}'::jsonb`
+      : sql`a.created_at < m.updated_at
+        and a.action @> '{"toolRef":"grist/update_records","effect":"write","scope":"grist",
+          "target":{"serverId":"grist","toolName":"update_records","effect":"write"},
+          "continuation":{"toolName":"mcp__grist__update_records"},"policy":{"behaviour":"ask"}}'
+        and a.action #>> '{args,verification,perimetre}' ~ '^[0-9a-f]{64}$'
+        and jsonb_typeof(a.action #> '{args,verification,perimetre}') = 'string'
+        and jsonb_typeof(a.action #> '{args,verification,cellules,0}') = 'object'
+        and jsonb_typeof(a.action #> '{args,updates,0}') = 'object'
+        and a.action #> '{args,updates,1}' is null`;
 
     // Ne jamais afficher un identifiant issu de la base. Lier la référence
     // à cette base, à cette confirmation et à la carte entière, y compris
@@ -77,11 +105,9 @@ async function examiner(
       from approval_requests a join enterprise_settings m on m.key = 'grist_approval_mode'
       where a.status = 'pending' and a.decision is null and a.decided_at is null
         and a.consumed_at is null and a.result is null and a.completed_at is null
-        and isfinite(a.created_at) and a.created_at < m.updated_at
+        and isfinite(a.created_at)
         and a.id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-        and a.action @> '{"toolRef":"grist/update_records","effect":"write","scope":"grist",
-          "target":{"serverId":"grist","toolName":"update_records","effect":"write"},
-          "continuation":{"toolName":"mcp__grist__update_records"},"policy":{"behaviour":"ask"}}'
+        and ${ancienne}
         and not (a.action ?| array['gristOrganizationId','gristInstance','gristClosedByOperator','accordUtilisePar','actionRetenue'])
         and a.action->'actorId' = to_jsonb(a.owner_user_id)
         and a.action->'runId' = to_jsonb(a.run_id)
@@ -91,11 +117,6 @@ async function examiner(
         and a.action #> '{continuation,toolCallId}' = to_jsonb(a.tool_call_id)
         and a.action #> '{continuation,threadId}' = a.action->'threadId'
         and jsonb_typeof(a.action->'threadId') = 'string'
-        and a.action #>> '{args,verification,perimetre}' ~ '^[0-9a-f]{64}$'
-        and jsonb_typeof(a.action #> '{args,verification,perimetre}') = 'string'
-        and jsonb_typeof(a.action #> '{args,verification,cellules,0}') = 'object'
-        and jsonb_typeof(a.action #> '{args,updates,0}') = 'object'
-        and a.action #> '{args,updates,1}' is null
         and jsonb_typeof(a.action #> '{args,columns,0}') = 'string'
         and jsonb_typeof(a.action #> '{args,tableId}') = 'string'
         and jsonb_typeof(a.action #> '{args,docId}') = 'string'
@@ -112,7 +133,14 @@ async function examiner(
     `);
     const eligibles = lignes.filter((ligne) => {
       const action = ligne.action as ApprovalAction;
-      return approvalAction(action).actionDigest === action.actionDigest;
+      try {
+        // Vérification locale de la forme des lignes, sans connexion Grist.
+        if (ajout)
+          writePlan("add_records", action.args as Record<string, unknown>);
+        return approvalAction(action).actionDigest === action.actionDigest;
+      } catch {
+        return false;
+      }
     });
     if (!reference)
       return {
@@ -136,7 +164,7 @@ async function examiner(
       targetType: "approval",
       targetId: id,
       initiator: DEPLOYMENT_INITIATOR,
-      payload: { reason: motif, tool: "grist/update_records", reference },
+      payload: { reason: motif, tool: outil, reference },
     });
     const [trace] = await tx.execute(sql`
       select 1 from audit_events where target_type = 'approval' and target_id = ${id}
@@ -148,7 +176,7 @@ async function examiner(
   });
 }
 
-async function lancer() {
+async function lancer(outil: Outil) {
   const [, , commande, reference] = process.argv;
   if (
     !(
@@ -162,26 +190,28 @@ async function lancer() {
     throw new Error();
   const url = process.env.DATABASE_URL?.trim();
   const services = declareServices(process.env.OPENBOT_SERVICES, false).sort();
-  if (!url || !services.length) throw new Error();
+  if (!url) throw new Error();
   const adresse = new URL(url);
   const base = decodeURIComponent(adresse.pathname.slice(1));
   if (!base || !/^postgres(ql)?:$/.test(adresse.protocol)) throw new Error();
   const db = createDatabase(url, { max: 1 });
   try {
-    return await examiner(db, base, services, reference);
+    return await examiner(db, base, services, outil, reference);
   } finally {
     await db.$client.end({ timeout: 5 });
   }
 }
 
-if (import.meta.main) {
+export async function cloreAttenteGrist(outil: Outil) {
   try {
-    console.log(JSON.stringify(await lancer()));
+    console.log(JSON.stringify(await lancer(outil)));
   } catch {
     // Une erreur SQL ou un argument invalide peut contenir des données privées.
     console.error(
-      "Contrôle de clôture Grist impossible. Gardez les traitements arrêtés. Vérifiez la base principale, les droits et le mode services d’origine, puis refaites --diagnostic (docs/grist.md).",
+      "Contrôle de clôture Grist impossible. Gardez les traitements arrêtés. Vérifiez la base principale, les droits et le mode d’origine, puis refaites --diagnostic (docs/grist.md).",
     );
     process.exitCode = 2;
   }
 }
+
+if (import.meta.main) await cloreAttenteGrist(GRIST_UPDATE);

@@ -22,36 +22,51 @@ async function scenario() {
     actorId = "a",
     extra: Record<string, unknown> = {},
     id: string = crypto.randomUUID(),
+    ajout = false,
   ) {
-    const args = {
-      docId: "confidentiel",
-      tableId: "Atlas",
-      columns: ["Nom"],
-      updates: [{ id: 1, values: ["confidentiel"] }],
-      verification: {
-        perimetre: "a".repeat(64),
-        cellules: [
-          { colonne: "Nom", type: "Text", avant: "A", apres: "confidentiel" },
-        ],
-      },
-    };
+    const outil = ajout ? "add_records" : "update_records";
+    const args = ajout
+      ? {
+          docId: "confidentiel",
+          tableId: "Atlas",
+          columns: ["Nom"],
+          rows: [["confidentiel"]],
+        }
+      : {
+          docId: "confidentiel",
+          tableId: "Atlas",
+          columns: ["Nom"],
+          updates: [{ id: 1, values: ["confidentiel"] }],
+          verification: {
+            perimetre: "a".repeat(64),
+            cellules: [
+              {
+                colonne: "Nom",
+                type: "Text",
+                avant: "A",
+                apres: "confidentiel",
+              },
+            ],
+          },
+        };
     const action = approvalAction({
       actorId,
+      ...(ajout ? extra : {}),
       botId: "agent",
-      toolRef: "grist/update_records",
+      toolRef: `grist/${outil}`,
       effect: "write",
       scope: "grist",
       args,
       target: {
         serverId: "grist",
-        toolName: "update_records",
+        toolName: outil,
         effect: "write",
       },
       continuation: {
         runId: "tour",
         threadId: "fil",
         toolCallId: crypto.randomUUID(),
-        toolName: "mcp__grist__update_records",
+        toolName: `mcp__grist__${outil}`,
         args,
         messages: [],
         state: {},
@@ -69,20 +84,18 @@ async function scenario() {
     code: 0 | 2 | "concurrence" = 0,
     services = "RH",
     url = base.url,
+    script = "scripts/clore-attente-grist.ts",
   ) {
-    const enfant = Bun.spawn(
-      ["bun", "--no-env-file", "scripts/clore-attente-grist.ts", ...args],
-      {
-        cwd: SERVER_DIRECTORY,
-        env: {
-          PATH: process.env.PATH ?? "",
-          DATABASE_URL: url,
-          OPENBOT_SERVICES: services,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+    const enfant = Bun.spawn(["bun", "--no-env-file", script, ...args], {
+      cwd: SERVER_DIRECTORY,
+      env: {
+        PATH: process.env.PATH ?? "",
+        DATABASE_URL: url,
+        OPENBOT_SERVICES: services,
       },
-    );
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const [sortie, erreur] = await Promise.all([
       new Response(enfant.stdout).text(),
       new Response(enfant.stderr).text(),
@@ -353,6 +366,125 @@ test("une décision intervenue depuis le diagnostic prime et deux clôtures conc
       accords: 1,
       reprises: 1,
     });
+  } finally {
+    await fermer();
+  }
+}, 30000);
+
+for (const mode of ["services", "instance"] as const) {
+  test(`#1183, ${mode} : seule la commande des ajouts retire une attente historique sans décision, reçu ni reprise`, async () => {
+    const { sql, db, ouvrir, commande, url, fermer } = await scenario();
+    const services = mode === "instance" ? "instance" : "RH";
+    const autre = mode === "instance" ? "services" : "instance";
+    const ajout = (args: string[], code: 0 | 2 = 0, configuration = services) =>
+      commande(args, code, configuration, url, "scripts/clore-ajout-grist.ts");
+    const creer = (extra = {}) => ouvrir("a", extra, crypto.randomUUID(), true);
+    try {
+      expect(await controlerModeGrist(sql, mode, "demarrage")).toBeNull();
+      // Les versions antérieures à #1188 créaient encore ces demandes après
+      // enregistrement du mode. Leur auteur ne peut désormais plus les refuser.
+      const id = await creer();
+      const boite = createApprovalService(
+        createApprovalStore(db, { servicesEnabled: mode === "services" }),
+      );
+      await expect(boite.decide("a", id, "deny")).rejects.toBeInstanceOf(
+        ApprovalRefusedError,
+      );
+      expect(await controlerModeGrist(sql, autre, "demarrage")).toContain(
+        "suspendue",
+      );
+      await ajout(["--diagnostic"], 2, mode === "services" ? "instance" : "RH");
+      const { attentes } = await ajout(["--diagnostic"]);
+      expect(attentes).toHaveLength(1);
+      const ref = attentes[0].reference;
+      expect(ref).toMatch(/^[a-f0-9]{64}$/);
+      await commande(["--clore", ref], 2, services);
+      await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(${VERROU_INSTANCE.cle1}::int4,${VERROU_INSTANCE.cle2}::int4)`;
+        await ajout(["--clore", ref], 2);
+      });
+      expect(await ajout(["--clore", ref])).toEqual({ cloturee: ref });
+      await ajout(["--clore", ref], 2);
+      const demandes =
+        await sql`select status, decision, consumed_at, action->'gristClosedByOperator' as marque from approval_requests`;
+      expect([...demandes]).toEqual([
+        {
+          status: "completed",
+          decision: null,
+          consumed_at: null,
+          marque: true,
+        },
+      ]);
+      expect(
+        await sql`select * from work_items where kind='approval.resume'`,
+      ).toHaveLength(0);
+      const traces =
+        await sql`select * from audit_events where target_type='approval'`;
+      expect(traces).toHaveLength(1);
+      expect(traces[0]).toMatchObject({
+        event_type: "approval.withdrawn",
+        target_id: id,
+        initiator_kind: "deployment",
+        actor_user_id: null,
+        payload: { tool: "grist/add_records", reference: ref },
+      });
+      expect(JSON.stringify(traces)).not.toContain("confidentiel");
+      expect((await verifierBascule(sql, true)).total).toBe(0);
+      expect(await controlerModeGrist(sql, autre, "demarrage")).toBeNull();
+      expect((await boite.inbox("a")).requests).toEqual([]);
+      expect(await boite.inbox("a")).not.toHaveProperty(
+        "gristHistoryUnavailableCount",
+      );
+    } finally {
+      await fermer();
+    }
+  }, 30000);
+}
+
+test("#1183 : la clôture écarte les modifications et les ajouts déjà traités, récents ou douteux", async () => {
+  const { sql, ouvrir, commande, url, fermer } = await scenario();
+  const ajout = (args: string[], code: 0 | 2 = 0) =>
+    commande(args, code, "RH", url, "scripts/clore-ajout-grist.ts");
+  const creer = (extra = {}) => ouvrir("a", extra, crypto.randomUUID(), true);
+  try {
+    await ouvrir();
+    const reprise = await creer();
+    await ajout(["--diagnostic"], 2);
+    expect(
+      await controlerModeGrist(sql, "services", "confirmation"),
+    ).toBeNull();
+    const { attentes } = await ajout(["--diagnostic"]);
+    expect(attentes).toHaveLength(1);
+    const [modification] = (await commande(["--diagnostic"])).attentes;
+    await ajout(["--clore", modification.reference], 2);
+    const accord = await creer();
+    const recu = await creer();
+    const trace = await creer();
+    await sql`update approval_requests set decision='allow_once' where id=${accord}`;
+    await sql`update approval_requests set result='{"content":"confidentiel"}' where id=${recu}`;
+    await sql`insert into work_items(kind,key,payload,finished_at) values
+      ('approval.resume',${reprise},${{ approvalId: trace }},now())`;
+    await creer({ gristAddScope: null });
+    const recente = {
+      gristAddScope: {
+        mode: "services",
+        organizationId: "a".repeat(64),
+        destinationId: "b".repeat(64),
+      },
+    };
+    await creer(recente);
+    // Retirer la preuve d’une carte récente ne recrée pas l’empreinte historique.
+    const alteree = await creer(recente);
+    await sql`update approval_requests set action=action-'gristAddScope' where id=${alteree}`;
+    const avant = await sql`select * from approval_requests order by id`;
+    expect(await ajout(["--diagnostic"])).toEqual({ attentes: [] });
+    await ajout(["--clore", attentes[0].reference], 2);
+    expect(await sql`select * from approval_requests order by id`).toEqual(
+      avant,
+    );
+    expect(
+      await sql`select * from audit_events where target_type='approval'`,
+    ).toHaveLength(0);
   } finally {
     await fermer();
   }
