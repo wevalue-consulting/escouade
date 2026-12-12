@@ -154,8 +154,8 @@ const MUTANTS: Mutant[] = [
     name: "un envoi de la boîte raté après la déconnexion y revient",
     group: "déconnexion",
     file: BOITE,
-    from: "        if (from !== session) return;\n        giveBack(channelId, back, entry.send);",
-    to: "        giveBack(channelId, back, entry.send);",
+    from: "        if (from !== session) return;\n        sending.delete(channelId);",
+    to: "        sending.delete(channelId);",
     suites: [FILE],
   },
   {
