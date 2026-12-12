@@ -7,7 +7,7 @@ import {
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
   isConsultationInitiator,
   luEnConsultation,
@@ -30,6 +30,7 @@ import {
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
 import {
+  approvalRequests,
   brokeredAccounts,
   brokeredConnections,
   credentials as credentialRows,
@@ -904,6 +905,7 @@ export function callMethods(context: StoreContext) {
           >
         | undefined;
       let destination: NotionDestination | undefined;
+      let answeredUpload: { partial: boolean } | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -920,7 +922,34 @@ export function callMethods(context: StoreContext) {
             null,
           );
           earlyToken = { ...opened, at: Date.now() };
+          // #1081 : après un dépôt, la liste contient le fichier que cet appel
+          // vient de créer. Pour un appel déjà répondu, ne reprendre que la
+          // présence de l’avertissement sur la carte. La porte reste seule à
+          // comparer l’empreinte et à restituer le résultat. Aucun envoi permis.
+          const call = currentApprovalContext();
+          if (
+            options.approvalGate &&
+            access.transport === "lasuite-drive" &&
+            toolName === "upload_file" &&
+            call
+          ) {
+            [answeredUpload] = await database
+              .select({
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  isNotNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+          }
           return {
+            ...(answeredUpload ? { answeredUpload } : {}),
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
             ...(currentService ? { sourceService: currentService } : {}),
@@ -1268,7 +1297,13 @@ export function callMethods(context: StoreContext) {
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
       if (approval && sourceService) await verifyService();
       if (approval && "replay" in approval) {
-        const answer = approval.replay as {
+        // La reprise par createApprovedActionExecutor a déjà enveloppé le reçu
+        // dans vendorAnswer. Un appel direct a enregistré l'objet de réponse.
+        const answer = (
+          answeredUpload && typeof approval.replay === "string"
+            ? { text: approval.replay, isError: false }
+            : approval.replay
+        ) as {
           text: string;
           isError: boolean;
           note?: string;
@@ -1293,6 +1328,11 @@ export function callMethods(context: StoreContext) {
           ? { ...answer, recheckSourceService: true }
           : answer;
       }
+
+      if (answeredUpload)
+        throw new ApprovalAlreadyAnsweredError(
+          "This upload has already been answered. It was not repeated.",
+        );
 
       /*
        * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord

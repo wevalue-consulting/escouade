@@ -253,6 +253,8 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  /** Seulement pour restituer un reçu, jamais pour exécuter le dépôt (#1081). */
+  answeredUpload?: { partial: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
@@ -1012,6 +1014,15 @@ export async function readBeforeApproval(
   shown.folderTitle = cleanName(folder.title, "(sans titre)");
   shown.folderAccess = folderAccessLine(folder);
 
+  const warning =
+    "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
+  // Un reçu déjà enregistré repasse par les droits et l’empreinte de la
+  // carte, sans prendre le nouveau fichier pour un doublon de lui-même.
+  if (ouverte.answeredUpload) {
+    if (ouverte.answeredUpload.partial) shown.folderCheck = warning;
+    return { args: shown };
+  }
+
   // #1081 : même lecture avant la carte et à la reprise. Ne pas envoyer le nom
   // proposé en filtre à Fichiers avant l'accord. L'action children est déjà
   // celle du dépôt, son GET vérifie children_list avec le compte de la personne.
@@ -1035,8 +1046,7 @@ export async function readBeforeApproval(
     };
   }
   if (children.limited || names.includes(null)) {
-    shown.folderCheck =
-      "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
+    shown.folderCheck = warning;
   }
   return { args: shown };
 }
