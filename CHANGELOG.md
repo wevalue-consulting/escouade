@@ -4789,6 +4789,236 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   collègue IA et utilisez **+**. Le fichier reste dans l'onglet jusqu'à l'envoi et se retire si
   vous changez de destinataire. Un fichier ou un modèle refusé laisse le brouillon à l'écran.
   Réessayer le même envoi après une coupure retrouve le sujet sans doubler la demande.
+- Si le navigateur ne communique pas la version de l'enregistreur au démarrage, Escouade
+  la vérifie une seconde fois pour éviter de recharger une extension déjà à jour (#1010).
+- Les erreurs des connecteurs masquent aussi les adresses avec barre inverse ou port vide,
+  ainsi que les chemins relatifs portant une clé et une valeur, avant copie au modèle et au
+  registre (#1038).
+- Les messages d’erreur masquent aussi les adresses dont le nom contient des lettres
+  ou des chiffres pleine chasse, ainsi que les noms de domaine précédés d’un point
+  et suivis d’une requête ou d’une ancre (#1040).
+- Si Microsoft 365 refuse de lister vos rendez-vous ou si la lecture dépasse 30 secondes,
+  Escouade évite de renvoyer la même demande pendant ce tour. Une reconnexion,
+  une autre période ou un nouveau message permettent de réessayer.
+  L'administration peut limiter le temps cumulé des appels au modèle intégré pendant
+  un tour du navigateur, même si le modèle continue à réfléchir. Le temps des outils et
+  des validations est exclu. Cette limite est désactivée par défaut (#1044).
+- Sur le banc d'évaluation, un relevé regroupe les jetons d'une demande avec ceux des
+  consultations et des reprises liées. Il signale les mesures manquantes ou ambiguës
+  et garde les titres à part (#1045).
+- **Retrouver une transcription après une réunion** (#1048). Le guide explique où chercher le
+  document issu de Visio dans Docs et comment joindre un export de Transcript. Un exemple SRT
+  permet de vérifier trois citations, dont une sans rappel du nom de l'intervenant.
+- **Valider une création dans Docs ou un dépôt dans Fichiers** (#1049). La carte nomme l'action
+  et ses champs en français. Vous voyez la destination avant le contenu, avec les accès et
+  l'identifiant du document parent ou du dossier quand ils sont fournis.
+- **Retrouver un échange dans la messagerie IMAP** (#1050). Pour distinguer des messages
+  de même objet, le collègue IA peut combiner les jours d’envoi et les adresses de l’expéditeur,
+  d’un destinataire et d’une personne en copie, avec ou sans mots à chercher. Il signale les
+  résultats partiels. La recherche et la lecture laissent les messages non lus dans cet état.
+  Les cartes en français distinguent l'enregistrement d'un brouillon et l'envoi d'un courriel.
+  Les adresses et les copies précèdent l'objet et le texte du message.
+- Le guide propose une fiche à l'essai pour Nora, secrétaire de séance, et un comité fictif
+  pour vérifier les sources du compte rendu, le dépôt, la diffusion et la reprise après
+  une coupure ou un refus d'invitation (#1052).
+- Le guide propose une fiche à l'essai pour préparer une bilatérale sur pièces, ainsi
+  qu'un exercice pour repérer les confusions entre deux dossiers homonymes (#1053).
+- **Choisir son premier collègue IA** (#1055). À la première connexion, sélectionnez
+  un collègue dans la liste courte ou affichez toute l'équipe. Le bouton indique
+  à qui vous allez écrire et ouvre directement le bon sujet.
+- Le guide propose un exercice sur quatre dossiers fictifs pour comparer un classeur à Grist
+  en lecture seule, contrôler les ajouts et la correction, puis vérifier les résultats dans
+  Excel et Word (#1056).
+- Avec huit parcs fictifs, le guide explique comment préparer les relances dans Grist,
+  vérifier les dépôts de dernière minute et éviter un deuxième envoi après une
+  interruption. Il fournit un tableau à importer et la fiche de Camille (#1058).
+- Le fil et le bandeau de reprise partagent le même suivi du poste du collègue IA.
+  Quand aucun poste n’est accessible, les vérifications s’espacent. La conversation
+  vérifie à nouveau dès le retour en ligne ou dans l’onglet (#1067).
+- Fichiers signale les listes et les recherches partielles et permet d’en lire la suite. Avant un
+  dépôt dans un dossier, Escouade arrête la demande si un élément visible porte déjà le même nom.
+  Si la vérification reste partielle, la carte de validation le signale (#1081).
+- Fichiers retrouve le reçu d’un dépôt à la racine si la conversation reprend après une
+  interruption. Le même appel ne dépose pas de seconde copie (#1085).
+- **Vérifier un événement Microsoft 365** (#1087). La carte présente en français l'objet, les
+  invités et les horaires avec leur décalage par rapport à UTC. Elle précise si Outlook enverra
+  une invitation dès la création. Vous pouvez relire une proposition récente après votre décision.
+  Sur chaque carte de validation de la conversation, choisissez désormais une réponse avant
+  de la confirmer. Entrée seule ne valide plus la carte suivante.
+- Grist affiche les valeurs avant et après sur la carte de validation. Si une valeur a changé,
+  Escouade arrête la mise à jour et demande un nouvel examen. Les modifications de plusieurs
+  lignes ensemble restent à faire dans Grist (#1093).
+- Après une proposition de modification dans Grist, le fil distingue votre refus, un conflit,
+  une modification confirmée et un résultat à vérifier. Vous pouvez rouvrir l'étape pour relire
+  les valeurs proposées (#1095).
+- **Garder un message non envoyé** (#1098). Vous pouvez annuler un changement de sujet ou de page
+  pour reprendre votre saisie. Au rechargement, Escouade demande au navigateur de vous avertir.
+  Si vous quittez la page, le brouillon et les pièces jointes ne sont pas restaurés.
+- Après une déconnexion réussie, les réponses, les validations et les créations ou
+  suppressions de conversations encore en attente du réseau ne partent plus sous le
+  compte suivant. Les autres onglets ouverts sont prévenus quand le navigateur le
+  permet. Une déconnexion refusée laisse les envois en attente (#1101).
+- Quand vous ouvrez un sujet avec une pièce jointe, le premier message et son fichier
+  cessent de s’afficher en attente dès que l’onglet les prend en charge (#1103).
+- Si une conversation devient momentanément inaccessible, **Recharger le fil** permet de
+  la retrouver sans recharger la page ni perdre le brouillon. Dans un groupe, le texte
+  d'un envoi refusé pendant cette coupure revient devant la suite déjà saisie (#1106).
+- Si le fil devient inaccessible pendant que vous répondez à une question, Escouade
+  vous indique si la question est fermée et garde les mots qui n'ont pas pu partir.
+  Même depuis un autre onglet, vous choisissez quand renvoyer les messages en attente.
+  Si le formulaire reste ouvert après un échec, la réponse y reste sans être copiée
+  dans votre prochain message (#1113).
+- Dès la déconnexion, les questions et les validations encore ouvertes ne permettent
+  plus d'envoyer une réponse, d'écarter une question ou de confirmer un choix sous
+  le compte suivant, même si la liste ne se recharge pas (#1120).
+- **Vérifier les disponibilités dans Microsoft 365** (#1121). Si la liste est incomplète ou
+  qu'un horaire est illisible, le collègue IA ne reçoit plus de créneaux donnés pour libres.
+  Les personnes dont l'agenda reste à vérifier sont signalées quand Microsoft les identifie.
+- Si l’accusé de réception se perd après une réponse dans le fil, Escouade retrouve
+  la réponse déjà enregistrée au lieu de vous proposer de la renvoyer (#1124).
+- Dans un fil ou un groupe, une nouvelle question s'ouvre sans reprendre les
+  choix ni les mots de la précédente. Le champ **Message** met son brouillon
+  de côté si la question change. Un double clic ou des appuis répétés sur
+  **Entrée** n'envoient la réponse qu'une fois pendant l'envoi, y compris
+  depuis les validations (#1125).
+- Si l'accès au sujet se perd pendant la préparation de votre message, Escouade interrompt l'envoi.
+  Vous pouvez relire le brouillon au retour de l'accès et choisir de le renvoyer. Un avertissement
+  vous prévient si vous quittez le sujet pendant la préparation (#1126).
+- Après un échec au retour du réseau, **Envoyer les messages de cet onglet** permet
+  de réessayer avec les pièces jointes sans toucher au brouillon. Un message rédigé
+  hors ligne avant une question ne devient pas une réponse. Une réponse en attente
+  sur le serveur conserve sa propre confirmation (#1127).
+- La carte de validation s’affiche même si elle s’ouvre pendant que le collègue IA
+  prépare une réaction à un message (#1128).
+- En mode services, Escouade revérifie l’accès du fil à toutes les organisations
+  concernées dès la première remise d’un reçu Grist. Si un accès est retiré ou
+  ne peut pas être vérifié, Escouade conserve le reçu sans le transmettre au
+  collègue IA. Une fois les droits rétablis, la relecture du reçu ne relance pas
+  l’écriture dans Grist (#1129).
+- Après un arrêt du serveur, une réponse déjà enregistrée à la question d’une routine
+  ne repart plus comme nouveau message dans la conversation (#1131).
+- **Chercher un créneau dans Microsoft 365** (#1134). Les dates doivent exister et préciser
+  le fuseau horaire. La durée doit être un nombre entier de minutes entre 5 et 480.
+  Chaque créneau tient dans la période vérifiée pour tous les agendas demandés.
+  Les invitations exigent des secondes entières pour respecter les horaires validés.
+- **Le contrôle des accords Grist peut arrêter le démarrage**, même si le connecteur
+  est désactivé. Au premier démarrage avec des cartes en cours, l’exploitant doit
+  confirmer une fois le mode d’origine. En cas de refus (code 78), suspendez les
+  redémarrages automatiques et suivez le [guide Grist](docs/grist.md). Chaque changement
+  de mode exige ensuite un contrôle sans demande, accord ou reprise en cours (#1137).
+- En tête-à-tête, si vous quittez le sujet pendant la transmission de votre réponse à
+  une question, un avertissement vous propose de rester pour récupérer votre texte
+  en cas d'échec (#1138).
+- Si un autre serveur reprend un message en attente pendant la vérification des droits,
+  le premier serveur ne l'envoie plus une seconde fois (#1139).
+- Les migrations PostgreSQL acceptent une autorité privée avec `sslmode=verify-full` et
+  `sslrootcert`. Elles vérifient le certificat et le nom du serveur comme Escouade (#1141).
+- Si une personne perd son accès ou son dernier rôle pendant la préparation
+  d’un envoi, le serveur garde ses messages en attente. Il vérifie ses droits
+  avant de valider l’aperçu de la conversation et de lancer le tour (#1144).
+- Deux comités fictifs complètent Atlas. Une grille aide à vérifier les engagements,
+  les destinataires et les sources dans les premiers brouillons de Nora et leurs corrections
+  (#1148).
+- Quand vous autorisez ou refusez la création d'un brouillon, le bouton indique qu'Escouade
+  enregistre votre décision. Il ne laisse plus entendre que le courriel est en cours d'envoi (#1150).
+- **Vérifier l’accès au compte rendu** (#1151). Quand le message contient un lien reconnu vers un
+  document de votre instance Docs, les cartes de brouillon de Messagerie et d’Outlook et la carte
+  d’envoi de Messagerie rappellent de vérifier l’accès de chaque destinataire, copies comprises.
+  Escouade ne change aucun droit.
+- Si une validation interrompt une réponse en cours, les mots déjà affichés
+  restent visibles et la carte de validation apparaît une seule fois (#1154).
+- **Mise à jour depuis v0.2.26** (#1155). Arrêtez les traitements et sauvegardez
+  la base, les clés et la configuration avant les migrations 0109 à 0111. Les migrations
+  0109 et 0110 ne reconstituent pas les confirmations ni les liens vers les réponses
+  antérieures. Comparez les messages en attente aux réponses déjà reçues avant toute
+  reprise. Ne redémarrez pas v0.2.26 si la file contient un message ou si un fil est
+  actif. Le [contrôle à l’arrêt](docs/repli-messages.md) vérifie ces deux points
+  sans lire le contenu des messages.
+- Quand un collègue IA signale qu’il a annulé son tour, Escouade ne lance plus
+  les actions encore en attente et ne lui demande plus de poursuivre (#1157).
+- Avant de valider un ajout dans Grist, vous pouvez relire le document, la table et le nombre de
+  lignes proposés. Chaque valeur apparaît avec le nom de sa colonne, même sur un petit écran.
+  La carte distingue le texte vide, le nombre zéro et une valeur absente (#1163).
+- La base embarquée fournit pgvector 0.8.7 pour le rappel des mémoires. Sur un ancien volume,
+  le démarrage signale une version insuffisante. La mise à niveau de l'extension reste
+  à la main de l'exploitant (#1166).
+- À l’arrêt, l’exploitant peut clore une ancienne demande de modification Grist devenue
+  inaccessible en mode services, sans exécuter l’action ni décider pour la personne.
+  Chaque clôture laisse une trace et le contrôle de bascule reste obligatoire (#1167).
+- Sur l'accueil, vous pouvez joindre une transcription ou un autre fichier dès votre première
+  demande. Vérifiez le nom du collègue IA qui recevra la pièce avant de l'envoyer. Votre texte
+  reste en place pendant le choix (#1169).
+- Les anciennes modifications Grist déjà traitées dont l'origine reste incertaine
+  apparaissent sous la mention « Ancienne demande Grist, détails indisponibles ».
+  Les décisions et les reçus restent conservés, même après un changement de mode (#1175).
+- Dans **Nouveau sujet**, si vous quittez la page pendant l'envoi d'une pièce jointe, un avertissement
+  vous propose de rester pour garder le brouillon en cas d'échec. Il disparaît dès que l'envoi est
+  confirmé (#1176).
+- **Relire une transcription jointe** (#1179). Depuis une pièce SRT ou VTT envoyée dans le fil,
+  retrouvez un extrait ou un repère de début. Escouade signale les passages ambigus et les
+  repères décalés. La recherche reste dans le navigateur.
+- L'exploitant peut limiter l'attente des collègues consultés pendant un tour du navigateur
+  avec `CONSULTATION_TURN_TIMEOUT_MS`. Une fois le délai écoulé, le collègue demandeur peut
+  répondre avec les éléments déjà reçus. La limite commune est désactivée par défaut.
+  Une lecture soumise à accord pendant une consultation ne laisse plus de demande à valider
+  après un arrêt ou un dépassement de délai (#1180).
+- Une carte d'ajout Grist et son reçu restent réservés au mode et à l'organisation
+  d'origine. Le serveur vérifie de nouveau la destination avant l'écriture. Les ajouts
+  sans preuve restent privés et les anciennes attentes peuvent bloquer un changement
+  de mode (#1181).
+- Dans Fichiers, la carte de dépôt montre le chemin du dossier pour distinguer les dossiers
+  de même nom. Si le chemin a changé ou ne peut pas être vérifié, Escouade arrête le dépôt (#1182).
+- Avant la mise à jour, suivez le [diagnostic des ajouts Grist](docs/grist.md#repérer-les-ajouts-bloquants-avant-une-mise-à-jour)
+  à l’arrêt avec `bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts`.
+  Si un ajout Grist attend une décision sans preuve de destination, suspendez la
+  mise à jour. Vérifiez avec la personne habilitée si elle peut encore le traiter
+  dans le contexte d’origine. Confirmer le mode ne rétablit pas la destination.
+  Dans les deux modes, l’exploitant peut clore à l’arrêt un ancien ajout
+  abandonné sans décision, reçu ni reprise avec la commande
+  distincte `clore-ajout-grist.ts`. Cette clôture est tracée sans appel à Grist (#1183).
+- Après un arrêt pendant une consultation, Escouade garde les jetons déjà mesurés
+  et les compte une seule fois. L'écran Fournisseurs indique les mesures partielles
+  et les exécutions sans mesure. La migration `0111_mesures_interrompues` conserve
+  aussi les parts de cache et de raisonnement communiquées par le modèle (#1186).
+- Lorsqu'un appel à une application attend son tour, ses validations restent rattachées au
+  bon collègue, au bon fil et au bon outil. Un collègue consulté ne peut plus réutiliser
+  directement une lecture du demandeur soumise à d'autres règles d'accès (#1189).
+- Grist vérifie de nouveau les droits après la lecture des colonnes et avant
+  chaque ajout ou modification. Un retrait intervenu pendant ces lectures bloque
+  l'envoi, même si la personne garde accès à une autre organisation (#1191).
+- Si un collègue IA redemande une lecture pendant le même tour, Escouade vérifie
+  à nouveau ses droits, le compte et les règles de validation avant de lui remettre
+  le résultat. Un retrait d'accès bloque la copie, même si la première lecture était
+  encore en cours lors de la seconde demande (#1193).
+- Lorsqu'une personne perd son accès ou son dernier rôle pendant un tour, Escouade
+  bloque les nouveaux appels aux applications et la réutilisation des lectures du tour
+  (#1196).
+- Quand vous perdez l'accès à un collègue IA privé, ses outils déjà chargés
+  refusent les nouvelles demandes et les copies de résultats du tour en cours
+  (#1197).
+- Quand vous joignez une transcription SRT ou VTT, **Préparer le compte rendu**
+  propose une demande de brouillon à relire et modifier avant envoi (#1198).
+- La construction Docker écarte les fichiers de configuration privés et les clés locales.
+  L’image principale contient les licences et les notices dans `/app` et indique le dépôt source (#1200).
+- Maintenance des dépendances de la racine (#1202). Les tests de l’interface et
+  de l’extension utilisent Happy DOM 21.0.4. Le verrou met à jour cross-spawn et proxy-addr.
+- Après un long collage dans une conversation avec un collègue IA, un aperçu laisse voir
+  le début de sa réponse. Vous pouvez déplier votre message pour le relire en entier (#1210).
+- Avant de connecter votre compte, Escouade vous rappelle d'ouvrir Docs une première fois
+  et propose un lien vers l'instance de votre administration quand son adresse est connue (#1211).
+- Si une transcription SRT ou VTT est la seule pièce jointe, choisissez un repère
+  sous **Relire dans la transcription** pour vérifier directement le passage cité.
+  Si aucun passage ne commence à cet instant, recherchez quelques mots de la citation
+  dans la même fenêtre (#1216).
+- Dans la conversation, **Commande réussie** résume les longs résultats techniques.
+  Choisissez **Détails** pour consulter la commande et son résultat sans la relancer.
+  Si seule la fin est disponible, Escouade vous le signale (#1217).
+- Dans la conversation, les étapes de recherche et de lecture des documents de Docs,
+  des courriels et des pièces jointes de la messagerie apparaissent en français,
+  y compris quand vous rouvrez le sujet (#1220).
+- À la création d'un collègue IA, **Routines** apparaît comme toujours disponible.
+  En équipe, seules les applications facultatives ont une case à cocher. Si aucune
+  ne vous est proposée, le formulaire indique comment obtenir l'accès (#1223).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
