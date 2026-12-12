@@ -504,14 +504,34 @@ const SUITE_A_LA_LIGNE = [
   String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${POINTS_RELATIFS}?${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
 ].join("|");
 
+/**
+ * #1040. URL lit les lettres et chiffres pleine chasse d'un nom comme leurs équivalents ASCII.
+ * Relire seulement si nécessaire, avec le même nombre de caractères, sans changer le texte rendu.
+ * Garder la première lecture : après conversion, le « ａ » de « ａhttps:… » cacherait le schéma.
+ * Les mêmes deux lectures au registre retrouvent le morceau à retirer, même avec une exception
+ * ou une coupure. Chaque lecture reste linéaire et bornée par {@link commeLu}.
+ */
+function avecPleineChasse(source: string) {
+  const regle = new RegExp(source, "i");
+  return {
+    test(texte: string) {
+      if (regle.test(texte)) return true;
+      const ascii = texte.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (signe) =>
+        String.fromCharCode(signe.charCodeAt(0) - 0xfee0),
+      );
+      return ascii !== texte && regle.test(ascii);
+    },
+  };
+}
+
 /** Une adresse coupée en deux mots ({@link SUITE_A_LA_LIGNE}), lue dans deux morceaux et leur blanc. */
-const PORTE_UNE_SUITE = new RegExp(SUITE_A_LA_LIGNE, "i");
+const PORTE_UNE_SUITE = avecPleineChasse(SUITE_A_LA_LIGNE);
 
 /** Une exception de #558 ({@link EXCEPTION}), lue dans un texte ou un morceau. */
-const PORTE_UNE_EXCEPTION = new RegExp(EXCEPTION, "i");
+const PORTE_UNE_EXCEPTION = avecPleineChasse(EXCEPTION);
 
 /** Ce qui peut porter une adresse ({@link OUVRE}), lu dans un morceau. */
-const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
+const PEUT_PORTER_UNE_ADRESSE = avecPleineChasse(OUVRE);
 
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
@@ -608,6 +628,11 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `connect ECONNREFUSED minio.:9000`. Un seul
  *   point : `hote.fr../x?sig=…` reste recopié, aucun hôte ne se résout ainsi (revue de la PR 1036).
  *
+ * #1040. Un point peut précéder un nom à plusieurs étiquettes si une requête ou une ancre
+ * suit (`.stockage.test/x?sig=…`), ou devant le port d'un compte avec secret. Un chemin seul
+ * reste lisible (`.config.local/build`), comme dans un nom coupé après la première étiquette.
+ * Les lettres et chiffres pleine chasse se lisent aussi en ASCII ({@link avecPleineChasse}).
+ *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
  * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
@@ -659,6 +684,9 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * suivi d’une clé (`./guide.md?mode=texte`) est tu. Le lecteur garde `C:\Users\x` car la lettre
  * du lecteur n’est ni un nom à point ni un nom suivi d’un port de deux chiffres.
  *
+ * #1040. Un fichier caché suivi d'une ancre (`.config.local/build#L12`) est tu. Les mêmes
+ * ambiguïtés existent en pleine chasse (`module.ｔｓ/export`, `４.２.１.０/x64`, `Ｅｒｒｏｒ:５００/Internal`).
+ *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
  *   brouillon, adressé à ce que la personne lit, et rien ne part sans elle. Dans le résultat d'un
@@ -688,21 +716,21 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * Aucune forme ne passe un blanc, sauf les deux dernières (#558, #1002) : {@link messageDuReseau}
  * en lit chaque morceau seul, puis avec celui qui le précède.
  */
-export const PORTE_UNE_ADRESSE = new RegExp(
+export const PORTE_UNE_ADRESSE = avecPleineChasse(
   [
     String.raw`${BARRE}{2}[^\s/\\]`,
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
     String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}\.${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
     String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{0,5}${REQUETE}|[/\\](?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{0,5})?${REQUETE}`,
-    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
+    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:\.?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
     String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?(?:/[^\s?#]{0,2048})?)[?#]`,
     EXCEPTION_ET_OUVERTURE,
     SUITE_A_LA_LIGNE,
   ].join("|"),
-  "i",
 );
 
 /**
