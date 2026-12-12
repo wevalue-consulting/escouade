@@ -217,6 +217,10 @@ insert into drizzle.__drizzle_migrations (hash, created_at)
 values ('<sha256 de server/drizzle/<tag>.sql>', <valeur "when" de meta/_journal.json>);
 ```
 
+**Avant un retour de version**, [contrôlez la file des messages à l’arrêt](repli-messages.md).
+Une ancienne version peut renvoyer une réponse déjà reçue ou ignorer une confirmation requise,
+même si son script de migration réussit.
+
 ## Réplicas
 
 **Un seul réplica du serveur par base.** Le verrou d'une conversation et les conversations en mémoire
