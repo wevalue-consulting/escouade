@@ -1,5 +1,6 @@
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import {
   IconDots,
   IconHandStop,
@@ -165,9 +166,11 @@ export function ApprovalDetails({
   return (
     <section
       aria-label={
-        toolRef === MICROSOFT_EVENT
-          ? t("Détails de l'événement", "What it would send")
-          : t("Ce qui serait envoyé", "What it would send")
+        isMailDraft(toolRef)
+          ? t("Détails du brouillon", "Draft details")
+          : toolRef === MICROSOFT_EVENT
+            ? t("Détails de l'événement", "What it would send")
+            : t("Ce qui serait envoyé", "What it would send")
       }
       className={cn(
         "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",

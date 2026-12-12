@@ -1,7 +1,7 @@
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { ownApprovalTool } from "@openbot/shared/tool-name";
+import { isMailDraft, ownApprovalTool } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -412,6 +412,7 @@ export function InlineApproval({
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.
               {...(!offersStandingRule(request.action) ||
+              isMailDraft(request.action.toolRef) ||
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
                 ? {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { describe, expect, test } from "bun:test";
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { RESEARCH_ROLE_LABELS } from "./research";
 import {
   approvalDetails,
@@ -314,4 +316,167 @@ test("Grist montre les valeurs contrôlées et proposées sur la ligne de chaque
   expect(
     JSON.stringify(approvalDetails(changed, "fr", "grist/update_records")),
   ).toContain("762");
+});
+
+describe("la validation d'un courriel (#1050)", () => {
+  const args = {
+    body: "Bonjour,\nVoici le compte rendu.",
+    subject: "Décisions [Atlas]",
+    cc: ["c@atlas.test"],
+    to: ["a@atlas.test", "b@atlas.test"],
+  };
+
+  test.each([
+    ["messagerie", "create_draft", "Enregistrer un brouillon"],
+    ["microsoft-365", "create_draft", "Enregistrer un brouillon"],
+    ["messagerie", "send_mail", "Envoyer un courriel"],
+  ])("%s/%s : les adresses avant le texte", (scope, tool, title) => {
+    const toolRef = `${scope}/${tool}`;
+    const account = "d@atlas.test";
+    expect(approvalPhrase({ toolRef, scope, account }, "fr")).toBe(
+      title.toLowerCase() +
+        " depuis " +
+        account +
+        " sur " +
+        (scope === "messagerie" ? "Messagerie" : "Microsoft 365"),
+    );
+    expect(readToolName(`mcp__${scope}__${tool}`, false, "fr").label).toBe(
+      title,
+    );
+    expect(approvalDetails(Object.freeze(args), "fr", toolRef)).toEqual([
+      { label: "Destinataires", value: "a@atlas.test, b@atlas.test" },
+      { label: "En copie", value: "c@atlas.test" },
+      { label: "Objet", value: args.subject },
+      { label: "Message", value: args.body },
+    ]);
+  });
+
+  test("brouillon sans copie, champ inconnu et réponse Outlook", () => {
+    expect(
+      approvalDetails(
+        { body: "Texte", cc: [], to: ["a@atlas.test"], custom: 42 },
+        "fr",
+        "messagerie/create_draft",
+      ),
+    ).toEqual([
+      { label: "Destinataires", value: "a@atlas.test" },
+      { label: "En copie", value: "Aucune adresse indiquée" },
+      { label: "Message", value: "Texte" },
+      { label: "Autre champ « custom »", value: "42" },
+    ]);
+    expect(
+      approvalDetails(
+        { body: "Texte", replyToMessageId: "AAB85" },
+        "fr",
+        "microsoft-365/create_draft",
+      ),
+    ).toEqual([
+      { label: "Identifiant du message d'origine", value: "AAB85" },
+      { label: "Message", value: "Texte" },
+    ]);
+    expect(
+      approvalDetails(
+        { to: ["a@atlas.test"], body: "Texte" },
+        "fr",
+        "messagerie/create_draft",
+      )[1],
+    ).toEqual({ label: "En copie", value: "Aucune adresse indiquée" });
+  });
+
+  test("Outlook choisit les adresses et l'objet de la réponse", () => {
+    const ref = "microsoft-365/create_draft";
+    expect(
+      approvalDetails({ ...args, replyToMessageId: "AB12" }, "fr", ref),
+    ).toEqual([
+      { label: "Identifiant du message d'origine", value: "AB12" },
+      {
+        label: "Destinataires proposés (ignorés par Outlook)",
+        value: "a@atlas.test, b@atlas.test",
+      },
+      { label: "Copie proposée (ignorée par Outlook)", value: "c@atlas.test" },
+      { label: "Objet proposé (ignoré par Outlook)", value: args.subject },
+      { label: "Message", value: args.body },
+    ]);
+    expect(
+      approvalDetails({ ...args, replyToMessageId: null }, "fr", ref),
+    ).toEqual(approvalDetails(args, "fr", ref));
+    expect(
+      approvalDetails(
+        { ...args, replyToMessageId: "AB12" },
+        "fr",
+        "messagerie/create_draft",
+      ).find((d) => d.label === "Destinataires"),
+    ).toBeTruthy();
+  });
+
+  test("ne pas donner une liste de destinataires potentiellement coupée pour complète", () => {
+    const details = approvalDetails(
+      {
+        to: Array.from(
+          { length: APPROVAL_CARD_ENTRIES },
+          (_, i) => `${i}@atlas.test`,
+        ),
+        body: "Bonjour",
+      },
+      "fr",
+      "microsoft-365/create_draft",
+    );
+    expect(details[0]?.value).toContain(
+      "Des adresses ou des champs peuvent manquer",
+    );
+    expect(details.some((d) => d.label === "En copie")).toBe(false);
+  });
+
+  test.each([
+    "messagerie/create_draft",
+    "messagerie/send_mail",
+    "microsoft-365/create_draft",
+  ])(
+    "%s : les champs supplémentaires ne se confondent pas avec les données du courriel",
+    (ref) => {
+      const extra = {
+        destinataires: "lea@atlas.test",
+        en_copie: "adrien@atlas.test",
+        objet: "autre",
+        message: "reliquat",
+      };
+      const details = approvalDetails({ ...args, ...extra }, "fr", ref);
+      expect(details.slice(0, 4)).toEqual(approvalDetails(args, "fr", ref));
+      expect(details.slice(4)).toEqual(
+        Object.entries(extra).map(([key, value]) => ({
+          label: `Autre champ « ${key} »`,
+          value,
+        })),
+      );
+      const mixed = approvalDetails(
+        { ...args, ...extra, replyToMessageId: "AB12" },
+        "fr",
+        ref,
+      );
+      expect(
+        mixed.filter(({ label }) => label === "Destinataires"),
+      ).toHaveLength(ref === "microsoft-365/create_draft" ? 0 : 1);
+      expect(mixed.find((d) => d.value === "AB12")?.label).toBe(
+        ref === "microsoft-365/create_draft"
+          ? "Identifiant du message d'origine"
+          : "Autre champ « replyToMessageId »",
+      );
+    },
+  );
+
+  test("pas de traduction pour le connecteur d'un tiers, un autre outil ou l'anglais", () => {
+    for (const [language, ref] of [
+      ["fr", "externe/send_mail"],
+      ["fr", "messagerie/move_mail"],
+      ["fr", "microsoft-365/send_mail"],
+      ["en", "messagerie/send_mail"],
+    ] as const) {
+      expect(approvalDetails(args, language, ref).map((d) => d.label)).toEqual([
+        "Body",
+        "Subject",
+        "Cc",
+        "To",
+      ]);
+    }
+  });
 });

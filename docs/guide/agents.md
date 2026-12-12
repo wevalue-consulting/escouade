@@ -2241,7 +2241,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   début de ligne ou après une espace. Ainsi, un chemin `C:\Users\<nom>` devient `C:\Users<nom>`,
   une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
   suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
-  déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
+  déjà tel qu'il s'écrira. **Enregistrer un brouillon** le place dans Outlook. Pour une réponse,
+  la carte indique l'identifiant du message d'origine. Ouvrez le brouillon dans Outlook et vérifiez
+  le destinataire et le texte cité avant de l'envoyer. Outlook détermine les destinataires et l'objet
+  à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
+  précise qu'Outlook les ignore.
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l'accès à la liste de vos rendez-vous, les créneaux restent à
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
@@ -2391,7 +2395,11 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
   l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
-  votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Un sujet qu'il reprend
+  votre organisation. Si une carte **Enregistrer un brouillon** apparaît, vérifiez les lignes
+  **Destinataires**, **En copie**, **Objet** et **Message**. Si vous avez un doute sur une adresse,
+  choisissez **Refuser** et précisez le nom et l'adresse à utiliser. Après validation, ouvrez le
+  brouillon dans votre messagerie pour vérifier toutes les adresses et le texte avant de l'envoyer.
+  Un aperçu long peut être coupé. Un sujet qu'il reprend
   d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
   (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
   écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si
@@ -2399,9 +2407,11 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
-  validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
-  **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, vous écrivez vous-même depuis
-  votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe. Un envoi perd les mêmes barres
+  validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
+  l'envoi immédiatement. Vérifiez aussi les personnes en copie. Si le résultat est incertain,
+  contrôlez l'envoi auprès de votre messagerie avant de recommencer. Vers une adresse extérieure, vous
+  écrivez vous-même depuis votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
+  Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
 
