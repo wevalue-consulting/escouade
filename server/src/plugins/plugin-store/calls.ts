@@ -1595,7 +1595,12 @@ export function callMethods(context: StoreContext) {
         await approval?.complete({ text, isError });
         return { text, isError };
       }
-      if (input.beforeVendorCall) await beforeSend(input.beforeVendorCall);
+      try {
+        await input.beforeVendorCall?.();
+      } catch (error) {
+        await closeFailedUpdate(error);
+        throw error;
+      }
 
       /*
        * Attempt first, record second.

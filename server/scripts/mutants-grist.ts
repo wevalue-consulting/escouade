@@ -525,7 +525,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "le refus pour secret de Grist est consigné en before_approval (#144)",
     file: CALLS,
-    from: 'const secret = typeof early === "string" ? null : early.inspection;',
+    from: 'const secret =\n          typeof early !== "string" && "inspection" in early\n            ? early.inspection\n            : null;',
     to: "const secret = null;",
     suite: INTEGRATION,
   },
