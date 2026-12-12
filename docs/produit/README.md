@@ -33,6 +33,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [25](25-les-textes-de-reference-cites.md) | Les textes de référence, lus à la source et cités | pilote administration (issues 1 à 3), plus tard (issues 4 et 5), confirmée par Félix le 10 décembre 2026 | briques publiques (proposé) |
 | [28](28-des-collegues-vivants.md) | Des collègues IA vivants dans la barre de gauche | v1 (parties 1 et 2, proposées ; au repos, rien ne bouge) | hors lot |
 | [29](29-donnees-ouvertes-de-l-etat.md) | Toutes les données ouvertes de l'État, lues à la source | v1 (proposée ; tête du Project demandée par Yacine, à confirmer par Félix) | briques publiques |
 
@@ -233,6 +234,30 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
   sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
   spec restent ouvertes.
+- 8 décembre 2026 : Yacine, mainteneur, propose que les collègues IA lisent le droit et les
+  démarches à la source, et le citent de façon vérifiable. Spec 25 écrite le même jour
+  ([#764](https://github.com/wevalue-consulting/escouade/issues/764)) : Légifrance d'abord, par une
+  application intégrée en lecture seule, ouverte par l'exploitant ; chaque article cité avec sa
+  version et son lien ; une mention à côté de chaque lien de la réponse (« Lu à la source »,
+  « Référence vérifiée » ou « Non vérifié ») ; une copie locale où rien ne sort ; puis
+  service-public, l'annuaire, les entreprises, les marchés publics et la jurisprudence par la même
+  porte. Une revue d'agent la dit « à corriger » le même jour (deux bloquants : la version d'un
+  article prise pour l'article, et la mention posée sur des textes que l'outil n'avait pas rendus ;
+  la règle des services de la spec 17, les licences, les bancs de mutants) ; elle est corrigée. Une
+  seconde revue la dit encore « à corriger » (deux bloquants : les textes entiers et les articles du
+  seul Journal officiel, sans version au sens de la spec ; la mention qui jugeait l'adresse du lien
+  sans montrer la référence lue ; ce qui passe par PISTE, que gère l'AIFE, les champs des outils et
+  les états juridiques) ; elle est corrigée le même jour. Une troisième revue la dit « à corriger »
+  (un bloquant : des règles tirées de la forme des identifiants, fausses pour les articles de loi ;
+  elles se fondent désormais sur ce que l'API dit avoir rendu, et la mention sur le lien permanent
+  rendu) ; elle est corrigée le même jour, avec les données non opposables, les consultations, les
+  prestataires des sources suivantes et les mesures nominatives du JORF. Une quatrième revue la dit
+  « OK » ; ses corrections (le Swagger cité, ancien, et la base du bac d'essai ; la raison de
+  `readTools` ; les relances du magasin ; le plafond) sont prises le même jour. À confirmer par
+  Félix.
+- 10 décembre 2026 : Félix confirme la spec 25, transmis par Yacine ; ses propositions, palier et
+  étape compris, sont retenues telles qu'écrites ; le lot reste une proposition
+  ([commentaire de la PR 766](https://github.com/wevalue-consulting/escouade/pull/766#issuecomment-7584223303)).
 
 ## Gabarit
 
