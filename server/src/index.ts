@@ -209,7 +209,7 @@ import {
   credentialNamesReader,
   resolveModelApiKey,
 } from "./credentials";
-import { createDatabase } from "./db/client";
+import { createDatabase, type Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
 import { brokeredConnections, recorderConnections, users } from "./db/schema";
 import { createDeliveryRouter, DELIVERY_WORK_KINDS } from "./delivery/router";
@@ -800,12 +800,18 @@ let deliveryNotifications: (
  * sitting in front of them in chat. This asks the same repository the request path asks, so a routine
  * sees exactly the coworkers its owner sees.
  */
-const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
+const actorFor = async (
+  ownerUserId: string,
+  connection?: Pick<Database, "select">,
+): Promise<AgentActor> => {
   // One person, and they are an administrator. The id stays the routine owner's rather than being
   // rewritten to DEV_ACTOR's: in this mode they are the same person, and if they ever were not,
   // silently borrowing the dev actor's identity would be worse than finding nothing.
   if (config.singleUser) return { id: ownerUserId, role: DEV_ACTOR.role };
-  const roles = await roleRepository.rolesForUser(ownerUserId);
+  const repository = connection
+    ? createRoleRepository(connection)
+    : roleRepository;
+  const roles = await repository.rolesForUser(ownerUserId);
   if (!roles.includes("admin") && !roles.includes("user")) {
     // Escouade (#645) : une classe à part, que la vérification de la personne distingue d'une panne.
     throw new SansRole("A routine requires an authorized owner.");

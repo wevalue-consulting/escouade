@@ -454,6 +454,7 @@ export type ChannelStore = {
       startTurn?: {
         threadId: string;
         reserve: (tx: ChannelTransaction) => Promise<void>;
+        checkAccess: (tx: ChannelTransaction) => Promise<void>;
       };
     },
   ): Promise<void>;
@@ -1631,7 +1632,8 @@ export function createChannelStore(
             ).length > 0;
 
           // Nothing changed, so there is nothing to announce: a stale report is not news.
-          if (applied.length === 0 && !opened) return;
+          if (applied.length === 0 && !opened)
+            return source?.startTurn?.checkAccess(transaction);
 
           const members = await transaction
             .select({ userId: channelMemberships.userId })
@@ -1678,6 +1680,9 @@ export function createChannelStore(
               sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
             );
           }
+          // #1144 : la dernière lecture voit aussi un retrait intervenu
+          // après la réservation. Un refus annule tout, NOTIFY compris.
+          return source?.startTurn?.checkAccess(transaction);
         },
         { isolationLevel: "read committed" },
       );

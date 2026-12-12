@@ -93,7 +93,10 @@ export type PeopleStore = {
     revokedBy: string,
   ) => Promise<{ notRecorded?: number }>;
   restore: (userId: string) => Promise<void>;
-  find: (userId: string) => Promise<Person | undefined>;
+  find: (
+    userId: string,
+    connection?: Pick<Database, "select">,
+  ) => Promise<Person | undefined>;
   isRevoked: (email: string) => Promise<boolean>;
 };
 
@@ -190,7 +193,10 @@ export function createPeopleStore(
   retireOwnedCredentials?: OwnedCredentialRetirer,
   directory?: ServiceDirectory,
 ): PeopleStore {
-  async function list(query: PeopleQuery = {}): Promise<PeoplePage> {
+  async function list(
+    query: PeopleQuery = {},
+    connection: Pick<Database, "select"> = database,
+  ): Promise<PeoplePage> {
     const limit = Math.min(Math.max(query.limit ?? DEFAULT_PAGE, 1), MAX_PAGE);
     const cursor = decodeCursor(query.cursor);
     const search = query.search?.trim();
@@ -217,7 +223,7 @@ export function createPeopleStore(
       );
     }
 
-    const rows = await database
+    const rows = await connection
       .select({
         id: users.id,
         email: users.email,
@@ -299,8 +305,11 @@ export function createPeopleStore(
    * every user in the deployment and filtered the result in JavaScript, and it is called twice by
    * every role change and every access change.
    */
-  async function find(userId: string): Promise<Person | undefined> {
-    const { people } = await list({ id: userId, limit: 1 });
+  async function find(
+    userId: string,
+    connection?: Pick<Database, "select">,
+  ): Promise<Person | undefined> {
+    const { people } = await list({ id: userId, limit: 1 }, connection);
     return people[0];
   }
 

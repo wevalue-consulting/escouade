@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { AgentActor } from "../agents/profile-types";
+import type { Database } from "../db/client";
 import type { PeopleStore } from "./store";
 
 /**
@@ -32,17 +33,25 @@ export class SansRole extends Error {
   override name = "SansRole";
 }
 
-export type EcartDeLaPersonne = (userId: string) => Promise<Ecart | null>;
+/** #1144 : sous verrou, les deux lectures empruntent la connexion du départ.
+ * Reprendre une connexion du pool pourrait bloquer tous les travailleurs. */
+export type EcartDeLaPersonne = (
+  userId: string,
+  connection?: Pick<Database, "select">,
+) => Promise<Ecart | null>;
 
 export function createEcartDeLaPersonne(deps: {
   people: Pick<PeopleStore, "find">;
-  actorFor: (userId: string) => Promise<AgentActor>;
+  actorFor: (
+    userId: string,
+    connection?: Pick<Database, "select">,
+  ) => Promise<AgentActor>;
 }): EcartDeLaPersonne {
-  return async (userId) => {
-    const person = await deps.people.find(userId);
+  return async (userId, connection) => {
+    const person = await deps.people.find(userId, connection);
     if (!person || person.revoked) return "person_removed";
     try {
-      await deps.actorFor(userId);
+      await deps.actorFor(userId, connection);
     } catch (error) {
       if (error instanceof SansRole) return "no_role";
       throw error;

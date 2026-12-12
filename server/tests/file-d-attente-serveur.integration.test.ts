@@ -14,6 +14,7 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
+import { createRoleRepository } from "../src/auth/guards";
 import {
   ABANDONED_TURN_MS,
   createFileDAttente,
@@ -44,9 +45,13 @@ import {
   channelThreads,
   localThreads,
   queuedMessages,
+  revokedAccess,
+  userRoles,
   users,
   workItems,
 } from "../src/db/schema";
+import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
+import { createPeopleStore } from "../src/people/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
@@ -73,6 +78,9 @@ const createdAgents: string[] = [];
 const createdThreads: string[] = [];
 
 afterEach(async () => {
+  await database
+    .delete(revokedAccess)
+    .where(like(revokedAccess.email, `${prefix}%`));
   await database.delete(workItems).where(like(workItems.key, `${prefix}%`));
   for (const threadId of createdThreads.splice(0))
     await database.delete(localThreads).where(eq(localThreads.id, threadId));
@@ -261,6 +269,221 @@ function lancement(before: () => Promise<void> = async () => {}) {
   });
   return { started, received, runTurn };
 }
+
+describe("#1144 : les droits au départ de la file", () => {
+  const people = createPeopleStore(database, []);
+  const ecart = createEcartDeLaPersonne({
+    people,
+    actorFor: async (id, connection = database) => {
+      const [role] = await createRoleRepository(connection).rolesForUser(id);
+      if (!role) throw new SansRole();
+      return { id, role };
+    },
+  });
+  async function compte() {
+    const c = await conversation();
+    await database
+      .update(users)
+      .set({ groups: ["service-test"] })
+      .where(eq(users.id, c.userId));
+    await people.setRole(c.userId, "user");
+    const file = createFileDAttente({ database });
+    await file.add(c.userId, c.channelId, words(c.threadId, "Un message"));
+    await endedAgo(c.threadId, 31);
+    return c;
+  }
+
+  for (const reason of ["retrait", "dernier rôle"] as const) {
+    test(`pendant l’attente PostgreSQL : ${reason}, l’autre personne du service peut toujours partir`, async () => {
+      const c = await compte();
+      const { runTurn, started } = lancement();
+      const { drain } = serveur({ ecart, runTurn });
+      let blocked = false;
+      await database.transaction(async (tx) => {
+        if (reason === "retrait") {
+          await tx
+            .select()
+            .from(channels)
+            .where(eq(channels.id, c.channelId))
+            .for("no key update");
+        } else {
+          await tx.delete(userRoles).where(eq(userRoles.userId, c.userId));
+        }
+        expect(await drain.pass()).toBe(1);
+        blocked = await waitsForLock(tx);
+        if (reason === "retrait")
+          await tx
+            .insert(revokedAccess)
+            .values({ email: `${c.userId}@exemple.test`, revokedBy: "test" });
+      });
+      await drain.idle();
+      expect(blocked).toBe(true);
+      expect(started).toEqual([]);
+      const [channel] = await database
+        .select()
+        .from(channels)
+        .where(eq(channels.id, c.channelId));
+      expect(channel).toMatchObject({
+        lastMessage: null,
+        lastMessageSourceId: null,
+        opening: null,
+      });
+      const [thread] = await database
+        .select()
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, c.threadId));
+      expect(thread?.workingTurns).toEqual({});
+      expect(await queued(c.threadId)).toMatchObject([
+        {
+          state: "pending",
+          messageId: null,
+          serverAttempts: MAX_SERVER_ATTEMPTS,
+        },
+      ]);
+      const other = await compte();
+      expect(await passe(drain)).toBe(1);
+      expect(started).toHaveLength(1);
+      expect(await queued(other.threadId)).toEqual([]);
+      expect(await queued(c.threadId)).toHaveLength(1);
+    });
+  }
+
+  test("retrait après réservation mais avant validation : l’activité entière est annulée", async () => {
+    const c = await compte();
+    const first = lancement();
+    const { drain } = serveur({
+      ecart,
+      runTurn: (turn) =>
+        first.runTurn({
+          ...turn,
+          reserve: async (tx, name) => {
+            await turn.reserve(tx, name);
+            await people.revoke(c.userId, "test");
+          },
+        }),
+    });
+    await passe(drain);
+    expect(first.started).toEqual([]);
+    const [channel] = await database
+      .select()
+      .from(channels)
+      .where(eq(channels.id, c.channelId));
+    expect(channel).toMatchObject({
+      lastMessage: null,
+      lastMessageSourceId: null,
+      opening: null,
+    });
+    expect(await queued(c.threadId)).toMatchObject([
+      { state: "pending", serverAttempts: MAX_SERVER_ATTEMPTS },
+    ]);
+  });
+
+  test("le rôle manque déjà au retour de la résolution de l’identité", async () => {
+    const c = await compte();
+    const first = lancement(async () => {
+      await database.delete(userRoles).where(eq(userRoles.userId, c.userId));
+      throw new SansRole();
+    });
+    const { drain } = serveur({ ecart, runTurn: first.runTurn });
+    await passe(drain);
+    expect(first.started).toEqual([]);
+    expect(await queued(c.threadId)).toMatchObject([
+      { state: "pending", serverAttempts: MAX_SERVER_ATTEMPTS },
+    ]);
+  });
+
+  test("retrait après le commit de l’activité : aucun lancement et le fil est libéré", async () => {
+    const c = await compte();
+    const first = lancement();
+    const { drain } = serveur({
+      ecart,
+      runTurn: (turn) =>
+        first.runTurn({
+          ...turn,
+          remainingMs: async (name) => {
+            const ms = await turn.remainingMs(name);
+            await people.revoke(c.userId, "test");
+            return ms;
+          },
+        }),
+    });
+    await passe(drain);
+    expect(first.started).toEqual([]);
+    const [thread] = await database
+      .select()
+      .from(channelThreads)
+      .where(eq(channelThreads.threadId, c.threadId));
+    expect(thread?.workingTurns).toEqual({});
+    expect(await queued(c.threadId)).toMatchObject([
+      { state: "pending", serverAttempts: MAX_SERVER_ATTEMPTS },
+    ]);
+  });
+
+  test("une panne dans la transaction rend la prise sans essai, le prochain passage la reprend", async () => {
+    const c = await compte();
+    const first = lancement();
+    const { drain } = serveur({
+      ecart: async (id, connection) => {
+        if (connection) throw new Error("Lecture indisponible");
+        return ecart(id);
+      },
+      runTurn: first.runTurn,
+    });
+    await passe(drain);
+    expect(first.started).toEqual([]);
+    expect(await queued(c.threadId)).toMatchObject([
+      { state: "pending", serverAttempts: 0 },
+    ]);
+    const next = serveur({ ecart, runTurn: first.runTurn });
+    await passe(next.drain);
+    expect(first.started).toHaveLength(1);
+    expect(await queued(c.threadId)).toEqual([]);
+  });
+
+  test("une prise interrompue attend la personne si son rôle a disparu", async () => {
+    const c = await compte();
+    const first = lancement();
+    const { file, drain } = serveur({ ecart, runTurn: first.runTurn });
+    expect(await file.take(c, { server: true })).not.toBeNull();
+    await database
+      .update(queuedMessages)
+      .set({ claimedAt: sql`now() - interval '3 minutes'` })
+      .where(eq(queuedMessages.threadId, c.threadId));
+    await database.delete(userRoles).where(eq(userRoles.userId, c.userId));
+    expect(await passe(drain)).toBe(0);
+    await people.setRole(c.userId, "user");
+    expect(await passe(drain)).toBe(0);
+    expect(first.started).toEqual([]);
+    expect(await queued(c.threadId)).toMatchObject([
+      { state: "pending", serverAttempts: MAX_SERVER_ATTEMPTS },
+    ]);
+  });
+
+  test("un retrait pendant la recherche d’une question n’envoie pas la réponse", async () => {
+    const c = await compte();
+    let answered = false;
+    const { drain } = serveur({
+      ecart,
+      openQuestion: async () => {
+        await people.revoke(c.userId, "test");
+        return { id: "question", question: "Votre choix ?" };
+      },
+      answer: async () => {
+        answered = true;
+        return "resumed";
+      },
+    });
+    await passe(drain);
+    expect(answered).toBe(false);
+    expect(await queued(c.threadId)).toMatchObject([
+      {
+        state: "pending",
+        requiresConfirmation: true,
+        serverAttempts: MAX_SERVER_ATTEMPTS,
+      },
+    ]);
+  });
+});
 
 describe("#1139 : le départ du tour appartient à la prise", () => {
   test("un second balayage a déjà repris les mots pendant la vérification des droits", async () => {
@@ -502,6 +725,7 @@ describe("#1139 : le départ du tour appartient à la prise", () => {
       agentId: c.agentId,
       messageId: claim.messageId,
       reserve: (tx, name) => reserveQueuedTurn(tx, c, claim, false, name),
+      checkAccess: async () => {},
       remainingMs: (name) =>
         remainingTurnMs(database, c, claim.messageId, name),
       text: row.text,
@@ -1194,6 +1418,57 @@ describe("après un tour fini sur une question", () => {
       .where(
         and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
       );
+
+  test("#1144 et #1131 : une panne juste avant la réponse attend la confirmation sans compter d’essai", async () => {
+    const c = await conversation();
+    const key = await question(c, { kind: "routine", id: "r1" });
+    const questions = createApprovalQuestions(database, async () => {});
+    const answers = answersFromQueue(questions);
+    let failNextRead = false;
+    const { file, turns, drain } = serveur({
+      ...answers,
+      openQuestion: async (thread) => {
+        const found = await answers.openQuestion(thread);
+        failNextRead = true;
+        return found;
+      },
+      ecart: async () => {
+        if (failNextRead) {
+          failNextRead = false;
+          throw new Error("Lecture des droits indisponible");
+        }
+        return null;
+      },
+    });
+    const row = await file.add(
+      c.userId,
+      c.channelId,
+      words(c.threadId, "Le second"),
+    );
+    await endedAgo(c.threadId, 31);
+    expect(await passe(drain)).toBe(1);
+    expect(failNextRead).toBe(false);
+    // Au retour de la lecture, le serveur reprend automatiquement un tour
+    // ordinaire. Une réponse exige toujours une confirmation, même dans l'onglet.
+    expect(await passe(drain)).toBe(0);
+    expect(turns).toEqual([]);
+    expect(await replies(key)).toEqual([]);
+    expect((await questions.list(c.userId)).map((q) => q.id)).toContain(key);
+    expect(await queued(c.threadId)).toMatchObject([
+      {
+        id: row.id,
+        state: "pending",
+        messageId: null,
+        requiresConfirmation: true,
+        serverAttempts: 0,
+      },
+    ]);
+    expect(await file.claim(c.userId, c.channelId)).toBeNull();
+    const { confirmation } = await file.list(c.userId, c.channelId);
+    expect(confirmation).toBeDefined();
+    const claim = await file.claim(c.userId, c.channelId, confirmation);
+    expect(claim?.messages).toMatchObject([{ id: row.id, text: "Le second" }]);
+  });
 
   for (const stop of ["resumed", "here", "history"] as const) {
     test(`#1131 : arrêt du processus avant nettoyage de la prise (${stop})`, async () => {
