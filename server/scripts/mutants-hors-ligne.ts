@@ -63,25 +63,27 @@ const MUTANTS: Mutant[] = [
     name: "un message écrit hors ligne, rendu par un envoi raté de la vue elle-même, est lâché au départ",
     group: "démontage",
     file: VUE,
-    from: "      if (writtenOffline) waitsForNetwork.current = true;\n      restoreFailedRun(carried);\n    });\n  }, [",
-    to: "      restoreFailedRun(carried);\n    });\n  }, [",
+    from: "          if (writtenOffline) waitsForNetwork.current = true;\n",
+    to: "",
     suites: [FILE],
   },
   // Revue de la PR 643 : la personne quitte la conversation pendant l'envoi de sa file, qui échoue.
+  // #1127 : sendLocal réunit les deux envois. Isoler la reprise automatique
+  // et l'envoi explicite pour que chacun exige son propre test.
   {
     name: "un envoi de la file raté après le départ de la personne rend ses messages à une vue fermée",
     group: "démontage",
     file: VUE,
-    from: "\n      if (writtenOffline && gone.current && channelId !== undefined) {\n        giveBackFailedSend(",
-    to: "\n      if (false) {\n        giveBackFailedSend(",
+    from: "if (writtenOffline && gone.current && channelId !== undefined) {",
+    to: "if (explicit && writtenOffline && gone.current && channelId !== undefined) {",
     suites: [FILE],
   },
   {
     name: "un envoi joint raté après le départ de la personne rend ses messages à une vue fermée",
     group: "démontage",
     file: VUE,
-    from: "\n          if (writtenOffline && gone.current && channelId !== undefined) {\n            giveBackFailedSend(",
-    to: "\n          if (false) {\n            giveBackFailedSend(",
+    from: "if (writtenOffline && gone.current && channelId !== undefined) {",
+    to: "if (!explicit && writtenOffline && gone.current && channelId !== undefined) {",
     suites: [FILE],
   },
   {
