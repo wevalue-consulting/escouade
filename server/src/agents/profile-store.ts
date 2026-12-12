@@ -1,7 +1,7 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
 import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
 import { consignesAjoutees } from "../catalogue/consignes";
 import { retirerInstallation } from "../catalogue/retrait";
@@ -19,8 +19,8 @@ import { teamBotPublications } from "../db/schema/team-bots";
 import {
   assignedCondition,
   assignedToActor,
-  teamBotAccess,
   hasTeamBotPublication,
+  visibleProfile,
 } from "../team-bots/access";
 import type { Inscription } from "../trace-obligatoire";
 import {
@@ -287,12 +287,7 @@ function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
 function accessFilter(actor: AgentActor) {
   if (actor.role === "admin") return undefined;
 
-  return or(
-    eq(agentProfiles.visibility, "public"),
-    eq(agentProfiles.ownerUserId, actor.id),
-    // A private Bot its owner published to the team, to this person, or to a group they are in.
-    teamBotAccess(actor.id, agentProfiles.agentId),
-  );
+  return visibleProfile(actor.id);
 }
 
 function mapProfile(

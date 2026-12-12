@@ -1978,6 +1978,7 @@ const memoryIngestion = createMemoryIngestion({
 /** Team Bots: published Bots, their audiences, and teammates' consent to their own accounts. */
 const teamBots = createTeamBots({
   database,
+  singleUser: config.singleUser,
   connectedServers: async (userId) =>
     new Set(
       [

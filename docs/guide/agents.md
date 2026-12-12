@@ -1063,6 +1063,12 @@ Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent 
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
+Si le propriétaire cesse de partager son collègue IA privé avec vous, même au milieu
+d'une demande, vous ne pouvez plus lui faire consulter vos applications. Choisissez un
+collègue auquel vous avez accès. Les résultats déjà reçus restent dans le fil. Une
+opération déjà envoyée à une application peut encore aboutir. Vérifiez le résultat
+dans cette application avant de renouveler votre demande.
+
 ### Avec Dr Éclosion
 
 **Disponible.** Dr Éclosion, à côté de l'Assistant général dans **Collègues IA**, est le collègue IA

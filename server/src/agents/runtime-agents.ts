@@ -1,9 +1,10 @@
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { ManagedAgentConfig } from "../config";
 import { type RegisteredAgent, registeredAgentFromRow } from "../copilot";
 import type { CredentialSecretReader } from "../credentials";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   agentProfiles,
   agents,
@@ -12,7 +13,7 @@ import {
   channels,
   userRoles,
 } from "../db/schema";
-import { teamBotAccess } from "../team-bots/access";
+import { visibleProfile } from "../team-bots/access";
 import { agentAuthHeaders, authFromConfiguration } from "./auth-header";
 import {
   endpointForRecord,
@@ -23,7 +24,6 @@ import {
 } from "./external-endpoint";
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
-import { reasonWithoutStatement } from "../db/query-failure";
 
 /** Ce que le chargeur sait d'un lancement refusé : qui l'a lancé, quel collègue IA, vers où. */
 export type ExternalRunRefusal = {
@@ -218,14 +218,7 @@ function selectActiveAgents(database: Database, actor: AgentActor) {
       .where(
         and(
           isNull(agentProfiles.deletedAt),
-          actor.role === "admin"
-            ? undefined
-            : or(
-                eq(agentProfiles.visibility, "public"),
-                eq(agentProfiles.ownerUserId, actor.id),
-                // The same Team Bot rule as the roster: see team-bots/access.ts.
-                teamBotAccess(actor.id, agentProfiles.agentId),
-              ),
+          actor.role === "admin" ? undefined : visibleProfile(actor.id),
         ),
       )
   );

@@ -23,7 +23,7 @@ import { capabilityRefusal } from "../admin/capabilities";
 import { enterpriseControls } from "../admin/controls";
 import type { AgentActor } from "../agents/profile-types";
 import type { Database } from "../db/client";
-import { agents, users } from "../db/schema/core";
+import { agents, userRoles, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
 import {
   teamBotAssignments,
@@ -36,8 +36,10 @@ import { PluginRefusedError } from "../plugins/store";
 import {
   assignedCondition,
   describedForTeam,
+  hasTeamBotPublication,
   PLACEHOLDER_BOT_NAMES,
   teamBotAccess,
+  visibleProfile,
 } from "./access";
 
 export { teamBotAccess } from "./access";
@@ -95,6 +97,7 @@ export type ConnectionReader = (userId: string) => Promise<Set<string>>;
 
 export function createTeamBots(options: {
   database: Database;
+  singleUser?: boolean;
   /** Every server this person has their own account connected on (OAuth or brokered). */
   connectedServers: ConnectionReader;
 }) {
@@ -126,6 +129,36 @@ export function createTeamBots(options: {
       )
       .limit(1);
     return row ?? null;
+  }
+
+  /**
+   * #1197. Un outil reste chargé tout le tour, même après le retrait du partage.
+   * Relire ensemble la visibilité et la publication au lieu de confondre une
+   * publication disparue avec un collègue utilisable sans accord. En mode
+   * individuel la personne est administratrice, comme dans le chargeur du tour.
+   */
+  async function accessibleBot(actorId: string, botId: string) {
+    const [bot] = await database
+      .select({
+        owner: agentProfiles.ownerUserId,
+        published: hasTeamBotPublication(agentProfiles.agentId),
+      })
+      .from(agentProfiles)
+      .where(
+        and(
+          eq(agentProfiles.agentId, botId),
+          isNull(agentProfiles.deletedAt),
+          options.singleUser
+            ? undefined
+            : or(
+                visibleProfile(actorId),
+                sql`exists (select 1 from ${userRoles}
+                   where ${userRoles.userId} = ${actorId} and ${userRoles.role} = 'admin')`,
+              ),
+        ),
+      )
+      .limit(1);
+    return bot;
   }
 
   /** The Bot as its owner, for owner-only acts; administrators may unpublish and assign. */
@@ -163,8 +196,14 @@ export function createTeamBots(options: {
     | { needed: false }
     | { needed: true; serverId: string; given: "standing" | "once" | "missing" }
   > {
-    const owner = (await publication(botId))?.ownerUserId;
-    if (!owner || owner === actorId) return { needed: false };
+    const bot = await accessibleBot(actorId, botId);
+    if (!bot)
+      throw new PluginRefusedError(
+        "Vous n'avez plus accès à ce collègue IA. Choisissez un autre collègue pour continuer.",
+        null,
+      );
+    if (!bot.published || !bot.owner || bot.owner === actorId)
+      return { needed: false };
     const serverId = ref.split("/")[0] ?? "";
     if (!(await connectedServers(actorId)).has(serverId))
       return { needed: false };
@@ -294,8 +333,9 @@ export function createTeamBots(options: {
       actorId: string,
       botId: string,
     ): Promise<((ref: string) => Promise<boolean>) | null> {
-      const owner = (await publication(botId))?.ownerUserId;
-      if (!owner || owner === actorId) return null;
+      const bot = await accessibleBot(actorId, botId);
+      if (!bot) return async () => false;
+      if (!bot.published || !bot.owner || bot.owner === actorId) return null;
       return async (ref) => {
         const serverId = ref.split("/")[0] ?? "";
         const [consent] = await database
@@ -361,7 +401,8 @@ export function createTeamBots(options: {
         await database.delete(teamBotConsents).where(scope);
         return;
       }
-      if (!(await publication(botId))) throw new TeamBotNotFoundError();
+      if (!(await accessibleBot(actor.id, botId))?.published)
+        throw new TeamBotNotFoundError();
       if (decision === "allow_all_team_bots") {
         await database
           .insert(teamBotConsentDefaults)

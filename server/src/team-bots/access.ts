@@ -2,7 +2,7 @@
  * The Team Bot access rule as SQL, kept free of anything heavier than the schema so the profile
  * store and the runtime loader can import it without a cycle.
  */
-import { type SQL, sql } from "drizzle-orm";
+import { eq, or, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, users } from "../db/schema/core";
@@ -75,6 +75,15 @@ export function teamBotAccess(actorId: string, agentId: AnyPgColumn): SQL {
         )
       )
   )`;
+}
+
+/** Le même périmètre hors administration pour le profil, le tour et ses outils. */
+export function visibleProfile(actorId: string) {
+  return or(
+    eq(agentProfiles.visibility, "public"),
+    eq(agentProfiles.ownerUserId, actorId),
+    teamBotAccess(actorId, agentProfiles.agentId),
+  );
 }
 
 /** Whether an administrator has put this published Bot in this person's sidebar. */
