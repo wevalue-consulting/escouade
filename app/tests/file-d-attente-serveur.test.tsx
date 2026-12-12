@@ -27,6 +27,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toMessageContent } from "@/components/channels/channel-chat";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
   beatTurn,
@@ -330,6 +331,9 @@ const premier: QueuedMessageWire = {
 };
 
 function fileDuPremierMessage(recorded = false) {
+  const pause: Record<string, Promise<void>> = {};
+  const duringClaim: QueuedMessageWire[] = [];
+  let claims = 0;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -342,9 +346,18 @@ function fileDuPremierMessage(recorded = false) {
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input);
       if (path === attachmentUrl(FILE.id)) return new NativeResponse(null);
+      if (path === base && init?.method === "POST") {
+        posts.push("add");
+        const { text } = JSON.parse(String(init.body));
+        const message = { ...premier, id: "ligne-2", text, attachments: [] };
+        messages.push(message);
+        return NativeResponse.json({ message }, { status: 201 });
+      }
       if (path === base) {
         reads.push(messages.map((message) => message.id));
-        return NativeResponse.json({ messages, working: false });
+        const result = NativeResponse.json({ messages, working: false });
+        await pause.read;
+        return result;
       }
       if (!path.startsWith(`${base}/`)) return previous(input, init);
       if (init?.method !== "POST") throw new Error("POST attendu");
@@ -353,15 +366,18 @@ function fileDuPremierMessage(recorded = false) {
       if (action === "claim") {
         if (messages.length === 0)
           return NativeResponse.json({ claimed: null });
-        messages = [];
+        const taken = messages;
+        messages = duringClaim.splice(0);
+        await pause.claim;
         return NativeResponse.json({
           claimed: {
-            messageId: "prise-1",
-            messages: [{ ...premier, state: "sent" }],
+            messageId: `prise-${++claims}`,
+            messages: taken.map((m) => ({ ...m, state: "sent" })),
           },
         });
       }
-      if (action === "release" && !recorded) messages = [premier];
+      await pause[action];
+      if (action === "release" && !recorded) messages.unshift(premier);
       return new NativeResponse(null, { status: 204 });
     },
     { preconnect: previous.preconnect },
@@ -370,6 +386,8 @@ function fileDuPremierMessage(recorded = false) {
     client,
     posts,
     reads,
+    pause,
+    duringClaim,
     observe: () =>
       renderHook(() => useServerQueue("c1", "fil", true), {
         wrapper: ({ children }) => (
@@ -449,30 +467,27 @@ for (const delayed of [false, true]) {
 }
 
 test("une lecture ancienne ne rétablit pas la prise et un autre message identique reste en file", async () => {
-  const { client, observe, restore } = fileDuPremierMessage();
+  const { client, observe, restore, duringClaim, pause, reads } =
+    fileDuPremierMessage();
   try {
     const { result } = observe();
     await waitFor(() => expect(result.current?.messages).toHaveLength(1));
     const key = channelQueueQueryOptions("c1").queryKey;
     // Un ajout concurrent est déjà visible à la réception de la prise.
     const autre = { ...premier, id: "ligne-2", attachments: [] };
+    duringClaim.push(autre);
     const avant = { messages: [premier, autre], working: false };
     const retard = Promise.withResolvers<void>();
     await act(async () => {
       client.setQueryData(key, avant);
-      const lecture = client
-        .fetchQuery({
-          queryKey: key,
-          queryFn: async () => {
-            await retard.promise;
-            return avant;
-          },
-        })
-        .catch(() => undefined);
+      pause.read = retard.promise;
+      const lecture = client.invalidateQueries({ queryKey: key });
       await result.current?.claim();
+      expect(client.getQueryData(key)?.messages).toEqual([autre]);
       retard.resolve();
       await lecture;
     });
+    expect(reads).toEqual([[premier.id], [premier.id], [autre.id]]);
     await waitFor(() =>
       expect(result.current?.messages.map((m) => m.id)).toEqual([autre.id]),
     );
@@ -481,29 +496,143 @@ test("une lecture ancienne ne rétablit pas la prise et un autre message identiq
   }
 });
 
+function ouvrirFil(client: QueryClient, fail: boolean) {
+  const sends: string[] = [];
+  function Fil() {
+    const queue = useServerQueue("c1", "fil", true);
+    const [history, setHistory] = useState<Message[]>([]);
+    return (
+      <ConversationView
+        channelId="c1"
+        queueWhileBusy
+        serverQueue={queue}
+        messages={history}
+        stopped={fail && history.length > 0 ? "Échec" : undefined}
+        onRetry={() => sends.push("Réessayer")}
+        onSubmit={async (draft) => {
+          sends.push(draft.text);
+          if (!draft.messageId) throw new Error("Envoi direct");
+          setHistory([
+            { id: draft.messageId, role: "user", content: draft.text },
+          ]);
+          if (fail && sends.length === 1) throw new Error("Coupure");
+        }}
+      />
+    );
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Fil />
+    </QueryClientProvider>,
+  );
+  return {
+    ...view,
+    sends,
+    retry: () => view.queryByRole("button", { name: /Réessayer|Retry/ }),
+  };
+}
+
 for (const recorded of [false, true]) {
-  test(`après une coupure, la file est relue si le message ${recorded ? "est" : "n'est pas"} dans l'historique`, async () => {
-    const { observe, reads, posts, restore } = fileDuPremierMessage(recorded);
+  test(`restitution puis relecture lentes : relance ${recorded ? "proposée pour le message enregistré" : "masquée pour le message rendu à la file"} seulement après réconciliation`, async () => {
+    const { client, pause, posts, reads, restore } =
+      fileDuPremierMessage(recorded);
+    const release = Promise.withResolvers<void>();
+    const read = Promise.withResolvers<void>();
+    pause.release = release.promise;
     try {
-      const { result } = observe();
-      await waitFor(() => expect(result.current?.messages).toHaveLength(1));
-      await act(async () => {
-        await result.current?.claim();
-      });
-      await waitFor(() => expect(result.current?.messages).toHaveLength(0));
-      await act(async () => {
-        await result.current?.finish("prise-1", false);
-      });
-      await waitFor(() =>
-        expect(result.current?.messages).toHaveLength(recorded ? 0 : 1),
-      );
+      const view = ouvrirFil(client, true);
+      await waitFor(() => expect(posts).toEqual(["claim", "release"]));
+      expect(view.retry()).toBeNull();
+      pause.read = read.promise;
+      await act(async () => release.resolve());
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(view.retry()).toBeNull();
+      await act(async () => read.resolve());
+      if (recorded) await waitFor(() => expect(view.retry()).not.toBeNull());
+      else {
+        await view.findByRole("button", { name: /Retirer|Remove/ });
+        expect(view.retry()).toBeNull();
+      }
+      expect(view.sends).toEqual([premier.text]);
       expect(posts).toEqual(["claim", "release"]);
       expect(reads).toEqual([[premier.id], recorded ? [] : [premier.id]]);
     } finally {
+      release.resolve();
+      read.resolve();
       restore();
     }
   });
 }
+
+for (const stage of ["claim", "settle", "release", "read"]) {
+  test(`sans notification, un ajout pendant ${stage} part dans l'ordre et une fois`, async () => {
+    const { client, pause, posts, reads, restore } = fileDuPremierMessage();
+    const held = Promise.withResolvers<void>();
+    const failed = stage === "release" || stage === "read";
+    const step = stage === "read" ? "release" : stage;
+    const release = Promise.withResolvers<void>();
+    if (stage === "read") pause.release = release.promise;
+    else pause[stage] = held.promise;
+    try {
+      const view = ouvrirFil(client, failed);
+      await waitFor(() => expect(posts).toContain(step));
+      if (stage === "read") {
+        pause.read = held.promise;
+        await act(async () => release.resolve());
+        await waitFor(() => expect(reads).toHaveLength(2));
+      }
+      await type(view.container, "Je relance");
+      await waitFor(() => expect(posts).toContain("add"));
+      expect(view.retry()).toBeNull();
+      expect(view.sends).toEqual(stage === "claim" ? [] : [premier.text]);
+      await act(async () => held.resolve());
+      await waitFor(() =>
+        expect(view.sends).toEqual([
+          premier.text,
+          failed ? `${premier.text}\nJe relance` : "Je relance",
+        ]),
+      );
+      await waitFor(() =>
+        expect(posts).toEqual(
+          stage === "claim"
+            ? ["claim", "add", "settle", "claim", "settle"]
+            : [
+                "claim",
+                failed ? "release" : "settle",
+                "add",
+                "claim",
+                "settle",
+              ],
+        ),
+      );
+    } finally {
+      release.resolve();
+      held.resolve();
+      restore();
+    }
+  });
+}
+
+test("une prise reçue après la déconnexion ne touche plus la file de la session suivante", async () => {
+  const { client, observe, posts, restore, pause } = fileDuPremierMessage();
+  const response = Promise.withResolvers<void>();
+  pause.claim = response.promise;
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const claim = result.current?.claim();
+    await waitFor(() => expect(posts).toEqual(["claim"]));
+    forgetOfflineOutbox();
+    response.resolve();
+    expect(await claim).toBeNull();
+    expect(
+      client.getQueryData(channelQueueQueryOptions("c1").queryKey)?.messages,
+    ).toEqual([premier]);
+  } finally {
+    response.resolve();
+    restore();
+  }
+});
 
 test("un envoi raté rend la prise au serveur, et l'onglet ne la reprend pas avant le tour suivant", async () => {
   const claim: ServerClaim = {

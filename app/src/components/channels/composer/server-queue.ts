@@ -19,6 +19,7 @@ import {
 import { channelQueueQueryOptions } from "@/lib/channels/queries";
 import { newId } from "@/lib/new-id";
 import type { ComposerDraft } from "./draft";
+import { outboxSession } from "./offline-outbox";
 import type { QueuedMessage } from "./queue";
 
 /**
@@ -208,6 +209,7 @@ export function useServerQueue(
   threadId: string,
   enabled: boolean,
 ): ServerQueue | undefined {
+  const session = outboxSession();
   const queryClient = useQueryClient();
   const options = channelQueueQueryOptions(channelId);
   const queue = useQuery({ ...options, enabled });
@@ -242,17 +244,21 @@ export function useServerQueue(
       await remove.mutateAsync({ channelId, id });
     },
     claim: async () => {
+      if (session !== outboxSession()) return null;
       const claimed = await claimQueue(channelId);
+      if (session !== outboxSession()) return null;
       if (!claimed) {
         // Un autre onglet a pu les prendre, ou un tour commencer entre-temps.
-        void queryClient.invalidateQueries(filters);
+        await queryClient.invalidateQueries(filters);
         return null;
       }
       // #1103 : la prise confirme quelles lignes ont quitté la file, même si
       // l'évènement WebSocket manque. Une lecture plus ancienne ne doit pas les
       // rétablir. Plusieurs lignes peuvent avoir les mêmes mots ou partager un tour.
       const sent = new Set(claimed.messages.map((message) => message.id));
+      const reading = queryClient.isFetching(filters) > 0;
       await queryClient.cancelQueries(filters);
+      if (session !== outboxSession()) return null;
       queryClient.setQueryData(
         options.queryKey,
         (current) =>
@@ -263,15 +269,19 @@ export function useServerQueue(
             ),
           },
       );
+      // La lecture annulée pouvait aussi annoncer un ajout pendant la prise.
+      if (reading) void queryClient.invalidateQueries(filters);
       return { messageId: claimed.messageId, draft: claimedDraft(claimed) };
     },
     finish: async (messageId, settled) => {
+      if (session !== outboxSession()) return;
       try {
         await finishQueueClaim(channelId, messageId, settled);
       } finally {
         // Même si l'accusé s'est perdu, le serveur sait si un échec a rendu
         // ces lignes à la file ou si le message est déjà dans l'historique.
-        void queryClient.invalidateQueries(filters);
+        if (session === outboxSession())
+          await queryClient.invalidateQueries(filters);
       }
     },
   };
