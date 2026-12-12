@@ -29,6 +29,24 @@ Ce guide a trois parties, une par public :
 
 L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md).
 
+## Après une réunion, diffuser un compte rendu de Docs
+
+Avant de demander un brouillon, confirmez qui peut recevoir le compte rendu, copies comprises.
+Une présence à la réunion, un prénom ou une adresse interne ne suffisent pas. Vérifiez ensuite
+dans Docs que chaque destinataire peut ouvrir le document. Votre propre accès ne le garantit pas.
+
+En cas de doute, gardez le document privé et demandez d’attendre. Si une carte est déjà ouverte,
+refusez la proposition. Pour transmettre un extrait, faites approuver séparément le texte exact
+et la liste des destinataires avant de préparer un nouveau brouillon. N’ajoutez ni pièce jointe
+ni droit d’accès par défaut. Répondre à une question ou valider un brouillon n’autorise aucun envoi.
+
+La mention **Accès Docs non vérifié** apparaît sur les cartes de brouillon de Messagerie et
+d’Outlook et sur la carte d’envoi de Messagerie quand Escouade reconnaît dans le message un lien
+vers un document de votre instance Docs. Escouade n’ouvre pas le lien pour ce contrôle. Un lien
+indirect peut passer inaperçu et une règle peut permettre de créer un brouillon sans carte.
+Même sans rappel, revérifiez les droits avant l’envoi, surtout après une interruption.
+Pour une réponse Outlook, vérifiez aussi les adresses dans le brouillon ouvert dans Outlook.
+
 ## État du produit
 
 Escouade est en cours de construction. Chaque page signale ce qui est **disponible** et ce qui est

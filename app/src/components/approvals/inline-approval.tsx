@@ -435,6 +435,7 @@ export function InlineApproval({
                 ? {
                     children: (
                       <ApprovalDetails
+                        linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}
                         args={request.action.args}
                         target={request.action.target}

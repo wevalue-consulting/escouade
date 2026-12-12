@@ -10,6 +10,7 @@ import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
 import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
+import { laSuiteFor } from "../plugins/catalogue";
 import type { GristOrganizationsOf } from "./grist-update";
 import type { ReviewModel } from "./policy";
 import { createApprovalQuestions, type PersonQuestion } from "./questions";
@@ -200,6 +201,10 @@ export function createServerApprovalService(deps: {
         signal: new AbortController().signal,
       });
     },
-    { review: deps.review, gristOrganizationsOf: deps.gristOrganizationsOf },
+    {
+      review: deps.review,
+      gristOrganizationsOf: deps.gristOrganizationsOf,
+      docsOrigin: laSuiteFor()?.docsOrigin,
+    },
   );
 }

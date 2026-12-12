@@ -77,6 +77,7 @@ export type ApprovalInboxData = {
       args: unknown;
       target: unknown;
       notionDestination?: unknown;
+      linksToDocs?: boolean;
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {

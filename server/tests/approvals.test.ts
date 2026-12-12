@@ -701,6 +701,84 @@ test("owner inbox exposes sanitized context and rejects another owner's decision
   });
 });
 
+test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divulguer le lien", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const path = "/docs/38d0e636-d756-438b-9888-d9ba1cd21b97/";
+  const link = origin + path;
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    { docsOrigin: origin },
+  );
+  const open = async (toolRef: string, args: Record<string, unknown>) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef,
+        args,
+        target: null,
+        continuation: { ...context, toolCallId: crypto.randomUUID(), args },
+      }),
+    );
+  const draft = "messagerie/create_draft";
+  const long = await open(draft, {
+    to: ["ines@atlas.test"],
+    cc: ["marc@atlas.test"],
+    body: `${"x".repeat(2200)} ${link}?token=confidentiel`,
+  });
+  const first = await service.inbox("owner");
+  expect(first.requests[0]?.action).toMatchObject({
+    linksToDocs: true,
+    args: { to: ["ines@atlas.test"], cc: ["marc@atlas.test"] },
+  });
+  expect(JSON.stringify(first)).not.toContain(origin);
+  expect(JSON.stringify(first)).not.toContain("confidentiel");
+  expect(await service.inbox("owner")).toEqual(first);
+  expect((await service.inbox("intruder")).requests).toEqual([]);
+  expect((await store.get("owner", long.id)).action).toEqual(long.action);
+  const unconfigured = serviceModule.createApprovalService(store);
+  expect(
+    (await unconfigured.inbox("owner")).requests[0]?.action,
+  ).not.toHaveProperty("linksToDocs");
+  await store.decide("owner", long.id, "deny");
+  const reply = await open("microsoft-365/create_draft", {
+    replyToMessageId: "AB12",
+    body: `Lire (${link}#titre).`,
+  });
+  const send = await open("messagerie/send_mail", {
+    body: `Voir https://DOCS.atlas.test:443${path}?page=2`,
+  });
+  await open("another/create_draft", { body: link });
+  await open(draft, {
+    subject: link,
+    to: [link],
+    cc: [link],
+    linksToDocs: true,
+    body: "Bonjour",
+  });
+  for (const body of [
+    null,
+    { url: link },
+    `http://docs.atlas.test${path}`,
+    `https://docs.atlas.test.evil.test${path}`,
+    `${origin}:8443${path}`,
+    `https://user@docs.atlas.test${path}`,
+    `${link}autre`,
+    `${origin}/docs/invalide/`,
+    "https://[",
+    `https://autre.test/?url=${link}`,
+    `texte${link}`,
+    "https://autre.test/ ".repeat(1001) + link,
+  ])
+    await open(draft, { body });
+  const { requests } = await service.inbox("owner");
+  expect(requests.filter((r) => r.action.linksToDocs).map((r) => r.id)).toEqual(
+    [reply.id, send.id],
+  );
+});
+
 test("la boîte et la fin des reprises Grist exigent l'organisation exacte, y compris pour les anciennes cartes", async () => {
   const store = storeFixture();
   const open = (toolCallId: string, gristOrganizationId?: string) =>
