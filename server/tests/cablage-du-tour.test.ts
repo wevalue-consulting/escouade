@@ -128,6 +128,7 @@ describe("la coordination d'un tour", () => {
     const parents: SubagentParent[] = [];
     const appels: unknown[][] = [];
     const coordination = coordinationDuTour({
+      consultationTurnTimeoutMs: 456,
       coordinationForActor: (actorId, initiator, depth) => async (botId) => {
         appels.push([actorId, initiator, depth, botId]);
         return [RELAIS];
@@ -177,6 +178,23 @@ describe("la coordination d'un tour", () => {
       rootTaskId: "tache-1",
       initiator: PERSON_INITIATOR,
     });
+  });
+
+  test("seul un tour marqué par le serveur reçoit le délai des consultations", async () => {
+    const { parents, coordination } = banc();
+    const outils = coordination(
+      "personne-1",
+      PERSON_INITIATOR,
+      undefined,
+      undefined,
+      (input) => input === INPUT,
+    );
+    await outils("chef-equipe", INPUT);
+    await outils("chef-equipe", { ...INPUT });
+    expect(parents.map((parent) => parent.consultationTurnTimeoutMs)).toEqual([
+      456,
+      undefined,
+    ]);
   });
 
   test("une consultation n'a aucune coordination, pas même un sous-agent", async () => {

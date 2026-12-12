@@ -2536,6 +2536,7 @@ const actorAgentResolver = createActorAgentResolver({
   handoffForActor: coordinationDuTour({
     coordinationForActor: (actorId, initiator, depth) =>
       coordinationForActor(actorId, initiator, depth),
+    consultationTurnTimeoutMs: config.consultationTurnTimeoutMs,
     sousAgentPour: (parent) => subagents.toolForRun(parent),
     lignee: (actorId, forwardedProps) =>
       productTelemetry.lineageOf(actorId, forwardedProps),

@@ -26,6 +26,7 @@ import {
   propsAvecChaine,
   sansChaine,
 } from "../agents/chaine";
+import { retraitDeConsultation } from "../agents/retrait-consultation";
 import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
 import { documentIdSegment } from "../plugins/lasuite-docs";
@@ -686,7 +687,17 @@ export function createApprovalService(
         ...(outcome ? { policy: outcome } : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
-      const request = await store.open(action, replacesGristRequestId);
+      const retrait = retraitDeConsultation(action);
+      const request = await store.open(action, replacesGristRequestId, retrait);
+      // Une consultation ne reçoit jamais d'accord. Même retirée dès l'insertion,
+      // la demande doit arrêter le spécialiste et rendre la main au demandeur (#1180).
+      if (retrait)
+        throw new HeadlessToolSuspension("This action requires approval.", {
+          kind: "approval",
+          approvalId: request.id,
+          requestId: request.id,
+          continuation: action.continuation,
+        });
       if (request.decision === "handled")
         return { replay: HANDLED_BY_PERSON, complete: async () => undefined };
       if (request.result) {

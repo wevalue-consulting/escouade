@@ -212,6 +212,7 @@ function banc(
     asksEveryStep?: boolean;
     deleted?: boolean;
     maintenant?: () => number;
+    monotone?: () => number;
     limites?: { consultationTimeoutMs: number; consultationMarginMs: number };
     /** Escouade (#152) : un registre qui refuse d'écrire. */
     registreEnPanne?: boolean;
@@ -277,6 +278,7 @@ function banc(
       ? {
           consultation: {
             equipes: equipe.equipes,
+            monotone: options.monotone,
             ...(options.maintenant ? { maintenant: options.maintenant } : {}),
             ...(options.limites ? { limites: options.limites } : {}),
             registre: {
@@ -623,6 +625,219 @@ describe("le tour du collègue consulté", () => {
       threadId: expect.any(String),
       steps: 0,
     } as unknown as SubagentResult);
+  });
+});
+
+const NAVIGATEUR: SubagentParent = {
+  ...PARENT,
+  initiator: { kind: "person" },
+  consultationTurnTimeoutMs: 10_000,
+};
+
+describe("l'attente des consultations du navigateur (#1180)", () => {
+  const reponse = (texte: string) => {
+    const resultat = lu(texte);
+    if (!("answer" in resultat)) throw new Error(texte);
+    return resultat.answer;
+  };
+
+  test("additionne les consultations successives, exclut les pauses, les refus et les copies du demandeur", async () => {
+    let horloge = 0;
+    const { subagents, construits, lignes } = banc({
+      monotone: () => horloge,
+      conduite: (id) => (agent, observer) => {
+        horloge += id === CHEF ? 120_000 : 5_000;
+        repond(agent, observer);
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    await execute(outil, appel("inconnu"));
+    expect(reponse(await execute(outil, appel()))).toContain(CHEF);
+    const premiere = reponse(await execute(outil, appel("veille")));
+    expect(premiere).toContain("Réponse de veille.");
+    horloge += 200_000;
+    expect(reponse(await execute(outil, appel(CHEF)))).toContain(CHEF);
+    const seconde = lu(await execute(outil, appel("subventions")));
+    // Réponse arrivée pile à la limite, avant le réveil du minuteur.
+    expect(seconde).toMatchObject({
+      error: echecs.attenteEpuisee("Subventions").modele,
+    });
+    expect(seconde).not.toHaveProperty("answer");
+    expect(seconde.personne).not.toContain("minutes");
+    expect(await execute(outil, appel("veille"))).toBe(
+      refusEcrit(echecs.attenteEpuisee("Veille")),
+    );
+    expect(construits).toHaveLength(4);
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual([
+      undefined,
+      "timeout",
+    ]);
+    // Un nouveau tour du même fil et un autre compte ont chacun leur compteur.
+    for (const parent of [
+      { ...NAVIGATEUR, runId: "reprise" },
+      { ...NAVIGATEUR, actorId: "autre" },
+      PARENT,
+    ]) {
+      const reprise = subagents.toolForRun(parent);
+      expect(reponse(await execute(reprise, appel("veille")))).toContain(
+        "Réponse de veille.",
+      );
+    }
+  });
+
+  test("deux consultations qui se chevauchent ne comptent qu'une fois, le registre conserve leurs durées", async () => {
+    let horloge = 0;
+    const enCours = Promise.withResolvers<() => void>();
+    const { subagents, lignes } = banc({
+      monotone: () => horloge,
+      maintenant: () => horloge,
+      conduite: (id) => (agent, observer) => {
+        if (id === "veille") enCours.resolve(() => repond(agent, observer));
+        else {
+          horloge += 5_000;
+          repond(agent, observer);
+        }
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    const premiere = execute(outil, appel("veille"));
+    const terminer = await enCours.promise;
+    horloge = 2_000;
+    expect(reponse(await execute(outil, appel("subventions")))).toContain(
+      "subventions",
+    );
+    horloge = 8_000;
+    terminer();
+    expect(reponse(await premiere)).toContain("veille");
+    expect(lignes.map((ligne) => ligne.payload.durationMs)).toEqual([
+      5_000, 8_000,
+    ]);
+    // Il reste deux secondes, bien que chaque consultation ait sa propre consommation.
+    expect(lu(await execute(outil, appel("subventions")))).toMatchObject({
+      error: echecs.attenteEpuisee("Subventions").modele,
+    });
+    expect(lignes).toHaveLength(3);
+  });
+
+  test("coupe ensemble les consultations en vol et refuse la suivante avant admission, même si les fournisseurs ignorent l'arrêt", async () => {
+    let horloge = 0;
+    const pretes = Promise.withResolvers<void>();
+    const terminaisons: (() => void)[] = [];
+    let arrets = 0;
+    const { subagents, admissions, lignes, retires } = banc({
+      monotone: () => horloge,
+      conduite: () => (agent, observer) => {
+        agent.onAbort = () => {
+          arrets += 1;
+        };
+        terminaisons.push(() => repond(agent, observer));
+        if (terminaisons.length === 2) pretes.resolve();
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    const resultats = Promise.all(
+      ["veille", "subventions"].map((id) => execute(outil, appel(id))),
+    );
+    await pretes.promise;
+    horloge = 10_001;
+    expect(await execute(outil, appel("veille"))).toBe(
+      refusEcrit(echecs.attenteEpuisee("Veille")),
+    );
+    expect(admissions).toHaveLength(2);
+    for (const resultat of await resultats) {
+      expect(lu(resultat)).toMatchObject({
+        error: expect.stringContaining("délai commun"),
+      });
+      expect(resultat).not.toContain("Réponse de");
+    }
+    expect(arrets).toBe(2);
+    expect(retires).toHaveLength(2);
+    for (const terminer of terminaisons) terminer();
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual([
+      "timeout",
+      "timeout",
+    ]);
+  });
+
+  test("l'expiration pendant la préparation empêche le départ du modèle", async () => {
+    let horloge = 0;
+    const { subagents, entrees } = banc({
+      monotone: () => horloge,
+      construction: async () => {
+        horloge += 10_000;
+      },
+    });
+    const resultat = lu(
+      await execute(subagents.toolForRun(NAVIGATEUR), appel("veille")),
+    );
+    expect(resultat).toMatchObject({
+      error: echecs.attenteEpuisee("Veille").modele,
+    });
+    expect(entrees).toHaveLength(0);
+  });
+
+  test("l'arrêt de la personne garde la priorité à la limite de durée", async () => {
+    let horloge = 0;
+    const arret = new AbortController();
+    const { subagents, lignes } = banc({
+      monotone: () => horloge,
+      conduite: () => (agent, observer) => {
+        sArreteQuandOnLArrete(agent, observer);
+        horloge = 10_000;
+        arret.abort();
+      },
+    });
+    await expect(
+      Promise.resolve(
+        subagents.toolForRun(NAVIGATEUR).execute(appel("veille"), {
+          toolCallId: "appel-arrete",
+          signal: arret.signal,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual(["stopped"]);
+  });
+
+  test("une réponse après le délai individuel plus court est écartée, sans fermer les consultations", async () => {
+    let horloge = 0;
+    const { subagents } = banc({
+      monotone: () => horloge,
+      limites: { consultationTimeoutMs: 2_000, consultationMarginMs: 1_000 },
+      conduite: (id) => (agent, observer) => {
+        if (id === "veille") horloge += 3_000;
+        repond(agent, observer);
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    expect(lu(await execute(outil, appel("veille")))).toMatchObject({
+      error: echecs.delai("Veille", false).modele,
+    });
+    expect(reponse(await execute(outil, appel("subventions")))).toContain(
+      "subventions",
+    );
+  });
+
+  test("le délai individuel reste applicable et le réveil commun suffit à stopper un flux silencieux", async () => {
+    for (const commun of [true, false]) {
+      const { subagents, lignes } = banc({
+        conduite: () => sArreteQuandOnLArrete,
+        limites: {
+          consultationTimeoutMs: commun ? 60_000 : 80,
+          consultationMarginMs: 1_000,
+        },
+      });
+      const outil = subagents.toolForRun({
+        ...NAVIGATEUR,
+        consultationTurnTimeoutMs: commun ? 80 : 60_000,
+      });
+      const resultat = lu(await execute(outil, appel("veille")));
+      expect(resultat).toMatchObject({
+        error: commun
+          ? echecs.attenteEpuisee("Veille").modele
+          : echecs.delai("Veille", false).modele,
+      });
+      expect(lignes[0]?.payload.reason).toBe("timeout");
+    }
   });
 });
 
@@ -1013,6 +1228,32 @@ describe("la consultation au registre", () => {
     ];
     observer.complete();
   };
+
+  test("la validation est retirée sans reprise, même quand l'expiration masque la suspension", async () => {
+    for (const expiration of [false, true]) {
+      let horloge = 0;
+      const { subagents, lignes, retires } = banc({
+        monotone: () => horloge,
+        conduite: () => (agent, observer) => {
+          if (expiration) horloge = 10_000;
+          arreteAvantUneLecture(agent, observer);
+        },
+      });
+      const outil = subagents.toolForRun(NAVIGATEUR);
+      const resultat = lu(await execute(outil, appel("veille")));
+      expect(lignes[0]?.payload.reason).toBe(
+        expiration ? "timeout" : "approval_needed",
+      );
+      expect(retires).toHaveLength(1);
+      if (expiration) {
+        expect(resultat).not.toHaveProperty("handedBack");
+        expect(JSON.stringify(resultat)).not.toContain("durand");
+      } else
+        expect(resultat).toMatchObject({
+          handedBack: { tool: "mcp__notion__notion-fetch" },
+        });
+    }
+  });
 
   test("arrêtée avant une lecture à valider : raison approval_needed, avec l'outil", async () => {
     const { subagents, lignes } = banc({

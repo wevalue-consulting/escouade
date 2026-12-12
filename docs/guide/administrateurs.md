@@ -531,6 +531,26 @@ atteinte arrête le tour. Un tour de reprise a son propre compteur. Ce réglage 
 ni les consultations d'autres collègues IA ni le coût total de la demande. Les jetons
 du dernier appel interrompu peuvent manquer au bilan.
 
+**Limiter l'attente des collègues consultés** (#1180). Dans le `.env` du serveur, réglez
+`CONSULTATION_TURN_TIMEOUT_MS` en millisecondes entières puis redémarrez le serveur.
+La valeur `0` ou l'absence de réglage désactive la limite commune. Chaque consultation
+conserve son propre délai, même s'il est plus court.
+
+Escouade compte le temps pendant lequel au moins une consultation de collègue nommé est
+en cours, après vérification des droits. Deux consultations de quatre secondes lancées
+ensemble comptent pour quatre secondes. Lancées l'une après l'autre, elles comptent pour
+huit secondes. Les pauses entre les consultations ne comptent pas. Chaque appel consomme
+ses propres jetons, même en parallèle.
+
+Quand ce délai est écoulé, Escouade arrête les consultations en cours et refuse toute
+nouvelle consultation de ce tour. Le collègue qui les a demandées peut encore répondre
+avec les éléments déjà reçus et signaler ce qui manque. La préparation, la fermeture
+des opérations et la synthèse peuvent prolonger le temps de réponse affiché.
+
+La limite s'applique à un seul tour du navigateur. Une reprise a son propre compteur.
+Les tâches de fond, les copies du collègue demandeur et le délai de son modèle restent
+inchangés. Mesurez la durée et la qualité sur vos parcours avant de choisir une limite.
+
 **Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
 n'a écrite :
 
@@ -2021,13 +2041,18 @@ recherche sur le web (Veille ne cherche pas sur le web pendant une consultation)
 relais, ni consultation. Cette liste est appliquée deux fois : aux outils proposés, revérifiés à
 chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
 coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
-`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
-demande est retirée : la personne ne reçoit pas de carte de validation, et le collègue qui consulte lui dit
-qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
-proposition.
+`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste.
+Escouade enregistre la demande déjà retirée, même si son enregistrement finit après l'arrêt
+du tour. Aucune carte à valider, notification ou reprise n'est créée. Le registre conserve
+une trace `approval.withdrawn` attribuée à la consultation. Pour confier la lecture directement
+au spécialiste, la personne peut utiliser « Demander à » sur la carte de consultation.
 
 **Limites.**
 
+- Cinq appels aux applications peuvent avancer en parallèle dans un tour, consultations
+  comprises. Les autres attendent en gardant leur fil et leurs propres droits. Une lecture
+  identique peut être réutilisée par les copies du même collègue pour la même personne.
+  Un autre collègue doit effectuer sa propre lecture avec ses règles de validation.
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
   Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
@@ -2035,6 +2060,8 @@ proposition.
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
   alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le collègue qui consulte dit
   dans le même tour qui n'a pas répondu.
+- Dans le navigateur, `CONSULTATION_TURN_TIMEOUT_MS` permet aussi de limiter l'attente de
+  l'ensemble des consultations d'un tour. Ce délai commun est désactivé par défaut.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 
@@ -2066,8 +2093,8 @@ forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un
 peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
 pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
 pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant une lecture à valider,
-la consultation écrit sa ligne avant de retirer sa demande : un retrait qui échoue ne la prive pas
-de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
+la consultation écrit sa ligne avant le retrait de secours des demandes encore ouvertes.
+Un échec de ce retrait ne la prive pas de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
 **Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
 paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses

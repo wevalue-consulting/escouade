@@ -539,6 +539,8 @@ export type ApprovalStore = {
   open(
     action: ApprovalAction,
     replacesGristRequestId?: string,
+    /** Réservé au serveur. Consigner une consultation sans jamais offrir de décision. */
+    retraitConsultation?: string,
   ): Promise<ApprovalRecord>;
   get(ownerUserId: string, id: string): Promise<ApprovalRecord>;
   list(ownerUserId: string): Promise<ApprovalRecord[]>;

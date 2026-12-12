@@ -173,17 +173,21 @@ export function createApprovalStore(
         .orderBy(desc(approvalRequests.createdAt))
         .limit(SERVED_LIKE_LIMIT);
     },
-    async open(action, replacesGristRequestId) {
+    async open(action, replacesGristRequestId, retrait) {
+      // Une consultation ne demande jamais de décision à la personne. Son arrêt peut
+      // précéder cette transaction, même si le retrait a déjà parcouru les demandes.
+      // Conserver la trace directement retirée, sans instant où elle serait décidable.
       return database.transaction(async (tx) => {
         // A request the policy gate opened was opened because something asked for the person; a
         // saved "always" rule was already weighed there and must not approve it behind that.
-        const [rule] = action.policy
-          ? []
-          : await tx
-              .select()
-              .from(approvalRules)
-              .where(ruleScope(action))
-              .limit(1);
+        const [rule] =
+          retrait || action.policy
+            ? []
+            : await tx
+                .select()
+                .from(approvalRules)
+                .where(ruleScope(action))
+                .limit(1);
         const [opened] = await tx
           .insert(approvalRequests)
           .values({
@@ -193,12 +197,30 @@ export function createApprovalStore(
             toolCallId: action.toolCallId,
             actionDigest: action.actionDigest,
             action,
-            status: rule ? "approved" : "pending",
+            status: retrait ? "denied" : rule ? "approved" : "pending",
             decision: rule ? "allow_always" : null,
-            decidedAt: rule ? sql`now()` : null,
+            decidedAt: retrait || rule ? sql`now()` : null,
+            ...(retrait
+              ? { result: { content: retrait, error: retrait } }
+              : {}),
           })
           .onConflictDoNothing()
           .returning({ id: approvalRequests.id });
+        // Une seule trace, même si deux ouvertures du même appel se chevauchent.
+        if (opened && retrait)
+          await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+            eventType: "approval.withdrawn",
+            targetType: "approval",
+            targetId: opened.id,
+            actorUserId: action.actorId,
+            initiator: action.continuation?.initiator,
+            payload: {
+              bot: action.botId,
+              tool: action.toolRef,
+              reason: retrait,
+              ...chaineDe(action),
+            },
+          });
         if (opened && replacesGristRequestId)
           await replaceLegacyGristUpdate(tx, action, replacesGristRequestId);
         const [row] = await tx
