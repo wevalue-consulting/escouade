@@ -359,3 +359,115 @@ test("chaque occupation annoncée doit correspondre au statut du détail de cett
   expect(simultanes.isError).toBe(false);
   expect(simultanes.text).toContain("08:00:00.000Z →");
 });
+
+test("un statut nul ne libère pas l'intervalle et ne masque pas les autres horaires", async () => {
+  for (const champ of [{ showAs: null }, { isCancelled: null }]) {
+    agenda = { value: [{ ...occupe, ...champ }] };
+    const liste = await callTool(connexion, "list_events", fenetre);
+    expect(liste.isError).toBe(false);
+    expect(liste.text).toContain("08:30:00");
+    const slots = await callTool(connexion, "find_free_slots", {
+      ...fenetre,
+      durationMinutes: 30,
+    });
+    expect(slots.text).toContain("08:00:00.000Z →");
+    expect(slots.text).not.toContain("08:30:00.000Z →");
+  }
+});
+
+test("les statuts de Graph avec majuscule et le statut nul restent bloquants", async () => {
+  agenda = vide;
+  for (const [status, availabilityView] of [
+    ["Busy", "02"],
+    ["Tentative", "01"],
+    ["Oof", "03"],
+    [null, undefined],
+  ]) {
+    const personne = {
+      scheduleId: destinataire,
+      scheduleItems: [{ ...occupe, status }],
+    };
+    invites = { value: [{ ...personne, availabilityView }] };
+    const slots = await callTool(connexion, "find_free_slots", {
+      ...fenetre,
+      attendees: [destinataire],
+      durationMinutes: 30,
+    });
+    expect(slots.text).toContain("08:00:00.000Z →");
+    expect(slots.text).not.toContain("08:30:00.000Z →");
+    const contradictoire = await verifier(vide, {
+      value: [
+        { ...personne, availabilityView: status === "Busy" ? "01" : "02" },
+      ],
+    });
+    expect(contradictoire.isError).toBe(true);
+  }
+});
+
+test("une liste incomplète garde le rang demandé de la personne en erreur, sans adresse", async () => {
+  const refus = {
+    scheduleId: destinataire.toUpperCase(),
+    error: { message: "texte externe" },
+  };
+  const manquant = "lea@atlas.test";
+  const illisible = {
+    scheduleId: manquant,
+    scheduleItems: [{ start: occupe.start }],
+  };
+  for (const reponse of [
+    { value: [refus] },
+    { value: [refus], "@odata.count": 2 },
+    { value: [refus, illisible] },
+    { value: [illisible, refus] },
+  ]) {
+    const result = await verifier(vide, reponse, [manquant, destinataire]);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("attendee #2");
+    expect(result.text).not.toContain("→");
+    expect(result.text).not.toContain("@");
+    expect(result.text).not.toContain("texte externe");
+  }
+});
+
+test("une autre période ne prouve aucune disponibilité, un chevauchement reste valable", async () => {
+  const avant = { start: date("07:00:00"), end: date("07:45:00") };
+  const apres = { start: date("09:15:00"), end: date("10:00:00") };
+  for (const horaire of [avant, apres]) {
+    expect((await verifier({ value: [horaire] })).isError).toBe(true);
+    expect((await callTool(connexion, "list_events", fenetre)).isError).toBe(
+      true,
+    );
+    const reponse = await verifier(vide, {
+      value: [{ scheduleId: destinataire, scheduleItems: [horaire] }],
+    });
+    expect(reponse.isError).toBe(true);
+  }
+  const chevauche = { start: avant.start, end: apres.end };
+  const inclus = await verifier({ value: [chevauche] });
+  expect(inclus.isError).toBe(false);
+  expect(inclus.text).not.toContain("→");
+});
+
+test("une fin après la demi-heure, même de moins d'une milliseconde, la bloque", async () => {
+  for (const fraction of ["0000000", "0000001"]) {
+    const reunion = {
+      start: date("08:00:00"),
+      end: date(`08:30:00.${fraction}`),
+    };
+    for (const invite of [false, true]) {
+      agenda = invite ? vide : { value: [reunion] };
+      invites = {
+        value: [{ scheduleId: destinataire, scheduleItems: [reunion] }],
+      };
+      const slots = await callTool(connexion, "find_free_slots", {
+        ...fenetre,
+        durationMinutes: 30,
+        attendees: invite ? [destinataire] : [],
+      });
+      expect(slots.isError).toBe(false);
+      expect(slots.text.includes("08:30:00.000Z →")).toBe(
+        fraction === "0000000",
+      );
+    }
+  }
+});

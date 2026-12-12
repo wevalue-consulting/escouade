@@ -14,12 +14,21 @@ const utc = z.object({
 
 const period = z.object({ start: utc, end: utc });
 type Period = z.infer<typeof period>;
-export function interval({ start, end }: Period): [number, number] {
-  return [Date.parse(`${start.dateTime}Z`), Date.parse(`${end.dateTime}Z`)];
+const millis = (value: string) => Date.parse(`${value}Z`);
+function ordered({ start, end }: Period) {
+  return millis(start.dateTime) < millis(end.dateTime);
 }
-function ordered(p: Period) {
+export function interval({ start, end }: Period): [number, number] {
+  // Graph fournit jusqu'à sept décimales. Date.parse en tronque quatre.
+  // Une fin à 08:30:00.0000001 occupe encore le début du créneau de 08:30.
+  const remainder = /\.\d{3}0*[1-9]/.test(end.dateTime);
+  return [millis(start.dateTime), millis(end.dateTime) + (remainder ? 1 : 0)];
+}
+
+function inWindow(p: Period, start: number, end: number) {
   const [from, to] = interval(p);
-  return from < to;
+  // Tolérer une borne commune et les événements qui débordent de la fenêtre.
+  return from <= end && to >= start;
 }
 
 // Graph peut rendre null pour les champs descriptifs d'une invitation.
@@ -38,16 +47,16 @@ const event = period
     location: metadata(z.object({ displayName: label })),
     organizer: metadata(recipient),
     attendees: metadata(z.array(recipient)),
-    showAs: z.string().optional(),
-    isCancelled: z.boolean().optional(),
+    showAs: z.string().nullish(),
+    isCancelled: z.boolean().nullish(),
     webLink: label,
   })
   .refine(ordered);
 
 const count = z.int().nonnegative().optional();
-const page = z
-  .object({
-    value: z.array(z.unknown()),
+const collection = z.object({ value: z.array(z.unknown()) });
+const page = collection
+  .extend({
     "@odata.count": count,
     "@odata.nextLink": z.string().trim().min(1).nullish(),
     error: z.null().optional(),
@@ -61,13 +70,17 @@ const page = z
 
 export type CalendarEvent = z.infer<typeof event>;
 
-export function calendarPage(response: unknown) {
+export function calendarPage(response: unknown, start: Date, end: Date) {
   const result = page.safeParse(response);
   if (!result.success) return null;
   const events: CalendarEvent[] = [];
   for (const raw of result.data.value) {
     const parsed = event.safeParse(raw);
-    if (!parsed.success) return null;
+    if (
+      !parsed.success ||
+      !inWindow(parsed.data, start.getTime(), end.getTime())
+    )
+      return null;
     events.push(parsed.data);
   }
   return { events, more: !!result.data["@odata.nextLink"] };
@@ -83,7 +96,25 @@ const schedule = z.object({
   "scheduleItems@odata.nextLink": z.null().optional(),
   availabilityView: z.string().nullish(),
 });
-const item = period.extend({ status: z.string().optional() }).refine(ordered);
+// Une réponse incomplète interdit le calcul, mais une erreur attribuable
+// reste utile. Le registre conserve le message d'échec, donc uniquement
+// le rang de la personne dans la demande, jamais son adresse ni l'écho Graph.
+const reportedError = schedule.pick({ scheduleId: true, error: true });
+export function unavailableAttendees(response: unknown, requested: string[]) {
+  const result = collection.safeParse(response);
+  if (!result.success || result.data.value.length > requested.length) return [];
+  const failed = new Set<string>();
+  for (const raw of result.data.value) {
+    const person = reportedError.safeParse(raw);
+    if (person.success && person.data.error)
+      failed.add(person.data.scheduleId.toLowerCase());
+  }
+  return requested.flatMap((address, i) =>
+    failed.has(address.toLowerCase()) ? [i + 1] : [],
+  );
+}
+
+const item = period.extend({ status: z.string().nullish() }).refine(ordered);
 
 // Chaque code non nul doit être expliqué par un événement du même statut
 // chez cette personne. Graph regroupe le travail ailleurs et le temps libre
@@ -104,7 +135,7 @@ function consistent(
   for (const [status, code] of Object.entries(viewCodes)) {
     if (!view.includes(code)) continue;
     const ranges = entries
-      .filter((entry) => entry.status === status)
+      .filter((entry) => entry.status?.toLowerCase() === status)
       .map(interval)
       .sort(([a], [b]) => a - b);
     let index = 0;
@@ -138,6 +169,9 @@ export function calendarBusy(
     requested.map((address) => [address.toLowerCase(), address]),
   );
   if (askedById.size !== requested.length) return null;
+  // graphDateTime envoie les bornes à la seconde.
+  const start = Math.floor(span.start.getTime() / 1000) * 1000;
+  const end = Math.floor(span.end.getTime() / 1000) * 1000;
   const seen = new Set<string>();
   const busy: [number, number][] = [];
   const unknown: (string | undefined)[] = [];
@@ -160,20 +194,13 @@ export function calendarBusy(
     const entries: z.infer<typeof item>[] = [];
     for (const entry of person.scheduleItems) {
       const read = item.safeParse(entry);
-      if (!read.success) return null;
+      if (!read.success || !inWindow(read.data, start, end)) return null;
       if (read.data.status !== "free") entries.push(read.data);
     }
-    // graphDateTime envoie les bornes à la seconde.
     const view = person.availabilityView;
     if (
       view === null ||
-      (view !== undefined &&
-        !consistent(
-          view,
-          Math.floor(span.start.getTime() / 1000) * 1000,
-          Math.floor(span.end.getTime() / 1000) * 1000,
-          entries,
-        ))
+      (view !== undefined && !consistent(view, start, end, entries))
     )
       return null;
     for (const entry of entries) busy.push(interval(entry));

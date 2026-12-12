@@ -54,6 +54,7 @@ import {
   calendarBusy,
   calendarPage,
   interval,
+  unavailableAttendees,
   VIEW_MINUTES,
 } from "./microsoft-calendar";
 import {
@@ -810,7 +811,11 @@ async function eventsBetween(
     prefer: 'outlook.timezone="UTC"',
   });
   if (!result.ok) return result;
-  const page = calendarPage(await calendarResponse(result.response));
+  const page = calendarPage(
+    await calendarResponse(result.response),
+    start,
+    end,
+  );
   if (!page)
     return {
       ok: false,
@@ -1268,15 +1273,17 @@ async function appeler(
         },
       );
       if (!schedule.ok) return failure(schedule.message);
-      const calendars = calendarBusy(
-        await calendarResponse(schedule.response),
-        people.list,
-        span,
-      );
-      if (!calendars)
+      const response = await calendarResponse(schedule.response);
+      const calendars = calendarBusy(response, people.list, span);
+      if (!calendars) {
+        const failed = unavailableAttendees(response, people.list);
+        const detail = failed.length
+          ? ` Free/busy unknown for: ${failed.map((i) => `attendee #${i}`).join(", ")}.`
+          : "";
         return failure(
-          "Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.",
+          `Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.${detail}`,
         );
+      }
       for (const range of calendars.busy) busy.push(range);
       for (const address of calendars.unknown)
         unknown.push(address ? markdownText(address) : "(someone)");
