@@ -338,7 +338,7 @@ export function RechercheTranscription({
             {t("Début du passage", "Passage start")}
             <Input
               id={`${id}-temps`}
-              placeholder="00:07"
+              placeholder={t("Ex. 00:07", "E.g. 00:07")}
               spellCheck={false}
               aria-invalid={incorrect}
               aria-describedby={incorrect ? `${id}-format` : undefined}
