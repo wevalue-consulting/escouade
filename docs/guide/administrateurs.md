@@ -3441,12 +3441,13 @@ l'hôte de `LASUITE_DOCS_URL`.
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
-dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
-titre, le contenu et, sous un document parent, l'identifiant de ce parent, son titre (« Parent
-title ») et qui le voit (« Parent access » : le nombre d'accès nommés, personnes ou équipes, et qui
-d'autre l'ouvre par son lien). Ce nombre compte des accès, pas des personnes distinctes : Docs compte
-ceux du parent et de ses ancêtres, et une personne nommée à deux niveaux y compte deux fois. Escouade lit ce parent avec le compte de la personne juste avant la
-carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
+dit. À chaque création, la carte **Créer un document dans Docs** montre la destination, le titre et
+le contenu. Elle indique **À la racine de Docs** ou, sous un document existant, le titre du
+**Document parent**, les **Accès au document parent** et son identifiant. Quand Docs les fournit,
+la carte précise le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le
+document par son lien. Docs compte les accès du parent et de ses ancêtres. Une personne nommée
+à deux niveaux compte donc deux fois. Escouade lit ce parent avec le compte de la personne juste
+avant la carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
 refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
 **Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
@@ -3567,10 +3568,11 @@ est refusé sur l'hôte de `LASUITE_DRIVE_URL` et sur celui de `LASUITE_DRIVE_ST
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Fichiers, une carte lui
 propose de connecter son compte (ou **Connexions → Fichiers**), même si elle a déjà connecté Docs.
 Elle doit s'être déjà connectée une fois à Fichiers lui-même : Fichiers ne crée pas de compte depuis
-son API externe. À chaque dépôt, une carte lui montre le nom du fichier et son contenu et, dans un
-dossier, l'identifiant de ce dossier, son nom (« Folder title ») et qui le voit (« Folder access » :
-le nombre d'accès nommés, personnes ou équipes, et qui d'autre l'ouvre par son lien). Escouade lit ce
-dossier avec le compte de la personne juste avant la carte ; un dossier qui ne se lit pas, un fichier
+son API externe. À chaque dépôt, la carte **Déposer un fichier dans Fichiers** montre la destination,
+le nom du fichier et son contenu. Elle indique **À la racine de Fichiers** ou le nom du **Dossier de
+destination**, les **Accès au dossier** et son identifiant. Quand Fichiers les fournit, la carte précise
+le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le dossier par son lien.
+Escouade lit ce dossier avec le compte de la personne juste avant la carte. Un dossier illisible, un fichier
 pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé avant la carte
 (`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
 et **Refuser**.

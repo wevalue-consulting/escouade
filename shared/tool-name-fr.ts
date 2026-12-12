@@ -194,6 +194,55 @@ export const ROUTINES_TOOLS_FR: ReadonlyMap<string, string> = new Map([
   ["delete_trigger", "Supprimer un déclencheur"],
 ]);
 
+/**
+ * #1049 : les deux écritures de La Suite dont Escouade définit les arguments et prépare la carte
+ * (`readBeforeApproval` dans lasuite-docs.ts et lasuite-drive.ts). La destination et les accès
+ * précèdent le contenu, qui peut à lui seul remplir le cadre défilant.
+ */
+export const SUITE_WRITES_FR: ReadonlyMap<
+  string,
+  {
+    action: string;
+    place: string;
+    nameKey: string;
+    container: string;
+    labels: ReadonlyMap<string, string>;
+  }
+> = new Map([
+  [
+    "lasuite-docs/create_document",
+    {
+      action: "créer un document",
+      place: "Docs",
+      nameKey: "title",
+      container: "parent",
+      labels: new Map([
+        ["parentTitle", "Document parent"],
+        ["parentAccess", "Accès au document parent"],
+        ["parentId", "Identifiant du document parent"],
+        ["title", "Titre du document"],
+        ["content", "Contenu"],
+      ]),
+    },
+  ],
+  [
+    "lasuite-drive/upload_file",
+    {
+      action: "déposer un fichier",
+      place: "Fichiers",
+      nameKey: "filename",
+      container: "folder",
+      labels: new Map([
+        ["folderTitle", "Dossier de destination"],
+        ["folderAccess", "Accès au dossier"],
+        ["folderId", "Identifiant du dossier"],
+        ["filename", "Nom du fichier"],
+        ["content", "Contenu"],
+      ]),
+    },
+  ],
+]);
+
 /** Une phrase de `OWN_TOOLS` dans la langue demandée ; inconnue, elle reste en anglais. */
 export function ownToolWords(
   english: string,
