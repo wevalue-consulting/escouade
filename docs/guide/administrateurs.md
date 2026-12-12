@@ -1881,6 +1881,13 @@ administratrice : l'écran ne la change pas. Chaque changement est inscrit au re
   conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
   l'attendait est sauté.
 
+**Applications connectées pendant un tour en cours (#1196).** Le serveur vérifie de nouveau
+l'accès et le rôle de la personne avant chaque nouvel appel du collègue et avant de réutiliser
+une lecture. Un retrait, la perte du dernier rôle ou un contrôle impossible bloque cette
+demande. Le registre indique `actor_removed` ou `actor_unverified` quand il peut enregistrer
+le refus. Vérifiez dans l'application le résultat d'une action déjà envoyée avant le retrait.
+Les résultats déjà transmis ne sont pas effacés.
+
 **Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
 celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
 ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
@@ -1902,10 +1909,8 @@ ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rét
 tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
 sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
 
-Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
-toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
-réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
-c'est l'issue #663.
+Le démarrage des objectifs et de leurs déclencheurs, des réveils, des réponses aux
+questions et des tours de groupe reste à traiter dans #663.
 
 ### Déclarer les services
 

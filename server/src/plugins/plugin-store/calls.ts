@@ -5,6 +5,7 @@ import {
   OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
@@ -305,6 +306,44 @@ export function callMethods(context: StoreContext) {
        */
       const auditActor = input.actorId || UNATTRIBUTED_ACTOR;
 
+      // #1196. L'outil peut avoir attendu dans la file après l'admission du tour.
+      // Aucun détail de la base ni des arguments ne sort en cas de panne.
+      let actorRefusal: PluginRefusedError | undefined;
+      const verifyActor = async () => {
+        if (!options.actorAccess) return;
+        let allowed: boolean | undefined;
+        try {
+          allowed = await options.actorAccess(input.actorId);
+        } catch {
+          // Un état illisible interdit cet appel sans modifier les droits.
+        }
+        if (allowed === true) return;
+        const reason =
+          allowed === false
+            ? "Votre accès à Escouade a été retiré. Cette demande est bloquée."
+            : "Impossible de vérifier votre accès à Escouade. Cette demande est bloquée.";
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: allowed === false ? "actor_removed" : "actor_unverified",
+            reason,
+          },
+        });
+        // Avant l'envoi, le refus atteste aussi qu'aucune écriture Grist n'est partie.
+        actorRefusal =
+          input.ref === GRIST_ADD || input.ref === GRIST_UPDATE
+            ? new GristWriteRefusal(reason, "blocked")
+            : new PluginRefusedError(reason, null);
+        throw actorRefusal;
+      };
+      await verifyActor();
       const decision = await this.decide("mcp", input.ref, input.botId);
       if (!decision.allowed) {
         await recordAuditEvent(auditStore, {
@@ -948,6 +987,7 @@ export function callMethods(context: StoreContext) {
         access.transport === "grist" && toolName === "update_records";
       const gristAdd =
         access.transport === "grist" && toolName === "add_records";
+      if (gristAdd || gristUpdate) await verifyActor();
       const prepared = gristUpdate
         ? await prepareUpdate()
         : gristAdd
@@ -1034,7 +1074,11 @@ export function callMethods(context: StoreContext) {
 
       /** The `mcp.call_failed` row of a call that raised, written by both places that can raise. */
       const recordCallFailed = async (error: unknown) => {
-        if (error instanceof OtherServiceError) return;
+        if (
+          error instanceof OtherServiceError ||
+          (actorRefusal && error === actorRefusal)
+        )
+          return;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_failed",
           targetType: "mcp_tool",
@@ -1098,6 +1142,7 @@ export function callMethods(context: StoreContext) {
               null,
             );
           const currentService = sourceService ? await verifyService() : null;
+          await verifyActor();
           const opened = await connectionTokenFor(
             row,
             entry,
@@ -1540,6 +1585,7 @@ export function callMethods(context: StoreContext) {
       };
       // La carte a pu rester ouverte pendant un changement de service. Un résultat
       // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
+      if (approval) await beforeSend(verifyActor);
       if (approval && sourceService) await beforeSend(verifyService);
       if (approval && "replay" in approval) {
         // À la racine, la lecture du dossier n’a pas ouvert la connexion.
@@ -1762,6 +1808,7 @@ export function callMethods(context: StoreContext) {
                 throw error;
               })
             : {};
+          await verifyActor();
           // Dernier contrôle après les attentes (accord, compte, service), à
           // chaque tentative. Une écriture déjà partie garde son vrai résultat.
           if (input.signal?.aborted) {
@@ -1927,7 +1974,12 @@ export function callMethods(context: StoreContext) {
               ...(oauthCredentialId ? { oauthCredentialId, oauthScope } : {}),
               scopeFor,
             });
-            if (check) input.onReusableRead(check);
+            if (check)
+              input.onReusableRead(async () => {
+                if (!(await check())) return false;
+                await verifyActor();
+                return true;
+              });
           }
           return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }

@@ -29,6 +29,7 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray } from "drizzle-orm";
+import { Hono } from "hono";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -60,6 +61,11 @@ import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { createServerApprovalService } from "../src/approvals/wiring";
 import { auditSink, createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import {
+  type AppVariables,
+  createRequireUser,
+  createRoleRepository,
+} from "../src/auth/guards";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -76,10 +82,13 @@ import {
   mcpTools,
   mcpUserCredentials,
   pluginGrants,
+  userRoles,
   users,
   workItems,
 } from "../src/db/schema";
 import { setEdition } from "../src/edition";
+import { createPeopleStore } from "../src/people/store";
+import { connectorActorAccess } from "../src/plugins/plugin-store/actor-access";
 import {
   ALREADY_FETCHED,
   MAX_APP_CALLS_AT_ONCE,
@@ -87,7 +96,11 @@ import {
   runCalls,
   withAppCallsOf,
 } from "../src/plugins/run-calls";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  createPluginStore,
+  createServerPluginStore,
+  PluginRefusedError,
+} from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   restrictCoordinationForRun,
@@ -304,6 +317,7 @@ const configuration: Parameters<typeof createPluginStore>[0] = {
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  actorAccess: connectorActorAccess(database, false),
   approvalGate: (candidate) => porte(candidate),
   mayReuseRead: approvalService.mayReuseRead,
   callVendor: async (connection, toolName) => {
@@ -319,7 +333,10 @@ const configuration: Parameters<typeof createPluginStore>[0] = {
     accessToken: `access-for-${refreshToken}`,
   }),
 };
-const plugins = createPluginStore(configuration);
+const plugins = createServerPluginStore({
+  ...configuration,
+  singleUser: false,
+});
 
 const threads = new Map<string, { userId: string; agentId: string }>();
 const histories = new Map<string, Message[]>();
@@ -588,6 +605,10 @@ beforeAll(async () => {
   await database.insert(users).values([
     { id: personne, email: `${personne}@example.test`, name: "Dana" },
     { id: autre, email: `${autre}@example.test`, name: "Eli" },
+  ]);
+  await database.insert(userRoles).values([
+    { userId: personne, role: "user" },
+    { userId: autre, role: "user" },
   ]);
   await database.insert(agents).values(
     BOTS.map((id) => ({
@@ -1875,6 +1896,104 @@ describe("#1193 – nouvelle remise d'une lecture dans le même tour", () => {
     expect(reponse).not.toContain(ALREADY_FETCHED);
     expect(reponse).not.toMatch(/connect|recommenc|réessay|select /i);
   }
+
+  test("#1196, la personne perd son dernier rôle pendant un tour déjà admis", async () => {
+    const reponses: string[] = [];
+    const appels = ["école", "école", "archives"];
+    script = async (request) => {
+      const resultats = toolResults(request);
+      if (resultats.length === 1)
+        await database.delete(userRoles).where(eq(userRoles.userId, personne));
+      const dernier = resultats.at(-1);
+      if (dernier) reponses.push(dernier);
+      const query = appels[resultats.length];
+      return query
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, SEARCH),
+                arguments: JSON.stringify({ query }),
+              },
+            ],
+          }
+        : { content: "Terminé." };
+    };
+    try {
+      const app = new Hono<{ Variables: AppVariables }>();
+      const authentifier = createRequireUser(
+        {
+          handler: () => new Response(null, { status: 404 }),
+          api: {
+            getSession: async () => ({
+              user: { id: personne, email: `${personne}@example.test` },
+            }),
+          },
+        },
+        createRoleRepository(database),
+      );
+      const chemin = `/api/copilotkit/agent/${SUBVENTIONS}/run`;
+      app.post(chemin, authentifier, async (context) => {
+        const { agent } = await ask(
+          "Consulte l’école puis les archives.",
+          SUBVENTIONS,
+        );
+        return context.json({
+          actor: context.var.actor.id,
+          messages: agent.messages.length,
+        });
+      });
+      const envoyer = () => app.request(chemin, { method: "POST" });
+      const tour = await envoyer();
+      expect(tour.status).toBe(200);
+      expect(await tour.json()).toMatchObject({ actor: personne });
+      expect((await envoyer()).status).toBe(403);
+      expect(reponses).toHaveLength(3);
+      expect(reponses[0]).toContain("DETR");
+      refuse(reponses[1] ?? "");
+      refuse(reponses[2] ?? "");
+      expect(vendorCalls.map((c) => c.tool)).toEqual([SEARCH]);
+    } finally {
+      await database
+        .insert(userRoles)
+        .values({ userId: personne, role: "user" })
+        .onConflictDoNothing();
+    }
+  });
+
+  test("#1196, retirer l’accès avant de révoquer la connexion bloque la copie et le nouvel appel", async () => {
+    const people = createPeopleStore(database, []);
+    const { lire } = await lecteur();
+    const autreLecture = await lecteur();
+    expect(await lire()).toContain("DETR");
+    await people.revoke(personne, autre);
+    try {
+      refuse(await lire());
+      refuse(await autreLecture.lire());
+      expect(vendorCalls).toHaveLength(1);
+    } finally {
+      await people.restore(personne);
+    }
+    expect(await autreLecture.lire()).toContain("DETR");
+    expect(vendorCalls).toHaveLength(2);
+  });
+
+  test("#1196, si le contrôle devient impossible, rien ne part et le résultat n’est pas remis", async () => {
+    let panne = false;
+    const store = createPluginStore({
+      ...configuration,
+      actorAccess: async () => {
+        if (panne) throw new Error("select détails internes");
+        return true;
+      },
+    });
+    const { lire } = await lecteur(store);
+    const autreLecture = await lecteur(store);
+    expect(await lire()).toContain("DETR");
+    panne = true;
+    refuse(await lire());
+    refuse(await autreLecture.lire());
+    expect(vendorCalls).toHaveLength(1);
+  });
 
   test("règles inchangées, une requête fournisseur et un consentement pour des lectures simultanées puis successives", async () => {
     let renouvellements = 0;

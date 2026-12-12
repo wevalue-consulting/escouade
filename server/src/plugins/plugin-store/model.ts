@@ -1577,6 +1577,8 @@ export type AccessToken = {
 };
 
 export type PluginStoreOptions = {
+  /** #1196. Installé par le serveur pour les outils d'un tour déjà admis. */
+  actorAccess?: (actorId: string) => Promise<boolean>;
   sourceServicesOf?: (actorId: string) => Promise<string[]>;
   sourceGroupOfThread?: SourceGroupReader;
   declaredSourceServices?: readonly string[];
