@@ -17,7 +17,11 @@ import {
   deleteChannelMutationOptions,
   discardFailedStartMutationOptions,
 } from "./mutations";
-import { pendingStartPath, settlePendingStart } from "./pending-start";
+import {
+  pendingStartPath,
+  readPendingStart,
+  settlePendingStart,
+} from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
 
@@ -158,6 +162,7 @@ export function useStartChannel() {
         });
       },
       open: async (channelId) => {
+        if (pendingId !== undefined && !readPendingStart(pendingId)) return;
         stashFirstMessage(channelId, text);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.

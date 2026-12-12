@@ -69,6 +69,7 @@ import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
+import { useDraftGuard } from "./use-draft-guard";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
@@ -1231,6 +1232,9 @@ export function Composer({
     [agents, commands],
   );
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
+  const markSent = useDraftGuard(
+    !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file),
+  );
 
   /**
    * MORE FILES ON THIS STRIP THAN ONE MESSAGE MAY CARRY — a state the screening is supposed to make
@@ -1392,6 +1396,7 @@ export function Composer({
       submitInFlight.current = true;
       setIsSubmitting(true);
       // Clear optimistically; restore if the send fails before becoming a message.
+      markSent();
       setValue([]);
       /*
        * The refusals go with them, and do NOT come back if the send fails. They are about files
@@ -1478,6 +1483,7 @@ export function Composer({
       dismissRejections,
       firstFile,
       isBusy,
+      markSent,
       onQueue,
       onQueueToServer,
       queueBehindServer,

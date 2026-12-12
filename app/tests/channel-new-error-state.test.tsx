@@ -461,7 +461,13 @@ test("+ while composing a new conversation with a Bot picked starts a fresh one"
   });
   await typeDraft("half a thought", view);
 
-  await pressPlus(view);
+  const confirm = spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    await pressPlus(view);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  } finally {
+    confirm.mockRestore();
+  }
 
   // The URL names no Bot, so neither does the screen, and the half-written message is gone.
   expect(view.router.state.location.href).toBe("/channel/new");
@@ -607,7 +613,22 @@ test("+ while writing to nobody yet starts a fresh conversation", async () => {
   const view = renderChannelNew(queryClientWithAgents(SEVERAL_BOTS));
   await typeDraftToNobody("not for anyone yet", view);
 
-  await userEvent.setup({ document }).click(plusButton(view));
+  // #1098 : à adresse identique, la nouvelle composition remplacerait aussi le champ.
+  const confirm = spyOn(window, "confirm")
+    .mockReturnValueOnce(false)
+    .mockReturnValue(true);
+  const user = userEvent.setup({ document });
+  try {
+    await user.click(plusButton(view));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(
+      view.getByRole("textbox", { hidden: true, name: "Message" }).textContent,
+    ).toBe("not for anyone yet");
+    await user.click(plusButton(view));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
 
   await expectPickerOpenAndFocused(view);
   expect(

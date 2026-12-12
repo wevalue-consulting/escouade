@@ -121,6 +121,15 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+**Avant d'envoyer votre message** (#1098). Si vous changez de sujet ou de page, choisissez
+**Annuler** pour garder votre brouillon. Si vous rechargez ou fermez l'onglet, le navigateur peut
+aussi vous proposer de rester sur la page. Fermer la fenêtre de connexion à une application
+vous laisse reprendre votre saisie dans le même sujet.
+
+Escouade n'enregistre pas le brouillon pour le rouvrir et ne l'envoie pas de lui-même. Si vous
+confirmez le départ ou vous déconnectez, le texte est perdu et il faudra joindre les fichiers de
+nouveau. En cas d'arrêt brutal ou sur mobile, le navigateur peut fermer la page sans avertissement.
+
 **Chaque réponse dit qui répond** : la tête du collègue IA et son nom, sur une ligne au-dessus de
 sa réponse, en tête-à-tête comme en groupe. Ses étapes et ses phrases d'une même réponse n'en
 répètent pas : la tête revient au-dessus de sa réponse suivante, après votre message. Quand un autre

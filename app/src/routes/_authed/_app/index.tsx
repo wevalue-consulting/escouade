@@ -28,6 +28,7 @@ import {
   endPendingStart,
   onFailedStart,
   pendingStartPath,
+  readPendingStart,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
@@ -162,9 +163,10 @@ function RouteComponent() {
             "There's no Bot to send this to. Reload the page.",
           ),
         );
+      if (!readPendingStart(pendingId)) return;
       await start(agentId, draft.text, undefined, pendingId);
     } catch (caught) {
-      stashFailedStart({
+      stashFailedStart(pendingId, {
         text: draft.text,
         error:
           caught instanceof Error
