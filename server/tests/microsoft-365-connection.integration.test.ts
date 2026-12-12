@@ -703,6 +703,7 @@ describe("chacun sa boîte, avec son propre jeton", () => {
       store,
       botId,
       actorId: aliceId,
+      credentialActorFor: async () => aliceId,
       spendOneTimeConsent: async () => {
         depenses++;
       },
