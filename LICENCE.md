@@ -14,15 +14,17 @@ usage.
 
 ## Ce que cela impose
 
-Qui distribue Escouade, ou le met à disposition d'autres personnes, y compris sous forme de service
-en ligne, doit :
+En cas de distribution ou de communication au public, y compris sous forme de service
+en ligne, les [articles 3 et 5 de l’EUPL](LICENSE) précisent notamment les obligations suivantes.
 
-- le faire sous la même licence (EUPL), ou sous une licence compatible de son annexe (GPL, AGPL,
-  MPL, CeCILL, notamment) ;
-- fournir le code source de ses modifications, ou indiquer où il est librement accessible ;
-- conserver les mentions de copyright et de licence, et signaler ses modifications.
+- Fournir le code source ou indiquer où il est librement accessible.
+- Conserver les mentions et la licence, et signaler les modifications avec leur date.
+- Respecter la clause de réciprocité de l’EUPL. La clause de compatibilité de l’article 5
+  concerne le cas particulier d’une œuvre dérivée qui combine Escouade avec une autre œuvre
+  sous une licence compatible de l’annexe. Cette clause permet alors de distribuer ou de
+  communiquer cette œuvre dérivée sous les conditions de cette licence compatible.
 
-Une version modifiée d'Escouade ne peut donc pas être refermée.
+Voir le [texte officiel en français](https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=CELEX%3A32017D0863).
 
 ## Pourquoi l'EUPL
 
@@ -49,8 +51,9 @@ services Fichiers de `compose.yaml` et `drive/drive.conf` en sont tirés. Ces fi
 Drive sont inchangés en v1.2.0, la version que la pile démarre. Leur mention figure dans
 [LICENSES/MIT-LaSuite-Drive.txt](LICENSES/MIT-LaSuite-Drive.txt).
 
-Les fichiers écrits pour Escouade portent l'en-tête `SPDX-License-Identifier: EUPL-1.2`. Les
-paquets du dépôt sont déclarés `EUPL-1.2 AND MIT`.
+Les fichiers écrits pour Escouade portent l'en-tête `SPDX-License-Identifier: EUPL-1.2`. Le
+[manifeste racine](package.json) indique `EUPL-1.2 AND MIT` pour tenir compte de l’origine
+du code. Le [serveur Judilibre](docker/judilibre/package.json) indique `EUPL-1.2`.
 
 ## Marque
 

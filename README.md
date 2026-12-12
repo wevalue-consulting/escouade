@@ -9,6 +9,8 @@ Albert pour les modèles, ProConnect pour la connexion, La Suite numérique pour
 
 [Guide](docs/guide/README.md) · [Documentation](docs/README.md) · [Feuille de route](docs/souverainete/plan-retrait-intelligence.md) · [Site](https://escouade.wevalue.consulting)
 
+[Contribuer](CONTRIBUTING.md) · [Signaler une faille en privé](SECURITY.md) · [Versions](https://github.com/wevalue-consulting/escouade/tags)
+
 </div>
 
 ---
@@ -49,6 +51,16 @@ Albert pour les modèles et ProConnect pour la connexion, et les sites qu'un adm
 collègues IA.
 
 ## État d'avancement
+
+Escouade est en développement avant la version 1. Pour une question ou un problème,
+consultez le [guide](docs/guide/README.md) et les [tickets publics](https://github.com/wevalue-consulting/escouade/issues).
+L’entraide sur GitHub est sans délai de réponse garanti. Pour un problème de sécurité,
+utilisez le [canal privé](SECURITY.md).
+
+Les [tags du dépôt](https://github.com/wevalue-consulting/escouade/tags) identifient les versions
+d’Escouade. Le numéro 1.0.3 dans le manifeste racine et dans `release-policy.json` correspond à
+OpenBot, le projet d’origine. Pour suivre les changements, consultez le
+[journal](CHANGELOG.md) et les [entrées en attente](changelog.d/).
 
 | Lot | Contenu | État |
 |---|---|---|
@@ -113,14 +125,14 @@ Le fonctionnement détaillé est décrit dans le [guide](docs/guide/README.md).
 
 ## Démarrer en local (essai)
 
-Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, une clé Albert (ou un modèle local compatible
-OpenAI, par exemple Ollama, pour un essai).
+Pour cet essai, installez Docker et [Bun](https://bun.sh) 1.4.3 comme en CI. Prévoyez une clé
+Albert ou un modèle local compatible OpenAI, par exemple Ollama.
 
 ```sh
 git clone https://github.com/wevalue-consulting/escouade.git
 cd escouade
-bun install
-cp .env.example .env
+bun install --frozen-lockfile
+cp -n .env.example .env
 ```
 
 Reporter dans `.env` les lignes du profil souverain [`.env.souverain.example`](.env.souverain.example)
@@ -244,9 +256,8 @@ bun run --filter server db:generate
 bun run --filter server db:migrate
 ```
 
-Les règles propres au fork (pas d'appel sortant, documentation en français, guide mis à jour à chaque
-fonction) sont dans [CLAUDE.md](CLAUDE.md) ; la procédure complète dans
-[docs/development.md](docs/development.md).
+Pour proposer un changement, consultez le [guide de contribution](CONTRIBUTING.md) et
+la [procédure de développement](docs/development.md).
 
 ## Documentation
 
@@ -258,9 +269,8 @@ fonction) sont dans [CLAUDE.md](CLAUDE.md) ; la procédure complète dans
 
 ## Licence et origine
 
-Escouade est distribué sous **licence publique de l'Union européenne (EUPL) v1.2** : libre
-d'utilisation, de modification et de redistribution, à condition que toute version modifiée reste sous
-la même licence. Détails : [LICENCE.md](LICENCE.md).
+Escouade est distribué sous **licence publique de l’Union européenne (EUPL) v1.2**.
+Consultez le [texte de la licence](LICENSE) et les [conditions de redistribution](LICENCE.md).
 
 Escouade est un fork d'[OpenBot](https://github.com/CopilotKit/OpenBot) v1.0.3, publié par CopilotKit
 sous licence MIT ; sa mention est conservée dans [LICENSES/MIT-OpenBot.txt](LICENSES/MIT-OpenBot.txt).

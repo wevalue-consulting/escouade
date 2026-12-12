@@ -1,17 +1,17 @@
 # Développement
 
-Les règles propres au fork sont dans [CLAUDE.md](../CLAUDE.md) : aucun appel sortant sans
+Les règles propres au fork sont dans le [guide de contribution](../CONTRIBUTING.md) : aucun appel sortant sans
 autorisation explicite, documentation nouvelle en français, page du [guide](guide/README.md) mise à
 jour dans le même commit que la fonction, tests pour tout changement de comportement, entrée du
 journal des versions dans `changelog.d/<issue>.md` ([format](../changelog.d/README.md)).
 
 ## Installation
 
-Installer Docker, [Bun](https://bun.sh) 1.3 ou plus, `lsof`, `openssl` et `curl`.
+Installer Docker, [Bun](https://bun.sh) 1.4.3 (version de la CI), `lsof`, `openssl` et `curl`.
 
 ```sh
-cp .env.example .env
-bun install
+cp -n .env.example .env
+bun install --frozen-lockfile
 ```
 
 Reporter dans `.env` les lignes de [`.env.souverain.example`](../.env.souverain.example) : Albert pour
