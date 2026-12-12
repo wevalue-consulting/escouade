@@ -890,6 +890,48 @@ test("a file the Bot saves shows its path and size, never its contents, beside a
   expect(read).toContain("Buy milk");
 });
 
+test("le fil résume la longue ligne du bilan, l’activité reste détaillée", async () => {
+  const output = JSON.stringify(
+    Array.from({ length: 20 }, (_, index) => ({
+      fiche: index + 1,
+      proposition: "copie",
+    })),
+  );
+  stored = [
+    { id: "lot", role: "user", content: "Vérifiez les 20 fiches." },
+    calling("analyse", "computer_run_command", { command: "bilan" }),
+    answering("analyse", commandResult("bilan", output, 0)),
+    {
+      id: "bilan",
+      role: "assistant",
+      content: "Voici le bilan des 20 fiches.",
+    },
+  ];
+  const view = render(app());
+  const button = await view.findByRole(
+    "button",
+    { name: "Command details" },
+    { timeout: 5000 },
+  );
+  const section = button.closest("section");
+  expect(section?.textContent).toContain("Command succeeded");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeTruthy();
+  await waitFor(() => expect(entries(view)[0]).toContain(output));
+  expect(activityOf(view).getByText(output).closest("[hidden]")).toBeNull();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeNull();
+  expect(section?.querySelector("pre")?.textContent).toBe(output);
+  expect(section?.textContent).toContain("$bilan");
+  await user.keyboard(" ");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(gated).toHaveLength(0);
+  expect(runs).toHaveLength(0);
+});
+
 test("reopening a conversation shows what was already done, once each, without claiming when", async () => {
   // A conversation from an earlier visit, as the thread holds it. This page has never seen any of it.
   stored = [

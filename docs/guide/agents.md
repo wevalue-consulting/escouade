@@ -123,6 +123,10 @@ conversation donne accès à ses commandes. Vos messages apparaissent dans une b
 en tête-à-tête comme en groupe. Sur un grand écran, la réponse reste dans une colonne
 d'environ 72 caractères par ligne. Sur téléphone, elle s'adapte à la largeur disponible.
 
+Dans le fil, **Commande réussie** résume un long résultat technique. Choisissez **Détails**
+pour lire la commande et son résultat sans la relancer. Si seule la fin est disponible,
+Escouade vous le signale. Lisez le bilan du collègue IA pour vérifier les documents produits.
+
 **Avant d'envoyer votre message** (#1098). Si vous changez de sujet ou de page, choisissez
 **Annuler** pour garder votre brouillon, y compris avec **Précédent** et **Suivant**.
 Si vous rechargez ou fermez l'onglet, le navigateur peut aussi vous proposer de rester sur la page.

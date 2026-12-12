@@ -923,6 +923,12 @@ export function ComputerTools() {
       return (
         <TerminalBlock
           command={typeof args?.command === "string" ? args.command : ""}
+          compactSuccess={
+            outcome.ok === true &&
+            outcome.exitCode === 0 &&
+            !outcome.stopped &&
+            !outcome.stderr
+          }
           computerId={bot.current}
           output={
             refused
