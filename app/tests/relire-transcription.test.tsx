@@ -13,9 +13,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TranscriptAttachments } from "@/components/channels/chat-transcript";
+import {
+  ChatTranscript,
+  TranscriptAttachments,
+} from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
-import { RechercheTranscription } from "@/components/channels/relire-transcription";
+import {
+  RechercheTranscription,
+  reperesCites,
+} from "@/components/channels/relire-transcription";
 import {
   lireTranscription,
   passagesDuFichier,
@@ -547,4 +553,121 @@ test("SRT, les espaces et tirets du propos restent littéraux même si un autre 
     ],
     [null, "— Participant\u00a03 est attendu."],
   ]);
+});
+
+test("repères dans le texte, sans dupliquer les boutons ni reprendre les adresses des liens", () => {
+  expect(
+    reperesCites(
+      "**[00:58]** puis 00:01:07,100. Encore 00:58. [Lien](https://exemple.fr/00:01) 00:80 01:04.500",
+    ),
+  ).toEqual(["00:58", "00:01:07,100", "01:04.500"]);
+});
+
+const piece = {
+  type: "document" as const,
+  source: { type: "url" as const, value: url },
+  metadata: { attachmentId: id, filename: "Atlas.vtt" },
+};
+
+test("depuis la réponse, Entrée affiche directement le passage. Chaque clic relit la bonne pièce", async () => {
+  const contenu = `WEBVTT
+
+00:58.000 --> 01:05.000
+<v Inès>Nous validons un essai limité aux deux services volontaires.</v>`;
+  envoyer = () => reponse(contenu, VTT_MIME);
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        messages={[
+          {
+            id: "atlas",
+            role: "user",
+            content: [
+              piece,
+              { type: "text", text: "Préparer le compte rendu" },
+            ],
+          },
+          {
+            id: "brouillon",
+            role: "assistant",
+            content:
+              "Essai limité [00:58]. Autre passage [00:59]. [Site](https://example.org/)",
+          },
+          { id: "suite", role: "user", content: "Une autre question" },
+          { id: "autre", role: "assistant", content: "Rendez-vous à 14:30." },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const bouton = await vue.findByRole("button", {
+    name: "Relire à 00:58 dans Atlas.vtt",
+  });
+  expect(vue.getAllByRole("button", { name: /^Relire à / })).toHaveLength(2);
+  expect(
+    vue.container.querySelector("a[href='https://example.org/']"),
+  ).toBeTruthy();
+  expect(appels.map((a) => a.init?.method)).toEqual(["HEAD"]);
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  await vue.findByText("Un passage retrouvé");
+  expect(vue.getByText("Inès")).toBeTruthy();
+  expect(vue.getByText(/Nous validons/)).toBeTruthy();
+  expect(
+    (vue.getByLabelText("Début du passage") as HTMLInputElement).value,
+  ).toBe("00:58");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(vue.queryByRole("dialog")).toBeNull());
+  await user.click(
+    vue.getByRole("button", { name: "Relire à 00:59 dans Atlas.vtt" }),
+  );
+  await vue.findByText("Aucun passage à ce repère.");
+  expect(vue.queryByText(/Nous validons/)).toBeNull();
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual([
+    [url, "HEAD"],
+    [url, "GET"],
+    [url, "GET"],
+  ]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(vue.queryByRole("dialog")).toBeNull());
+  envoyer = () => reponse("", VTT_MIME, 404);
+  await user.click(bouton);
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByText(/Nous validons/)).toBeNull();
+  client.clear();
+});
+
+test("une seule transcription confirmée sur la demande ouvre des raccourcis en fin de réponse", async () => {
+  const client = new QueryClient();
+  envoyer = () => reponse(srt, SRT_MIME);
+  const fil = (busy: boolean, double: boolean) => (
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        busy={busy}
+        messages={[
+          {
+            id: "piece",
+            role: "user",
+            content: double ? [piece, piece] : [piece],
+          },
+          {
+            id: "reponse",
+            role: "assistant",
+            content: "Report [00:00:07,100].",
+          },
+        ]}
+      />
+    </QueryClientProvider>
+  );
+  const vue = render(fil(true, false));
+  await vue.findByRole("button", { name: /^Relire la transcription/ });
+  expect(vue.queryByRole("button", { name: /^Relire à / })).toBeNull();
+  vue.rerender(fil(false, false));
+  await vue.findByRole("button", { name: /^Relire à 00:00:07,100/ });
+  vue.rerender(fil(false, true));
+  await waitFor(() =>
+    expect(vue.queryByRole("button", { name: /^Relire à / })).toBeNull(),
+  );
+  client.clear();
 });

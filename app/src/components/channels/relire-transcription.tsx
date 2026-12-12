@@ -269,11 +269,17 @@ function Resultats({
 
 // Un montage par ouverture. Ni le fichier ni la recherche ne passent
 // par le cache des requêtes, le fil ou le modèle.
-export function RechercheTranscription({ source }: { source: Source }) {
+export function RechercheTranscription({
+  source,
+  debutInitial = "",
+}: {
+  source: Source;
+  debutInitial?: string;
+}) {
   const id = useId();
   const bouton = useRef<HTMLButtonElement>(null);
   const [citation, saisir] = useState("");
-  const [debut, placer] = useState("");
+  const [debut, placer] = useState(debutInitial);
   const [recherche, chercher] = useState<Recherche>({
     citation,
     debut,
@@ -371,40 +377,91 @@ export function RechercheTranscription({ source }: { source: Source }) {
   );
 }
 
+// Repérer les horaires écrits dans le brouillon, sans modifier son Markdown.
+// La recherche elle-même dira si le passage existe.
+export function reperesCites(texte: string) {
+  const reperes = new Set<string>();
+  for (const [valeur] of texte.matchAll(
+    /https?:\/\/[^\s)]+|(?<![\d:])(?:\d{1,6}:)?\d{1,2}:\d{2}(?:[.,]\d{3})?(?![\d:]|[.,]\d)/gu,
+  )) {
+    if (repere(valeur)) reperes.add(valeur);
+  }
+  return [...reperes];
+}
+
 export function RelireTranscription({
   source,
   nom,
+  reponse,
 }: {
   source: Source;
   nom: string;
+  reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
+  const [debut, placer] = useState("");
+  const titre = useRef<HTMLHeadingElement>(null);
   if (!useSessionView()) return null;
+  const reperes = reponse === undefined ? undefined : reperesCites(reponse);
+  if (reperes?.length === 0) return null;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
-      <DialogTrigger
-        className="flex h-32 w-44 cursor-pointer flex-col justify-between rounded-xl border border-border bg-muted/40 p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-        render={
-          <button
-            aria-label={t(
-              `Relire la transcription ${nom}`,
-              `Read transcript ${nom}`,
-            )}
-            type="button"
-          />
-        }
+      {reperes ? (
+        <div className="flex flex-wrap items-center gap-1 py-1 text-sm text-muted-foreground">
+          <span className="w-full sm:w-auto">
+            {t("Relire dans la transcription", "Read in transcript")}
+          </span>
+          {reperes.map((valeur) => (
+            <DialogTrigger
+              key={valeur}
+              aria-label={t(
+                `Relire à ${valeur} dans ${nom}`,
+                `Read at ${valeur} in ${nom}`,
+              )}
+              onClick={() => placer(valeur)}
+              render={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="tabular-nums"
+                />
+              }
+            >
+              {valeur}
+            </DialogTrigger>
+          ))}
+        </div>
+      ) : (
+        <DialogTrigger
+          className="flex h-32 w-44 cursor-pointer flex-col justify-between rounded-xl border border-border bg-muted/40 p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          render={
+            <button
+              aria-label={t(
+                `Relire la transcription ${nom}`,
+                `Read transcript ${nom}`,
+              )}
+              type="button"
+            />
+          }
+        >
+          <IconFile className="size-6 text-muted-foreground" />
+          <span className="w-full truncate text-sm font-medium" title={nom}>
+            {nom}
+          </span>
+          <span className="text-sm text-link underline underline-offset-4">
+            {t("Relire", "Read transcript")}
+          </span>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        className="max-w-xl"
+        initialFocus={reperes ? titre : undefined}
       >
-        <IconFile className="size-6 text-muted-foreground" />
-        <span className="w-full truncate text-sm font-medium" title={nom}>
-          {nom}
-        </span>
-        <span className="text-sm text-link underline underline-offset-4">
-          {t("Relire", "Read transcript")}
-        </span>
-      </DialogTrigger>
-      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle
+            ref={titre}
+            tabIndex={-1}
             className="line-clamp-2 [overflow-wrap:anywhere]"
             title={nom}
           >
@@ -418,7 +475,9 @@ export function RelireTranscription({
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
-          {ouverte && <RechercheTranscription source={source} />}
+          {ouverte && (
+            <RechercheTranscription source={source} debutInitial={debut} />
+          )}
         </DialogBody>
       </DialogContent>
     </Dialog>
