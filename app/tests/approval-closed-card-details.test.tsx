@@ -59,7 +59,7 @@ const request = (
   },
 });
 
-function serving() {
+function serving(linksToDocs = false) {
   global.fetch = (async (input: RequestInfo | URL) => {
     if (String(input) === "/api/approvals")
       return Response.json({
@@ -68,6 +68,30 @@ function serving() {
         teamRules: [],
         questions: [],
         requests: [
+          ...(linksToDocs
+            ? [
+                "messagerie/create_draft",
+                "messagerie/send_mail",
+                "microsoft-365/create_draft",
+              ].map((toolRef) => {
+                const row = request(
+                  toolRef,
+                  toolRef,
+                  {
+                    body: "Voir le document…",
+                    ...(toolRef.startsWith("microsoft-365")
+                      ? { replyToMessageId: "AB12" }
+                      : { to: ["ines@atlas.test"], cc: ["marc@atlas.test"] }),
+                  },
+                  {
+                    behaviour: "ask",
+                    source: "personal_rule",
+                    closed: toolRef === "messagerie/send_mail",
+                  },
+                );
+                return { ...row, action: { ...row.action, linksToDocs: true } };
+              })
+            : []),
           request(
             "reponse",
             "microsoft-365/create_draft",
@@ -397,5 +421,49 @@ test("une carte avec choix permanent montre aussi la réponse Outlook", async ()
     expect(view.getAllByRole("radio")).toHaveLength(4);
   } finally {
     setLocale("en");
+  }
+});
+
+test("accès Docs non vérifié : rappel accessible sur les trois cartes, seulement sur signal du serveur", async () => {
+  serving(true);
+  for (const language of ["fr", "en"] as const) {
+    setLocale(language);
+    try {
+      const view = draw(
+        <>
+          <InlineApproval
+            approvalId="messagerie/create_draft"
+            fallback={null}
+          />
+          <InlineApproval approvalId="messagerie/send_mail" fallback={null} />
+          <InlineApproval
+            approvalId="microsoft-365/create_draft"
+            fallback={null}
+          />
+          <InlineApproval approvalId="create_draft" fallback={null} />
+        </>,
+      );
+      const notices = await view.findAllByText(
+        language === "fr"
+          ? /Accès Docs non vérifié/
+          : /Docs access not verified/,
+      );
+      expect(notices).toHaveLength(3);
+      const cards = view
+        .getAllByRole("region")
+        .filter((card) => card.hasAttribute("aria-describedby"));
+      expect(
+        cards.map((card) => card.getAttribute("aria-describedby")),
+      ).toEqual(notices.map((note) => note.id));
+      for (const notice of notices)
+        expect(notice.closest("section[tabindex]")).toBeNull();
+      expect(view.getAllByText("ines@atlas.test")).toHaveLength(2);
+      expect(view.getAllByText("marc@atlas.test")).toHaveLength(2);
+      expect(view.getByText("AB12")).toBeTruthy();
+      expect(view.getByText("Bonjour Camille")).toBeTruthy();
+    } finally {
+      cleanup();
+      setLocale("en");
+    }
   }
 });

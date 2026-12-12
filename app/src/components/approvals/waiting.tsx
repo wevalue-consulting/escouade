@@ -9,7 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { PageRows } from "@/components/layout/page-shell";
 import { BoardRow } from "@/components/needs-you/board-row";
@@ -175,6 +175,7 @@ export function ApprovalDetails({
   args,
   toolRef,
   destination,
+  linksToDocs,
   target,
   className,
 }: {
@@ -182,39 +183,52 @@ export function ApprovalDetails({
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
   destination?: unknown;
+  linksToDocs?: boolean;
   /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
   target?: unknown;
   className?: string;
 }) {
+  const notice = useId();
   const details = approvalDetails(args, toolRef, destination, target);
   if (details.length === 0) return null;
   return (
-    <section
-      aria-label={
-        isMailDraft(toolRef)
-          ? t("Détails du brouillon", "Draft details")
-          : toolRef === MICROSOFT_EVENT
-            ? t("Détails de l'événement", "What it would send")
-            : t("Ce qui serait envoyé", "What it would send")
-      }
-      className={cn(
-        "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
-        className,
+    <>
+      {linksToDocs && (
+        <p id={notice} className="text-sm font-medium">
+          {t(
+            "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
+            "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
+          )}
+        </p>
       )}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
-      tabIndex={0}
-    >
-      <dl className="space-y-1">
-        {details.map((detail) => (
-          <div key={detail.label}>
-            <dt className="font-medium">{detail.label}</dt>
-            <dd className="whitespace-pre-wrap break-words text-muted-foreground">
-              {detail.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+      <section
+        aria-describedby={linksToDocs ? notice : undefined}
+        aria-label={
+          isMailDraft(toolRef)
+            ? t("Détails du brouillon", "Draft details")
+            : toolRef === MICROSOFT_EVENT
+              ? t("Détails de l'événement", "What it would send")
+              : t("Ce qui serait envoyé", "What it would send")
+        }
+        className={cn(
+          "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
+          className,
+        )}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
+        tabIndex={0}
+      >
+        <dl className="space-y-1">
+          {details.map((detail) => (
+            <div key={detail.label}>
+              <dt className="font-medium">{detail.label}</dt>
+              <dd className="whitespace-pre-wrap break-words text-muted-foreground">
+                {detail.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </>
   );
 }
 
@@ -255,6 +269,7 @@ function RequestRow({
           </p>
         ) : null}
         <ApprovalDetails
+          linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
           className="mt-1"
@@ -657,6 +672,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
           target={request.action.target}

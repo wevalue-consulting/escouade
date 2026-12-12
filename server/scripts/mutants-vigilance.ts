@@ -2849,8 +2849,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le cadre de ce qui partira ne se fait plus défiler au clavier dans Safari",
     group: "carte",
     file: WAITING,
-    from: "      tabIndex={0}\n    >\n      <dl",
-    to: "    >\n      <dl",
+    from: "        tabIndex={0}\n",
+    to: "",
     suites: [WHOLE_CARD_APP_SUITE],
   },
   // Le registre masqué à la lecture, la portée et les messages d'erreur (#818, suite de #803).

@@ -624,22 +624,41 @@ function asAParserReadsIt(text: string): string {
  * qui suit. Au-delà de `room` adresses, la suite n'est pas lue ({@link TOO_MANY}) ; au-delà de
  * {@link MAX_SCHEMES_PER_WORD} dans un mot, la suite du mot n'est pas lue ({@link UNREAD}).
  */
-function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
+function addressesInText(
+  text: string,
+  room = MAX_ADDRESSES,
+  directOnly = false,
+): string[] {
   const found: string[] = [];
   /*
    * La valeur entière, comme un outil qui la reçoit la lirait. Un blanc dans la partie hôte ne coupe
    * pas l'adresse pour un analyseur (« https://site.vu @attaquant.net » va chez l'attaquant) : lue
    * entière, elle est soumise. Le prix : un texte qui commence par un site suivi de mots demande aussi.
    */
-  const whole = asAParserReadsIt(text);
-  if (/^https?:/i.test(whole)) found.push(readAddress(whole));
-  for (const word of text.split(/[ \t\n\r\f\v]+/)) {
+  if (!directOnly) {
+    const whole = asAParserReadsIt(text);
+    if (/^https?:/i.test(whole)) found.push(readAddress(whole));
+  }
+  // En français, le rappel accepte aussi les espaces insécables, normale et fine.
+  // Pour la sécurité, conserver la découpe ASCII de l'adresse.
+  const separator = directOnly
+    ? /[ \t\n\r\f\v\u00a0\u202f]+/
+    : /[ \t\n\r\f\v]+/;
+  for (const word of text.split(separator)) {
     if (found.length >= room) {
       found.push(TOO_MANY);
       break;
     }
     let schemes = 0;
     for (const match of word.matchAll(SCHEME)) {
+      // Pour un rappel sur un lien direct, écarter un schéma imbriqué dans
+      // une autre adresse. La règle de sécurité continue de les lire tous.
+      if (
+        directOnly &&
+        (schemes > 0 ||
+          (match.index > 0 && !/[<(«“"‘'[]/.test(word.charAt(match.index - 1))))
+      )
+        break;
       schemes += 1;
       if (schemes > MAX_SCHEMES_PER_WORD) {
         found.push(UNREAD);
@@ -652,6 +671,14 @@ function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
     }
   }
   return found;
+}
+
+/**
+ * #1151 : liens directs dans le texte envoyé, sans interpréter de JSON.
+ * Une adresse ambiguë ou au-delà de la limite ne prouve pas la présence d'un lien.
+ */
+export function directLinksInText(text: string): string[] {
+  return addressesInText(text, MAX_ADDRESSES, true);
 }
 
 /**

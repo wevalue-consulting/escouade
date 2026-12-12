@@ -18,6 +18,7 @@ import {
 } from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   avecChaine,
@@ -27,6 +28,7 @@ import {
 } from "../agents/chaine";
 import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
+import { documentIdSegment } from "../plugins/lasuite-docs";
 import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
@@ -41,6 +43,7 @@ import {
   reviewedUpdate,
   updateResult,
 } from "./grist-update";
+import { directLinksInText } from "./outside-content";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -222,6 +225,7 @@ export function createApprovalService(
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
     gristOrganizationsOf?: GristOrganizationsOf;
+    docsOrigin?: string;
   } = {},
 ) {
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
@@ -804,6 +808,7 @@ export function createApprovalService(
                   request,
                   requests,
                 ),
+                options.docsOrigin,
               );
             }),
           )
@@ -1214,7 +1219,30 @@ function publicGrant(grant: ApprovalConversationGrant) {
     createdAt: grant.createdAt,
   };
 }
-function publicApproval(request: ApprovalRecord) {
+
+/**
+ * #1151 : le corps avant la coupe de l'aperçu, jamais l'objet, les destinataires
+ * ou les autres arguments. La présence du lien ne dit rien des droits. Seul
+ * le signal va à la carte, sans recopier une adresse masquée ou hors aperçu.
+ */
+function linksToDocs(action: ApprovalAction, origin: string | undefined) {
+  if (
+    !origin ||
+    !(isMailDraft(action.toolRef) || action.toolRef === "messagerie/send_mail")
+  )
+    return false;
+  const body = (action.args as { body?: unknown } | null)?.body;
+  if (typeof body !== "string") return false;
+  return directLinksInText(body).some((address) => {
+    // L’analyseur rend des URL normalisées ou un marqueur de limite ou d’erreur.
+    if (!address.startsWith(`${origin}/docs/`)) return false;
+    const path = new URL(address).pathname;
+    const match = /^\/docs\/([^/]+)\/?$/.exec(path);
+    return match && documentIdSegment(match[1]) !== null;
+  });
+}
+
+function publicApproval(request: ApprovalRecord, docsOrigin?: string) {
   const { action, ...record } = request;
   return {
     ...record,
@@ -1254,6 +1282,9 @@ function publicApproval(request: ApprovalRecord) {
         recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
       ),
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
+      ...(request.status === "pending" && linksToDocs(action, docsOrigin)
+        ? { linksToDocs: true }
+        : {}),
       ...(action.notionDestination
         ? { notionDestination: approvalPreview(action.notionDestination) }
         : {}),
