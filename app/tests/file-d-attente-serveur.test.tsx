@@ -873,6 +873,31 @@ test("prise enregistrée : seule une lecture après confirmation de la restituti
   }
 });
 
+test("une restitution incertaine ne bloque pas la file relue sous le compte suivant", async () => {
+  const { client, observe, failures, releases, restore } =
+    fileDuPremierMessage(true);
+  failures.gateway = true;
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const key = channelQueueQueryOptions("c1").queryKey;
+    await act(async () => {
+      const claim = await result.current?.claim();
+      if (!claim) throw new Error("Prise attendue");
+      await result.current?.finish(claim, false);
+    });
+    await waitFor(() => expect(releases).toEqual(["prise-1", "prise-1"]));
+    expect(result.current?.reconciling).toBe(true);
+    forgetOfflineOutbox();
+    await act(async () => client.invalidateQueries({ queryKey: key }));
+    await waitFor(() => expect(result.current?.reconciling).toBe(false));
+    expect(client.getQueryData(key)?.messages).toEqual([]);
+    expect(releases).toEqual(["prise-1", "prise-1"]);
+  } finally {
+    restore();
+  }
+});
+
 test("une prise reçue après la déconnexion ne touche plus la file de la session suivante", async () => {
   const { client, observe, posts, restore, pause } = fileDuPremierMessage();
   const response = Promise.withResolvers<void>();

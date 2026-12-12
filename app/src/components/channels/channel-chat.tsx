@@ -1458,7 +1458,6 @@ export function ChannelChat({
         await withVoiceContext(copilotkit, target.agentId, voiceHistory, () =>
           whileObserved(target, () => copilotkit.runAgent({ agent: target })),
         );
-        if (session !== outboxSession()) return "";
         if (!streamBroke.current || turnFailure.current !== null) break;
         streamBroke.current = false;
         awaitingReply.current = false;
@@ -1486,7 +1485,7 @@ export function ChannelChat({
      * coupé : ce que montre le fil enregistré revient à l'écran, par la même fusion qu'à l'ouverture,
      * et la raison le dit. Un fil illisible garde la phrase du serveur, qui ne parle pas de l'écran.
      */
-    if (redoRefused.current) {
+    if (redoRefused.current && session === outboxSession()) {
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
@@ -1538,6 +1537,9 @@ export function ChannelChat({
     if (turnFailure.current !== null) {
       throw new Error(turnFailure.current);
     }
+    // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.
+    // Ne jamais rendre le contenu du tour à une autre session.
+    if (session !== outboxSession()) return "";
     return target.messages
       .filter(
         (message) =>
