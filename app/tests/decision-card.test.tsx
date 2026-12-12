@@ -165,3 +165,40 @@ test("answered, it folds into one line with the answer, and takes no keys", asyn
   await user.keyboard("1{Enter}");
   expect(sent).toEqual([]);
 });
+
+for (const from of ["radio", "button", "page"]) {
+  for (const shiftKey of [true, false]) {
+    test(`réponse libre depuis ${from} (Maj ${shiftKey}) : le choix précédent ne part pas`, async () => {
+      const sent: [string, string][] = [];
+      const view = render(card(sent, { other: true }));
+      const user = userEvent.setup({ document });
+      if (from === "button") view.getByRole("button").focus();
+      if (from === "radio") await user.tab();
+      for (const key of ["2", "3"]) {
+        const digit = { key, code: `Digit${key}`, shiftKey };
+        fireEvent.keyDown(document.activeElement!, digit);
+        fireEvent.keyUp(document.activeElement!, digit);
+      }
+      await user.keyboard("{Enter}");
+      expect(sent).toEqual([]);
+      expect(document.activeElement).toBe(
+        view.getByRole("textbox", { name: "Your answer" }),
+      );
+      await user.keyboard("demain{Enter}");
+      expect(sent).toEqual([[OTHER, "demain"]]);
+    });
+  }
+  for (const key of ["0", "4", "9"]) {
+    test(`réponse hors plage depuis ${from} : ${key} puis Entrée ne valide rien`, async () => {
+      const sent: [string, string][] = [];
+      const view = render(card(sent, { other: true }));
+      const user = userEvent.setup({ document });
+      if (from === "button") view.getByRole("button").focus();
+      if (from === "radio") await user.tab();
+      await user.keyboard(`1${key}{Enter}`);
+      expect(sent).toEqual([]);
+      await user.keyboard("2{Enter}");
+      expect(sent).toEqual([["production", ""]]);
+    });
+  }
+}

@@ -172,7 +172,7 @@ export function DecisionCard({
     const index = Number(digit) - 1;
     const value = values[index];
     if (value === undefined) {
-      if (!pickFirst) cancelChoice();
+      cancelChoice();
       return;
     }
     pick(value);
@@ -223,11 +223,11 @@ export function DecisionCard({
         send();
       return;
     }
-    if (!pickFirst || options[Number(event.key) - 1]) pickByNumber(event.key);
+    pickByNumber(event.key);
   };
 
   // Même un chiffre hors plage doit annuler une validation en cours.
-  const digits = pickFirst ? "123456789".slice(0, values.length) : "0123456789";
+  const digits = "0123456789";
   useHotkeys(
     [
       ...Array.from(digits).flatMap((digit) => {
