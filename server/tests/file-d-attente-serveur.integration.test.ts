@@ -15,6 +15,7 @@ import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { LanceurDesReprises } from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
 import {
+  ABANDONED_TURN_MS,
   createFileDAttente,
   forgetTurn,
   MAX_SERVER_ATTEMPTS,
@@ -28,6 +29,7 @@ import {
   LostClaim,
   type QueueTurn,
   queueTurn,
+  remainingTurnMs,
   reserveQueuedTurn,
 } from "../src/channels/file-d-attente-serveur";
 import { createChannelStore } from "../src/channels/routes";
@@ -361,6 +363,128 @@ describe("#1139 : le départ du tour appartient à la prise", () => {
     });
   }
 
+  for (const delay of [
+    "activité brève",
+    "fenêtre insuffisante",
+    "tour expiré",
+    "déjà repris",
+  ] as const) {
+    test(`activité lente après réservation : ${delay}, un seul lancement`, async () => {
+      const c = await conversation();
+      const other = lancement();
+      const next = serveur({ runTurn: other.runTurn });
+      const started: string[] = [];
+      const runTurn = queueTurn({
+        channels: {
+          ...store,
+          recordActivity: async (actor, channelId, activity, source) => {
+            const start = source?.startTurn;
+            if (!source || !start) throw new Error("Réservation attendue");
+            await store.recordActivity(actor, channelId, activity, {
+              ...source,
+              startTurn: {
+                ...start,
+                reserve: async (tx) => {
+                  await start.reserve(tx);
+                  // Il reste neuf minutes, cinq minutes (sans le délai
+                  // d'arrêt) ou le tour est périmé depuis une minute.
+                  const seconds =
+                    delay === "activité brève"
+                      ? 60
+                      : delay === "fenêtre insuffisante"
+                        ? 300
+                        : ABANDONED_TURN_MS / 1000 + 60;
+                  const elapsed = sql`make_interval(secs => ${seconds})`;
+                  await tx
+                    .update(queuedMessages)
+                    .set({
+                      claimedAt: sql`${queuedMessages.claimedAt} - ${elapsed}`,
+                    })
+                    .where(eq(queuedMessages.threadId, c.threadId));
+                  const until = sql`${channelThreads.workingUntil} - ${elapsed}`;
+                  await tx
+                    .update(channelThreads)
+                    .set({
+                      workingUntil: until,
+                      workingTurns: sql`(select jsonb_object_agg(key, ${until}) from jsonb_each(${channelThreads.workingTurns}))`,
+                    })
+                    .where(eq(channelThreads.threadId, c.threadId));
+                },
+              },
+            });
+            if (delay === "déjà repris") await passe(next.drain);
+          },
+        },
+        forgetTurn: (id, name) => forgetTurn(database, id, name),
+        actorFor: async (id) => ({ id, role: "user" }),
+        runner: (async ({ userMessage }) => {
+          started.push(userMessage!.id);
+          await passe(next.drain);
+          return { replyText: "" };
+        }) as LanceurDesReprises,
+      });
+      const { drain, file } = serveur({ runTurn });
+      await file.add(c.userId, c.channelId, words(c.threadId, "Une fois"));
+      await endedAgo(c.threadId, 31);
+      await passe(drain);
+      if (delay === "activité brève") {
+        expect(started).toHaveLength(1);
+        expect(other.started).toEqual([]);
+        expect(await queued(c.threadId)).toEqual([]);
+        return;
+      }
+      expect([...started, ...other.started]).toHaveLength(
+        delay === "déjà repris" ? 1 : 0,
+      );
+      expect(started).toEqual([]);
+      if (delay === "fenêtre insuffisante") {
+        expect(await passe(next.drain)).toBe(0);
+        await endedAgo(c.threadId, 31);
+      }
+      await passe(next.drain);
+      expect(other.started).toHaveLength(1);
+      expect(await queued(c.threadId)).toEqual([]);
+    });
+  }
+
+  test("interruption pendant la préparation : aucune réponse, la saisie repart à sa place", async () => {
+    const c = await conversation();
+    const stop = new AbortController();
+    const runTurn = queueTurn({
+      channels: store,
+      forgetTurn: (id, name) => forgetTurn(database, id, name),
+      actorFor: async (id) => ({ id, role: "user" }),
+      runner: (async ({ signal }) => {
+        stop.abort();
+        signal?.throwIfAborted();
+        return { replyText: "Succès inattendu" };
+      }) as LanceurDesReprises,
+    });
+    const { file, drain } = serveur({ runTurn });
+    const row = await file.add(
+      c.userId,
+      c.channelId,
+      words(c.threadId, "Une fois"),
+    );
+    await endedAgo(c.threadId, 31);
+    await drain.pass(stop.signal);
+    await drain.idle();
+    expect(await queued(c.threadId)).toMatchObject([
+      { id: row.id, state: "pending", serverAttempts: 1 },
+    ]);
+    const [channel] = await database
+      .select()
+      .from(channels)
+      .where(eq(channels.id, c.channelId));
+    expect(channel?.lastMessage).toBe("Une fois");
+    expect(channel?.lastMessageAgentId).toBeNull();
+    await endedAgo(c.threadId, 31);
+    const next = lancement();
+    await passe(serveur({ runTurn: next.runTurn }).drain);
+    expect(next.received).toEqual(["Une fois"]);
+    expect(await queued(c.threadId)).toEqual([]);
+  });
+
   async function unePrise() {
     const c = await conversation();
     const { file, drain } = serveur();
@@ -378,6 +502,8 @@ describe("#1139 : le départ du tour appartient à la prise", () => {
       agentId: c.agentId,
       messageId: claim.messageId,
       reserve: (tx, name) => reserveQueuedTurn(tx, c, claim, false, name),
+      remainingMs: (name) =>
+        remainingTurnMs(database, c, claim.messageId, name),
       text: row.text,
       content: row.text,
     };

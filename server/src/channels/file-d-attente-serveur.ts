@@ -8,6 +8,7 @@ import {
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
+import { TURN_LIMITS } from "@openbot/toolkit/limits";
 import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
@@ -126,6 +127,8 @@ export type QueueTurn = {
   messageId: string;
   /** Vérifie la prise et inscrit ce tour dans la transaction de son activité. */
   reserve: (tx: QueueTransaction, name: string) => Promise<void>;
+  /** Durée pendant laquelle le tour de cette prise reste protégé après le commit. */
+  remainingMs: (name: string) => Promise<number>;
   /** Les mots, pour la ligne de la conversation et l'instruction du tour. */
   text: string;
   content: TurnContent;
@@ -176,6 +179,21 @@ export function queueTurn(deps: {
     );
     // Un adaptateur d'activité qui omettrait la réservation ne peut rien lancer.
     if (!reserved) throw new LostClaim();
+    // L'activité peut avoir duré plus longtemps que le tour inscrit. Relire
+    // après le commit et déduire aussi le temps de l'aller-retour en base.
+    // Si la fenêtre ne suffit plus, laisser le ménage reprendre la prise
+    // comme après une interruption, sans toucher au tour de son successeur.
+    const before = performance.now();
+    const remaining = await turn.remainingMs(busyTurn);
+    // LanceurDesReprises impose les limites du toolkit (5 min puis 5 s
+    // pour l'arrêt). Son minuteur ne couvre pas l'admission ni la préparation.
+    // Borner aussi ces étapes : le lanceur vérifie le signal immédiatement
+    // avant le run (#665), même si une attente n'a pas pu être interrompue.
+    const budget = Math.floor(
+      remaining - (performance.now() - before) - TURN_LIMITS.abortGraceMs,
+    );
+    if (!(budget > TURN_LIMITS.turnTimeoutMs)) throw new LostClaim();
+    const deadline = AbortSignal.timeout(budget);
     let refused = false;
     try {
       const result = await deps.runner({
@@ -191,7 +209,9 @@ export function queueTurn(deps: {
           content: turn.content,
         },
         initiator: PERSON_INITIATOR,
-        ...(turn.signal ? { signal: turn.signal } : {}),
+        signal: turn.signal
+          ? AbortSignal.any([turn.signal, deadline])
+          : deadline,
       });
       if (result.replyText)
         await deps.channels.recordActivity(
@@ -317,7 +337,39 @@ function sentClaim(thread: QueueThread, messageId: string) {
   );
 }
 
-/** Annule la transaction d'activité sans consommer ni rendre la prise. */
+/** Le ménage respecte working_until. Vérifier aussi l'échéance du tour précis :
+ * un autre tour peut garder le fil au travail après l'expiration du nôtre. */
+export async function remainingTurnMs(
+  database: Database,
+  thread: QueueThread,
+  messageId: string,
+  name: string,
+): Promise<number> {
+  const until = sql`(${channelThreads.workingTurns} ->> ${name}::text)::timestamptz`;
+  const [row] = await database
+    .select({
+      ms: sql`extract(epoch from (least(${channelThreads.workingUntil}, ${until}) - statement_timestamp())) * 1000`.mapWith(
+        Number,
+      ),
+    })
+    .from(channelThreads)
+    .innerJoin(
+      queuedMessages,
+      eq(queuedMessages.threadId, channelThreads.threadId),
+    )
+    .where(
+      and(
+        sentClaim(thread, messageId),
+        sql`${channelThreads.workingUntil} is not null`,
+        sql`${until} is not null`,
+        not(inHistory),
+      ),
+    )
+    .limit(1);
+  return row?.ms ?? 0;
+}
+
+/** Abandonne le départ sans consommer ni rendre la prise. */
 export class LostClaim extends Error {}
 
 /**
@@ -575,6 +627,8 @@ export function createFileServeur(deps: FileServeurDeps) {
       messageId: claimed.messageId,
       reserve: (tx, name) =>
         reserveQueuedTurn(tx, thread, claimed, answering, name),
+      remainingMs: (name) =>
+        remainingTurnMs(database, thread, claimed.messageId, name),
       text: joined.text,
       content: turnContent(said, joined.attachments),
       ...(signal ? { signal } : {}),

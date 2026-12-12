@@ -546,6 +546,14 @@ const MUTANTS: Mutant[] = [
     to: "              .limit(1);",
     suites: [BALAYAGE],
   },
+  {
+    name: "un tour part après une activité qui a épuisé sa fenêtre",
+    group: "prise",
+    file: SERVEUR,
+    from: "const remaining = await turn.remainingMs(busyTurn);",
+    to: "const remaining = 600_000;",
+    suites: [BALAYAGE],
+  },
 ];
 
 /**

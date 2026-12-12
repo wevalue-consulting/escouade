@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { attachmentUrl } from "@openbot/shared/attachments";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
@@ -66,6 +66,7 @@ describe("queueTurn", () => {
     agentId: "bot-1",
     messageId: "m1",
     reserve: async () => {},
+    remainingMs: async () => 600_000,
     text: "Et le budget",
     content: "Et le budget",
   };
@@ -124,6 +125,31 @@ describe("queueTurn", () => {
     expect(events[4]).toEqual(["busy", "thread-1", false, "file:m1"]);
   });
 
+  for (const reason of ["échéance", "arrêt du serveur"] as const) {
+    test(`la préparation peut être interrompue par ${reason}`, async () => {
+      const stop = new AbortController();
+      const deadline = new AbortController();
+      const timer = spyOn(AbortSignal, "timeout").mockReturnValue(
+        deadline.signal,
+      );
+      try {
+        const { run } = harness(async (input) => {
+          const { signal } = input as { signal: AbortSignal };
+          expect(signal.aborted).toBe(false);
+          (reason === "échéance" ? deadline : stop).abort();
+          expect(signal.aborted).toBe(true);
+          return { replyText: "" };
+        });
+        await run({ ...turn, signal: stop.signal });
+        const delay = timer.mock.calls[0]![0];
+        expect(delay).toBeGreaterThan(300_000);
+        expect(delay).toBeLessThanOrEqual(595_000);
+      } finally {
+        timer.mockRestore();
+      }
+    });
+  }
+
   test("un refus de la porte d'admission lève, et le fil ne reste pas « au travail »", async () => {
     const { run, events } = harness(async () => {
       throw new Error("Ce collègue IA est en pause.");
@@ -181,6 +207,7 @@ describe("queueTurn refusé par le verrou", () => {
         agentId: "bot-1",
         messageId: "m1",
         reserve: async () => {},
+        remainingMs: async () => 600_000,
         text: "Et le budget",
         content: "Et le budget",
       }),
