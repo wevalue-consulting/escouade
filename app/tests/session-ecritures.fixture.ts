@@ -45,7 +45,7 @@ watchSession(
         output.textContent = "Déconnexion reçue";
       },
 );
-const user = await client.fetchQuery(currentUserQueryOptions());
+let user = await client.fetchQuery(currentUserQueryOptions());
 const answer = new MutationObserver(
   client,
   answerPersonQuestionMutationOptions(client),
@@ -98,7 +98,13 @@ button("Vérifier", () => {
   output.textContent = `${messages.filter(Boolean).length} en mémoire`;
 });
 button("Relire", async () => {
-  await client.fetchQuery({ ...currentUserQueryOptions(), staleTime: 0 });
+  user = await client.fetchQuery({
+    ...currentUserQueryOptions(),
+    staleTime: 0,
+  });
+  answer.setOptions(answerPersonQuestionMutationOptions(client));
+  decide.setOptions(decideApprovalMutationOptions(client));
+  output.textContent = `Compte ${user?.id}`;
 });
 button("Reprendre", async () => {
   output.textContent = (await results).map((result) => result.status).join(" ");

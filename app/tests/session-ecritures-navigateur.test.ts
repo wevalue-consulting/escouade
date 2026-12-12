@@ -94,8 +94,11 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
           ["A", "/api/approvals/questions/q/respond", { response: "A" }],
         ]);
       }
-      await first.reload();
-      await first.getByText("Suspendre").waitFor();
+      // Reconnexion dans les deux onglets, sans recharger le document.
+      for (const page of [first, second]) {
+        await page.getByText("Relire").click();
+        await page.getByText("Compte B").waitFor();
+      }
       await offline(true);
       await first.getByText("Suspendre").click();
       await first.getByText("En pause").waitFor();
@@ -106,6 +109,16 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
         ["B", "/api/approvals/d/decision", { decision: "allow_once" }],
         ["B", "/api/approvals/questions/q/respond", { response: "B" }],
       ]);
+      // Le deuxième signal doit encore protéger la file du compte B.
+      await offline(true);
+      await first.getByText("Suspendre").click();
+      await first.getByText("En pause").waitFor();
+      await second.getByText("Déconnecter").click();
+      await second.getByText("Fermée").waitFor();
+      await first.getByText("Déconnexion reçue").waitFor();
+      await offline(false);
+      await first.getByText("Reprendre").click();
+      await first.getByText("rejected rejected").waitFor();
       // Changement de compte sans signal. Cette fois l'onglet part réellement.
       await first.goto(`${url}?depart`);
       await first.getByText("Relire").waitFor();

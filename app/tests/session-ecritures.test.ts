@@ -14,7 +14,7 @@ import {
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
-import { authKeys } from "@/lib/auth/queries";
+import { authKeys, currentUserQueryOptions } from "@/lib/auth/queries";
 import { watchSession } from "@/lib/auth/session-watch";
 import {
   createChannelMutationOptions,
@@ -243,6 +243,49 @@ test("la déconnexion déjà envoyée ne fait pas partir le nouveau compte à so
     await expect(ending).rejects.toThrow();
     expect(departures).toEqual(["sign"]);
     expect(client.getQueryData<{ id: string }>(key)?.id).toBe("bob");
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
+test("après une reconnexion sans rechargement, une révocation bloque les écritures du nouveau compte", async () => {
+  const client = new QueryClient();
+  const departures: string[] = [];
+  const writes: string[] = [];
+  const key = authKeys.currentUser();
+  client.setQueryData(key, { id: "alice" });
+  const stop = watchSession(client, () => departures.push("sign"));
+  let status = 503;
+  globalThis.fetch = Object.assign(
+    async (path: RequestInfo | URL) => {
+      if (path === "/api/auth/sign-out") return Response.json({});
+      if (path === "/api/me") return new Response(null, { status });
+      writes.push(String(path));
+      return Response.json({});
+    },
+    { preconnect: original.preconnect },
+  );
+  try {
+    await new MutationObserver(client, signOutMutationOptions(client)).mutate();
+    client.setQueryData(key, null);
+    client.setQueryData(key, { id: "bob" });
+    const read = () =>
+      client.fetchQuery({ ...currentUserQueryOptions(), staleTime: 0 });
+    await expect(read()).rejects.toThrow();
+    expect(departures).toEqual([]);
+    const decision = new MutationObserver(
+      client,
+      decideApprovalMutationOptions(client),
+    );
+    await decision.mutate({ id: "active", choice: "deny" });
+    status = 401;
+    await read();
+    await expect(
+      decision.mutate({ id: "revoked", choice: "deny" }),
+    ).rejects.toThrow();
+    expect(departures).toEqual(["sign"]);
+    expect(writes).toEqual(["/api/approvals/active/decision"]);
   } finally {
     stop();
     client.clear();

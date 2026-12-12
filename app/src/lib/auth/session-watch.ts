@@ -59,6 +59,9 @@ export function watchSession(
     const current = user();
     // Une session a aussi pu changer sans signal reçu de l'autre onglet.
     if (previous && previous !== current) endSession();
+    // La navigation vers /sign peut rester dans la même page. Une fois le
+    // compte relu, surveiller aussi les départs de la session suivante.
+    session = outboxSession();
     previous = current;
   });
   try {
