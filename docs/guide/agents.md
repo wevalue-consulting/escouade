@@ -2094,6 +2094,14 @@ site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le col
 votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous lui parlez : une
 tâche programmée lancée sans vous ne l'ouvre pas.
 
+- **Retrouver un échange.** Si deux courriels ont le même objet, précisez le dossier, la date
+  d’envoi et les adresses des personnes. Par exemple, « Dans le dossier Projets, retrouve les
+  messages sur l’arbitrage envoyés le 1er décembre 2026 par lea@partenaire.example à
+  paul@ministere.example, avec direction@ministere.example en copie. » Le jour retenu est celui
+  inscrit par l’expéditeur. L’heure affichée en UTC peut tomber la veille ou le lendemain.
+  Une adresse indiquée dans un courriel ne prouve pas l’identité de son auteur. Si la recherche
+  est partielle, précisez la période ou ajoutez un mot. Pour relire un message après l’avoir
+  déplacé, cherchez-le dans son nouveau dossier.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le

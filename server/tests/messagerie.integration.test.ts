@@ -137,7 +137,61 @@ const BOB = `bob@${DOMAINE}`;
 const CORPS_ENVOI = "Merci Bob, je valide la ventilation proposée. Alice";
 const SUJET_ENVOI = "Re: Budget 2027 du bureau";
 
-const messagerie = await demarrerMessagerieDeTest();
+const echange = {
+  folder: "Echanges",
+  query: "Arbitrage",
+  since: "2026-12-01",
+  before: "2026-12-02",
+  sender: "lea@partenaire.test",
+  to: "paul@ministere.test",
+  cc: "direction@ministere.test",
+};
+
+function courriel(champs: Record<string, string>, texte = "Autre dossier") {
+  const entetes = {
+    From: echange.sender,
+    To: `${IDENTIFIANT}, ${echange.to}`,
+    Cc: echange.cc,
+    Date: "Tue, 1 Dec 2026 00:15:00 +0200",
+    Subject: echange.query,
+    ...champs,
+  };
+  return [
+    ...Object.entries(entetes).map(([nom, valeur]) => `${nom}: ${valeur}`),
+    "",
+    texte,
+  ].join("\r\n");
+}
+
+const messagerie = await demarrerMessagerieDeTest({
+  dossiers: {
+    [echange.folder]: {
+      messages: [
+        courriel(
+          { "Message-ID": "<accord@partenaire.test>" },
+          "Accord sur le projet A",
+        ),
+        courriel({ Date: "Wed, 2 Dec 2026 00:15:00 +0200" }),
+        courriel({ Date: "Mon, 30 Nov 2026 23:59:00 -0200" }),
+        courriel({ From: `"${echange.sender}" <autre@partenaire.test>` }),
+        courriel({ From: `${echange.sender}, autre@partenaire.test` }),
+        courriel({ From: "Lea@partenaire.test" }),
+        courriel({ To: `jean-${echange.to}` }),
+        courriel({ Cc: `${echange.cc}.ailleurs.test` }),
+        courriel({ Subject: "Calendrier" }),
+      ],
+    },
+    Nombreux: {
+      messages: [
+        ...Array.from({ length: 25 }, () => courriel({ From: BOB })),
+        courriel({}),
+        ...Array.from({ length: 25 }, () =>
+          courriel({ From: `a${echange.sender}` }),
+        ),
+      ],
+    },
+  },
+});
 const CONFIGURATION = messagerie.environnement();
 
 const auditStore = createAuditStore(database);
@@ -511,6 +565,91 @@ describe("lire, sans demander", () => {
     expect(cherches.at(-1)?.payload).toMatchObject({
       identifiers: { folder: "INBOX", uids: ["1"] },
     });
+  });
+
+  test("même objet, autres dates ou participants : retrouver puis lire le seul échange demandé (#1050)", async () => {
+    const { folder, sender, to, cc, query, since, before } = echange;
+    const avant = await dossierVu(folder);
+    expect(avant).toHaveLength(9);
+    const recherche = inConversation("search_mail", {
+      ...echange,
+      sender: "lea@PARTENAIRE.TEST",
+      limit: 1,
+    });
+    const resultat = await callIn(recherche);
+    expect(resultat.isError).toBe(false);
+    expect(resultat.text).not.toContain("Partial search");
+    expect(resultat.text.match(/- uid \d+/g)).toEqual(["- uid 1"]);
+    expect(resultat.text).toContain(folder);
+    // Jour d'envoi dans Date, même si l'heure affichée en UTC tombe la veille.
+    expect(resultat.text).toContain("2026-11-30T22:15:00.000Z");
+    expect(await cardsFor(recherche)).toEqual([]);
+    const ligne = (await trail())
+      .filter((row) => row.eventType === "mcp.call_succeeded")
+      .at(-1)?.payload;
+    expect(ligne).toMatchObject({
+      tool: "search_mail",
+      identifiers: { folder, uids: ["1"] },
+    });
+    for (const valeur of [sender, to, cc, query, before, since])
+      expect(JSON.stringify(ligne).toLowerCase()).not.toContain(
+        valeur.toLowerCase(),
+      );
+
+    const lu = await callIn(inConversation("read_mail", { folder, uid: 1 }));
+    expect(lu.text).toContain("Accord sur le projet A");
+    expect(lu.text).toContain("accord@partenaire.test");
+    expect(lu.text).toContain(to);
+    expect(lu.text).toContain(cc);
+    expect(await dossierVu(folder)).toEqual(avant);
+  });
+
+  test("les dates seules, les participants seuls et les résultats partiels (#1050)", async () => {
+    const { folder, sender } = echange;
+    const chercher = (args: Record<string, unknown>) =>
+      callIn(inConversation("search_mail", { folder, ...args }));
+    const jour = await chercher({ since: "2026-12-02" });
+    expect(jour.text.match(/- uid \d+/g)).toEqual(["- uid 2"]);
+    const participant = await chercher({ sender, limit: 1 });
+    expect(participant.text).toContain("Partial search");
+    expect(participant.text.match(/- uid \d+/g)).toEqual(["- uid 9"]);
+    const aucun = await chercher({ to: "inconnu@ministere.test" });
+    expect(aucun.text).not.toContain("Partial search");
+    expect(aucun.text).toContain("No message");
+
+    // Les 25 de Bob sont les premiers. IMAP doit filtrer avant la limite des enveloppes.
+    const bob = await chercher({ folder: "Nombreux", sender: BOB, limit: 25 });
+    expect(bob.text).not.toContain("Partial search");
+    expect(bob.text.match(/- uid \d+/g)).toHaveLength(25);
+    // Les 25 derniers contiennent l'adresse en sous-chaîne. Le vrai message
+    // est au-delà de la borne. Ne pas annoncer qu'aucun ne correspond.
+    const partiel = await chercher({ folder: "Nombreux", sender });
+    expect(partiel.text).toContain("Partial search");
+    expect(partiel.text).not.toContain("No message");
+    expect(partiel.text).not.toContain("- uid");
+  });
+
+  test("aucun critère, date impossible ou adresse ambiguë : refus avant toute connexion IMAP (#1050)", async () => {
+    const avant = messagerie.authentificationsImap();
+    for (const args of [
+      { folder: echange.folder },
+      { query: " " },
+      { query: "budget", after: "2026-01-01" },
+      { query: "budget", since: "2026-02-29" },
+      { before: "2026-1-01" },
+      { since: "2026-12-01", before: "2026-12-01" },
+      { since: "2026-12-02", before: "2026-12-01" },
+      { sender: "Lea <lea@partenaire.test>" },
+      { to: `${BOB}, ${IDENTIFIANT}` },
+      { cc: [BOB] },
+      { query: "budget", sender: null },
+      { sender: "lea\u200B@partenaire.test" },
+    ]) {
+      await expect(
+        callIn(inConversation("search_mail", args)),
+      ).rejects.toBeInstanceOf(PluginRefusedError);
+    }
+    expect(messagerie.authentificationsImap()).toBe(avant);
   });
 
   test("un message qui n'existe pas : une erreur, sans contenu", async () => {
