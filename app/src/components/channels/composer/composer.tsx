@@ -236,6 +236,8 @@ export type ComposerProps = {
   sendBlocked?: boolean;
   /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
   onDraftChange?: (active: boolean) => void;
+  /** #1126 : l'envoi attend le contexte du fil et peut encore être annulé. */
+  preparingMessage?: boolean;
   /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
   restoreQuestionnaire?: Ref<(words: string, id: string) => void>;
   /**
@@ -434,6 +436,7 @@ export function Composer({
   onSendHeld,
   sendBlocked = false,
   onDraftChange,
+  preparingMessage = false,
   restoreQuestionnaire,
   pending = false,
   autoFocus = false,
@@ -1308,10 +1311,11 @@ export function Composer({
     onDraftChange?.(retainDraft);
   }, [retainDraft, onDraftChange]);
   const markSent = useDraftGuard(
-    hasDraft,
+    hasDraft || (isSubmitting && preparingMessage),
     isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
       ? value
       : undefined,
+    isSubmitting && preparingMessage,
   );
 
   /**

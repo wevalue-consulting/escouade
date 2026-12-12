@@ -1,0 +1,1 @@
+ALTER TABLE "queued_messages" ADD COLUMN "answer_message_id" text;

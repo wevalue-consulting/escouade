@@ -223,10 +223,20 @@ describe("answersFromQueue", () => {
         thread,
         { id: "q1", question: "Lequel ?" },
         "Le second",
+        "prise",
       ),
     ).toBe("here");
     expect(calls).toEqual([
-      ["user-1", "q1", "Le second", { inConversation: true }],
+      [
+        "user-1",
+        "q1",
+        "Le second",
+        {
+          inConversation: true,
+          queueMessageId: "prise",
+          queueSource: "server",
+        },
+      ],
     ]);
     const resumed = answersFromQueue({
       list: async () => [],
@@ -237,6 +247,7 @@ describe("answersFromQueue", () => {
         thread,
         { id: "q1", question: "Lequel ?" },
         "Le second",
+        "prise",
       ),
     ).toBe("resumed");
   });

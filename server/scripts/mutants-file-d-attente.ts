@@ -258,8 +258,8 @@ const MUTANTS: Mutant[] = [
     name: "le ménage rend une prise dont le message est déjà dans la mémoire du runner",
     group: "onglet fermé",
     file: SERVEUR,
-    from: '      await file.afterFailure(thread, messageId, "same");',
-    to: '      await file.giveBack(thread, messageId, "same");',
+    from: '      await file.afterFailure(thread, messageId, "same", abandoned);',
+    to: '      await file.giveBack(thread, messageId, "same", abandoned);',
     suites: [BALAYAGE],
   },
 

@@ -91,6 +91,16 @@ export type ClaimWire = {
   messages: QueuedMessageWire[];
 };
 
+/** Les mêmes mots dans l'onglet et lors de la vérification d'une réponse en file. */
+export function textesReunis(
+  ordered: readonly Pick<QueuedMessageWire, "text">[],
+): string {
+  return ordered
+    .map((message) => message.text)
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
+}
+
 /**
  * Les messages d'une prise réunis en un seul tour, comme le faisait la file de l'onglet
  * (`joinQueued`) : leurs mots dans l'ordre, une ligne par message, sans ligne vide pour un message
@@ -102,10 +112,7 @@ export function messagesReunis(ordered: readonly QueuedMessageWire[]): {
   attachments: QueuedAttachmentWire[];
 } {
   return {
-    text: ordered
-      .map((message) => message.text)
-      .filter((line) => line.trim().length > 0)
-      .join("\n"),
+    text: textesReunis(ordered),
     commandIds: [...new Set(ordered.flatMap((message) => message.commandIds))],
     attachments: ordered.flatMap((message) => message.attachments),
   };

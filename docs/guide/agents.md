@@ -410,7 +410,9 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   conversation : ils n'y sont pas envoyés une seconde fois.
 - **Si le tour s'est fini sur une question**, vos messages en attente y répondent. Un message avec
   une pièce jointe ou une compétence `/` part comme un message ordinaire, comme dans la
-  conversation.
+  conversation. Si le serveur ne peut pas transmettre votre réponse, vos messages restent
+  en attente. Vérifiez la question avant de choisir **Envoyer les messages en attente**.
+  Ce bouton les envoie comme un message ordinaire dans le fil.
 - Un collègue IA externe les reçoit de la même façon, après son tour.
 - **Limites** : 10 messages en attente au plus par conversation, 16 000 caractères par message, et
   8 pièces jointes pour tous les messages en attente, puisqu'ils partent en un seul. Au-delà, le
@@ -2286,6 +2288,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   vérifier. Si le collègue IA redemande la même liste pendant ce tour, Escouade vérifie vos
   droits et votre connexion sans répéter la demande auprès de Microsoft. Vous pouvez
   réessayer après une reconnexion, demander une autre période ou envoyer un nouveau message.
+
+  Si la liste est incomplète, demandez une période plus courte. Si un horaire ou une réponse
+  de l'agenda est illisible, le collègue IA ne peut pas vérifier les créneaux. Un agenda vide
+  et un agenda impossible à lire sont deux situations différentes. Quand Microsoft 365 indique
+  qu'il ne peut pas consulter l'agenda d'une personne, les propositions ne tiennent compte
+  que des agendas vérifiés. Confirmez le créneau avec cette personne avant de l'inviter.
 
   Avant chaque création, la carte **Créer un événement sur Microsoft 365** vous demande
   votre accord. Vérifiez l'objet et les adresses des invités. **Outlook envoie l'invitation dès la

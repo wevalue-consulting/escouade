@@ -175,8 +175,8 @@ const MUTANTS: Mutant[] = [
     name: "une réponse à une question, prise dans la file, se rapporte comme écrite à l'instant",
     group: "geste de la personne",
     file: CHAT,
-    from: "draft.messageId,\n                    undefined,\n                    draft.onQuestionClosed,",
-    to: "undefined,\n                    undefined,\n                    draft.onQuestionClosed,",
+    from: "draft.messageId,\n                      undefined,\n                      draft.onQuestionClosed,",
+    to: "undefined,\n                      undefined,\n                      draft.onQuestionClosed,",
     suites: [APP_ECRAN],
   },
   {
@@ -835,8 +835,8 @@ const MUTANTS: Mutant[] = [
     name: "une nouvelle lecture efface le refus de la réponse déjà en cours",
     group: "sujet inaccessible",
     file: CHAT,
-    from: "      if (query === detail) refusal ??= closedAnswerReason();",
-    to: "      if (query === detail) refusal = closedAnswerReason();",
+    from: "      if (query.queryHash === hash) refusal ??= closedAnswerReason();",
+    to: "      if (query.queryHash === hash) refusal = closedAnswerReason();",
     suites: ["app/tests/channel-join-replay.test.tsx"],
   },
 ];
