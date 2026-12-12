@@ -1381,6 +1381,7 @@ const pluginStore = withPersonalDefaults(
     credentials: credentialStore,
     encryptionKey: config.keyEncryptionKey,
     policy: () => policyStore.get(),
+    mayReuseRead: approvalService.mayReuseRead,
     mayReadForApproval: approvalService.mayReadForApproval,
     approvalGate: approvalService.gate,
     sharedUse: createSharedUseGate(sharedUseStore, bootAuditStore),

@@ -45,7 +45,6 @@ import {
   mcpTools,
   mcpUserCredentials,
   pluginGrants,
-  vendorNameOf,
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
 import type { PrivateShareDenial } from "../../proactive/private-share";
@@ -95,6 +94,7 @@ import {
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
+import { advertisedTool, grantOf, localReadCheck } from "./read-reuse";
 import { readSourceServiceScope } from "./source-scopes";
 
 /**
@@ -201,13 +201,7 @@ export function callMethods(context: StoreContext) {
       const [row] = await database
         .select()
         .from(pluginGrants)
-        .where(
-          and(
-            eq(pluginGrants.kind, kind),
-            eq(pluginGrants.ref, ref),
-            eq(pluginGrants.agentId, agentId),
-          ),
-        )
+        .where(grantOf(kind, ref, agentId))
         .limit(1);
 
       if (!row) {
@@ -242,6 +236,8 @@ export function callMethods(context: StoreContext) {
        * below (`another_persons_account`). Every gate is the asker's.
        */
       credentialActorId?: string;
+      /** #1193. Réservé au serveur, hors de la réponse de l'outil. */
+      onReusableRead?: (check: () => Promise<boolean>) => void;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
       refusOAuth?: PluginRefusedError["refusOAuth"];
       /** #1044 : refus ou délai dépassé pour cette lecture dans le tour. */
@@ -456,16 +452,7 @@ export function callMethods(context: StoreContext) {
       const sourceService = await verifyService();
 
       const advertised = await database
-        .select({
-          name: mcpTools.name,
-          vendorName: vendorNameOf(),
-          inputSchema: mcpTools.inputSchema,
-          effect: mcpTools.effect,
-          destructive: mcpTools.destructive,
-          unclassified: mcpTools.unclassified,
-          declaredRead: mcpTools.declaredRead,
-          version: mcpTools.version,
-        })
+        .select(advertisedTool)
         .from(mcpTools)
         .where(
           and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, toolName)),
@@ -1191,6 +1178,18 @@ export function callMethods(context: StoreContext) {
           access.transport === "lasuite-drive" ||
           access.transport === "google-drive-rest");
       const gateCandidate = {
+        /*
+         * Whether this is a reviewed read of the person's own app: an app they connected with their
+         * own account, and a tool a reviewed read list names (`reviewedRead`). A label is not enough
+         * here, though a check-in trusts one: a task's conversation lets this, and only this, run
+         * unasked. Chat judges the call by `effect` alone, as before.
+         */
+        ...(access.ownCredential &&
+        advertised[0] &&
+        reviewedRead(entry, toolName, advertised[0])
+          ? { ownConnectionRead: true as const }
+          : {}),
+
         ...(depotSurOrdinateur ? { writesToComputer: true as const } : {}),
         actorId: input.actorId,
         botId: input.botId,
@@ -1415,17 +1414,6 @@ export function callMethods(context: StoreContext) {
         .approvalGate?.({
           ...gateCandidate,
           continuation: currentApprovalContext(),
-          /*
-           * Whether this is a reviewed read of the person's own app: an app they connected with their
-           * own account, and a tool a reviewed read list names (`reviewedRead`). A label is not enough
-           * here, though a check-in trusts one: a task's conversation lets this, and only this, run
-           * unasked. Chat judges the call by `effect` alone, as before.
-           */
-          ...(access.ownCredential &&
-          advertised[0] &&
-          reviewedRead(entry, toolName, advertised[0])
-            ? { ownConnectionRead: true as const }
-            : {}),
           declined: refusedRow("person_declined", DECLINED_BY_PERSON),
         })
         ?.catch(async (error: unknown) => {
@@ -1659,7 +1647,13 @@ export function callMethods(context: StoreContext) {
          * appel (elle le suspend, et la reprise rouvre le jeton), donc il a toujours quelques
          * millisecondes ; si un jour elle s'y attendait, un jeton plus vieux serait rouvert.
          */
-        const { token, vendorUserId, oauthCredentialId } =
+        const {
+          token,
+          vendorUserId,
+          connectedAt,
+          oauthCredentialId,
+          oauthScope,
+        } =
           earlyToken && Date.now() - earlyToken.at < EARLY_TOKEN_MAX_AGE_MS
             ? earlyToken
             : await connectionTokenFor(
@@ -1836,6 +1830,31 @@ export function callMethods(context: StoreContext) {
           // ne doit pas inscrire un échec de l'écriture déjà constatée.
           if (gristByService && (!answer.isError || answer.gristOrganizations))
             return deliverGrist(answer);
+          if (
+            input.onReusableRead &&
+            effect === "read" &&
+            !answer.isError &&
+            !approval &&
+            !sourceService &&
+            !gristByService &&
+            advertised[0]
+          ) {
+            const check = localReadCheck(context, {
+              ref: input.ref,
+              server,
+              tool: advertised[0],
+              candidate: gateCandidate,
+              ...(input.initiator ? { initiator: input.initiator } : {}),
+              gatedMode,
+              pinned,
+              namedAccount,
+              ...(vendorUserId ? { vendorUserId } : {}),
+              ...(connectedAt ? { connectedAt } : {}),
+              ...(oauthCredentialId ? { oauthCredentialId, oauthScope } : {}),
+              scopeFor,
+            });
+            if (check) input.onReusableRead(check);
+          }
           return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }
             : answer;

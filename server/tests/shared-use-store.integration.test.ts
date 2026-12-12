@@ -117,6 +117,19 @@ const call = (
   });
 
 describe("the shared-use gate", () => {
+  test("contrôler le droit de réutiliser une lecture ne crée pas de demande", async () => {
+    const verdict = await gate({
+      botId: bot,
+      serverId: app,
+      title: "Team GitHub",
+      actorId: id("owner"),
+      initiator: { kind: "person" },
+      checkOnly: true,
+    });
+    expect(verdict.allowed).toBe(false);
+    expect(await store.pendingFor(bot)).toHaveLength(0);
+  });
+
   test("with no approval, even the owner is refused and one request is filed", async () => {
     const answer = await call("owner");
     expect(answer.allowed).toBe(false);

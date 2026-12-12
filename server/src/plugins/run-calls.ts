@@ -27,7 +27,11 @@ export const ALREADY_FETCHED =
   "Already fetched earlier in this run with these same arguments, so this is that result again rather than a new read. Use it; there is no need to ask for it again.";
 
 /** What one app call came back with, and whether it is an answer worth giving again. */
-export type AppCallAnswer = { text: string; reusable: boolean };
+export type AppCallAnswer = {
+  text: string;
+  /** Contrôle local lié à la lecture effectivement réalisée, jamais transmis au modèle. */
+  canReuse?: () => Promise<boolean>;
+};
 
 export type RunCalls = {
   /**
@@ -38,7 +42,9 @@ export type RunCalls = {
     key: string | null,
     make: () => Promise<AppCallAnswer>,
     /** Relire les droits de cet appel avant de lui remettre un résultat déjà obtenu. */
-    refusAvantReemploi?: () => Promise<string | null>,
+    refusAvantReemploi?: (
+      canReuse: () => Promise<boolean>,
+    ) => Promise<string | null>,
   ): Promise<string>;
 };
 
@@ -76,9 +82,9 @@ export function runCalls(limit: number = MAX_APP_CALLS_AT_ONCE): RunCalls {
       const earlier = reads.get(key);
       if (earlier) {
         const answered = await earlier.catch(() => null);
-        if (answered?.reusable) {
-          const refus =
-            refusAvantReemploi && (await inTurn(refusAvantReemploi));
+        const canReuse = answered?.canReuse;
+        if (answered && canReuse && refusAvantReemploi) {
+          const refus = await inTurn(() => refusAvantReemploi(canReuse));
           return refus ?? `${ALREADY_FETCHED}\n\n${answered.text}`;
         }
       }
@@ -86,7 +92,7 @@ export function runCalls(limit: number = MAX_APP_CALLS_AT_ONCE): RunCalls {
       reads.set(key, asked);
       try {
         const answered = await asked;
-        if (!answered.reusable && reads.get(key) === asked) reads.delete(key);
+        if (!answered.canReuse && reads.get(key) === asked) reads.delete(key);
         return answered.text;
       } catch (error) {
         if (reads.get(key) === asked) reads.delete(key);
