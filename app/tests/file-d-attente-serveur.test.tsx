@@ -2,8 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { TAB_TURN_HEARTBEAT_MS } from "@openbot/shared/file-d-attente";
+import {
+  type QueuedMessageWire,
+  TAB_TURN_HEARTBEAT_MS,
+} from "@openbot/shared/file-d-attente";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -16,9 +20,12 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { toMessageContent } from "@/components/channels/channel-chat";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import type { QueuedMessage } from "@/components/channels/composer/queue";
 import {
@@ -28,6 +35,7 @@ import {
   type ServerClaim,
   type ServerQueue,
   tabTurnSignals,
+  useServerQueue,
 } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { attachmentUrl } from "@/lib/channels/attachments";
@@ -307,6 +315,195 @@ test("à la fin du tour, l'onglet prend ce qui attend et l'envoie en un seul mes
     { attachmentId: FILE.id, filename: FILE.name },
   ]);
 });
+
+// #1103 : le premier message avec pièce arrive dans la file. Aucun évènement
+// WebSocket ici : l'onglet doit tenir compte de sa propre prise.
+const premier: QueuedMessageWire = {
+  id: "ligne-1",
+  text: "Vérifier trois citations",
+  commandIds: [],
+  attachments: [
+    { ...FILE, name: "comite-accueil.srt", mimeType: "application/x-subrip" },
+  ],
+  state: "pending",
+  createdAt: "2026-12-08T10:00:00.000Z",
+};
+
+function fileDuPremierMessage(recorded = false) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const base = "/api/channels/c1/queue";
+  const posts: string[] = [];
+  const reads: string[][] = [];
+  let messages = [premier];
+  const previous = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const path = String(input);
+      if (path === attachmentUrl(FILE.id)) return new NativeResponse(null);
+      if (path === base) {
+        reads.push(messages.map((message) => message.id));
+        return NativeResponse.json({ messages, working: false });
+      }
+      if (!path.startsWith(`${base}/`)) return previous(input, init);
+      if (init?.method !== "POST") throw new Error("POST attendu");
+      const action = path.slice(base.length + 1);
+      posts.push(action);
+      if (action === "claim") {
+        if (messages.length === 0)
+          return NativeResponse.json({ claimed: null });
+        messages = [];
+        return NativeResponse.json({
+          claimed: {
+            messageId: "prise-1",
+            messages: [{ ...premier, state: "sent" }],
+          },
+        });
+      }
+      if (action === "release" && !recorded) messages = [premier];
+      return new NativeResponse(null, { status: 204 });
+    },
+    { preconnect: previous.preconnect },
+  ) as typeof fetch;
+  return {
+    client,
+    posts,
+    reads,
+    observe: () =>
+      renderHook(() => useServerQueue("c1", "fil", true), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }),
+    restore: () => {
+      globalThis.fetch = previous;
+      client.clear();
+    },
+  };
+}
+
+for (const delayed of [false, true]) {
+  test(`premier message avec pièce, réponse ${delayed ? "différée" : "immédiate"} : une seule demande et une seule pièce sans Retirer`, async () => {
+    const { client, posts, restore } = fileDuPremierMessage();
+    const response = Promise.withResolvers<void>();
+    const sent: ComposerDraft[] = [];
+    function Fil() {
+      const queue = useServerQueue("c1", "fil", true);
+      const [history, setHistory] = useState<Message[]>([]);
+      return (
+        <ConversationView
+          channelId="c1"
+          messages={history}
+          queueWhileBusy
+          serverQueue={queue}
+          onSubmit={async (draft) => {
+            if (!draft.messageId) throw new Error("Prise sans identifiant");
+            sent.push(draft);
+            setHistory([
+              {
+                id: draft.messageId,
+                role: "user",
+                content: toMessageContent(draft.text, draft.attachments),
+              },
+            ]);
+            if (delayed) await response.promise;
+            setHistory((previous) => [
+              ...previous,
+              {
+                id: "reponse",
+                role: "assistant",
+                content: "Citations vérifiées",
+              },
+            ]);
+          }}
+        />
+      );
+    }
+    try {
+      const view = render(
+        <QueryClientProvider client={client}>
+          <Fil />
+        </QueryClientProvider>,
+      );
+      const uneSeuleFois = () => {
+        expect(view.queryAllByText(premier.text)).toHaveLength(1);
+        expect(view.queryAllByTitle("comite-accueil.srt")).toHaveLength(1);
+        expect(
+          view.queryByRole("button", { name: /Retirer|Remove/ }),
+        ).toBeNull();
+      };
+      if (delayed) {
+        await waitFor(() => expect(sent).toHaveLength(1));
+        await waitFor(uneSeuleFois);
+        await act(async () => response.resolve());
+      }
+      await view.findByText("Citations vérifiées");
+      await waitFor(uneSeuleFois);
+      expect(sent.map((draft) => draft.messageId)).toEqual(["prise-1"]);
+      expect(posts).toEqual(["claim", "settle"]);
+    } finally {
+      restore();
+    }
+  });
+}
+
+test("une lecture ancienne ne rétablit pas la prise et un autre message identique reste en file", async () => {
+  const { client, observe, restore } = fileDuPremierMessage();
+  try {
+    const { result } = observe();
+    await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+    const key = channelQueueQueryOptions("c1").queryKey;
+    // Un ajout concurrent est déjà visible à la réception de la prise.
+    const autre = { ...premier, id: "ligne-2", attachments: [] };
+    const avant = { messages: [premier, autre], working: false };
+    const retard = Promise.withResolvers<void>();
+    await act(async () => {
+      client.setQueryData(key, avant);
+      const lecture = client
+        .fetchQuery({
+          queryKey: key,
+          queryFn: async () => {
+            await retard.promise;
+            return avant;
+          },
+        })
+        .catch(() => undefined);
+      await result.current?.claim();
+      retard.resolve();
+      await lecture;
+    });
+    await waitFor(() =>
+      expect(result.current?.messages.map((m) => m.id)).toEqual([autre.id]),
+    );
+  } finally {
+    restore();
+  }
+});
+
+for (const recorded of [false, true]) {
+  test(`après une coupure, la file est relue si le message ${recorded ? "est" : "n'est pas"} dans l'historique`, async () => {
+    const { observe, reads, posts, restore } = fileDuPremierMessage(recorded);
+    try {
+      const { result } = observe();
+      await waitFor(() => expect(result.current?.messages).toHaveLength(1));
+      await act(async () => {
+        await result.current?.claim();
+      });
+      await waitFor(() => expect(result.current?.messages).toHaveLength(0));
+      await act(async () => {
+        await result.current?.finish("prise-1", false);
+      });
+      await waitFor(() =>
+        expect(result.current?.messages).toHaveLength(recorded ? 0 : 1),
+      );
+      expect(posts).toEqual(["claim", "release"]);
+      expect(reads).toEqual([[premier.id], recorded ? [] : [premier.id]]);
+    } finally {
+      restore();
+    }
+  });
+}
 
 test("un envoi raté rend la prise au serveur, et l'onglet ne la reprend pas avant le tour suivant", async () => {
   const claim: ServerClaim = {

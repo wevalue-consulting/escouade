@@ -8,7 +8,7 @@ import {
   type QueuedMessageWire,
   TAB_TURN_HEARTBEAT_MS,
 } from "@openbot/shared/file-d-attente";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { attachmentUrl, classifyAttachment } from "@/lib/channels/attachments";
 import {
   claimQueue,
@@ -18,7 +18,6 @@ import {
 } from "@/lib/channels/mutations";
 import { channelQueueQueryOptions } from "@/lib/channels/queries";
 import { newId } from "@/lib/new-id";
-import { queryClient } from "@/query-client";
 import type { ComposerDraft } from "./draft";
 import type { QueuedMessage } from "./queue";
 
@@ -209,10 +208,10 @@ export function useServerQueue(
   threadId: string,
   enabled: boolean,
 ): ServerQueue | undefined {
-  const queue = useQuery({
-    ...channelQueueQueryOptions(channelId),
-    enabled,
-  });
+  const queryClient = useQueryClient();
+  const options = channelQueueQueryOptions(channelId);
+  const queue = useQuery({ ...options, enabled });
+  const filters = { queryKey: options.queryKey };
   const add = useMutation(queueMessageMutationOptions(queryClient));
   const remove = useMutation(removeQueuedMessageMutationOptions(queryClient));
   /*
@@ -244,11 +243,36 @@ export function useServerQueue(
     },
     claim: async () => {
       const claimed = await claimQueue(channelId);
-      return claimed
-        ? { messageId: claimed.messageId, draft: claimedDraft(claimed) }
-        : null;
+      if (!claimed) {
+        // Un autre onglet a pu les prendre, ou un tour commencer entre-temps.
+        void queryClient.invalidateQueries(filters);
+        return null;
+      }
+      // #1103 : la prise confirme quelles lignes ont quitté la file, même si
+      // l'évènement WebSocket manque. Une lecture plus ancienne ne doit pas les
+      // rétablir. Plusieurs lignes peuvent avoir les mêmes mots ou partager un tour.
+      const sent = new Set(claimed.messages.map((message) => message.id));
+      await queryClient.cancelQueries(filters);
+      queryClient.setQueryData(
+        options.queryKey,
+        (current) =>
+          current && {
+            ...current,
+            messages: current.messages.filter(
+              (message) => !sent.has(message.id),
+            ),
+          },
+      );
+      return { messageId: claimed.messageId, draft: claimedDraft(claimed) };
     },
-    finish: (messageId, settled) =>
-      finishQueueClaim(channelId, messageId, settled),
+    finish: async (messageId, settled) => {
+      try {
+        await finishQueueClaim(channelId, messageId, settled);
+      } finally {
+        // Même si l'accusé s'est perdu, le serveur sait si un échec a rendu
+        // ces lignes à la file ou si le message est déjà dans l'historique.
+        void queryClient.invalidateQueries(filters);
+      }
+    },
   };
 }
