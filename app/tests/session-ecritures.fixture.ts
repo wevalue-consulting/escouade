@@ -45,6 +45,15 @@ watchSession(
         output.textContent = "Déconnexion reçue";
       },
 );
+if (location.search === "?concurrent") {
+  // Ce second récepteur observe la fermeture avant de libérer le POST.
+  const session = outboxSession();
+  const witness = new BroadcastChannel("escouade-session");
+  witness.onmessage = () => {
+    if (outboxSession() !== session) output.textContent = "Écritures fermées";
+    witness.close();
+  };
+}
 let user = await client.fetchQuery(currentUserQueryOptions());
 const answer = new MutationObserver(
   client,

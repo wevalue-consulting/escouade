@@ -125,6 +125,30 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       account = "C";
       await first.getByText("Relire").click();
       await first.waitForURL("https://escouade.test/sign");
+      // Seul le premier POST reçoit une adresse ProConnect, après la
+      // déconnexion de l'autre onglet. Le signal ne doit pas l'interrompre.
+      const provider = "https://sso.test/fin";
+      const sent = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await first.route("**/api/auth/sign-out", async (route) => {
+        sent.resolve();
+        await release.promise;
+        await route.fulfill({ json: { url: provider } });
+      });
+      await first.route(provider, (route) =>
+        route.fulfill({ contentType: "text/html", body: "Fin" }),
+      );
+      await Promise.all([first.goto(`${url}?concurrent`), second.goto(url)]);
+      await first.getByText("Déconnecter").click();
+      await sent.promise;
+      try {
+        await second.getByText("Déconnecter").click();
+        await second.getByText("Fermée").waitFor();
+        await first.getByText("Écritures fermées").waitFor({ timeout: 3000 });
+      } finally {
+        release.resolve();
+      }
+      await first.waitForURL(provider);
       expect(writes).toHaveLength(4);
     } finally {
       await browser.close();

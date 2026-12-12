@@ -20,47 +20,56 @@ function forgetSessionMessages() {
   forgetFirstMessages();
 }
 
-/** #1101 : seul le signal de déconnexion traverse les onglets, sans écriture sur disque. */
-function signedOutLocally() {
-  forgetSessionMessages();
-  try {
-    channel?.postMessage("signed-out");
-  } catch {
-    // Une diffusion impossible ne doit pas interrompre le départ vers ProConnect.
-  }
-}
-
-// Entre le POST et la fin du départ, /api/me peut annoncer la révocation
-// avant la réponse du POST, ou déjà reconnaître la personne suivante.
+// Entre le POST et la fin du départ, /api/me ou un autre onglet peut
+// annoncer la révocation. Une reconnexion reste prioritaire sur ce départ.
 type SignOut = {
   session: number;
   accepted: boolean;
+  notified?: boolean;
   leaveIfRefused?: () => void;
+  result?: Promise<void>;
 };
 const signingOut = new WeakMap<QueryClient, SignOut>();
 
-export function beginSignOut(client: QueryClient, session: number) {
+/** Deux menus de la même page attendent le même POST et le même départ. */
+export async function signOutOnce(
+  client: QueryClient,
+  session: number,
+  run: (attempt: { accept: () => void; check: () => void }) => Promise<void>,
+) {
   checkSession(session);
+  const pending = signingOut.get(client);
+  if (pending?.session === session && pending.result) return pending.result;
+
   const attempt: SignOut = { session, accepted: false };
   signingOut.set(client, attempt);
-  return {
-    accept() {
-      checkSession(attempt.session);
-      signedOutLocally();
-      attempt.session = outboxSession();
-      attempt.accepted = true;
-      // Si deux menus ont demandé la déconnexion, seul le premier succès
-      // reste propriétaire du départ. L'autre a gardé l'ancienne session.
-      signingOut.set(client, attempt);
-    },
-    check: () => checkSession(attempt.session),
-    finish() {
-      if (signingOut.get(client) !== attempt) return;
+  const check = () => checkSession(attempt.session);
+  try {
+    attempt.result = run({
+      check,
+      accept() {
+        check();
+        forgetSessionMessages();
+        attempt.session = outboxSession();
+        attempt.accepted = true;
+        // Ne pas rediffuser un signal reçu. Seule la déconnexion traverse
+        // les onglets, sans texte ni identifiant de la personne.
+        if (attempt.notified) return;
+        try {
+          channel?.postMessage("signed-out");
+        } catch {
+          // Une diffusion impossible ne doit pas interrompre le départ vers ProConnect.
+        }
+      },
+    });
+    await attempt.result;
+  } finally {
+    if (signingOut.get(client) === attempt) {
       signingOut.delete(client);
       if (!attempt.accepted && attempt.session === outboxSession())
         attempt.leaveIfRefused?.();
-    },
-  };
+    }
+  }
 }
 
 /**
@@ -79,9 +88,22 @@ export function watchSession(
   // Une page de connexion sans compte n'a pas à se recharger sur un signal.
   let previous = user();
   let session = outboxSession();
-  function endSession() {
-    // Une déconnexion locale (ProConnect compris) a déjà son propre départ.
-    // Ne pas le remplacer ni rediffuser un signal reçu.
+  function localSignOut() {
+    const attempt = signingOut.get(client);
+    return attempt?.session === outboxSession() ? attempt : undefined;
+  }
+  function endSession(fromPeer: boolean) {
+    const attempt = localSignOut();
+    if (attempt) {
+      // Un 401 ou un signal ferme les écritures tout de suite. Laisser le
+      // POST déjà transmis décider du départ, sauf s'il échoue.
+      if (fromPeer) attempt.notified = true;
+      if (attempt.accepted || attempt.leaveIfRefused) return;
+      forgetSessionMessages();
+      attempt.session = outboxSession();
+      attempt.leaveIfRefused = leave;
+      return;
+    }
     if (session !== outboxSession()) return;
     forgetSessionMessages();
     if (previous) leave();
@@ -92,24 +114,12 @@ export function watchSession(
     if (event.action.type !== "success") return;
     const current = user();
     if (previous !== current) {
-      const attempt = signingOut.get(client);
-      const local = attempt?.session === outboxSession();
-      if (local && (attempt.accepted || attempt.leaveIfRefused)) {
-        // Après la fermeture, une reconnexion invalide aussi le corps du
-        // POST en attente et le délai de départ chez le fournisseur.
-        if (current) {
-          forgetSessionMessages();
-          // Net changement de compte, même si le départ précédent est
-          // encore suspendu. /sign relit le profil avec un cache neuf.
-          leave();
-        }
-      } else if (local && !current) {
-        // Le 401 ferme les écritures tout de suite. Laisser le POST décider
-        // du départ (ProConnect ou /sign), sauf s'il échoue.
+      if (current && localSignOut()) {
+        // La personne suivante invalide aussi le corps du POST en attente
+        // et le délai de départ chez le fournisseur. Retirer la vue d'avant.
         forgetSessionMessages();
-        attempt.session = outboxSession();
-        attempt.leaveIfRefused = leave;
-      } else if (previous) endSession();
+        leave();
+      } else if (previous) endSession(false);
     }
     // La navigation vers /sign peut rester dans la même page. Une fois le
     // compte relu, surveiller aussi les départs de la session suivante.
@@ -119,7 +129,7 @@ export function watchSession(
   try {
     channel = new BroadcastChannel("escouade-session");
     channel.onmessage = ({ data }) => {
-      if (data === "signed-out") endSession();
+      if (data === "signed-out") endSession(true);
     };
   } catch {
     // Certaines politiques de stockage interdisent aussi BroadcastChannel.

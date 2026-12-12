@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { clearSkin } from "@/skins/store";
 import { authKeys } from "./queries";
 import { sessionMutationOptions } from "./session-mutation";
-import { beginSignOut } from "./session-watch";
+import { signOutOnce } from "./session-watch";
 
 /** Quitte l'application pour l'adresse de déconnexion du fournisseur d'identité. */
 export type LeaveForProviderLogout = (url: string) => void;
@@ -43,8 +43,7 @@ async function signOut(
   departureMs: number,
   session: number,
 ) {
-  const attempt = beginSignOut(queryClient, session);
-  try {
+  return signOutOnce(queryClient, session, async (attempt) => {
     const response = await client("/api/auth/sign-out", {
       method: "POST",
       // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
@@ -79,9 +78,7 @@ async function signOut(
     }
     clearSkin();
     queryClient.removeQueries({ queryKey: authKeys.all });
-  } finally {
-    attempt.finish();
-  }
+  });
 }
 
 /**

@@ -292,61 +292,72 @@ test("après une reconnexion sans rechargement, une révocation bloque les écri
   }
 });
 
-test.each([200, 503])(
-  "un 401 pendant le POST ferme la file et attend la réponse de déconnexion (%i) avant de partir",
-  async (status) => {
-    const client = new QueryClient();
-    const departures: string[] = [];
-    const key = authKeys.currentUser();
-    client.setQueryData(key, { id: "alice" });
-    const stop = watchSession(client, () => departures.push("sign"));
-    const peer = new BroadcastChannel("escouade-session");
-    const signal = Promise.withResolvers<string>();
-    peer.onmessage = ({ data }) => signal.resolve(data);
-    const sent = Promise.withResolvers<void>();
-    const response = Promise.withResolvers<Response>();
-    globalThis.fetch = Object.assign(
-      async (path: RequestInfo | URL) => {
-        if (path === "/api/me") return new Response(null, { status: 401 });
-        if (path !== "/api/auth/sign-out") return Response.json({});
-        sent.resolve();
-        return response.promise;
-      },
-      { preconnect: original.preconnect },
-    );
-    try {
-      const decision = new MutationObserver(
-        client,
-        decideApprovalMutationOptions(client),
+for (const source of ["un 401", "un signal"]) {
+  test.each([200, 503])(
+    `${source} pendant le POST ferme la file et attend la réponse de déconnexion (%i) avant de partir`,
+    async (status) => {
+      const client = new QueryClient();
+      const departures: string[] = [];
+      const key = authKeys.currentUser();
+      client.setQueryData(key, { id: "alice" });
+      const stop = watchSession(client, () => departures.push("sign"));
+      const peer = new BroadcastChannel("escouade-session");
+      const witness = new BroadcastChannel("escouade-session");
+      const delivered = Promise.withResolvers<void>();
+      witness.onmessage = () => delivered.resolve();
+      const signal = Promise.withResolvers<string>();
+      peer.onmessage = ({ data }) => signal.resolve(data);
+      const sent = Promise.withResolvers<void>();
+      const response = Promise.withResolvers<Response>();
+      globalThis.fetch = Object.assign(
+        async (path: RequestInfo | URL) => {
+          if (path === "/api/me") return new Response(null, { status: 401 });
+          if (path !== "/api/auth/sign-out") return Response.json({});
+          sent.resolve();
+          return response.promise;
+        },
+        { preconnect: original.preconnect },
       );
-      const ending = new MutationObserver(
-        client,
-        signOutMutationOptions(client, (url) => departures.push(url), 0),
-      ).mutate();
-      await sent.promise;
-      await client.fetchQuery({ ...currentUserQueryOptions(), staleTime: 0 });
-      await expect(
-        decision.mutate({ id: "revoked", choice: "deny" }),
-      ).rejects.toThrow();
-      expect(departures).toEqual([]);
-      response.resolve(
-        Response.json({ url: "https://sso.test/fin" }, { status }),
-      );
-      if (status === 200) {
-        await ending;
-        expect(await signal.promise).toBe("signed-out");
-        expect(departures).toEqual(["https://sso.test/fin"]);
-      } else {
-        await expect(ending).rejects.toThrow();
-        expect(departures).toEqual(["sign"]);
+      try {
+        const decision = new MutationObserver(
+          client,
+          decideApprovalMutationOptions(client),
+        );
+        const ending = new MutationObserver(
+          client,
+          signOutMutationOptions(client, (url) => departures.push(url), 0),
+        ).mutate();
+        await sent.promise;
+        if (source === "un signal") {
+          peer.postMessage("signed-out");
+          await delivered.promise;
+        }
+        await client.fetchQuery({ ...currentUserQueryOptions(), staleTime: 0 });
+        await expect(
+          decision.mutate({ id: "revoked", choice: "deny" }),
+        ).rejects.toThrow();
+        expect(departures).toEqual([]);
+        response.resolve(
+          Response.json({ url: "https://sso.test/fin" }, { status }),
+        );
+        if (status === 200) {
+          await ending;
+          if (source === "un 401")
+            expect(await signal.promise).toBe("signed-out");
+          expect(departures).toEqual(["https://sso.test/fin"]);
+        } else {
+          await expect(ending).rejects.toThrow();
+          expect(departures).toEqual(["sign"]);
+        }
+      } finally {
+        witness.close();
+        peer.close();
+        stop();
+        client.clear();
       }
-    } finally {
-      peer.close();
-      stop();
-      client.clear();
-    }
-  },
-);
+    },
+  );
+}
 
 test.each(["corps", "délai"])(
   "une reconnexion pendant la déconnexion empêche son nettoyage tardif (%s)",
@@ -400,3 +411,85 @@ test.each(["corps", "délai"])(
     }
   },
 );
+
+test("deux menus partagent le POST et le départ du fournisseur", async () => {
+  const client = new QueryClient();
+  const departures: string[] = [];
+  const sent = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  let posts = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      sent.resolve();
+      return ++posts === 1 ? response.promise : Response.json({});
+    },
+    { preconnect: original.preconnect },
+  );
+  try {
+    const sign = () =>
+      new MutationObserver(
+        client,
+        signOutMutationOptions(client, (url) => departures.push(url), 0),
+      ).mutate();
+    const first = sign();
+    await sent.promise;
+    const second = sign();
+    await new Promise((resolve) => setImmediate(resolve));
+    response.resolve(Response.json({ url: "https://sso.test/fin" }));
+    const outcomes = await Promise.allSettled([first, second]);
+    expect(posts).toBe(1);
+    expect(outcomes.map((o) => o.status)).toEqual(["fulfilled", "fulfilled"]);
+    expect(departures).toEqual(["https://sso.test/fin"]);
+  } finally {
+    client.clear();
+  }
+});
+
+test("une tentative tardive ne remplace ni la déconnexion suivante ni le troisième compte", async () => {
+  const client = new QueryClient();
+  const departures: string[] = [];
+  const key = authKeys.currentUser();
+  client.setQueryData(key, { id: "alice" });
+  const stop = watchSession(client, () => departures.push("sign"));
+  const sent = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ] as const;
+  const response = [
+    Promise.withResolvers<Response>(),
+    Promise.withResolvers<Response>(),
+  ] as const;
+  let posts = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      const i = posts++ === 0 ? 0 : 1;
+      sent[i].resolve();
+      return response[i].promise;
+    },
+    { preconnect: original.preconnect },
+  );
+  try {
+    const sign = () =>
+      new MutationObserver(
+        client,
+        signOutMutationOptions(client, (url) => departures.push(url), 0),
+      ).mutate();
+    const first = sign();
+    await sent[0].promise;
+    client.setQueryData(key, { id: "bob" });
+    const second = sign();
+    await sent[1].promise;
+    response[0].resolve(Response.json({ url: "https://sso.test/alice" }));
+    await expect(first).rejects.toThrow();
+    client.setQueryData(key, null);
+    expect(departures).toEqual(["sign"]);
+    client.setQueryData(key, { id: "carol" });
+    response[1].resolve(Response.json({ url: "https://sso.test/bob" }));
+    await expect(second).rejects.toThrow();
+    expect(departures).toEqual(["sign", "sign"]);
+    expect(client.getQueryData<{ id: string }>(key)?.id).toBe("carol");
+  } finally {
+    stop();
+    client.clear();
+  }
+});

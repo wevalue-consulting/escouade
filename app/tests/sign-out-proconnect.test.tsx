@@ -133,7 +133,7 @@ test("arrivé par ProConnect : le navigateur part vers sa déconnexion, et l'app
     Response.json({ success: true, url: PROCONNECT_LOGOUT, redirect: false });
   window.localStorage.setItem(SKIN_STORAGE_KEY, "openmuse");
   const left: string[] = [];
-  const { view, router } = draw((url) => left.push(url));
+  const { view, router } = draw((url) => left.push(url), { departureMs: 250 });
   const button = await view.findByRole("button", { name: "Se déconnecter" });
   await userEvent.click(button);
 
@@ -146,6 +146,8 @@ test("arrivé par ProConnect : le navigateur part vers sa déconnexion, et l'app
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(router.state.location.pathname).toBe("/");
   expect(button.hasAttribute("disabled")).toBe(true);
+  // Laisser finir la tentative partagée avant le menu du test suivant.
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
 });
 
 test("si la page ne part pas, le bouton revient au bout du délai (#324)", async () => {
@@ -227,9 +229,9 @@ test("par défaut, le départ remplace la page de l'application dans l'historiqu
   });
   try {
     answer = () => Response.json({ success: true, url: PROCONNECT_LOGOUT });
-    const options = signOutMutationOptions(queryClient);
-    void options.mutationFn?.(undefined as never, undefined as never);
-    await waitFor(() => expect(replaced).toEqual([PROCONNECT_LOGOUT]));
+    const options = signOutMutationOptions(queryClient, undefined, 0);
+    await options.mutationFn?.(undefined as never, undefined as never);
+    expect(replaced).toEqual([PROCONNECT_LOGOUT]);
   } finally {
     Object.defineProperty(window.location, "replace", {
       configurable: true,
