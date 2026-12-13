@@ -376,9 +376,28 @@ test.each(["channels", "groups"] as const)(
       await view.findByText("This group is unavailable.");
       hidden();
     } else {
-      title.resolve(Response.json({ channel }));
-      await view.findByText("Décision du comité");
-      expect(await view.findByText("2 people")).toBeTruthy();
+      // Le dernier message est arrivé pendant que le fil était masqué.
+      // Happy DOM ne calcule pas la hauteur du fil qui revient à l’écran.
+      const proto = HTMLDivElement.prototype;
+      const before = Object.getOwnPropertyDescriptor(proto, "scrollHeight");
+      Object.defineProperty(proto, "scrollHeight", {
+        configurable: true,
+        get(this: HTMLDivElement) {
+          return this.firstElementChild?.hasAttribute("data-transcript-column")
+            ? 900
+            : Reflect.get(HTMLElement.prototype, "scrollHeight", this);
+        },
+      });
+      try {
+        title.resolve(Response.json({ channel }));
+        await view.findByText("Décision du comité");
+        expect(await view.findByText("2 people")).toBeTruthy();
+        const column = view.container.querySelector("[data-transcript-column]");
+        expect(column?.parentElement?.scrollTop).toBe(900);
+      } finally {
+        if (before) Object.defineProperty(proto, "scrollHeight", before);
+        else Reflect.deleteProperty(proto, "scrollHeight");
+      }
     }
   },
 );

@@ -164,6 +164,10 @@ export function GroupChat({
    * And it followed every new line unconditionally, pulling somebody reading an earlier answer back
    * down each time a Bot spoke; `atBottom` is where the reader was at their last scroll.
    */
+  const data = group.data;
+  // #1276. Une lecture sans données qui repart n'a déjà plus d'erreur.
+  // Garder le brouillon monté et masqué jusqu'au succès des deux lectures.
+  const hidden = !data || !group.isSuccess || channel?.isSuccess === false;
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const atBottom = useRef(true);
   // Once per mount, which is once per channel: the route keys `GroupChat` on its channel id.
@@ -175,6 +179,8 @@ export function GroupChat({
     (newest !== undefined && newest.ownerUserId === me?.id);
   const lastKey = `${messages.length}:${newest?.status ?? ""}:${outgoing.length}`;
   useLayoutEffect(() => {
+    // Si le fil arrive avant son titre, attendre son affichage pour le positionner.
+    if (hidden) return;
     const element = viewportRef.current;
     if (element === null || lastKey === "0::0") return;
     if (
@@ -188,12 +194,11 @@ export function GroupChat({
       landed.current = true;
       atBottom.current = true;
     }
-  }, [lastKey, newestIsMine]);
+  }, [hidden, lastKey, newestIsMine]);
 
   // #1098 : une relecture peut échouer pendant la saisie. Ne pas démonter
   // le champ et sa protection, ni exposer le dernier résultat en cache.
   const [hasDraft, setHasDraft] = useState(false);
-  const data = group.data;
   // #1276. Écarter le fil en cache dès le refus du canal. Au retour du
   // réseau ou sur demande, les deux lectures peuvent finir dans les deux
   // ordres. Ne pas effacer le nouveau fil pendant la relecture du canal.
@@ -204,9 +209,6 @@ export function GroupChat({
   }, [refused, data, queryClient, channelId]);
   if (!useSessionView()) return null;
   const denied = data === null || channelReadDenied(channel?.error);
-  // #1276. Une lecture sans données qui repart n'a déjà plus d'erreur.
-  // Garder le brouillon monté et masqué jusqu'au succès des deux lectures.
-  const hidden = !data || !group.isSuccess || channel?.isSuccess === false;
   const loading = hidden && !denied && !group.error && !channel?.error;
   const unavailable = hidden || readOnly;
   const transcript = hidden ? (
