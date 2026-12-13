@@ -2426,12 +2426,20 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   sous **Dossier de destination**. Par exemple, pour une demande du service Culture, choisissez
   **Refuser** si la carte indique « Atlas › Finances › Devis » au lieu de « Atlas › Culture › Devis ».
   Vérifiez aussi **Accès au dossier** et l'identifiant du dossier. Le lien **Ouvrir le dossier
-  dans Fichiers**, quand il est proposé, permet de vérifier dans un nouvel onglet où le fichier
-  sera déposé et qui pourra le lire. Ouvrir le dossier ne donne aucun accord.
-  Si le chemin est invérifiable ou
-  a changé depuis la demande, le dépôt s'arrête. Ouvrez le dossier dans Fichiers, vérifiez son
-  emplacement, puis refaites la demande. Escouade montre le contenu en entier ou renonce à proposer
-  le dépôt. Fichiers vérifie le fichier après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.
+  dans Fichiers**, quand il est proposé, ouvre la destination dans un nouvel onglet.
+  Ouvrir le dossier ne donne aucun accord.
+
+  **Le compte rendu est réservé à certaines personnes ?** Vérifiez le partage dans Fichiers
+  avant de choisir **Autoriser une fois**. Deux accès peuvent désigner une personne et une
+  équipe entière. Un dossier parent ou un lien peut aussi donner accès au fichier. Le même
+  nombre peut donc recouvrir des lecteurs différents. Si vous ne pouvez pas vérifier qui
+  pourra lire le texte, choisissez **Refuser**. Vous pouvez garder le compte rendu privé
+  et attendre la confirmation des droits.
+
+  Si le chemin est invérifiable ou a changé depuis la demande, le dépôt s'arrête. Ouvrez
+  le dossier dans Fichiers, vérifiez son emplacement, puis refaites la demande. Escouade
+  montre le contenu en entier ou renonce à proposer le dépôt. Fichiers vérifie le fichier
+  après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.
   Le nom perd les barres obliques que le collègue IA lit devant certains signes (voir « Valider ou
   refuser une action »). Une barre `/` ou `\` y devient un tiret (`Relevé 2026/12.md` s'écrit
   `Relevé 2026-12.md`). La carte montre le nom tel que Fichiers l'écrira (#412).

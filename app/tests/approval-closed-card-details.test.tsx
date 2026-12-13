@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { ApprovalDetails } from "@/components/approvals/waiting";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -338,6 +339,15 @@ test("les cartes françaises présentent la destination et les accès avant le c
     await view.findByText("Créer un document dans Docs");
     await view.findByText("Déposer un fichier dans Fichiers");
     const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    // #1080. Même sans lien ni nombre d'accès, le rappel reste visible hors de l'aperçu.
+    const notice = view.getByText(
+      /Le nombre d'accès ne dit pas qui peut lire le fichier/,
+    );
+    expect(notice.textContent).toContain("les équipes et les dossiers parents");
+    expect(notice.closest("section[tabindex]")).toBeNull();
+    expect(cards[1]?.getAttribute("aria-describedby")).toBe(notice.id);
+    expect(cards[0]?.hasAttribute("aria-describedby")).toBe(false);
+    expect(view.queryByRole("link")).toBeNull();
     expect(
       cards.map((card) =>
         Array.from(card.querySelectorAll("dt"), (dt) => [
@@ -368,6 +378,37 @@ test("les cartes françaises présentent la destination et les accès avant le c
   } finally {
     setLocale("en");
   }
+});
+
+test("#1080, seul un dépôt dans un dossier de Fichiers invite à vérifier les accès", () => {
+  const fichier = { filename: "bilan.txt", content: "Contenu" };
+  const view = draw(
+    <>
+      {[undefined, null, "", PARENT].map((folderId) => (
+        <ApprovalDetails
+          key={String(folderId)}
+          args={{ ...fichier, ...(folderId === undefined ? {} : { folderId }) }}
+          toolRef="lasuite-drive/upload_file"
+        />
+      ))}
+      <ApprovalDetails
+        args={{ ...fichier, folderId: PARENT }}
+        toolRef="autre/upload_file"
+      />
+    </>,
+  );
+  const reminder = view.getByText(
+    /The access count does not tell you who can read the file/,
+  );
+  const cards = view.getAllByLabelText("What it would send");
+  expect(cards.map((card) => card.getAttribute("aria-describedby"))).toEqual([
+    null,
+    null,
+    null,
+    reminder.id,
+    null,
+  ]);
+  expect(view.queryByRole("link")).toBeNull();
 });
 
 test("lien vers le parent vérifié de la demande, sans reprendre les liens des arguments", async () => {
@@ -425,6 +466,13 @@ test("lien vers le parent vérifié de la demande, sans reprendre les liens des 
     expect(view.getAllByRole("link")).toHaveLength(2);
     expect(parent.getAttribute("href")).toBe(docs);
     expect(dossier.getAttribute("href")).toBe(drive);
+    const notice = view.getByText(
+      /Le nombre d'accès ne dit pas qui peut lire le fichier/,
+    );
+    expect(dossier.nextElementSibling).toBe(notice);
+    expect(notice.nextElementSibling?.getAttribute("aria-describedby")).toBe(
+      notice.id,
+    );
     for (const lien of [parent, dossier]) {
       expect(lien.getAttribute("target")).toBe("_blank");
       expect(lien.getAttribute("rel")).toBe("noopener noreferrer");
