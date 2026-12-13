@@ -780,6 +780,97 @@ for (const [key, decision, result] of [
   });
 }
 
+test("Littoral : après le refus de l'invitation, le créneau sans invité a son propre accord", async () => {
+  const invitation = event({
+    subject: "Invitation",
+    attendees: ["maelle@atlas.test"],
+  });
+  const rappel = event({ subject: "Rappel", attendees: [] });
+  serving([
+    {
+      ...invitation,
+      status: "completed",
+      decision: "deny",
+      consumedAt: null,
+      result: { error: "Refus" },
+    },
+    {
+      ...rappel,
+      id: "rappel",
+      action: { ...rappel.action, toolCallId: "perso" },
+      status: "completed",
+      decision: "allow_once",
+      consumedAt: "2026-12-13T10:01:00Z",
+      result: { content: "Event created." },
+    },
+  ]);
+  const scope = {
+    ...eventScope,
+    tools: new Map([
+      ...eventScope.tools,
+      ["perso", "mcp__microsoft-365__create_event"] as const,
+    ]),
+  };
+  const view = draw(
+    <ApprovalScopeContext.Provider value={scope}>
+      <InlineApproval toolCallId="agenda-call" fallback={null} />
+      <PendingApprovals toolCallIds={["perso"]} />
+    </ApprovalScopeContext.Provider>,
+  );
+  const first = (await view.findByText("Invitation refusée")).closest(
+    "summary",
+  )!;
+  const second = view
+    .getByText("Création sans invité autorisée")
+    .closest("summary")!;
+  expect(first.textContent).not.toContain("maelle@");
+  expect(second.textContent).not.toContain("maelle@");
+  expect(view.queryByRole("radio")).toBeNull();
+  const user = userEvent.setup({ document });
+  await user.tab();
+  expect(document.activeElement).toBe(first);
+  await user.click(first);
+  expect(first.parentElement?.hasAttribute("open")).toBe(true);
+  expect(second.parentElement?.hasAttribute("open")).toBe(false);
+  expect(first.parentElement?.textContent).toContain("maelle@atlas.test");
+  expect(second.parentElement?.textContent).toContain("Aucun");
+});
+
+const accordAgenda = {
+  ...event({ subject: "Transmission", attendees: [] }),
+  status: "completed",
+  decision: "allow_once",
+  consumedAt: "2026-12-13T10:02:00Z",
+  result: { content: "Event created." },
+};
+for (const [cas, variation] of [
+  ["résultat absent", { result: null }],
+  ["erreur de création", { result: { error: "Échec" } }],
+  ["action non consommée", { consumedAt: null }],
+  ["reçu sans accord ponctuel", { decision: null }],
+  [
+    "liste manquante",
+    { action: { ...accordAgenda.action, args: { subject: "Rappel" } } },
+  ],
+  [
+    "liste illisible",
+    { action: { ...accordAgenda.action, args: { attendees: [null] } } },
+  ],
+  ["autre service", { action: { ...accordAgenda.action, scope: "autre" } }],
+  ["lecture", { action: { ...accordAgenda.action, effect: "read" } }],
+] as const) {
+  test(`relecture de l'agenda sans conclusion en cas de ${cas}`, async () => {
+    serving([{ ...accordAgenda, ...variation }]);
+    const view = draw(
+      <ApprovalScopeContext.Provider value={eventScope}>
+        <InlineApproval toolCallId="agenda-call" fallback={null} />
+      </ApprovalScopeContext.Provider>,
+    );
+    await view.findByText("Relire l'événement proposé");
+    expect(view.queryByText(/autorisée|refusée/)).toBeNull();
+  });
+}
+
 test("la relecture d'un groupe se limite aux propositions terminées de ce groupe", async () => {
   const page = event({ subject: "Travail individuel" });
   page.status = "completed";
@@ -1484,9 +1575,7 @@ for (const [cas, creer, texte, titre] of [
       expect(posts).toHaveLength(1);
       await reconnecter();
       await view.findByText(
-        agenda
-          ? "Relire l'événement proposé"
-          : "Courriel accepté par le serveur",
+        agenda ? "Invitation autorisée" : "Courriel accepté par le serveur",
       );
       expect(view.queryByRole("radio")).toBeNull();
       expect(posts).toEqual([
