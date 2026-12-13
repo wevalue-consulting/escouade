@@ -313,11 +313,53 @@ function reviewedEvent(request: ApprovalRequest) {
   );
 }
 
+// #1266. La décision appartient à la validation privée retrouvée par forCall.
+// Elle ne prouve ni la création dans Outlook ni la remise d'une invitation.
+function eventDecision({
+  action,
+  decision,
+  consumedAt,
+  result,
+}: ApprovalRequest) {
+  if (
+    action.scope !== "microsoft-365" ||
+    action.effect !== "write" ||
+    !action.args ||
+    typeof action.args !== "object" ||
+    !("attendees" in action.args)
+  )
+    return null;
+  const { attendees } = action.args;
+  const guests = typeof attendees === "string" ? [attendees] : attendees;
+  if (
+    !Array.isArray(guests) ||
+    guests.some((g) => typeof g !== "string" || !g.trim())
+  )
+    return null;
+  if (decision === "deny" && !consumedAt)
+    return guests.length
+      ? t("Invitation refusée", "Invitation declined")
+      : t("Création sans invité refusée", "Event without guests declined");
+  if (decision === "allow_once" && consumedAt && result && !result.error)
+    return guests.length
+      ? t("Invitation autorisée", "Invitation approved")
+      : t("Création sans invité autorisée", "Event without guests approved");
+  return null;
+}
+
 function EventReview({ request }: { request: ApprovalRequest }) {
+  const decision = eventDecision(request);
   return (
     <details className="my-1.5 min-w-0 text-sm">
       <summary className="cursor-pointer">
-        {t("Relire l'événement proposé", "Review the proposed event")}
+        {decision ? (
+          <>
+            <span className="font-medium">{decision}</span> ·{" "}
+            {t("Relire", "Review")}
+          </>
+        ) : (
+          t("Relire l'événement proposé", "Review the proposed event")
+        )}
       </summary>
       <ApprovalDetails
         args={request.action.args}
@@ -766,7 +808,7 @@ export function InlineApproval({
       ) : (
         fallback
       )}
-      {request && reviewedEvent(request) ? (
+      {request && !inbox.isError && reviewedEvent(request) ? (
         <EventReview key={request.id} request={request} />
       ) : null}
     </>
@@ -813,7 +855,7 @@ export function PendingApprovals({
   const cards = toolCallIds.flatMap((id) => {
     const request = forCall(inbox.data?.requests ?? [], scope, id);
     if (!request) return [];
-    if (reviewedEvent(request))
+    if (!inbox.isError && reviewedEvent(request))
       return [<EventReview key={request.id} request={request} />];
     return request.status === "pending"
       ? [<InlineApproval key={id} toolCallId={id} fallback={null} />]

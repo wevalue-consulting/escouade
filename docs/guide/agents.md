@@ -2626,9 +2626,13 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Dans la conversation, utilisez **Tab** pour atteindre **Détails de l'événement**, puis les flèches
   pour faire défiler la carte. Sur la dernière carte en attente, **1** sélectionne **Autoriser une
   fois** et **2** sélectionne **Refuser**. Vérifiez le bouton avant d'appuyer sur **Entrée**.
-  Un refus laisse votre agenda inchangé. Après la décision, **Relire l'événement proposé** permet
-  de retrouver les détails dans le fil si la demande figure parmi vos 100 dernières validations
-  et correspond sans ambiguïté à une seule étape de ce fil.
+  Un refus laisse votre agenda inchangé. Si vous refusez une invitation puis autorisez
+  un créneau personnel, le fil distingue **Invitation refusée** et **Création sans invité
+  autorisée**. Ouvrez **Relire** pour vérifier les détails de chaque proposition. L'accord
+  ne garantit ni la création dans Outlook ni la réception d'une invitation.
+  Si la liste des invités ou la décision est incertaine, le fil indique seulement
+  **Relire l'événement proposé**. La relecture nécessite une demande parmi vos 100 dernières
+  validations qui corresponde sans ambiguïté à une seule étape de ce fil.
 
   Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de
   2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L'objet, le lieu et la
