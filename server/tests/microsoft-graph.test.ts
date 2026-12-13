@@ -635,7 +635,8 @@ describe("l'agenda", () => {
     expect(result.isError).toBe(false);
     // La création est confirmée, mais aucun lien vers le domaine de test.
     const created = fake.createdEvents.at(-1);
-    expect(eventOf(result)).toEqual({ id: created?.id });
+    if (!created) throw new Error("Événement absent du calendrier de test.");
+    expect(eventOf(result)).toEqual({ id: created.id });
     expect(result.text).not.toContain("https://");
     expect(created?.owner).toBe("alice");
     expect(created?.body).toMatchObject({
