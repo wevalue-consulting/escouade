@@ -527,8 +527,8 @@ export function RelireTranscription({
             <DialogDescription>
               {diffusion.envoi
                 ? t(
-                    "Vérifiez les décisions et les destinataires avant l'envoi.",
-                    "Check the decisions and recipients before sending.",
+                    "Vérifiez les décisions et les destinataires. En cas d'erreur, refusez l'envoi puis demandez la correction dans le fil.",
+                    "Check the decisions and recipients. If anything is wrong, decline the send request and ask for a correction in the chat.",
                   )
                 : t(
                     "Comparez les adresses du brouillon avec les consignes de diffusion.",
