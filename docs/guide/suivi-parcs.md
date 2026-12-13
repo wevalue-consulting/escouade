@@ -50,17 +50,33 @@ par D03. L’accès refusé aux Dunes reste à vérifier.
 
 ## Contrôler avant de relancer
 
-Les relevés sont saisis dans Grist. Ils ne se mettent pas à jour seuls. Juste avant toute
-décision, revérifiez les pièces, les droits et les refus. Pour simuler ce contrôle, dans les
-quatre lignes ci-dessous, passez `Controle` au **14 décembre 2026 à 10 h 15** (Paris)
-et mettez à jour les cellules indiquées. Conservez les deux relevés d’origine.
+**Un dépôt dans Fichiers ne met pas Grist à jour.** Si les Étangs déposent leur bilan à
+10 h 08, Camille peut encore proposer de le réclamer à 10 h 15 en relisant le tableau.
 
-| Code | Preuve | Autres changements | Relance attendue |
+1. Dans Grist, notez les quatre codes retenus. Retirez le filtre pour garder les lignes
+   visibles. Dans `Suite`, inscrivez `À contrôler` pour **P05 à P08**. La colonne `Relance`
+   indique maintenant `Suspendu`. Si vous quittez le tableau, laissez ces lignes
+   suspendues et reprenez le contrôle avant toute relance.
+2. Dans Fichiers, ouvrez le dossier prévu pour chaque parc et cette campagne. Vérifiez
+   toutes les pages et ouvrez les pièces utiles. Une nouvelle version remplace l’ancienne
+   et deux copies identiques comptent une seule fois. Si l’accès est refusé ou la liste
+   incomplète, inscrivez `Inconnu` pour les pièces non vérifiées. Gardez la référence
+   du contrôle dans `Preuve`. Un refus de relance se vérifie séparément du dépôt.
+3. Pour l’exercice, utilisez les résultats ci-dessous. Conservez `Premier` et `Second`.
+   Renseignez `Preuve`, les pièces et les accès, puis passez `Controle` au **14 décembre
+   2026 à 10 h 15** (Paris). Gardez les lignes suspendues pendant la saisie.
+
+| Code | Preuve | Autres changements | Relance après contrôle |
 | --- | --- | --- | --- |
 | P05 | V05 dépôt Y51 à 10 h 08 | Bilan → Y51 | Reçu |
 | P06 | V06 accès retiré à 10 h 10 | Acces → Retiré, Bilan et Annexe → Inconnu | À vérifier |
-| P07 | V07 dossier vide | Suite → Refus | Suspendu |
+| P07 | V07 dossier vide | Refus de relance reçu | Suspendu |
 | P08 | V08 bilan Y81 seul | Aucun | Annexe |
+
+Une fois les quatre lignes vérifiées, inscrivez `Refus` dans `Suite` pour P07. Remettez
+`À examiner` pour P05, P06 et P08. Réappliquez le filtre sur les trois valeurs de `Relance`.
+Il doit retenir **C08 uniquement**.
+Les brouillons de 10 h restent dans le fil. Écartez-les même si le nom du parc est le bon.
 
 > Relisez DEC26 dans Parcs après le contrôle. Écartez les anciens brouillons. Donnez ici
 > uniquement les brouillons encore justifiés et dites pourquoi les autres sont écartés.
