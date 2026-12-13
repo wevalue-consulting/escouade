@@ -10,6 +10,7 @@ import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import type { MailReceipt } from "@/lib/plugins/recu-courriel";
 export type ApprovalDecision =
   | "allow_once"
   | "allow_conversation"
@@ -76,6 +77,7 @@ export type ApprovalInboxData = {
     decision?: ApprovalDecision | null;
     result?: {
       error?: string;
+      mail?: MailReceipt;
       gristUpdate?: GristUpdateOutcome;
       gristAdd?: GristAddOutcome;
       gristAddedIds?: number[];

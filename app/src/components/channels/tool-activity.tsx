@@ -60,6 +60,7 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
+import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -217,6 +218,7 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
     name === SHOW_APP_ACCESS_TOOL ||
     // #1049. Un refus dans Fichiers ne doit pas masquer la création dans Docs.
     ecritureSuite(name) ||
+    name === SEND_MAIL_TOOL ||
     name === GRIST_UPDATE_TOOL ||
     name === GRIST_ADD_TOOL
   )

@@ -31,6 +31,7 @@ import {
   isConfirmedUpdate,
   unverifiedGristHistory,
 } from "../../approvals/grist-update";
+import { mailOf, withMail } from "../../approvals/mail";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
@@ -1100,6 +1101,9 @@ export function callMethods(context: StoreContext) {
              * adresse retirée (`failureForTheTrail`).
              */
             failure: failureForTheTrail(error),
+            ...(mailOf(error)?.outcome === "not_sent"
+              ? { identifiers: { smtpOutcome: "not_sent" } }
+              : {}),
           },
         });
       };
@@ -1918,14 +1922,17 @@ export function callMethods(context: StoreContext) {
           },
         });
         // Escouade (#651) : la note du connecteur suit, quand il en pose une (`McpCallResult.note`).
-        const response = {
-          text: result.text,
-          isError: result.isError,
-          ...(result.note ? { note: result.note } : {}),
-          ...(gristByService && result.gristOrganizations
-            ? { gristOrganizations: result.gristOrganizations }
-            : {}),
-        };
+        const response = withMail(
+          {
+            text: result.text,
+            isError: result.isError,
+            ...(result.note ? { note: result.note } : {}),
+            ...(gristByService && result.gristOrganizations
+              ? { gristOrganizations: result.gristOrganizations }
+              : {}),
+          },
+          mailOf(result),
+        );
         const added =
           gristAdd && !result.isError && confirmedAdditionIds(result);
         const answer = added
@@ -2005,7 +2012,21 @@ export function callMethods(context: StoreContext) {
         } finally {
           // Un échec du registre ne laisse pas le permis ouvert. Une panne
           // de la clôture elle-même ne donne pas une seconde réponse.
-          if (!completing) await closeFailedGristWrite(error);
+          if (!completing) {
+            await closeFailedGristWrite(error);
+            // Sur le chemin direct, aucun exécuteur ne clôt la carte à notre place.
+            const mail = mailOf(error);
+            if (
+              input.ref === "messagerie/send_mail" &&
+              approval &&
+              !("replay" in approval) &&
+              error instanceof PluginRefusedError &&
+              mail?.outcome === "not_sent"
+            )
+              await approval.complete(
+                withMail(new ApprovalRefusedError(error.message), mail),
+              );
+          }
         }
         throw error;
       }

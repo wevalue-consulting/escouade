@@ -108,6 +108,7 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
+import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -1970,10 +1971,11 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // #1181 : pour une écriture Grist, seul le rendu de la carte peut
-  // consulter les valeurs. Ne pas les confier à un rendu générique.
+  // #1181, #1241 : seul le rendu de la carte peut consulter les valeurs
+  // Grist ou le reçu d’un envoi. Ne pas les confier à un rendu générique.
   const drawn =
     name === GRIST_ADD_TOOL ||
+    name === SEND_MAIL_TOOL ||
     name === GRIST_UPDATE_TOOL ||
     foreignCodingCall(name, args)
       ? null
@@ -2235,6 +2237,18 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
+  // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
+  // ne prouve rien, même si un ancien appel annonçait un succès.
+  if (name === SEND_MAIL_TOOL && !running) {
+    if (refused || invalid || unoffered)
+      return <ToolLine label={label} refused={refused} failed={!refused} />;
+    const words = mailWords("uncertain");
+    return (
+      <ToolLine label={words.label}>
+        <p>{words.detail}</p>
+      </ToolLine>
+    );
+  }
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the

@@ -2687,6 +2687,19 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
 
+**Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
+En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.
+Une acceptation ne garantit pas que le courriel est arrivé dans la boîte du destinataire.
+
+Par exemple, la messagerie a accepté le courriel pour Idriss et refusé l'adresse de Paul
+en copie. Ne renvoyez pas le message au groupe. Vérifiez l'adresse de Paul, puis demandez
+un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires** et **En copie**
+avant de choisir **Autoriser une fois**.
+
+Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
+En cas d'**envoi incertain**, demandez à votre service de messagerie de vérifier si le message
+est parti avant toute nouvelle tentative.
+
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 Ou : « Lis le contrat joint au message de Bob et dis-moi sa date de fin. »
 

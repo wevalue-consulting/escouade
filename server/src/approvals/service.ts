@@ -50,6 +50,12 @@ import {
   reviewedUpdate,
   updateResult,
 } from "./grist-update";
+import {
+  mailContent,
+  mailOf,
+  mailRefusedBeforeUse,
+  reviewedMail,
+} from "./mail";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
@@ -770,9 +776,12 @@ export function createApprovalService(
           complete: async (output) => {
             // Le magasin transmet une exception interne, jamais le texte
             // ou la forme JSON d'une réponse du fournisseur.
+            const mail = mailOf(output);
             const failure =
               (action.toolRef === GRIST_UPDATE ||
-                action.toolRef === GRIST_ADD) &&
+                action.toolRef === GRIST_ADD ||
+                (action.toolRef === "messagerie/send_mail" &&
+                  mail?.outcome === "not_sent")) &&
               output instanceof ApprovalRefusedError
                 ? output
                 : undefined;
@@ -784,6 +793,7 @@ export function createApprovalService(
             await store.saveResult(action.actorId, request.id, {
               content,
               ...(failure ? { error: content } : {}),
+              ...(mail ? { mail } : {}),
               ...additionResult(action, output),
               ...updateResult(
                 action,
@@ -1071,6 +1081,7 @@ export function createApprovalService(
             {
               content: refused,
               error: refused,
+              ...mailRefusedBeforeUse(request),
             },
             request.status,
           ))
@@ -1170,6 +1181,7 @@ export function createApprovalService(
             result = {
               content: reason,
               error: reason,
+              ...mailRefusedBeforeUse(request),
               ...updateResult(request.action, refusedUpdate),
               ...(request.action.toolRef === GRIST_ADD
                 ? { gristAdd: "blocked" as const }
@@ -1194,14 +1206,17 @@ export function createApprovalService(
                     ),
                 ),
               );
+              const mail = mailOf(output);
               const verified = confirmedContent(output);
               const content =
                 verified ??
+                mailContent(output) ??
                 (typeof output === "string" ? output : JSON.stringify(output));
               if (content === undefined)
                 throw new Error("The approved action returned no result.");
               result = {
                 content,
+                ...(mail ? { mail } : {}),
                 ...additionResult(request.action, output),
                 ...updateResult(
                   request.action,
@@ -1211,9 +1226,11 @@ export function createApprovalService(
             } catch (error) {
               const reason =
                 error instanceof Error ? error.message : String(error);
+              const mail = mailOf(error);
               result = {
                 content: reason,
                 error: reason,
+                ...(mail ? { mail } : {}),
                 ...additionResult(request.action, error),
                 ...updateResult(
                   request.action,
@@ -1417,6 +1434,7 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
     0,
     recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
   );
+  const mail = reviewedMail(request, args);
   const destination =
     request.status === "pending" && request.decision === null
       ? suiteDestinationUrl(action, args, origins)
@@ -1428,7 +1446,7 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
         ? reviewedUpdate(request)
         : action.toolRef === GRIST_ADD
           ? reviewedAddition(request)
-          : { error: request.result.error }
+          : { error: request.result.error, ...(mail ? { mail } : {}) }
       : null,
     action: {
       botId: action.botId,

@@ -10,6 +10,7 @@ import {
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
 import { confirmedAddition, confirmedAdditionIds } from "./grist-add";
 import { confirmedUpdate, isConfirmedUpdate } from "./grist-update";
+import { mailOf, withMail } from "./mail";
 import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
   type ApprovalAction,
@@ -239,11 +240,13 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       if (error instanceof GristWriteRefusal)
         throw new ApprovalRefusedError(error.message, error.outcome);
       if (error instanceof PluginRefusedError)
-        throw new ApprovalRefusedError(error.message);
+        throw withMail(new ApprovalRefusedError(error.message), mailOf(error));
       throw error;
     }
-    if (result.isError) throw new Error(result.text);
+    const mail = mailOf(result);
+    if (result.isError) throw withMail(new Error(result.text), mail);
     const content = deps.answer(result);
+    if (mail) return withMail({ content }, mail);
     const added = confirmedAdditionIds(result);
     if (added) return confirmedAddition({ content }, added);
     return isConfirmedUpdate(result) ? confirmedUpdate({ content }) : content;
