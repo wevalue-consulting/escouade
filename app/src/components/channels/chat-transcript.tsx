@@ -5,7 +5,11 @@ import {
   useRenderActivityMessage,
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
-import { ODS_MIME, XLSX_MIME } from "@openbot/shared/attachments";
+import {
+  ODS_MIME,
+  transcriptMimeType,
+  XLSX_MIME,
+} from "@openbot/shared/attachments";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -54,6 +58,11 @@ import {
   InlineApproval,
   type WorkbookWarning,
 } from "@/components/approvals/inline-approval";
+import {
+  actionDuBilan,
+  BilanActions,
+  retrouverCarte,
+} from "@/components/channels/bilan-actions";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -2129,7 +2138,7 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, latest, spokeAfter],
   );
 
-  return (
+  const body = (
     <ToolRenderBoundary
       final={toolCallFinal(args, result)}
       name={name}
@@ -2167,6 +2176,11 @@ const ToolCallBody = memo(function ToolCallBody({
         )}
       </ToolPlaceContext.Provider>
     </ToolRenderBoundary>
+  );
+  return actionDuBilan(name) ? (
+    <div data-action-card={toolCallId}>{body}</div>
+  ) : (
+    body
   );
 });
 
@@ -3219,7 +3233,9 @@ export function ChatTranscript({
    * a smooth scroll up passes the top margin and draws pages above while it is moving, and the
    * scroller's hold on the reader's place would fight it.
    */
-  const jumpRef = useRef<string | null>(null);
+  const jumpRef = useRef<string | { card: string; threadId: string } | null>(
+    null,
+  );
   const goToTurn = useCallback((id: string) => {
     const element = viewportRef.current;
     const row = element?.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
@@ -3272,10 +3288,12 @@ export function ChatTranscript({
     if (id === null) return;
     const frame = window.requestAnimationFrame(() => {
       jumpRef.current = null;
-      goToTurnStill(id);
+      if (typeof id === "string") goToTurnStill(id);
+      else if (id.threadId === threadId)
+        retrouverCarte(viewportRef.current, id.card);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, goToTurnStill]);
+  }, [pagesFrom, goToTurnStill, threadId]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
@@ -3318,6 +3336,53 @@ export function ChatTranscript({
     );
   }
 
+  // #1052. Une pièce hors page n'a pas encore eu de HEAD. Son nom
+  // peut situer le bilan, jamais ouvrir la pièce ou permettre la comparaison.
+  const bilan: { step: ToolGroup["steps"][number]; index: number }[] = [];
+  let dernier = -1;
+  if (threadId) {
+    let apresPiece = false;
+    for (const [index, item] of items.entries()) {
+      if (item.kind === "attachments" && !apresPiece) {
+        apresPiece = item.attachments.some(
+          (file) =>
+            file.modality === "document" &&
+            /^[a-zA-Z0-9_-]+$/.test(file.attachmentId) &&
+            file.url === attachmentUrl(file.attachmentId) &&
+            transcriptMimeType("", file.filename ?? ""),
+        );
+      }
+      if (item.kind !== "tool" && item.kind !== "tools") continue;
+      if (!apresPiece && !transcriptions.avant.has(item)) continue;
+      for (const step of item.kind === "tool" ? [item] : item.steps) {
+        if (
+          ambiguous.has(step.toolCall.id) ||
+          !actionDuBilan(step.toolCall.function.name)
+        )
+          continue;
+        bilan.push({ step, index });
+        dernier = index;
+      }
+    }
+  }
+  const panneau =
+    threadId && bilan.length ? (
+      <BilanActions
+        key={threadId}
+        threadId={threadId}
+        steps={bilan}
+        onJump={(id, index) => {
+          // La carte peut grandir en se dépliant. Garder son début à l'écran
+          // même si le lecteur suivait la dernière réponse du fil.
+          dispatchFollow({ type: "jump" });
+          if (index >= pagesFrom)
+            return retrouverCarte(viewportRef.current, id);
+          jumpRef.current = { card: id, threadId };
+          drawTo(index);
+        }}
+      />
+    ) : null;
+
   /*
    * One row, wherever it is drawn. `index` is the row's place in `items`, not in the slice being
    * drawn, so "the last row" and "latest" mean the same with or without older pages above.
@@ -3343,6 +3408,7 @@ export function ChatTranscript({
             steps={item.kind === "tools" ? item.steps : [item]}
           />
         </TranscriptionsDuFil.Provider>
+        {index === dernier ? panneau : null}
       </MessageScrollerItem>
     ) : item.kind === "activity" ? (
       <MessageScrollerItem
@@ -3634,6 +3700,7 @@ export function ChatTranscript({
                     .map((item, offset) =>
                       renderRow(item, pages.split + offset),
                     )}
+                  {dernier < pagesFrom ? panneau : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
               <MessageScrollerButton

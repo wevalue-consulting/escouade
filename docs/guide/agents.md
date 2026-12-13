@@ -857,6 +857,23 @@ texte entier et les adresses dans votre messagerie avant l'envoi. Pour un envoi
 direct, refusez en cas de doute. Si le message contient un lien vers Docs,
 contrôlez aussi les droits de chaque lecteur dans Docs.
 
+### Retrouver les actions après une coupure
+
+Rouvrez le même sujet privé et dépliez **Bilan des actions** sous la dernière
+opération recensée. Sélectionnez une ligne pour revenir à sa carte. Vous pouvez
+aussi utiliser Tab puis Entrée. Cette consultation ne relance aucune opération.
+
+Par exemple, si le document a été créé et l'invitation refusée, ouvrez la carte
+**Docs** pour retrouver le compte rendu. Le refus concerne uniquement la création
+dans l'agenda. Si le serveur a accepté le courriel, vérifiez sa réception dans la
+boîte prévue. En cas de résultat manquant ou incertain, vérifiez directement dans
+l'application avant de recommencer.
+
+Le bilan regroupe les créations dans Docs, les envois directs par Messagerie et
+les créations dans l'agenda Microsoft après une transcription SRT ou VTT. Il couvre
+les opérations visibles rattachées à vos validations disponibles. Plusieurs réunions
+peuvent figurer dans le même sujet. Une action absente du bilan a pu avoir lieu.
+
 ### Nora, secrétaire de séance dans une collectivité
 
 Dans [Collègues IA](#créer-un-collègue-ia), créez **Nora**. Copiez ce texte dans **Consignes**.

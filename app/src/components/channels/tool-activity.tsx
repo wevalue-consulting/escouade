@@ -328,6 +328,7 @@ type StepKind =
   | "subtask";
 
 export type StepDetails = {
+  eventCallId?: string;
   id: string;
   kind: StepKind;
   label: string;
@@ -624,6 +625,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   return {
     ...base,
     kind: "connector",
+    ...(name === MICROSOFT_EVENT_TOOL ? { eventCallId: step.toolCall.id } : {}),
     ...(name === MICROSOFT_EVENT_TOOL && "output" in outcome
       ? { output: forDisplay(outcome.output), verbatim: true }
       : {}),
@@ -1044,6 +1046,9 @@ export function StepRow({
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
    */
+  const action = step.eventCallId
+    ? { "data-action-step": step.eventCallId }
+    : {};
   const running = active && step.pending;
   const line = (
     <span className="flex min-w-0 items-center gap-2">
@@ -1080,13 +1085,13 @@ export function StepRow({
   // and what came back, which no other place in the transcript shows.
   if (step.kind === "browser" || (!step.inputs.length && !step.output))
     return (
-      <li className="min-w-0">
+      <li className="min-w-0" {...action}>
         {line}
         {reason}
       </li>
     );
   return (
-    <li className="min-w-0">
+    <li className="min-w-0" {...action}>
       <details className="tool-line min-w-0">
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
           <span
