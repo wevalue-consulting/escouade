@@ -3372,6 +3372,9 @@ export function ChatTranscript({
         threadId={threadId}
         steps={bilan}
         onJump={(id, index) => {
+          // La carte peut grandir en se dépliant. Garder son début à l'écran
+          // même si le lecteur suivait la dernière réponse du fil.
+          dispatchFollow({ type: "jump" });
           if (index >= pagesFrom)
             return retrouverCarte(viewportRef.current, id);
           jumpRef.current = { card: id, threadId };

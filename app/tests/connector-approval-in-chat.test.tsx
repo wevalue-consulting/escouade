@@ -2493,3 +2493,27 @@ test("#1052, après rechargement, retourner au dépôt hors écran dans un long 
   expect(lectures).toEqual([]);
   expect(decisions).toEqual([]);
 });
+
+test("#1052, une erreur puis la reprise de la boîte ne déplacent pas le choix d'une invitation groupée", async () => {
+  const demande = event("thread-1", "Comité", "pending");
+  const view = transcript([demande], "create_event", true);
+  await settleReactWork();
+  const choix = view.getAllByRole("radio")[1]!;
+  await userEvent.setup({ document }).click(choix);
+  expect(document.activeElement).toBe(choix);
+  await act(async () => {
+    inboxFailure = true;
+    await expect(
+      queryClient.fetchQuery({ ...approvalInboxOptions(), retry: false }),
+    ).rejects.toThrow("Indisponible");
+    // Laisser TanStack Query notifier les cartes, comme dans updateInbox.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settleReactWork();
+  expect(document.activeElement === choix).toBe(true);
+  inboxFailure = false;
+  await updateInbox([demande]);
+  expect(document.activeElement === choix).toBe(true);
+  expect(view.getByRole("radio", { checked: true })).toBe(choix);
+  expect(decisions).toEqual([]);
+});

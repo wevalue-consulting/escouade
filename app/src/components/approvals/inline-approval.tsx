@@ -919,8 +919,8 @@ export function PendingApprovals({
     if (!request) return [];
     if (
       request.action.toolRef === MICROSOFT_EVENT &&
-      !inbox.isError &&
-      (reviewedEvent(request) || request.status === "pending")
+      (request.status === "pending" ||
+        (!inbox.isError && reviewedEvent(request)))
     )
       return [
         <div key={request.id} data-action-card={id}>
