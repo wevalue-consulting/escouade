@@ -1212,7 +1212,7 @@ for (const [surface, afficher, autoriser] of [
       if (bouton) fireEvent.click(bouton);
       else await user.keyboard("1{Enter}2{Enter}");
       expect(view.getByRole("status").textContent).toContain(
-        "Hors ligne. À la reconnexion, relisez le courriel et confirmez votre choix.",
+        "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
       );
       expect(view.queryByRole("radio")).toBeNull();
       expect(

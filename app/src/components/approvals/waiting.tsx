@@ -69,8 +69,8 @@ export function MailDecisionPaused() {
   return (
     <p role="status" className="text-sm text-muted-foreground">
       {t(
-        "Hors ligne. À la reconnexion, relisez le courriel et confirmez votre choix.",
-        "You're offline. Review the email and confirm your choice when you're back online.",
+        "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
+        "You're offline. Check the email status when you're back online. If a decision is still needed, review the email before confirming.",
       )}
     </p>
   );
