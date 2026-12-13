@@ -5,6 +5,7 @@ import {
   useRenderActivityMessage,
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
+import { ODS_MIME, XLSX_MIME } from "@openbot/shared/attachments";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -15,6 +16,11 @@ import {
 } from "@openbot/shared/grist-update";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
+import {
+  readSpreadsheetCut,
+  SPREADSHEET_CUT_HEADER,
+  type SpreadsheetCut,
+} from "@openbot/shared/spreadsheet-cut";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
@@ -46,6 +52,7 @@ import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalScopeContext,
   InlineApproval,
+  type WorkbookWarning,
 } from "@/components/approvals/inline-approval";
 import {
   ArgumentsArrivingContext,
@@ -76,7 +83,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { attachmentUrl } from "@/lib/channels/attachments";
+import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import type { CardPlace } from "@/lib/copilot/carry-on";
@@ -1355,7 +1362,7 @@ function AttachmentTiles({
       )}
     >
       {attachments.map((attachment) => (
-        <li key={attachment.id}>
+        <li key={attachment.id} className="max-w-full">
           <SentAttachmentTile attachment={attachment} sent={sent} />
         </li>
       ))}
@@ -1414,7 +1421,7 @@ const probesInFlight = new Map<string, Promise<Response>>();
 /**
  * Asks the route whether this file is missing, and answers the SAME question only once at a time.
  *
- * Only 404 means missing. Successful probes also identify transcript files.
+ * Only 404 means missing. Successful probes also identify transcripts and partial spreadsheet reads.
  */
 function probeDocument(url: string): Promise<Response> {
   const existing = probesInFlight.get(url);
@@ -1489,6 +1496,8 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
     id: string;
     gone: boolean;
     source?: Source;
+    workbook?: boolean;
+    cut?: SpreadsheetCut;
   }>();
 
   useEffect(() => {
@@ -1504,11 +1513,16 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
       .then((response) => {
         if (cancelled) return;
         const gone = response.status === 404;
-        const source =
-          response.status === 200
-            ? sourceDeTranscription(id, url, response.headers)
-            : undefined;
-        if (gone || source) setProbe({ url, id, gone, source });
+        if (gone) return setProbe({ url, id, gone });
+        if (response.status !== 200 || url !== attachmentUrl(id)) return;
+        const source = sourceDeTranscription(id, url, response.headers);
+        const type = mediaTypeOf(response.headers.get("Content-Type") ?? "");
+        if (source) return setProbe({ url, id, gone, source });
+        if (type !== XLSX_MIME && type !== ODS_MIME) return;
+        const header = response.headers.get(SPREADSHEET_CUT_HEADER);
+        const cut = readSpreadsheetCut(header);
+        if (header === null || cut)
+          setProbe({ url, id, gone, workbook: true, cut });
       })
       .catch(() => {
         // Deliberately nothing: see above. Not knowing is not the same as knowing it is gone.
@@ -1586,6 +1600,113 @@ function useTranscriptions(items: readonly TranscriptItem[]) {
   return { signaler, reponses, avant };
 }
 
+// La pièce et sa légende appartiennent à la même demande. Ne jamais reporter
+// la coupure sur une carte du tour suivant, même si le HEAD arrive en retard.
+const ReportWorkbook = createContext<
+  ((id: string, url: string, partial: boolean) => () => void) | null
+>(null);
+
+function useWorkbookWarning(
+  items: readonly TranscriptItem[],
+  turnStart: number,
+  messages: ChatTranscriptProps["messages"],
+) {
+  const [reads, setReads] = useState(
+    () => new Map<string, { url: string; partial: boolean }>(),
+  );
+  const report = useCallback((id: string, url: string, partial: boolean) => {
+    setReads((current) => new Map(current).set(id, { url, partial }));
+    return () =>
+      setReads((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+  }, []);
+  const last = items[turnStart - 1];
+  const files = last?.kind === "attachments" ? last : items[turnStart - 2];
+  if (files?.kind !== "attachments" || turnOf(files) !== turnOf(last)) return;
+  // Un message sans contenu visible peut lui aussi ouvrir une nouvelle demande.
+  if (
+    messages.findLast((message) => message?.role === "user")?.id !==
+    turnOf(files)
+  )
+    return;
+  // Dès le premier rendu, l'extension justifie la prudence. Seul le HEAD
+  // permet de confirmer une coupure ou de lever le doute.
+  let warning: WorkbookWarning | undefined;
+  for (const file of files.attachments) {
+    if (file.modality !== "document") continue;
+    const read = reads.get(file.id);
+    if (
+      read?.url === file.url &&
+      file.url === attachmentUrl(file.attachmentId)
+    ) {
+      if (read.partial) {
+        warning = "partial";
+        break;
+      }
+    } else if (/\.(xlsx|ods)$/i.test(file.filename?.trim() ?? "")) {
+      warning = "unverified";
+    }
+  }
+  return { files, report, warning };
+}
+
+function SpreadsheetReadNote({
+  filename,
+  cut,
+}: {
+  filename?: string;
+  cut: SpreadsheetCut;
+}) {
+  const name = filename ?? t("Classeur sans nom", "Untitled spreadsheet");
+  return (
+    <div
+      role="note"
+      aria-label={name}
+      className="flex min-h-32 w-64 max-w-full flex-col gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm [overflow-wrap:anywhere]"
+    >
+      <p className="font-medium" dir="auto">
+        {name}
+      </p>
+      {cut === "notes" ? (
+        <p>
+          {t(
+            "La lecture s'est arrêtée après les valeurs. Certaines annotations peuvent manquer.",
+            "Reading stopped after the cell values. Some annotations may be missing.",
+          )}
+        </p>
+      ) : (
+        <>
+          <p className="flex items-center gap-1.5 font-medium">
+            <IconAlertTriangle
+              aria-hidden
+              className="size-4 shrink-0 text-warning"
+            />
+            {t("Lecture partielle", "Partial read")}
+          </p>
+          <p>
+            {cut === "values"
+              ? t(
+                  "Certaines valeurs n'ont pas été lues.",
+                  "Some cell values were not read.",
+                )
+              : t(
+                  `Arrêt à ${cut.cell}, feuille ${cut.index} sur ${cut.count}.`,
+                  `Stopped at ${cut.cell}, sheet ${cut.index} of ${cut.count}.`,
+                )}{" "}
+            {t(
+              "Vérifiez le classeur avant tout import.",
+              "Check the spreadsheet before importing.",
+            )}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function SentAttachmentTile({
   attachment,
   sent,
@@ -1618,6 +1739,12 @@ function SentAttachmentTile({
     servable && modality === "document",
   );
   const unavailable = failedToLoad || probe?.gone || !servable;
+  const report = useContext(ReportWorkbook);
+  const verified = sent && !unavailable && probe?.workbook;
+  const partial = Boolean(probe?.cut && probe.cut !== "notes");
+  useEffect(() => {
+    if (verified && report) return report(attachment.id, url, partial);
+  }, [verified, partial, report, attachment.id, url]);
   const signaler = useContext(SignalerTranscription);
   const source = probe?.source;
   useEffect(() => {
@@ -1660,6 +1787,8 @@ function SentAttachmentTile({
   }
 
   if (modality === "document") {
+    if (sent && probe?.cut)
+      return <SpreadsheetReadNote cut={probe.cut} filename={filename} />;
     if (sent && probe?.source)
       return (
         <RelireTranscription
@@ -2049,6 +2178,7 @@ const ToolCallBody = memo(function ToolCallBody({
  */
 type ToolRowProps = {
   threadId?: string;
+  workbookWarning?: WorkbookWarning;
   ambiguousCalls?: ReadonlySet<string>;
   id: string;
   steps: ToolGroup["steps"];
@@ -2071,6 +2201,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
   return (
     a.id === b.id &&
     a.threadId === b.threadId &&
+    a.workbookWarning === b.workbookWarning &&
     a.ambiguousCalls === b.ambiguousCalls &&
     a.active === b.active &&
     a.inFlight === b.inFlight &&
@@ -2092,6 +2223,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
 
 const ToolRow = memo(function ToolRow({
   threadId,
+  workbookWarning,
   ambiguousCalls,
   id,
   steps,
@@ -2104,6 +2236,7 @@ const ToolRow = memo(function ToolRow({
   const scope = threadId
     ? {
         threadId,
+        workbookWarning,
         tools: new Map(
           steps
             .filter(({ toolCall }) => !ambiguousCalls?.has(toolCall.id))
@@ -2837,6 +2970,7 @@ export function ChatTranscript({
   /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
   const answers = answersToCopy(items);
   const transcriptions = useTranscriptions(items);
+  const workbook = useWorkbookWarning(items, turnStart, messages);
   /*
    * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
    * qu'aucun échec ne le porte déjà sous le fil. Passé par une référence, pour que la ligne garde une
@@ -3194,6 +3328,7 @@ export function ChatTranscript({
         <TranscriptionsDuFil.Provider value={transcriptions.avant.get(item)}>
           <ToolRow
             threadId={threadId}
+            workbookWarning={index >= turnStart ? workbook?.warning : undefined}
             ambiguousCalls={ambiguous.size ? ambiguous : undefined}
             active={busy && index === items.length - 1}
             id={item.id}
@@ -3260,7 +3395,11 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         <SignalerTranscription.Provider value={transcriptions.signaler}>
-          <TranscriptAttachments attachments={item.attachments} />
+          <ReportWorkbook.Provider
+            value={item === workbook?.files ? workbook.report : null}
+          >
+            <TranscriptAttachments attachments={item.attachments} />
+          </ReportWorkbook.Provider>
         </SignalerTranscription.Provider>
       </MessageScrollerItem>
     ) : item.kind === "reasoning" ? (

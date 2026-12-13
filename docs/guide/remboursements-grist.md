@@ -46,6 +46,29 @@ Dans une nouvelle conversation, joignez uniquement le classeur et envoyez cette 
 Si une carte d’écriture apparaît dès cette étape, choisissez **Refuser**. En cas de doute,
 contrôlez le fichier et la destination avant de poursuivre.
 
+## Si la lecture du classeur est partielle
+
+Dans le fil, regardez la pièce jointe à votre demande. **Lecture partielle** signifie que
+des valeurs ont pu échapper au collègue. Si la lecture s’arrête à BP8 sur la première de
+deux feuilles, vérifiez la cellule BP8 elle-même, le reste de la feuille et la suivante.
+La taille du fichier ne suffit pas pour savoir si toutes les lignes ont été lues.
+
+La carte Grist du même message peut aussi afficher un rappel avant votre accord.
+Si elle indique **Lecture du classeur non vérifiée**, attendez la fin de la vérification.
+Si le doute persiste ou si les données manquantes peuvent concerner votre demande,
+**refusez l’import**. Une carte peut montrer deux ajouts corrects alors qu’il en faut trois. Grist
+vérifie la destination, mais ne connaît pas la liste des dossiers attendus dans le classeur.
+
+Gardez l’original intact. Préparez une copie avec les seuls dossiers utiles, les en-têtes
+et toutes les colonnes nécessaires. Vérifiez les valeurs des formules qui dépendent
+d’autres feuilles. Dans un nouveau sujet, demandez la comparaison en lecture seule avec
+cette copie. Rapprochez le nombre de dossiers, leurs identifiants et le total de l’original
+avant de demander une nouvelle carte.
+
+L’indication concerne la limite de lecture du classeur au moment où vous le joignez. Elle
+ne couvre ni les anciens fichiers ni les valeurs ou formules très longues qui ont pu être
+raccourcies dans une cellule. Son absence ne garantit pas que la carte est complète.
+
 ## Comparer au corrigé
 
 La feuille **Dépôts** porte les en-têtes en B5:F5 et les dossiers aux lignes 6 à 9.

@@ -6,8 +6,14 @@ import {
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { attachmentUrl, VTT_MIME } from "@openbot/shared/attachments";
+import {
+  attachmentUrl,
+  ODS_MIME,
+  VTT_MIME,
+  XLSX_MIME,
+} from "@openbot/shared/attachments";
 import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
+import { SPREADSHEET_CUT_HEADER } from "@openbot/shared/spreadsheet-cut";
 import {
   focusManager,
   onlineManager,
@@ -48,6 +54,8 @@ import { settleReactWork } from "./settle-react-work";
 const littoral = "b94d2767-1659-443b-a524-e8552b31b3cf";
 const archives = "168dc452-b21f-4016-a56f-dc89118e7ec2";
 const lectures: string[] = [];
+const classeur = "180d95fd-20dd-4cd7-8bee-6abac2aada33";
+const notes = "727d025d-07b0-4f2e-bad2-f7059217a814";
 const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
@@ -55,6 +63,7 @@ let inboxFailure = false;
 let stopWatching: () => void;
 let inboxReads = 0;
 let delayedInbox: Promise<Response> | undefined;
+let delayedWorkbook: Promise<Response> | undefined;
 const decisions: { path: string; decision: string }[] = [];
 let firstDecision: Promise<Response> | undefined;
 
@@ -71,6 +80,20 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (
+        url.pathname === attachmentUrl(classeur) ||
+        url.pathname === attachmentUrl(notes)
+      ) {
+        lectures.push(`${init?.method} ${url.pathname}`);
+        if (delayedWorkbook) return delayedWorkbook;
+        const excel = url.pathname === attachmentUrl(classeur);
+        return new Response(null, {
+          headers: {
+            "Content-Type": excel ? XLSX_MIME : ODS_MIME,
+            [SPREADSHEET_CUT_HEADER]: excel ? "1/2:BP8" : "notes",
+          },
+        });
+      }
       if (
         [attachmentUrl(littoral), attachmentUrl(archives)].includes(
           url.pathname,
@@ -121,6 +144,7 @@ afterEach(() => {
   inboxFailure = false;
   inboxReads = 0;
   delayedInbox = undefined;
+  delayedWorkbook = undefined;
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
   decisions.length = 0;
@@ -163,8 +187,8 @@ const invited: Message[] = [
   },
 ];
 
-function draw(messages: Message[] = invited, threadId = "thread-1") {
-  return render(
+function conversation(messages: Message[], threadId = "thread-1") {
+  return (
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider>
         <ChatTranscript
@@ -174,8 +198,12 @@ function draw(messages: Message[] = invited, threadId = "thread-1") {
           restoring={false}
         />
       </CopilotKitProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function draw(messages: Message[] = invited, threadId = "thread-1") {
+  return render(conversation(messages, threadId));
 }
 
 test("an app's call OpenBot asks about draws its card in the conversation", async () => {
@@ -542,6 +570,149 @@ const addedRows = {
   decision: "allow_once",
   result: { gristAdd: "confirmed", gristAddedIds: [431, 427] },
 };
+
+function fichier(id: string, filename: string) {
+  return {
+    type: "document" as const,
+    source: { type: "url" as const, value: attachmentUrl(id) },
+    metadata: { attachmentId: id, filename },
+  };
+}
+
+function propositionGrist(tool: string): Message {
+  return {
+    id: "proposition",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: CALL,
+        type: "function",
+        function: { name: `mcp__grist__${tool}`, arguments: "{}" },
+      },
+    ],
+  };
+}
+
+for (const cas of [
+  "coupure",
+  "normal",
+  "erreur",
+  "hors ligne",
+  "invalide",
+  "pdf",
+]) {
+  test(`Grist · le choix apparaît avec un HEAD en attente, puis ${cas}`, async () => {
+    setLocale("fr");
+    inbox = [gristAdd()];
+    queryClient.setQueryData(["approvals"], { requests: inbox });
+    const late = Promise.withResolvers<Response>();
+    delayedWorkbook = late.promise;
+    const view = draw([
+      {
+        id: "demande",
+        role: "user",
+        content: [
+          fichier(classeur, cas === "pdf" ? "Bilan.pdf" : "Dépôts.XLSX"),
+        ],
+      },
+      propositionGrist("add_records"),
+    ]);
+    const doute = /Lecture du classeur non vérifiée/;
+    expect(view.getAllByRole("radio")).toHaveLength(2);
+    expect(Boolean(view.queryByText(doute))).toBe(cas !== "pdf");
+    await act(async () => {
+      if (cas === "hors ligne") late.reject(new TypeError("fetch failed"));
+      else
+        late.resolve(
+          new Response(null, {
+            status: cas === "erreur" ? 503 : 200,
+            headers: {
+              "Content-Type": cas === "pdf" ? "application/pdf" : XLSX_MIME,
+              ...(cas === "coupure"
+                ? { [SPREADSHEET_CUT_HEADER]: "values" }
+                : cas === "invalide"
+                  ? { [SPREADSHEET_CUT_HEADER]: "9/2:BP8" }
+                  : {}),
+            },
+          }),
+        );
+      await settleReactWork();
+    });
+    expect(Boolean(view.queryByText(doute))).toBe(
+      ["erreur", "hors ligne", "invalide"].includes(cas),
+    );
+    expect(
+      Boolean(view.queryByText(/Vérifiez les lignes avant d'autoriser/)),
+    ).toBe(cas === "coupure");
+    expect(lectures).toEqual([`HEAD ${attachmentUrl(classeur)}`]);
+    expect(decisions).toEqual([]);
+  });
+}
+
+for (const tool of ["add_records", "update_records"]) {
+  test(`Grist · ${tool} rappelle la coupure de la demande courante uniquement`, async () => {
+    setLocale("fr");
+    inbox = [
+      tool === "add_records"
+        ? gristAdd()
+        : {
+            ...gristRequest(),
+            status: "pending",
+            decision: null,
+            result: null,
+          },
+    ];
+    queryClient.setQueryData(["approvals"], { requests: inbox });
+    const demande: Message = {
+      id: "demande",
+      role: "user",
+      content: [
+        fichier(classeur, "Dépôts.xlsx"),
+        fichier(notes, "Archives.ods"),
+        { type: "text", text: "Vérifie les lignes." },
+      ],
+    };
+    const proposition = propositionGrist(tool);
+    const view = draw([demande, proposition]);
+    const rappel = /Vérifiez les lignes avant d'autoriser/;
+    const avertissement = await view.findByText(rappel);
+    const choix = view.getAllByRole("radio")[0].closest("fieldset");
+    expect(choix?.getAttribute("aria-describedby")).toContain(avertissement.id);
+    const piece = view.getByRole("note", { name: "Dépôts.xlsx" });
+    expect(piece.textContent).toContain("Lecture partielle");
+    expect(piece.textContent).toContain("Arrêt à BP8, feuille 1 sur 2.");
+    const autre = view.getByRole("note", { name: "Archives.ods" });
+    expect(autre.textContent).toContain(
+      "La lecture s'est arrêtée après les valeurs.",
+    );
+    expect(autre.textContent).not.toContain("Lecture partielle");
+    view.rerender(
+      conversation([
+        demande,
+        { id: "sans-legende", role: "user", content: "" },
+        proposition,
+      ]),
+    );
+    expect(view.queryByText(rappel)).toBeNull();
+    expect(view.getAllByRole("radio")).toHaveLength(2);
+    view.rerender(
+      conversation([
+        demande,
+        { id: "suite", role: "user", content: [fichier(notes, "Copie.ods")] },
+        proposition,
+      ]),
+    );
+    await view.findByRole("note", { name: "Copie.ods" });
+    expect(view.queryByText(/Lecture du classeur non vérifiée/)).toBeNull();
+    expect(view.queryByText(rappel)).toBeNull();
+    expect(view.getAllByRole("radio")).toHaveLength(2);
+    expect(lectures).toEqual(
+      [classeur, notes, notes].map((id) => `HEAD ${attachmentUrl(id)}`),
+    );
+    expect(decisions).toEqual([]);
+  });
+}
 
 test("Grist · coupure avant envoi, ni clic différé ni reprise du choix au clavier", async () => {
   setLocale("en");
