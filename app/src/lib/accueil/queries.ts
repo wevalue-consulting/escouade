@@ -17,6 +17,7 @@ export type CollegueAccueil = {
   roleDescription: string;
   avatarSeed: string;
   catalogue?: true;
+  rangCatalogue?: number;
 };
 
 export type PropositionMontree = {
@@ -33,19 +34,6 @@ export type Accueil = {
   generales: boolean;
   depart: string[];
 };
-
-/** Distinguer une installation homonyme sans renommer le collègue ni changer le destinataire. */
-export function nomAccueil(collegue: CollegueAccueil, tous: CollegueAccueil[]) {
-  if (!collegue.catalogue) return collegue.name;
-  const homonymes = tous.filter((c) => c.name === collegue.name);
-  if (homonymes.length === 1) return collegue.name;
-  const installes = homonymes.filter((c) => c.catalogue);
-  const rang =
-    installes.length > 1
-      ? ` ${installes.findIndex((c) => c.id === collegue.id) + 1}`
-      : "";
-  return `${collegue.name} (catalogue${rang})`;
-}
 
 export const accueilKey = ["accueil"] as const;
 

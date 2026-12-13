@@ -32,6 +32,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
 import { shownSubtitle } from "@/lib/agents/subtitle";
@@ -231,6 +232,7 @@ function RosterRow({
   agent: AgentProfile;
   state: BotAttention | undefined;
 }) {
+  const libelle = nomCollegue(agent);
   const summary = state
     ? [state.paused ? t("En pause", "Paused") : "", attentionSummary(state)]
         .filter(Boolean)
@@ -243,10 +245,10 @@ function RosterRow({
       size="sm"
     >
       <ItemMedia>
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+        <AbstractAvatar name={libelle} seed={agent.avatarSeed} size={28} />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>{agent.name}</ItemTitle>
+        <ItemTitle>{libelle}</ItemTitle>
         <ItemDescription>
           {summary || shownSubtitle(agent.title)}
         </ItemDescription>

@@ -14,6 +14,7 @@ import {
 } from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { PageShell } from "@/components/layout/page-shell";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { t } from "@/lib/i18n";
@@ -54,6 +55,10 @@ function profileDescription(agent: AgentProfile): ReactNode {
 export function BotProfilePage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const agent = useQuery(agentQueryOptions(agentId));
+  const libelle = useNomCollegue(
+    agent.isError ? undefined : agentId,
+    agent.data?.name ?? t("Collègue IA", "Bot"),
+  );
   const canManage = agent.data ? agent.data.canManage === true : undefined;
   const settled = useBotPageSettled(agentId, canManage);
   const toRoster = () => void navigate({ to: "/bots" });
@@ -82,7 +87,7 @@ export function BotProfilePage({ agentId }: { agentId: string }) {
         ) : undefined
       }
       description={agent.data ? profileDescription(agent.data) : undefined}
-      title={agent.data?.name ?? t("Collègue IA", "Bot")}
+      title={libelle}
     >
       {agent.isPending ? null : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
@@ -93,6 +98,7 @@ export function BotProfilePage({ agentId }: { agentId: string }) {
         </p>
       ) : !settled ? null : (
         <BotProfile
+          libelle={libelle}
           agent={agent.data}
           manage={
             <ManageSection

@@ -301,6 +301,7 @@ function appFor(roles: string[], avec: CatalogueService = service) {
     typeof createApp
   >[2];
   args[3] = createAuditReader(database);
+  args[9] = profils;
   args[33] = { catalogue: avec } as unknown as Parameters<typeof createApp>[33];
   return createApp(...args);
 }
@@ -976,6 +977,13 @@ describe("l'installation", () => {
       }),
     }).pour({ id: PERSONNE, role: "user" });
     expect(accueil.collegues.filter((c) => c.catalogue)).toHaveLength(4);
+    // #1055. Les deux membres de la même installation gardent le même numéro.
+    for (const collegue of accueil.collegues.filter((c) => c.catalogue)) {
+      const ancien = [premiere.redaction, premiere.coordination].includes(
+        collegue.id,
+      );
+      expect(collegue.rangCatalogue).toBe(ancien ? 2 : 1);
+    }
     expect(accueil.retenues).toHaveLength(2);
     expect(accueil.retenues.map((c) => c.agentId)).toContain(
       premiere.redaction,
@@ -1062,6 +1070,82 @@ describe("l'installation", () => {
     expect(
       fiche?.plan.membres.find(({ key }) => key === "redaction")?.proches,
     ).toEqual([{ id: homonyme, name: `Rédaction d'essai ${suite}` }]);
+  });
+
+  test("seuls les homonymes visibles comptent dans le rang du catalogue (#1055)", async () => {
+    const personne = { id: PERSONNE, role: "user" } as const;
+    const app = appFor(["user"]);
+    const paquet = `redaction-${suite}`;
+    const seconde = (await installationsDe(FICHE)).filter(
+      (ligne) => ligne.installId !== premiere.installId,
+    );
+    const redaction = seconde.find((c) => c.memberKey === "redaction")?.agentId;
+    const coordination = seconde.find(
+      (c) => c.memberKey === "coordination",
+    )?.agentId;
+    if (!redaction || !coordination)
+      throw Error("Seconde installation absente.");
+
+    type Profil = { id: string; rangCatalogue?: number };
+    const ids = [
+      paquet,
+      premiere.redaction,
+      premiere.coordination,
+      redaction,
+      coordination,
+    ];
+    function rangs(liste: Profil[]) {
+      return Object.fromEntries(
+        liste
+          .filter((p) => ids.includes(p.id))
+          .map((p) => [
+            p.id,
+            "rangCatalogue" in p ? p.rangCatalogue : "absent",
+          ]),
+      );
+    }
+    async function verifier(
+      attendus: Record<string, number | "absent">,
+      masques = false,
+    ) {
+      expect(rangs(await profils.list(personne, masques))).toEqual(attendus);
+      const reponse = await app.request(
+        `/api/agents${masques ? "?hidden=true" : ""}`,
+      );
+      expect(reponse.status).toBe(200);
+      const { agents } = (await reponse.json()) as { agents: Profil[] };
+      expect(rangs(agents)).toEqual(attendus);
+      // Le numéro public ne donne pas les consignes réservées à l'administration.
+      for (const p of agents) expect(p).not.toHaveProperty("catalogue");
+    }
+
+    await verifier({
+      [paquet]: "absent",
+      [redaction]: 1,
+      [premiere.redaction]: 2,
+      [coordination]: 1,
+      [premiere.coordination]: 2,
+    });
+    await profils.setHidden(personne, redaction, true);
+    try {
+      await database
+        .update(agentProfiles)
+        .set({ visibility: "private", ownerUserId: ADMIN.id })
+        .where(eq(agentProfiles.agentId, coordination));
+      // Reste une rédaction face au paquet et une coordination sans homonyme.
+      await verifier({
+        [paquet]: "absent",
+        [premiere.redaction]: 0,
+        [premiere.coordination]: "absent",
+      });
+      await verifier({ [redaction]: "absent" }, true);
+    } finally {
+      await profils.setHidden(personne, redaction, false);
+      await database
+        .update(agentProfiles)
+        .set({ visibility: "public", ownerUserId: null })
+        .where(eq(agentProfiles.agentId, coordination));
+    }
   });
 });
 

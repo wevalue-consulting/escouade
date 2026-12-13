@@ -1,4 +1,3 @@
-import { canUseComputer } from "./computer-access";
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
@@ -17,6 +16,7 @@ import {
   refusSansTrace,
   TraceRefuseeError,
 } from "../trace-obligatoire";
+import { canUseComputer } from "./computer-access";
 import { testAgentConnection } from "./connection-test";
 import { checkAgentEndpoint } from "./endpoint";
 import {
@@ -1404,6 +1404,9 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
     hasCallbackToken: agent.hasCallbackToken,
     // What the owner asked for. Whether it is in effect is `isolationActive`, added by the route.
     isolated: agent.isolated,
+    ...(agent.rangCatalogue !== undefined
+      ? { rangCatalogue: agent.rangCatalogue }
+      : {}),
     // The personal starter's, for its Setup page. No other Bot's DTO carries any.
     ...(agent.instructions ? { instructions: agent.instructions } : {}),
     // What runs it, by name, so a page can say that where it would otherwise show an address.

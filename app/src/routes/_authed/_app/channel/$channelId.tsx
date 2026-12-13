@@ -19,6 +19,7 @@ import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
@@ -67,6 +68,12 @@ function RouteComponent() {
     ...agentQueryOptions(agentId ?? ""),
     enabled: Boolean(agentId),
   });
+  const libelle = useNomCollegue(
+    channel?.active && channel.agentIds.length === 1 && !profile.isError
+      ? agentId
+      : undefined,
+    channel?.name ?? t("Conversation", "Channel"),
+  );
   const computerId = computerDrivable(profile.data) ? agentId : undefined;
   const isWatching = computerId !== undefined && watch === true;
   /** Escouade (#86) : ce que la conversation dit de son tour, pour la tête de l'en-tête. */
@@ -154,7 +161,10 @@ function RouteComponent() {
                       channel.agentIds.length === 1 && agentId
                         ? {
                             agentId,
-                            name: profile.data?.name ?? channel.name,
+                            name:
+                              profile.data?.name === channel.name
+                                ? libelle
+                                : (profile.data?.name ?? channel.name),
                             pinned: profile.data?.pinned,
                             assigned: profile.data?.assignedToMe,
                           }
@@ -211,7 +221,7 @@ function RouteComponent() {
                   ease: EASE_OUT,
                 }}
               >
-                {channel?.name ?? t("Conversation", "Channel")}
+                {libelle}
                 {/* Escouade (#505) : le nom du collègue IA, puis le titre du sujet. */}
                 {channel?.agentIds.length === 1 && channel.title ? (
                   <span

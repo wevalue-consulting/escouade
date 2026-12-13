@@ -737,6 +737,86 @@ describe("les échecs de lecture", () => {
 });
 
 describe("la recherche, sur le serveur", () => {
+  test("#1055 : même nom, deux liens distincts, même repère dans les sujets et la recherche", async () => {
+    const rows = [colleague("veille"), colleague("installee")];
+    const sujet = group("ancien", {
+      name: "Veille",
+      agentIds: ["installee"],
+      summary: "Compte rendu Atlas",
+    });
+    answer = ({ url }) =>
+      url.startsWith("/api/channels/search")
+        ? Response.json({
+            colleagues: rows,
+            channels: [
+              sujet,
+              group("groupe", {
+                name: "Veille",
+                agentIds: ["installee", "veille"],
+              }),
+            ],
+            more: false,
+          })
+        : undefined;
+    const { client, view, user, row } = renderSidebar(rows);
+    const installee = {
+      id: "installee",
+      name: "Veille",
+      avatarSeed: "tete-04",
+    };
+    expect((await row("installee")).textContent).not.toContain("catalogue");
+    client.setQueryData(agentKeys.list(), [
+      { ...installee, rangCatalogue: 0 },
+      { id: "veille", name: "Veille" },
+    ]);
+    const nom = "Veille (catalogue)";
+    expect(
+      (await view.findByText(nom)).closest("a")?.getAttribute("href"),
+    ).toBe("/bots/installee/conversation");
+    expect((await row("veille")).textContent).not.toContain("catalogue");
+    await user.type(
+      await view.findByRole("searchbox", { name: "Search conversations" }),
+      "veille",
+    );
+    const lienSujet = await view.findByRole("link", {
+      name: /Compte rendu Atlas/,
+    });
+    expect(lienSujet.getAttribute("href")).toBe("/channel/ancien");
+    expect(within(lienSujet).getByTitle(nom)).toBeTruthy();
+    expect(
+      view.getByRole("link", { name: /Groupe groupe/ }).textContent,
+    ).not.toContain("catalogue");
+    expect(view.getAllByText(nom)).toHaveLength(2);
+    expect(
+      calls.filter(({ url }) => url.startsWith("/api/agents")),
+    ).toHaveLength(0);
+
+    // Les deux liens suivent le rang des seuls profils visibles, pas l'ordre des résultats.
+    client.setQueryData(agentKeys.list(), [
+      { ...installee, rangCatalogue: 2 },
+      { id: "veille", name: "Veille", rangCatalogue: 1 },
+    ]);
+    await waitFor(() =>
+      expect(view.getAllByText("Veille (catalogue 2)")).toHaveLength(2),
+    );
+    expect(
+      view.getByText("Veille (catalogue 1)").closest("a")?.getAttribute("href"),
+    ).toBe("/bots/veille/conversation");
+    client.setQueryData(agentKeys.list(), [installee]);
+    await waitFor(() => expect(view.queryByText(/catalogue/)).toBeNull());
+  });
+
+  test("#1055 : une relecture refusée ne maintient pas la mention du catalogue", async () => {
+    const { client, view } = renderSidebar([colleague("veille")]);
+    client.setQueryData(agentKeys.list(), [
+      { id: "veille", name: "Veille", rangCatalogue: 0 },
+    ]);
+    expect(await view.findByText("Veille (catalogue)")).toBeTruthy();
+    await client.invalidateQueries({ queryKey: agentKeys.list() });
+    await waitFor(() => expect(view.queryByText(/catalogue/)).toBeNull());
+    expect(view.getByText("Veille")).toBeTruthy();
+  });
+
   test("trouve au-delà des lignes chargées, et un résultat mène au sujet ou au groupe trouvé", async () => {
     answer = (call) =>
       call.url.startsWith("/api/channels/search")

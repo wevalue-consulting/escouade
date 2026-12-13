@@ -35,6 +35,7 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from "@/components/ui/combobox";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import {
   type AgentProfile,
   agentListQueryOptions,
@@ -229,7 +230,17 @@ function NewConversation({
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
-  const selected = picked ?? (chosen ? [chosen] : []);
+  // #1055. Une installation peut renuméroter les homonymes pendant la saisie.
+  // Conserver les destinataires dans l'ordre choisi, jamais un rang devenu caduc.
+  const selected =
+    picked?.map((profile) => {
+      const actuel = profiles?.find((p) => p.id === profile.id);
+      return {
+        ...profile,
+        name: actuel?.name ?? profile.name,
+        rangCatalogue: actuel?.rangCatalogue,
+      };
+    }) ?? (chosen ? [chosen] : []);
   const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
@@ -448,7 +459,7 @@ function NewConversation({
           isItemEqualToValue={(item: AgentProfile, value: AgentProfile) =>
             item.id === value.id
           }
-          itemToStringLabel={(item: AgentProfile) => item.name}
+          itemToStringLabel={nomCollegue}
           itemToStringValue={(item: AgentProfile) => item.id}
           onValueChange={(next: AgentProfile[], details) => {
             if (destinationLocked) return;
@@ -474,12 +485,12 @@ function NewConversation({
                 className="gap-1.5 pl-1"
                 key={profile.id}
                 removeLabel={t(
-                  `Retirer ${profile.name}`,
-                  `Remove ${profile.name}`,
+                  `Retirer ${nomCollegue(profile)}`,
+                  `Remove ${nomCollegue(profile)}`,
                 )}
               >
                 <ChannelAvatar participantIds={[profile.id]} size={16} />
-                {profile.name}
+                {nomCollegue(profile)}
               </ComboboxChip>
             ))}
             <ComboboxChipsInput
@@ -530,7 +541,7 @@ function NewConversation({
               {(item: AgentProfile) => (
                 <ComboboxItem key={item.id} value={item} className="h-10">
                   <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
+                  {nomCollegue(item)}
                   <span className="truncate text-muted-foreground ml-1">
                     {item.title}
                   </span>

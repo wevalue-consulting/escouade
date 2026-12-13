@@ -1970,6 +1970,12 @@ qui la rappelle, au-dessus de la zone de saisie, dit « Autorisé dans ce sujet 
 collègue IA, quel que soit le nombre de vos sujets avec lui. **Groupes** a vos conversations de
 groupe. **Collègues IA**, en bas de la barre, mène toujours à la liste de tous les collègues IA.
 
+**Deux collègues portent le même nom.** Si votre service propose déjà Veille et installe
+aussi Veille depuis le catalogue, cherchez « Veille ». La mention **(catalogue)** vous aide
+à retrouver celui que vous avez choisi à l'accueil. Vérifiez cette mention dans la barre
+de gauche, dans les résultats de recherche et en haut de la conversation avant d'envoyer
+votre message. Les deux collègues gardent leurs propres sujets et leurs propres accès.
+
 **Qui a une ligne.** Un collègue IA avec qui vous avez au moins un sujet, même ancien (la
 conversation d'une tâche confiée compte aussi) ; un collègue IA que vous avez épinglé, ou qu'un
 administrateur vous a assigné, même sans sujet. Un collègue IA que vous avez masqué dans

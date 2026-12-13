@@ -901,7 +901,7 @@ test("la Veille installée apparaît une seule fois dans la sélection et ouvre 
       ...ACCUEIL.collegues,
       { ...veille, id: "general-assistant", name: "General Assistant" },
       veille,
-      { ...veille, id, catalogue: true },
+      { ...veille, id, catalogue: true, rangCatalogue: 0 },
     ],
     propositions: [proposition],
     retenues: [proposition],

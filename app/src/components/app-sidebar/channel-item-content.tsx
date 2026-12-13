@@ -1,6 +1,7 @@
 import { IconPinFilled } from "@tabler/icons-react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { t } from "@/lib/i18n";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -31,6 +32,10 @@ export function ChannelItemContent({
   pinned?: boolean;
   revealing?: boolean;
 }) {
+  const libelle = useNomCollegue(
+    participantIds.length === 1 ? participantIds[0] : undefined,
+    name,
+  );
   const primaryText = `text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`;
   const secondaryText = "text-[12px] leading-4 text-muted-foreground";
 
@@ -48,9 +53,9 @@ export function ChannelItemContent({
         <div className="flex items-center gap-1.5">
           <span
             className={`min-w-0 flex-1 truncate ${emphasis === "agent" ? primaryText : secondaryText}`}
-            title={name}
+            title={libelle}
           >
-            {name}
+            {libelle}
           </span>
           {/*
            * While a Bot works on it, the row says so where its time goes, in the one colour that means a Bot is acting
