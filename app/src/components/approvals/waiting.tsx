@@ -194,6 +194,25 @@ export function ApprovalDetails({
   const notice = useId();
   const details = approvalDetails(args, toolRef, destination, target);
   if (details.length === 0) return null;
+  // #1080. Le nombre d'accès ne permet pas de connaître les membres des équipes.
+  const folderId =
+    toolRef === "lasuite-drive/upload_file" &&
+    args &&
+    typeof args === "object" &&
+    "folderId" in args
+      ? args.folderId
+      : undefined;
+  const warning = linksToDocs
+    ? t(
+        "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
+        "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
+      )
+    : typeof folderId === "string" && folderId
+      ? t(
+          "Le nombre d'accès ne dit pas qui peut lire le fichier. Vérifiez aussi les équipes et les dossiers parents.",
+          "The access count does not tell you who can read the file. Check teams and parent folders too.",
+        )
+      : undefined;
   // #1049. L'adresse vient de la demande en attente, jamais des arguments du modèle.
   const destinationLabel =
     toolRef === "lasuite-docs/create_document"
@@ -222,16 +241,13 @@ export function ApprovalDetails({
             </span>
           </a>
         )}
-      {linksToDocs && (
+      {warning && (
         <p id={notice} className="text-sm font-medium">
-          {t(
-            "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
-            "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
-          )}
+          {warning}
         </p>
       )}
       <section
-        aria-describedby={linksToDocs ? notice : undefined}
+        aria-describedby={warning ? notice : undefined}
         aria-label={
           isMailDraft(toolRef)
             ? t("Détails du brouillon", "Draft details")

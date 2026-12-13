@@ -3729,6 +3729,14 @@ la destination directement dans Fichiers.
 ancienne carte sans chemin dans un sous-dossier, refaites la demande. Ces lectures ne verrouillent
 pas le dossier dans Fichiers. Un déplacement après le dernier contrôle reste possible.
 
+**Qui pourra lire la copie ?** La carte de dépôt dans un dossier indique la portée du lien
+et le nombre d'accès communiqués par Fichiers, quand ils sont disponibles. Un accès peut
+désigner une équipe. Ces indications tiennent compte des dossiers parents. Elles ne donnent
+ni la liste des personnes ni la composition des équipes. Un changement de lecteur à
+effectif constant peut passer inaperçu entre la demande et le dépôt. Pour une diffusion
+limitée à des personnes précises, faites contrôler le partage directement dans Fichiers.
+En cas de doute, refusez le dépôt et gardez le document privé.
+
 **Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
 et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par
 appel et s’arrêtent sur une ligne entière. Si la liste continue, une note invite le collègue IA à
