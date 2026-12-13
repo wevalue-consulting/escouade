@@ -241,6 +241,18 @@ function forCall(
   return pending.length === 1 ? pending[0] : undefined;
 }
 
+export function mailReceipt(request: ApprovalRequest) {
+  // Avant consommation, seul un refus explicitement attesté par le serveur fait foi.
+  const refusedBeforeSend =
+    request.status === "completed" &&
+    request.result?.mail?.outcome === "not_sent";
+  return request.decision === "allow_once" &&
+    (request.status === "consumed" || request.status === "completed") &&
+    (request.consumedAt || refusedBeforeSend)
+    ? request.result?.mail
+    : undefined;
+}
+
 // #1241. Seule la boîte de validations de la personne fournit les adresses
 // vérifiées. Ne jamais interpréter les arguments ou le résultat brut du fil.
 function MailReview({ request }: { request: ApprovalRequest }) {
@@ -266,16 +278,7 @@ function MailReview({ request }: { request: ApprovalRequest }) {
         )}
       </p>
     );
-  // Avant consommation, seul un refus explicitement attesté par le serveur fait foi.
-  const refusedBeforeSend =
-    request.status === "completed" &&
-    request.result?.mail?.outcome === "not_sent";
-  const receipt =
-    request.decision === "allow_once" &&
-    (request.status === "consumed" || request.status === "completed") &&
-    (request.consumedAt || refusedBeforeSend)
-      ? request.result?.mail
-      : undefined;
+  const receipt = mailReceipt(request);
   const { label, detail } = mailWords(receipt?.outcome);
   return (
     <div className="my-1.5 space-y-1 text-sm [overflow-wrap:anywhere]">
@@ -319,7 +322,7 @@ function reviewedEvent(request: ApprovalRequest) {
 
 // #1266. La décision appartient à la validation privée retrouvée par forCall.
 // Elle ne prouve ni la création dans Outlook ni la remise d'une invitation.
-function eventDecision({
+export function eventDecision({
   action,
   decision,
   consumedAt,
@@ -351,10 +354,7 @@ function eventDecision({
   return null;
 }
 
-function EventReview({ request }: { request: ApprovalRequest }) {
-  const tabHint = useId();
-  if (!useSessionView()) return null;
-  const decision = eventDecision(request);
+export function eventReceipt(request: ApprovalRequest) {
   // #1270. Le texte du collègue et le résultat brut ne sont pas un reçu.
   const attempted =
     request.action.scope === "microsoft-365" &&
@@ -367,6 +367,14 @@ function EventReview({ request }: { request: ApprovalRequest }) {
       : undefined;
   const href = outlookEventUrl(receipt);
   const created = href || (receipt?.host === undefined && eventId(receipt?.id));
+  return { attempted, href, created };
+}
+
+function EventReview({ request }: { request: ApprovalRequest }) {
+  const tabHint = useId();
+  if (!useSessionView()) return null;
+  const decision = eventDecision(request);
+  const { attempted, href, created } = eventReceipt(request);
   return (
     <div className="my-1.5 min-w-0 text-sm">
       {created ? (
@@ -909,8 +917,20 @@ export function PendingApprovals({
   const cards = toolCallIds.flatMap((id) => {
     const request = forCall(inbox.data?.requests ?? [], scope, id);
     if (!request) return [];
-    if (!inbox.isError && reviewedEvent(request))
-      return [<EventReview key={request.id} request={request} />];
+    if (
+      request.action.toolRef === MICROSOFT_EVENT &&
+      !inbox.isError &&
+      (reviewedEvent(request) || request.status === "pending")
+    )
+      return [
+        <div key={request.id} data-action-card={id}>
+          {reviewedEvent(request) ? (
+            <EventReview request={request} />
+          ) : (
+            <InlineApproval toolCallId={id} fallback={null} />
+          )}
+        </div>,
+      ];
     return request.status === "pending"
       ? [<InlineApproval key={id} toolCallId={id} fallback={null} />]
       : [];
