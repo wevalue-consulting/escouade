@@ -14,6 +14,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -442,6 +443,27 @@ export function InlineApproval({
       : forCall(requests, scope, toolCallId);
   const request = resolveRequest(inbox.data?.requests ?? []);
   const pendingId = request?.status === "pending" ? request.id : undefined;
+  // Le retrait de la radio ou du bouton rendrait le focus au document,
+  // donc les chiffres à une autre carte plus récente. Le garder sur cette
+  // demande à la coupure et au retour, sans le reprendre à une autre cible.
+  const focusedMail = useRef<string | undefined>(undefined);
+  const mailSection = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) {
+        focusedMail.current = section.current?.contains(document.activeElement)
+          ? pendingId
+          : undefined;
+      } else if (
+        pendingId &&
+        focusedMail.current === pendingId &&
+        document.activeElement === document.body
+      ) {
+        node.focus({ preventScroll: true });
+      }
+      section.current = node;
+    },
+    [pendingId],
+  );
   type Answer = { id: string; choice: ApprovalDecision };
   const [answer, setAnswer] = useState<Answer>();
   const answered = answer?.id === pendingId ? answer?.choice : undefined;
@@ -547,7 +569,11 @@ export function InlineApproval({
   if (!active) return null;
   if (request?.gristSuspended) return <GristSuspended />;
   if (mailPaused && request)
-    return <PausedMailCard createdAt={request.createdAt} />;
+    return (
+      <div ref={mailSection} tabIndex={-1}>
+        <PausedMailCard createdAt={request.createdAt} />
+      </div>
+    );
   // Seul forCall a vérifié la correspondance entre cet appel et la carte.
   const warnAboutWorkbook =
     !approvalId &&
@@ -575,7 +601,8 @@ export function InlineApproval({
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             onTransitionEnd={onTransitionEnd}
-            ref={section}
+            ref={request.action.toolRef === SEND_MAIL ? mailSection : section}
+            tabIndex={request.action.toolRef === SEND_MAIL ? -1 : undefined}
             style={{ overflow: "hidden" }}
             transition={{
               duration: reduceMotion ? 0 : 0.22,

@@ -1284,16 +1284,62 @@ test("#1257, les raccourcis du courriel hors ligne ne décident pas pour la cart
     await user.keyboard("1{Enter}");
     expect(client.isMutating()).toBe(0);
     // L'autre carte conserve son propre clavier et son fonctionnement hors ligne.
-    view.getByLabelText("Détails de l'événement").focus();
+    act(() => view.getByLabelText("Détails de l'événement").focus());
     await user.keyboard("2{Enter}");
     expect(client.isMutating()).toBe(1);
     expect(posts).toEqual([]);
     await reconnecter();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
     expect(posts).toEqual([
       ["/api/approvals/agenda/decision", { decision: "deny" }],
     ]);
   } finally {
     onlineManager.setOnline(true);
+  }
+});
+
+test("#1257, le refus du courriel ciblé ne devient pas un accord sur la commande plus récente", async () => {
+  const commande = request(
+    "commande",
+    { behaviour: "ask", source: "default", reason: "Commande à vérifier." },
+    {
+      toolRef: "computer_run_command",
+      scope: "workspace",
+      args: { command: "echo bonjour" },
+    },
+  );
+  const { view, posts, client, reconnecter } = courriel(
+    <>
+      <InlineApproval approvalId="envoi" fallback={null} />
+      <InlineApproval approvalId="commande" fallback={null} />
+    </>,
+    [
+      {
+        ...commande,
+        action: { ...commande.action, threadId: "thread-envoi" },
+        createdAt: "2026-12-07T11:00:00Z",
+      },
+    ],
+  );
+  const user = userEvent.setup({ document });
+  await view.findByText("Bonjour Inès");
+  const radio = view.getAllByRole("radio")[0];
+  act(() => radio.focus());
+  expect(document.activeElement).toBe(radio);
+  try {
+    act(() => onlineManager.setOnline(false));
+    // 2 refuse le courriel, mais autorise la commande pour la conversation.
+    await user.keyboard("2{Enter}");
+    expect(client.isMutating()).toBe(0);
+    await reconnecter();
+    const message = await view.findByText("Bonjour Inès");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(message)).toBe(true);
+    await user.keyboard("2{Enter}");
+    expect(posts).toEqual([]);
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  } finally {
+    act(() => onlineManager.setOnline(true));
   }
 });
 
