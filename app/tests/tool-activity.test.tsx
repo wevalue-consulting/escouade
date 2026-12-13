@@ -327,6 +327,26 @@ test("the summary says what was done, never which provider searched", () => {
   ).toBe("Used Google Drive");
 });
 
+test("les écritures Docs et Fichiers gardent chacune leur ligne, même après rechargement (#1049)", () => {
+  const docs = call("d", "mcp__lasuite-docs__create_document");
+  const fichier = call("f", "mcp__lasuite-drive__upload_file");
+  const lecture = call("l", "mcp__lasuite-docs__read_document");
+  const ids = new Map<string, string>();
+  const suite = [docs, fichier, lecture, search()];
+  const lignes = [
+    ["tool", "d"],
+    ["tool", "f"],
+    ["tools", "group:l"],
+  ];
+  const rangs = (cache: Map<string, string>) =>
+    groupToolSteps(suite, drawn, cache).map((item) => [item.kind, item.id]);
+  expect(rangs(ids)).toEqual(lignes);
+  docs.result = "Created";
+  fichier.result = "Refused. Denied";
+  expect(rangs(ids)).toEqual(lignes);
+  expect(rangs(new Map())).toEqual(lignes);
+});
+
 test("les lectures du dossier conservent le nom de Docs dans le résumé français", () => {
   const langue = locale();
   try {

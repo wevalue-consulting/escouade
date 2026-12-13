@@ -53,6 +53,7 @@ import { locale, t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalDetails, approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
+import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
@@ -172,6 +173,14 @@ function forCall(
       : undefined;
   // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
   // Les cartes relues après décision exigent un seul appel de l'outil précis.
+  const suite = ecritureSuite(name);
+  if (
+    suite &&
+    matches.length === 1 &&
+    matches[0]?.status === "completed" &&
+    matches[0].action.toolRef === suite
+  )
+    return matches[0];
   if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
     return matches.length === 1 &&
       matches[0]?.action.toolRef ===
@@ -283,12 +292,14 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
 export function InlineApproval({
   approvalId,
   toolCallId,
+  toolResult,
   fallback,
 }: {
   /** Une demande explicitement choisie dans la liste d'attente, hors du fil. */
   approvalId?: string;
   toolCallId?: string;
-  fallback: ReactNode;
+  toolResult?: string;
+  fallback: ReactNode | ((confirmation?: string) => ReactNode);
 }) {
   const cache = useQueryClient();
   const inbox = useQuery(approvalInboxOptions());
@@ -540,6 +551,12 @@ export function InlineApproval({
       {pending ? null : request?.action.toolRef === GRIST_UPDATE ||
         request?.action.toolRef === GRIST_ADD ? (
         <GristReview key={request.id} request={request} />
+      ) : typeof fallback === "function" ? (
+        fallback(
+          active && !inbox.isError && request
+            ? recuSuite(request, toolResult)
+            : undefined,
+        )
       ) : (
         fallback
       )}

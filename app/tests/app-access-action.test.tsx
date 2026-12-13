@@ -295,6 +295,31 @@ test("a brokered app to reconnect goes to its page in Settings, on Composio and 
   expect(arcade.opened).toEqual([]);
 });
 
+test("#1049 : la reconnexion nomme le compte de la personne et respecte le compte du propriétaire", () =>
+  dansLaLangue("fr", async () => {
+    const fichiers = appAccess({
+      key: "lasuite-drive",
+      displayName: "Fichiers",
+      provider: "catalogue",
+      connect: "oauth",
+      state: "reconnect",
+    });
+    const { view, swap } = mounted(fichiers);
+    await view.findByText("Reconnectez votre compte Fichiers pour continuer.");
+    expect(
+      view.getByRole("button", { name: "Reconnecter Fichiers" }),
+    ).toBeTruthy();
+
+    swap({ ...fichiers, key: "lasuite-docs", displayName: "Docs" });
+    await view.findByText("Reconnectez votre compte Docs pour continuer.");
+
+    swap({ ...fichiers, accountHolder: "owner" });
+    await view.findByText(/Seul son propriétaire peut le reconnecter/);
+    expect(
+      view.queryByRole("button", { name: "Reconnecter Fichiers" }),
+    ).toBeNull();
+  }));
+
 test("this deployment's own OAuth app reconnects in place, with a fresh consent", async () => {
   const { view, opened } = mounted(
     appAccess({
