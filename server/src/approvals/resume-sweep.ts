@@ -20,6 +20,7 @@ import {
 } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -475,6 +476,8 @@ export function createApprovalResumeTick(deps: {
     }
     if (request.status === "completed" || request.status === "pending")
       return false;
+    // #663 : le refus n'a lancé aucun tour. Il reste seulement à clore les attentes.
+    if (request.result?.deploymentRefusal) return false;
     if (!request.result) return request.status === "consumed";
     return !(await objectifDeLaDemande(item, approvalId));
   };
@@ -602,6 +605,16 @@ export function createApprovalResumeTick(deps: {
     await fermerCeQuiAttend(approvalId, ecart, etat);
   };
 
+  // #663 : le refus du déploiement fait échouer le passage, comme à son admission.
+  // La personne n'a pas été écartée. Le groupe ne reçoit pas le motif.
+  const fermerApresUnRefus = async (approvalId: string, refus: string) => {
+    await finirLesRunsEnAttente(approvalId, refus);
+    await groupConversations.closeWaiting(
+      approvalId,
+      RESUME_NOT_CARRIED_ON_GROUP_LINE,
+    );
+  };
+
   /*
    * Escouade (#457) : UNE REPRISE COUPÉE QUI A PU AGIR N'EST JAMAIS REFAITE. Le serveur s'est arrêté
    * pendant la reprise (un redémarrage, une panne) : elle est restée prise, son bail passé. L'action
@@ -672,6 +685,48 @@ export function createApprovalResumeTick(deps: {
           error: words.reason,
         });
       await approvalService.store.finish(ownerUserId, approvalId);
+      /*
+       * Escouade (#663) : LA REPRISE COUPÉE D'UNE PERSONNE ÉCARTÉE NE COMPTE PAS D'ÉCHEC. Ce qui
+       * l'attendait est clos comme pour une décision qu'on ne reprend pas ({@link fermerCeQuiAttend}) :
+       * le passage de la routine est sauté, avec ce qu'est devenue l'action, lu sur la demande avant
+       * la raison de la coupure, et la règle des dix échecs ne le compte pas. Rien n'est dit : elle n'a
+       * plus accès. Une vérification qui n'a pas pu lire n'est pas une réponse : la reprise coupée
+       * finit comme avant, en échec, plutôt que de laisser la routine attendre pour toujours.
+       */
+      let ecartee: Ecart | null;
+      try {
+        ecartee = await deps.ecart(ownerUserId);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "approval-resume-cut-off-owner-unchecked",
+            error: reasonWithoutStatement(error),
+            timestamp: new Date().toISOString(),
+          }),
+        );
+        // Aucune remise si l'accès est invérifiable. On clôt l'attente avec une
+        // phrase neutre dans le groupe, sans annoncer la coupure en son nom.
+        await finirLesRunsEnAttente(
+          approvalId,
+          request.result?.deploymentRefusal
+            ? request.result.content
+            : words.reason,
+        );
+        await groupConversations.closeWaiting(
+          approvalId,
+          RESUME_NOT_CARRIED_ON_GROUP_LINE,
+        );
+        return;
+      }
+      if (ecartee) {
+        await fermerCeQuiAttend(approvalId, ecartee, etatDeLAction(request));
+        return;
+      }
+      // Au dernier recours aussi, un refus enregistré reste définitif.
+      if (request.result?.deploymentRefusal) {
+        await fermerApresUnRefus(approvalId, request.result.content);
+        return;
+      }
       /*
        * Escouade (#512) : dans un groupe, tous les membres lisent la ligne, et l'aperçu de la
        * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
@@ -978,6 +1033,7 @@ export function createApprovalResumeTick(deps: {
         const resumeDependencies: ApprovalResumeDependencies = {
           // Asked before the action runs: with Use Bots off, or the Bot's model off the allowlist,
           // nothing is carried out and the refusal is final rather than retried.
+          closeRefusal: fermerApresUnRefus,
           refusal: (action) =>
             headlessTurnRefusal({
               ownerUserId: action.actorId,

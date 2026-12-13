@@ -56,6 +56,7 @@ import { currentApprovalContext } from "../approvals/types";
 import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator, AuditSink } from "../audit";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { type EcartDeLaPersonne, sousAgentRefuseParce } from "../people/ecart";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
 import { propsAvecSousFil } from "../channels/subthreads";
@@ -254,6 +255,11 @@ export function createSubagents(options: {
      */
     registre?: AuditSink;
   };
+  /**
+   * Escouade (#663) : la personne du tour qui lance est-elle écartée, lu en base à chaque appel
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
   const perAnswer = options.perAnswer ?? SUBAGENTS_PER_ANSWER;
   const consultation = options.consultation;
@@ -278,6 +284,20 @@ export function createSubagents(options: {
       ): Promise<
         string | { collegue?: Coequipier; delai?: Delai; chef?: string }
       > => {
+        /*
+         * Escouade (#663) : UNE PERSONNE ÉCARTÉE NE LANCE PLUS RIEN. Le tour qui appelle a été admis
+         * avant que son accès soit retiré, ou qu'elle perde son rôle, et va au bout ; un sous-agent,
+         * ou une consultation, serait un tour de plus en son nom. Refusé, avant tout le reste, sans
+         * tour. Une vérification qui n'a pas pu lire refuse aussi : une panne n'est pas une réponse.
+         */
+        let ecartee: Awaited<ReturnType<EcartDeLaPersonne>> | "illisible";
+        try {
+          ecartee = await options.ecart(parent.actorId);
+        } catch {
+          ecartee = "illisible";
+        }
+        if (ecartee)
+          return `${REFUSAL_MARKER} ${sousAgentRefuseParce(ecartee)}`;
         // Nommer le chef lui-même revient à ne nommer personne : un sous-agent, comme avant.
         const consulte =
           nomme && nomme.toLowerCase() !== parent.botId.toLowerCase()

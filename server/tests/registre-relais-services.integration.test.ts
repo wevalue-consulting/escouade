@@ -110,6 +110,7 @@ async function relaisDeGroupe(servicesEnabled: boolean | undefined) {
   createdChannels.push(channel.id);
   const audit: AuditEventInput[] = [];
   const conversations = createGroupConversations({
+    ecart: async () => null,
     store: createGroupStore(database, () => threadIdentity.mint()),
     queue: createWorkQueue(database),
     owner: `${prefix}-replica`,

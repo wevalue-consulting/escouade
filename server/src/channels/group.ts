@@ -44,6 +44,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import {
   channelMemberships,
@@ -53,6 +54,10 @@ import {
 } from "../db/schema/core";
 import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
+import {
+  type EcartDeLaPersonne,
+  tourDeGroupeSauteParce,
+} from "../people/ecart";
 import { leadingSkillCommand } from "../plugins/picked-skill";
 import type { CheckPrivateShare } from "../proactive/private-share";
 import {
@@ -821,6 +826,11 @@ export function createGroupConversations(deps: {
     ownerUserId: string,
     agentId: string,
   ) => () => { botId: string; serverId: string; message: string }[];
+  /**
+   * Escouade (#663) : la personne du tour est-elle écartée, lu en base avant chaque tour de groupe
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
   const runTurn = runInSourceThread(deps.runTurn);
   /**
@@ -1639,8 +1649,8 @@ export function createGroupConversations(deps: {
       });
       if (!item) return false;
       const turn = turnSchema.parse(item.payload);
+      let busy = false;
       try {
-        await deps.busy?.(turn, true).catch(() => {});
         // One Bot after another, so each later Bot reads what the earlier ones said.
         for (const agentId of turn.agentIds) {
           if (
@@ -1652,6 +1662,29 @@ export function createGroupConversations(deps: {
             }))
           )
             throw new Error("The group turn lease was lost.");
+          /*
+           * #663 : le premier collègue peut avoir répondu pendant que la personne a perdu
+           * son accès. Relire avant CHAQUE collègue, y compris lors d'une reprise, avant de
+           * signaler l'activité ou de lire le rôle pour la liste du groupe. Seule la file
+           * garde la raison de l'arrêt. En cas de panne, le catch rend le tour à la file.
+           */
+          const ecartee = await deps.ecart(turn.ownerUserId);
+          if (ecartee) {
+            if (
+              !(await deps.queue.finish({
+                kind: item.kind,
+                key: item.key,
+                owner: deps.owner,
+                reason: tourDeGroupeSauteParce(ecartee),
+              }))
+            )
+              throw new Error("The group turn lease was lost.");
+            return true;
+          }
+          if (!busy) {
+            busy = true;
+            await deps.busy?.(turn, true).catch(() => {});
+          }
           await runBot(turn, agentId);
         }
         await deps.queue.finish({
@@ -1665,11 +1698,11 @@ export function createGroupConversations(deps: {
           key: item.key,
           owner: deps.owner,
           delayMs: 10_000,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: reasonWithoutStatement(error),
         });
         throw error;
       } finally {
-        await deps.busy?.(turn, false).catch(() => {});
+        if (busy) await deps.busy?.(turn, false).catch(() => {});
       }
       return true;
     },

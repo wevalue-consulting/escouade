@@ -31,6 +31,8 @@ const store = createResponsibilityStore(database, {
       ? { threadId: `${prefix}-thread` }
       : null;
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const keys: string[] = [];
 

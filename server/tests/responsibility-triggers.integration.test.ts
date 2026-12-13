@@ -34,6 +34,8 @@ const store = createResponsibilityStore(database, {
     owner === ownerId && bot === botId && channel === channelId
       ? { threadId: `${prefix}-thread` }
       : null,
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const routes = createTriggerIngressRoutes({
   directory: triggers.directory,

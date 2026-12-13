@@ -213,6 +213,8 @@ export type ApprovalResumeDependencies = {
    * answer the result either, so the request ends with the refusal saved and no continuation.
    */
   refusal?(action: ApprovalAction): Promise<string | null>;
+  /** Ferme les attentes du refus, sans exécuter l'action ni reprendre le tour. */
+  closeRefusal?(approvalId: string, reason: string): Promise<void>;
   /** Resolve the target again and recheck current policy/grants; never trust approval as authority. */
   validate(action: ApprovalAction): Promise<ApprovalAction>;
   execute(action: ApprovalAction): Promise<unknown>;
@@ -242,6 +244,18 @@ export function createApprovalService(
     gristOrganizationsOf?: GristOrganizationsOf;
   } = {},
 ) {
+  // #663 : seul le refus effectivement inscrit fait foi. Les écritures de clôture
+  // sont idempotentes. Si le serveur tombe, le passage suivant retrouve le refus
+  // et termine uniquement ces écritures. Une demande completed ne doit plus rien.
+  async function finishRefusal(
+    request: ApprovalRecord,
+    reason: string,
+    dependencies: Pick<ApprovalResumeDependencies, "closeRefusal">,
+  ) {
+    await dependencies.closeRefusal?.(request.id, reason);
+    await store.finish(request.ownerUserId, request.id);
+  }
+
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
   // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
   async function continuationForThread(
@@ -1057,6 +1071,8 @@ export function createApprovalService(
       if (request.status === "completed") return;
       if (request.status === "pending")
         throw new ApprovalRefusedError(personError("approval.still_waiting"));
+      if (request.result?.deploymentRefusal)
+        return finishRefusal(request, request.result.content, dependencies);
       const continuation = request.action.continuation;
       if (!continuation)
         throw new ApprovalRefusedError(
@@ -1081,14 +1097,14 @@ export function createApprovalService(
             {
               content: refused,
               error: refused,
+              deploymentRefusal: true,
               ...mailRefusedBeforeUse(request),
             },
             request.status,
           ))
         )
           return;
-        await store.finish(ownerUserId, id);
-        return;
+        return finishRefusal(request, refused, dependencies);
       }
       if (!result && request.status === "consumed") {
         /*
@@ -1265,11 +1281,16 @@ export function createApprovalService(
       ownerUserId: string,
       id: string,
       reason: string,
-      dependencies: Pick<ApprovalResumeDependencies, "continue">,
+      dependencies: Pick<
+        ApprovalResumeDependencies,
+        "continue" | "closeRefusal"
+      >,
     ): Promise<void> {
       const request = await store.get(ownerUserId, id);
       if (request.status === "completed" || request.status === "pending")
         return;
+      if (request.result?.deploymentRefusal)
+        return finishRefusal(request, request.result.content, dependencies);
       const continuation = request.action.continuation;
       const inSource = <T>(run: () => T) =>
         withSourceThread(
