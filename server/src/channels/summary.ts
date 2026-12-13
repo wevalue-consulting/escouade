@@ -41,6 +41,7 @@ const MAX_EXCERPT_GRAPHEMES = 600;
 export type ChannelTitler = ((
   excerpt: string,
   record: (usage: TokenUsage) => Promise<void>,
+  maySend: () => Promise<boolean>,
 ) => Promise<string | null>) & { mesure?: boolean };
 
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
@@ -292,26 +293,32 @@ async function summariseOne(
   if (await refusDeTitrage(owner.userId, options.title.mesure === true))
     return "title budget refused";
 
-  // Final, unlike the two above: no key or nothing usable does not change a minute later.
-  if (await options.ecart(owner.userId)) return "title access refused";
-  const answer = await options.title(excerpt, async (usage) => {
-    // Une tentative de titre a sa propre identité, même en cas de refus ou de
-    // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
-    const lines = lignesDeLExecution(
-      { ...owner, agentId: CHANNEL_SUMMARY_KIND, runId: crypto.randomUUID() },
-      [usage],
-    );
-    try {
-      await enregistrerExecution(options.database, lines);
-    } catch {
-      console.error(
-        JSON.stringify({
-          type: "consommation-ecriture-echouee",
-          agentId: CHANNEL_SUMMARY_KIND,
-        }),
+  // Le plan part directement. Un fournisseur avec clé contrôle aussi le départ
+  // après la lecture asynchrone du coffre.
+  const maySend = async () => (await options.ecart(owner.userId)) === null;
+  if (!(await maySend())) return "title access refused";
+  const answer = await options.title(
+    excerpt,
+    async (usage) => {
+      // Une tentative de titre a sa propre identité, même en cas de refus ou de
+      // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
+      const lines = lignesDeLExecution(
+        { ...owner, agentId: CHANNEL_SUMMARY_KIND, runId: crypto.randomUUID() },
+        [usage],
       );
-    }
-  });
+      try {
+        await enregistrerExecution(options.database, lines);
+      } catch {
+        console.error(
+          JSON.stringify({
+            type: "consommation-ecriture-echouee",
+            agentId: CHANNEL_SUMMARY_KIND,
+          }),
+        );
+      }
+    },
+    maySend,
+  );
   if (!answer) return "nothing to name it with";
 
   const title = titleFrom(answer);

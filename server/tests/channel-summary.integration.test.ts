@@ -20,6 +20,7 @@ import {
   type ThreadTranscript,
 } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
+import { createChannelTitler } from "../src/channels/titler";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -27,6 +28,7 @@ import {
   channelMemberships,
   channels,
   channelThreads,
+  consommationJetons,
   users,
   workItems,
 } from "../src/db/schema";
@@ -376,6 +378,41 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
     );
     expect(read).toBe(true);
     expect(calls).toBe(0);
+    expect(report.written).toEqual([]);
+    expect((await summaryOf(channel.id))?.summary).toBeNull();
+  });
+
+  test("retrait pendant la lecture de la clé, aucun envoi ni relevé", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner);
+    await offer(channel.id);
+    let removed = false;
+    let calls = 0;
+    const run = options({
+      ecart: async () => (removed ? "person_removed" : null),
+      title: createChannelTitler({
+        model: "test",
+        environment: { OPENAI_BASE_URL: "https://modele.example.test/v1" },
+        resolveApiKey: async () => {
+          removed = true;
+          return "test";
+        },
+        fetchImpl: (async () => {
+          calls++;
+          return Response.json({
+            choices: [{ message: { content: "Comité" } }],
+          });
+        }) as unknown as typeof fetch,
+      }),
+    });
+    const report = await summariseClaimedChannels(run);
+    const rows = await database
+      .select()
+      .from(consommationJetons)
+      .where(eq(consommationJetons.userId, owner.id));
+    expect(removed).toBe(true);
+    expect(calls).toBe(0);
+    expect(rows).toEqual([]);
     expect(report.written).toEqual([]);
     expect((await summaryOf(channel.id))?.summary).toBeNull();
   });
