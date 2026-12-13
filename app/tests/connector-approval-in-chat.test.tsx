@@ -8,7 +8,11 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { attachmentUrl, VTT_MIME } from "@openbot/shared/attachments";
 import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
-import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -23,7 +27,7 @@ import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ApprovalCard } from "@/components/gallery/decisions";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalInboxOptions, watchGristApprovals } from "@/lib/approvals";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
@@ -48,11 +52,15 @@ const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
 let inboxFailure = false;
+let stopWatching: () => void;
+let inboxReads = 0;
+let delayedInbox: Promise<Response> | undefined;
 const decisions: { path: string; decision: string }[] = [];
 let firstDecision: Promise<Response> | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  stopWatching = watchGristApprovals(queryClient);
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
@@ -86,6 +94,10 @@ beforeAll(() => {
         if (decisions.length === 1 && firstDecision) return firstDecision;
         return Response.json({});
       }
+      if (url.pathname === "/api/approvals") {
+        inboxReads++;
+        if (delayedInbox) return delayedInbox;
+      }
       if (url.pathname === "/api/approvals" && inboxFailure)
         return Response.json({ error: "Indisponible" }, { status: 503 });
       if (url.pathname === "/api/approvals")
@@ -107,6 +119,10 @@ afterEach(() => {
   queryClient.clear();
   inbox = [];
   inboxFailure = false;
+  inboxReads = 0;
+  delayedInbox = undefined;
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
   decisions.length = 0;
   lectures.length = 0;
   firstDecision = undefined;
@@ -115,6 +131,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await settleReactWork();
+  stopWatching();
   globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
@@ -454,7 +471,7 @@ function gristThread(
   return draw(messages);
 }
 
-test("un accord Grist suspendu ne part pas au retour du réseau sous un autre compte", async () => {
+test("une demande Grist hors ligne reste masquée au changement de compte", async () => {
   setLocale("en");
   const pending = (doc: string) => ({
     ...gristRequest("thread-1", doc),
@@ -466,16 +483,11 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
   await settleReactWork();
   try {
     expect(view.getByText(/Premier/)).toBeTruthy();
-    act(() => onlineManager.setOnline(false));
     fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
-    fireEvent.click(view.getByRole("button", { name: "Allow once" }));
-    await settleReactWork();
-    const [decision] = queryClient.getMutationCache().getAll();
-    expect(decision?.state.isPaused).toBe(true);
-    expect(decision?.state.variables).toEqual({
-      id: "corriger-thread-1",
-      choice: "allow_once",
-    });
+    act(() => onlineManager.setOnline(false));
+    await waitFor(() => expect(view.queryByText(/Premier/)).toBeNull());
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
     // #1120 : la vue d'origine se ferme dès la déconnexion. Même si la
     // boîte reçoit une carte de même identifiant, elle ne la rouvre pas.
     act(forgetOfflineOutbox);
@@ -488,7 +500,6 @@ test("un accord Grist suspendu ne part pas au retour du réseau sous un autre co
       await queryClient.resumePausedMutations();
     });
     await settleReactWork();
-    expect(decision?.state.error?.message).toBe("The session has ended.");
     expect(decisions).toEqual([]);
     expect(view.queryByText(/Premier|Second/)).toBeNull();
     expect(view.queryAllByRole("radio")).toHaveLength(0);
@@ -531,6 +542,119 @@ const addedRows = {
   decision: "allow_once",
   result: { gristAdd: "confirmed", gristAddedIds: [431, 427] },
 };
+
+test("Grist · coupure avant envoi, ni clic différé ni reprise du choix au clavier", async () => {
+  setLocale("en");
+  const view = gristThread([gristAdd()], "add_records", false);
+  await settleReactWork();
+  fireEvent.click(view.getByRole("radio", { name: "Allow once" }));
+  const submit = view.getByRole("button", { name: "Allow once" });
+  // Un clic peut précéder le rendu de la suspension par React.
+  act(() => {
+    onlineManager.setOnline(false);
+    fireEvent.click(submit);
+  });
+  await waitFor(() => expect(view.queryAllByRole("radio")).toHaveLength(0));
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+  await userEvent.setup({ document }).keyboard("1{Enter}");
+  expect(
+    queryClient
+      .getMutationCache()
+      .getAll()
+      .some((m) => m.state.isPaused),
+  ).toBe(false);
+  const response = Promise.withResolvers<Response>();
+  delayedInbox = response.promise;
+  const before = inboxReads;
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(inboxReads).toBe(before + 1));
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  response.resolve(Response.json({ requests: [gristAdd()] }));
+  await waitFor(() =>
+    expect(
+      view.getByRole("radio", { name: "Allow once", checked: false }),
+    ).toBeTruthy(),
+  );
+  expect(inboxReads).toBe(before + 1);
+  expect(decisions).toEqual([]);
+});
+
+test("Grist · une décision reçue avant la coupure ne repart pas à la reconnexion", async () => {
+  setLocale("fr");
+  const view = gristThread([gristAdd()], "add_records", false);
+  await settleReactWork();
+  const response = Promise.withResolvers<Response>();
+  firstDecision = response.promise;
+  await userEvent.setup({ document }).keyboard("1{Enter}");
+  await waitFor(() => expect(decisions).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  await waitFor(() =>
+    expect(view.getByText(/Demande Grist masquée/)).toBeTruthy(),
+  );
+  inbox = [addedRows];
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() =>
+    expect(view.getByText("Ajout confirmé dans Grist")).toBeTruthy(),
+  );
+  response.resolve(Response.json({}));
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+  expect(view.getByText("Ajout confirmé dans Grist")).toBeTruthy();
+  expect(decisions).toHaveLength(1);
+});
+
+test("Grist · retour d'onglet, ignorer une réponse antérieure à la révocation", async () => {
+  setLocale("fr");
+  const view = gristThread([gristRequest()], "update_records");
+  await settleReactWork();
+  expect(view.container.innerHTML).toContain("Dossiers");
+  const stale = Promise.withResolvers<Response>();
+  delayedInbox = stale.promise;
+  const before = inboxReads;
+  const reading = queryClient.refetchQueries({ queryKey: ["approvals"] });
+  await waitFor(() => expect(inboxReads).toBe(before + 1));
+  act(() => focusManager.setFocused(false));
+  await waitFor(() =>
+    expect(view.container.innerHTML).not.toContain("Dossiers"),
+  );
+  expect(view.getByText(/Demande Grist masquée/)).toBeTruthy();
+  const fresh = Promise.withResolvers<Response>();
+  delayedInbox = fresh.promise;
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => expect(inboxReads).toBe(before + 2));
+  stale.resolve(Response.json({ requests: [gristRequest()] }));
+  await settleReactWork();
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+  expect(view.getByText(/Demande Grist masquée/)).toBeTruthy();
+  fresh.resolve(Response.json({ requests: [] }));
+  await reading;
+  await waitFor(() =>
+    expect(view.queryByText(/Demande Grist masquée/)).toBeNull(),
+  );
+  expect(view.container.innerHTML).not.toContain("Dossiers");
+  expect(inboxReads).toBe(before + 2);
+  expect(decisions).toEqual([]);
+});
+
+for (const grist of [false, true]) {
+  test(`Retour d'onglet pendant la première lecture, Grist présent : ${grist}`, async () => {
+    const late = Promise.withResolvers<Response>();
+    delayedInbox = late.promise;
+    const reading = queryClient.fetchQuery(approvalInboxOptions());
+    await waitFor(() => expect(inboxReads).toBe(1));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    delayedInbox = undefined;
+    const first = grist ? gristAdd() : event("thread-2", "Autre", "pending");
+    late.resolve(Response.json({ requests: [first] }));
+    const result = await reading;
+    expect(result.requests.map(({ id }) => id)).toEqual(
+      grist ? [] : [first.id],
+    );
+    expect(inboxReads).toBe(grist ? 2 : 1);
+  });
+}
 
 // Après l'échec du rafraîchissement, TanStack conserve la dernière
 // réponse dans le cache. Le droit de lire ses cellules n'est plus établi.

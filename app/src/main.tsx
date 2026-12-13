@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { watchGristApprovals } from "./lib/approvals";
 import { watchSession } from "./lib/auth/session-watch";
 import { queryClient } from "./query-client";
 import { router } from "./router";
@@ -15,6 +16,7 @@ if (!rootElement) {
 }
 
 const root = createRoot(rootElement);
+watchGristApprovals(queryClient);
 watchSession(queryClient, () => {
   // La navigation peut attendre le réseau. Retirer tout de suite la vue
   // de l'ancien compte, y compris les brouillons et les volets ouverts.
