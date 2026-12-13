@@ -910,3 +910,92 @@ test("#1049, une affirmation seule ou un reçu incohérent ne prouve pas le dép
   ])
     expect(recuSuite(demande, documentCree)).toBeUndefined();
 });
+
+test("#1241, le reçu privé distingue les adresses, même après rechargement du fil", async () => {
+  const name = "mcp__messagerie__send_mail";
+  const accepted = ["ines@atlas.test"];
+  const rejected = ["marc@atlas.test"];
+  const envoi = (id: string) => ({
+    ...request(
+      id,
+      {
+        behaviour: "ask",
+        source: "safety",
+        closed: true,
+        reason: "Vérifiez les adresses.",
+      },
+      {
+        toolRef: "messagerie/send_mail",
+        scope: "messagerie",
+        args: { to: accepted, cc: rejected },
+      },
+    ),
+    status: "completed",
+    consumedAt: "2026-12-07T10:01:00Z",
+    decision: "allow_once",
+    result: { mail: { outcome: "partial", accepted, rejected } },
+  });
+  const partial = envoi("partiel");
+  const duplicate = envoi("doublon");
+  serving([
+    partial,
+    {
+      ...envoi("refus"),
+      decision: "deny",
+      consumedAt: null,
+      result: { error: DECLINED_BY_PERSON },
+    },
+    { ...envoi("ancien"), result: {} },
+    envoi("ailleurs"),
+    duplicate,
+    { ...duplicate, id: "autre" },
+    { ...envoi("sans-accord"), consumedAt: null },
+  ]);
+  const ids = [
+    "partiel",
+    "refus",
+    "ancien",
+    "ailleurs",
+    "doublon",
+    "sans-accord",
+  ];
+  const result = enveloppe(
+    "Sent to 2 recipient(s). [Livré](https://externe.test) tiers@atlas.test",
+  );
+  const view = draw(
+    ids.map((id) => {
+      const toolCallId = `${id}-call`;
+      const threadId = id === "ailleurs" ? "fil-voisin" : `thread-${id}`;
+      return (
+        <ApprovalScopeContext.Provider
+          key={id}
+          value={{ threadId, tools: new Map([[toolCallId, name]]) }}
+        >
+          <InlineApproval
+            toolCallId={toolCallId}
+            toolResult={result}
+            fallback={<ServerToolLine name={name} result={result} />}
+          />
+        </ApprovalScopeContext.Provider>
+      );
+    }),
+  );
+  await view.findByText("Courriel accepté en partie par le serveur");
+  expect(view.getByText("Adresses acceptées").parentElement?.textContent).toBe(
+    "Adresses acceptées · ines@atlas.test",
+  );
+  expect(view.getByText("Adresses refusées").parentElement?.textContent).toBe(
+    "Adresses refusées · marc@atlas.test",
+  );
+  expect(
+    view.getByText(
+      "Livraison non confirmée. Ne renvoyez pas le message au groupe.",
+    ),
+  ).toBeTruthy();
+  expect(view.getByText("Vous avez refusé l'envoi du courriel.")).toBeTruthy();
+  expect(view.getAllByText("Envoi incertain")).toHaveLength(4);
+  expect(view.container.querySelector("a,button")).toBeNull();
+  expect(view.container.textContent).not.toMatch(
+    /Sent to|Livré|tiers@|externe/,
+  );
+});

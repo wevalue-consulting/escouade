@@ -53,6 +53,11 @@ import { locale, t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalDetails, approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
+import {
+  mailWords,
+  SEND_MAIL,
+  SEND_MAIL_TOOL,
+} from "@/lib/plugins/recu-courriel";
 import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
@@ -181,6 +186,13 @@ function forCall(
     matches[0].action.toolRef === suite
   )
     return matches[0];
+  if (name === SEND_MAIL_TOOL)
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === SEND_MAIL &&
+      matches[0].action.scope === "messagerie" &&
+      matches[0].action.effect === "write"
+      ? matches[0]
+      : undefined;
   if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
     return matches.length === 1 &&
       matches[0]?.action.toolRef ===
@@ -197,6 +209,7 @@ function forCall(
   if (
     matches.some(
       ({ action }) =>
+        action.toolRef === SEND_MAIL ||
         action.toolRef === MICROSOFT_EVENT ||
         action.toolRef === GRIST_UPDATE ||
         action.toolRef === GRIST_ADD,
@@ -205,6 +218,72 @@ function forCall(
     return undefined;
   const pending = matches.filter((request) => request.status === "pending");
   return pending.length === 1 ? pending[0] : undefined;
+}
+
+// #1241. Seule la boîte de validations de la personne fournit les adresses
+// vérifiées. Ne jamais interpréter les arguments ou le résultat brut du fil.
+function MailReview({ request }: { request: ApprovalRequest }) {
+  if (request.decision === "deny")
+    return (
+      <p className="my-1.5 text-sm">
+        {t(
+          "Vous avez refusé l'envoi du courriel.",
+          "You declined to send the email.",
+        )}
+      </p>
+    );
+  if (
+    request.decision === "allow_once" &&
+    !request.result &&
+    (request.status === "approved" || request.status === "consumed")
+  )
+    return (
+      <p className="my-1.5 text-sm">
+        {t(
+          "Envoi autorisé, en attente du résultat. Ne renvoyez pas le message.",
+          "Send approved, awaiting the result. Do not resend the message.",
+        )}
+      </p>
+    );
+  const receipt =
+    request.decision === "allow_once" &&
+    request.consumedAt &&
+    (request.status === "consumed" || request.status === "completed")
+      ? request.result?.mail
+      : undefined;
+  const { label, detail } = mailWords(receipt?.outcome);
+  return (
+    <div className="my-1.5 space-y-1 text-sm [overflow-wrap:anywhere]">
+      <p className="font-medium">{label}</p>
+      <p>{detail}</p>
+      {receipt &&
+      (receipt.outcome === "accepted" || receipt.outcome === "partial") ? (
+        <p>
+          <span className="font-medium">
+            {t("Adresses acceptées", "Accepted addresses")}
+          </span>{" "}
+          · {receipt.accepted.join(", ")}
+        </p>
+      ) : null}
+      {receipt &&
+      (receipt.outcome === "rejected" || receipt.outcome === "partial") ? (
+        <p>
+          <span className="font-medium">
+            {t("Adresses refusées", "Rejected addresses")}
+          </span>{" "}
+          · {receipt.rejected.join(", ")}
+        </p>
+      ) : null}
+      {receipt?.outcome === "partial" ? (
+        <p>
+          {t(
+            "Vérifiez les adresses refusées avant de renvoyer le courriel à ces seules personnes.",
+            "Check the rejected addresses before resending only to those people.",
+          )}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function reviewedEvent(request: ApprovalRequest) {
@@ -548,7 +627,10 @@ export function InlineApproval({
           </motion.section>
         ) : null}
       </AnimatePresence>
-      {pending ? null : request?.action.toolRef === GRIST_UPDATE ||
+      {pending ? null : request?.action.toolRef === SEND_MAIL &&
+        !inbox.isError ? (
+        <MailReview request={request} />
+      ) : request?.action.toolRef === GRIST_UPDATE ||
         request?.action.toolRef === GRIST_ADD ? (
         <GristReview key={request.id} request={request} />
       ) : typeof fallback === "function" ? (

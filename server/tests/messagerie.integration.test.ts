@@ -8,6 +8,7 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type AddressObject, simpleParser } from "mailparser";
 import { withSourceThread } from "../src/agents/source-thread";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -170,7 +171,11 @@ function courriel(champs: Record<string, string>, texte = "Autre dossier") {
   ].join("\r\n");
 }
 
+const COUPURE = `coupure@${DOMAINE}`;
+const REFUSEE = `paul-inconnu@${DOMAINE}`;
 const messagerie = await demarrerMessagerieDeTest({
+  refusSmtp: new Set([REFUSEE]),
+  coupureApresDonnees: COUPURE,
   dossiers: {
     [echange.folder]: {
       messages: [
@@ -2784,4 +2789,123 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
     for (const row of coffre)
       expect(JSON.stringify(row.payload)).not.toContain(MOT_DE_PASSE);
   });
+});
+
+// #1241. Le vrai serveur de test accepte ou refuse chaque RCPT, sans relais.
+// La reprise utilise le même exécuteur et la même enveloppe que le fil.
+describe("le reçu SMTP après validation (#1241)", () => {
+  const execute = createApprovedActionExecutor({
+    sourceFor: async () => ({ channelId: "test" }),
+    gate: (candidate) => service.gate(candidate),
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => store.callTool(input),
+    answer: vendorAnswer,
+    privateShareToolRef: "openbot/private_share",
+    refusalMarker: "REFUSED:",
+    personInitiator: { kind: "person" },
+    coordinationCall: async () => null,
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => {},
+  });
+
+  for (const [outcome, to, cc, accepted, rejected] of [
+    ["partial", [BOB], [REFUSEE, BOB], [BOB], [REFUSEE]],
+    ["accepted", [BOB], [BOB], [BOB], []],
+    ["rejected", [REFUSEE], [], [], [REFUSEE]],
+    ["uncertain", [COUPURE], [REFUSEE], [], []],
+  ] as const) {
+    test(`${outcome} : le reçu survit à la coupure sans répéter l'envoi`, async () => {
+      const before = messagerie.recus.length;
+      const connections = messagerie.connexionsSmtp();
+      const turn = inConversation("send_mail", { ...ENVOI, to, cc });
+      const { error } = await settled(callIn(turn));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const [card] = await cardsFor(turn);
+      if (!card) throw new Error("carte attendue");
+      expect(messagerie.connexionsSmtp()).toBe(connections);
+      await service.decide(aliceId, card.id, "allow_once");
+      await expect(
+        service.resume(aliceId, card.id, {
+          validate: (action) =>
+            service.validateReentry(action, () => execute(action)),
+          execute,
+          continue: async () => {
+            throw new Error("coupure après sauvegarde");
+          },
+        }),
+      ).rejects.toThrow("coupure après sauvegarde");
+      const resumed = createApprovalService(createApprovalStore(database));
+      const messages: string[] = [];
+      const resume = () =>
+        resumed.resume(aliceId, card.id, {
+          validate: async () => {
+            throw new Error("pas de nouvelle tentative");
+          },
+          execute,
+          continue: async ({ result }) => {
+            messages.push(result.content);
+          },
+        });
+      await resume();
+      await resume();
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).not.toContain("Diagnostic privé");
+      if (outcome === "partial") {
+        expect(messages[0]).toContain("accepted 1 address");
+        expect(messages[0]).toContain("Do not resend");
+      }
+      expect(messagerie.connexionsSmtp()).toBe(connections + 1);
+      expect(
+        messagerie.recus.slice(before).map((message) => message.a),
+      ).toEqual(
+        outcome === "uncertain"
+          ? [[COUPURE]]
+          : accepted.length
+            ? [[...accepted]]
+            : [],
+      );
+      const find = async (owner: string) =>
+        (await resumed.inbox(owner)).requests.find((row) => row.id === card.id);
+      expect(await find(bertrandId)).toBeUndefined();
+      expect(await find(aliceId)).toMatchObject({
+        status: "completed",
+        result: { mail: { outcome, accepted, rejected } },
+      });
+      const last = (await trail()).findLast(
+        (row) =>
+          (row.eventType === "mcp.call_succeeded" ||
+            row.eventType === "mcp.call_failed") &&
+          (row.payload as { tool?: string }).tool === "send_mail",
+      );
+      expect(last).toMatchObject({
+        eventType: accepted.length ? "mcp.call_succeeded" : "mcp.call_failed",
+        payload: { identifiers: { smtpOutcome: outcome } },
+      });
+      const audit = JSON.stringify(last);
+      for (const value of ["Diagnostic privé", SUJET_ENVOI, CORPS_ENVOI])
+        expect(audit).not.toContain(value);
+
+      if (outcome === "partial") {
+        const corrected = `paul@${DOMAINE}`;
+        const retry = inConversation(
+          "send_mail",
+          { ...ENVOI, to: [corrected] },
+          turn.threadId,
+        );
+        expect((await settled(callIn(retry))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        expect(messagerie.connexionsSmtp()).toBe(connections + 1);
+        const [second] = await cardsFor(retry);
+        if (!second) throw new Error("nouvel accord attendu");
+        expect(second.id).not.toBe(card.id);
+        await service.decide(aliceId, second.id, "allow_once");
+        await resumeOnce(second.id);
+        expect(
+          messagerie.recus.slice(before).map((message) => message.a),
+        ).toEqual([[BOB], [corrected]]);
+      }
+    });
+  }
 });

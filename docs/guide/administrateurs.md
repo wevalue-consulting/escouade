@@ -4276,6 +4276,15 @@ hors session, avant toute demande de validation.
 (uid, Message-ID), le nom et le numéro d'une pièce jointe lue et, pour un envoi ou un brouillon, les
 destinataires ; jamais un sujet, un texte, le contenu d'une pièce jointe ou l'accès.
 
+**En cas de refus partiel**, le serveur SMTP accepte le message pour une partie des adresses.
+Lisez la décision dans le registre, même si l'appel a réussi. Le champ `recipients` garde
+les adresses demandées et peut inclure deux fois une adresse figurant en copie. Seul le reçu
+dans le fil de la personne distingue les adresses acceptées et refusées. Pour vérifier le résultat,
+rapprochez le bilan et le journal de votre serveur de messagerie à l'aide du `Message-ID` quand il
+est disponible. Une acceptation SMTP ne confirme pas la remise en boîte. Si le résultat
+reste incertain, vérifiez-le avant de proposer un nouvel envoi. Chaque nouvelle tentative
+demande une nouvelle validation.
+
 **Limites connues.**
 
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.

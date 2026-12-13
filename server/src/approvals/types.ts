@@ -30,6 +30,7 @@ import { sourceThreadId } from "../agents/source-thread";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import type { Database } from "../db/client";
+import type { MailReceipt } from "./mail";
 import {
   masquerLesSecrets,
   nommeUnSecret,
@@ -296,6 +297,7 @@ export type ApprovalAction = ApprovalCandidate & {
   accordUtilisePar?: { runId: string; toolCallId: string };
 };
 export type ApprovalResult = {
+  mail?: MailReceipt;
   content: string;
   error?: string;
   gristUpdate?: GristUpdateOutcome;

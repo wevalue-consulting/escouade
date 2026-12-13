@@ -22,6 +22,7 @@ import {
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
 import MailComposer from "nodemailer/lib/mail-composer";
+import { smtpReceipt, uncertainMail, withMail } from "../approvals/mail";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
@@ -2062,20 +2063,72 @@ async function sendMail(
       disableFileAccess: true,
       disableUrlAccess: true,
     });
+  } catch (error) {
+    // Lorsque tous les RCPT sont refusés, Nodemailer lève EENVELOPE avant
+    // DATA. Une coupure, même après un ou plusieurs RCPT, ne prouve rien.
+    if (
+      error &&
+      typeof error === "object" &&
+      codeDe(error) === "EENVELOPE" &&
+      "command" in error &&
+      error.command === "RCPT TO" &&
+      "rejected" in error
+    ) {
+      const mail = smtpReceipt(envoi.destinataires, [], error.rejected);
+      if (mail.outcome === "rejected") {
+        return withMail(
+          {
+            text: "Le serveur de messagerie a refusé toutes les adresses. Vérifiez-les avant toute nouvelle validation.",
+            isError: true,
+            truncated: false,
+            identifiers: { smtpOutcome: mail.outcome },
+          },
+          mail,
+        );
+      }
+    }
+    if (estAuthentification(error) || avantToutEchange(error)) throw error;
+    return withMail(
+      {
+        ...echec(error, "send_mail"),
+        identifiers: { smtpOutcome: "uncertain" },
+      },
+      uncertainMail(),
+    );
   } finally {
     transport.close();
   }
-  const refuses = (info.rejected ?? []).map(String);
-  const identifiers = {
-    ...(info.messageId ? { messageId: info.messageId } : {}),
-    recipients: capped(envoi.destinataires),
-  };
-  return {
-    ...asResult(
-      `Sent to ${envoi.destinataires.length - refuses.length} recipient(s).${refuses.length > 0 ? ` The mail server refused: ${refuses.join(", ")}.` : ""}`,
-    ),
-    identifiers,
-  };
+  const mail = smtpReceipt(envoi.destinataires, info.accepted, info.rejected);
+  if (!mail.accepted.length) {
+    return withMail(
+      {
+        text: "Le résultat de l'envoi est incertain. Vérifiez la messagerie avant toute nouvelle tentative.",
+        isError: true,
+        truncated: false,
+        identifiers: { smtpOutcome: "uncertain" },
+      },
+      uncertainMail(),
+    );
+  }
+  const partial = mail.outcome === "partial";
+  return withMail(
+    {
+      ...asResult(
+        `The mail server accepted ${mail.accepted.length} address(es). Delivery is not confirmed.${partial ? ` Refused: ${mail.rejected.map(markdownText).join(", ")}.` : ""}`,
+      ),
+      ...(partial
+        ? {
+            note: "Do not resend to the group. Report the partial acceptance. Only a new request and approval can send to corrected refused addresses.",
+          }
+        : {}),
+      identifiers: {
+        ...(info.messageId ? { messageId: info.messageId } : {}),
+        recipients: capped(envoi.destinataires),
+        smtpOutcome: mail.outcome,
+      },
+    },
+    mail,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

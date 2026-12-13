@@ -507,3 +507,17 @@ test("an app's card is drawn once a turn, even when the Bot also asks to show it
     "show2",
   ]);
 });
+
+test("#1241, le résultat de l'envoi reste visible entre deux lectures", () => {
+  const mail = call(
+    "envoi",
+    "mcp__messagerie__send_mail",
+    {},
+    '"Sent to 1 recipient(s)."',
+  );
+  const grouped = groupToolSteps(
+    [search("avant"), mail, search("apres")],
+    drawn,
+  );
+  expect(grouped).toContainEqual(mail);
+});

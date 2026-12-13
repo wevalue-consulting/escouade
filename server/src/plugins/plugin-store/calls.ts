@@ -31,6 +31,7 @@ import {
   isConfirmedUpdate,
   unverifiedGristHistory,
 } from "../../approvals/grist-update";
+import { mailOf, withMail } from "../../approvals/mail";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
@@ -1918,14 +1919,17 @@ export function callMethods(context: StoreContext) {
           },
         });
         // Escouade (#651) : la note du connecteur suit, quand il en pose une (`McpCallResult.note`).
-        const response = {
-          text: result.text,
-          isError: result.isError,
-          ...(result.note ? { note: result.note } : {}),
-          ...(gristByService && result.gristOrganizations
-            ? { gristOrganizations: result.gristOrganizations }
-            : {}),
-        };
+        const response = withMail(
+          {
+            text: result.text,
+            isError: result.isError,
+            ...(result.note ? { note: result.note } : {}),
+            ...(gristByService && result.gristOrganizations
+              ? { gristOrganizations: result.gristOrganizations }
+              : {}),
+          },
+          mailOf(result),
+        );
         const added =
           gristAdd && !result.isError && confirmedAdditionIds(result);
         const answer = added

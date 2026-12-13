@@ -502,6 +502,8 @@ export async function demarrerMessagerieDeTest(
       { messages?: (string | { raw: string; uid: number })[] }
     >;
     courier?: boolean;
+    refusSmtp?: ReadonlySet<string>;
+    coupureApresDonnees?: string;
   } = {},
 ): Promise<{
   imapPort: number;
@@ -648,6 +650,15 @@ export async function demarrerMessagerieDeTest(
         callback(null, { user: auth.username });
       else callback(new Error("Invalid username or password"));
     },
+    onRcptTo(recipient, _session, callback) {
+      if (options.refusSmtp?.has(recipient.address))
+        return callback(
+          Object.assign(new Error("Diagnostic privé du serveur de test"), {
+            responseCode: 550,
+          }),
+        );
+      callback();
+    },
     onData(stream, session, callback) {
       const morceaux: Buffer[] = [];
       stream.on("data", (morceau: Buffer) => morceaux.push(morceau));
@@ -661,6 +672,16 @@ export async function demarrerMessagerieDeTest(
           ),
           brut: Buffer.concat(morceaux).toString("utf8"),
         });
+        // DATA est arrivé mais la personne ne reçoit jamais la confirmation.
+        if (
+          options.coupureApresDonnees &&
+          session.envelope.rcptTo.some(
+            ({ address }) => address === options.coupureApresDonnees,
+          )
+        ) {
+          for (const connection of smtp.connections)
+            if (connection.id === session.id) return connection.close();
+        }
         callback();
       });
     },
