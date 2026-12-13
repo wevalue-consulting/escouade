@@ -75,6 +75,7 @@ describe("a batch of hops and a lease that can run out", () => {
     };
 
     const slow = createHandoffRunner({
+      ecart: async () => null,
       ...shared,
       owner: "replica-a",
       delivery: {
@@ -86,6 +87,7 @@ describe("a batch of hops and a lease that can run out", () => {
       },
     });
     const quick = createHandoffRunner({
+      ecart: async () => null,
       ...shared,
       owner: "replica-b",
       delivery: {
@@ -126,6 +128,7 @@ describe("a batch of hops and a lease that can run out", () => {
     const ran: string[] = [];
     const held = Promise.withResolvers<void>();
     const slow = createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: "replica-a",
       sign: () => "signed",

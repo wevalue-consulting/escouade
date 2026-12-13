@@ -421,11 +421,13 @@ describe("one Bot asking another, on two replicas", () => {
     /** One replica: its own runner and delivery, sharing only the database and the platform. */
     const replica = (owner: string) =>
       createHandoffRunner({
+        ecart: async () => null,
         queue: createWorkQueue(database),
         owner,
         sign: () => "signed",
         auditStore,
         delivery: createHandoffDelivery({
+          ecart: async () => null,
           admission: serverTurnAdmission,
           agentFor: async ({ botId }) =>
             (built[botId]?.clone() as AbstractAgent | undefined) ?? null,
@@ -523,11 +525,13 @@ describe("one Bot asking another, on two replicas", () => {
       { id: "person-2", role: "user", content: PERSON },
     ]);
     const delivery = createHandoffRunner({
+      ecart: async () => null,
       queue: createWorkQueue(database),
       owner: `replica-a-${suite}`,
       sign: () => "signed",
       auditStore,
       delivery: createHandoffDelivery({
+        ecart: async () => null,
         admission: serverTurnAdmission,
         agentFor: async ({ botId }) =>
           (built[botId]?.clone() as AbstractAgent | undefined) ?? null,
@@ -583,11 +587,13 @@ describe("one Bot asking another, on two replicas", () => {
     ]);
     const replica = (owner: string) =>
       createHandoffRunner({
+        ecart: async () => null,
         queue: createWorkQueue(database),
         owner,
         sign: () => "signed",
         auditStore,
         delivery: createHandoffDelivery({
+          ecart: async () => null,
           admission: serverTurnAdmission,
           agentFor: async ({ botId }) =>
             (built[botId]?.clone() as AbstractAgent | undefined) ?? null,
@@ -779,6 +785,7 @@ describe("an answer that comes home while the asking Bot is still finishing", ()
     stops.push(locks.stop);
     const replica = (owner: string, busyWaitMs?: number) =>
       createHandoffRunner({
+        ecart: async () => null,
         queue: createWorkQueue(database),
         owner,
         sign: () => "signed",
@@ -786,6 +793,7 @@ describe("an answer that comes home while the asking Bot is still finishing", ()
         // The server's own check, and the queue's real attempt budget (five).
         answerGone: answerGoneFrom(database),
         delivery: createHandoffDelivery({
+          ecart: async () => null,
           admission: serverTurnAdmission,
           agentFor: async ({ botId }) =>
             (built[botId]?.clone() as AbstractAgent | undefined) ?? null,

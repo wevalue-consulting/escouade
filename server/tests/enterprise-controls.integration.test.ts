@@ -1643,6 +1643,7 @@ describe("headless turns obey the same switches", () => {
   test("a Bot-to-Bot hand-off meets the same switches", async () => {
     let ran = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       agentFor: async () =>
@@ -2265,6 +2266,7 @@ describe("headless turns obey the same switches", () => {
     const runs = [`hop-1-${suite}`, `hop-2-${suite}`, `hop-3-${suite}`];
     let minted = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       agentFor: async () =>

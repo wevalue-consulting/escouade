@@ -851,6 +851,7 @@ describe("message_bot dans un appel d'outil sous une chaîne", () => {
 
     const livres: HandoffWork[] = [];
     await createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: `co-replica-${suite}`,
       sign: () => "signee",

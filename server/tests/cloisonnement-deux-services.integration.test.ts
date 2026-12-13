@@ -45,6 +45,8 @@ import {
   consultationInitiator,
   refusHorsConsultation,
 } from "../src/agents/consultation";
+import { createHandoffDesk, HANDOFF_KIND } from "../src/agents/handoff";
+import { createHandoffRunner } from "../src/agents/handoff-runner";
 import { deploymentComputerSeats } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -3190,6 +3192,169 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
         lastError:
           "The access of the person who answered could not be checked, so the answer was not picked up yet.",
       });
+    });
+  });
+
+  describe("#1264 : les relais en dehors du groupe", () => {
+    const bureau = createHandoffDesk({
+      queue,
+      profiles,
+      actorFor,
+      auditStore,
+      mayAddress: async () => true,
+      caps: { maxDepth: 2, maxPerRun: 3 },
+      servicesEnabled: true,
+    });
+
+    /** Vraie offre entre deux collègues privés de la même personne. */
+    async function confier(qui: Personne) {
+      const cible = await profiles.create(qui.owner, {
+        name: "Lucie",
+        title: "Suivi de dossier",
+        roleDescription: "Retrouve les échéances.",
+        visibility: "private",
+      });
+      collegues.push(cible.id);
+      const runId = randomUUID();
+      const resultat = await bureau.send({
+        from: {
+          actorId: qui.id,
+          botId: qui.botId,
+          threadId: qui.conversation.threadId,
+          runId,
+          depth: 0,
+        },
+        target: cible.id,
+        envelope: { task: "Quelle échéance a été retenue ?" },
+      });
+      expect(resultat.ok).toBe(true);
+      const [ligne] = await database
+        .select({ key: workItems.key })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, HANDOFF_KIND),
+            sql`${workItems.payload}->>'runId' = ${runId}`,
+          ),
+        );
+      if (!ligne) throw new Error("Le relais n'est pas en file.");
+      const { key } = ligne;
+      for (const cle of [key, `relay:${key}`, `notice:${key}`])
+        cles.push({ kind: HANDOFF_KIND, key: cle });
+      return key;
+    }
+
+    /** Le passage s'arrête à la signature et à la remise. Aucun modèle externe. */
+    function boucleRelais(ids: string[], verifier = ecart) {
+      const signes: string[] = [];
+      const remis: string[] = [];
+      const boucle = createHandoffRunner({
+        ecart: verifier,
+        queue: {
+          ...queue,
+          claim: (options) =>
+            queue.claim({
+              ...options,
+              only: inArray(
+                sql<string>`"work_items"."payload"->>'actorId'`,
+                ids,
+              ),
+            }),
+        },
+        owner: `${prefixe}-relais`,
+        auditStore,
+        sign: (travail) => {
+          signes.push(travail.actorId);
+          return "signature";
+        },
+        delivery: {
+          deliver: async ({ work }) => {
+            remis.push(work.actorId);
+            return { answer: work.answerIn ? null : "Le 16 décembre." };
+          },
+        },
+      });
+      return { boucle, signes, remis };
+    }
+
+    for (const { facon, ecarter } of FACONS)
+      for (const retour of [false, true])
+        test(`${facon} avant ${retour ? "le retour" : "le départ"} : seul le relais de B arrive`, async () => {
+          const a = await personne("a");
+          const b = await personne("b");
+          const cleA = await confier(a);
+          const cleB = await confier(b);
+          const { boucle, signes, remis } = boucleRelais([a.id, b.id]);
+          if (retour) {
+            // Les deux réponses sont déjà en file lorsque la personne perd son accès.
+            await boucle.sweep();
+            expect(remis.sort()).toEqual([a.id, b.id].sort());
+            signes.length = 0;
+            remis.length = 0;
+          }
+          await ecarter(a.id);
+          const rapport = await boucle.sweep();
+          expect(signes).toEqual([b.id]);
+          expect(remis).toEqual([b.id]);
+          const cle = retour ? `relay:${cleA}` : cleA;
+          const raison =
+            facon === "plus de rôle"
+              ? "The person has no role on this deployment any more, so the handoff was stopped."
+              : "The person's access was removed, so the handoff was stopped.";
+          expect(rapport.skipped).toEqual([{ key: cle, reason: raison }]);
+          const ligne = await ligneDeFile(HANDOFF_KIND, cle);
+          expect(ligne?.finishedAt).toBeInstanceOf(Date);
+          expect(ligne?.lastError).toBe(raison);
+          expect(
+            await ligneDeFile(HANDOFF_KIND, `notice:${cleA}`),
+          ).toBeUndefined();
+          if (!retour) {
+            expect(
+              await ligneDeFile(HANDOFF_KIND, `relay:${cleA}`),
+            ).toBeUndefined();
+            await boucle.sweep();
+            expect(remis).toEqual([b.id, b.id]);
+          }
+          expect(
+            (await ligneDeFile(HANDOFF_KIND, `relay:${cleB}`))?.finishedAt,
+          ).toBeInstanceOf(Date);
+          const refus = await database
+            .select({ payload: auditEvents.payload })
+            .from(auditEvents)
+            .where(
+              and(
+                eq(auditEvents.actorUserId, a.id),
+                eq(auditEvents.eventType, "agent.handoff_failed"),
+              ),
+            );
+          expect(refus).toHaveLength(1);
+          expect(refus[0]?.payload).toMatchObject({ final: true });
+          expect(JSON.stringify(refus)).not.toContain("échéance");
+        });
+
+    test("lecture indisponible : ni tour ni avis, la remise reprend après vérification", async () => {
+      const a = await personne("a");
+      const cle = await confier(a);
+      let panne = true;
+      const { boucle, signes, remis } = boucleRelais([a.id], async (id) => {
+        if (panne) throw new Error("lecture impossible");
+        return ecart(id);
+      });
+      await boucle.sweep();
+      expect(signes).toEqual([]);
+      expect(remis).toEqual([]);
+      expect(await ligneDeFile(HANDOFF_KIND, cle)).toMatchObject({
+        attempts: 0,
+        claimedBy: null,
+        finishedAt: null,
+        lastError:
+          "The person's access could not be checked, so the handoff was postponed.",
+      });
+      expect(await ligneDeFile(HANDOFF_KIND, `notice:${cle}`)).toBeUndefined();
+      panne = false;
+      await enTete(HANDOFF_KIND, cle);
+      await boucle.sweep();
+      expect(remis).toEqual([a.id]);
     });
   });
 

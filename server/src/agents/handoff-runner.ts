@@ -17,11 +17,16 @@ import {
   recordAuditEvent,
 } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import { estUneChaine, ouvrirChaine } from "./chaine";
 import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
-import { ThreadBusyError } from "./handoff-delivery";
+import {
+  checkHandoffAccess,
+  HandoffAccessError,
+  ThreadBusyError,
+} from "./handoff-delivery";
 import { BOT_PAUSED_REASON, isBotPaused } from "./lifecycle";
 import { reasonWithoutStatement } from "../db/query-failure";
 
@@ -132,6 +137,7 @@ const BUSY_RETRY_MAX_MS = 60_000;
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
 export function createHandoffRunner(options: {
+  ecart: EcartDeLaPersonne;
   queue: WorkQueue;
   delivery: HandoffDelivery;
   /** Who this replica is, for the lease. */
@@ -197,7 +203,19 @@ export function createHandoffRunner(options: {
     reason: string,
     startedAt?: number,
   ) => {
-    await queue.finish({ kind: HANDOFF_KIND, key: item.key, owner });
+    const kept = await queue.finish({
+      kind: HANDOFF_KIND,
+      key: item.key,
+      owner,
+      reason,
+    });
+    if (!kept) {
+      report.skipped.push({
+        key: item.key,
+        reason: "the lease went elsewhere",
+      });
+      return;
+    }
     report.skipped.push({ key: item.key, reason });
     await settled(work);
     await recordAuditEvent(auditStore, {
@@ -477,6 +495,9 @@ export function createHandoffRunner(options: {
           }
 
           try {
+            // #1264. Chaque élément a sa propre personne, y compris au retour.
+            // Vérifier avant de signer, lire le fil ou lancer le collègue.
+            await checkHandoffAccess(options.ecart, work.actorId);
             const shown = summarise(work);
             const { answer } = await withSourceThread(
               work.sourceThreadId ?? work.threadId,
@@ -564,6 +585,34 @@ export function createHandoffRunner(options: {
               },
             });
           } catch (error) {
+            if (error instanceof HandoffAccessError) {
+              ours.delete(item.key);
+              if (error.reason !== "unchecked") {
+                await notDelivered(
+                  report,
+                  work,
+                  item,
+                  error.message,
+                  startedAt,
+                );
+              } else {
+                // Sans réponse de la base, rendre ce relais sans compter d'essai.
+                const released = await queue.release({
+                  kind: HANDOFF_KIND,
+                  key: item.key,
+                  owner,
+                  delayMs: 60_000,
+                  reason: error.message,
+                  uncounted: true,
+                });
+                report.skipped.push({
+                  key: item.key,
+                  reason: released ? error.message : "the lease went elsewhere",
+                });
+                if (released) await settled(work);
+              }
+              continue;
+            }
             const reason =
               error instanceof Error ? error.message : "could not be delivered";
             /*

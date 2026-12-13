@@ -31,6 +31,7 @@ import {
 } from "@openbot/toolkit/run-stop";
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
+import type { Ecart, EcartDeLaPersonne } from "../people/ecart";
 import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
 import { CHAINE_PROP } from "./chaine";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
@@ -50,6 +51,34 @@ export class ThreadBusyError extends Error {
   }
 }
 
+// #1264. Le relais et sa réponse en file passent par la même vérification.
+// Le refus ne doit jamais provoquer un autre relais pour annoncer son échec.
+export class HandoffAccessError extends Error {
+  constructor(readonly reason: Ecart | "unchecked") {
+    super(
+      reason === "person_removed"
+        ? "The person's access was removed, so the handoff was stopped."
+        : reason === "no_role"
+          ? "The person has no role on this deployment any more, so the handoff was stopped."
+          : "The person's access could not be checked, so the handoff was postponed.",
+    );
+    this.name = "HandoffAccessError";
+  }
+}
+
+export async function checkHandoffAccess(
+  ecart: EcartDeLaPersonne,
+  actorId: string,
+) {
+  let reason: Ecart | null;
+  try {
+    reason = await ecart(actorId);
+  } catch {
+    throw new HandoffAccessError("unchecked");
+  }
+  if (reason) throw new HandoffAccessError(reason);
+}
+
 export type ThreadRunner = {
   run: (request: {
     threadId: string;
@@ -65,6 +94,7 @@ export type ThreadRunner = {
 };
 
 export function createHandoffDelivery(options: {
+  ecart: EcartDeLaPersonne;
   prepareRunInput?: (
     input: {
       threadId: string;
@@ -535,6 +565,36 @@ export function createHandoffDelivery(options: {
           () => !lockLost.signal.aborted,
         );
         try {
+          const input = await (
+            options.prepareRunInput ?? (async (input) => input)
+          )(
+            {
+              threadId: where.threadId,
+              runId,
+              /*
+               * The same conversation the agent was given, so the run's own record of what it was
+               * asked agrees with what it read.
+               */
+              messages: asked,
+              tools: [],
+              context: [],
+              state: {},
+              /*
+               * The deployment's own statement of what this run is, carrying how deep the chain has
+               * gone. It is what stops the addressed Bot handing the work on for ever, and it is
+               * signed, so the Bot cannot edit its own depth on the way past.
+               */
+              forwardedProps: {
+                openbotRun: assertion,
+                // Escouade (#83) : la chaîne du relais, posée par le serveur, que ses appels lisent.
+                ...(chaine ? { [CHAINE_PROP]: chaine } : {}),
+              },
+            },
+            work,
+          );
+          // #1264. La conversation peut être restée occupée trente secondes.
+          // Relire sous le verrou, même pour une réponse sans appel au modèle.
+          await checkHandoffAccess(options.ecart, work.actorId);
           await settled(
             runner.run({
               ...(recordStop ? { recordStop } : {}),
@@ -565,33 +625,7 @@ export function createHandoffDelivery(options: {
                * What makes this run legitimate is the lock itself: the gateway compares the run id on
                * every event to the one the lock holds. Taking the lock is the whole of the ceremony.
                */
-              input: await (
-                options.prepareRunInput ?? (async (input) => input)
-              )(
-                {
-                  threadId: where.threadId,
-                  runId,
-                  /*
-                   * The same conversation the agent was given, so the run's own record of what it was
-                   * asked agrees with what it read.
-                   */
-                  messages: asked,
-                  tools: [],
-                  context: [],
-                  state: {},
-                  /*
-                   * The deployment's own statement of what this run is, carrying how deep the chain has
-                   * gone. It is what stops the addressed Bot handing the work on for ever, and it is
-                   * signed, so the Bot cannot edit its own depth on the way past.
-                   */
-                  forwardedProps: {
-                    openbotRun: assertion,
-                    // Escouade (#83) : la chaîne du relais, posée par le serveur, que ses appels lisent.
-                    ...(chaine ? { [CHAINE_PROP]: chaine } : {}),
-                  },
-                },
-                work,
-              ),
+              input,
             }),
             deadlineMs,
             AbortSignal.any([paused, lockLost.signal]),
