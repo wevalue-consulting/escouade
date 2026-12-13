@@ -469,6 +469,14 @@ export function channelListQueryOptions() {
   });
 }
 
+export function channelReadDenied(error: Error | Response | null | undefined) {
+  return (
+    !!error &&
+    "status" in error &&
+    (error.status === 403 || error.status === 404)
+  );
+}
+
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),

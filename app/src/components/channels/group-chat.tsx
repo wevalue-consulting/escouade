@@ -1,5 +1,10 @@
 import { de } from "@openbot/shared/elision";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
@@ -23,9 +28,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSessionView } from "@/lib/auth/session-watch";
+import { channelReadDenied } from "@/lib/channels/queries";
 import {
   answerGroupQuestionMutationOptions,
   type GroupMessage,
+  groupKeys,
   groupQueryOptions,
   groupWorking,
   type OutgoingGroupLine,
@@ -72,7 +79,16 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * attente », jusqu'à ce que son tour commence (`waitingForTurn`). Écrit hors ligne, il attend
  * d'abord le réseau (« En attente du réseau »), puis son tour.
  */
-export function GroupChat({ channelId }: { channelId: string }) {
+export function GroupChat({
+  channelId,
+  channel,
+}: {
+  channelId: string;
+  channel?: Pick<
+    UseQueryResult,
+    "error" | "isFetching" | "isSuccess" | "refetch"
+  >;
+}) {
   const queryClient = useQueryClient();
   const group = useQuery(groupQueryOptions(channelId));
   const me = useQuery(currentUserQueryOptions()).data;
@@ -148,6 +164,10 @@ export function GroupChat({ channelId }: { channelId: string }) {
    * And it followed every new line unconditionally, pulling somebody reading an earlier answer back
    * down each time a Bot spoke; `atBottom` is where the reader was at their last scroll.
    */
+  const data = group.data;
+  // #1276. Une lecture sans données qui repart n'a déjà plus d'erreur.
+  // Garder le brouillon monté et masqué jusqu'au succès des deux lectures.
+  const hidden = !data || !group.isSuccess || channel?.isSuccess === false;
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const atBottom = useRef(true);
   // Once per mount, which is once per channel: the route keys `GroupChat` on its channel id.
@@ -159,6 +179,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
     (newest !== undefined && newest.ownerUserId === me?.id);
   const lastKey = `${messages.length}:${newest?.status ?? ""}:${outgoing.length}`;
   useLayoutEffect(() => {
+    // Si le fil arrive avant son titre, attendre son affichage pour le positionner.
+    if (hidden) return;
     const element = viewportRef.current;
     if (element === null || lastKey === "0::0") return;
     if (
@@ -172,21 +194,38 @@ export function GroupChat({ channelId }: { channelId: string }) {
       landed.current = true;
       atBottom.current = true;
     }
-  }, [lastKey, newestIsMine]);
+  }, [hidden, lastKey, newestIsMine]);
 
   // #1098 : une relecture peut échouer pendant la saisie. Ne pas démonter
   // le champ et sa protection, ni exposer le dernier résultat en cache.
   const [hasDraft, setHasDraft] = useState(false);
-  if (!useSessionView() || group.isPending) return null;
-  const unavailable = group.isError || readOnly;
-  const transcript = group.isError ? (
+  // #1276. Écarter le fil en cache dès le refus du canal. Au retour du
+  // réseau ou sur demande, les deux lectures peuvent finir dans les deux
+  // ordres. Ne pas effacer le nouveau fil pendant la relecture du canal.
+  const refused = channelReadDenied(channel?.error) && !channel?.isFetching;
+  useLayoutEffect(() => {
+    if (refused && data)
+      queryClient.setQueryData(groupKeys.detail(channelId), null);
+  }, [refused, data, queryClient, channelId]);
+  if (!useSessionView()) return null;
+  const denied = data === null || channelReadDenied(channel?.error);
+  const loading = hidden && !denied && !group.error && !channel?.error;
+  const unavailable = hidden || readOnly;
+  const transcript = hidden ? (
     <div className="p-8" role="alert">
-      <p className="text-sm text-destructive">{group.error.message}</p>
+      <p className="text-sm text-destructive">
+        {denied
+          ? t("Ce groupe n'est pas accessible.", "This group is unavailable.")
+          : (group.error ?? channel?.error)?.message}
+      </p>
       <button
         className="mt-2 text-sm underline"
-        disabled={group.isFetching}
+        disabled={group.isFetching || channel?.isFetching}
         type="button"
-        onClick={() => void group.refetch()}
+        onClick={() => {
+          if (channel?.error) void channel.refetch();
+          void group.refetch();
+        }}
       >
         {t("Recharger le fil", "Reload conversation")}
       </button>
@@ -203,17 +242,17 @@ export function GroupChat({ channelId }: { channelId: string }) {
         className="mx-auto flex w-full max-w-3xl flex-col gap-5 py-6"
         data-transcript-column
       >
-        {group.data.service ? (
+        {data.service ? (
           <p className="text-sm text-muted-foreground">
             {t(
-              `Service du groupe : ${group.data.service}`,
-              `Group service: ${group.data.service}`,
+              `Service du groupe : ${data.service}`,
+              `Group service: ${data.service}`,
             )}
           </p>
         ) : null}
         {readOnly ? (
           <p className="text-sm" role="status">
-            {group.data.service
+            {data.service
               ? t(
                   "Vous ne faites plus partie du service de ce groupe. Vous pouvez relire la conversation.",
                   "You no longer belong to this group's service. You can still read the conversation.",
@@ -224,7 +263,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
                 )}{" "}
             {t("Groupe en lecture seule.", "Read-only group.")}{" "}
             {/* Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter. */}
-            {readOnlyGroupNotice(group.data, me?.id)}
+            {readOnlyGroupNotice(data, me?.id)}
           </p>
         ) : null}
         {messages.length === 0 && outgoing.length === 0 && !readOnly ? (
@@ -266,13 +305,10 @@ export function GroupChat({ channelId }: { channelId: string }) {
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {transcript}
+      {loading ? null : transcript}
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       {unavailable && !hasDraft ? null : (
-        <div
-          hidden={group.isError}
-          className="mx-auto w-full max-w-2xl shrink-0 pb-4"
-        >
+        <div hidden={hidden} className="mx-auto w-full max-w-2xl shrink-0 pb-4">
           {send.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
               {send.error.message}

@@ -8,8 +8,12 @@ import {
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
-import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
-import { client } from "@/lib/client";
+import {
+  type AgentChannel,
+  channelKeys,
+  channelReadDenied,
+} from "@/lib/channels/queries";
+import { client, failureOf, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
@@ -70,16 +74,21 @@ export const groupKeys = {
 export function groupQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: groupKeys.detail(channelId),
-    queryFn: async (): Promise<GroupConversation> => {
-      const response = await client(
+    queryFn: async (): Promise<GroupConversation | null> => {
+      const response = await tryClient(
         `/api/groups/${encodeURIComponent(channelId)}`,
-        {
-          fallback: t(
+      );
+      // #1276. Un refus remplace le fil et ses membres en cache. Une panne
+      // reste une erreur temporaire, avec la reprise habituelle de la lecture.
+      if (channelReadDenied(response)) return null;
+      if (!response.ok)
+        throw await failureOf(
+          response,
+          t(
             "Cette conversation de groupe n'a pas pu être chargée.",
             "This group conversation could not be loaded.",
           ),
-        },
-      );
+        );
       return (await response.json()) as GroupConversation;
     },
     refetchInterval: (query) =>
@@ -136,7 +145,7 @@ export function waitingForTurn(
  * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
  * so a turn the server gave up on before any Bot started does not poll for ever.
  */
-function awaitingFirstReply(data: GroupConversation | undefined) {
+function awaitingFirstReply(data: GroupConversation | null | undefined) {
   const last = data?.messages.at(-1);
   return (
     last !== undefined &&

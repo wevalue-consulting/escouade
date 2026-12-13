@@ -4,7 +4,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, type LinkOptions, useParams } from "@tanstack/react-router";
+import {
+  Link,
+  type LinkOptions,
+  useMatchRoute,
+  useParams,
+} from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -393,10 +398,11 @@ function SearchResults({
  * le cache de la conversation, que son écran charge : la barre ne demande rien de plus.
  */
 function useOpenColleague(): string | undefined {
-  const channelId = useParams({
-    strict: false,
-    select: (params) => (params as { channelId?: string }).channelId,
-  });
+  // #1276. Ne pas observer le canal d'un groupe ici. Même désactivée,
+  // cette lecture remplacerait la politique de reprise propre au groupe.
+  const matchRoute = useMatchRoute();
+  const subject = matchRoute({ to: "/channel/$channelId" });
+  const channelId = subject ? subject.channelId : undefined;
   const open = useQuery({
     ...channelQueryOptions(channelId ?? ""),
     enabled: false,

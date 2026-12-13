@@ -2182,6 +2182,9 @@ d'autres personnes de votre administration.
   **Retirer** en face des autres, tant que le groupe n'est pas en lecture seule pour elle. La
   conversation quitte alors la liste de la personne retirée. Elle peut ainsi retirer une personne
   qui a quitté le service du groupe.
+  Si le groupe est encore ouvert chez vous quand on vous en retire, Escouade masque le fil,
+  son titre et la liste des personnes dès que le serveur en refuse la lecture. La liste se
+  ferme même si vous la consultiez. Vous restez connecté et pouvez ouvrir vos autres conversations.
 - **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne, tant que le groupe
   n'est pas en lecture seule pour elles. La personne qui a créé le groupe ne voit pas **Quitter** :
   pour en sortir, elle ne peut que le supprimer, pour tous.

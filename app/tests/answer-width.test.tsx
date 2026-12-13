@@ -5,7 +5,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { GroupChat } from "@/components/channels/group-chat";
-import { groupKeys } from "@/lib/groups";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -35,7 +34,11 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
   globalThis.fetch = Object.assign(
-    async () => Response.json({ error: "not served" }, { status: 404 }),
+    // Measure an accessible group. A 404 hides the transcript (#1276).
+    async (input: RequestInfo | URL) =>
+      String(input) === "/api/groups/g-1"
+        ? Response.json({ bots: [], people: [], messages: [] })
+        : Response.json({ error: "not served" }, { status: 404 }),
     { preconnect: originalFetch.preconnect },
   );
 });
@@ -89,11 +92,6 @@ test("a conversation's answers and its composer share one column", () => {
 });
 
 test("a group conversation's answers are as wide as a conversation's", async () => {
-  queryClient.setQueryData(groupKeys.detail("g-1"), {
-    bots: [],
-    people: [],
-    messages: [],
-  });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <GroupChat channelId="g-1" />
