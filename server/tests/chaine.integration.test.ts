@@ -582,6 +582,7 @@ describe("un relais reste dans la chaîne de la demande", () => {
     });
     const livres: HandoffWork[] = [];
     const runner = createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: `ch-replica-${suite}`,
       sign: () => "signee",
@@ -623,6 +624,7 @@ describe("un relais mis en file sans chaîne", () => {
     const signes: (string | undefined)[] = [];
     const livres: (string | undefined)[] = [];
     await createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: `ch-replica-ancien-${suite}`,
       sign: (work) => {
@@ -894,6 +896,7 @@ describe("le registre filtré par chaîne montre consultations, relais, actions 
         payload: work as unknown as Record<string, unknown>,
       });
       await createHandoffRunner({
+        ecart: async () => null,
         queue,
         owner: `ch-replica-${mode}-${suite}`,
         sign: () => "signee",

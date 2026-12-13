@@ -845,6 +845,7 @@ describe("un relais qui revient vers la personne", () => {
   test("la réponse et l'avis d'échec achèvent un tour admis, le budget ne les coupe pas ; un pas vers l'avant est contrôlé", async () => {
     const admissions: Parameters<TurnAdmission>[0][] = [];
     const livraison = createHandoffDelivery({
+      ecart: async () => null,
       admission: async (entree) => {
         admissions.push(entree);
         return new AbortController().signal;

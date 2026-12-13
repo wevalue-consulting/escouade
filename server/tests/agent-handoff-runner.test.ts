@@ -114,6 +114,7 @@ function runner(options?: {
     released,
     settled,
     runner: createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: "replica-a",
       sign: (work, claim) =>

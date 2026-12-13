@@ -1941,6 +1941,12 @@ Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bou
   perd l'accès pendant la première réponse, cette réponse peut se terminer, mais le collègue
   suivant ne démarre pas. Seule la file conserve la raison de l'arrêt. Les autres membres
   peuvent continuer à solliciter les collègues avec leurs propres droits.
+- **les relais entre collègues IA** (`message_bot`, #1264). Quand le serveur constate le
+  retrait ou la perte du dernier rôle, il arrête la demande en file, la réponse en retour
+  ou l'avis d'échec. Le registre indique le motif sous `agent.handoff_failed`. Aucun
+  message de remplacement ne part. Rétablir l'accès ne relance pas un relais ainsi clos.
+  Si le serveur ne peut pas vérifier l'accès, il reporte le relais et le vérifiera de
+  nouveau avant la remise.
 - **ses sous-agents et ses consultations** : un tour en cours au moment du retrait ne lance plus de
   sous-agent ni de consultation d'un collègue. Le collègue IA reçoit un refus à la place.
 
@@ -1975,11 +1981,9 @@ nom repart, et ses décisions sont reprises, même si son adresse est retirée d
 
 La même vérification couvre, pour toute personne retirée, avant ou après cette version : ses tâches
 programmées, la reprise de ses décisions, ses objectifs et leurs déclencheurs, ses réveils, la
-reprise de ses réponses, ses tours de groupe, ses sous-agents et ses consultations. Les tâches nées
-d'un point de suivi, les points de suivi eux-mêmes et les messages reçus par Slack, SMS ou
-téléphone la lisaient déjà, par les canaux de remise. Elle ne couvre pas encore les relais entre
-collègues IA hors d'une conversation de groupe (`message_bot`) : un relais déjà en file au moment
-du retrait part encore, tant que la personne a un rôle.
+reprise de ses réponses, ses tours de groupe, ses relais, ses sous-agents et ses consultations.
+Les tâches nées d'un point de suivi, les points de suivi eux-mêmes et les messages reçus par
+Slack, SMS ou téléphone la lisaient déjà, par les canaux de remise.
 
 ### Déclarer les services
 

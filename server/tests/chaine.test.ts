@@ -300,6 +300,7 @@ describe("un relais garde la chaîne de la demande", () => {
   test("posée sur le tour qu'il lance, par la porte d'admission", async () => {
     const inputs: Record<string, unknown>[] = [];
     const delivery = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => {
         const agent = {

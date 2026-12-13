@@ -71,6 +71,8 @@ const channelStore = createChannelStore(
   database,
   profileStore,
   createThreadIdentity("test-deployment"),
+  [],
+  async () => null,
 );
 const store = createRoutineStore(database);
 const queue = createWorkQueue(database);

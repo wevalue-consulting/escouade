@@ -549,6 +549,7 @@ const baseChannelStore = createChannelStore(
   agentProfileStore,
   threadIdentity,
   config.services,
+  (userId) => ecartDeLaPersonne(userId),
 );
 /**
  * A person spoke in one of their conversations. Bound once memory defaults exist (memory/defaults.ts):
@@ -3196,6 +3197,7 @@ let workOfferedListener: WorkOfferedListener | undefined;
 
 if (config.handoff.maxDepth > 0 && config.handoff.maxPerRun > 0) {
   workOfferedListener = await startHandoffDelivery({
+    ecart: ecartDeLaPersonne,
     productTelemetry,
     config,
     database,
@@ -3221,6 +3223,7 @@ if (config.handoff.maxDepth > 0 && config.handoff.maxPerRun > 0) {
  * Its own loop rather than a phase of the sweep, so an hour of failing to reap never delays an answer.
  */
 const reaper = createHandoffRunner({
+  ecart: ecartDeLaPersonne,
   queue: createWorkQueue(database),
   owner: workOwner("reaper"),
   sign: () => "",

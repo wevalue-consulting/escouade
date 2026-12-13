@@ -551,6 +551,7 @@ function hop(
 ) {
   const pause = new AbortController();
   const delivery = createHandoffDelivery({
+    ecart: async () => null,
     admission: async () => pause.signal,
     prepareRunInput: (input, work) =>
       productHandoffInput(product, input, work.actorId, work.runId),
