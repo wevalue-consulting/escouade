@@ -17,6 +17,8 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
+import { watchSession } from "@/lib/auth/session-watch";
 import {
   type BotAttention,
   type BotNotify,
@@ -212,10 +214,13 @@ async function openPage(options: {
   bots?: BotAttention[];
   agents?: { id: string; name: string }[];
   badge?: boolean;
+  queryClient?: QueryClient;
 }) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
+  const queryClient =
+    options.queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
   openedWith = {
     bots: options.bots ?? [attention("all")],
     lastPingId: null,
@@ -241,6 +246,34 @@ async function openPage(options: {
   const socket = ServerSocket.opened[0] as ServerSocket;
   return { socket, router };
 }
+
+test.each([4401, 1011, 1013])(
+  "fermeture du fil en direct (%i), seule une perte de session confirmée retire la page",
+  async (code) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(authKeys.currentUser(), { id: "alice" });
+    let departures = 0;
+    const stop = watchSession(queryClient, () => departures++);
+    try {
+      const { socket } = await openPage({ queryClient });
+      const calls: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (path: RequestInfo | URL) => {
+          calls.push(String(path));
+          return new Response(null, { status: 401 });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      socket.onclose?.(new CloseEvent("close", { code }));
+      await settle();
+      expect(calls).toEqual(code === 4401 ? ["/api/me"] : []);
+      expect(departures).toBe(code === 4401 ? 1 : 0);
+    } finally {
+      stop();
+      queryClient.clear();
+    }
+  },
+);
 
 let replies = 0;
 /** A Bot's reply, as `recordActivity` announces it: a fresh moment each time. */

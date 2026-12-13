@@ -16,7 +16,8 @@ import {
 import { forgetFirstMessages } from "@/components/channels/transcript-messages";
 import { approvalsKey } from "@/lib/approvals";
 import { forgetPendingStarts } from "@/lib/channels/pending-start";
-import { type AuthenticatedUser, authKeys } from "./queries";
+import { watchRefusals } from "@/lib/client";
+import { type AuthenticatedUser, authKeys, currentUser } from "./queries";
 import { checkSession } from "./session-mutation";
 
 let channel: BroadcastChannel | undefined;
@@ -149,6 +150,33 @@ export function watchSession(
     forgetSessionMessages(client);
     if (previous) leave();
   }
+  // #1265. Une lecture neuve, même si le compte est encore en cache ou si
+  // une lecture antérieure au refus est en vol. Ne jamais publier son résultat
+  // dans le cache d'une session qui aurait changé dans l'intervalle.
+  let checking: number | undefined;
+  const stopChecking = watchRefusals(() => {
+    const session = outboxSession();
+    const active = () =>
+      session === outboxSession() && confirmed.get(client) === session;
+    if (!previous || !active()) return;
+    return async () => {
+      if (checking === session || !active()) return;
+      checking = session;
+      try {
+        const account = await currentUser();
+        if (
+          active() &&
+          (account === null || (account.id && account.id !== previous))
+        )
+          client.setQueryData(key, null);
+      } catch {
+        // Une panne ne confirme rien. Le prochain refus relancera la lecture.
+      } finally {
+        if (checking === session) checking = undefined;
+      }
+    };
+  });
+
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash || event.type !== "updated") return;
     if (event.action.type !== "success") return;
@@ -182,6 +210,7 @@ export function watchSession(
     // Certaines politiques de stockage interdisent aussi BroadcastChannel.
   }
   return () => {
+    stopChecking();
     unsubscribe();
     confirmed.delete(client);
     channel?.close();

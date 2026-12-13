@@ -1905,7 +1905,10 @@ vaut aussi quand l'annuaire retire l'accès par SCIM, et pour ce qui était pré
 n'avait pas encore commencé. Si la lecture échoue (une panne de la base), rien ne part non plus.
 Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bout. Le retrait arrête :
 
-- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
+- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée. Le serveur
+  vérifie la session avant chaque lot de mises à jour du fil. Au prochain envoi, il ferme
+  la connexion devenue invalide. Rétablir l'accès demande une nouvelle identification.
+  Les données déjà transmises ne peuvent pas être rappelées ;
 - **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
   sa page des tâches programmées les montre « En pause ». La ligne du registre
   (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;

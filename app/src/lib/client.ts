@@ -36,6 +36,22 @@ export type ClientOptions = {
   headers?: Record<string, string>;
 };
 
+// #1265. Chaque connexion garde le contrôle de la session qui l'a ouverte.
+// Un refus tardif ne doit jamais provoquer le départ du compte suivant.
+type CaptureCheck = () => (() => void) | undefined;
+let capture: CaptureCheck | undefined;
+
+export function watchRefusals(listener: CaptureCheck) {
+  capture = listener;
+  return () => {
+    if (capture === listener) capture = undefined;
+  };
+}
+
+export function sessionCheckOnRefusal() {
+  return capture?.();
+}
+
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
 async function send(path: string, options: ClientOptions): Promise<Response> {
   const headers = {
@@ -44,13 +60,35 @@ async function send(path: string, options: ClientOptions): Promise<Response> {
       : { "content-type": "application/json" }),
     ...options.headers,
   };
-  return fetch(path, {
+  const check = sessionCheckOnRefusal();
+  const response = await fetch(path, {
     method: options.method,
     credentials: "include",
     headers: Object.keys(headers).length > 0 ? headers : undefined,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     ...(options.signal ? { signal: options.signal } : {}),
   });
+  if (
+    check &&
+    response.status === 401 &&
+    path.startsWith("/api/") &&
+    path !== "/api/me"
+  ) {
+    // La réponse originale reste à l'appelant, y compris pour tryClient.
+    // Un refus du fournisseur d'une application ne concerne pas la session.
+    const body: unknown = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    if (
+      body &&
+      typeof body === "object" &&
+      "code" in body &&
+      body.code === "auth.sign_in_required"
+    )
+      check();
+  }
+  return response;
 }
 
 /**

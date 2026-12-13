@@ -26,6 +26,10 @@ bout de dix secondes, Escouade vous ramène sur sa page de connexion : votre ses
 fermée, mais celle de ProConnect peut rester ouverte. Sur un poste partagé, fermez alors le
 navigateur.
 
+Si Escouade confirme que votre session a pris fin, le fil et les aperçus du volet latéral
+disparaissent. Identifiez-vous de nouveau pour continuer. Si une application connectée demande
+seulement de renouveler son accès, vous pouvez rester dans le fil.
+
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
 collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
 accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait demander votre accord avant

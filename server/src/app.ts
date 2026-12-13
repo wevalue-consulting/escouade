@@ -68,6 +68,7 @@ import {
   createRequireUser,
   type RoleRepository,
   requireAdmin,
+  sessionRole,
 } from "./auth/guards";
 import type { IdentityProviderStore } from "./auth/identity-provider-store";
 import {
@@ -2113,7 +2114,23 @@ export function createApp(
       createChannelRoutes(
         channelStore,
         requireUser,
-        channelEvents,
+        channelEvents && {
+          hub: channelEvents,
+          async maySend(headers, userId) {
+            // #1265 : le rétablissement du compte ne rétablit pas la session
+            // qui a ouvert cette connexion. La réception ne prolonge pas son bail.
+            if (config.singleUser) return true;
+            if (!auth || !roleRepository || !peopleStore) return false;
+            const session = await auth.api.getSession({
+              headers,
+              query: { disableCookieCache: true, disableRefresh: true },
+            });
+            if (!session || session.user.id !== userId) return false;
+            if (!(await sessionRole(session.user, roleRepository)))
+              return false;
+            return !(await peopleStore.isRevoked(session.user.email));
+          },
+        },
         auditStore,
         userPreferences,
         coworker?.accueil?.depart,

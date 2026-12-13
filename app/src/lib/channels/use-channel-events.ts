@@ -1,6 +1,7 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { sessionCheckOnRefusal } from "@/lib/client";
 import { noticeChannelEvent } from "@/lib/notifications/reply-notice";
 import { socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import {
@@ -469,6 +470,7 @@ export function useChannelEvents() {
 
     const connect = () => {
       if (stopped) return;
+      const check = sessionCheckOnRefusal();
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
@@ -614,8 +616,9 @@ export function useChannelEvents() {
       };
 
       // WebSocket needs explicit reconnect handling.
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (stopped) return;
+        if (event.code === 4401) check?.();
         retryTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
       };
