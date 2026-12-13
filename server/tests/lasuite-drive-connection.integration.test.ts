@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
@@ -685,6 +686,67 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       }
     });
   }
+
+  test("après perte de la confirmation, le modèle et le fil invitent à vérifier sans redéposer (#1244)", async () => {
+    const filename = "relecture-atlas.txt";
+    const continuation = inConversation("upload_file", {
+      filename,
+      content: "Décision du comité.",
+      folderId: SHARED_FOLDER,
+    });
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    const before = fake.requests.length;
+    const storage = fake.storageRequests.length;
+    await service.decide(aliceId, request.id, "allow_once");
+    validees.push(request.id);
+    fake.cutUploadAnswer(true);
+    const answers: string[] = [];
+    try {
+      await service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          answers.push(result.content);
+        },
+      });
+    } finally {
+      fake.cutUploadAnswer(false);
+    }
+    expect(answers).toEqual([DEPOT_A_VERIFIER]);
+    const files = uploaded().filter((item) => item.title === filename);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.parentId).toBe(SHARED_FOLDER);
+    expect(
+      (await trail()).findLast((row) => row.eventType === "mcp.call_failed")
+        ?.payload,
+    ).toMatchObject({
+      failure: DEPOT_A_VERIFIER,
+      identifiers: { fileId: files[0]?.id, folderId: SHARED_FOLDER },
+    });
+    const restored = createApprovalService(createApprovalStore(database));
+    const receipt = (await restored.inbox(aliceId)).requests.find(
+      (row) => row.id === request.id,
+    );
+    expect(receipt).toMatchObject({
+      status: "completed",
+      result: { error: DEPOT_A_VERIFIER },
+    });
+    expect(Boolean(receipt?.consumedAt)).toBe(true);
+    const replay = await settled(callIn(aliceId, continuation));
+    expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+    expect((replay.error as Error).message).toBe(DEPOT_A_VERIFIER);
+    expect(
+      fake.requests.slice(before).filter((r) => r.method === "POST"),
+    ).toHaveLength(2);
+    expect(fake.storageRequests).toHaveLength(storage + 1);
+    fake.items.delete(files[0].id);
+  });
 
   test("le doublon en 26e position suspend le dépôt avant la carte (#1081)", async () => {
     const folderId = randomUUID();

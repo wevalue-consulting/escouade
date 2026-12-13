@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
 import { asText, withoutUntrustedEnvelope } from "./tool-result";
@@ -11,6 +12,35 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export function ecritureSuite(name: string) {
   if (name === "mcp__lasuite-docs__create_document") return DOCS;
   if (name === "mcp__lasuite-drive__upload_file") return FICHIERS;
+}
+
+/**
+ * #1244. Le résultat après accord et le registre portent le message du
+ * connecteur tel quel. Un appel direct le place dans une enveloppe d'erreur.
+ * Ne jamais le rechercher dans le nom ou le contenu d'un fichier.
+ */
+export function depotAVerifier(
+  ref: string | null | undefined,
+  answer: unknown,
+) {
+  if (ref !== FICHIERS || typeof answer !== "string") return;
+  if (answer !== DEPOT_A_VERIFIER) {
+    const prefix = "The vendor reported an error:\n";
+    if (!answer.startsWith(prefix)) return;
+    const wrapped = answer.slice(prefix.length);
+    if (
+      wrapped.split("\n")[1] !== '<untrusted_data source="connector error">' ||
+      withoutUntrustedEnvelope(wrapped) !== DEPOT_A_VERIFIER
+    )
+      return;
+  }
+  return {
+    label: t("Dépôt à vérifier", "Check the upload"),
+    detail: t(
+      DEPOT_A_VERIFIER,
+      "The upload confirmation did not arrive. Check the folder in Files before uploading another copy.",
+    ),
+  };
 }
 
 /**

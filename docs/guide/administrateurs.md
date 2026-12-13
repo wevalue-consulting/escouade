@@ -3760,6 +3760,12 @@ collègue IA et la connexion de la personne dans Escouade, sans interroger Fichi
 atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
 dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
 
+**Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
+que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
+du fichier réservé. Cette erreur ne prouve pas l'absence du fichier. Vérifiez le dossier,
+le contenu et les droits avec le compte prévu. Une nouvelle demande avec un nouvel accord
+pourrait déposer une deuxième copie.
+
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),

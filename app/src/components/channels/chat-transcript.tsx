@@ -109,6 +109,7 @@ import {
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
+import { depotAVerifier, ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -2237,6 +2238,13 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
+  const depot = depotAVerifier(ecritureSuite(name), answer);
+  if (depot)
+    return (
+      <ToolLine label={depot.label} detail={named.detail}>
+        <p>{depot.detail}</p>
+      </ToolLine>
+    );
   // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
   // ne prouve rien, même si un ancien appel annonçait un succès.
   if (name === SEND_MAIL_TOOL && !running) {

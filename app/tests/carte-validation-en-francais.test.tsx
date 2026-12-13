@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import {
   INVITATION_REASON,
   MICROSOFT_EVENT,
@@ -835,7 +836,7 @@ function accordSuite(id: string, docs: boolean) {
   };
 }
 
-test("#1049, relecture après refus puis reprise du seul dépôt Fichiers", async () => {
+test("#1049 et #1244, le document créé reste distinct des dépôts refusé, à vérifier et confirmé", async () => {
   const autre = accordSuite("ailleurs", true);
   autre.action.threadId = "autre";
   const doublon = accordSuite("meme-appel", true);
@@ -847,6 +848,10 @@ test("#1049, relecture après refus puis reprise du seul dépôt Fichiers", asyn
       consumedAt: null,
       result: { error: DECLINED_BY_PERSON },
     },
+    {
+      ...accordSuite("copie", false),
+      result: { error: DEPOT_A_VERIFIER, content: DEPOT_A_VERIFIER },
+    },
     accordSuite("reprise", false),
     autre,
     doublon,
@@ -857,6 +862,7 @@ test("#1049, relecture après refus puis reprise du seul dépôt Fichiers", asyn
   const appels = [
     ["docs", docs, JSON.stringify(documentCree)],
     ["refus", fichiers, DECLINED_BY_PERSON],
+    ["copie", fichiers, JSON.stringify(DEPOT_A_VERIFIER)],
     ["reprise", fichiers, fichierDepose],
     ["ailleurs", docs, documentCree],
     ["meme-appel", docs, documentCree],
@@ -887,6 +893,37 @@ test("#1049, relecture après refus puis reprise du seul dépôt Fichiers", asyn
   expect(view.container.querySelector("details[open]")).toBeNull();
   for (const summary of view.container.querySelectorAll("summary"))
     expect(summary.textContent).not.toMatch(/Atlas|documentId|fileId/);
+  const ligne = view.getByText("Dépôt à vérifier");
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  expect(ligne.closest("details")?.open).toBe(true);
+  expect(view.getByText(DEPOT_A_VERIFIER)).toBeTruthy();
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+test("#1244, le message exact d'erreur du dépôt ouvre le conseil, pas le contenu d'un fichier", () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const erreur =
+    "The vendor reported an error:\n" +
+    enveloppe(DEPOT_A_VERIFIER).replaceAll(
+      "connector result",
+      "connector error",
+    );
+  const view = draw(
+    <>
+      <ServerToolLine name={name} result={erreur} />
+      <ServerToolLine name={name} result={enveloppe(DEPOT_A_VERIFIER)} />
+      <ServerToolLine name={name} result={`${erreur} autre contenu`} />
+      <ServerToolLine
+        name="mcp__lasuite-docs__create_document"
+        result={DEPOT_A_VERIFIER}
+      />
+      <ServerToolLine name={name} result={DECLINED_BY_PERSON} />
+    </>,
+  );
+  expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(1);
+  expect(view.getByText("Bloqué : Déposer un fichier")).toBeTruthy();
+  expect(view.getByText("Créer un document")).toBeTruthy();
 });
 
 test("#1049, une affirmation seule ou un reçu incohérent ne prouve pas le dépôt", () => {

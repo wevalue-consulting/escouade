@@ -9,6 +9,7 @@ import {
   auditFiltersFromParams,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords as sharedTypeWords } from "@openbot/shared/audit-words";
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -520,4 +521,28 @@ test("#1241, le registre donne le bilan du serveur sans révéler d'adresse ou d
       decisionText({ ...event, targetId: "messagerie/create_draft" }),
     ).not.toBe(label);
   }
+});
+
+test("#1244, le registre recommande de vérifier le dépôt seulement si la confirmation manque", () => {
+  const event = row(
+    "copie",
+    21,
+    "mcp.call_failed",
+    "mcp_tool",
+    { failure: DEPOT_A_VERIFIER, identifiers: { fileId: "id-prive" } },
+    "lasuite-drive/upload_file",
+  );
+  for (const admin of [true, false]) {
+    expect(decisionText(event, admin)).toBe("Dépôt à vérifier");
+    expect(decisionDetails(event, admin)).toEqual([DEPOT_A_VERIFIER]);
+  }
+  expect(searchTextOf(event, () => "Assistant général")).toContain(
+    "dépôt à vérifier",
+  );
+  for (const autre of [
+    { ...event, eventType: "mcp.call_succeeded" },
+    { ...event, targetId: "lasuite-docs/create_document" },
+    { ...event, payload: { failure: "Dépôt refusé" } },
+  ])
+    expect(decisionText(autre)).not.toBe("Dépôt à vérifier");
 });
