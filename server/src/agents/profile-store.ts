@@ -670,7 +670,8 @@ export function createAgentProfileStore(
             .sort(
               (a, b) =>
                 (b.installation ?? 0) - (a.installation ?? 0) ||
-                (a.installId ?? "").localeCompare(b.installId ?? ""),
+                (a.installId ?? "").localeCompare(b.installId ?? "") ||
+                a.id.localeCompare(b.id),
             );
           for (const [index, ligne] of installes.entries()) {
             const profil = parId.get(ligne.id);
