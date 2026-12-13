@@ -14,6 +14,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -28,6 +29,7 @@ import {
 import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalDetails,
+  DecisionPaused,
   GristSuspended,
 } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
@@ -37,6 +39,7 @@ import {
   TranscriptionsDuFil,
 } from "@/components/channels/relire-transcription";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { useNewestDecision } from "@/components/decisions/newest-decision";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
@@ -44,8 +47,11 @@ import {
   type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
+  decisionBlockedOffline,
   decisionNetwork,
+  isMailOrEvent,
   recheckGristApproval,
+  useDecisionPaused,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
@@ -381,6 +387,16 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
   );
 }
 
+// Garder la place de la carte dans le fil : ses chiffres et Entrée ne
+// doivent jamais passer à une demande plus ancienne pendant la coupure.
+function PausedApprovalCard({ request }: { request: ApprovalRequest }) {
+  useNewestDecision(useId(), true, {
+    approval: true,
+    createdAt: request.createdAt,
+  });
+  return <DecisionPaused request={request} />;
+}
+
 export function InlineApproval({
   approvalId,
   toolCallId,
@@ -431,6 +447,35 @@ export function InlineApproval({
       : forCall(requests, scope, toolCallId);
   const request = resolveRequest(inbox.data?.requests ?? []);
   const pendingId = request?.status === "pending" ? request.id : undefined;
+  // Le retrait de la radio ou du bouton rendrait le focus au document,
+  // donc les chiffres à une autre carte plus récente. Le garder sur cette
+  // demande à la coupure et au retour, sans le reprendre à une autre cible.
+  const focusedRequest = useRef<string | undefined>(undefined);
+  const preserveFocus = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) {
+        focusedRequest.current = section.current?.contains(
+          document.activeElement,
+        )
+          ? pendingId
+          : undefined;
+      } else if (
+        pendingId &&
+        focusedRequest.current === pendingId &&
+        document.activeElement === document.body
+      ) {
+        // Une section toujours focalisable capterait aussi le clic sur
+        // le titre et bloquerait les raccourcis ordinaires de la carte.
+        node.tabIndex = -1;
+        node.addEventListener("blur", () => node.removeAttribute("tabindex"), {
+          once: true,
+        });
+        node.focus({ preventScroll: true });
+      }
+      section.current = node;
+    },
+    [pendingId],
+  );
   type Answer = { id: string; choice: ApprovalDecision };
   const [answer, setAnswer] = useState<Answer>();
   const answered = answer?.id === pendingId ? answer?.choice : undefined;
@@ -477,6 +522,11 @@ export function InlineApproval({
   const { entered, onTransitionEnd } = useEntrance();
   const active = useSessionView();
   const pending = active && Boolean(pendingId) && !request?.gristSuspended;
+  const paused =
+    useDecisionPaused(request) &&
+    pending &&
+    !answered &&
+    !(decision.isPending && decision.variables.id === pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -501,7 +551,7 @@ export function InlineApproval({
   }));
   const bubble = useBubbleClaim(
     bubbleId,
-    pending && Boolean(request) && notYetExplained && !bubbleClosed,
+    pending && !paused && Boolean(request) && notYetExplained && !bubbleClosed,
   );
   /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
@@ -526,6 +576,12 @@ export function InlineApproval({
   }, [bubble]);
   if (!active) return null;
   if (request?.gristSuspended) return <GristSuspended />;
+  if (paused && request)
+    return (
+      <div ref={preserveFocus}>
+        <PausedApprovalCard request={request} />
+      </div>
+    );
   // Seul forCall a vérifié la correspondance entre cet appel et la carte.
   const warnAboutWorkbook =
     !approvalId &&
@@ -553,7 +609,7 @@ export function InlineApproval({
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             onTransitionEnd={onTransitionEnd}
-            ref={section}
+            ref={isMailOrEvent(request) ? preserveFocus : section}
             style={{ overflow: "hidden" }}
             transition={{
               duration: reduceMotion ? 0 : 0.22,
@@ -629,7 +685,11 @@ export function InlineApproval({
               }
               pickFirst={false}
               onSubmit={(value) => {
-                if (session !== outboxSession()) return;
+                if (
+                  session !== outboxSession() ||
+                  decisionBlockedOffline(request)
+                )
+                  return;
                 decision.mutate({
                   id: request.id,
                   choice: value as ApprovalDecision,

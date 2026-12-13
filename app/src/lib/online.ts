@@ -17,7 +17,7 @@ export function isOnline(): boolean {
   return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
-function subscribe(onChange: () => void): () => void {
+export function watchOnline(onChange: () => void): () => void {
   window.addEventListener("online", onChange);
   window.addEventListener("offline", onChange);
   return () => {
@@ -28,5 +28,5 @@ function subscribe(onChange: () => void): () => void {
 
 /** Relu à chaque évènement `online` ou `offline`. En ligne quand rien ne dit le contraire. */
 export function useOnline(): boolean {
-  return useSyncExternalStore(subscribe, isOnline, () => true);
+  return useSyncExternalStore(watchOnline, isOnline, () => true);
 }

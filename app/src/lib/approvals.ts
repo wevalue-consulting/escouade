@@ -5,18 +5,20 @@ import {
   type GristAddOutcome,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import {
   focusManager,
   onlineManager,
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
-import { isOnline } from "@/lib/online";
-import type { MailReceipt } from "@/lib/plugins/recu-courriel";
+import { isOnline, watchOnline } from "@/lib/online";
+import { type MailReceipt, SEND_MAIL } from "@/lib/plugins/recu-courriel";
 export type ApprovalDecision =
   | "allow_once"
   | "allow_conversation"
@@ -191,8 +193,12 @@ function isGristWrite({ action }: ApprovalInboxData["requests"][number]) {
 
 type ApprovalRequest = ApprovalInboxData["requests"][number];
 
+function connected() {
+  return isOnline() && onlineManager.isOnline();
+}
+
 function canReadGrist() {
-  return isOnline() && onlineManager.isOnline() && focusManager.isFocused();
+  return connected() && focusManager.isFocused();
 }
 
 function suspendGrist(inbox: ApprovalInboxData) {
@@ -345,10 +351,42 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ),
     staleTime: Number.POSITIVE_INFINITY,
   });
-// Ne jamais laisser TanStack mettre un choix Grist en file. Le contrôle
+// #1257, #1259 : l'accord se donne en ligne, même pour un événement sans invités.
+export function isMailOrEvent({ action }: ApprovalRequest) {
+  return action.toolRef === SEND_MAIL || action.toolRef === MICROSOFT_EVENT;
+}
+
+// Au chargement hors ligne, TanStack peut encore se croire en ligne.
+// Écouter aussi le navigateur pour ne pas manquer le retour du réseau.
+function watchDecisionConnection(change: () => void) {
+  const browser = watchOnline(change);
+  const manager = onlineManager.subscribe(change);
+  return () => {
+    browser();
+    manager();
+  };
+}
+
+const ignoreConnection = () => () => {};
+const alwaysOnline = () => true;
+
+export function useDecisionPaused(request?: ApprovalRequest) {
+  const watch = request?.status === "pending" && isMailOrEvent(request);
+  return !useSyncExternalStore(
+    watch ? watchDecisionConnection : ignoreConnection,
+    watch ? connected : alwaysOnline,
+    alwaysOnline,
+  );
+}
+
+export function decisionBlockedOffline(request: ApprovalRequest) {
+  return isMailOrEvent(request) && !connected();
+}
+
+// Ne jamais mettre un choix Grist, courriel ou agenda en file. Le contrôle
 // dans la mutation couvre une coupure entre le clic et le départ du POST.
 export function decisionNetwork(request?: ApprovalRequest) {
-  return request && isGristWrite(request)
+  return request && (isGristWrite(request) || isMailOrEvent(request))
     ? { networkMode: "always" as const, retry: false as const }
     : {};
 }
@@ -359,6 +397,28 @@ export function decideApproval(
   decision: ApprovalDecision,
   request?: ApprovalRequest,
 ) {
+  if (request && isMailOrEvent(request)) {
+    const current = cache
+      .getQueryData<ApprovalInboxData>(approvalsKey)
+      ?.requests.find((item) => item.id === id);
+    if (
+      request.id !== id ||
+      current?.status !== "pending" ||
+      current.action.toolRef !== request.action.toolRef ||
+      !connected()
+    )
+      throw new Error(
+        request.action.toolRef === MICROSOFT_EVENT
+          ? t(
+              "Vérifiez l'événement en ligne avant de confirmer.",
+              "Review the event online before confirming.",
+            )
+          : t(
+              "Vérifiez la demande de courriel en ligne avant de confirmer.",
+              "Review the email request online before confirming.",
+            ),
+      );
+  }
   if (request && isGristWrite(request)) {
     const current = cache
       .getQueryData<ApprovalInboxData>(approvalsKey)
