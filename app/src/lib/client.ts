@@ -52,6 +52,20 @@ export function sessionCheckOnRefusal() {
   return capture?.();
 }
 
+// Les seuls refus de la garde de session. Un droit d’administration manquant
+// ou le refus du fournisseur d'une application ne concerne pas la session.
+export async function isSessionRefusal(response: Response) {
+  if (response.status !== 401 && response.status !== 403) return false;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (!body || typeof body !== "object" || !("code" in body)) return false;
+  return response.status === 401
+    ? body.code === "auth.sign_in_required"
+    : body.code === "auth.no_access";
+}
+
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
 async function send(path: string, options: ClientOptions): Promise<Response> {
   const headers = {
@@ -70,24 +84,12 @@ async function send(path: string, options: ClientOptions): Promise<Response> {
   });
   if (
     check &&
-    response.status === 401 &&
+    !response.ok &&
     path.startsWith("/api/") &&
-    path !== "/api/me"
-  ) {
-    // La réponse originale reste à l'appelant, y compris pour tryClient.
-    // Un refus du fournisseur d'une application ne concerne pas la session.
-    const body: unknown = await response
-      .clone()
-      .json()
-      .catch(() => null);
-    if (
-      body &&
-      typeof body === "object" &&
-      "code" in body &&
-      body.code === "auth.sign_in_required"
-    )
-      check();
-  }
+    path !== "/api/me" &&
+    (await isSessionRefusal(response))
+  )
+    check();
   return response;
 }
 

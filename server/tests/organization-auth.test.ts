@@ -327,6 +327,9 @@ describe("quiet verification of a forwarded cookie", () => {
     authority.stop(true);
   });
 
+  const readSession = () =>
+    auth.api.getSession({ headers: new Headers({ cookie: cookieHeader }) });
+
   test.each([400, 404, 408, 429, 302])(
     "an authority answering %d is unavailable, never a sign-out",
     async (answer) => {
@@ -334,6 +337,7 @@ describe("quiet verification of a forwarded cookie", () => {
       await expect(
         auth.verifySessionQuietly(cookieHeader),
       ).rejects.toBeInstanceOf(AuthorityUnavailable);
+      await expect(readSession()).rejects.toBeInstanceOf(AuthorityUnavailable);
     },
   );
 
@@ -342,6 +346,7 @@ describe("quiet verification of a forwarded cookie", () => {
     await expect(
       auth.verifySessionQuietly(cookieHeader),
     ).rejects.toBeInstanceOf(AuthorityUnavailable);
+    await expect(readSession()).rejects.toBeInstanceOf(AuthorityUnavailable);
   });
 
   test.each([401, 403])(
@@ -349,6 +354,7 @@ describe("quiet verification of a forwarded cookie", () => {
     async (answer) => {
       status = answer;
       expect(await auth.verifySessionQuietly(cookieHeader)).toBeNull();
+      expect(await readSession()).toBeNull();
     },
   );
 

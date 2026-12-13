@@ -186,7 +186,10 @@ export function createOrganizationAuth(options: {
     return { kind: "actor", actor: await options.materializeUser(user) };
   }
 
-  async function verify(cookie: string): Promise<AuthenticatedActor | null> {
+  async function verify(
+    cookie: string,
+    purpose: "ticket" | "session",
+  ): Promise<AuthenticatedActor | null> {
     const verdict = await verifyAtAuthority(cookie);
     if (verdict.kind === "refused") {
       if (verdict.authenticationFailed)
@@ -196,7 +199,14 @@ export function createOrganizationAuth(options: {
         });
       return null;
     }
-    if (verdict.kind === "unexpected") return null;
+    if (verdict.kind === "unexpected") {
+      // #1265. Pas de ticket sans réponse valide. Pour une session existante,
+      // une réponse illisible ou une saturation ne confirme pas sa fin.
+      if (purpose === "ticket") return null;
+      throw new AuthorityUnavailable(
+        personError("auth.organization_unreadable", { product: productName() }),
+      );
+    }
     clearDesktopConnectionFailure("organization");
     return verdict.actor;
   }
@@ -231,7 +241,7 @@ export function createOrganizationAuth(options: {
         connection: "organization",
         code: "organization_authentication_failed",
       });
-    const user = cookie ? await verify(cookie) : null;
+    const user = cookie ? await verify(cookie, "session") : null;
     return user ? { user } : null;
   };
 
@@ -294,7 +304,7 @@ export function createOrganizationAuth(options: {
             typeof body !== "object" ||
             !("cookie" in body) ||
             !sessionCookie(body.cookie) ||
-            !(await verify(body.cookie))
+            !(await verify(body.cookie, "ticket"))
           )
             return unavailable();
           const now = Date.now();
@@ -313,7 +323,7 @@ export function createOrganizationAuth(options: {
           if (
             !ticket ||
             ticket.expires <= Date.now() ||
-            !(await verify(ticket.cookie))
+            !(await verify(ticket.cookie, "ticket"))
           )
             return unavailable();
           const value = Buffer.from(

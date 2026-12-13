@@ -247,9 +247,15 @@ async function openPage(options: {
   return { socket, router };
 }
 
-test.each([4401, 1011, 1013])(
-  "fermeture du fil en direct (%i), seule une perte de session confirmée retire la page",
-  async (code) => {
+test.each([
+  [4401, 401, "auth.sign_in_required", 1],
+  [4401, 403, "auth.no_access", 1],
+  [4401, 403, "auth.admin_only", 0],
+  [1011, 401, "auth.sign_in_required", 0],
+  [1013, 401, "auth.sign_in_required", 0],
+] as const)(
+  "fermeture du fil en direct (%i), seule une perte de session confirmée retire la page (%i %s)",
+  async (code, status, reason, expected) => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(authKeys.currentUser(), { id: "alice" });
     let departures = 0;
@@ -260,14 +266,14 @@ test.each([4401, 1011, 1013])(
       globalThis.fetch = Object.assign(
         async (path: RequestInfo | URL) => {
           calls.push(String(path));
-          return new Response(null, { status: 401 });
+          return Response.json({ code: reason }, { status });
         },
         { preconnect: originalFetch.preconnect },
       );
       socket.onclose?.(new CloseEvent("close", { code }));
       await settle();
       expect(calls).toEqual(code === 4401 ? ["/api/me"] : []);
-      expect(departures).toBe(code === 4401 ? 1 : 0);
+      expect(departures).toBe(expected);
     } finally {
       stop();
       queryClient.clear();

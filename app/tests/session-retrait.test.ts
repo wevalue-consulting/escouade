@@ -64,7 +64,8 @@ test("un refus tiers, une panne ou une session toujours valide préservent les s
   const { calls, departures } = open((path) => {
     if (path === "/api/tiers")
       return Response.json({ code: "grant" }, { status: 401 });
-    if (path === "/api/admin") return new Response(null, { status: 403 });
+    if (path === "/api/admin")
+      return Response.json({ code: "auth.admin_only" }, { status: 403 });
     if (path !== "/api/me") return denied();
     attempts++;
     if (attempts === 1) return new Response(null, { status: 503 });
@@ -116,6 +117,17 @@ test("un autre compte confirmé retire la vue précédente sans lui transmettre 
   cache.removeQueries({ queryKey: key });
   await tryClient("/api/groups/commun");
   await settled();
+  expect(departures()).toBe(1);
+  expect(cache.getQueryData(key)).toBeNull();
+});
+
+test("le retrait du rôle exige le refus explicite de la session sur /api/me", async () => {
+  const { calls, departures } = open(() =>
+    Response.json({ code: "auth.no_access" }, { status: 403 }),
+  );
+  await tryClient("/api/groups/commun");
+  await settled();
+  expect(calls).toEqual(["/api/groups/commun", "/api/me"]);
   expect(departures()).toBe(1);
   expect(cache.getQueryData(key)).toBeNull();
 });
