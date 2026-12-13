@@ -414,12 +414,15 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * Nothing to load means nothing to inline, and the run goes up exactly as it did before any of
      * this existed.
      */
-    if (!inline)
-      return nativeApprovalRun(
+    // La validation reprend le fil avec ses références. Seul le modèle reçoit
+    // les fichiers résolus, pour que chaque reprise vérifie à nouveau leur accès.
+    const runWithApproval = (modelMessages: Message[]) =>
+      nativeApprovalRun(
         { ...input, messages: history },
-        () => toModel(history),
+        () => toModel(modelMessages),
         this.scope,
       );
+    if (!inline) return runWithApproval(history);
     /*
      * Deferred, because `run` has to answer with a stream straight away and reading the bytes is a
      * database round trip. `defer` puts that read on the subscription, which is where the run
@@ -429,15 +432,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
       from(
         // The run's own conversation, not the actor's channels at large.
         inline(history, input.threadId),
-      ).pipe(
-        switchMap((messages) =>
-          nativeApprovalRun(
-            { ...input, messages },
-            () => toModel(messages),
-            this.scope,
-          ),
-        ),
-      ),
+      ).pipe(switchMap(runWithApproval)),
     );
   }
 
