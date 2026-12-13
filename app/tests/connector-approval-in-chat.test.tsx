@@ -704,7 +704,10 @@ for (const tool of ["add_records", "update_records"]) {
       ]),
     );
     await view.findByRole("note", { name: "Copie.ods" });
-    expect(view.queryByText(/Lecture du classeur non vérifiée/)).toBeNull();
+    // La tuile affiche sa note avant que son effet ne prévienne la carte.
+    await waitFor(() =>
+      expect(view.queryByText(/Lecture du classeur non vérifiée/)).toBeNull(),
+    );
     expect(view.queryByText(rappel)).toBeNull();
     expect(view.getAllByRole("radio")).toHaveLength(2);
     expect(lectures).toEqual(
