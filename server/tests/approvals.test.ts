@@ -701,6 +701,102 @@ test("owner inbox exposes sanitized context and rejects another owner's decision
   });
 });
 
+for (const [serverId, toolName, origin, parent, path] of [
+  [
+    "lasuite-docs",
+    "create_document",
+    "https://docs.atlas.test",
+    "parent",
+    "/docs/",
+  ],
+  [
+    "lasuite-drive",
+    "upload_file",
+    "https://fichiers.atlas.test",
+    "folder",
+    "/explorer/items/",
+  ],
+] as const) {
+  test(`#1049 · ${serverId} propose la destination résolue de chaque homonyme avant décision uniquement`, async () => {
+    const store = storeFixture();
+    const service = serviceModule.createApprovalService(
+      store,
+      undefined,
+      undefined,
+      {
+        docsOrigin: "https://docs.atlas.test",
+        driveOrigin: "https://fichiers.atlas.test",
+      },
+    );
+    const target = {
+      serverId,
+      toolName,
+      url: `${origin}/external_api/v1.0`,
+      effect: "write",
+    };
+    const open = async (
+      id: unknown,
+      destination: unknown = target,
+      resolved = true,
+    ) => {
+      const args = {
+        [`${parent}Id`]: id,
+        ...(resolved
+          ? {
+              [`${parent}Title`]: "Comité",
+              [`${parent}Access`]: "Deux personnes",
+            }
+          : {}),
+      };
+      return store.open(
+        approvalAction({
+          ...candidate,
+          scope: serverId,
+          toolRef: `${serverId}/${toolName}`,
+          args,
+          target: destination,
+          continuation: {
+            ...context,
+            toolCallId: crypto.randomUUID(),
+            args: { ...args, suiteDestinationUrl: "https://autre.test/" },
+          },
+        }),
+      );
+    };
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const a = await open(first);
+    const b = await open(second);
+    // Racine, ancienne demande sans lecture, faux identifiant, autre API.
+    await open(null);
+    await open(first, target, false);
+    await open(`${first}/../${second}`);
+    await open(first, null);
+    await open(first, {
+      ...target,
+      url: "https://ancien.test/external_api/v1.0",
+    });
+    await open(first, { ...target, url: `${target.url}?token=secret` });
+    await open(first, { ...target, toolName: "read_file" });
+    await open(first, { ...target, serverId: "autre" });
+
+    const liens = async (s = service) =>
+      (await s.inbox("owner")).requests.flatMap(({ id, action }) =>
+        action.suiteDestinationUrl ? [[id, action.suiteDestinationUrl]] : [],
+      );
+    expect(await liens()).toEqual([
+      [a.id, `${origin}${path}${first}/`],
+      [b.id, `${origin}${path}${second}/`],
+    ]);
+    expect(await liens(serviceModule.createApprovalService(store))).toEqual([]);
+    expect((await service.inbox("intruder")).requests).toEqual([]);
+    expect((await store.get("owner", a.id)).action).toEqual(a.action);
+    await store.decide("owner", a.id, "deny");
+    await store.decide("owner", b.id, "allow_once");
+    expect(await liens()).toEqual([]);
+  });
+}
+
 test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divulguer le lien", async () => {
   const store = storeFixture();
   const origin = "https://docs.atlas.test";

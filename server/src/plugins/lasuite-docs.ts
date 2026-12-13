@@ -517,7 +517,7 @@ type ListedDocument = {
 };
 
 /** Le lien d'un document dans l'interface de Docs. */
-function documentLink(origin: string, id: string): string {
+export function documentLink(origin: string, id: string): string {
   return `${origin}/docs/${id}/`;
 }
 

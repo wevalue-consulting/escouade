@@ -370,6 +370,79 @@ test("les cartes françaises présentent la destination et les accès avant le c
   }
 });
 
+test("lien vers le parent vérifié de la demande, sans reprendre les liens des arguments", async () => {
+  const docs = `https://docs.mairie.test/docs/${PARENT}/`;
+  const drive = `https://fichiers.mairie.test/explorer/items/${PARENT}/`;
+  const pending = [
+    ["parent", "lasuite-docs/create_document", docs],
+    ["dossier", "lasuite-drive/upload_file", drive],
+    ["racine", "lasuite-docs/create_document", undefined],
+  ] as const;
+  const requests = pending.map(([id, tool, url]) => {
+    const row = request(
+      id,
+      tool,
+      {
+        ...(id === "dossier"
+          ? { filename: "bilan.txt", folderId: PARENT }
+          : {
+              title: "Comité",
+              ...(id === "parent" ? { parentId: PARENT } : {}),
+            }),
+        content: "Contenu",
+        suiteDestinationUrl: "https://exemple.test/faux-parent",
+      },
+      { behaviour: "ask", source: "safety", closed: true },
+    );
+    return { ...row, action: { ...row.action, suiteDestinationUrl: url } };
+  });
+  const writes: string[] = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method && init.method !== "GET") writes.push(init.method);
+    return String(input) === "/api/approvals"
+      ? Response.json({
+          enabled: true,
+          rules: [],
+          teamRules: [],
+          questions: [],
+          requests,
+        })
+      : new Response(null, { status: 404 });
+  }) as unknown as typeof fetch;
+  setLocale("fr");
+  try {
+    const view = draw(
+      requests.map(({ id }) => (
+        <InlineApproval key={id} approvalId={id} fallback={null} />
+      )),
+    );
+    const parent = await view.findByRole("link", {
+      name: /Ouvrir le document parent dans Docs/,
+    });
+    const dossier = await view.findByRole("link", {
+      name: /Ouvrir le dossier dans Fichiers/,
+    });
+    expect(view.getAllByRole("link")).toHaveLength(2);
+    expect(parent.getAttribute("href")).toBe(docs);
+    expect(dossier.getAttribute("href")).toBe(drive);
+    for (const lien of [parent, dossier]) {
+      expect(lien.getAttribute("target")).toBe("_blank");
+      expect(lien.getAttribute("rel")).toBe("noopener noreferrer");
+      lien.focus();
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      });
+      expect(lien.dispatchEvent(enter)).toBe(true);
+    }
+    expect(view.queryAllByRole("radio", { checked: true })).toHaveLength(0);
+    expect(writes).toEqual([]);
+  } finally {
+    setLocale("en");
+  }
+});
+
 test("courriel en français : différencier le brouillon de l'envoi avant de valider", async () => {
   serving();
   setLocale("fr");
