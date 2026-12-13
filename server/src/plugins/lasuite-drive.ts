@@ -9,7 +9,7 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
-import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
@@ -218,7 +218,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "upload_file",
-    description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer file at the top level. At most ${MAX_UPLOAD_BYTES} bytes. If the requested name already exists, or uniqueness is required and the check is incomplete, stop and ask the person. It cannot change, move, share or delete any file.`,
+    description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token. At most ${MAX_UPLOAD_BYTES} bytes. If the requested folder is unavailable or unclear, the name already exists, or uniqueness is required and the check is incomplete, stop and ask the person. Never change the destination (including to the top level) or the name without their decision. It cannot change, move, share or delete any file.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -234,7 +234,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         folderId: {
           type: "string",
           description:
-            "The folderId of the folder to put it in. Leave out to put it at the top level.",
+            "The folderId of the destination folder. Omit only if the person chose the top level.",
         },
       },
       required: ["filename", "content"],
@@ -255,7 +255,7 @@ type Connection = {
   token?: string;
   actorId?: string;
   /** Seulement pour restituer un reçu, jamais pour exécuter le dépôt (#1081). */
-  answeredUpload?: { partial: boolean };
+  answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
@@ -890,7 +890,7 @@ function uploadRefusal(
     return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
   }
   if (folderOf(args) === false) {
-    return "folderId must be the folderId of an existing folder, from a search or a list. Nothing was uploaded.";
+    return REFUS_DEPOT.dossierInvalide;
   }
   return null;
 }
@@ -1051,11 +1051,7 @@ export async function readBeforeApproval(
   }
   const folderId = folderOf(args);
   if (folderId === null) return { args: shown };
-  if (folderId === false)
-    return {
-      refusal:
-        "folderId must be the folderId of an existing folder, from a search or a list. Nothing was asked or uploaded.",
-    };
+  if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
   const ouverte = await connection();
@@ -1066,29 +1062,32 @@ export async function readBeforeApproval(
   const read = await drive(bounded, environment, "GET", `/items/${folderId}/`);
   if (!read.ok && ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
-  if (!read.ok)
+  // #1057. Si la réservation a pu partir, le refus actuel ne dit rien du
+  // résultat du dépôt précédent. Ne jamais en restituer le contenu ici.
+  const refusDossier = (motif: string) => ({
+    refusal: ouverte.answeredUpload?.mayHaveUploaded
+      ? REFUS_DEPOT.recuInaccessible
+      : motif,
+  });
+  if (!read.ok) {
+    if (
+      !read.browserSessionOnly &&
+      (read.status === 403 || read.status === 404)
+    )
+      return refusDossier(REFUS_DEPOT.dossierIndisponible);
     return {
-      refusal: `The folder could not be read with the person's account, so nothing was asked or uploaded: ${read.message} Check the folderId with a search or a list, or put the file at the top level.`,
+      refusal: `The folder could not be read with the person's account. ${read.message}`,
     };
+  }
   const folder = (read.body ?? {}) as DriveFolder;
   if (folder.type !== "folder")
-    return {
-      refusal:
-        "folderId names a file, not a folder, so nothing was asked or uploaded. Use the folderId of a folder, or put the file at the top level.",
-    };
+    return refusDossier(REFUS_DEPOT.dossierInvalide);
   if (folder.abilities?.children_create !== true)
-    return {
-      refusal:
-        "The person can open this folder but cannot add files to it, so nothing was asked or uploaded. Put the file at the top level instead, or in a folder they can edit.",
-    };
+    return refusDossier(REFUS_DEPOT.lectureSeule);
   const path = await folderPath(bounded, environment, folderId, folder);
   if (ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
-  if (!path)
-    return {
-      refusal:
-        "Chemin du dossier non vérifiable. Aucun fichier déposé. Vérifiez le dossier dans Fichiers ou choisissez une autre destination.",
-    };
+  if (!path) return refusDossier(REFUS_DEPOT.cheminInverifiable);
   shown.folderTitle = path.title;
   shown.folderAccess = folderAccessLine(folder);
   const card = {
@@ -1122,10 +1121,7 @@ export async function readBeforeApproval(
     };
   const names = children.items.map((item) => text(listedTarget(item)?.title));
   if (names.some((name) => name !== null && name === shown.filename)) {
-    return {
-      refusal:
-        "An item with that name already exists in this folder. Ask the person which version to keep and what other name to use. Nothing was asked or uploaded.",
-    };
+    return { refusal: REFUS_DEPOT.doublon };
   }
   if (children.limited || names.includes(null)) {
     shown.folderCheck = warning;
@@ -1538,7 +1534,7 @@ async function appeler(
      */
     if (folderId && !shownWhole(args)) {
       return failure(
-        `Inside a folder, the person must read all of the file on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was uploaded. Put it at the top level instead, where only the person can open it until they share it, or shorten it.`,
+        `Inside a folder, the person must read all of the file on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was uploaded. Ask the person how to proceed before changing the destination or content.`,
       );
     }
     const storage = laSuiteDriveFor(environment)?.storage;

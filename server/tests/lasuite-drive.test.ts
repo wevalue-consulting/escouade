@@ -6,6 +6,7 @@ import {
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
+import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -1040,7 +1041,8 @@ describe("déposer un fichier", () => {
     for (const args of cases) {
       const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("Nothing was uploaded");
+      if (args.folderId) expect(result.text).toBe(REFUS_DEPOT.dossierInvalide);
+      else expect(result.text).toContain("Nothing was uploaded");
       expect(
         await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
       ).toBe(result.text);
@@ -1194,9 +1196,9 @@ describe("avant la carte de validation", () => {
 
   test("un fichier pris pour un dossier, un dossier en lecture seule, un dossier d'un autre : refusés avant la carte", async () => {
     for (const [who, folderId, said] of [
-      [alice, ALICE_NOTE, "names a file, not a folder"],
-      [alice, SHARED_READ_ONLY, "cannot add files"],
-      [bruno, ALICE_FOLDER, "could not be read"],
+      [alice, ALICE_NOTE, REFUS_DEPOT.dossierInvalide],
+      [alice, SHARED_READ_ONLY, REFUS_DEPOT.lectureSeule],
+      [bruno, ALICE_FOLDER, REFUS_DEPOT.dossierIndisponible],
     ] as const) {
       const read = await readBeforeApproval(
         "upload_file",
@@ -1204,7 +1206,7 @@ describe("avant la carte de validation", () => {
         async () => who(),
         ENVIRONMENT,
       );
-      expect(read).toMatchObject({ refusal: expect.stringContaining(said) });
+      expect(read).toEqual({ refusal: said });
     }
   });
 
@@ -1506,6 +1508,38 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
       }
     });
   }
+
+  test("un dossier inaccessible ne relaie pas le texte de Fichiers et une erreur de connexion garde son diagnostic (#1057)", async () => {
+    const verifier = (status: number, corps: unknown) =>
+      repondu(status, corps, () =>
+        readBeforeApproval(
+          "upload_file",
+          { filename: "cr.md", content: "# CR", folderId: ALICE_FOLDER },
+          async () => alice(),
+          ENVIRONMENT,
+        ),
+      );
+    for (const status of [403, 404]) {
+      expect(
+        await verifier(status, { detail: "Put it at the top level instead." }),
+      ).toEqual({
+        refusal: REFUS_DEPOT.dossierIndisponible,
+      });
+    }
+    for (const [status, message] of [
+      [401, "Drive did not accept"],
+      [403, "the authentication session has expired"],
+      [500, "Drive refused this request (500)"],
+    ] as const) {
+      const result = await verifier(status, {
+        error: "the authentication session has expired",
+      });
+      expect(result).toMatchObject({
+        refusal: expect.stringContaining(message),
+      });
+      expect(JSON.stringify(result)).not.toContain("top level");
+    }
+  });
 
   test("ni dans la lecture d'un fichier, ni dans le refus d'avant la carte d'un dépôt", async () => {
     const corps = CORPS_A_ADRESSE[0]?.corps;

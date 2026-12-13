@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import {
   callTool,
   listTools,
@@ -248,7 +249,7 @@ describe("Fichiers, la suite de la liste (#1081)", () => {
     expect(fake.requests.length - before).toBe(6);
     expect(JSON.stringify(fake.requests)).not.toContain("autre.txt");
     expect(await check("devis-100.txt")).toMatchObject({
-      refusal: expect.stringContaining("already exists"),
+      refusal: REFUS_DEPOT.doublon,
     });
   });
 

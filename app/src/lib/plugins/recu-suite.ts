@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
+import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
-import { asText, withoutUntrustedEnvelope } from "./tool-result";
+import {
+  asText,
+  REFUSAL_MARKER,
+  withoutUntrustedEnvelope,
+} from "./tool-result";
 
 const DOCS = "lasuite-docs/create_document";
 const FICHIERS = "lasuite-drive/upload_file";
@@ -12,6 +17,41 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export function ecritureSuite(name: string) {
   if (name === "mcp__lasuite-docs__create_document") return DOCS;
   if (name === "mcp__lasuite-drive__upload_file") return FICHIERS;
+}
+
+const refusEnAnglais = {
+  [REFUS_DEPOT.dossierIndisponible]:
+    "The folder is missing or inaccessible. No file was uploaded. Check the folder in Files and confirm the destination before trying again.",
+  [REFUS_DEPOT.dossierInvalide]:
+    "The destination is not a folder. No file was uploaded. Enter the path of an existing folder in Files.",
+  [REFUS_DEPOT.lectureSeule]:
+    "You can open this folder but cannot upload files to it. No file was uploaded. Wait until your access is restored or choose another folder.",
+  [REFUS_DEPOT.cheminInverifiable]:
+    "The folder path could not be verified. No file was uploaded. Check the path in Files and confirm the destination before trying again.",
+  [REFUS_DEPOT.doublon]:
+    "An item with this name already exists in the folder. No file was uploaded. Check the existing version and choose another name if you want a new copy.",
+  [REFUS_DEPOT.recuInaccessible]:
+    "The destination could not be verified again. Check the previous upload in Files before trying again.",
+};
+
+/** #1057. Comparer la réponse entière, avant de déballer le contenu d'un fichier. */
+export function depotDansFil(name: string, answer: string | undefined) {
+  if (ecritureSuite(name) !== FICHIERS || !answer) return;
+  const motif = Object.values(REFUS_DEPOT).find(
+    (m) =>
+      answer === m ||
+      answer === `${REFUSAL_MARKER} ${m}` ||
+      answer === notDoneOnRecheck(m) ||
+      answer === `${REFUSAL_MARKER} ${notDoneOnRecheck(m)}`,
+  );
+  if (!motif) return depotAVerifier(FICHIERS, answer);
+  return {
+    label:
+      motif === REFUS_DEPOT.recuInaccessible
+        ? t("Dépôt à vérifier", "Check the upload")
+        : t("Dépôt impossible", "Upload blocked"),
+    detail: t(motif, refusEnAnglais[motif]),
+  };
 }
 
 /**

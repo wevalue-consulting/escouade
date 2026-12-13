@@ -440,20 +440,20 @@ describe("déposer un fichier est soumis à la personne, à chaque fois", () => 
         inFolder("x".repeat(APPROVAL_PREVIEW_CHARS)),
       ),
     ).toBeNull();
-    expect(
-      notShownWholeRefusal(
+    for (const content of [
+      "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      "token: sk-0123456789abcdef0123456789abcdef",
+    ]) {
+      const refus = notShownWholeRefusal(
         entry,
         "upload_file",
-        inFolder("x".repeat(APPROVAL_PREVIEW_CHARS + 1)),
-      ),
-    ).not.toBeNull();
-    expect(
-      notShownWholeRefusal(
-        entry,
-        "upload_file",
-        inFolder("token: sk-0123456789abcdef0123456789abcdef"),
-      ),
-    ).not.toBeNull();
+        inFolder(content),
+      );
+      expect(refus).toContain(
+        "Ask the person how to proceed before changing the destination or content.",
+      );
+      expect(refus).not.toContain("leave folderId out");
+    }
     // À la racine, seule la personne ouvre le fichier : rien n'est refusé.
     expect(
       notShownWholeRefusal(entry, "upload_file", {
