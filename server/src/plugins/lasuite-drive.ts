@@ -501,7 +501,7 @@ type ListedItem = {
 };
 
 /** Le lien d'un élément dans l'interface de Fichiers. */
-function itemLink(origin: string, id: string, folder: boolean): string {
+export function itemLink(origin: string, id: string, folder: boolean): string {
   return folder
     ? `${origin}/explorer/items/${id}/`
     : `${origin}/explorer/items/files/${id}/`;

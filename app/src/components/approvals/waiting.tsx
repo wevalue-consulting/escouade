@@ -3,6 +3,7 @@ import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { isMailDraft } from "@openbot/shared/tool-name";
 import {
   IconDots,
+  IconExternalLink,
   IconHandStop,
   IconMessageQuestion,
   IconX,
@@ -176,6 +177,7 @@ export function ApprovalDetails({
   toolRef,
   destination,
   linksToDocs,
+  suiteDestinationUrl,
   target,
   className,
 }: {
@@ -184,6 +186,7 @@ export function ApprovalDetails({
   toolRef: string;
   destination?: unknown;
   linksToDocs?: boolean;
+  suiteDestinationUrl?: string;
   /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
   target?: unknown;
   className?: string;
@@ -191,8 +194,34 @@ export function ApprovalDetails({
   const notice = useId();
   const details = approvalDetails(args, toolRef, destination, target);
   if (details.length === 0) return null;
+  // #1049. L'adresse vient de la demande en attente, jamais des arguments du modèle.
+  const destinationLabel =
+    toolRef === "lasuite-docs/create_document"
+      ? t(
+          "Ouvrir le document parent dans Docs",
+          "Open the parent document in Docs",
+        )
+      : toolRef === "lasuite-drive/upload_file"
+        ? t("Ouvrir le dossier dans Fichiers", "Open the folder in Drive")
+        : null;
   return (
     <>
+      {destinationLabel &&
+        suiteDestinationUrl &&
+        /^https?:\/\//.test(suiteDestinationUrl) && (
+          <a
+            className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
+            href={suiteDestinationUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {destinationLabel}
+            <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+            <span className="sr-only">
+              {t(" (nouvel onglet)", " (new tab)")}
+            </span>
+          </a>
+        )}
       {linksToDocs && (
         <p id={notice} className="text-sm font-medium">
           {t(
@@ -269,6 +298,7 @@ function RequestRow({
           </p>
         ) : null}
         <ApprovalDetails
+          suiteDestinationUrl={request.action.suiteDestinationUrl}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
@@ -672,6 +702,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          suiteDestinationUrl={request.action.suiteDestinationUrl}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}

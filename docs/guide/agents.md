@@ -2371,7 +2371,11 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Si la carte indique **À la racine de Docs**, relisez le document dans Docs avant de le partager,
   car la carte coupe un texte long. Sous un document existant, le nouveau est aussitôt visible des
   personnes qui y ont accès. Vérifiez **Document parent**, **Accès au document parent** et
-  l'identifiant du parent. Escouade montre alors le contenu en entier ou renonce à proposer la création.
+  l'identifiant du parent. Si deux documents portent le même nom, choisissez **Ouvrir le document
+  parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
+  Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le
+  parent directement dans Docs avant de donner votre accord.
+  Escouade montre alors le contenu en entier ou renonce à proposer la création.
   Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
@@ -2415,7 +2419,10 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   Dans un dossier, le fichier est aussitôt visible des personnes qui y ont accès. Vérifiez le chemin
   sous **Dossier de destination**. Par exemple, pour une demande du service Culture, choisissez
   **Refuser** si la carte indique « Atlas › Finances › Devis » au lieu de « Atlas › Culture › Devis ».
-  Vérifiez aussi **Accès au dossier** et l'identifiant du dossier. Si le chemin est invérifiable ou
+  Vérifiez aussi **Accès au dossier** et l'identifiant du dossier. Le lien **Ouvrir le dossier
+  dans Fichiers**, quand il est proposé, permet de vérifier dans un nouvel onglet où le fichier
+  sera déposé et qui pourra le lire. Ouvrir le dossier ne donne aucun accord.
+  Si le chemin est invérifiable ou
   a changé depuis la demande, le dépôt s'arrête. Ouvrez le dossier dans Fichiers, vérifiez son
   emplacement, puis refaites la demande. Escouade montre le contenu en entier ou renonce à proposer
   le dépôt. Fichiers vérifie le fichier après le dépôt. Vous pouvez l'ouvrir quelques instants plus tard.

@@ -89,6 +89,8 @@ export type ApprovalInboxData = {
       target: unknown;
       notionDestination?: unknown;
       linksToDocs?: boolean;
+      /** Lien de consultation calculé par le serveur pour un parent déjà vérifié. */
+      suiteDestinationUrl?: string;
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {

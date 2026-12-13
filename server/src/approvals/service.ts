@@ -30,7 +30,9 @@ import {
 import { retraitDeConsultation } from "../agents/retrait-consultation";
 import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
-import { documentIdSegment } from "../plugins/lasuite-docs";
+import { DOCS_API_PATH, DRIVE_API_PATH } from "../plugins/lasuite";
+import { documentIdSegment, documentLink } from "../plugins/lasuite-docs";
+import { itemLink } from "../plugins/lasuite-drive";
 import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
@@ -218,6 +220,8 @@ export type ApprovalResumeDependencies = {
 };
 export type ApprovalService = ReturnType<typeof createApprovalService>;
 
+type SuiteOrigins = { docsOrigin?: string; driveOrigin?: string };
+
 export function createApprovalService(
   store: ApprovalStore,
   questions?: ApprovalQuestions,
@@ -226,11 +230,10 @@ export function createApprovalService(
     botId: string,
     snapshot: ApprovalContinuation,
   ) => Promise<unknown>,
-  options: {
+  options: SuiteOrigins & {
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
     gristOrganizationsOf?: GristOrganizationsOf;
-    docsOrigin?: string;
   } = {},
 ) {
   // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
@@ -903,7 +906,7 @@ export function createApprovalService(
                   request,
                   requests,
                 ),
-                options.docsOrigin,
+                options,
               );
             }),
           )
@@ -1353,8 +1356,71 @@ function linksToDocs(action: ApprovalAction, origin: string | undefined) {
   });
 }
 
-function publicApproval(request: ApprovalRecord, docsOrigin?: string) {
+/**
+ * #1049. Lien de consultation pour départager deux parents homonymes.
+ * Le connecteur a lu titre et accès avant la carte. Ne rien reconstruire à
+ * partir du texte du modèle ou de l'adresse enregistrée. Celle-ci sert
+ * uniquement à écarter une demande d'une autre instance.
+ */
+function suiteDestinationUrl(
+  action: ApprovalAction,
+  args: unknown,
+  origins: SuiteOrigins,
+) {
+  const docs = action.toolRef === "lasuite-docs/create_document";
+  if (!docs && action.toolRef !== "lasuite-drive/upload_file") return;
+  const origin = docs ? origins.docsOrigin : origins.driveOrigin;
+  const target = action.target as Record<string, unknown> | null;
+  if (
+    !origin ||
+    !URL.canParse(origin) ||
+    new URL(origin).origin !== origin ||
+    !/^https?:\/\//.test(origin) ||
+    target?.serverId !== (docs ? "lasuite-docs" : "lasuite-drive") ||
+    action.scope !== target.serverId ||
+    target.toolName !== (docs ? "create_document" : "upload_file") ||
+    target.url !== origin + (docs ? DOCS_API_PATH : DRIVE_API_PATH)
+  )
+    return;
+  const shown = args as Record<string, unknown> | null;
+  if (!shown) return;
+  const id = documentIdSegment(docs ? shown.parentId : shown.folderId);
+  const title = docs ? shown.parentTitle : shown.folderTitle;
+  const access = docs ? shown.parentAccess : shown.folderAccess;
+  if (
+    !id ||
+    typeof title !== "string" ||
+    !title.trim() ||
+    typeof access !== "string" ||
+    !access.trim()
+  )
+    return;
+  return docs ? documentLink(origin, id) : itemLink(origin, id, true);
+}
+
+function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
   const { action, ...record } = request;
+  /*
+   * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
+   * identifiant) montre ses textes en entier dans Escouade, sans la coupe à 2 000 caractères.
+   * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
+   * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
+   * (`shownWholeInChat`, delivery/opentag.ts).
+   *
+   * Escouade (#804) : de même, arguments et cible, la carte d'une action de l'ordinateur d'un
+   * collègue IA ou d'un dossier de l'ordinateur de l'agent (`cardLimitsOf`, types.ts) : une
+   * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
+   * coupé, et « Autoriser une fois » lançait l'action entière.
+   */
+  const args = approvalPreview(
+    action.args,
+    0,
+    recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
+  );
+  const destination =
+    request.status === "pending" && request.decision === null
+      ? suiteDestinationUrl(action, args, origins)
+      : undefined;
   return {
     ...record,
     result: request.result
@@ -1377,25 +1443,11 @@ function publicApproval(request: ApprovalRecord, docsOrigin?: string) {
        * validé : sa clé est à part, sa carte reste sous l'appel du relais.
        */
       toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
-      /*
-       * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
-       * identifiant) montre ses textes en entier dans Escouade, sans la coupe à 2 000 caractères.
-       * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
-       * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
-       * (`shownWholeInChat`, delivery/opentag.ts).
-       *
-       * Escouade (#804) : de même, arguments et cible, la carte d'une action de l'ordinateur d'un
-       * collègue IA ou d'un dossier de l'ordinateur de l'agent (`cardLimitsOf`, types.ts) : une
-       * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
-       * coupé, et « Autoriser une fois » lançait l'action entière.
-       */
-      args: approvalPreview(
-        action.args,
-        0,
-        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
-      ),
+      args,
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
-      ...(request.status === "pending" && linksToDocs(action, docsOrigin)
+      ...(destination ? { suiteDestinationUrl: destination } : {}),
+      ...(request.status === "pending" &&
+      linksToDocs(action, origins.docsOrigin)
         ? { linksToDocs: true }
         : {}),
       ...(action.notionDestination
