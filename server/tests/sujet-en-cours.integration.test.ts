@@ -913,6 +913,7 @@ async function followUp(owner: AgentActor, agentId: string): Promise<string> {
   const threads: string[] = [];
   const now = new Date().toISOString();
   const runner = createWakeUpRunner({
+    ecart: async () => null,
     queue: {
       claim: async () =>
         [

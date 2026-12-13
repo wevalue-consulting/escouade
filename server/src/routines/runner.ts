@@ -119,7 +119,7 @@ export function createRoutineRunner(options: {
       await routineStore.finishRun(
         routineRunId,
         "skipped",
-        passageSauteParce(ecartee),
+        passageSauteParce(ecartee, "routine"),
       );
       return;
     }

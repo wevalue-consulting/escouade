@@ -675,6 +675,8 @@ describe("un suivi programmé pendant une demande ouvre sa propre chaîne", () =
         recordActivity: async () => undefined,
       },
       runTurn,
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     expect((await runner.sweep()).ran).toHaveLength(1);
     const duSuivi = chaineDuTour(inputs[0]) ?? "";
@@ -829,6 +831,8 @@ describe("le registre filtré par chaîne montre consultations, relais, actions 
         turn: tour,
         buildAgentFor: async () => new Silencieux(),
         withdrawApprovals: async () => undefined,
+        // Escouade (#663) : personne n'est écartée ici.
+        ecart: async () => null,
       });
       const outil = subagents.toolForRun({
         actorId: personne,

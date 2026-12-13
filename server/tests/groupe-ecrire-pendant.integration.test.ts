@@ -93,6 +93,7 @@ async function bot(owner: AgentActor, name: string) {
 /** The group service as production wires it, with the Bots' turns played by `runTurn`. */
 function service(runTurn: TurnRunner) {
   return createGroupConversations({
+    ecart: async () => null,
     store: createGroupStore(database, () => threadIdentity.mint()),
     queue: createWorkQueue(database),
     owner: `${prefix}-replica`,

@@ -451,6 +451,8 @@ test("un arrêt qui descend jusqu'à un sous-agent l'annule aussi, et rien ne so
     turn: turnOptions(product),
     buildAgentFor: async () => workingBot(product),
     withdrawApprovals: async () => undefined,
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   const tool = subagents.toolForRun({
     actorId: ACTOR,
@@ -513,6 +515,8 @@ test("une consultation arrêtée par son minuteur est un dépassement de délai,
       },
       limites: { consultationTimeoutMs: 400, consultationMarginMs: 1_000 },
     },
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   const tool = subagents.toolForRun({
     actorId: ACTOR,

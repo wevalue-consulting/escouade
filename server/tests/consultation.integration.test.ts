@@ -444,6 +444,8 @@ const subagents = createSubagents({
     // Comme `index.ts` : chaque consultation lancée écrit sa ligne au registre (#152).
     registre,
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const consultationScope = createConsultationScope({ catalogue: plugins });
 const resolver = createActorAgentResolver({

@@ -297,6 +297,8 @@ export type ApprovalAction = ApprovalCandidate & {
   accordUtilisePar?: { runId: string; toolCallId: string };
 };
 export type ApprovalResult = {
+  /** #663 : refus du déploiement, définitif même si la clôture a été interrompue. */
+  deploymentRefusal?: true;
   mail?: MailReceipt;
   content: string;
   error?: string;

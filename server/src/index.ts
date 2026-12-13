@@ -1514,6 +1514,8 @@ const responsibilityStore = createResponsibilityStore(database, {
       ? { threadId: channel.threadId }
       : null;
   },
+  // Escouade (#663) : le run d'un objectif d'une personne écartée est sauté, sans tour.
+  ecart: ecartDeLaPersonne,
 });
 const responsibilityBindings = createResponsibilityBindingStore(database, {
   store: credentialStore,
@@ -2474,6 +2476,8 @@ const subagents = createSubagents({
     // Escouade (#152) : chaque consultation lancée écrit sa ligne au registre quand elle finit.
     registre: auditSink(bootAuditStore),
   },
+  // Escouade (#663) : une personne écartée ne lance plus de sous-agent ni de consultation.
+  ecart: ecartDeLaPersonne,
 });
 /*
  * Escouade (#82) : ce qu'un spécialiste consulté peut lire, relu à chaque question : les lectures
@@ -2804,6 +2808,8 @@ const groupConversations = createGroupConversations({
   // A Team Bot's consent card raised in a group turn is drawn in the shared transcript.
   listenForConsent: (ownerUserId, agentId) =>
     teamBots.listenForConsent(ownerUserId, agentId),
+  // Escouade (#663) : le tour de groupe d'une personne écartée ne part pas.
+  ecart: ecartDeLaPersonne,
 });
 
 /*
@@ -3067,6 +3073,8 @@ const wakeUpRunner = createWakeUpRunner({
     },
   }),
   notify: (scope, input) => deliveryNotifications(scope, input),
+  // Escouade (#663) : le réveil d'une personne écartée est sauté, sans tour.
+  ecart: ecartDeLaPersonne,
 });
 const wakeUpSweep = repeatAfterEach(async () => {
   try {
@@ -3154,6 +3162,8 @@ const personResponseSweep = repeatAfterEach(
     notify: (scope, input) => deliveryNotifications(scope, input),
     // Escouade (#603) : la ligne d'une réponse dont le tour repris a été arrêté.
     auditStore: bootAuditStore,
+    // Escouade (#663) : la réponse d'une personne écartée n'est pas reprise.
+    ecart: ecartDeLaPersonne,
   }),
   2_000,
 );

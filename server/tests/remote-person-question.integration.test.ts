@@ -37,6 +37,8 @@ const channelId = `${prefix}-channel`;
 const threadId = `${prefix}-thread`;
 const store = createResponsibilityStore(database, {
   resolveTarget: async () => ({ threadId }),
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const keys: string[] = [];
 beforeAll(async () => {
