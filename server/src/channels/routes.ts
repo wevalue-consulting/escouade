@@ -40,6 +40,7 @@ import {
   users,
 } from "../db/schema";
 import { parsePageLimit } from "../paging";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import {
   type Inscription,
   inscription,
@@ -578,6 +579,7 @@ export function createChannelStore(
   profileStore: AgentProfileStore,
   threadIdentity: ThreadIdentity,
   declaredServices: readonly string[] = [],
+  ecart?: EcartDeLaPersonne,
 ): ChannelStore {
   /**
    * Making a channel, on a transaction the caller already holds.
@@ -671,8 +673,9 @@ export function createChannelStore(
     channelId: string,
     thread: { threadId: string; userId: string } | null,
     busy?: boolean,
-    connection: Pick<Database, "select" | "execute"> = database,
+    transaction?: ChannelTransaction,
   ): Promise<void> => {
+    const connection = transaction ?? database;
     const members = await connection
       .select({ userId: channelMemberships.userId })
       .from(channelMemberships)
@@ -710,12 +713,20 @@ export function createChannelStore(
             { id: channelId, threadId: owner.threadId, userId: owner.userId },
           ])
         ).get(channelId) ?? [];
-      await notify({
-        ...base,
-        memberIds: [owner.userId],
-        work: work.map(channelWorkDto),
-        ...(stamp ? { workAt: stamp.at } : {}),
-      });
+      // #1264. Hors de la transaction du tour, une connexion ouverte
+      // peut survivre au retrait. Seul un accès confirmé reçoit la liste.
+      // L'état du tour et le signal sans contenu aux autres restent utiles.
+      if (
+        transaction ||
+        (await ecart?.(owner.userId).catch(() => undefined)) === null
+      ) {
+        await notify({
+          ...base,
+          memberIds: [owner.userId],
+          work: work.map(channelWorkDto),
+          ...(stamp ? { workAt: stamp.at } : {}),
+        });
+      }
     }
     // A settle with no turn moving has nothing to tell anybody but the thread's owner.
     if (busy !== undefined && others.length > 0)

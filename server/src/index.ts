@@ -549,6 +549,7 @@ const baseChannelStore = createChannelStore(
   agentProfileStore,
   threadIdentity,
   config.services,
+  (userId) => ecartDeLaPersonne(userId),
 );
 /**
  * A person spoke in one of their conversations. Bound once memory defaults exist (memory/defaults.ts):

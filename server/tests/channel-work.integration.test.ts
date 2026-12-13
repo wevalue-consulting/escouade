@@ -44,6 +44,8 @@ const store = createChannelStore(
   database,
   profileStore,
   createThreadIdentity("test-deployment"),
+  [],
+  async () => null,
 );
 
 const testPrefix = `channel-work-${randomUUID()}`;

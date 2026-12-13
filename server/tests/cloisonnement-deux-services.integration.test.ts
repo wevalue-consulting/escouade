@@ -46,8 +46,14 @@ import {
   refusHorsConsultation,
 } from "../src/agents/consultation";
 import { createHandoffDesk, HANDOFF_KIND } from "../src/agents/handoff";
+import { ThreadBusyError } from "../src/agents/handoff-delivery";
 import { createHandoffRunner } from "../src/agents/handoff-runner";
 import { deploymentComputerSeats } from "../src/agents/isolation";
+import {
+  configureBotLifecycle,
+  createBotLifecycleStore,
+  resetBotLifecycleForTests,
+} from "../src/agents/lifecycle";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { createSubagents } from "../src/agents/subagent";
@@ -82,6 +88,12 @@ import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createRoleRepository } from "../src/auth/guards";
 import {
+  type ChannelActivityEvent,
+  createChannelEventHub,
+  startChannelActivityListener,
+} from "../src/channels/events";
+import { travailleEnBase } from "../src/channels/file-d-attente";
+import {
   createGroupConversations,
   createGroupStore,
   GROUP_TURN_KIND,
@@ -105,6 +117,7 @@ import {
   auditEvents,
   channelMemberships,
   channels,
+  channelThreads,
   credentials,
   groupMessages,
   mcpServers,
@@ -3245,7 +3258,11 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
     }
 
     /** Le passage s'arrête à la signature et à la remise. Aucun modèle externe. */
-    function boucleRelais(ids: string[], verifier = ecart) {
+    function boucleRelais(
+      ids: string[],
+      verifier = ecart,
+      avantRemise?: (id: string) => Promise<void>,
+    ) {
       const signes: string[] = [];
       const remis: string[] = [];
       const signales: string[] = [];
@@ -3273,6 +3290,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
         },
         delivery: {
           deliver: async ({ work }) => {
+            await avantRemise?.(work.actorId);
             remis.push(work.actorId);
             return { answer: work.answerIn ? null : "Le 16 décembre." };
           },
@@ -3340,6 +3358,103 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
           expect(refus[0]?.payload).toMatchObject({ final: true });
           expect(JSON.stringify(refus)).not.toContain("échéance");
         });
+
+    test("la pause du collègue ne masque pas un retrait avant le retour", async () => {
+      const a = await personne("a");
+      const cle = await confier(a);
+      const { boucle, signales } = boucleRelais([a.id]);
+      await boucle.sweep();
+      signales.length = 0;
+      configureBotLifecycle({ database });
+      try {
+        await createBotLifecycleStore(database).pause(a.id, a.botId);
+        await FACONS[0].ecarter(a.id);
+        await boucle.sweep();
+        expect(signales).toEqual([]);
+        expect(
+          (await ligneDeFile(HANDOFF_KIND, `relay:${cle}`))?.lastError,
+        ).toContain("access was removed");
+      } finally {
+        resetBotLifecycleForTests();
+      }
+    });
+
+    test("le verrou expire après le retrait de A : seul B reçoit un signal de fin", async () => {
+      const a = await personne("a");
+      const b = await personne("b");
+      const cle = await confier(a);
+      await confier(b);
+      const { boucle, signales } = boucleRelais(
+        [a.id, b.id],
+        ecart,
+        async (id) => {
+          if (id !== a.id) return;
+          await FACONS[0].ecarter(a.id);
+          throw new ThreadBusyError("Le fil est occupé.");
+        },
+      );
+      await boucle.sweep();
+      expect(signales).toEqual([b.id]);
+      expect((await ligneDeFile(HANDOFF_KIND, cle))?.claimedBy).toBeNull();
+    });
+
+    for (const panne of [false, true])
+      test(`${panne ? "lecture impossible" : "accès retiré"} : ni activité ni liste des relais pour A, le fil se libère et B reçoit ses signaux`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        await confier(a);
+        const cleB = await confier(b);
+        const canaux = createChannelStore(
+          database,
+          profiles,
+          threadIdentity,
+          [],
+          async (id) => {
+            if (panne && id === a.id) throw new Error("lecture impossible");
+            return ecart(id);
+          },
+        );
+        const hub = createChannelEventHub();
+        const pourA: string[] = [];
+        const pourB: ChannelActivityEvent[] = [];
+        const fermerA = hub.register(a.id, (message) => pourA.push(message));
+        const fermerB = hub.register(b.id, (message) =>
+          pourB.push(JSON.parse(message)),
+        );
+        const ecoute = await startChannelActivityListener(
+          testDatabaseUrl(),
+          hub,
+        );
+        try {
+          if (!panne) await FACONS[0].ecarter(a.id);
+          // La fin du relais aller et le verrou au retour passent tous deux par signalBusy.
+          // Même si la notification est interdite, la file doit voir chaque prise et libération.
+          for (const {
+            conversation: { threadId },
+          } of [a, b]) {
+            for (const occupe of [true, false]) {
+              await canaux.signalBusy(threadId, occupe, "execution:retour");
+              const [etat] = await database
+                .select({ occupe: travailleEnBase })
+                .from(channelThreads)
+                .where(eq(channelThreads.threadId, threadId));
+              expect(etat?.occupe).toBe(occupe);
+            }
+            await canaux.signalWork(threadId);
+          }
+          // Les NOTIFY de B, sur la même écoute, suivent tous ceux de A.
+          const fin = Date.now() + 5000;
+          while (pourB.length < 3 && Date.now() < fin) await Bun.sleep(20);
+          expect(pourB.map((e) => e.busy)).toEqual([true, false, undefined]);
+          for (const e of pourB)
+            expect(e.work?.map((t) => t.key)).toEqual([cleB]);
+          expect(pourA).toEqual([]);
+        } finally {
+          fermerA();
+          fermerB();
+          await ecoute.stop();
+        }
+      });
 
     test("lecture indisponible : ni tour ni avis, la remise reprend après vérification", async () => {
       const a = await personne("a");
