@@ -46,6 +46,7 @@ export type GroupConversation = {
 };
 
 export const groupKeys = {
+  details: () => ["groups"] as const,
   detail: (channelId: string) => ["groups", channelId] as const,
   /**
    * Escouade (#556) : ce que la personne envoie au groupe, message ou réponse à une question, tant
