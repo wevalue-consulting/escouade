@@ -230,7 +230,17 @@ function NewConversation({
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
-  const selected = picked ?? (chosen ? [chosen] : []);
+  // #1055. Une installation peut renuméroter les homonymes pendant la saisie.
+  // Conserver les destinataires dans l'ordre choisi, jamais un rang devenu caduc.
+  const selected =
+    picked?.map((profile) => {
+      const actuel = profiles?.find((p) => p.id === profile.id);
+      return {
+        ...profile,
+        name: actuel?.name ?? profile.name,
+        rangCatalogue: actuel?.rangCatalogue,
+      };
+    }) ?? (chosen ? [chosen] : []);
   const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,

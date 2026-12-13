@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type BotLook, BotLookProvider } from "@/components/agents/bot-look";
 import { Composer } from "@/components/channels/composer";
 import { GroupChat } from "@/components/channels/group-chat";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
@@ -211,7 +212,7 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 /** The personal edition. A new conversation starts with nobody in To:, so each test picks its Bots. */
-function renderNewConversation(agents: AgentProfile[]) {
+function renderNewConversation(agents: AgentProfile[], look: BotLook = "face") {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -230,10 +231,12 @@ function renderNewConversation(agents: AgentProfile[]) {
   return Object.assign(
     render(
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <BotLookProvider value={look}>
+          <RouterProvider router={router} />
+        </BotLookProvider>
       </QueryClientProvider>,
     ),
-    { router },
+    { router, queryClient },
   );
 }
 
@@ -267,6 +270,52 @@ async function namesOfferedByAt(view: View): Promise<string[]> {
     (option) => option.textContent ?? "",
   );
 }
+
+test("les destinataires déjà choisis suivent le classement actualisé sans perdre le brouillon (#1055)", async () => {
+  const veille = (id: string, rangCatalogue: number) =>
+    agent({ id, name: "Veille", rangCatalogue });
+  const view = renderNewConversation([veille("a", 1), veille("b", 2)], "orb");
+  const user = userEvent.setup({ document });
+  const champ = await view.findByRole("combobox", { hidden: true });
+  const premier = () =>
+    view.findByRole("option", {
+      hidden: true,
+      name: /Veille \(catalogue 1\)/,
+    });
+  await user.type(champ, "Veille");
+  await user.click(await premier());
+  const message = () =>
+    view.getByRole("textbox", { name: "Message", hidden: true });
+  await user.type(message(), "Mon brouillon");
+
+  view.queryClient.setQueryData(agentKeys.list(false), [
+    veille("c", 1),
+    veille("a", 2),
+    veille("b", 3),
+  ]);
+  await user.type(champ, "Veille");
+  await view.findByRole("option", {
+    hidden: true,
+    name: /Veille \(catalogue 3\)/,
+  });
+  const titre = view.getByRole("heading", {
+    hidden: true,
+    level: 1,
+  }).textContent;
+  await user.click(await premier());
+  const commandes = await view.findAllByRole("button", {
+    hidden: true,
+    name: /^Remove Veille/,
+  });
+  expect(commandes.map((bouton) => bouton.getAttribute("aria-label"))).toEqual([
+    "Remove Veille (catalogue 2)",
+    "Remove Veille (catalogue 1)",
+  ]);
+  expect(titre).toBe("Veille (catalogue 2)");
+  expect(view.router.state.location.search.agent).toBe("a");
+  expect(message().textContent).toContain("Mon brouillon");
+  expect(sent).toEqual([]);
+});
 
 test("@ in a new conversation with two Bots in To: offers both, and the first message goes to the one picked", async () => {
   const view = renderNewConversation([CLAUDE, ASSISTANT]);
