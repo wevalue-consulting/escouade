@@ -241,7 +241,7 @@ const MUTANTS: Mutant[] = [
     name: "l'écran ne relit pas la file au retour de la WebSocket",
     group: "onglet fermé",
     file: EVENEMENTS,
-    from: "        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.\n        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });\n",
+    from: "void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });",
     to: "",
     suites: [ECRAN],
   },
