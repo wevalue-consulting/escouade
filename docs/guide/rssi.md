@@ -2258,6 +2258,9 @@ le voit pas.
 
 ### Sauvegardes
 
+Ces sauvegardes concernent Grist. Prévoyez séparément celles de la
+[base d'Escouade](#sauvegardes-de-la-base-descouade).
+
 - **Chaque jour, conservées 30 jours, copiées vers un S3 compatible** si `SAUVEGARDE_S3_BUCKET` est
   écrit. **Sans destination, elles restent sur le volume local, sur la même machine que Grist** : la
   perte de la machine emporte Grist et ses sauvegardes.
@@ -4261,6 +4264,20 @@ commande sans `--essai`.
 Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre une vraie base
 (`server/tests/rechiffrement-v1.integration.test.ts`), banc de mutants
 `server/scripts/mutants-rechiffrement-v1.ts`.
+
+## Sauvegardes de la base d'Escouade
+
+- Validez la destination, les personnes habilitées, la durée de conservation et l'expiration
+  des versions. La [procédure PostgreSQL](../deployment.md#sauvegarder-et-restaurer-la-base)
+  propose une copie quotidienne chiffrée hors de l'hôte et une conservation de 30 jours.
+  L'exploitant organise la planification, les alertes et les essais de reprise.
+- Vérifiez que la perte de l'hôte ne prive pas l'équipe de la clé privée age ni de
+  `KEY_ENCRYPTION_KEY`. Gardez-les séparément et hors des archives. Une copie contient
+  aussi des données lisibles après déchiffrement de l'archive, notamment les conversations.
+- Exigez un essai sur base vide. Vérifiez le registre et ses droits, le cloisonnement des
+  comptes, la lecture du fil témoin et le déchiffrement de la valeur fictive. Consignez
+  les écarts et le délai mesuré. Contrôlez séparément la récupération des fichiers de
+  travail et des données des applications connectées.
 
 ## Ce qu'il faut vérifier soi-même
 

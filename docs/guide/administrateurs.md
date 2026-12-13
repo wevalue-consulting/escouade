@@ -27,6 +27,14 @@ attend 7 jours qu'elle se reconnecte, puis s'efface. La stratégie d'entreprise
 `AllowedIntelligenceUrls` de l'extension, qui listait les passerelles permises, n'existe plus :
 elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBotUrl` reste.
 
+**Si la machine disparaît, que retrouverez-vous ?** Demandez à l'exploitant la date de la
+dernière [sauvegarde restaurée sur une autre machine](../deployment.md#sauvegarder-et-restaurer-la-base).
+Convenez d'un délai acceptable de reprise et de la quantité de travail que vous pouvez perdre.
+Préparez un fil d'essai et une valeur fictive du coffre pour le contrôle. Après restauration,
+vérifiez les droits et rapprochez les opérations en attente des courriels et documents déjà
+créés avant d'autoriser une reprise. La sauvegarde de la base ne remet pas les applications
+connectées dans leur état antérieur.
+
 **Un seul serveur par base.** Le verrou des conversations est local au processus du serveur : un
 seul serveur peut tourner sur une base. Le serveur le fait respecter. Au démarrage, il prend un
 verrou d'instance dans PostgreSQL ; si un autre serveur tourne déjà sur la même base, il refuse de
