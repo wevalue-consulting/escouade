@@ -22,6 +22,7 @@ import {
   notShownWholeRefusal,
   SECRET_HIDDEN_ON_CARD,
 } from "../../approvals/always-ask";
+import { eventOf, withEvent } from "../../approvals/event";
 import {
   confirmedAddition,
   confirmedAdditionIds,
@@ -1950,7 +1951,7 @@ export function callMethods(context: StoreContext) {
           ? confirmedAddition(response, added)
           : gristUpdate && !result.isError && isConfirmedUpdate(result)
             ? confirmedUpdate(response)
-            : response;
+            : withEvent(response, eventOf(result));
         completing = true;
         await approval?.complete(answer);
         /*

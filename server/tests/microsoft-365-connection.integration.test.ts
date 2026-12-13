@@ -6,6 +6,7 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { ALWAYS_ASK_REASON } from "../src/approvals/always-ask";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -92,6 +93,8 @@ const fichier = { driveId: "b!Finances", itemId: "01BUDGET" };
 const routine = { kind: "routine" as const, id: `routine-budget-${suite}` };
 const disque = new Map<string, Uint8Array>();
 const fake = startFakeMicrosoft({
+  eventWebLink: (id) =>
+    `https://outlook.office365.com/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`,
   mailboxes: {
     alice: {
       messages: [
@@ -1300,6 +1303,76 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.createdEvents).toHaveLength(1);
   });
+  // #1270. Les deux chemins d'exécution gardent la preuve sur la seule carte
+  // de la personne, même si le serveur reprend après l'écriture du résultat.
+  for (const mode of ["direct", "reprise"] as const) {
+    test(`#1270, un créneau personnel relu sans deuxième écriture (${mode})`, async () => {
+      const before = fake.createdEvents.length;
+      const turn = inConversation("create_event", {
+        ...INVITATION,
+        attendees: [],
+      });
+      expect((await settled(callIn(aliceId, turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const card = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === turn.toolCallId,
+      );
+      if (!card) throw new Error("Créneau non soumis.");
+      await service.decide(aliceId, card.id, "allow_once");
+      expect(fake.createdEvents.length).toBe(before);
+      const execute = createApprovedActionExecutor({
+        sourceFor: async () => ({ channelId: "test" }),
+        gate: (candidate) => service.gate(candidate),
+        computerTools: async () => [],
+        hostTools: () => [],
+        callTool: (input) => store.callTool(input),
+        answer: vendorAnswer,
+        privateShareToolRef: "openbot/private_share",
+        refusalMarker: "REFUSED:",
+        personInitiator: { kind: "person" },
+        coordinationCall: async () => null,
+        credentialActorFor: async (id) => id,
+        spendOneTimeConsent: async () => {},
+      });
+      if (mode === "direct") {
+        const first = await callIn(aliceId, turn);
+        expect(first.isError).toBe(false);
+        expect((await callIn(aliceId, turn)).text).toBe(first.text);
+      } else {
+        const resume = () =>
+          service.resume(aliceId, card.id, {
+            validate: (action) =>
+              service.validateReentry(action, () => execute(action)),
+            execute,
+            continue: async ({ result }) => {
+              expect(result.content).toContain("Event created");
+              expect(result.content).not.toContain('"host":');
+            },
+          });
+        await resume();
+        await resume();
+      }
+      const restored = createApprovalService(createApprovalStore(database));
+      const find = async (owner: string) =>
+        (await restored.inbox(owner)).requests.find(
+          (row) => row.id === card.id,
+        );
+      expect(await find(brunoId)).toBeUndefined();
+      expect(await find(aliceId)).toMatchObject({
+        status: "completed",
+        result: {
+          event: {
+            id: fake.createdEvents[before]?.id,
+            host: "outlook.office365.com",
+          },
+        },
+      });
+      expect(fake.createdEvents.slice(before).map((row) => row.owner)).toEqual([
+        "alice",
+      ]);
+    });
+  }
 });
 
 /*

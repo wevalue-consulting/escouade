@@ -2634,6 +2634,12 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   **Relire l'événement proposé**. La relecture nécessite une demande parmi vos 100 dernières
   validations qui corresponde sans ambiguïté à une seule étape de ce fil.
 
+  Si Outlook confirme la création et fournit un lien vérifiable vers ce même événement,
+  utilisez **Ouvrir dans Outlook** dans le fil. Vérifiez le créneau dans le nouvel onglet
+  avec le compte qui l'a créé. Le lien n'envoie aucune invitation. Si le lien manque,
+  cherchez d'abord l'événement par son objet et sa date dans votre agenda avant de
+  redemander sa création.
+
   Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de
   2 000 caractères par texte. Au-delà, le collègue ne la propose pas. L'objet, le lieu et la
   description perdent les mêmes barres obliques qu'un brouillon (#381) avant la validation.

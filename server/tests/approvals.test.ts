@@ -10,6 +10,7 @@ import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createSubagents } from "../src/agents/subagent";
+import { eventOf, reviewedEvent, withEvent } from "../src/approvals/event";
 import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import * as serviceModule from "../src/approvals/service";
@@ -384,6 +385,65 @@ test("directly stopping a child interrupts its approval drain before the deadlin
   const result = readSubagentResult(await turn);
   expect(result && "error" in result).toBe(true);
   expect(fixture.trace).not.toContain("stop");
+});
+
+test("#1270, seul un reçu du bon appel Outlook consommé est affichable", () => {
+  const event = {
+    host: "outlook.office365.com",
+    id: "event-camille-1",
+  } as const;
+  const output = withEvent({ text: "Event created.", isError: false }, event);
+  const stored = { content: output.text, event: eventOf(output) };
+  const args = { subject: "Point budget", attendees: [] };
+  const card: ApprovalRecord = {
+    id: "card",
+    ownerUserId: "owner",
+    decision: "allow_once",
+    status: "completed",
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    consumedAt: new Date(),
+    completedAt: new Date(),
+    result: stored,
+    action: approvalAction({
+      ...candidate,
+      args,
+      toolRef: "microsoft-365/create_event",
+      scope: "microsoft-365",
+      target: { serverId: "microsoft-365", toolName: "create_event" },
+      continuation: {
+        ...context,
+        args,
+        toolName: "mcp__microsoft-365__create_event",
+      },
+    }),
+  };
+  expect(reviewedEvent(card)).toEqual(event);
+  expect(reviewedEvent({ ...card, status: "approved" })).toBeUndefined();
+  expect(reviewedEvent({ ...card, ownerUserId: "other" })).toBeUndefined();
+  expect(reviewedEvent({ ...card, consumedAt: null })).toBeUndefined();
+  expect(reviewedEvent({ ...card, decision: "deny" })).toBeUndefined();
+  expect(
+    reviewedEvent({ ...card, result: { ...stored, error: "incertain" } }),
+  ).toBeUndefined();
+  expect(
+    reviewedEvent({ ...card, result: { content: JSON.stringify(stored) } }),
+  ).toBeUndefined();
+  for (const change of [
+    { toolRef: "other" },
+    { scope: "other" },
+    { effect: "read" },
+    { runId: "other" },
+    { threadId: "other" },
+    { toolCallId: "other" },
+  ]) {
+    expect(
+      reviewedEvent({ ...card, action: { ...card.action, ...change } }),
+    ).toBeUndefined();
+  }
+  expect(eventOf(JSON.parse(JSON.stringify(output)))).toBeUndefined();
+  expect(eventOf({ event })).toBeUndefined();
+  expect(eventOf(withEvent({ isError: true }, event))).toBeUndefined();
 });
 
 test("personal approval forwards the exact side effect once and continues its original AG-UI tool result after service restart", async () => {

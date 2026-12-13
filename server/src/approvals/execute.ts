@@ -8,6 +8,7 @@ import {
   PluginRefusedError,
 } from "../plugins/plugin-store/model";
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
+import { eventOf, withEvent } from "./event";
 import { confirmedAddition, confirmedAdditionIds } from "./grist-add";
 import { confirmedUpdate, isConfirmedUpdate } from "./grist-update";
 import { mailOf, withMail } from "./mail";
@@ -247,6 +248,8 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
     if (result.isError) throw withMail(new Error(result.text), mail);
     const content = deps.answer(result);
     if (mail) return withMail({ content }, mail);
+    const event = eventOf(result);
+    if (event) return withEvent({ content }, event);
     const added = confirmedAdditionIds(result);
     if (added) return confirmedAddition({ content }, added);
     return isConfirmedUpdate(result) ? confirmedUpdate({ content }) : content;

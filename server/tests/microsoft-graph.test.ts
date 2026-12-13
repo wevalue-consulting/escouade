@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { eventOf } from "../src/approvals/event";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import {
   callTool,
@@ -573,6 +574,44 @@ describe("l'agenda", () => {
     expect(fake.requests.length).toBe(before);
   });
 
+  test("#1270, seul un 201 avec le lien du bon événement produit un reçu privé", async () => {
+    const id = "AAMkAg+v/5==";
+    const host = "outlook.office365.com";
+    const webLink = `https://${host}/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`;
+    let status = 201;
+    let returnedId = id;
+    const graph = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ id: returnedId, webLink }, { status }),
+    });
+    try {
+      const create = () =>
+        callTool({ url: graph.url.origin, token: "test" }, "create_event", {
+          subject: "Point budget",
+          start: "2026-12-08T09:00:00Z",
+          end: "2026-12-08T09:30:00Z",
+          attendees: [],
+        });
+      const result = await create();
+      expect(eventOf(result)).toEqual({ id, host });
+      expect(eventOf(JSON.parse(JSON.stringify(result)))).toBeUndefined();
+      for (status of [200, 202, 302]) {
+        const unknown = await create();
+        expect(eventOf(unknown)).toBeUndefined();
+        expect(unknown.isError).toBe(false);
+        expect(unknown.text).toContain("Vérifiez votre agenda");
+        expect(unknown.text).not.toContain("Event created");
+        expect(unknown.text).not.toContain(webLink);
+      }
+      status = 201;
+      returnedId = "autre";
+      expect(eventOf(await create())).toBeUndefined();
+    } finally {
+      graph.stop(true);
+    }
+  });
+
   test("crée une invitation dans le calendrier de la personne, en UTC", async () => {
     const result = await callTool(alice, "create_event", {
       subject: "Point budget",
@@ -583,6 +622,8 @@ describe("l'agenda", () => {
       teams: true,
     });
     expect(result.isError).toBe(false);
+    // Le domaine de test ne fournit aucune preuve de lien Outlook.
+    expect(eventOf(result)).toBeUndefined();
     const created = fake.createdEvents.at(-1);
     expect(created?.owner).toBe("alice");
     expect(created?.body).toMatchObject({

@@ -825,6 +825,11 @@ test("Littoral : après le refus de l'invitation, le créneau sans invité a son
     .closest("summary")!;
   expect(first.textContent).not.toContain("maelle@");
   expect(second.textContent).not.toContain("maelle@");
+  // L'ancien « Event created. » seul ne fournit pas de reçu.
+  expect(view.queryByRole("link")).toBeNull();
+  expect(
+    view.getByText("Vérifiez votre agenda avant de réessayer."),
+  ).toBeTruthy();
   expect(view.queryByRole("radio")).toBeNull();
   const user = userEvent.setup({ document });
   await user.tab();
@@ -843,6 +848,86 @@ const accordAgenda = {
   consumedAt: "2026-12-13T10:02:00Z",
   result: { content: "Event created." },
 };
+const recuOutlook = {
+  ...accordAgenda,
+  result: { event: { host: "outlook.office365.com", id: "AAMkAA==" } },
+};
+
+for (const groupe of [false, true]) {
+  test(`#1270, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`, async () => {
+    serving([recuOutlook]);
+    const view = draw(
+      <ApprovalScopeContext.Provider value={eventScope}>
+        {groupe ? (
+          <PendingApprovals toolCallIds={["agenda-call"]} />
+        ) : (
+          <InlineApproval toolCallId="agenda-call" fallback={null} />
+        )}
+      </ApprovalScopeContext.Provider>,
+    );
+    const link = await view.findByRole("link", { name: "Ouvrir dans Outlook" });
+    expect(link.getAttribute("href")).toBe(
+      "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D",
+    );
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.closest("details")).toBeNull();
+    expect(view.getByText("Événement créé.")).toBeTruthy();
+    expect(view.queryByText(/Vérifiez votre agenda/)).toBeNull();
+    const summary = view
+      .getByText("Création sans invité autorisée")
+      .closest("summary")!;
+    expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+    const user = userEvent.setup({ document });
+    await user.tab();
+    expect(document.activeElement).toBe(link);
+    await user.tab();
+    expect(document.activeElement).toBe(summary);
+    expect(view.queryByRole("radio")).toBeNull();
+  });
+}
+
+test("#1270, seules les créations confirmées du bon fil ont un lien", async () => {
+  const refus = { ...recuOutlook, decision: "deny", consumedAt: null };
+  const variations = [
+    refus,
+    { ...recuOutlook, consumedAt: null },
+    { ...recuOutlook, result: { ...recuOutlook.result, error: "Incertain" } },
+    { ...recuOutlook, result: { event: { id: "id", host: "autre.test" } } },
+    { ...recuOutlook, action: { ...recuOutlook.action, scope: "autre" } },
+    { ...recuOutlook, action: { ...recuOutlook.action, effect: "read" } },
+  ];
+  const scope = {
+    ...eventScope,
+    tools: new Map(
+      variations.map((_, i) => [String(i), "mcp__microsoft-365__create_event"]),
+    ),
+  };
+  serving([
+    ...variations.map((r, i) => ({
+      ...r,
+      id: String(i),
+      action: { ...r.action, toolCallId: String(i) },
+    })),
+    {
+      ...recuOutlook,
+      id: "autre",
+      action: { ...recuOutlook.action, toolCallId: "0", threadId: "ailleurs" },
+    },
+  ]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={scope}>
+      <PendingApprovals toolCallIds={[...scope.tools.keys()]} />
+    </ApprovalScopeContext.Provider>,
+  );
+  await view.findByText("Création sans invité refusée");
+  expect(view.queryByRole("link")).toBeNull();
+  expect(view.queryByText("Événement créé.")).toBeNull();
+  expect(
+    view.getAllByText("Vérifiez votre agenda avant de réessayer."),
+  ).toHaveLength(2);
+});
+
 for (const [cas, variation] of [
   ["résultat absent", { result: null }],
   ["erreur de création", { result: { error: "Échec" } }],

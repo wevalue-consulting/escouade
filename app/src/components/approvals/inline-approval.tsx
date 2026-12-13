@@ -5,10 +5,14 @@ import {
   GRIST_UPDATE,
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
-import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
+import {
+  MICROSOFT_EVENT,
+  outlookEventUrl,
+} from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { isMailDraft, ownApprovalTool } from "@openbot/shared/tool-name";
+import { IconExternalLink } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -348,25 +352,66 @@ function eventDecision({
 }
 
 function EventReview({ request }: { request: ApprovalRequest }) {
+  const tabHint = useId();
+  if (!useSessionView()) return null;
   const decision = eventDecision(request);
+  // #1270. Le texte du collègue et le résultat brut ne sont pas un reçu.
+  const attempted =
+    request.action.scope === "microsoft-365" &&
+    request.action.effect === "write" &&
+    request.decision === "allow_once" &&
+    request.consumedAt;
+  const href =
+    attempted && request.result?.error === undefined
+      ? outlookEventUrl(request.result?.event)
+      : undefined;
   return (
-    <details className="my-1.5 min-w-0 text-sm">
-      <summary className="cursor-pointer">
-        {decision ? (
-          <>
-            <span className="font-medium">{decision}</span> ·{" "}
-            {t("Relire", "Review")}
-          </>
-        ) : (
-          t("Relire l'événement proposé", "Review the proposed event")
-        )}
-      </summary>
-      <ApprovalDetails
-        args={request.action.args}
-        toolRef={request.action.toolRef}
-        className="mt-1"
-      />
-    </details>
+    <div className="my-1.5 min-w-0 text-sm">
+      {href ? (
+        <p className="flex flex-wrap items-center gap-x-2">
+          <span className="font-medium">
+            {t("Événement créé.", "Event created.")}
+          </span>
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-describedby={tabHint}
+            className="inline-flex min-h-9 items-center gap-1 text-link underline underline-offset-4"
+          >
+            {t("Ouvrir dans Outlook", "Open in Outlook")}
+            <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+          </a>
+          <span id={tabHint} className="sr-only">
+            {t("Nouvel onglet", "New tab")}
+          </span>
+        </p>
+      ) : attempted ? (
+        <p>
+          {t(
+            "Vérifiez votre agenda avant de réessayer.",
+            "Check your calendar before trying again.",
+          )}
+        </p>
+      ) : null}
+      <details>
+        <summary className="cursor-pointer">
+          {decision ? (
+            <>
+              <span className="font-medium">{decision}</span> ·{" "}
+              {t("Relire", "Review")}
+            </>
+          ) : (
+            t("Relire l'événement proposé", "Review the proposed event")
+          )}
+        </summary>
+        <ApprovalDetails
+          args={request.action.args}
+          toolRef={request.action.toolRef}
+          className="mt-1"
+        />
+      </details>
+    </div>
   );
 }
 

@@ -11,6 +11,7 @@ import type {
   GristAddOutcome,
   GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
+import type { EventReceipt } from "@openbot/shared/microsoft-event";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
@@ -300,6 +301,7 @@ export type ApprovalResult = {
   /** #663 : refus du déploiement, définitif même si la clôture a été interrompue. */
   deploymentRefusal?: true;
   mail?: MailReceipt;
+  event?: EventReceipt;
   content: string;
   error?: string;
   gristUpdate?: GristUpdateOutcome;
