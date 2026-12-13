@@ -229,6 +229,7 @@ pouvoir lire toutes les tables, y compris le registre. Aucun export n'est activ√
 set -euo pipefail
 umask 077
 : "${PGHOST:?}" "${PGPORT:?}" "${PGUSER:?}" "${PGDATABASE:?}" "${DESTINATAIRE_AGE:?}"
+export PGHOST PGPORT PGUSER PGDATABASE
 mountpoint -q -- "${DEPOT:?}"
 lot=$(mktemp -d "$DEPOT/escouade-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
 cd "$lot"
@@ -267,6 +268,7 @@ traitements sur l'ensemble concern√© avant les copies.
 ```bash
 set -euo pipefail
 : "${PGHOST:?}" "${PGPORT:?}" "${PGUSER:?}" "${PROPRIETAIRE:?}" "${IDENTITE_AGE:?}"
+export PGHOST PGPORT PGUSER
 test "$(sha256sum base.age)" = "${EMPREINTE:?}  base.age"
 createdb --no-password --template=template0 --owner="$PROPRIETAIRE" escouade_reprise
 age -d -i "$IDENTITE_AGE" base.age |
