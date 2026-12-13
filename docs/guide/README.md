@@ -47,6 +47,9 @@ indirect peut passer inaperçu et une règle peut permettre de créer un brouill
 Même sans rappel, revérifiez les droits avant l’envoi, surtout après une interruption.
 Pour une réponse Outlook, vérifiez aussi les adresses dans le brouillon ouvert dans Outlook.
 
+Pour préparer la réunion suivante, [retrouvez le compte rendu dans Docs](agents.md#préparer-la-réunion-suivante-avec-le-compte-rendu-de-docs)
+ou [travaillez sur les pièces autorisées](agents.md#préparer-une-bilatérale-sur-pièces).
+
 ## État du produit
 
 Escouade est en cours de construction. Chaque page signale ce qui est **disponible** et ce qui est
