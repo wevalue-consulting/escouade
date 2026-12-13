@@ -923,6 +923,45 @@ la carte avant de donner votre accord. Rouvrez l'unique événement dans votre a
 contrôlez la réception de l'invitation chez Marc seulement si vous l'avez invité. Reprenez
 le bilan dans ce sujet sans relancer l'opération.
 
+## Préparer la réunion suivante avec le compte rendu de Docs
+
+**À l'essai.** Si le compte rendu est déjà dans [Docs](#docs), gardez l'original ouvert.
+Vous pouvez retrouver son lien dans le sujet où vous l'avez créé, depuis **Sujets**.
+Vérifiez dans votre agenda la date de la prochaine réunion, les personnes attendues et la
+dernière séance tenue. Une réunion annulée peut être plus récente que le bon compte rendu.
+
+Avec l'**Assistant général** connecté à Docs, ouvrez **Nouveau sujet**. Précisez le dossier
+et l'horaire, surtout si deux réunions portent le même nom. Par exemple, pour reprendre le
+[comité Atlas](#après-la-réunion-du-compte-rendu-aux-échéances) du 8 décembre, vous pouvez écrire
+
+> Préparez ma bilatérale Atlas du 15 décembre à 9 h avec Marc. La séance du 11 a été annulée.
+> Retrouvez dans Docs le compte rendu du 8 décembre. En cas de doute, demandez-moi lequel
+> retenir et attendez ma réponse. Proposez ici un ordre du jour, les décisions prises,
+> les actions à vérifier et les points à trancher. Donnez le lien de la source et citez
+> les passages utiles. Ne créez, ne partagez et n'envoyez rien.
+
+Si une carte propose plusieurs réunions, vérifiez l'option cochée avant de confirmer.
+Par exemple, choisissez **9 h avec Marc** pour Atlas, puis confirmez avec le bouton du
+même nom. Si aucune réponse ne convient, choisissez **Répondre autre chose…**.
+
+Ouvrez le lien cité dans le support. Comparez l'adresse dans Docs à celle de l'original,
+puis relisez la décision. Dans l'exemple, à 00:58, seuls deux services sont retenus.
+Si le compte rendu est une sous-page, indiquez au collègue le document parent et
+demandez-lui d'en consulter les sous-pages. Si la source reste introuvable ou inaccessible,
+demandez un extrait autorisé et [travaillez sur pièces](#préparer-une-bilatérale-sur-pièces).
+
+Ajoutez les échanges et pièces autorisés du même dossier depuis cette séance. Demandez au
+collègue de citer ce qui a changé. Si un courriel propose un troisième service, cette
+proposition reste à trancher tant qu'aucune décision ne la confirme.
+Quand vous avez vérifié le support, vous pouvez en demander une copie distincte.
+
+> Créez un nouveau support privé à la racine de Docs avec le texte relu et le lien du
+> compte rendu. Aucun partage ni envoi.
+
+Sur la carte **Créer un document dans Docs**, vérifiez **À la racine de Docs**, le titre
+et le contenu affiché. Refusez si la destination diffère. Après accord, rouvrez le support
+dans Docs pour le relire en entier et vérifier le lien du compte rendu.
+
 ## Préparer une bilatérale sur pièces
 
 **À l'essai.** Préparez une seule réunion dans un sujet privé. Si deux invitations portent
