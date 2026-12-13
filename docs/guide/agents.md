@@ -495,6 +495,10 @@ saisie, dans un sujet, dans la conversation d'une tâche confiée comme dans un 
 hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte. » Un lecteur
 d'écran l'annonce sans couper ce qu'il lit (#527, #556).
 
+Pour la carte **Envoyer un courriel**, Escouade ne garde pas votre décision en attente
+quand il vous sait hors ligne. [Vérifiez où en est l'envoi](#courriel-et-coupure-de-réseau)
+avant de confirmer à nouveau.
+
 Dans un sujet ou dans la conversation d'une tâche confiée, un message écrit hors ligne n'est pas
 envoyé : il attend dans la conversation, pâli, marqué « En attente du réseau », et vous pouvez le
 retirer. Il part de lui-même au retour du réseau, même si vous avez ouvert une autre conversation
@@ -2758,6 +2762,18 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
 
+### Courriel et coupure de réseau
+
+Si la carte **Envoyer un courriel** indique que vous êtes hors ligne **avant la validation**,
+attendez le retour du réseau. La reconnexion seule ne déclenche pas l'envoi. Si la demande
+est toujours en attente, relisez le texte, les destinataires et les copies. Pour un lien Docs,
+vérifiez que chaque personne peut encore ouvrir le document. En cas de doute, laissez la
+demande en attente ou choisissez **Refuser**. L'envoi du lien ne donne aucun droit dans Docs.
+
+Si la coupure survient **après votre confirmation**, le serveur a pu recevoir votre accord.
+Vérifiez le reçu dans le fil et, si nécessaire, auprès du service de messagerie avant toute
+nouvelle tentative.
+
 **Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
 En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.
 Une acceptation ne garantit pas que le courriel est arrivé dans la boîte du destinataire.
@@ -2768,8 +2784,8 @@ un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires*
 avant de choisir **Autoriser une fois**.
 
 Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
-En cas d'**envoi incertain**, demandez à votre service de messagerie de vérifier si le message
-est parti avant toute nouvelle tentative.
+En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
+que le premier courriel n'est pas parti.
 
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 Ou : « Lis le contrat joint au message de Bob et dis-moi sa date de fin. »

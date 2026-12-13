@@ -11,12 +11,13 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
-import { isOnline } from "@/lib/online";
-import type { MailReceipt } from "@/lib/plugins/recu-courriel";
+import { isOnline, watchOnline } from "@/lib/online";
+import { type MailReceipt, SEND_MAIL } from "@/lib/plugins/recu-courriel";
 export type ApprovalDecision =
   | "allow_once"
   | "allow_conversation"
@@ -191,8 +192,12 @@ function isGristWrite({ action }: ApprovalInboxData["requests"][number]) {
 
 type ApprovalRequest = ApprovalInboxData["requests"][number];
 
+function connected() {
+  return isOnline() && onlineManager.isOnline();
+}
+
 function canReadGrist() {
-  return isOnline() && onlineManager.isOnline() && focusManager.isFocused();
+  return connected() && focusManager.isFocused();
 }
 
 function suspendGrist(inbox: ApprovalInboxData) {
@@ -345,10 +350,39 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ),
     staleTime: Number.POSITIVE_INFINITY,
   });
-// Ne jamais laisser TanStack mettre un choix Grist en file. Le contrôle
+// #1257 : au chargement hors ligne, TanStack peut encore se croire en ligne.
+// Écouter aussi le navigateur pour ne pas manquer le retour du réseau.
+function watchMailConnection(change: () => void) {
+  const browser = watchOnline(change);
+  const manager = onlineManager.subscribe(change);
+  return () => {
+    browser();
+    manager();
+  };
+}
+
+const ignoreConnection = () => () => {};
+const alwaysOnline = () => true;
+
+export function useMailDecisionPaused(request?: ApprovalRequest) {
+  const pendingMail =
+    request?.status === "pending" && request.action.toolRef === SEND_MAIL;
+  return !useSyncExternalStore(
+    pendingMail ? watchMailConnection : ignoreConnection,
+    pendingMail ? connected : alwaysOnline,
+    alwaysOnline,
+  );
+}
+
+export function mailDecisionBlocked(request: ApprovalRequest) {
+  return request.action.toolRef === SEND_MAIL && !connected();
+}
+
+// Ne jamais laisser TanStack mettre un choix Grist ou courriel en file. Le contrôle
 // dans la mutation couvre une coupure entre le clic et le départ du POST.
 export function decisionNetwork(request?: ApprovalRequest) {
-  return request && isGristWrite(request)
+  return request &&
+    (isGristWrite(request) || request.action.toolRef === SEND_MAIL)
     ? { networkMode: "always" as const, retry: false as const }
     : {};
 }
@@ -359,6 +393,23 @@ export function decideApproval(
   decision: ApprovalDecision,
   request?: ApprovalRequest,
 ) {
+  if (request?.action.toolRef === SEND_MAIL) {
+    const current = cache
+      .getQueryData<ApprovalInboxData>(approvalsKey)
+      ?.requests.find((item) => item.id === id);
+    if (
+      request.id !== id ||
+      current?.status !== "pending" ||
+      current.action.toolRef !== SEND_MAIL ||
+      !connected()
+    )
+      throw new Error(
+        t(
+          "Vérifiez la demande de courriel en ligne avant de confirmer.",
+          "Review the email request online before confirming.",
+        ),
+      );
+  }
   if (request && isGristWrite(request)) {
     const current = cache
       .getQueryData<ApprovalInboxData>(approvalsKey)

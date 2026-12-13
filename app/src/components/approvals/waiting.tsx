@@ -8,7 +8,7 @@ import {
   IconMessageQuestion,
   IconX,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -54,6 +54,8 @@ import {
   approvalInboxOptions,
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
+  mailDecisionBlocked,
+  useMailDecisionPaused,
 } from "@/lib/approvals";
 import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
@@ -62,6 +64,17 @@ import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+
+export function MailDecisionPaused() {
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t(
+        "Hors ligne. À la reconnexion, relisez le courriel et confirmez votre choix.",
+        "You're offline. Review the email and confirm your choice when you're back online.",
+      )}
+    </p>
+  );
+}
 
 export function GristSuspended() {
   return (
@@ -288,6 +301,19 @@ export function ApprovalDetails({
   );
 }
 
+function useRequestDecision(request: WaitingRequest) {
+  const cache = useQueryClient();
+  const decision = useMutation(
+    decideApprovalMutationOptions(cache, undefined, request),
+  );
+  const paused = useMailDecisionPaused(request) && !decision.isPending;
+  const decide = (choice: ApprovalDecision) => {
+    if (mailDecisionBlocked(request)) return;
+    decision.mutate({ id: request.id, choice });
+  };
+  return { decision, decide, paused };
+}
+
 /**
  * An action waiting on a decision, decided on the row's own footer line, in from the edge by the
  * icon and its gap so the buttons line up with the text, as a task's and an item's do beside it.
@@ -299,10 +325,9 @@ function RequestRow({
   request: WaitingRequest;
   botName: string;
 }) {
-  const decision = useMutation(
-    decideApprovalMutationOptions(queryClient, undefined, request),
-  );
+  const { decision, decide, paused } = useRequestDecision(request);
   if (request.gristSuspended) return <GristSuspended />;
+  if (paused) return <MailDecisionPaused />;
   const words = approvalWords(request.action);
   return (
     <Item size="sm">
@@ -341,16 +366,14 @@ function RequestRow({
         <ItemFooter className="flex-wrap justify-start pl-11">
           <Button
             disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({ id: request.id, choice: "handled" })
-            }
+            onClick={() => decide("handled")}
             size="sm"
           >
             {t("Je l'ai fait moi-même", "I did it myself")}
           </Button>
           <Button
             disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
+            onClick={() => decide("deny")}
             size="sm"
             variant="outline"
           >
@@ -361,12 +384,7 @@ function RequestRow({
         <ItemFooter className="flex-wrap justify-start pl-11">
           <Button
             disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({
-                id: request.id,
-                choice: "allow_once",
-              })
-            }
+            onClick={() => decide("allow_once")}
             size="sm"
           >
             {t("Autoriser une fois", "Allow once")}
@@ -375,12 +393,7 @@ function RequestRow({
             <>
               <Button
                 disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_conversation",
-                  })
-                }
+                onClick={() => decide("allow_conversation")}
                 size="sm"
                 variant="outline"
               >
@@ -388,12 +401,7 @@ function RequestRow({
               </Button>
               <Button
                 disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_always",
-                  })
-                }
+                onClick={() => decide("allow_always")}
                 size="sm"
                 variant="outline"
               >
@@ -403,7 +411,7 @@ function RequestRow({
           ) : null}
           <Button
             disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
+            onClick={() => decide("deny")}
             size="sm"
             variant="outline"
           >
@@ -633,14 +641,11 @@ function AnswerDialog({
  * nobody allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const decision = useMutation(
-    decideApprovalMutationOptions(queryClient, undefined, request),
-  );
+  const { decision, decide, paused } = useRequestDecision(request);
   if (request.gristSuspended) return <GristSuspended />;
+  if (paused) return <MailDecisionPaused />;
   const words = approvalWords(request.action);
   const handOff = request.action.policy?.behaviour === "hand_off";
-  const decide = (choice: ApprovalDecision) =>
-    decision.mutate({ id: request.id, choice });
   const action = words.action.charAt(0).toUpperCase() + words.action.slice(1);
   return (
     <BoardRow

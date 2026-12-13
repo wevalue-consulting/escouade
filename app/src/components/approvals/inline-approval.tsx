@@ -29,6 +29,7 @@ import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalDetails,
   GristSuspended,
+  MailDecisionPaused,
 } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
@@ -37,6 +38,7 @@ import {
   TranscriptionsDuFil,
 } from "@/components/channels/relire-transcription";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { useNewestDecision } from "@/components/decisions/newest-decision";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
@@ -45,7 +47,9 @@ import {
   approvalInboxOptions,
   decideApproval,
   decisionNetwork,
+  mailDecisionBlocked,
   recheckGristApproval,
+  useMailDecisionPaused,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
@@ -381,6 +385,13 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
   );
 }
 
+// Garder la place de la carte dans le fil : ses chiffres et Entrée ne
+// doivent jamais passer à une demande plus ancienne pendant la coupure.
+function PausedMailCard({ createdAt }: { createdAt: string }) {
+  useNewestDecision(useId(), true, { approval: true, createdAt });
+  return <MailDecisionPaused />;
+}
+
 export function InlineApproval({
   approvalId,
   toolCallId,
@@ -477,6 +488,11 @@ export function InlineApproval({
   const { entered, onTransitionEnd } = useEntrance();
   const active = useSessionView();
   const pending = active && Boolean(pendingId) && !request?.gristSuspended;
+  const mailPaused =
+    useMailDecisionPaused(request) &&
+    pending &&
+    !answered &&
+    !(decision.isPending && decision.variables.id === pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -501,7 +517,11 @@ export function InlineApproval({
   }));
   const bubble = useBubbleClaim(
     bubbleId,
-    pending && Boolean(request) && notYetExplained && !bubbleClosed,
+    pending &&
+      !mailPaused &&
+      Boolean(request) &&
+      notYetExplained &&
+      !bubbleClosed,
   );
   /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
@@ -526,6 +546,8 @@ export function InlineApproval({
   }, [bubble]);
   if (!active) return null;
   if (request?.gristSuspended) return <GristSuspended />;
+  if (mailPaused && request)
+    return <PausedMailCard createdAt={request.createdAt} />;
   // Seul forCall a vérifié la correspondance entre cet appel et la carte.
   const warnAboutWorkbook =
     !approvalId &&
@@ -629,7 +651,8 @@ export function InlineApproval({
               }
               pickFirst={false}
               onSubmit={(value) => {
-                if (session !== outboxSession()) return;
+                if (session !== outboxSession() || mailDecisionBlocked(request))
+                  return;
                 decision.mutate({
                   id: request.id,
                   choice: value as ApprovalDecision,
