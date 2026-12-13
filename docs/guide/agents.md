@@ -499,6 +499,10 @@ saisie, dans un sujet, dans la conversation d'une tâche confiée comme dans un 
 hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte. » Un lecteur
 d'écran l'annonce sans couper ce qu'il lit (#527, #556).
 
+Si vous gardez un groupe ouvert pendant une coupure, Escouade actualise le fil au retour
+de la connexion. Vous pouvez lire les réponses arrivées entre-temps sans recharger la page.
+Le texte encore dans la zone de saisie reste un brouillon.
+
 Pour la carte **Envoyer un courriel**, Escouade ne garde pas votre décision en attente
 quand il vous sait hors ligne. [Vérifiez où en est l'envoi](#courriel-et-coupure-de-réseau)
 avant de confirmer à nouveau.

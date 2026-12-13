@@ -7,7 +7,11 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -25,6 +29,7 @@ import {
   botLifecycleKeys,
 } from "@/lib/bot-lifecycle/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { groupKeys, groupQueryOptions } from "@/lib/groups";
 import { refreshNotificationPermission } from "@/lib/notifications/permission";
 import { forgetReplies, replyTiming } from "@/lib/notifications/reply-notice";
 import { closeDesktop, launchDesktop } from "./desktop-notifications.fixture";
@@ -274,6 +279,51 @@ test.each([
       await settle();
       expect(calls).toEqual(code === 4401 ? ["/api/me"] : []);
       expect(departures).toBe(expected);
+    } finally {
+      stop();
+      queryClient.clear();
+    }
+  },
+);
+
+test.each(["réouverture", "resync"])(
+  "un groupe ouvert au repos retrouve les réponses manquées à la %s",
+  async (signal) => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const { socket } = await openPage({ queryClient });
+    const initial = { messages: [], people: [], bots: [] };
+    queryClient.setQueryData(groupKeys.detail("ouvert"), initial);
+    queryClient.setQueryData(groupKeys.detail("ferme"), initial);
+    const group = new QueryObserver(queryClient, groupQueryOptions("ouvert"));
+    const stop = group.subscribe(() => {});
+    try {
+      const calls: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (path: RequestInfo | URL, init?: RequestInit) => {
+          calls.push(`${init?.method ?? "GET"} ${path}`);
+          return Response.json({
+            ...initial,
+            messages: ["Compte rendu", "Échéances"].map((text) => ({
+              text,
+              status: "completed",
+              agentId: "collegue",
+            })),
+          });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      if (signal === "réouverture") socket.onopen?.(new Event("open"));
+      else socket.say({ resync: true });
+      await settle();
+      expect(calls).toEqual(["GET /api/groups/ouvert"]);
+      expect(
+        group.getCurrentResult().data?.messages.map((item) => item.text),
+      ).toEqual(["Compte rendu", "Échéances"]);
+      expect(
+        queryClient.getQueryState(groupKeys.detail("ferme"))?.isInvalidated,
+      ).toBe(false);
     } finally {
       stop();
       queryClient.clear();
