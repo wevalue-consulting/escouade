@@ -1176,7 +1176,9 @@ test("#1049 et #1244, le document créé reste distinct des dépôts refusé, à
   );
   for (const appel of view.getAllByText("Créer un document")) {
     await user.click(appel);
-    expect(appel.closest("details")?.querySelector("a")).toBeFalsy();
+    const volet = appel.closest("details")!;
+    expect(volet.open).toBe(true);
+    expect(volet.querySelectorAll("a")).toHaveLength(0);
   }
   await user.click(ligne);
   expect(ligne.closest("details")?.open).toBe(true);
@@ -1295,16 +1297,15 @@ test("#1282, seule l'instance confirmée par le serveur permet d'ouvrir l'enfant
     ...demande,
     action: { ...demande.action, docsOrigin },
   });
-  expect(confirmationSuite(demande, documentCree)?.documentUrl).toBeUndefined();
-  for (const autre of [
-    "https://docs.autre.test",
-    "http://localhost:8072",
-    `${origine}/docs`,
+  for (const ancienne of [
+    demande,
+    avecOrigine("https://docs.autre.test"),
+    avecOrigine("http://localhost:8072"),
+    avecOrigine(`${origine}/docs`),
   ]) {
-    expect(confirmationSuite(avecOrigine(autre), documentCree)).toEqual({
-      label: "Document créé",
-      documentUrl: undefined,
-    });
+    const confirmation = confirmationSuite(ancienne, documentCree);
+    expect(confirmation?.label).toBe("Document créé");
+    expect(confirmation!.documentUrl).toBeUndefined();
   }
   const accord = avecOrigine(origine);
   expect(confirmationSuite(accord, documentCree)?.documentUrl).toBe(
@@ -1319,7 +1320,7 @@ test("#1282, seule l'instance confirmée par le serveur permet d'ouvrir l'enfant
     documentCree.replace(origine, "https://autre.test"),
     documentCree.replace(parentId, itemId),
   ])
-    expect(confirmationSuite(accord, contenu)?.documentUrl).toBeUndefined();
+    expect(confirmationSuite(accord, contenu)).toBeUndefined();
 });
 
 test("#1049, une affirmation seule ou un reçu incohérent ne prouve pas le dépôt", () => {
