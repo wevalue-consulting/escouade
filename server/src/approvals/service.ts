@@ -776,9 +776,12 @@ export function createApprovalService(
           complete: async (output) => {
             // Le magasin transmet une exception interne, jamais le texte
             // ou la forme JSON d'une réponse du fournisseur.
+            const mail = mailOf(output);
             const failure =
               (action.toolRef === GRIST_UPDATE ||
-                action.toolRef === GRIST_ADD) &&
+                action.toolRef === GRIST_ADD ||
+                (action.toolRef === "messagerie/send_mail" &&
+                  mail?.outcome === "not_sent")) &&
               output instanceof ApprovalRefusedError
                 ? output
                 : undefined;
@@ -787,7 +790,6 @@ export function createApprovalService(
               (typeof output === "string" ? output : JSON.stringify(output));
             if (content === undefined)
               throw new ApprovalRefusedError(personError("approval.no_result"));
-            const mail = mailOf(output);
             await store.saveResult(action.actorId, request.id, {
               content,
               ...(failure ? { error: content } : {}),

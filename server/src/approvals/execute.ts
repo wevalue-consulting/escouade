@@ -240,7 +240,7 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       if (error instanceof GristWriteRefusal)
         throw new ApprovalRefusedError(error.message, error.outcome);
       if (error instanceof PluginRefusedError)
-        throw new ApprovalRefusedError(error.message);
+        throw withMail(new ApprovalRefusedError(error.message), mailOf(error));
       throw error;
     }
     const mail = mailOf(result);

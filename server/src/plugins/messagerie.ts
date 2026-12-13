@@ -2252,6 +2252,8 @@ export async function callTool(
   args: Record<string, unknown>,
   environment: Environment = process.env,
 ): Promise<McpCallResult> {
+  // Seul le connecteur sait si le refus précède la remise au transport.
+  let avantSmtp = toolName === "send_mail";
   try {
     const configuration = configurationOuRefus(environment);
     if (!TOOLS.some((tool) => tool.name === toolName))
@@ -2328,6 +2330,7 @@ export async function callTool(
         if ("fait" in faite) return faite.fait;
         return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
       }
+      avantSmtp = false;
       return await sendMail(configuration, acces, args);
     } catch (error) {
       if (error instanceof Arret) throw error;
@@ -2338,7 +2341,11 @@ export async function callTool(
     }
   } catch (error) {
     if (error instanceof Arret) {
-      if (error.refus) throw new PluginRefusedError(error.message, null);
+      if (error.refus)
+        throw withMail(
+          new PluginRefusedError(error.message, null),
+          avantSmtp ? notSentMail() : undefined,
+        );
       return { text: error.message, isError: true, truncated: false };
     }
     throw error;

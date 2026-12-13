@@ -2821,9 +2821,11 @@ describe("le reçu SMTP après validation (#1241)", () => {
   for (const refuse of [
     "authentification SMTP",
     "domaine retiré avant consommation",
+    "accès retiré du coffre",
   ] as const) {
     test(`${refuse} : non envoyé, aucune adresse et aucun transfert`, async () => {
       const auth = refuse === "authentification SMTP";
+      const withdrawn = refuse === "accès retiré du coffre";
       const before = messagerie.recus.length;
       const connections = messagerie.connexionsSmtp();
       const authentications = messagerie.authentificationsSmtp();
@@ -2844,7 +2846,9 @@ describe("le reçu SMTP après validation (#1241)", () => {
         );
         if (!card) throw new Error("carte attendue");
         await service.decide(bertrandId, card.id, "allow_once");
-        if (!auth) process.env.MESSAGERIE_DOMAINES = "autre.test";
+        if (withdrawn)
+          expect(await retirerAccesMessagerie(vault, bertrandId)).toBe(true);
+        else if (!auth) process.env.MESSAGERIE_DOMAINES = "autre.test";
         const messages: string[] = [];
         await service.resume(bertrandId, card.id, {
           validate: (action) =>
@@ -2858,7 +2862,9 @@ describe("le reçu SMTP après validation (#1241)", () => {
         expect(messages[0]).toContain(
           auth
             ? "La messagerie a refusé l'accès"
-            : "domaines de l'organisation",
+            : withdrawn
+              ? "Aucun accès à la messagerie"
+              : "domaines de l'organisation",
         );
         expect(messages[0]).not.toContain(password);
         expect(messagerie.connexionsSmtp()).toBe(connections + Number(auth));
@@ -2870,7 +2876,7 @@ describe("le reçu SMTP après validation (#1241)", () => {
         const receipt = (await restored.inbox(bertrandId)).requests.find(
           (row) => row.id === card.id,
         );
-        expect(Boolean(receipt?.consumedAt)).toBe(auth);
+        expect(Boolean(receipt?.consumedAt)).toBe(auth || withdrawn);
         expect(receipt).toMatchObject({
           status: "completed",
           result: { mail: { outcome: "not_sent", accepted: [], rejected: [] } },
@@ -2880,12 +2886,18 @@ describe("le reçu SMTP après validation (#1241)", () => {
             (row) => row.id === card.id,
           ),
         ).toBe(false);
-        if (auth) {
+        if (auth || withdrawn) {
           const last = (await trail()).findLast(
             (row) =>
               row.eventType === "mcp.call_failed" &&
               (row.payload as { tool?: string }).tool === "send_mail",
           );
+          expect(last?.payload).toMatchObject({
+            actor: bertrandId,
+            failure: expect.stringContaining(
+              withdrawn ? "Aucun accès" : "La messagerie a refusé",
+            ),
+          });
           expect(
             (last?.payload as { identifiers: unknown } | undefined)
               ?.identifiers,
@@ -2899,6 +2911,39 @@ describe("le reçu SMTP après validation (#1241)", () => {
       }
     });
   }
+
+  test("sans coffre, l'appel direct clôt la carte sans connexion ni nouvel essai", async () => {
+    const turn = inConversation("send_mail", ENVOI);
+    const connections = messagerie.connexionsSmtp();
+    expect((await settled(callIn(turn))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [card] = await cardsFor(turn);
+    if (!card) throw new Error("carte attendue");
+    await service.decide(aliceId, card.id, "allow_once");
+    installerCoffreMessagerie(null);
+    try {
+      expect((await settled(callIn(turn))).error).toBeInstanceOf(
+        PluginRefusedError,
+      );
+    } finally {
+      installerCoffreMessagerie(vault);
+    }
+    const restored = createApprovalService(createApprovalStore(database));
+    expect(
+      (await restored.inbox(aliceId)).requests.find(
+        (row) => row.id === card.id,
+      ),
+    ).toMatchObject({
+      status: "completed",
+      result: {
+        error: expect.stringContaining("Le coffre de la messagerie"),
+        mail: { outcome: "not_sent", accepted: [], rejected: [] },
+      },
+    });
+    await expect(callIn(turn)).rejects.toThrow("Le coffre de la messagerie");
+    expect(messagerie.connexionsSmtp()).toBe(connections);
+  });
 
   for (const [outcome, to, cc, accepted, rejected] of [
     ["partial", [BOB], [REFUSEE, BOB], [BOB], [REFUSEE]],
