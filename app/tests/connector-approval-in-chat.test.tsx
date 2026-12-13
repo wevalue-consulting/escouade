@@ -2124,7 +2124,7 @@ test("avant l'envoi direct, comparer les décisions et les copies avec la source
   await user.keyboard("{Enter}");
   const dialog = await view.findByRole("dialog");
   const lecteur = within(dialog);
-  const adresses = lecteur.getByRole("region", { name: "Adresses de l’envoi" });
+  const adresses = lecteur.getByRole("region", { name: "Adresses de l'envoi" });
   expect(
     within(adresses).getByText("Destinataires").nextElementSibling?.textContent,
   ).toBe("idriss@example.test");

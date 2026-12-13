@@ -548,7 +548,7 @@ export function RelireTranscription({
           <section
             aria-label={
               diffusion.envoi
-                ? t("Adresses de l’envoi", "Email addresses")
+                ? t("Adresses de l'envoi", "Email addresses")
                 : t("Adresses du brouillon", "Draft addresses")
             }
             // biome-ignore lint/a11y/noNoninteractiveTabindex: la liste des adresses peut défiler au clavier.
