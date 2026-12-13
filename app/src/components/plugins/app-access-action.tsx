@@ -102,7 +102,7 @@ export function appAccessSentence(
             `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`,
           )
         : t(
-            `Votre connexion à ${name} doit être reconnectée.`,
+            `Reconnectez votre compte ${name} pour continuer.`,
             `Your ${name} connection needs reconnecting.`,
           );
     case "shared_not_connected":

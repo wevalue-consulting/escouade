@@ -2434,6 +2434,26 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
 Exemple : « Cherche le planning du projet Pivot dans Fichiers, et dépose le compte rendu d'hier dans
 le même dossier. »
 
+### Le compte rendu est dans Docs, la copie manque dans Fichiers
+
+Si vous refusez la copie dans Fichiers, le document déjà créé dans Docs reste en place.
+Lisez les deux lignes du fil séparément. **Document créé** confirme la création dans Docs.
+**Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
+pour retrouver le lien du compte rendu.
+
+Après une coupure, rouvrez le même sujet. Vérifiez le compte rendu sous son parent dans
+Docs et cherchez la copie dans le dossier prévu de Fichiers. Si vous ne pouvez pas vérifier
+l'un des deux dépôts, attendez avant de relancer une action.
+
+Si la copie manque et que vous souhaitez maintenant la déposer, demandez uniquement cette étape.
+
+> Déposez une copie texte du même compte rendu dans le dossier « Comité Atlas » de Fichiers
+> après mon accord. Ne touchez pas à Docs.
+
+Vérifiez le chemin, les accès et le texte sur la nouvelle carte. Refusez toute nouvelle
+création dans Docs. Quand la ligne indique **Fichier déposé**, ouvrez la copie dans
+Fichiers. Si l'aperçu est indisponible, téléchargez-la pour relire son contenu.
+
 ## Lire un fichier texte dans Google Drive
 
 Demandez par exemple « Lis ce CSV jusqu'à la dernière ligne, puis donne-moi le total ». Le collègue

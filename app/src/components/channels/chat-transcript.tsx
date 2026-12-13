@@ -2020,14 +2020,16 @@ const ToolCallBody = memo(function ToolCallBody({
         {drawn ?? (
           <InlineApproval
             toolCallId={toolCallId}
-            fallback={
+            toolResult={result}
+            fallback={(confirmation) => (
               <ServerToolLine
                 args={args}
+                confirmation={confirmation}
                 name={name}
                 place={{ toolCallId, latest }}
                 result={result}
               />
-            }
+            )}
           />
         )}
       </ToolPlaceContext.Provider>
@@ -2148,19 +2150,21 @@ const ToolRow = memo(function ToolRow({
 export function ServerToolLine({
   name,
   args,
+  confirmation,
   result,
   place,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
   args?: string;
+  confirmation?: string;
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
 }) {
   const running = result === undefined;
   const named = readToolName(name, running);
-  const { label } = named;
+  const label = confirmation ?? named.label;
   const folders = useContext(FolderNamesContext);
   // #1095 : sans carte privée rattachée à cet appel, même une réponse
   // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.

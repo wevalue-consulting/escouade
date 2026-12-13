@@ -72,8 +72,10 @@ export type ApprovalInboxData = {
     createdAt: string;
     /** When the person (or a rule) decided it; null while it waits. */
     decidedAt?: string | null;
+    consumedAt?: string | null;
     decision?: ApprovalDecision | null;
     result?: {
+      error?: string;
       gristUpdate?: GristUpdateOutcome;
       gristAdd?: GristAddOutcome;
       gristAddedIds?: number[];
