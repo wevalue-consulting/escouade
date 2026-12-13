@@ -624,7 +624,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   return {
     ...base,
     kind: "connector",
-    ...(name === MICROSOFT_EVENT_TOOL && outcome.output
+    ...(name === MICROSOFT_EVENT_TOOL && "output" in outcome
       ? { output: forDisplay(outcome.output), verbatim: true }
       : {}),
     ...(detail ? { detail } : {}),
