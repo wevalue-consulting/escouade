@@ -73,7 +73,7 @@ import {
   SEND_MAIL,
   SEND_MAIL_TOOL,
 } from "@/lib/plugins/recu-courriel";
-import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
+import { confirmationSuite, ecritureSuite } from "@/lib/plugins/recu-suite";
 import { MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
@@ -532,7 +532,9 @@ export function InlineApproval({
   approvalId?: string;
   toolCallId?: string;
   toolResult?: string;
-  fallback: ReactNode | ((confirmation?: string) => ReactNode);
+  fallback:
+    | ReactNode
+    | ((confirmation: ReturnType<typeof confirmationSuite>) => ReactNode);
 }) {
   const cache = useQueryClient();
   const inbox = useQuery(approvalInboxOptions());
@@ -864,7 +866,7 @@ export function InlineApproval({
       ) : typeof fallback === "function" ? (
         fallback(
           active && !inbox.isError && request
-            ? recuSuite(request, toolResult)
+            ? confirmationSuite(request, toolResult)
             : undefined,
         )
       ) : (

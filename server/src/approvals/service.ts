@@ -1398,17 +1398,8 @@ function linksToDocs(action: ApprovalAction, origin: string | undefined) {
   });
 }
 
-/**
- * #1049. Lien de consultation pour départager deux parents homonymes.
- * Le connecteur a lu titre et accès avant la carte. Ne rien reconstruire à
- * partir du texte du modèle ou de l'adresse enregistrée. Celle-ci sert
- * uniquement à écarter une demande d'une autre instance.
- */
-function suiteDestinationUrl(
-  action: ApprovalAction,
-  args: unknown,
-  origins: SuiteOrigins,
-) {
+/** L'adresse enregistrée sert seulement à vérifier l'instance configurée. */
+function suiteOrigin(action: ApprovalAction, origins: SuiteOrigins) {
   const docs = action.toolRef === "lasuite-docs/create_document";
   if (!docs && action.toolRef !== "lasuite-drive/upload_file") return;
   const origin = docs ? origins.docsOrigin : origins.driveOrigin;
@@ -1424,6 +1415,23 @@ function suiteDestinationUrl(
     target.url !== origin + (docs ? DOCS_API_PATH : DRIVE_API_PATH)
   )
     return;
+  return { origin, docs, target };
+}
+
+/**
+ * #1049. Lien de consultation pour départager deux parents homonymes.
+ * Le connecteur a lu titre et accès avant la carte. Ne rien reconstruire à
+ * partir du texte du modèle ou de l'adresse enregistrée. Celle-ci sert
+ * uniquement à écarter une demande d'une autre instance.
+ */
+function suiteDestinationUrl(
+  action: ApprovalAction,
+  args: unknown,
+  origins: SuiteOrigins,
+) {
+  const instance = suiteOrigin(action, origins);
+  if (!instance) return;
+  const { docs, origin } = instance;
   const shown = args as Record<string, unknown> | null;
   if (!shown) return;
   const id = documentIdSegment(docs ? shown.parentId : shown.folderId);
@@ -1438,6 +1446,30 @@ function suiteDestinationUrl(
   )
     return;
   return docs ? documentLink(origin, id) : itemLink(origin, id, true);
+}
+
+/**
+ * #1282. Le reçu peut concerner un enfant ou un document à la racine.
+ * La boîte privée confirme uniquement l'origine. Le résultat de l'outil
+ * reste dans le fil où la personne a demandé la création.
+ */
+function docsReceiptOrigin(request: ApprovalRecord, origins: SuiteOrigins) {
+  const { action, decision, result } = request;
+  if (
+    request.status !== "completed" ||
+    !request.consumedAt ||
+    decision !== "allow_once" ||
+    action.effect !== "write" ||
+    !result ||
+    typeof result.content !== "string" ||
+    !result.content ||
+    result.error !== undefined ||
+    result.deploymentRefusal
+  )
+    return;
+  const instance = suiteOrigin(action, origins);
+  if (instance?.docs && instance.target.effect === "write")
+    return instance.origin;
 }
 
 function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
@@ -1461,6 +1493,7 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
   );
   const mail = reviewedMail(request, args);
   const event = reviewedEvent(request);
+  const docsOrigin = docsReceiptOrigin(request, origins);
   const destination =
     request.status === "pending" && request.decision === null
       ? suiteDestinationUrl(action, args, origins)
@@ -1494,6 +1527,7 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
       args,
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
       ...(destination ? { suiteDestinationUrl: destination } : {}),
+      ...(docsOrigin ? { docsOrigin } : {}),
       ...(request.status === "pending" &&
       linksToDocs(action, origins.docsOrigin)
         ? { linksToDocs: true }

@@ -128,7 +128,9 @@ const CONFIGURATION = fake.environment();
 const tokenUrls: string[] = [];
 
 const approvals = createApprovalStore(database);
-const service = createApprovalService(approvals);
+const service = createApprovalService(approvals, undefined, undefined, {
+  docsOrigin: fake.docsOrigin,
+});
 /** Les demandes que ce fichier a fait valider : chacune a mis une reprise en file (#327). */
 const validees: string[] = [];
 async function autoriserUneFois(owner: string, id: string) {
@@ -568,6 +570,13 @@ describe("créer un document passe par la personne, à chaque fois", () => {
       continue: async () => undefined,
     });
     expect(fake.created).toHaveLength(1);
+    // #1282. Même après un succès sur le service configuré, la carte porte
+    // l'ancienne adresse du catalogue. Elle ne peut pas certifier un lien.
+    const receipt = (await service.inbox(aliceId)).requests.find(
+      (row) => row.id === request.id,
+    );
+    expect(receipt?.status).toBe("completed");
+    expect(receipt?.action).not.toHaveProperty("docsOrigin");
     expect(fake.created[0]).toMatchObject({
       owner: "alice",
       title: "Compte rendu Pivot.md",

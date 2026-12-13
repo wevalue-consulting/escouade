@@ -109,6 +109,8 @@ export type ApprovalInboxData = {
       linksToDocs?: boolean;
       /** Lien de consultation calculé par le serveur pour un parent déjà vérifié. */
       suiteDestinationUrl?: string;
+      /** Instance Docs actuelle vérifiée par le serveur après création. */
+      docsOrigin?: string;
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {

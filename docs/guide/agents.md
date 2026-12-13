@@ -870,7 +870,10 @@ opération recensée. Sélectionnez une ligne pour revenir à sa carte. Vous pou
 aussi utiliser Tab puis Entrée. Cette consultation ne relance aucune opération.
 
 Par exemple, si le document a été créé et l'invitation refusée, ouvrez la carte
-**Docs** pour retrouver le compte rendu. Le refus concerne uniquement la création
+**Docs** puis choisissez **Ouvrir le document dans Docs**. Le lien ouvre le compte
+rendu dans un nouvel onglet. Avant le dépôt, le lien de la carte ouvre le parent.
+Si le lien manque après le dépôt, cherchez le titre dans Docs avant de réessayer.
+Le refus concerne uniquement la création
 dans l'agenda. Si le serveur a accepté le courriel, vérifiez sa réception dans la
 boîte prévue. En cas de résultat manquant ou incertain, vérifiez directement dans
 l'application avant de recommencer.

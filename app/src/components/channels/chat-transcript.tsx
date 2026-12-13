@@ -33,6 +33,7 @@ import {
   IconBox,
   IconChevronDown,
   IconClock,
+  IconExternalLink,
   IconFile,
   IconRefresh,
   IconX,
@@ -125,7 +126,11 @@ import {
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
-import { depotDansFil } from "@/lib/plugins/recu-suite";
+import {
+  type confirmationSuite,
+  depotDansFil,
+  ecritureSuite,
+} from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -2308,14 +2313,15 @@ export function ServerToolLine({
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
   args?: string;
-  confirmation?: string;
+  confirmation?: ReturnType<typeof confirmationSuite>;
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
 }) {
   const running = result === undefined;
   const named = readToolName(name, running);
-  const label = confirmation ?? named.label;
+  const label = confirmation?.label ?? named.label;
+  const creationDocs = ecritureSuite(name) === "lasuite-docs/create_document";
   const folders = useContext(FolderNamesContext);
   // #1095 : sans carte privée rattachée à cet appel, même une réponse
   // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.
@@ -2479,7 +2485,18 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
-      ) : shown && name === MICROSOFT_EVENT_TOOL ? (
+      ) : creationDocs && confirmation?.documentUrl ? (
+        <a
+          className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
+          href={confirmation.documentUrl}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {t("Ouvrir le document dans Docs", "Open the document in Docs")}
+          <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+          <span className="sr-only">{t(" (nouvel onglet)", " (new tab)")}</span>
+        </a>
+      ) : shown && (name === MICROSOFT_EVENT_TOOL || creationDocs) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>

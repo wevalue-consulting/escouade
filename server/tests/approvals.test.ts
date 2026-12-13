@@ -863,6 +863,82 @@ for (const [serverId, toolName, origin, parent, path] of [
   });
 }
 
+test("#1282 · seule une création Docs confirmée sur l’instance actuelle reçoit son origine", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const service = (docsOrigin?: string) =>
+    serviceModule.createApprovalService(store, undefined, undefined, {
+      docsOrigin,
+    });
+  const target = {
+    serverId: "lasuite-docs",
+    toolName: "create_document",
+    url: `${origin}/external_api/v1.0`,
+    effect: "write",
+  };
+  const row = await store.open(
+    approvalAction({
+      ...candidate,
+      scope: target.serverId,
+      toolRef: "lasuite-docs/create_document",
+      args: { parentId: crypto.randomUUID() },
+      target,
+      continuation: { ...context, args: { docsOrigin: "https://autre.test" } },
+    }),
+  );
+  const receipt = async (instance = service(origin)) =>
+    (await instance.inbox("owner")).requests[0];
+  expect((await receipt())?.action).not.toHaveProperty("docsOrigin");
+  await store.decide("owner", row.id, "allow_once");
+  await store.consume("owner", row.id, row.action.actionDigest);
+  const success = { content: "Contenu privé du reçu" };
+  await store.saveResult("owner", row.id, success);
+  expect((await receipt())?.action).not.toHaveProperty("docsOrigin");
+  await store.finish("owner", row.id);
+  const confirmed = await receipt();
+  expect(confirmed?.action.docsOrigin).toBe(origin);
+  expect(JSON.stringify(confirmed)).not.toContain(success.content);
+  expect(JSON.stringify(confirmed)).not.toContain("https://autre.test");
+  expect((await receipt(service()))?.action).not.toHaveProperty("docsOrigin");
+  expect(
+    (await receipt(service("https://nouvelle.atlas.test")))?.action,
+  ).not.toHaveProperty("docsOrigin");
+  expect((await service(origin).inbox("intruder")).requests).toEqual([]);
+
+  const completed = await store.get("owner", row.id);
+  const { action } = completed;
+  // La racine n'a pas de parent à résoudre.
+  store.list = async () => [{ ...completed, action: { ...action, args: {} } }];
+  expect((await receipt())?.action.docsOrigin).toBe(origin);
+  // Chaque incohérence suffit, même si les autres traces du succès subsistent.
+  const changes: Partial<ApprovalRecord>[] = [
+    { decision: null },
+    { decision: "deny" },
+    { decision: "handled" },
+    { decision: "allow_always" },
+    { decision: "allow_conversation" },
+    { consumedAt: null },
+    { result: null },
+    { result: { ...success, error: "Échec" } },
+    { result: { ...success, deploymentRefusal: true } },
+    { action: { ...action, effect: "read" } },
+    { action: { ...action, scope: "autre" } },
+    { action: { ...action, toolRef: "lasuite-docs/read_document" } },
+    ...[
+      { ...target, url: `${target.url}?autre` },
+      { ...target, effect: "read" },
+      { ...target, toolName: "read_document" },
+      { ...target, serverId: "lasuite-drive" },
+    ].map((target) => ({ action: { ...action, target } })),
+  ];
+  store.list = async () =>
+    changes.map((change) => ({ ...completed, ...change }));
+  const { requests } = await service(origin).inbox("owner");
+  expect(requests).toHaveLength(changes.length);
+  for (const request of requests)
+    expect(request.action).not.toHaveProperty("docsOrigin");
+});
+
 test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divulguer le lien", async () => {
   const store = storeFixture();
   const origin = "https://docs.atlas.test";
