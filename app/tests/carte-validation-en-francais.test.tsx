@@ -37,7 +37,11 @@ import { ServerToolLine } from "@/components/channels/chat-transcript";
 import { ToolActivity } from "@/components/channels/tool-activity";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
-import { depotDansFil, recuSuite } from "@/lib/plugins/recu-suite";
+import {
+  confirmationSuite,
+  depotDansFil,
+  recuSuite,
+} from "@/lib/plugins/recu-suite";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -1099,7 +1103,13 @@ test("#1049 et #1244, le document créé reste distinct des dépôts refusé, à
   autre.action.threadId = "autre";
   const doublon = accordSuite("meme-appel", true);
   serving([
-    accordSuite("docs", true),
+    {
+      ...accordSuite("docs", true),
+      action: {
+        ...accordSuite("docs", true).action,
+        docsOrigin: "http://localhost:8071",
+      },
+    },
     {
       ...accordSuite("refus", false),
       decision: "deny",
@@ -1153,6 +1163,23 @@ test("#1049 et #1244, le document créé reste distinct des dépôts refusé, à
     expect(summary.textContent).not.toMatch(/Atlas|documentId|fileId/);
   const ligne = view.getByText("Dépôt à vérifier");
   const user = userEvent.setup({ document });
+  await user.click(view.getByText("Document créé"));
+  const recuDocs = view.getByText("Document créé").closest("details")!;
+  const lien = within(recuDocs).getByRole("link", {
+    name: /Ouvrir le document dans Docs/,
+  });
+  expect(lien.getAttribute("href")).toBe(
+    `http://localhost:8071/docs/${itemId}/`,
+  );
+  expect(recuDocs.textContent).not.toMatch(
+    /Created|documentId|under:|11111111|66666666/,
+  );
+  for (const appel of view.getAllByText("Créer un document")) {
+    await user.click(appel);
+    const volet = appel.closest("details")!;
+    expect(volet.open).toBe(true);
+    expect(volet.querySelectorAll("a")).toHaveLength(0);
+  }
   await user.click(ligne);
   expect(ligne.closest("details")?.open).toBe(true);
   expect(view.getByText(DEPOT_A_VERIFIER)).toBeTruthy();
@@ -1261,6 +1288,39 @@ test("#1057, le refus et le doute sont aussi expliqués en anglais", () => {
   } finally {
     setLocale("fr");
   }
+});
+
+test("#1282, seule l'instance confirmée par le serveur permet d'ouvrir l'enfant", () => {
+  const demande = accordSuite("docs", true);
+  const origine = "http://localhost:8071";
+  const avecOrigine = (docsOrigin: string) => ({
+    ...demande,
+    action: { ...demande.action, docsOrigin },
+  });
+  for (const ancienne of [
+    demande,
+    avecOrigine("https://docs.autre.test"),
+    avecOrigine("http://localhost:8072"),
+    avecOrigine(`${origine}/docs`),
+  ]) {
+    const confirmation = confirmationSuite(ancienne, documentCree);
+    expect(confirmation?.label).toBe("Document créé");
+    expect(confirmation!.documentUrl).toBeUndefined();
+  }
+  const accord = avecOrigine(origine);
+  expect(confirmationSuite(accord, documentCree)?.documentUrl).toBe(
+    `${origine}/docs/${itemId}/`,
+  );
+  for (const contenu of [
+    documentCree.replace(
+      "Compte rendu",
+      "Document](https://autre.test/) [Compte rendu",
+    ),
+    documentCree.replace(itemId, parentId),
+    documentCree.replace(origine, "https://autre.test"),
+    documentCree.replace(parentId, itemId),
+  ])
+    expect(confirmationSuite(accord, contenu)).toBeUndefined();
 });
 
 test("#1049, une affirmation seule ou un reçu incohérent ne prouve pas le dépôt", () => {

@@ -83,12 +83,16 @@ export function depotAVerifier(
   };
 }
 
-/**
- * #1049. Une validation terminée peut aussi être un refus ou une erreur.
- * La carte privée et le reçu du connecteur doivent concorder. L'adresse du
- * reçu ne sert qu'à la comparaison, aucun lien n'est produit ici.
- */
+/** Le bilan ne reçoit que le libellé, même si le document peut être ouvert. */
 export function recuSuite(
+  demande: ApprovalInboxData["requests"][number],
+  resultat?: string,
+) {
+  return confirmationSuite(demande, resultat)?.label;
+}
+
+/** #1049. La carte privée et le reçu du connecteur doivent concorder. */
+export function confirmationSuite(
   demande: ApprovalInboxData["requests"][number],
   resultat?: string,
 ) {
@@ -149,9 +153,10 @@ export function recuSuite(
   )
     return;
   const chemin = docs ? "/docs/" : "/explorer/items/files/";
+  const adresse = `${origine}${chemin}${id}/`;
   if (
     !lien?.startsWith(docs ? "Created [" : "Uploaded [") ||
-    lien.slice(lien.indexOf("](")) !== `](${origine}${chemin}${id}/)`
+    lien.slice(lien.indexOf("](")) !== `](${adresse})`
   )
     return;
   const args = action.args as Record<string, unknown> | null;
@@ -165,7 +170,12 @@ export function recuSuite(
     emplacement !== (docs ? "under: " : "in folder: ") + parent
   )
     return;
-  return docs
-    ? t("Document créé", "Document created")
-    : t("Fichier déposé", "File uploaded");
+  // #1282. Le texte du reçu sert à comparer. Seule l'instance encore
+  // confirmée par le serveur permet d'ouvrir l'enfant depuis cette carte.
+  return {
+    label: docs
+      ? t("Document créé", "Document created")
+      : t("Fichier déposé", "File uploaded"),
+    documentUrl: docs && action.docsOrigin === origine ? adresse : undefined,
+  };
 }
