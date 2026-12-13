@@ -6,6 +6,7 @@ import {
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { attachmentUrl, VTT_MIME } from "@openbot/shared/attachments";
 import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -13,6 +14,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -38,6 +40,10 @@ import { settleReactWork } from "./settle-react-work";
  * browser step's card was drawn in the conversation all along.
  */
 
+// #1052. Deux transcriptions du même fil donnent des consignes différentes.
+const littoral = "b94d2767-1659-443b-a524-e8552b31b3cf";
+const archives = "168dc452-b21f-4016-a56f-dc89118e7ec2";
+const lectures: string[] = [];
 const originalFetch = globalThis.fetch;
 const CALL = "call-invite";
 let inbox: unknown[] = [];
@@ -57,6 +63,21 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (
+        [attachmentUrl(littoral), attachmentUrl(archives)].includes(
+          url.pathname,
+        )
+      ) {
+        const consigne =
+          url.pathname === attachmentUrl(littoral)
+            ? "Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation."
+            : "Je suis la seule destinataire du compte rendu complet.";
+        if (init?.method !== "HEAD")
+          lectures.push(`${init?.method} ${url.pathname}`);
+        return new Response(`WEBVTT\n\n01:36.000 --> 01:42.000\n${consigne}`, {
+          headers: { "Content-Type": VTT_MIME },
+        });
+      }
       if (init?.method === "POST" && url.pathname.endsWith("/decision")) {
         decisions.push({
           path: url.pathname,
@@ -87,6 +108,7 @@ afterEach(() => {
   inbox = [];
   inboxFailure = false;
   decisions.length = 0;
+  lectures.length = 0;
   firstDecision = undefined;
   setLocale("en");
 });
@@ -1674,3 +1696,154 @@ for (const [scope, tool, locale, digit, done] of [
     expect(decisions).toEqual([sent, sent]);
   });
 }
+
+function transcription(id: string, filename: string): Message {
+  return {
+    id,
+    role: "user",
+    content: [
+      {
+        type: "document",
+        source: { type: "url", value: attachmentUrl(id) },
+        metadata: { attachmentId: id, filename },
+      },
+    ],
+  };
+}
+
+async function brouillon(
+  pieces: Message[],
+  scope = "messagerie",
+  reponse = false,
+) {
+  setLocale("fr");
+  const demande = (threadId: string, adresse: string) => ({
+    id: `brouillon-${threadId}`,
+    status: "pending",
+    createdAt: "2026-12-12T10:00:00Z",
+    action: {
+      threadId,
+      toolCallId: CALL,
+      toolRef: `${scope}/create_draft`,
+      scope,
+      args: {
+        subject: "Compte rendu",
+        to: [adresse],
+        cc: ["zoe@example.test"],
+        body: "Bonsoir",
+        ...(reponse ? { replyToMessageId: "AB12" } : {}),
+      },
+      policy: { behaviour: "ask", closed: true },
+    },
+  });
+  await updateInbox([
+    demande("thread-2", "autre-fil@example.test"),
+    demande("thread-1", "idriss@example.test"),
+  ]);
+  return draw([
+    ...pieces,
+    { id: "cr", role: "assistant", content: "Voici le compte rendu." },
+    { id: "suite", role: "user", content: "Préparez le courriel." },
+    {
+      id: "proposition",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: CALL,
+          type: "function",
+          function: {
+            name: `mcp__${scope}__create_draft`,
+            arguments: JSON.stringify({ to: ["appel-brut@example.test"] }),
+          },
+        },
+      ],
+    },
+  ]);
+}
+
+test("depuis le brouillon, comparer au clavier les adresses de la carte au passage choisi sans donner son accord", async () => {
+  const view = await brouillon([transcription(littoral, "littoral.vtt")]);
+  const card = within(
+    await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  const bouton = await card.findByRole("button", {
+    name: "Comparer avec littoral.vtt",
+  });
+  expect(lectures).toEqual([]);
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  const lecteur = within(await view.findByRole("dialog"));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      lecteur.getByLabelText("Citation ou extrait"),
+    ),
+  );
+  const debut = lecteur.getByLabelText("Début du passage");
+  await user.type(debut, "01:36{Enter}");
+  await lecteur.findByText("Un passage retrouvé");
+  expect(lecteur.getByText(/réservé à Idriss et à Paul/)).toBeTruthy();
+  expect(lecteur.getByText("Destinataires")).toBeTruthy();
+  expect(lecteur.getByText("idriss@example.test")).toBeTruthy();
+  expect(lecteur.getByText("En copie")).toBeTruthy();
+  expect(lecteur.getByText("zoe@example.test")).toBeTruthy();
+  expect(lecteur.queryByText(/autre-fil|appel-brut/)).toBeNull();
+  expect(lecteur.queryByRole("radio")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(card.queryByRole("radio", { checked: true })).toBeNull();
+  expect(decisions).toEqual([]);
+  expect(lectures).toEqual([
+    `GET ${attachmentUrl(littoral)}`,
+    `GET ${attachmentUrl(littoral)}`,
+  ]);
+});
+
+test("Outlook, la personne choisit une transcription antérieure sans lecture automatique de la plus récente", async () => {
+  const view = await brouillon(
+    [
+      transcription(littoral, "littoral.vtt"),
+      transcription(archives, "archives.vtt"),
+    ],
+    "microsoft-365",
+  );
+  const card = within(
+    await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  await card.findByRole("button", { name: "Comparer avec archives.vtt" });
+  expect(lectures).toEqual([]);
+  fireEvent.click(
+    await card.findByRole("button", { name: "Comparer avec littoral.vtt" }),
+  );
+  const lecteur = within(await view.findByRole("dialog"));
+  await lecteur.findByText(/réservé à Idriss et à Paul/);
+  expect(lectures).toEqual([`GET ${attachmentUrl(littoral)}`]);
+  // Seul le même identifiant d'appel dans l'autre fil reste en attente.
+  await updateInbox(inbox.slice(0, 1));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+  expect(view.queryByText("autre-fil@example.test")).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+test("la carte sans pièce du fil ne propose aucune comparaison", async () => {
+  const view = await brouillon([]);
+  await view.findByLabelText("Détails du brouillon");
+  expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+  expect(lectures).toEqual([]);
+});
+
+test("une réponse Outlook ne présente pas les adresses proposées comme destinataires", async () => {
+  const view = await brouillon(
+    [transcription(littoral, "littoral.vtt")],
+    "microsoft-365",
+    true,
+  );
+  await view.findByRole("button", {
+    name: "Relire la transcription littoral.vtt",
+  });
+  await view.findByText("Destinataires proposés (ignorés par Outlook)");
+  expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+  expect(lectures).toEqual([]);
+});

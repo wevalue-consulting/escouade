@@ -804,6 +804,29 @@ La demande propose de rédiger un brouillon dans le fil. Elle ne modifie pas les
 collègue IA. Vérifiez les extraits dans la transcription avant de décider du dépôt dans
 Docs, des destinataires ou des échéances à inscrire dans l'agenda.
 
+### Vérifier les destinataires avant d'enregistrer un brouillon
+
+Si le collègue demande votre accord pour créer un brouillon dans Messagerie ou
+Microsoft 365, vous pouvez relire une transcription depuis la carte dans le fil.
+Choisissez le nom du fichier SRT ou VTT de la réunion. Seules les pièces déjà chargées
+dans le fil apparaissent. Si la réunion est ancienne, remontez le fil pour afficher
+sa pièce jointe, puis revenez à la carte.
+
+Dans **Citation ou extrait**, recherchez « compte rendu » ou indiquez un horaire
+dans **Début du passage**. Comparez les consignes avec **Destinataires** et **En copie**
+dans la même fenêtre. Au clavier, utilisez Entrée pour ouvrir la transcription
+et Échap pour revenir à la carte. La relecture ne donne aucun accord.
+
+Dans le [cas fictif Littoral](relecture-reunion.md), à `01:36`, le compte rendu complet
+est réservé à Idriss et à Paul, même si Paul était absent. Si Zoé figure en copie,
+choisissez **Refuser** et demandez un nouveau brouillon. Seul un extrait pourra lui être
+adressé après validation. La transcription ne précise pas qui doit le valider.
+
+La comparaison reste indisponible pour une réponse Outlook, si les destinataires
+manquent ou si l'aperçu risque d'être incomplet. Vérifiez les adresses dans votre
+messagerie avant l'envoi. Si le message contient un lien vers Docs, contrôlez aussi
+les droits de chaque lecteur dans Docs.
+
 ### Nora, secrétaire de séance dans une collectivité
 
 Dans [Collègues IA](#créer-un-collègue-ia), créez **Nora**. Copiez ce texte dans **Consignes**.

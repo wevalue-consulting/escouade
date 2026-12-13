@@ -1,3 +1,4 @@
+import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import {
   GRIST_ADD,
   GRIST_ADD_TOOL,
@@ -28,6 +29,10 @@ import { GristReview } from "@/components/approvals/grist-review";
 import { ApprovalDetails } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import {
+  RelireTranscription,
+  TranscriptionsDuFil,
+} from "@/components/channels/relire-transcription";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
@@ -46,7 +51,7 @@ import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
 import { locale, t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalPhrase } from "@/lib/i18n/tool-words";
+import { approvalDetails, approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
@@ -213,6 +218,65 @@ function EventReview({ request }: { request: ApprovalRequest }) {
         className="mt-1"
       />
     </details>
+  );
+}
+
+// #1052. Ne reprendre que les adresses de l'aperçu de la boîte de
+// validations. Les arguments de l'appel du modèle ne font pas foi.
+function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
+  const pieces = useContext(TranscriptionsDuFil);
+  const { args, toolRef } = action;
+  if (
+    !pieces?.length ||
+    !args ||
+    typeof args !== "object" ||
+    Array.isArray(args)
+  )
+    return null;
+  const champs = new Map(Object.entries(args));
+  const to = champs.get("to");
+  const cc = champs.get("cc");
+  // Les destinataires d'une réponse viennent du message d'origine.
+  // Au plafond de la carte, une adresse ou un champ peut manquer.
+  if (
+    (toolRef === "microsoft-365/create_draft" &&
+      champs.get("replyToMessageId") != null) ||
+    champs.size >= APPROVAL_CARD_ENTRIES ||
+    !Array.isArray(to) ||
+    !to.length ||
+    [to, cc].some(
+      (v) =>
+        v !== undefined &&
+        (!Array.isArray(v) ||
+          v.length >= APPROVAL_CARD_ENTRIES ||
+          v.some((a) => typeof a !== "string" || !a.trim())),
+    )
+  )
+    return null;
+  const diffusion = approvalDetails({ to, cc }, toolRef);
+  return (
+    <div className="space-y-1 px-4 pb-3 text-sm">
+      <p>
+        {t(
+          "Comparer les destinataires avec une transcription du fil",
+          "Compare recipients with a transcript in this conversation",
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {pieces.map(({ source, nom }, index) => (
+          <RelireTranscription
+            key={source.id}
+            source={source}
+            nom={
+              pieces.some((p) => p.nom === nom && p.source.id !== source.id)
+                ? `${nom} (${index + 1})`
+                : nom
+            }
+            diffusion={diffusion}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -396,6 +460,15 @@ export function InlineApproval({
               />
             ) : null}
             <DecisionCard
+              afterDetails={
+                toolCallId &&
+                !approvalId &&
+                isMailDraft(request.action.toolRef) &&
+                scope?.tools.get(toolCallId) ===
+                  `mcp__${request.action.toolRef.replace("/", "__")}` ? (
+                  <ComparerDiffusion key={request.id} action={request.action} />
+                ) : null
+              }
               answer={
                 answered
                   ? {

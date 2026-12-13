@@ -66,6 +66,7 @@ export function DecisionCard({
   title,
   caption,
   children,
+  afterDetails,
   options,
   other,
   answer,
@@ -83,6 +84,8 @@ export function DecisionCard({
   caption?: ReactNode;
   /** What the person needs to decide, between the header and the answers. */
   children?: ReactNode;
+  /** Le lecteur et son dialogue gardent Entrée et les chiffres hors des raccourcis de validation. */
+  afterDetails?: ReactNode;
   options: DecisionOption[];
   /** Offer a last row for words instead of a choice. */
   other?: { placeholder: string };
@@ -397,6 +400,7 @@ export function DecisionCard({
                 {children}
               </div>
             ) : null}
+            {afterDetails}
             {/*
              * Native radios, one group per card, styled as rows: the browser gives them the radio
              * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
