@@ -102,6 +102,7 @@ import {
 } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
+import { websocket } from "../src/channels/socket";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { computerKeyText, seatText } from "../src/computer/computer-key";
@@ -1461,9 +1462,17 @@ describe("Escouade (#633) : la liste d'adresses admises à la connexion", () => 
     args[0] = config;
     args[1] = auth as never;
     args[2] = roleRepository;
+    const hub = createChannelEventHub();
+    args[10] = createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(tag),
+    );
+    args[11] = hub;
     args[12] = auditStore;
+    args[17] = people;
     args[33] = { recorder };
-    return { auth, recorder, app: createApp(...args) };
+    return { auth, recorder, hub, app: createApp(...args) };
   }
 
   /** Un pot de cookies, comme le tient un navigateur. */
@@ -1636,6 +1645,88 @@ describe("Escouade (#633) : la liste d'adresses admises à la connexion", () => 
       .delete(revokedAccess)
       .where(like(revokedAccess.email, `%@${DOMAIN}`));
   });
+
+  // #1265 : le titre peut arriver après le retrait, y compris si le compte
+  // a été rétabli entre-temps. La connexion ouverte reste liée à sa session.
+  for (const retabli of [false, true]) {
+    test(`#1265 : le titre différé arrive à B et ferme la connexion de A après retrait${retabli ? " puis rétablissement" : ""}`, async () => {
+      const server = await boot(configWith());
+      const a = agent(`canal-a-${retabli}`, "11000000000005");
+      const b = agent(`canal-b-${retabli}`, "11000000000006");
+      const sessionA = await signIn(server, a);
+      const sessionB = await signIn(server, b);
+      const idA = await userIdOf(a.email);
+      const idB = await userIdOf(b.email);
+      if (!idA || !idB) throw new Error("Deux comptes sont nécessaires.");
+      const local = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        websocket,
+        fetch: (request, serverBun) =>
+          server.app.fetch(request, { server: serverBun }),
+      });
+      // Comme dans request-trust.integration.test.ts, Bun accepte les
+      // en-têtes d'ouverture en plus des options du navigateur.
+      const Socket = WebSocket as unknown as new (
+        url: string,
+        options: { headers: Record<string, string> },
+      ) => WebSocket;
+      const ouvrir = async (jar: Jar) => {
+        const ws = new Socket(
+          `ws://127.0.0.1:${local.port}/api/channels/events`,
+          {
+            headers: { origin: APP, cookie: jar.header() },
+          },
+        );
+        const ouvert = Promise.withResolvers<void>();
+        const fin = Promise.withResolvers<number>();
+        const titre = Promise.withResolvers<string>();
+        const recus: string[] = [];
+        ws.onopen = () => ouvert.resolve();
+        ws.onerror = () => ouvert.reject(new Error("Ouverture refusée."));
+        ws.onclose = (event) => fin.resolve(event.code);
+        ws.onmessage = (event) => {
+          recus.push(String(event.data));
+          titre.resolve(JSON.parse(String(event.data)).summary);
+        };
+        await ouvert.promise;
+        return {
+          recus,
+          suivant: Promise.race([titre.promise, fin.promise]),
+          fin: fin.promise,
+        };
+      };
+      try {
+        const filA = await ouvrir(sessionA.jar);
+        const filB = await ouvrir(sessionB.jar);
+        await people.revoke(idA, ADMIN);
+        if (retabli) await people.restore(idA);
+        expect(await sessionUser(server, sessionA.jar)).toBeNull();
+        server.hub.deliver({
+          channelId: tag,
+          memberIds: [idA, idB],
+          lastMessage: null,
+          lastMessageAt: null,
+          lastMessageAgentId: null,
+          summary: "Comité du lundi",
+        });
+        expect(await filA.suivant).toBe(4401);
+        expect(filA.recus).toEqual([]);
+        expect(server.hub.connectionCount(idA)).toBe(0);
+        expect(await filB.suivant).toBe("Comité du lundi");
+        expect(server.hub.connectionCount(idB)).toBe(1);
+
+        // Le rôle peut disparaître sans que la session de B soit supprimée.
+        await database.delete(userRoles).where(eq(userRoles.userId, idB));
+        expect(await sessionUser(server, sessionB.jar)).toBe(b.email);
+        server.hub.resyncAll();
+        expect(await filB.fin).toBe(4401);
+        expect(filB.recus).toHaveLength(1);
+      } finally {
+        await local.stop(true);
+      }
+    });
+  }
 
   describe("Escouade (#633) : sans liste d'adresses, rien ne change", () => {
     test("deux personnes du domaine se connectent, et l'extension de l'une répond", async () => {

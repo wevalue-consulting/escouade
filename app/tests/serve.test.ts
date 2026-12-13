@@ -619,6 +619,55 @@ describe("api proxy", () => {
 });
 
 describe("upstream websocket handshake", () => {
+  test.each([
+    ["/api/channels/events", 4401, 4401],
+    ["/api/channels/events", 1000, 1000],
+    ["/api/channels/events", 1013, 1011],
+    ["/api/events", 4401, 1011],
+  ] as const)(
+    "relais du code de fermeture de %s (%i vers %i)",
+    async (path, code, expected) => {
+      const upstream = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(request, server) {
+          if (server.upgrade(request)) return;
+          return new Response("bad upgrade", { status: 400 });
+        },
+        websocket: {
+          message(ws) {
+            ws.close(code, "raison interne");
+          },
+        },
+      });
+      const proxy = await startProxy(upstream.port!);
+      try {
+        const socket = await connectWebSocket(
+          `ws://127.0.0.1:${proxy.port}${path}`,
+          {},
+        );
+        const closed = Promise.withResolvers<CloseEvent>();
+        const timeout = setTimeout(
+          () => closed.reject(new Error("websocket did not close")),
+          1_000,
+        );
+        try {
+          socket.onclose = closed.resolve;
+          socket.send("fermer");
+          const event = await closed.promise;
+          expect(event.code).toBe(expected);
+          expect(event.reason).toBe("");
+        } finally {
+          clearTimeout(timeout);
+          socket.terminate();
+        }
+      } finally {
+        upstream.stop(true);
+        await proxy.stop();
+      }
+    },
+  );
+
   test("an unavailable upstream never opens the downstream", async () => {
     const proxy = await startProxy(await reservePort());
     try {

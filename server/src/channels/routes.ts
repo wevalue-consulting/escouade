@@ -70,7 +70,7 @@ import {
   requireWritableGroup,
   serviceForNewGroup,
 } from "./group-service";
-import { upgradeWebSocket } from "./socket";
+import { subscribeChannelSocket, upgradeWebSocket } from "./socket";
 import {
   currentSubject,
   currentSubjects,
@@ -2022,7 +2022,10 @@ export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
   /** Absent in tests and wherever live updates are not wanted; the routes still work without it. */
-  events?: ChannelEventHub,
+  events?: {
+    hub: ChannelEventHub;
+    maySend(headers: Headers, userId: string): Promise<boolean>;
+  },
   /** Where a channel's removal is written. Absent in tests that do not care about the trail. */
   auditStore?: AuditStore,
   preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
@@ -2277,13 +2280,19 @@ export function createChannelRoutes(
       "/events",
       requireUser,
       upgradeWebSocket((context) => {
-        // Resolved at upgrade, not per message: the connection belongs to whoever authenticated it,
-        // and nothing it later sends can change that.
         const { id: userId } = context.var.actor;
+        // Garder uniquement les justificatifs de l'ouverture, jamais la requête.
+        const headers = new Headers();
+        for (const key of ["cookie", "authorization"]) {
+          const value = context.req.header(key);
+          if (value) headers.set(key, value);
+        }
         let detach = () => {};
         return {
           onOpen: (_event, ws) => {
-            detach = events.register(userId, (payload) => ws.send(payload));
+            detach = subscribeChannelSocket(events.hub, userId, ws, () =>
+              events.maySend(headers, userId),
+            );
           },
           onClose: () => detach(),
           onError: () => detach(),

@@ -18,7 +18,7 @@ export type AuthService = {
   api: {
     getSession: (input: {
       headers: Headers;
-      query?: { disableCookieCache: boolean };
+      query?: { disableCookieCache: boolean; disableRefresh?: boolean };
     }) => Promise<{
       user: {
         id: string;
@@ -55,6 +55,21 @@ export function createRoleRepository(
   };
 }
 
+/** Le rôle de la session, relu aussi pour les connexions persistantes. */
+export async function sessionRole(
+  user: { id: string; role?: OpenBotRole },
+  roleRepository: RoleRepository,
+): Promise<OpenBotRole | undefined> {
+  const roles = user.role
+    ? [user.role]
+    : await roleRepository.rolesForUser(user.id);
+  return roles.includes("admin")
+    ? "admin"
+    : roles.includes("user")
+      ? "user"
+      : undefined;
+}
+
 export function createRequireUser(
   auth: AuthService,
   roleRepository: RoleRepository,
@@ -69,15 +84,7 @@ export function createRequireUser(
       return context.json(personError("auth.sign_in_required"), 401);
     }
 
-    const roles = session.user.role
-      ? [session.user.role]
-      : await roleRepository.rolesForUser(session.user.id);
-    const role = roles.includes("admin")
-      ? "admin"
-      : roles.includes("user")
-        ? "user"
-        : undefined;
-
+    const role = await sessionRole(session.user, roleRepository);
     if (!role) {
       return context.json(personError("auth.no_access"), 403);
     }

@@ -143,7 +143,11 @@ type WebSocketBridge = {
 };
 
 /** Own the upstream before awaiting its handshake, including any immediate welcome frames. */
-function prepareWebSocketBridge(upstream: BunWebSocket, signal: AbortSignal) {
+function prepareWebSocketBridge(
+  upstream: BunWebSocket,
+  signal: AbortSignal,
+  pathname: string,
+) {
   upstream.binaryType = "arraybuffer";
   let downstream: ServerWebSocket<WebSocketBridge> | undefined;
   const pending: (string | ArrayBuffer)[] = [];
@@ -186,7 +190,10 @@ function prepareWebSocketBridge(upstream: BunWebSocket, signal: AbortSignal) {
   }
 
   function onClose(event: CloseEvent) {
-    downstream?.close(event.code === 1000 ? 1000 : 1011);
+    // #1265. Seul le fil des conversations demande une relecture du compte.
+    // Ne jamais relayer le motif interne de fermeture.
+    const recheck = pathname === "/api/channels/events" && event.code === 4401;
+    downstream?.close(event.code === 1000 || recheck ? event.code : 1011);
     dispose();
   }
 
@@ -271,7 +278,11 @@ if (import.meta.main) {
             const upstream = new BunWebSocket(target.replace(/^http/, "ws"), {
               headers: upstreamWebSocketHeaders(request.headers),
             });
-            const bridge = prepareWebSocketBridge(upstream, request.signal);
+            const bridge = prepareWebSocketBridge(
+              upstream,
+              request.signal,
+              url.pathname,
+            );
             if (
               !(await bridge.opened) ||
               upstream.readyState !== BunWebSocket.OPEN
