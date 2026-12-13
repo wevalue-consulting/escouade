@@ -3256,6 +3256,7 @@ repeatHousekeeping(async () => {
  */
 const channelSummaries = {
   database,
+  ecart: ecartDeLaPersonne,
   queue: createWorkQueue(database),
   // The runtime's own store, read without network.
   transcript: threadPlatform,

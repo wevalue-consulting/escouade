@@ -277,6 +277,7 @@ async function nameIt(
 ) {
   await queue.offer({ kind: CHANNEL_SUMMARY_KIND, key: channelId });
   return await summariseClaimedChannels({
+    ecart: async () => null,
     database,
     queue,
     transcript,
@@ -510,6 +511,7 @@ describe("le relevé du titre, distinct du tour", () => {
     });
     const pass = () =>
       summariseClaimedChannels({
+        ecart: async () => null,
         database,
         queue,
         title,

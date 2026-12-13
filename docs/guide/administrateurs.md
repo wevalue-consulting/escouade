@@ -789,6 +789,10 @@ version ignore ces colonnes et ne renseigne plus ces détails.
 **Titres automatiques.** Après une réponse écrite dans le fil, Escouade peut demander
 un titre à partir de la question correspondante. Une demande arrêtée ou échouée sans
 réponse garde son libellé provisoire. Vous pouvez aussi donner un titre au sujet.
+Avant de lire la question puis de demander le titre, Escouade vérifie les droits de la
+personne propriétaire du fil. Si son accès a été retiré ou si elle n'a plus de rôle,
+le sujet garde son libellé provisoire. Si le contrôle est indisponible, la tâche peut
+reprendre plus tard. Un appel déjà commencé peut se terminer.
 Avant chaque appel pour un titre, même une relance, Escouade vérifie le budget de la
 personne propriétaire du fil. Si le plafond est déjà atteint ou ne peut pas être vérifié,
 le sujet garde son libellé provisoire, sans appel ni consommation supplémentaire.

@@ -21,6 +21,7 @@ import {
   channelThreads,
   workItems,
 } from "../db/schema";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
 import { MAX_TITLE_GRAPHEMES, oneLine, plainLine } from "./text";
@@ -52,6 +53,7 @@ export type ThreadTranscript = {
 export type ChannelSummaryOptions = {
   database: Database;
   queue: WorkQueue;
+  ecart: EcartDeLaPersonne;
   transcript: ThreadTranscript;
   title: ChannelTitler;
   /** Who this replica is, for the lease. */
@@ -234,6 +236,7 @@ export async function summariseClaimedChannels(
 type Attempt =
   | "written"
   | "nothing to name it with"
+  | "title access refused"
   | "title budget refused"
   | { readAt: string };
 
@@ -278,6 +281,9 @@ async function summariseOne(
   // No member holds a thread for this channel yet, so there is nothing to read — yet.
   if (!owner) return { readAt: existing.readAt };
 
+  // #1269. La lecture puis le départ du modèle peuvent être séparés par
+  // une attente. Un refus clôt cette tâche. Une panne remonte à la file.
+  if (await options.ecart(owner.userId)) return "title access refused";
   const excerpt = await openingOf(options.transcript, owner);
   if (!excerpt) return { readAt: existing.readAt };
 
@@ -287,6 +293,7 @@ async function summariseOne(
     return "title budget refused";
 
   // Final, unlike the two above: no key or nothing usable does not change a minute later.
+  if (await options.ecart(owner.userId)) return "title access refused";
   const answer = await options.title(excerpt, async (usage) => {
     // Une tentative de titre a sa propre identité, même en cas de refus ou de
     // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
