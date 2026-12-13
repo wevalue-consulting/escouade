@@ -200,14 +200,16 @@ export function createHandoffRunner(options: {
     report: HandoffRunReport,
     work: HandoffWork,
     item: { key: string; attempts: number },
-    reason: string,
+    cause: string | HandoffAccessError,
     startedAt?: number,
   ) => {
+    const blocked = cause instanceof HandoffAccessError;
+    const reason = blocked ? cause.message : cause;
     const kept = await queue.finish({
       kind: HANDOFF_KIND,
       key: item.key,
       owner,
-      reason,
+      ...(blocked ? { reason } : {}),
     });
     if (!kept) {
       report.skipped.push({
@@ -217,7 +219,9 @@ export function createHandoffRunner(options: {
       return;
     }
     report.skipped.push({ key: item.key, reason });
-    await settled(work);
+    // #1264. Le signal de fin envoie au propriétaire la liste de ses travaux.
+    // Ne pas l'envoyer sur une connexion dont l'accès vient d'être retiré.
+    if (!blocked) await settled(work);
     await recordAuditEvent(auditStore, {
       eventType: "agent.handoff_failed",
       targetType: "agent",
@@ -588,13 +592,7 @@ export function createHandoffRunner(options: {
             if (error instanceof HandoffAccessError) {
               ours.delete(item.key);
               if (error.reason !== "unchecked") {
-                await notDelivered(
-                  report,
-                  work,
-                  item,
-                  error.message,
-                  startedAt,
-                );
+                await notDelivered(report, work, item, error, startedAt);
               } else {
                 // Sans réponse de la base, rendre ce relais sans compter d'essai.
                 const released = await queue.release({
@@ -609,7 +607,6 @@ export function createHandoffRunner(options: {
                   key: item.key,
                   reason: released ? error.message : "the lease went elsewhere",
                 });
-                if (released) await settled(work);
               }
               continue;
             }

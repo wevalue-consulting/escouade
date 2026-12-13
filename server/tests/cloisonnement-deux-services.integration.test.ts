@@ -3248,6 +3248,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
     function boucleRelais(ids: string[], verifier = ecart) {
       const signes: string[] = [];
       const remis: string[] = [];
+      const signales: string[] = [];
       const boucle = createHandoffRunner({
         ecart: verifier,
         queue: {
@@ -3262,6 +3263,9 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
             }),
         },
         owner: `${prefixe}-relais`,
+        onSettled: async (travail) => {
+          signales.push(travail.actorId);
+        },
         auditStore,
         sign: (travail) => {
           signes.push(travail.actorId);
@@ -3274,7 +3278,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
           },
         },
       });
-      return { boucle, signes, remis };
+      return { boucle, signes, remis, signales };
     }
 
     for (const { facon, ecarter } of FACONS)
@@ -3284,18 +3288,23 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
           const b = await personne("b");
           const cleA = await confier(a);
           const cleB = await confier(b);
-          const { boucle, signes, remis } = boucleRelais([a.id, b.id]);
+          const { boucle, signes, remis, signales } = boucleRelais([
+            a.id,
+            b.id,
+          ]);
           if (retour) {
             // Les deux réponses sont déjà en file lorsque la personne perd son accès.
             await boucle.sweep();
             expect(remis.sort()).toEqual([a.id, b.id].sort());
             signes.length = 0;
             remis.length = 0;
+            signales.length = 0;
           }
           await ecarter(a.id);
           const rapport = await boucle.sweep();
           expect(signes).toEqual([b.id]);
           expect(remis).toEqual([b.id]);
+          expect(signales).toEqual([b.id]);
           const cle = retour ? `relay:${cleA}` : cleA;
           const raison =
             facon === "plus de rôle"
@@ -3336,13 +3345,17 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
       const a = await personne("a");
       const cle = await confier(a);
       let panne = true;
-      const { boucle, signes, remis } = boucleRelais([a.id], async (id) => {
-        if (panne) throw new Error("lecture impossible");
-        return ecart(id);
-      });
+      const { boucle, signes, remis, signales } = boucleRelais(
+        [a.id],
+        async (id) => {
+          if (panne) throw new Error("lecture impossible");
+          return ecart(id);
+        },
+      );
       await boucle.sweep();
       expect(signes).toEqual([]);
       expect(remis).toEqual([]);
+      expect(signales).toEqual([]);
       expect(await ligneDeFile(HANDOFF_KIND, cle)).toMatchObject({
         attempts: 0,
         claimedBy: null,
@@ -3355,6 +3368,7 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
       await enTete(HANDOFF_KIND, cle);
       await boucle.sweep();
       expect(remis).toEqual([a.id]);
+      expect(signales).toEqual([a.id]);
     });
   });
 
