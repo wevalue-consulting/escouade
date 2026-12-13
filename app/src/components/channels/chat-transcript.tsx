@@ -127,6 +127,7 @@ import {
   asText,
   doneByYou,
   forDisplay,
+  MICROSOFT_EVENT_TOOL,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -2464,6 +2465,10 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
+      ) : shown && name === MICROSOFT_EVENT_TOOL ? (
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {forDisplay(shown)}
+        </p>
       ) : shown ? (
         <Streamdown
           components={markdownComponents}

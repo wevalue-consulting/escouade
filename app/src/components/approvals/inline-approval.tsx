@@ -6,6 +6,7 @@ import {
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
 import {
+  eventId,
   MICROSOFT_EVENT,
   outlookEventUrl,
 } from "@openbot/shared/microsoft-event";
@@ -73,6 +74,7 @@ import {
   SEND_MAIL_TOOL,
 } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
+import { MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
@@ -220,7 +222,7 @@ function forCall(
       matches[0].action.effect === "write"
       ? matches[0]
       : undefined;
-  if (name === "mcp__microsoft-365__create_event")
+  if (name === MICROSOFT_EVENT_TOOL)
     return matches.length === 1 &&
       matches[0]?.action.toolRef === MICROSOFT_EVENT
       ? matches[0]
@@ -361,30 +363,39 @@ function EventReview({ request }: { request: ApprovalRequest }) {
     request.action.effect === "write" &&
     request.decision === "allow_once" &&
     request.consumedAt;
-  const href =
+  const receipt =
     attempted && request.result?.error === undefined
-      ? outlookEventUrl(request.result?.event)
+      ? request.result?.event
       : undefined;
+  const href = outlookEventUrl(receipt);
+  const created = href || (receipt?.host === undefined && eventId(receipt?.id));
   return (
     <div className="my-1.5 min-w-0 text-sm">
-      {href ? (
+      {created ? (
         <p className="flex flex-wrap items-center gap-x-2">
           <span className="font-medium">
             {t("Événement créé.", "Event created.")}
           </span>
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-describedby={tabHint}
-            className="inline-flex min-h-9 items-center gap-1 text-link underline underline-offset-4"
-          >
-            {t("Ouvrir dans Outlook", "Open in Outlook")}
-            <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
-          </a>
-          <span id={tabHint} className="sr-only">
-            {t("Nouvel onglet", "New tab")}
-          </span>
+          {href ? (
+            <>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={tabHint}
+                className="inline-flex min-h-9 items-center gap-1 text-link underline underline-offset-4"
+              >
+                {t("Ouvrir dans Outlook", "Open in Outlook")}
+                <IconExternalLink
+                  aria-hidden="true"
+                  className="size-4 shrink-0"
+                />
+              </a>
+              <span id={tabHint} className="sr-only">
+                {t("Nouvel onglet", "New tab")}
+              </span>
+            </>
+          ) : null}
         </p>
       ) : attempted ? (
         <p>

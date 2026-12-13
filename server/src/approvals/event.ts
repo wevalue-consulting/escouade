@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import {
   type EventReceipt,
+  eventId,
   MICROSOFT_EVENT,
   outlookEventUrl,
 } from "@openbot/shared/microsoft-event";
@@ -55,10 +56,13 @@ function forCall(request: ApprovalRecord, receipt: EventReceipt | undefined) {
     call.toolCallId !== action.toolCallId ||
     call.threadId !== action.threadId ||
     call.runId !== action.runId ||
-    !outlookEventUrl(receipt)
+    !eventId(receipt.id) ||
+    (receipt.host !== undefined && !outlookEventUrl(receipt))
   )
     return;
-  return { id: receipt.id, host: receipt.host };
+  return receipt.host
+    ? { id: receipt.id, host: receipt.host }
+    : { id: receipt.id };
 }
 
 export function eventResult(request: ApprovalRecord, output: unknown) {

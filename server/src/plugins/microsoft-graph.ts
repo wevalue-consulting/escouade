@@ -8,7 +8,7 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
-import { eventReceipt } from "@openbot/shared/microsoft-event";
+import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
 import { productName } from "@openbot/shared/product-name";
 import { z } from "zod";
 import { withEvent } from "../approvals/event";
@@ -1404,27 +1404,28 @@ async function appeler(
       await result.response.body?.cancel().catch(() => {});
       return {
         text: "Microsoft 365 n’a pas confirmé la création de l’événement. Vérifiez votre agenda avant de réessayer.",
-        isError: false,
+        isError: true,
         truncated: false,
       };
     }
     const event = await jsonApresEcriture<{ id?: string; webLink?: string }>(
       result.response,
     );
-    const link = markdownAutolink(event?.webLink);
-    // #1270. Le texte transmis au modèle ne vaut pas confirmation. Seul
-    // le 201 de Graph peut fournir le reçu privé de ce créneau.
+    // Le modèle et la carte utilisent le même reçu. Ne pas recopier une
+    // adresse libre ni un identifiant qui pourrait former un lien Markdown.
+    const receipt = eventReceipt(event?.id, event?.webLink);
+    const link = markdownAutolink(outlookEventUrl(receipt));
     return withEvent(
       {
-        text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
+        text: `Event created${link ? `: ${link}` : ""}${receipt ? ` (id: ${receipt.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
         isError: false,
         truncated: false,
         identifiers: {
-          eventId: event?.id ?? "",
+          eventId: receipt?.id ?? "",
           attendees: capped(people.list),
         },
       },
-      eventReceipt(event?.id, event?.webLink),
+      receipt,
     );
   }
 

@@ -106,10 +106,10 @@ export function eventDetailsFr(
 // du fournisseur, du modèle ou du fil n'est repris comme destination.
 export type EventReceipt = {
   id: string;
-  host: "outlook.office365.com" | "outlook.live.com";
+  host?: "outlook.office365.com" | "outlook.live.com";
 };
 
-function eventId(value: unknown): value is string {
+export function eventId(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length <= 2048 &&
@@ -123,7 +123,8 @@ export function eventReceipt(
   id: unknown,
   webLink: unknown,
 ): EventReceipt | undefined {
-  if (!eventId(id) || typeof webLink !== "string") return;
+  if (!eventId(id)) return;
+  if (typeof webLink !== "string") return { id };
   const item = encodeURIComponent(id);
   for (const host of ["outlook.office365.com", "outlook.live.com"] as const) {
     const origin = `https://${host}`;
@@ -134,6 +135,8 @@ export function eventReceipt(
     )
       return { id, host };
   }
+  // Un 201 avec identifiant suffit à confirmer la création, pas le lien.
+  return { id };
 }
 
 /** Revalider le reçu à la lecture. Ne jamais reprendre les paramètres d'Outlook. */

@@ -574,7 +574,7 @@ describe("l'agenda", () => {
     expect(fake.requests.length).toBe(before);
   });
 
-  test("#1270, seul un 201 avec le lien du bon événement produit un reçu privé", async () => {
+  test("#1270, seul le reçu de création du bon événement donne un lien", async () => {
     const id = "AAMkAg+v/5==";
     const host = "outlook.office365.com";
     const webLink = `https://${host}/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`;
@@ -595,18 +595,29 @@ describe("l'agenda", () => {
         });
       const result = await create();
       expect(eventOf(result)).toEqual({ id, host });
+      expect(result.text).toBe(
+        `Event created: <https://${host}/calendar/item/${encodeURIComponent(id)}> (id: ${id}).`,
+      );
       expect(eventOf(JSON.parse(JSON.stringify(result)))).toBeUndefined();
       for (status of [200, 202, 302]) {
         const unknown = await create();
         expect(eventOf(unknown)).toBeUndefined();
-        expect(unknown.isError).toBe(false);
+        expect(unknown.isError).toBe(true);
         expect(unknown.text).toContain("Vérifiez votre agenda");
         expect(unknown.text).not.toContain("Event created");
         expect(unknown.text).not.toContain(webLink);
+        expect(unknown.text).not.toContain(id);
       }
       status = 201;
       returnedId = "autre";
-      expect(eventOf(await create())).toBeUndefined();
+      const other = await create();
+      expect(eventOf(other)).toEqual({ id: "autre" });
+      expect(other.text).toBe("Event created (id: autre).");
+      returnedId = "[lien](https://ailleurs.example.test/)";
+      const invalid = await create();
+      expect(eventOf(invalid)).toBeUndefined();
+      expect(invalid.text).toBe("Event created.");
+      expect(invalid.identifiers?.eventId).toBe("");
     } finally {
       graph.stop(true);
     }
@@ -622,9 +633,10 @@ describe("l'agenda", () => {
       teams: true,
     });
     expect(result.isError).toBe(false);
-    // Le domaine de test ne fournit aucune preuve de lien Outlook.
-    expect(eventOf(result)).toBeUndefined();
+    // La création est confirmée, mais aucun lien vers le domaine de test.
     const created = fake.createdEvents.at(-1);
+    expect(eventOf(result)).toEqual({ id: created?.id });
+    expect(result.text).not.toContain("https://");
     expect(created?.owner).toBe("alice");
     expect(created?.body).toMatchObject({
       subject: "Point budget",

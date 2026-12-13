@@ -34,6 +34,7 @@ import {
 } from "@/components/approvals/inline-approval";
 import { WaitingForYou } from "@/components/approvals/waiting";
 import { ServerToolLine } from "@/components/channels/chat-transcript";
+import { ToolActivity } from "@/components/channels/tool-activity";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
 import { depotDansFil, recuSuite } from "@/lib/plugins/recu-suite";
@@ -887,6 +888,18 @@ for (const groupe of [false, true]) {
   });
 }
 
+test("#1270, une création confirmée sans lien ne demande pas de recommencer", async () => {
+  serving([{ ...accordAgenda, result: { event: { id: "AAMkAA==" } } }]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={eventScope}>
+      <InlineApproval toolCallId="agenda-call" fallback={null} />
+    </ApprovalScopeContext.Provider>,
+  );
+  expect(await view.findByText("Événement créé.")).toBeTruthy();
+  expect(view.queryByRole("link")).toBeNull();
+  expect(view.queryByText(/réessayer/)).toBeNull();
+});
+
 test("#1270, seules les créations confirmées du bon fil ont un lien", async () => {
   const refus = { ...recuOutlook, decision: "deny", consumedAt: null };
   const variations = [
@@ -894,6 +907,7 @@ test("#1270, seules les créations confirmées du bon fil ont un lien", async ()
     { ...recuOutlook, consumedAt: null },
     { ...recuOutlook, result: { ...recuOutlook.result, error: "Incertain" } },
     { ...recuOutlook, result: { event: { id: "id", host: "autre.test" } } },
+    { ...recuOutlook, result: { event: { id: "" } } },
     { ...recuOutlook, action: { ...recuOutlook.action, scope: "autre" } },
     { ...recuOutlook, action: { ...recuOutlook.action, effect: "read" } },
   ];
@@ -925,7 +939,7 @@ test("#1270, seules les créations confirmées du bon fil ont un lien", async ()
   expect(view.queryByText("Événement créé.")).toBeNull();
   expect(
     view.getAllByText("Vérifiez votre agenda avant de réessayer."),
-  ).toHaveLength(2);
+  ).toHaveLength(3);
 });
 
 for (const [cas, variation] of [
@@ -985,6 +999,46 @@ const enveloppe = (texte: string) =>
     texte,
     "</untrusted_data>",
   ].join("\n");
+for (const groupe of [false, true]) {
+  test(`#1270, l'ancien résultat agenda reste en texte sans lien actif (${groupe ? "groupe" : "fil"})`, () => {
+    serving([]);
+    const name = "mcp__microsoft-365__create_event";
+    const result = JSON.stringify(
+      enveloppe("Event created: <https://autre.test/item/2> (id: 1)."),
+    );
+    const view = draw(
+      groupe ? (
+        <ToolActivity
+          active={false}
+          group={{
+            kind: "tools",
+            id: "g",
+            steps: [
+              {
+                kind: "tool",
+                id: "agenda-call",
+                toolCall: {
+                  id: "agenda-call",
+                  type: "function",
+                  function: { name, arguments: "{}" },
+                },
+                result,
+              },
+            ],
+          }}
+        />
+      ) : (
+        <ServerToolLine name={name} result={result} />
+      ),
+    );
+    for (const summary of view.container.querySelectorAll("summary"))
+      fireEvent.click(summary);
+    expect(view.container.textContent).toContain("(id: 1)");
+    expect(view.container.textContent).not.toContain("CRITICAL");
+    expect(view.container.querySelector("a")).toBeNull();
+  });
+}
+
 const documentCree =
   enveloppe(`Created [Compte rendu Atlas 8 décembre 2026](http://localhost:8071/docs/${itemId}/)
 documentId: ${itemId}

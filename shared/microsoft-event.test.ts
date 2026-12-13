@@ -33,8 +33,11 @@ test("#1270, aucun autre événement, hôte, paramètre ou message libre", () =>
     `${original}&itemid=autre`,
     `${current}#autre`,
     `${current}?retour=ailleurs`,
-  ])
-    expect(eventReceipt(id, value)).toBeUndefined();
+  ]) {
+    const receipt = eventReceipt(id, value);
+    expect(receipt).toEqual({ id });
+    expect(outlookEventUrl(receipt)).toBeUndefined();
+  }
   for (const value of [
     undefined,
     {},

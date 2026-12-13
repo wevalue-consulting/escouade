@@ -419,6 +419,10 @@ test("#1270, seul un reçu du bon appel Outlook consommé est affichable", () =>
     }),
   };
   expect(reviewedEvent(card)).toEqual(event);
+  const reference = { id: event.id };
+  expect(
+    reviewedEvent({ ...card, result: { ...stored, event: reference } }),
+  ).toEqual(reference);
   expect(reviewedEvent({ ...card, status: "approved" })).toBeUndefined();
   expect(reviewedEvent({ ...card, ownerUserId: "other" })).toBeUndefined();
   expect(reviewedEvent({ ...card, consumedAt: null })).toBeUndefined();
