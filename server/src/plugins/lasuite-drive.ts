@@ -9,6 +9,7 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
@@ -1647,9 +1648,19 @@ async function appeler(
       { body: {}, write: true },
     );
     if (!ended.ok) {
+      // #1244. Après le PUT, la réponse peut se perdre alors que le fichier
+      // existe déjà. Seul un refus explicite permet de conclure à l'échec.
+      const refused =
+        ended.status !== undefined &&
+        ended.status >= 400 &&
+        ended.status < 500 &&
+        ended.status !== 408 &&
+        ended.status !== 429;
       return {
         ...failure(
-          `The file was sent, but Drive did not accept it: ${ended.message}`,
+          refused
+            ? `The file was sent, but Drive did not accept it: ${ended.message}`
+            : DEPOT_A_VERIFIER,
         ),
         identifiers,
       };

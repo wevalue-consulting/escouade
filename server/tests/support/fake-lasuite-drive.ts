@@ -104,6 +104,7 @@ export function startFakeLaSuiteDrive(input: {
   const refreshTokens = new Map<string, string>();
   const tokenRequests: URLSearchParams[] = [];
   let minted = 0;
+  let cutUploadAnswer = false;
   let searchOpen = true;
   /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
   let indexedSearch = false;
@@ -489,6 +490,8 @@ export function startFakeLaSuiteDrive(input: {
           : item.title.endsWith(".csv")
             ? "text/csv"
             : "text/plain";
+        // #1244. Le dépôt est confirmé côté service, mais la réponse est coupée.
+        if (cutUploadAnswer) return new Response('{"id":');
         return json(200, summary(item));
       }
 
@@ -637,6 +640,9 @@ export function startFakeLaSuiteDrive(input: {
     tokenRequests,
     issueAccessToken,
     issueRefreshToken,
+    cutUploadAnswer(cut: boolean) {
+      cutUploadAnswer = cut;
+    },
     setSearchOpen(open: boolean) {
       searchOpen = open;
     },

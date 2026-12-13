@@ -2447,9 +2447,14 @@ Lisez les deux lignes du fil séparément. **Document créé** confirme la créa
 **Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
 pour retrouver le lien du compte rendu.
 
-Après une coupure, rouvrez le même sujet. Vérifiez le compte rendu sous son parent dans
-Docs et cherchez la copie dans le dossier prévu de Fichiers. Si vous ne pouvez pas vérifier
-l'un des deux dépôts, attendez avant de relancer une action.
+**Dépôt à vérifier** signifie que la confirmation finale manque. La copie peut déjà être
+dans Fichiers. Rouvrez le même sujet et vérifiez le dossier indiqué sur la carte, ou le
+premier niveau si vous aviez choisi la racine. Si le fichier est là, ouvrez-le ou
+téléchargez-le pour comparer le texte. Si le contenu correspond, vous avez terminé.
+
+Après une coupure, vérifiez aussi le compte rendu sous son parent dans Docs. Fichiers peut
+mettre quelques instants à rendre la copie visible. Au moindre doute sur l'un des deux
+dépôts, attendez avant de relancer une action.
 
 Si la copie manque et que vous souhaitez maintenant la déposer, demandez uniquement cette étape.
 
