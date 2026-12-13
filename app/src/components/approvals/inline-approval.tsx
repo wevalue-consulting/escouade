@@ -328,8 +328,8 @@ function EventReview({ request }: { request: ApprovalRequest }) {
   );
 }
 
-// #1052. Ne reprendre que les adresses de l'aperçu de la boîte de
-// validations. Les arguments de l'appel du modèle ne font pas foi.
+// #1052. Seule la boîte de validations fournit le courriel à comparer.
+// Les arguments de l'appel du modèle ne font pas foi.
 function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
   const pieces = useContext(TranscriptionsDuFil);
   const { args, toolRef } = action;
@@ -360,7 +360,28 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
     )
   )
     return null;
-  const diffusion = approvalDetails({ to, cc }, toolRef);
+  const subject = champs.get("subject");
+  const body = champs.get("body");
+  // Le serveur vérifie l'envoi direct avant de présenter la carte. Un
+  // brouillon, en revanche, peut n'afficher que le début de son texte.
+  if (
+    toolRef === SEND_MAIL &&
+    (typeof subject !== "string" ||
+      !subject.trim() ||
+      typeof body !== "string" ||
+      !body.trim() ||
+      [...champs.keys()].some(
+        (k) => !["to", "cc", "subject", "body"].includes(k),
+      ))
+  )
+    return null;
+  const diffusion = {
+    adresses: approvalDetails({ to, cc }, toolRef),
+    envoi:
+      toolRef === SEND_MAIL
+        ? approvalDetails({ subject, body }, toolRef)
+        : undefined,
+  };
   return (
     <div className="space-y-1 px-4 pb-3 text-sm">
       <p>
@@ -647,7 +668,8 @@ export function InlineApproval({
                   </p>
                 ) : toolCallId &&
                   !approvalId &&
-                  isMailDraft(request.action.toolRef) &&
+                  (isMailDraft(request.action.toolRef) ||
+                    request.action.toolRef === SEND_MAIL) &&
                   scope?.tools.get(toolCallId) ===
                     `mcp__${request.action.toolRef.replace("/", "__")}` ? (
                   <ComparerDiffusion key={request.id} action={request.action} />

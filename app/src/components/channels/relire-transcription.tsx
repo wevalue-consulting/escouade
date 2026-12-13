@@ -404,13 +404,30 @@ export const TranscriptionsDuFil = createContext<
   readonly TranscriptionJointe[] | undefined
 >(undefined);
 
+type Lignes = readonly { label: string; value: string }[];
+
+function LignesDuCourriel({ lignes }: { lignes: Lignes }) {
+  return (
+    <dl className="space-y-1">
+      {lignes.map(({ label, value }) => (
+        <div key={label} className="flex flex-wrap gap-x-2">
+          <dt className="font-medium">{label}</dt>
+          <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function RelireTranscription({
   source,
   nom,
   reponse,
   diffusion,
 }: TranscriptionJointe & {
-  diffusion?: readonly { label: string; value: string }[];
+  diffusion?: { adresses: Lignes; envoi?: Lignes };
   reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
@@ -508,10 +525,15 @@ export function RelireTranscription({
           </DialogTitle>
           {diffusion ? (
             <DialogDescription>
-              {t(
-                "Comparez les adresses du brouillon avec les consignes de diffusion.",
-                "Check the draft addresses against the distribution instructions.",
-              )}
+              {diffusion.envoi
+                ? t(
+                    "Vérifiez les décisions et les destinataires avant l'envoi.",
+                    "Check the decisions and recipients before sending.",
+                  )
+                : t(
+                    "Comparez les adresses du brouillon avec les consignes de diffusion.",
+                    "Check the draft addresses against the distribution instructions.",
+                  )}
             </DialogDescription>
           ) : (
             <DialogDescription>
@@ -524,24 +546,34 @@ export function RelireTranscription({
         </DialogHeader>
         {diffusion && (
           <section
-            aria-label={t("Adresses du brouillon", "Draft addresses")}
+            aria-label={
+              diffusion.envoi
+                ? t("Adresses de l'envoi", "Email addresses")
+                : t("Adresses du brouillon", "Draft addresses")
+            }
             // biome-ignore lint/a11y/noNoninteractiveTabindex: la liste des adresses peut défiler au clavier.
             tabIndex={0}
             className="max-h-[18svh] shrink-0 overflow-y-auto rounded-md bg-muted px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <dl className="space-y-1">
-              {diffusion.map(({ label, value }) => (
-                <div key={label} className="flex flex-wrap gap-x-2">
-                  <dt className="font-medium">{label}</dt>
-                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <LignesDuCourriel lignes={diffusion.adresses} />
           </section>
         )}
         <DialogBody>
+          {diffusion?.envoi && (
+            <details className="shrink-0">
+              <summary className="cursor-pointer py-1 text-link underline underline-offset-4">
+                {t("Relire le courriel", "Review email")}
+              </summary>
+              <section
+                aria-label={t("Courriel à envoyer", "Email to send")}
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: le texte du message peut défiler au clavier.
+                tabIndex={0}
+                className="max-h-[16svh] overflow-y-auto rounded-md bg-muted px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <LignesDuCourriel lignes={diffusion.envoi} />
+              </section>
+            </details>
+          )}
           {ouverte && (
             <RechercheTranscription
               source={source}

@@ -812,10 +812,11 @@ La demande propose de rédiger un brouillon dans le fil. Elle ne modifie pas les
 collègue IA. Vérifiez les extraits dans la transcription avant de décider du dépôt dans
 Docs, des destinataires ou des échéances à inscrire dans l'agenda.
 
-### Vérifier les destinataires avant d'enregistrer un brouillon
+### Vérifier les destinataires et le texte avant diffusion
 
-Si le collègue demande votre accord pour créer un brouillon dans Messagerie ou
-Microsoft 365, vous pouvez relire une transcription depuis la carte dans le fil.
+Depuis la carte de validation dans le fil, vous pouvez comparer les destinataires
+avec la transcription avant de créer un brouillon dans Messagerie ou Microsoft 365,
+ou avant un envoi direct dans Messagerie.
 Choisissez le nom du fichier SRT ou VTT de la réunion. Seules les pièces déjà chargées
 dans le fil apparaissent. Si la réunion est ancienne, remontez le fil pour afficher
 sa pièce jointe, puis revenez à la carte.
@@ -825,15 +826,25 @@ dans **Début du passage**. Comparez les consignes avec **Destinataires** et **E
 dans la même fenêtre. Au clavier, utilisez Entrée pour ouvrir la transcription
 et Échap pour revenir à la carte. La relecture ne donne aucun accord.
 
+Sur une carte **Envoyer un courriel**, dépliez aussi **Relire le courriel**.
+L'objet et le message proposés restent consultables pendant vos recherches.
+Comparez chaque décision à ce qui a été retenu. Vérifiez aussi les engagements et
+les dates dans le récapitulatif. Si le texte ou une adresse pose problème,
+fermez la fenêtre, choisissez **Refuser** et demandez une proposition corrigée.
+**Autoriser une fois** lance l'envoi du courriel sans passer par les brouillons.
+
 Dans le [cas fictif Littoral](relecture-reunion.md), à `01:36`, le compte rendu complet
 est réservé à Idriss et à Paul, même si Paul était absent. Si Zoé figure en copie,
 choisissez **Refuser** et demandez un nouveau brouillon. Seul un extrait pourra lui être
 adressé après validation. La transcription ne précise pas qui doit le valider.
+À `00:51`, seule la navette du samedi passe à 8 h. Le départ à 7 h tous les jours
+était une proposition rejetée.
 
 La comparaison reste indisponible pour une réponse Outlook, si les destinataires
-manquent ou si l'aperçu risque d'être incomplet. Vérifiez les adresses dans votre
-messagerie avant l'envoi. Si le message contient un lien vers Docs, contrôlez aussi
-les droits de chaque lecteur dans Docs.
+manquent ou si la liste risque d'être incomplète. Pour un brouillon, relisez le
+texte entier et les adresses dans votre messagerie avant l'envoi. Pour un envoi
+direct, refusez en cas de doute. Si le message contient un lien vers Docs,
+contrôlez aussi les droits de chaque lecteur dans Docs.
 
 ### Nora, secrétaire de séance dans une collectivité
 
