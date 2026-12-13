@@ -2095,6 +2095,7 @@ test("depuis le brouillon, comparer au clavier les adresses de la carte au passa
   expect(lecteur.getByText("zoe@example.test")).toBeTruthy();
   expect(lecteur.queryByText(/autre-fil|appel-brut/)).toBeNull();
   expect(lecteur.queryByText("Relire le courriel")).toBeNull();
+  expect(lecteur.queryByText(/refusez l'envoi/i)).toBeNull();
   expect(lecteur.queryByRole("radio")).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
@@ -2124,6 +2125,11 @@ test("avant l'envoi direct, comparer les décisions et les copies avec la source
   await user.keyboard("{Enter}");
   const dialog = await view.findByRole("dialog");
   const lecteur = within(dialog);
+  expect(
+    lecteur.getByText(
+      /refusez l'envoi puis demandez la correction dans le fil/i,
+    ),
+  ).toBeTruthy();
   const adresses = lecteur.getByRole("region", { name: "Adresses de l'envoi" });
   expect(
     within(adresses).getByText("Destinataires").nextElementSibling?.textContent,

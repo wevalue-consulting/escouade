@@ -838,7 +838,10 @@ Sur une carte **Envoyer un courriel**, dépliez aussi **Relire le courriel**.
 L'objet et le message proposés restent consultables pendant vos recherches.
 Comparez chaque décision à ce qui a été retenu. Vérifiez aussi les engagements et
 les dates dans le récapitulatif. Si le texte ou une adresse pose problème,
-fermez la fenêtre, choisissez **Refuser** et demandez une proposition corrigée.
+fermez la fenêtre, choisissez **Refuser** et confirmez ce choix. Dans le même fil,
+précisez ce qui doit changer. Par exemple, « Retirez Zoé de la copie et corrigez
+l'horaire. Seul le samedi passe à 8 h. Montrez-moi le courriel avant tout envoi. »
+Relisez le texte et les adresses de la nouvelle proposition.
 **Autoriser une fois** lance l'envoi du courriel sans passer par les brouillons.
 
 Dans le [cas fictif Littoral](relecture-reunion.md), à `01:36`, le compte rendu complet
