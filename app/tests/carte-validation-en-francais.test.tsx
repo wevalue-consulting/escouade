@@ -11,8 +11,19 @@ import {
   INVITATION_REASON,
   MICROSOFT_EVENT,
 } from "@openbot/shared/microsoft-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
@@ -263,15 +274,12 @@ function serving(requests: unknown[], conversationGrants: unknown[] = []) {
   }) as unknown as typeof fetch;
 }
 
-function draw(node: ReactNode) {
+function draw(
+  node: ReactNode,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {node}
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}>{node}</QueryClientProvider>,
   );
 }
 
@@ -1135,4 +1143,202 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
   expect(view.container.textContent).not.toMatch(
     /Sent to|Livré|tiers@|externe/,
   );
+});
+
+// #1257. On relève tous les POST, y compris si un raccourci atteint une autre carte.
+function courriel(node: ReactNode, autres: unknown[] = []) {
+  const envoi = request(
+    "envoi",
+    {
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: "Vérifiez les adresses.",
+    },
+    {
+      toolRef: "messagerie/send_mail",
+      scope: "messagerie",
+      args: {
+        to: ["ines@atlas.test"],
+        subject: "Comité Atlas",
+        body: "Bonjour Inès",
+      },
+    },
+  );
+  serving([envoi, ...autres]);
+  const serve = global.fetch;
+  const posts: unknown[] = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push([String(input), JSON.parse(String(init.body))]);
+      return Response.json({});
+    }
+    return serve(input, init);
+  }) as typeof fetch;
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      // Même si le client relance d'autres écritures, jamais celle d'un envoi.
+      mutations: { retry: 1, retryDelay: 0 },
+    },
+  });
+  const view = draw(node, client);
+  const reconnecter = () =>
+    act(async () => {
+      onlineManager.setOnline(true);
+      await client.resumePausedMutations();
+    });
+  return { view, posts, client, reconnecter, envoi };
+}
+
+for (const [surface, afficher, autoriser] of [
+  ["fil", () => <InlineApproval approvalId="envoi" fallback={null} />, null],
+  ["liste", () => <WaitingForYou />, "Autoriser une fois"],
+  ["tableau", () => <BotNeedsYou agentId="assistant" />, "Autoriser"],
+] as const) {
+  test(`#1257, aucun accord hors ligne rejoué à la reconnexion (${surface})`, async () => {
+    const { view, posts, client, reconnecter } = courriel(afficher());
+    const user = userEvent.setup({ document });
+    await view.findByText("Bonjour Inès");
+    if (surface === "fil") {
+      await user.keyboard("1");
+      expect(
+        view.getByRole("radio", { checked: true }).getAttribute("value"),
+      ).toBe("allow_once");
+    }
+    const bouton = autoriser && view.getByRole("button", { name: autoriser });
+    try {
+      act(() => onlineManager.setOnline(false));
+      if (bouton) fireEvent.click(bouton);
+      else await user.keyboard("1{Enter}2{Enter}");
+      expect(view.getByRole("status").textContent).toContain(
+        "Hors ligne. À la reconnexion, relisez le courriel et confirmez votre choix.",
+      );
+      expect(view.queryByRole("radio")).toBeNull();
+      expect(
+        view.queryByRole("button", { name: /Autoriser|Refuser/ }),
+      ).toBeNull();
+      expect(client.getMutationCache().getAll()).toHaveLength(0);
+      expect(posts).toEqual([]);
+
+      await reconnecter();
+      await view.findByText("Bonjour Inès");
+      expect(view.getByText("ines@atlas.test")).toBeTruthy();
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+      if (surface === "fil") await user.keyboard("{Enter}");
+      expect(posts).toEqual([]);
+
+      if (autoriser)
+        await user.click(view.getByRole("button", { name: autoriser }));
+      else await user.keyboard("1{Enter}");
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(posts).toEqual([
+        ["/api/approvals/envoi/decision", { decision: "allow_once" }],
+      ]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+}
+
+test("#1257, la coupure entre le clic et le POST ne laisse aucune décision à reprendre", async () => {
+  const { view, posts, client, reconnecter } = courriel(<WaitingForYou />);
+  const refuser = await view.findByRole("button", { name: "Refuser" });
+  try {
+    fireEvent.click(refuser);
+    expect(client.isMutating()).toBe(1);
+    // Le navigateur le sait déjà, mais n'a pas encore annoncé la coupure à TanStack.
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(posts).toEqual([]);
+    act(() => onlineManager.setOnline(false));
+    Reflect.deleteProperty(navigator, "onLine");
+    await reconnecter();
+    expect(posts).toEqual([]);
+  } finally {
+    Reflect.deleteProperty(navigator, "onLine");
+    onlineManager.setOnline(true);
+  }
+});
+
+test("#1257, les raccourcis du courriel hors ligne ne décident pas pour la carte précédente", async () => {
+  const { view, posts, client, reconnecter } = courriel(
+    <>
+      <InlineApproval approvalId="agenda" fallback={null} />
+      <InlineApproval approvalId="envoi" fallback={null} />
+    </>,
+    [
+      {
+        ...event({ subject: "Travail individuel" }),
+        createdAt: "2026-12-07T09:00:00Z",
+      },
+    ],
+  );
+  const user = userEvent.setup({ document });
+  await view.findByText("Bonjour Inès");
+  try {
+    act(() => onlineManager.setOnline(false));
+    await user.keyboard("1{Enter}");
+    expect(client.isMutating()).toBe(0);
+    // L'autre carte conserve son propre clavier et son fonctionnement hors ligne.
+    view.getByLabelText("Détails de l'événement").focus();
+    await user.keyboard("2{Enter}");
+    expect(client.isMutating()).toBe(1);
+    expect(posts).toEqual([]);
+    await reconnecter();
+    expect(posts).toEqual([
+      ["/api/approvals/agenda/decision", { decision: "deny" }],
+    ]);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+test("#1257, si la réponse au POST se perd, la reconnexion relit le reçu sans rejouer l'envoi", async () => {
+  const { view, posts, client, reconnecter, envoi } = courriel(
+    <ApprovalScopeContext.Provider
+      value={{
+        threadId: "thread-envoi",
+        tools: new Map([["envoi-call", "mcp__messagerie__send_mail"]]),
+      }}
+    >
+      <InlineApproval toolCallId="envoi-call" fallback={null} />
+    </ApprovalScopeContext.Provider>,
+  );
+  const serve = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await serve(input, init);
+    if (init?.method !== "POST") return response;
+    Object.assign(envoi, {
+      status: "completed",
+      decision: "allow_once",
+      consumedAt: "2026-12-07T10:01:00Z",
+      result: {
+        mail: {
+          outcome: "accepted",
+          accepted: ["ines@atlas.test"],
+          rejected: [],
+        },
+      },
+    });
+    onlineManager.setOnline(false);
+    throw new TypeError("Réponse perdue");
+  }) as typeof fetch;
+  try {
+    await view.findByText("Bonjour Inès");
+    await userEvent.setup({ document }).keyboard("1{Enter}");
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(posts).toHaveLength(1);
+    await reconnecter();
+    await view.findByText("Courriel accepté par le serveur");
+    expect(view.queryByRole("radio")).toBeNull();
+    expect(posts).toEqual([
+      ["/api/approvals/envoi/decision", { decision: "allow_once" }],
+    ]);
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
