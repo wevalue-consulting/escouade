@@ -820,6 +820,12 @@ La demande propose de rédiger un brouillon dans le fil. Elle ne modifie pas les
 collègue IA. Vérifiez les extraits dans la transcription avant de décider du dépôt dans
 Docs, des destinataires ou des échéances à inscrire dans l'agenda.
 
+Si la connexion se coupe après une validation, rouvrez le même sujet. Remontez
+au message qui contient la transcription et choisissez **Relire** sur la pièce.
+Vous pouvez aussi sélectionner un repère horaire sous le brouillon pour retrouver
+le passage. Si la pièce est indisponible, vérifiez l'original avant de poursuivre.
+Renvoyer le fichier créerait une nouvelle copie.
+
 ### Vérifier les destinataires et le texte avant diffusion
 
 Depuis la carte de validation dans le fil, vous pouvez comparer les destinataires
