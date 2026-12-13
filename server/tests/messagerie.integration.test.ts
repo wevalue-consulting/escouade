@@ -2567,6 +2567,12 @@ describe("hors de MCP_ALLOWED_HOSTS, le chiffrement est exigé", () => {
         (await service.decide(aliceId, request.id, "allow_once")).status,
       ).toBe("approved");
       await resumeOnce(request.id);
+      const receipt = (await service.inbox(aliceId)).requests.find(
+        (row) => row.id === request.id,
+      );
+      expect(receipt?.result).toMatchObject({
+        mail: { outcome: "not_sent", accepted: [], rejected: [] },
+      });
     });
 
     // Le serveur a bien été joint : c'est le chiffrement qui a manqué, pas l'appel.
@@ -2583,6 +2589,9 @@ describe("hors de MCP_ALLOWED_HOSTS, le chiffrement est exigé", () => {
     const phrase = String(
       (echoues.at(-1)?.payload as { failure?: string } | undefined)?.failure,
     );
+    expect(echoues.at(-1)?.payload).toMatchObject({
+      identifiers: { smtpOutcome: "not_sent" },
+    });
     expect(phrase).toContain("(ETLS)");
     expect(phrase).toContain("Rien n'a été lu, écrit ni envoyé.");
     expect(phrase).not.toContain("peut-être");
@@ -2808,6 +2817,88 @@ describe("le reçu SMTP après validation (#1241)", () => {
     credentialActorFor: async (id) => id,
     spendOneTimeConsent: async () => {},
   });
+
+  for (const refuse of [
+    "authentification SMTP",
+    "domaine retiré avant consommation",
+  ] as const) {
+    test(`${refuse} : non envoyé, aucune adresse et aucun transfert`, async () => {
+      const auth = refuse === "authentification SMTP";
+      const before = messagerie.recus.length;
+      const connections = messagerie.connexionsSmtp();
+      const authentications = messagerie.authentificationsSmtp();
+      const domains = process.env.MESSAGERIE_DOMAINES;
+      const password = "mot-de-passe-de-test-invalide";
+      await poserAccesMessagerie(vault, bertrandId, {
+        identifiant: IDENTIFIANT,
+        motDePasse: password,
+        adresse: IDENTIFIANT,
+      });
+      try {
+        const turn = inConversation("send_mail", ENVOI);
+        expect((await settled(callIn(turn, bertrandId))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const [card] = (await approvals.list(bertrandId)).filter(
+          (row) => row.action.toolCallId === turn.toolCallId,
+        );
+        if (!card) throw new Error("carte attendue");
+        await service.decide(bertrandId, card.id, "allow_once");
+        if (!auth) process.env.MESSAGERIE_DOMAINES = "autre.test";
+        const messages: string[] = [];
+        await service.resume(bertrandId, card.id, {
+          validate: (action) =>
+            service.validateReentry(action, () => execute(action)),
+          execute,
+          continue: async ({ result }) => {
+            messages.push(result.content);
+          },
+        });
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain(
+          auth
+            ? "La messagerie a refusé l'accès"
+            : "domaines de l'organisation",
+        );
+        expect(messages[0]).not.toContain(password);
+        expect(messagerie.connexionsSmtp()).toBe(connections + Number(auth));
+        expect(messagerie.authentificationsSmtp()).toBe(
+          authentications + Number(auth),
+        );
+        expect(messagerie.recus).toHaveLength(before);
+        const restored = createApprovalService(createApprovalStore(database));
+        const receipt = (await restored.inbox(bertrandId)).requests.find(
+          (row) => row.id === card.id,
+        );
+        expect(Boolean(receipt?.consumedAt)).toBe(auth);
+        expect(receipt).toMatchObject({
+          status: "completed",
+          result: { mail: { outcome: "not_sent", accepted: [], rejected: [] } },
+        });
+        expect(
+          (await restored.inbox(aliceId)).requests.some(
+            (row) => row.id === card.id,
+          ),
+        ).toBe(false);
+        if (auth) {
+          const last = (await trail()).findLast(
+            (row) =>
+              row.eventType === "mcp.call_failed" &&
+              (row.payload as { tool?: string }).tool === "send_mail",
+          );
+          expect(
+            (last?.payload as { identifiers: unknown } | undefined)
+              ?.identifiers,
+          ).toEqual({ smtpOutcome: "not_sent" });
+          expect(JSON.stringify(last)).not.toContain(password);
+        }
+      } finally {
+        if (domains === undefined) delete process.env.MESSAGERIE_DOMAINES;
+        else process.env.MESSAGERIE_DOMAINES = domains;
+        await retirerAccesMessagerie(vault, bertrandId);
+      }
+    });
+  }
 
   for (const [outcome, to, cc, accepted, rejected] of [
     ["partial", [BOB], [REFUSEE, BOB], [BOB], [REFUSEE]],

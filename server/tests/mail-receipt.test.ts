@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { expect, test } from "bun:test";
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import {
   mailOf,
+  notSentMail,
   reviewedMail,
   smtpReceipt,
   uncertainMail,
@@ -90,4 +92,34 @@ test("seuls les destinataires visibles de la carte consommée ont un reçu", () 
     ),
   ).toBeUndefined();
   expect(mailOf({ mail })).toBeUndefined();
+
+  const refused = { content: "refus", error: "refus", mail: notSentMail() };
+  expect(
+    reviewedMail({ ...request, result: refused, consumedAt: null }, args),
+  ).toEqual(notSentMail());
+  expect(
+    reviewedMail(
+      {
+        ...request,
+        result: { content: "refus", error: "refus" },
+        consumedAt: null,
+      },
+      args,
+    ),
+  ).toBeUndefined();
+  expect(
+    reviewedMail(
+      { ...request, result: { ...refused, error: OUTCOME_UNKNOWN } },
+      args,
+    ),
+  ).toEqual(uncertainMail());
+  expect(
+    reviewedMail(
+      {
+        ...request,
+        result: { ...refused, mail: { ...notSentMail(), accepted: [a] } },
+      },
+      args,
+    ),
+  ).toEqual(uncertainMail());
 });

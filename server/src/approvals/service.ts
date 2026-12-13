@@ -50,7 +50,12 @@ import {
   reviewedUpdate,
   updateResult,
 } from "./grist-update";
-import { mailContent, mailOf, reviewedMail } from "./mail";
+import {
+  mailContent,
+  mailOf,
+  mailRefusedBeforeUse,
+  reviewedMail,
+} from "./mail";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
@@ -1074,6 +1079,7 @@ export function createApprovalService(
             {
               content: refused,
               error: refused,
+              ...mailRefusedBeforeUse(request),
             },
             request.status,
           ))
@@ -1173,6 +1179,7 @@ export function createApprovalService(
             result = {
               content: reason,
               error: reason,
+              ...mailRefusedBeforeUse(request),
               ...updateResult(request.action, refusedUpdate),
               ...(request.action.toolRef === GRIST_ADD
                 ? { gristAdd: "blocked" as const }

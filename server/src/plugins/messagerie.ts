@@ -22,7 +22,12 @@ import {
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
 import MailComposer from "nodemailer/lib/mail-composer";
-import { smtpReceipt, uncertainMail, withMail } from "../approvals/mail";
+import {
+  notSentMail,
+  smtpReceipt,
+  uncertainMail,
+  withMail,
+} from "../approvals/mail";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
@@ -2087,13 +2092,16 @@ async function sendMail(
         );
       }
     }
-    if (estAuthentification(error) || avantToutEchange(error)) throw error;
+    const mail =
+      estAuthentification(error) || avantToutEchange(error)
+        ? notSentMail()
+        : uncertainMail();
     return withMail(
       {
         ...echec(error, "send_mail"),
-        identifiers: { smtpOutcome: "uncertain" },
+        identifiers: { smtpOutcome: mail.outcome },
       },
-      uncertainMail(),
+      mail,
     );
   } finally {
     transport.close();

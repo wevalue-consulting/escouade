@@ -487,6 +487,7 @@ test("#1241, le registre donne le bilan du serveur sans révéler d'adresse ou d
     ],
     ["mcp.call_succeeded", "accepted", "Courriel accepté par le serveur"],
     ["mcp.call_failed", "rejected", "Courriel refusé par le serveur"],
+    ["mcp.call_failed", "not_sent", "Courriel non envoyé"],
     ["mcp.call_failed", "uncertain", "Envoi incertain"],
     ["mcp.call_succeeded", undefined, "Envoi incertain"],
   ] as const) {
@@ -503,6 +504,10 @@ test("#1241, le registre donne le bilan du serveur sans révéler d'adresse ou d
     );
     for (const admin of [true, false]) {
       expect(decisionText(event, admin)).toBe(label);
+      if (smtpOutcome === "not_sent")
+        expect(decisionDetails(event, admin)).toEqual([
+          "Vérifiez votre accès à la messagerie avant de réessayer.",
+        ]);
       if (smtpOutcome === "partial")
         expect(decisionDetails(event, admin)).toEqual([
           "Livraison non confirmée. Ne renvoyez pas le message au groupe.",

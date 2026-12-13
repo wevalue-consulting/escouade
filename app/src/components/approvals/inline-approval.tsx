@@ -245,10 +245,14 @@ function MailReview({ request }: { request: ApprovalRequest }) {
         )}
       </p>
     );
+  // Avant consommation, seul un refus explicitement attesté par le serveur fait foi.
+  const refusedBeforeSend =
+    request.status === "completed" &&
+    request.result?.mail?.outcome === "not_sent";
   const receipt =
     request.decision === "allow_once" &&
-    request.consumedAt &&
-    (request.status === "consumed" || request.status === "completed")
+    (request.status === "consumed" || request.status === "completed") &&
+    (request.consumedAt || refusedBeforeSend)
       ? request.result?.mail
       : undefined;
   const { label, detail } = mailWords(receipt?.outcome);

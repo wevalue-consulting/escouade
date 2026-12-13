@@ -4,13 +4,28 @@ import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import type { ApprovalRecord } from "./types";
 
 export type MailReceipt = {
-  outcome: "accepted" | "partial" | "rejected" | "uncertain";
+  outcome: "accepted" | "partial" | "rejected" | "uncertain" | "not_sent";
   accepted: string[];
   rejected: string[];
 };
 
 export function uncertainMail(): MailReceipt {
   return { outcome: "uncertain", accepted: [], rejected: [] };
+}
+
+export function notSentMail(): MailReceipt {
+  return { outcome: "not_sent", accepted: [], rejected: [] };
+}
+
+// Seul un refus enregistré sous la condition « encore approved » atteste
+// que personne n'a pu consommer cet accord avant ce refus.
+export function mailRefusedBeforeUse(request: ApprovalRecord) {
+  return request.action.toolRef === "messagerie/send_mail" &&
+    request.decision === "allow_once" &&
+    request.status === "approved" &&
+    request.consumedAt === null
+    ? { mail: notSentMail() }
+    : {};
 }
 
 // Le domaine est insensible à la casse. Ne jamais confondre deux parties
@@ -97,7 +112,6 @@ export function reviewedMail(request: ApprovalRecord, preview: unknown) {
   if (
     !result ||
     decision !== "allow_once" ||
-    !request.consumedAt ||
     (status !== "consumed" && status !== "completed") ||
     action.actorId !== request.ownerUserId ||
     action.toolRef !== "messagerie/send_mail" ||
@@ -109,8 +123,20 @@ export function reviewedMail(request: ApprovalRecord, preview: unknown) {
     call.runId !== action.runId
   )
     return;
-  if (result.error === OUTCOME_UNKNOWN) return uncertainMail();
   const saved = result.mail;
+  if (
+    saved?.outcome === "not_sent" &&
+    result.error !== OUTCOME_UNKNOWN &&
+    Array.isArray(saved.accepted) &&
+    !saved.accepted.length &&
+    Array.isArray(saved.rejected) &&
+    !saved.rejected.length &&
+    (request.consumedAt ||
+      (status === "completed" && request.consumedAt === null && result.error))
+  )
+    return notSentMail();
+  if (!request.consumedAt) return;
+  if (result.error === OUTCOME_UNKNOWN) return uncertainMail();
   if (!saved) return;
   const { to, cc } = (preview ?? {}) as { to?: unknown; cc?: unknown };
   if (!Array.isArray(to) || !to.length || !Array.isArray(cc ?? []))

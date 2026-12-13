@@ -6,7 +6,7 @@ export const SEND_MAIL = "messagerie/send_mail";
 export const SEND_MAIL_TOOL = "mcp__messagerie__send_mail";
 
 export type MailReceipt = {
-  outcome: "accepted" | "partial" | "rejected" | "uncertain";
+  outcome: "accepted" | "partial" | "rejected" | "not_sent" | "uncertain";
   accepted: string[];
   rejected: string[];
 };
@@ -32,6 +32,14 @@ export function mailWords(outcome: unknown) {
         detail: t(
           "Livraison non confirmée. Ne renvoyez pas le message au groupe.",
           "Delivery not confirmed. Do not resend the message to the group.",
+        ),
+      };
+    case "not_sent":
+      return {
+        label: t("Courriel non envoyé", "Email not sent"),
+        detail: t(
+          "Vérifiez votre accès à la messagerie avant de réessayer.",
+          "Check your email access before trying again.",
         ),
       };
     case "rejected":

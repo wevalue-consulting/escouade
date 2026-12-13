@@ -935,6 +935,9 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
     decision: "allow_once",
     result: { mail: { outcome: "partial", accepted, rejected } },
   });
+  const refusServeur = {
+    mail: { outcome: "not_sent", accepted: [], rejected: [] },
+  };
   const partial = envoi("partiel");
   const duplicate = envoi("doublon");
   serving([
@@ -945,7 +948,13 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
       consumedAt: null,
       result: { error: DECLINED_BY_PERSON },
     },
-    { ...envoi("ancien"), result: {} },
+    { ...envoi("ancien"), result: { error: "Courriel non envoyé" } },
+    { ...envoi("authentification"), result: refusServeur },
+    { ...envoi("avant-consommation"), consumedAt: null, result: refusServeur },
+    {
+      ...envoi("coupure"),
+      result: { mail: { outcome: "uncertain", accepted: [], rejected: [] } },
+    },
     envoi("ailleurs"),
     duplicate,
     { ...duplicate, id: "autre" },
@@ -955,6 +964,9 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
     "partiel",
     "refus",
     "ancien",
+    "authentification",
+    "avant-consommation",
+    "coupure",
     "ailleurs",
     "doublon",
     "sans-accord",
@@ -993,7 +1005,13 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
     ),
   ).toBeTruthy();
   expect(view.getByText("Vous avez refusé l'envoi du courriel.")).toBeTruthy();
-  expect(view.getAllByText("Envoi incertain")).toHaveLength(4);
+  expect(view.getAllByText("Courriel non envoyé")).toHaveLength(2);
+  expect(
+    view.getAllByText(
+      "Vérifiez votre accès à la messagerie avant de réessayer.",
+    ),
+  ).toHaveLength(2);
+  expect(view.getAllByText("Envoi incertain")).toHaveLength(5);
   expect(view.container.querySelector("a,button")).toBeNull();
   expect(view.container.textContent).not.toMatch(
     /Sent to|Livré|tiers@|externe/,

@@ -576,7 +576,9 @@ function mailDecision(event: AuditEvent) {
       outcome === "accepted" || outcome === "partial" ? outcome : "uncertain",
     );
   if (event.eventType === "mcp.call_failed" && outcome !== undefined)
-    return mailWords(outcome === "rejected" ? outcome : "uncertain");
+    return mailWords(
+      outcome === "rejected" || outcome === "not_sent" ? outcome : "uncertain",
+    );
 }
 
 export function decisionText(event: AuditEvent, storedNames = true): string {
