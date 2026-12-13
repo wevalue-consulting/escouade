@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
 import { Button } from "@/components/ui/button";
-import {
-  type Accueil,
-  accueilQueryOptions,
-  nomAccueil,
-} from "@/lib/accueil/queries";
+import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { t } from "@/lib/i18n";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
@@ -81,7 +79,7 @@ export function useColleaguesStep({
     !preview && accueil.data ? shortList(accueil.data, choice) : collegues;
   const shortened = selection.length < collegues.length;
   const shown = expanded ? collegues : selection;
-  const name = cible ? nomAccueil(cible, collegues) : null;
+  const name = cible ? nomCollegue(cible) : null;
   return {
     id: "colleagues",
     title: t("Vos collègues IA", "Your Bots"),
@@ -118,7 +116,6 @@ export function useColleaguesStep({
         )}
         <ColleagueList
           collegues={shown}
-          tous={collegues}
           failed={accueil.isError}
           loading={accueil.isPending}
           selected={cible?.id}
@@ -147,7 +144,6 @@ export function useColleaguesStep({
  */
 function ColleagueList({
   collegues,
-  tous,
   loading,
   failed,
   selected,
@@ -158,7 +154,6 @@ function ColleagueList({
   onSelect?: (id: string) => void;
   disabled: boolean;
   collegues: Accueil["collegues"];
-  tous: Accueil["collegues"];
   loading: boolean;
   failed: boolean;
 }) {
@@ -198,7 +193,7 @@ function ColleagueList({
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-sm">
-                  {nomAccueil(collegue, tous)}
+                  {nomCollegue(collegue)}
                 </span>
               </span>
               {collegue.roleDescription ? (

@@ -2,11 +2,8 @@ import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
-import {
-  type Accueil,
-  accueilQueryOptions,
-  nomAccueil,
-} from "@/lib/accueil/queries";
+import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -143,7 +140,7 @@ function StarterSuggestionChoices({
           const collegue = collegues.find(
             (candidate) => candidate.id === proposition.agentId,
           );
-          const name = collegue ? nomAccueil(collegue, collegues) : null;
+          const name = collegue ? nomCollegue(collegue) : null;
           return (
             <li key={`${proposition.agentId}:${proposition.title}`}>
               <button

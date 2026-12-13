@@ -262,6 +262,11 @@ const joinedProjection = {
   // Escouade (#98) : la fiche d'un collègue installé depuis le catalogue, null pour tout autre.
   catalogueEntryId: catalogueInstalls.entryId,
   catalogueVersion: catalogueInstalls.version,
+  installId: catalogueInstalls.installId,
+  // Conserver les microsecondes de PostgreSQL, comme l'ordre de l'accueil (#895).
+  installation: sql<
+    number | null
+  >`extract(epoch from ${catalogueInstalls.installedAt})`.mapWith(Number),
 };
 
 function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
@@ -653,7 +658,28 @@ export function createAgentProfileStore(
             : isNull(agentPreferences.hiddenAt),
         ),
       );
-      return rows.map(mapProfile);
+      const profils = rows.map(mapProfile);
+      if (!hidden) {
+        // #1055. Seulement après le filtrage des droits et des masquages. Trier
+        // les installations entre homonymes sans changer l'ordre des profils.
+        const parId = new Map(profils.map((p) => [p.id, p]));
+        for (const groupe of Map.groupBy(rows, (r) => r.name).values()) {
+          if (groupe.length < 2) continue;
+          const installes = groupe
+            .filter((r) => r.installId !== null)
+            .sort(
+              (a, b) =>
+                (b.installation ?? 0) - (a.installation ?? 0) ||
+                (a.installId ?? "").localeCompare(b.installId ?? ""),
+            );
+          for (const [index, ligne] of installes.entries()) {
+            const profil = parId.get(ligne.id);
+            if (profil)
+              profil.rangCatalogue = installes.length === 1 ? 0 : index + 1;
+          }
+        }
+      }
+      return profils;
     },
 
     get(actor, id) {

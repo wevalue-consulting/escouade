@@ -102,10 +102,12 @@ export function useBotPageSettled(
  */
 export function BotProfile({
   agent,
+  libelle = agent.name,
   settings,
   manage,
 }: {
   agent: AgentProfile;
+  libelle?: string;
   /** The "Settings for this Bot" card. */
   settings?: React.ReactNode;
   /** Pin, hide, duplicate, reset, delete. */
@@ -269,7 +271,7 @@ export function BotProfile({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>
-                  {t(`Écrire à ${agent.name}`, `Message ${agent.name}`)}
+                  {t(`Écrire à ${libelle}`, `Message ${libelle}`)}
                 </ItemTitle>
                 <ItemDescription>
                   {t(

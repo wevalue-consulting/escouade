@@ -25,7 +25,9 @@ import { StarterSuggestions } from "@/components/starter-tour/starter-suggestion
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { defaultAgentProfile } from "@/lib/agents/default-agent";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
+import { shownSubtitle } from "@/lib/agents/subtitle";
 import { firstConversationGreeting } from "@/lib/auth/greeting";
 import {
   type AuthenticatedUser,
@@ -376,10 +378,10 @@ function Home({
                 <option value="">
                   {t("Choisir un collègue IA", "Choose a Bot")}
                 </option>
-                {options.map((agent) => (
+                {agents?.map((agent) => (
                   <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                    {agent.description ? ` · ${agent.description}` : ""}
+                    {nomCollegue(agent)}
+                    {agent.title ? ` · ${shownSubtitle(agent.title)}` : ""}
                   </option>
                 ))}
               </select>

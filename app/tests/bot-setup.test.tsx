@@ -136,7 +136,9 @@ function serve(
     ...(options.instructions === undefined
       ? {}
       : { instructions: options.instructions }),
-    ...(options.catalogue ? { catalogue: options.catalogue } : {}),
+    ...(options.catalogue
+      ? { catalogue: options.catalogue, rangCatalogue: 0 }
+      : {}),
   };
   let refusals = options.refusals ?? 0;
   const store = {
@@ -801,6 +803,8 @@ test("#98 : a Bot from the catalogue edits its entry's instructions and its adde
   await waitFor(() => expect(updates).toHaveLength(2));
   expect(updates[1]).not.toHaveProperty("ficheInstructions");
   expect(updates[1]).not.toHaveProperty("addedInstructions");
+  expect(updates[1]).not.toHaveProperty("rangCatalogue");
+  expect(updates[1]).toMatchObject({ name: "Receipts" });
 });
 
 test("#98 : a Bot that isn't from the catalogue has no instruction layers", async () => {

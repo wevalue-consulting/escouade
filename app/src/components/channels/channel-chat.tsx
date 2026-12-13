@@ -54,6 +54,7 @@ import {
   type ConversationTurn,
   conversationTurn,
 } from "@/lib/agents/colleague-state";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
@@ -2007,7 +2008,7 @@ export function ChannelChat({
       stopped: colleagueStopped,
     },
   });
-  const botName = botProfile?.name ?? channel.name;
+  const botName = botProfile ? nomCollegue(botProfile) : channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
   // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu,
   // et le même état que la tête de l'en-tête.
@@ -2158,14 +2159,8 @@ export function ChannelChat({
         >
           <VoiceCallWidget
             call={call}
-            name={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.name ?? channel.name
-            }
-            avatarSeed={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.avatarSeed ?? runtimeAgentId
-            }
+            name={botName}
+            avatarSeed={botProfile?.avatarSeed ?? runtimeAgentId}
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
           {/* Le nom de ce collègue, que la carte d'une consultation donne à « Demander à » (spec 16). */}

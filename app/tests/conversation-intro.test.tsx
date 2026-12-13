@@ -40,6 +40,19 @@ test("shows the Bot's name, what it does, and that it is private", () => {
   expect(view.queryByText("Public")).toBeNull();
 });
 
+test("#1055 : le titre indique l'installation sans toucher au nom du profil", () => {
+  const agent = Object.freeze({
+    ...expenseReview,
+    name: "Veille",
+    rangCatalogue: 2,
+  });
+  const view = draw(<ConversationIntro agent={agent} />);
+  expect(
+    view.getByRole("heading", { name: "Veille (catalogue 2)" }),
+  ).toBeTruthy();
+  expect(agent.name).toBe("Veille");
+});
+
 test("a public Bot says so", () => {
   const view = draw(
     <ConversationIntro agent={{ ...expenseReview, visibility: "public" }} />,

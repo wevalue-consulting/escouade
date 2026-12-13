@@ -55,6 +55,8 @@ export type AgentProfile = {
   assignedToMe?: boolean;
   systemOwned: boolean;
   canManage: boolean;
+  /** #1055. Installation homonyme visible. 0 si elle est seule, 1, 2… si plusieurs. */
+  rangCatalogue?: number;
   /**
    * Escouade (#98, spec 02 §4) : la fiche d'un collègue installé depuis le catalogue, et ses deux
    * couches de consignes, celle de la fiche et celle que l'administration ajoute. Le serveur ne

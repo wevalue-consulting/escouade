@@ -42,6 +42,7 @@ export type CollegueAccueil = {
   roleDescription: string;
   avatarSeed: string;
   catalogue?: true;
+  rangCatalogue?: number;
 };
 
 export type Accueil = {
@@ -180,6 +181,7 @@ export type ProfilAccueil = {
   avatarSeed: string;
   systemOwned: boolean;
   catalogue?: { entryId: string };
+  rangCatalogue?: number;
 };
 
 export type AccueilDeps = {
@@ -250,6 +252,9 @@ export function createAccueil(deps: AccueilDeps) {
           roleDescription: profil.roleDescription,
           avatarSeed: profil.avatarSeed,
           ...(catalogue.has(profil.id) ? { catalogue: true } : {}),
+          ...(profil.rangCatalogue !== undefined
+            ? { rangCatalogue: profil.rangCatalogue }
+            : {}),
         }),
       ),
       sansPaquet: duPaquet.length === 0,

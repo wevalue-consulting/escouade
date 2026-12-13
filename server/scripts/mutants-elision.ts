@@ -223,7 +223,7 @@ const MUTANTS: Mutant[] = [
   site(
     "la carte d'un collègue IA n'élide plus son nom",
     "app/src/components/agents/agent-card.tsx",
-    `\`Voir le détail \${de(agent.name)}\``,
+    `\`Voir le détail \${de(libelle)}\``,
     [PLACE_RESERVEE],
   ),
   site(

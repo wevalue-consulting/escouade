@@ -35,6 +35,7 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from "@/components/ui/combobox";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import {
   type AgentProfile,
   agentListQueryOptions,
@@ -448,7 +449,7 @@ function NewConversation({
           isItemEqualToValue={(item: AgentProfile, value: AgentProfile) =>
             item.id === value.id
           }
-          itemToStringLabel={(item: AgentProfile) => item.name}
+          itemToStringLabel={nomCollegue}
           itemToStringValue={(item: AgentProfile) => item.id}
           onValueChange={(next: AgentProfile[], details) => {
             if (destinationLocked) return;
@@ -474,12 +475,12 @@ function NewConversation({
                 className="gap-1.5 pl-1"
                 key={profile.id}
                 removeLabel={t(
-                  `Retirer ${profile.name}`,
-                  `Remove ${profile.name}`,
+                  `Retirer ${nomCollegue(profile)}`,
+                  `Remove ${nomCollegue(profile)}`,
                 )}
               >
                 <ChannelAvatar participantIds={[profile.id]} size={16} />
-                {profile.name}
+                {nomCollegue(profile)}
               </ComboboxChip>
             ))}
             <ComboboxChipsInput
@@ -530,7 +531,7 @@ function NewConversation({
               {(item: AgentProfile) => (
                 <ComboboxItem key={item.id} value={item} className="h-10">
                   <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
+                  {nomCollegue(item)}
                   <span className="truncate text-muted-foreground ml-1">
                     {item.title}
                   </span>

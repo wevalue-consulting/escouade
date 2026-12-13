@@ -246,7 +246,7 @@ test("une proposition de Veille du catalogue part à l'installation désignée, 
       ...ACCUEIL,
       collegues: [
         ...ACCUEIL.collegues,
-        { ...collegue(id, "Veille"), catalogue: true },
+        { ...collegue(id, "Veille"), catalogue: true, rangCatalogue: 0 },
       ],
       propositions: [task],
       retenues: [...ACCUEIL.retenues, task],
