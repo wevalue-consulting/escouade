@@ -5,11 +5,17 @@ import {
   type GristAddOutcome,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  type QueryClient,
+  queryOptions,
+} from "@tanstack/react-query";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { isOnline } from "@/lib/online";
 import type { MailReceipt } from "@/lib/plugins/recu-courriel";
 export type ApprovalDecision =
   | "allow_once"
@@ -68,6 +74,8 @@ export type ApprovalInboxData = {
   /** #1175 : nombre de demandes historiques sans provenance vérifiable dans cette page. */
   gristHistoryUnavailableCount?: number;
   requests: {
+    /** Marque locale, jusqu'à la prochaine lecture au premier plan. */
+    gristSuspended?: true;
     id: string;
     status: string;
     createdAt: string;
@@ -159,7 +167,12 @@ export type ApprovalInboxData = {
 export function recheckGristApproval(cache: QueryClient, id: string) {
   const requests =
     cache.getQueryData<ApprovalInboxData>(approvalsKey)?.requests;
-  if (!requests?.some((request) => request.id === id && isGristWrite(request)))
+  if (
+    !requests?.some(
+      (request) =>
+        request.id === id && !request.gristSuspended && isGristWrite(request),
+    )
+  )
     return;
   cache.setQueryData<ApprovalInboxData>(
     approvalsKey,
@@ -176,11 +189,57 @@ function isGristWrite({ action }: ApprovalInboxData["requests"][number]) {
   return action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE;
 }
 
+type ApprovalRequest = ApprovalInboxData["requests"][number];
+
+function canReadGrist() {
+  return isOnline() && onlineManager.isOnline() && focusManager.isFocused();
+}
+
+function suspendGrist(inbox: ApprovalInboxData) {
+  return {
+    ...inbox,
+    requests: inbox.requests.map((request) =>
+      isGristWrite(request)
+        ? { ...request, gristSuspended: true as const }
+        : request,
+    ),
+  };
+}
+
+const gristReadPeriod = new WeakMap<QueryClient, symbol>();
+
+// #1190 : un seul abonnement pour le fil, les paramètres et le tableau.
+// La réponse d'une lecture commencée avant le retour ne suffit pas, même
+// si elle arrive après. Ne jamais annuler ni rejouer le POST de décision.
+export function watchGristApprovals(cache: QueryClient) {
+  const change = () => {
+    const available = canReadGrist();
+    if (available) gristReadPeriod.set(cache, Symbol());
+    const inbox = cache.getQueryData<ApprovalInboxData>(approvalsKey);
+    if (!inbox?.requests.some(isGristWrite)) return;
+    // Le navigateur peut ne signaler que le retour au premier plan.
+    cache.setQueryData(approvalsKey, suspendGrist(inbox));
+    if (available)
+      void cache.refetchQueries({
+        queryKey: approvalsKey,
+        exact: true,
+        type: "active",
+      });
+  };
+  if (!canReadGrist()) change();
+  const connection = onlineManager.subscribe(change);
+  const visibility = focusManager.subscribe(change);
+  return () => {
+    connection();
+    visibility();
+  };
+}
+
 export const approvalInboxOptions = () =>
   queryOptions({
     queryKey: ["approvals"],
     queryFn: async ({ client: cache, signal }): Promise<ApprovalInboxData> => {
-      try {
+      const read = async (): Promise<ApprovalInboxData> => {
         const response = await client("/api/approvals", {
           signal,
           fallback: t(
@@ -188,7 +247,25 @@ export const approvalInboxOptions = () =>
             "Your approvals could not be loaded.",
           ),
         });
-        return await response.json();
+        return response.json();
+      };
+      try {
+        let period = gristReadPeriod.get(cache);
+        let inbox = await read();
+        // Une première lecture en vol ne révélait pas encore de carte Grist.
+        // Si elle en apporte une après le retour, la relire au plus une fois.
+        if (
+          !signal.aborted &&
+          canReadGrist() &&
+          period !== gristReadPeriod.get(cache) &&
+          inbox.requests.some(isGristWrite)
+        ) {
+          period = gristReadPeriod.get(cache);
+          inbox = await read();
+        }
+        return canReadGrist() && period === gristReadPeriod.get(cache)
+          ? inbox
+          : suspendGrist(inbox);
       } catch (error) {
         // #1181 : après un échec, TanStack conserve la dernière réponse.
         // Le droit de relire ces cellules ne peut plus être vérifié. Les
@@ -268,8 +345,39 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ),
     staleTime: Number.POSITIVE_INFINITY,
   });
-export const decideApproval = (id: string, decision: ApprovalDecision) =>
-  client(`/api/approvals/${encodeURIComponent(id)}/decision`, {
+// Ne jamais laisser TanStack mettre un choix Grist en file. Le contrôle
+// dans la mutation couvre une coupure entre le clic et le départ du POST.
+export function decisionNetwork(request?: ApprovalRequest) {
+  return request && isGristWrite(request)
+    ? { networkMode: "always" as const, retry: false as const }
+    : {};
+}
+
+export function decideApproval(
+  cache: QueryClient,
+  id: string,
+  decision: ApprovalDecision,
+  request?: ApprovalRequest,
+) {
+  if (request && isGristWrite(request)) {
+    const current = cache
+      .getQueryData<ApprovalInboxData>(approvalsKey)
+      ?.requests.find((item) => item.id === id);
+    if (
+      !canReadGrist() ||
+      !current ||
+      current.gristSuspended ||
+      current.status !== "pending" ||
+      !isGristWrite(current)
+    )
+      throw new Error(
+        t(
+          "La demande Grist doit être vérifiée.",
+          "The Grist request needs to be checked.",
+        ),
+      );
+  }
+  return client(`/api/approvals/${encodeURIComponent(id)}/decision`, {
     method: "POST",
     body: { decision },
     fallback: t(
@@ -277,6 +385,7 @@ export const decideApproval = (id: string, decision: ApprovalDecision) =>
       "Your decision could not be saved.",
     ),
   });
+}
 export const revokeConversationGrant = (id: string) =>
   client(`/api/approvals/conversation-grants/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -471,16 +580,19 @@ export const revokeTeamApprovalRuleMutationOptions = (
 export const decideApprovalMutationOptions = (
   queryClient: QueryClient,
   onDecided?: (id: string, choice: ApprovalDecision) => void,
-) =>
-  sessionMutationOptions({
+  request?: ApprovalRequest,
+) => ({
+  ...decisionNetwork(request),
+  ...sessionMutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
-      decideApproval(id, choice),
+      decideApproval(queryClient, id, choice, request),
     onError: (_, { id }) => recheckGristApproval(queryClient, id),
     onSuccess: (_, { id, choice }) => {
       onDecided?.(id, choice);
       return settle(queryClient)();
     },
-  });
+  }),
+});
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
   sessionMutationOptions({

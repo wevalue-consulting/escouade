@@ -26,7 +26,10 @@ import {
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
 import { GristReview } from "@/components/approvals/grist-review";
-import { ApprovalDetails } from "@/components/approvals/waiting";
+import {
+  ApprovalDetails,
+  GristSuspended,
+} from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import {
@@ -41,6 +44,7 @@ import {
   type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
+  decisionNetwork,
   recheckGristApproval,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -424,8 +428,9 @@ export function InlineApproval({
   type Answer = { id: string; choice: ApprovalDecision };
   const [answer, setAnswer] = useState<Answer>();
   const answered = answer?.id === pendingId ? answer?.choice : undefined;
-  const decision = useMutation(
-    sessionMutationOptions({
+  const decision = useMutation({
+    ...decisionNetwork(request),
+    ...sessionMutationOptions({
       mutationFn: async ({ id, choice }: Answer) => {
         // La boîte peut déjà avoir changé avant que React n'actualise la carte.
         // Ne jamais appliquer le choix à une autre demande du même appel.
@@ -439,7 +444,7 @@ export function InlineApproval({
           current.status !== "pending"
         )
           return null;
-        await decideApproval(id, choice);
+        await decideApproval(cache, id, choice, current);
         return { toolCallId: current.action.toolCallId };
       },
       onError: (_, { id }) => recheckGristApproval(cache, id),
@@ -452,7 +457,7 @@ export function InlineApproval({
         return cache.invalidateQueries({ queryKey: ["approvals"] });
       },
     }),
-  );
+  });
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -465,7 +470,7 @@ export function InlineApproval({
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
   const active = useSessionView();
-  const pending = active && Boolean(pendingId);
+  const pending = active && Boolean(pendingId) && !request?.gristSuspended;
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -514,6 +519,7 @@ export function InlineApproval({
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
   if (!active) return null;
+  if (request?.gristSuspended) return <GristSuspended />;
   return (
     <>
       {/* Seule une vraie réponse garde la carte pendant son repli. Toute

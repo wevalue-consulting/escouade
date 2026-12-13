@@ -63,6 +63,17 @@ import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
+export function GristSuspended() {
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t(
+        "Demande Grist masquée jusqu'à la vérification de vos accès en ligne.",
+        "Grist request hidden until your access can be checked online.",
+      )}
+    </p>
+  );
+}
+
 type WaitingQuestion = ApprovalInboxData["questions"][number];
 type WaitingRequest = ApprovalInboxData["requests"][number];
 
@@ -288,7 +299,10 @@ function RequestRow({
   request: WaitingRequest;
   botName: string;
 }) {
-  const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const decision = useMutation(
+    decideApprovalMutationOptions(queryClient, undefined, request),
+  );
+  if (request.gristSuspended) return <GristSuspended />;
   const words = approvalWords(request.action);
   return (
     <Item size="sm">
@@ -619,7 +633,10 @@ function AnswerDialog({
  * nobody allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const decision = useMutation(
+    decideApprovalMutationOptions(queryClient, undefined, request),
+  );
+  if (request.gristSuspended) return <GristSuspended />;
   const words = approvalWords(request.action);
   const handOff = request.action.policy?.behaviour === "hand_off";
   const decide = (choice: ApprovalDecision) =>

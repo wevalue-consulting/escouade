@@ -2227,6 +2227,13 @@ montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'
 une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
 colonnes, ni aux formules.
 
+**En cas de coupure**, les choix des cartes Grist sont suspendus dès que votre navigateur
+signale la perte du réseau. Escouade ne met pas votre décision en attente d'envoi.
+Au retour de la connexion ou lorsque vous revenez dans l'onglet, attendez la vérification
+de vos accès. Si la demande est toujours en attente, relisez les valeurs avant de choisir.
+Si vous aviez déjà validé juste avant la coupure, la décision a pu être reçue. Vérifiez le
+résultat dans le fil et dans Grist avant toute nouvelle demande.
+
 Sur la carte **Ajouter des lignes dans Grist**, vérifiez les identifiants du document et de
 la table, puis le nombre de lignes à ajouter. Faites défiler le cadre pour relire chaque ligne.
 Au clavier, utilisez Tab pour atteindre le cadre, puis les flèches. Les numéros indiquent
