@@ -2455,8 +2455,16 @@ Lisez les deux lignes du fil séparément. **Document créé** confirme la créa
 **Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
 pour retrouver le lien du compte rendu.
 
-**Dépôt à vérifier** signifie que la confirmation finale manque. La copie peut déjà être
-dans Fichiers. Rouvrez le même sujet et vérifiez le dossier indiqué sur la carte, ou le
+**Dépôt impossible** peut apparaître même après votre accord. Si vous pouvez encore
+ouvrir le dossier sans pouvoir y ajouter de fichier, demandez au responsable du dossier
+de vérifier vos droits. Si le dossier est introuvable, confirmez son chemin avec votre
+service avant de choisir une autre destination. En cas de doublon, ouvrez d'abord le
+fichier existant. Si les deux versions sont nécessaires, indiquez un nom distinct pour
+la nouvelle copie.
+
+**Dépôt à vérifier** signifie que la confirmation finale manque ou que la destination
+d'un dépôt précédent ne peut plus être vérifiée. La copie peut déjà être dans Fichiers.
+Rouvrez le même sujet et vérifiez le dossier indiqué sur la carte, ou le
 premier niveau si vous aviez choisi la racine. Si le fichier est là, ouvrez-le ou
 téléchargez-le pour comparer le texte. Si le contenu correspond, vous avez terminé.
 

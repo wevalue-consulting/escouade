@@ -2,8 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
-import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import {
+  DECLINED_BY_PERSON,
+  notDoneOnRecheck,
+} from "@openbot/shared/approval-outcomes";
+import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import {
   INVITATION_REASON,
   MICROSOFT_EVENT,
@@ -22,7 +25,7 @@ import { WaitingForYou } from "@/components/approvals/waiting";
 import { ServerToolLine } from "@/components/channels/chat-transcript";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
-import { recuSuite } from "@/lib/plugins/recu-suite";
+import { depotDansFil, recuSuite } from "@/lib/plugins/recu-suite";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -924,6 +927,74 @@ test("#1244, le message exact d'erreur du dépôt ouvre le conseil, pas le conte
   expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(1);
   expect(view.getByText("Bloqué : Déposer un fichier")).toBeTruthy();
   expect(view.getByText("Créer un document")).toBeTruthy();
+});
+
+test("#1057, le fil distingue les refus de dépôt d'une copie précédente à vérifier", () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const motifs = Object.values(REFUS_DEPOT);
+  const view = draw(
+    motifs.flatMap((m) =>
+      [m, `Refused. ${m}`, JSON.stringify(notDoneOnRecheck(m))].map(
+        (result) => <ServerToolLine key={result} name={name} result={result} />,
+      ),
+    ),
+  );
+  expect(view.getAllByText("Dépôt impossible")).toHaveLength(15);
+  expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(3);
+  for (const motif of motifs) {
+    const lignes = view.getAllByText(motif);
+    expect(lignes).toHaveLength(3);
+    for (const ligne of lignes)
+      expect(
+        ligne.closest("details")?.querySelector("summary")?.textContent,
+      ).toContain(
+        motif === REFUS_DEPOT.recuInaccessible
+          ? "Dépôt à vérifier"
+          : "Dépôt impossible",
+      );
+  }
+  expect(view.container.textContent).not.toMatch(
+    /Refused\.|Not done:|Ask the person/,
+  );
+});
+
+test("#1057, seul le motif exact du dépôt dans Fichiers fait foi", () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const motif = REFUS_DEPOT.lectureSeule;
+  for (const result of [
+    enveloppe(motif),
+    enveloppe(notDoneOnRecheck(motif)),
+    `Refused.  ${motif}`,
+    `${notDoneOnRecheck(motif)} autre contenu`,
+    `${motif}\n`,
+    DECLINED_BY_PERSON,
+    fichierDepose,
+  ])
+    expect(depotDansFil(name, result)).toBeUndefined();
+  for (const autre of [
+    "mcp__lasuite-drive__read_file",
+    "mcp__lasuite-docs__create_document",
+    "mcp__microsoft-365__upload_file",
+  ])
+    expect(depotDansFil(autre, notDoneOnRecheck(motif))).toBeUndefined();
+});
+
+test("#1057, le refus et le doute sont aussi expliqués en anglais", () => {
+  setLocale("en");
+  try {
+    const name = "mcp__lasuite-drive__upload_file";
+    const refus = depotDansFil(
+      name,
+      notDoneOnRecheck(REFUS_DEPOT.lectureSeule),
+    );
+    expect(refus?.label).toBe("Upload blocked");
+    expect(refus?.detail).toContain("No file was uploaded.");
+    const doute = depotDansFil(name, REFUS_DEPOT.recuInaccessible);
+    expect(doute?.label).toBe("Check the upload");
+    expect(doute?.detail).toContain("Check the previous upload");
+  } finally {
+    setLocale("fr");
+  }
 });
 
 test("#1049, une affirmation seule ou un reçu incohérent ne prouve pas le dépôt", () => {

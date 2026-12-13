@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
+import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
@@ -785,7 +786,7 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       });
       const { error } = await settled(callIn(aliceId, continuation));
       expect(error).toBeInstanceOf(PluginRefusedError);
-      expect(String(error)).toContain("already exists");
+      expect(String(error)).toContain(REFUS_DEPOT.doublon);
       expect(
         (await approvals.list(aliceId)).some(
           (row) => row.action.toolCallId === continuation.toolCallId,
@@ -854,7 +855,7 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       callIn(aliceId, { ...continuation, toolCallId: randomUUID() }),
     );
     expect(again.error).toBeInstanceOf(PluginRefusedError);
-    expect(String(again.error)).toContain("already exists");
+    expect(String(again.error)).toContain(REFUS_DEPOT.doublon);
     const folder = fake.items.get(SHARED_FOLDER);
     if (!folder) throw new Error("Dossier partagé absent.");
     const editors = folder.editors;
@@ -862,7 +863,7 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       folder.editors = [];
       const denied = await settled(callIn(aliceId, continuation));
       expect(denied.error).toBeInstanceOf(PluginRefusedError);
-      expect(String(denied.error)).toContain("cannot add files");
+      expect(String(denied.error)).toContain(REFUS_DEPOT.recuInaccessible);
     } finally {
       folder.editors = editors;
     }
@@ -971,6 +972,71 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     }
   });
 
+  for (const [changement, motif] of [
+    ["lecture seule", REFUS_DEPOT.lectureSeule],
+    ["disparition", REFUS_DEPOT.dossierIndisponible],
+  ] as const) {
+    test(`Dossier après la carte : ${changement}, puis une nouvelle demande (#1057)`, async () => {
+      const folderId = randomUUID();
+      const dossier = {
+        id: folderId,
+        type: "folder" as const,
+        title: "Devis",
+        readers: ["alice"],
+        editors: ["alice"],
+      };
+      fake.items.set(folderId, dossier);
+      const args = { filename: "devis.txt", content: "Proposition", folderId };
+      const demande = inConversation("upload_file", args);
+      try {
+        expect((await settled(callIn(aliceId, demande))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const avant = fake.requests.length;
+        const stockage = fake.storageRequests.length;
+        if (changement === "lecture seule") dossier.editors = [];
+        else fake.items.delete(folderId);
+        const accord = await approveOnce(
+          aliceId,
+          demande.toolCallId,
+          executeApproved,
+        );
+        const refus = await approvals.get(aliceId, accord.id);
+        expect(refus.status).toBe("completed");
+        expect(refus.result?.error).toBe(notDoneOnRecheck(motif));
+        expect(refus.result?.content).toBe(refus.result?.error);
+        expect(fake.requests.slice(avant).map((r) => r.method)).toEqual([
+          "GET",
+        ]);
+        expect(fake.storageRequests).toHaveLength(stockage);
+
+        // Le retour du dossier ne réactive pas l'ancien accord.
+        dossier.editors = ["alice"];
+        fake.items.set(folderId, dossier);
+        const reprise = await settled(callIn(aliceId, demande));
+        expect(reprise.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+        const nouvelle = inConversation("upload_file", args, demande.threadId);
+        expect((await settled(callIn(aliceId, nouvelle))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        expect(
+          fake.requests.slice(avant).every((r) => r.method === "GET"),
+        ).toBe(true);
+        expect(fake.storageRequests).toHaveLength(stockage);
+        await approveOnce(aliceId, nouvelle.toolCallId, executeApproved);
+        const recu = await callIn(aliceId, nouvelle);
+        const copies = uploaded().filter((item) => item.parentId === folderId);
+        expect(copies).toHaveLength(1);
+        expect(recu.text).toContain(copies[0].id);
+        expect(fake.storageRequests).toHaveLength(stockage + 1);
+      } finally {
+        for (const item of fake.items.values())
+          if (item.parentId === folderId) fake.items.delete(item.id);
+        fake.items.delete(folderId);
+      }
+    });
+  }
+
   test("un homonyme apparu pendant la validation arrête la reprise (#1081)", async () => {
     const filename = "nouveau.txt";
     const continuation = inConversation("upload_file", {
@@ -996,9 +1062,9 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
         continuation.toolCallId,
         executeApproved,
       );
-      expect(
-        (await approvals.get(aliceId, request.id)).result?.error,
-      ).toContain("already exists");
+      expect((await approvals.get(aliceId, request.id)).result?.error).toBe(
+        notDoneOnRecheck(REFUS_DEPOT.doublon),
+      );
       expect(fake.requests.slice(before).every((r) => r.method === "GET")).toBe(
         true,
       );

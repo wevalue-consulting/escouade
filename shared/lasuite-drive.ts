@@ -4,3 +4,19 @@
 /** #1244. Le stockage a accepté le contenu, mais le dépôt reste à vérifier dans Fichiers. */
 export const DEPOT_A_VERIFIER =
   "La confirmation du dépôt n'est pas arrivée. Vérifiez le dossier dans Fichiers avant de déposer une autre copie.";
+
+/** #1057. Motifs fixes du contrôle avant réservation, sans texte fourni par Fichiers. */
+export const REFUS_DEPOT = {
+  dossierIndisponible:
+    "Dossier introuvable ou inaccessible. Aucun fichier déposé. Vérifiez le dossier dans Fichiers et confirmez la destination avant toute nouvelle demande.",
+  dossierInvalide:
+    "La destination indiquée ne correspond pas à un dossier. Aucun fichier déposé. Indiquez le chemin d'un dossier existant dans Fichiers.",
+  lectureSeule:
+    "Vous pouvez ouvrir ce dossier, mais vous ne pouvez pas y déposer de fichier. Aucun fichier déposé. Attendez le rétablissement de vos droits ou indiquez un autre dossier.",
+  cheminInverifiable:
+    "Chemin du dossier non vérifiable. Aucun fichier déposé. Vérifiez le chemin dans Fichiers et confirmez la destination avant toute nouvelle demande.",
+  doublon:
+    "Un élément porte déjà ce nom dans le dossier. Aucun fichier déposé. Vérifiez la version existante et choisissez un autre nom si vous souhaitez une nouvelle copie.",
+  recuInaccessible:
+    "Impossible de vérifier à nouveau la destination de cette demande. Vérifiez le dépôt précédent dans Fichiers avant toute nouvelle demande.",
+} as const;
