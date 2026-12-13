@@ -311,6 +311,28 @@ le reçu et termine la vérification d'une modification déjà envoyée. Une per
 ayant perdu l'accès ne reçoit plus ce résultat. Si le reçu reste incertain, faites
 contrôler les lignes dans Grist par une personne habilitée avant toute autre action.
 
+### Vérifier le retrait du compte de service
+
+Retirer une personne dans Escouade et retirer le compte de service dans Grist ont des
+portées différentes. Le second retrait touche toutes les personnes qui utilisent ce compte.
+Une modification des droits confirmée par Grist peut mettre du temps à prendre effet.
+
+1. Suspendez les écritures et les reprises concernées. Avec l'administrateur, relevez les
+   documents visés, les droits directs et ceux hérités de l'espace ou de l'organisation.
+   Gardez un état de référence des lignes concernées.
+2. Retirez le droit au niveau qui l'accorde, dans le périmètre convenu. Si le compte est
+   éditeur de l'espace, retirer son seul droit direct sur le document peut lui laisser
+   l'accès. Vérifiez aussi les droits directs après un retrait de l'organisation.
+3. **Contrôlez en lecture seule** avec la clé du compte de service. Vérifiez son identité
+   (`GET /api/profile/user`), puis le refus de la fiche du document connu
+   (`GET /api/docs/<id>`), de ses lignes et de ses colonnes. Si le retrait porte sur
+   toute l'organisation, vérifiez aussi son inventaire. En parallèle, l'administrateur
+   doit toujours pouvoir relire le document. Une panne, une clé invalide ou un document
+   introuvable ne prouvent pas le retrait.
+4. Si un accès subsiste ou si le contrôle reste incertain, maintenez la suspension.
+   Avant de reprendre, rapprochez l'état des lignes des écritures déjà parties et des
+   validations en attente. Répétez les contrôles de lecture après redémarrage.
+
 ### Avant de passer du mode services au mode instance ou inversement
 
 Certaines anciennes cartes ne permettent pas de distinguer un accord donné pour un service

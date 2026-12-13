@@ -3295,6 +3295,12 @@ sur ce collègue IA.
 organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
 personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
+**Avant de retirer un accès dans Grist**, coordonnez la suspension des écritures avec
+l'exploitant. Un droit sur l'espace peut continuer à donner accès au document. Faites
+[contrôler le retrait avec le compte de service](../grist.md#vérifier-le-retrait-du-compte-de-service)
+en lecture seule avant de relancer les traitements. Ne faites pas d'ajout de ligne pour
+tester le retrait sur les données du service.
+
 **Avant de changer de mode (#1095, #1137).** Vérifiez les demandes de modification de ligne
 en attente dans **Validations**. Avec l'exploitant, vérifiez aussi les accords déjà donnés dont
 l'exécution ou la reprise reste en file. Contrôlez le résultat dans le registre et dans Grist.
