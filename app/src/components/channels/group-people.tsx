@@ -36,7 +36,13 @@ import { readOnlyGroupNotice } from "./group-read-only";
  */
 export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId));
+  // #1276. Le bouton apparaît quand la lecture du fil a réussi. Le monter
+  // ne doit pas relancer cette même lecture de tout le groupe.
+  const group = useQuery({
+    ...groupQueryOptions(channelId),
+    refetchOnMount: false,
+    refetchInterval: false,
+  });
   const me = useQuery(currentUserQueryOptions()).data;
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
@@ -47,7 +53,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const people = group.data?.people ?? [];
-  if (!group.data) return null;
+  if (!group.data || group.isError) return null;
   const readOnly = group.data.readOnly === true;
   const iCreated = people.some(
     (person) => person.creator && person.userId === me?.id,
