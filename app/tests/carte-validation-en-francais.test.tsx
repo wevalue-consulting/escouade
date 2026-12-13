@@ -1145,9 +1145,8 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
   );
 });
 
-// #1257. On relève tous les POST, y compris si un raccourci atteint une autre carte.
-function courriel(node: ReactNode, autres: unknown[] = []) {
-  const envoi = request(
+function courriel() {
+  return request(
     "envoi",
     {
       behaviour: "ask",
@@ -1165,7 +1164,19 @@ function courriel(node: ReactNode, autres: unknown[] = []) {
       },
     },
   );
-  serving([envoi, ...autres]);
+}
+
+function invitation() {
+  return event({ subject: "Comité Atlas", attendees: ["ines@atlas.test"] });
+}
+
+// #1257, #1259. On relève tous les POST, même si un raccourci atteint une autre carte.
+function avecCoupure(
+  node: ReactNode,
+  demande: ReturnType<typeof request>,
+  autres: unknown[] = [],
+) {
+  serving([demande, ...autres]);
   const serve = global.fetch;
   const posts: unknown[] = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1188,117 +1199,154 @@ function courriel(node: ReactNode, autres: unknown[] = []) {
       onlineManager.setOnline(true);
       await client.resumePausedMutations();
     });
-  return { view, posts, client, reconnecter, envoi };
+  return { view, posts, client, reconnecter };
 }
 
-for (const [surface, afficher, autoriser] of [
-  ["fil", () => <InlineApproval approvalId="envoi" fallback={null} />, null],
-  ["liste", () => <WaitingForYou />, "Autoriser une fois"],
-  ["tableau", () => <BotNeedsYou agentId="assistant" />, "Autoriser"],
+const messageAgenda =
+  "Hors ligne. Au retour du réseau, vérifiez votre agenda. Si votre décision est encore attendue, relisez l'événement et les éventuels invités avant de confirmer.";
+
+for (const [cas, creer, texte, destinataire, message] of [
+  [
+    "#1257, courriel",
+    courriel,
+    "Bonjour Inès",
+    "ines@atlas.test",
+    "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
+  ],
+  [
+    "#1259, invitation",
+    invitation,
+    "Comité Atlas",
+    "ines@atlas.test",
+    messageAgenda,
+  ],
+  [
+    "#1259, sans invités",
+    () => event({ subject: "Travail individuel" }),
+    "Travail individuel",
+    "Aucun",
+    messageAgenda,
+  ],
 ] as const) {
-  test(`#1257, aucun accord hors ligne rejoué à la reconnexion (${surface})`, async () => {
-    const { view, posts, client, reconnecter } = courriel(afficher());
-    const user = userEvent.setup({ document });
-    await view.findByText("Bonjour Inès");
-    if (surface === "fil") {
-      await user.keyboard("1");
-      expect(
-        view.getByRole("radio", { checked: true }).getAttribute("value"),
-      ).toBe("allow_once");
+  for (const [surface, afficher, autoriser] of [
+    [
+      "fil",
+      (id: string) => <InlineApproval approvalId={id} fallback={null} />,
+      null,
+    ],
+    ["liste", () => <WaitingForYou />, "Autoriser une fois"],
+    ["tableau", () => <BotNeedsYou agentId="assistant" />, "Autoriser"],
+  ] as const) {
+    for (const [touche, decision] of [
+      ["1", "allow_once"],
+      ["2", "deny"],
+    ] as const) {
+      test(`${cas}, ${surface}, ${decision} exige un nouveau geste après coupure`, async () => {
+        const demande = creer();
+        const { view, posts, client, reconnecter } = avecCoupure(
+          afficher(demande.id),
+          demande,
+        );
+        const user = userEvent.setup({ document });
+        await view.findByText(texte);
+        if (surface === "fil") {
+          await user.keyboard(touche);
+          expect(
+            view.getByRole("radio", { checked: true }).getAttribute("value"),
+          ).toBe(decision);
+        }
+        const choix =
+          autoriser && (decision === "deny" ? "Refuser" : autoriser);
+        const bouton = choix && view.getByRole("button", { name: choix });
+        try {
+          act(() => onlineManager.setOnline(false));
+          if (bouton) fireEvent.click(bouton);
+          else await user.keyboard("1{Enter}2{Enter}");
+          expect(view.getByRole("status").textContent).toContain(message);
+          expect(view.queryByRole("radio")).toBeNull();
+          expect(
+            view.queryByRole("button", { name: /Autoriser|Refuser/ }),
+          ).toBeNull();
+          expect(client.getMutationCache().getAll()).toHaveLength(0);
+          expect(posts).toEqual([]);
+
+          await reconnecter();
+          await view.findByText(texte);
+          expect(view.getByText(destinataire)).toBeTruthy();
+          expect(view.queryByRole("radio", { checked: true })).toBeNull();
+          if (surface === "fil") await user.keyboard("{Enter}");
+          expect(posts).toEqual([]);
+
+          if (choix)
+            await user.click(view.getByRole("button", { name: choix }));
+          else await user.keyboard(`${touche}{Enter}`);
+          await waitFor(() => expect(client.isMutating()).toBe(0));
+          expect(posts).toEqual([
+            [`/api/approvals/${demande.id}/decision`, { decision }],
+          ]);
+        } finally {
+          onlineManager.setOnline(true);
+        }
+      });
     }
-    const bouton = autoriser && view.getByRole("button", { name: autoriser });
+  }
+}
+
+for (const [cas, creer, texte, titre] of [
+  [
+    "#1257, courriel",
+    courriel,
+    "Bonjour Inès",
+    "Envoyer un courriel sur Messagerie",
+  ],
+  [
+    "#1259, invitation",
+    invitation,
+    "Comité Atlas",
+    "Créer un événement sur Microsoft 365",
+  ],
+] as const) {
+  test(`${cas}, après un clic sur le titre en ligne, 2 puis Entrée refuse la demande`, async () => {
+    const demande = creer();
+    const { view, posts } = avecCoupure(
+      <InlineApproval approvalId={demande.id} fallback={null} />,
+      demande,
+    );
+    const user = userEvent.setup({ document });
+    await user.click(await view.findByText(titre));
+    await user.keyboard("2{Enter}");
+    await settleReactWork();
+    expect(posts).toEqual([
+      [`/api/approvals/${demande.id}/decision`, { decision: "deny" }],
+    ]);
+  });
+
+  test(`${cas}, la coupure entre le clic et le POST ne laisse aucune décision à reprendre`, async () => {
+    const { view, posts, client, reconnecter } = avecCoupure(
+      <WaitingForYou />,
+      creer(),
+    );
+    const refuser = await view.findByRole("button", { name: "Refuser" });
     try {
-      act(() => onlineManager.setOnline(false));
-      if (bouton) fireEvent.click(bouton);
-      else await user.keyboard("1{Enter}2{Enter}");
-      expect(view.getByRole("status").textContent).toContain(
-        "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
-      );
-      expect(view.queryByRole("radio")).toBeNull();
-      expect(
-        view.queryByRole("button", { name: /Autoriser|Refuser/ }),
-      ).toBeNull();
-      expect(client.getMutationCache().getAll()).toHaveLength(0);
-      expect(posts).toEqual([]);
-
-      await reconnecter();
-      await view.findByText("Bonjour Inès");
-      expect(view.getByText("ines@atlas.test")).toBeTruthy();
-      expect(view.queryByRole("radio", { checked: true })).toBeNull();
-      if (surface === "fil") await user.keyboard("{Enter}");
-      expect(posts).toEqual([]);
-
-      if (autoriser)
-        await user.click(view.getByRole("button", { name: autoriser }));
-      else await user.keyboard("1{Enter}");
+      fireEvent.click(refuser);
+      expect(client.isMutating()).toBe(1);
+      // Le navigateur le sait déjà, mais n'a pas encore annoncé la coupure à TanStack.
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: false,
+      });
       await waitFor(() => expect(client.isMutating()).toBe(0));
-      expect(posts).toEqual([
-        ["/api/approvals/envoi/decision", { decision: "allow_once" }],
-      ]);
+      expect(posts).toEqual([]);
+      act(() => onlineManager.setOnline(false));
+      Reflect.deleteProperty(navigator, "onLine");
+      await reconnecter();
+      expect(posts).toEqual([]);
     } finally {
+      Reflect.deleteProperty(navigator, "onLine");
       onlineManager.setOnline(true);
     }
   });
-}
 
-test("#1257, la coupure entre le clic et le POST ne laisse aucune décision à reprendre", async () => {
-  const { view, posts, client, reconnecter } = courriel(<WaitingForYou />);
-  const refuser = await view.findByRole("button", { name: "Refuser" });
-  try {
-    fireEvent.click(refuser);
-    expect(client.isMutating()).toBe(1);
-    // Le navigateur le sait déjà, mais n'a pas encore annoncé la coupure à TanStack.
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: false,
-    });
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(posts).toEqual([]);
-    act(() => onlineManager.setOnline(false));
-    Reflect.deleteProperty(navigator, "onLine");
-    await reconnecter();
-    expect(posts).toEqual([]);
-  } finally {
-    Reflect.deleteProperty(navigator, "onLine");
-    onlineManager.setOnline(true);
-  }
-});
-
-test("#1257, les raccourcis du courriel hors ligne ne décident pas pour la carte précédente", async () => {
-  const { view, posts, client, reconnecter } = courriel(
-    <>
-      <InlineApproval approvalId="agenda" fallback={null} />
-      <InlineApproval approvalId="envoi" fallback={null} />
-    </>,
-    [
-      {
-        ...event({ subject: "Travail individuel" }),
-        createdAt: "2026-12-07T09:00:00Z",
-      },
-    ],
-  );
-  const user = userEvent.setup({ document });
-  await view.findByText("Bonjour Inès");
-  try {
-    act(() => onlineManager.setOnline(false));
-    await user.keyboard("1{Enter}");
-    expect(client.isMutating()).toBe(0);
-    // L'autre carte conserve son propre clavier et son fonctionnement hors ligne.
-    act(() => view.getByLabelText("Détails de l'événement").focus());
-    await user.keyboard("2{Enter}");
-    expect(client.isMutating()).toBe(1);
-    expect(posts).toEqual([]);
-    await reconnecter();
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(posts).toEqual([
-      ["/api/approvals/agenda/decision", { decision: "deny" }],
-    ]);
-  } finally {
-    onlineManager.setOnline(true);
-  }
-});
-
-test("#1257, le refus du courriel ciblé ne devient pas un accord sur la commande plus récente", async () => {
   const commande = request(
     "commande",
     { behaviour: "ask", source: "default", reason: "Commande à vérifier." },
@@ -1308,83 +1356,144 @@ test("#1257, le refus du courriel ciblé ne devient pas un accord sur la command
       args: { command: "echo bonjour" },
     },
   );
-  const { view, posts, client, reconnecter } = courriel(
-    <>
-      <InlineApproval approvalId="envoi" fallback={null} />
-      <InlineApproval approvalId="commande" fallback={null} />
-    </>,
-    [
-      {
-        ...commande,
-        action: { ...commande.action, threadId: "thread-envoi" },
-        createdAt: "2026-12-07T11:00:00Z",
-      },
-    ],
-  );
-  const user = userEvent.setup({ document });
-  await view.findByText("Bonjour Inès");
-  const radio = view.getAllByRole("radio")[0];
-  act(() => radio.focus());
-  expect(document.activeElement).toBe(radio);
-  try {
-    act(() => onlineManager.setOnline(false));
-    // 2 refuse le courriel, mais autorise la commande pour la conversation.
-    await user.keyboard("2{Enter}");
-    expect(client.isMutating()).toBe(0);
-    await reconnecter();
-    const message = await view.findByText("Bonjour Inès");
-    expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement?.contains(message)).toBe(true);
-    await user.keyboard("2{Enter}");
-    expect(posts).toEqual([]);
-    expect(view.queryByRole("radio", { checked: true })).toBeNull();
-  } finally {
-    act(() => onlineManager.setOnline(true));
-  }
-});
 
-test("#1257, si la réponse au POST se perd, la reconnexion relit le reçu sans rejouer l'envoi", async () => {
-  const { view, posts, client, reconnecter, envoi } = courriel(
-    <ApprovalScopeContext.Provider
-      value={{
-        threadId: "thread-envoi",
-        tools: new Map([["envoi-call", "mcp__messagerie__send_mail"]]),
-      }}
-    >
-      <InlineApproval toolCallId="envoi-call" fallback={null} />
-    </ApprovalScopeContext.Provider>,
-  );
-  const serve = global.fetch;
-  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await serve(input, init);
-    if (init?.method !== "POST") return response;
-    Object.assign(envoi, {
-      status: "completed",
-      decision: "allow_once",
-      consumedAt: "2026-12-07T10:01:00Z",
-      result: {
-        mail: {
-          outcome: "accepted",
-          accepted: ["ines@atlas.test"],
-          rejected: [],
+  test(`${cas}, les raccourcis hors ligne ne décident pas pour la carte précédente`, async () => {
+    const demande = creer();
+    const { view, posts, client, reconnecter } = avecCoupure(
+      <>
+        <InlineApproval approvalId="commande" fallback={null} />
+        <InlineApproval approvalId={demande.id} fallback={null} />
+      </>,
+      demande,
+      [
+        {
+          ...commande,
+          action: {
+            ...commande.action,
+            threadId: demande.action.threadId,
+            policy: { ...commande.action.policy, closed: true },
+          },
+          createdAt: "2026-12-07T09:00:00Z",
         },
-      },
-    });
-    onlineManager.setOnline(false);
-    throw new TypeError("Réponse perdue");
-  }) as typeof fetch;
-  try {
-    await view.findByText("Bonjour Inès");
-    await userEvent.setup({ document }).keyboard("1{Enter}");
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(posts).toHaveLength(1);
-    await reconnecter();
-    await view.findByText("Courriel accepté par le serveur");
-    expect(view.queryByRole("radio")).toBeNull();
-    expect(posts).toEqual([
-      ["/api/approvals/envoi/decision", { decision: "allow_once" }],
-    ]);
-  } finally {
-    onlineManager.setOnline(true);
-  }
-});
+      ],
+    );
+    const user = userEvent.setup({ document });
+    await view.findByText(texte);
+    try {
+      act(() => onlineManager.setOnline(false));
+      await user.keyboard("1{Enter}");
+      expect(client.isMutating()).toBe(0);
+      // L'autre carte conserve son propre clavier et son fonctionnement hors ligne.
+      act(() => view.getByLabelText("Ce qui serait envoyé").focus());
+      await user.keyboard("2{Enter}");
+      expect(client.isMutating()).toBe(1);
+      expect(posts).toEqual([]);
+      await reconnecter();
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(posts).toEqual([
+        ["/api/approvals/commande/decision", { decision: "deny" }],
+      ]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  test(`${cas}, le refus ciblé ne devient pas un accord sur la commande plus récente`, async () => {
+    const demande = creer();
+    const { view, posts, client, reconnecter } = avecCoupure(
+      <>
+        <InlineApproval approvalId={demande.id} fallback={null} />
+        <InlineApproval approvalId="commande" fallback={null} />
+      </>,
+      demande,
+      [
+        {
+          ...commande,
+          action: { ...commande.action, threadId: demande.action.threadId },
+          createdAt: "2026-12-07T11:00:00Z",
+        },
+      ],
+    );
+    const user = userEvent.setup({ document });
+    await view.findByText(texte);
+    const radio = view.getAllByRole("radio")[0];
+    act(() => radio.focus());
+    expect(document.activeElement).toBe(radio);
+    try {
+      act(() => onlineManager.setOnline(false));
+      // 2 refuse cette demande, mais autorise la commande pour la conversation.
+      await user.keyboard("2{Enter}");
+      expect(client.isMutating()).toBe(0);
+      await reconnecter();
+      const message = await view.findByText(texte);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.contains(message)).toBe(true);
+      await user.keyboard("2{Enter}");
+      expect(posts).toEqual([]);
+      expect(view.queryByRole("radio", { checked: true })).toBeNull();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+  test(`${cas}, si la réponse au POST se perd, la reconnexion relit l'étape sans rejouer la décision`, async () => {
+    const demande = creer();
+    const agenda = demande.action.toolRef === MICROSOFT_EVENT;
+    const { view, posts, client, reconnecter } = avecCoupure(
+      <ApprovalScopeContext.Provider
+        value={
+          agenda
+            ? eventScope
+            : {
+                threadId: "thread-envoi",
+                tools: new Map([["envoi-call", "mcp__messagerie__send_mail"]]),
+              }
+        }
+      >
+        <InlineApproval
+          toolCallId={demande.action.toolCallId}
+          fallback={null}
+        />
+      </ApprovalScopeContext.Provider>,
+      demande,
+    );
+    const serve = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await serve(input, init);
+      if (init?.method !== "POST") return response;
+      Object.assign(demande, {
+        status: "completed",
+        decision: "allow_once",
+        consumedAt: "2026-12-07T10:01:00Z",
+        result: agenda
+          ? { content: "Event created." }
+          : {
+              mail: {
+                outcome: "accepted",
+                accepted: ["ines@atlas.test"],
+                rejected: [],
+              },
+            },
+      });
+      onlineManager.setOnline(false);
+      throw new TypeError("Réponse perdue");
+    }) as typeof fetch;
+    try {
+      await view.findByText(texte);
+      await userEvent.setup({ document }).keyboard("1{Enter}");
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(posts).toHaveLength(1);
+      await reconnecter();
+      await view.findByText(
+        agenda
+          ? "Relire l'événement proposé"
+          : "Courriel accepté par le serveur",
+      );
+      expect(view.queryByRole("radio")).toBeNull();
+      expect(posts).toEqual([
+        [`/api/approvals/${demande.id}/decision`, { decision: "allow_once" }],
+      ]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+}
