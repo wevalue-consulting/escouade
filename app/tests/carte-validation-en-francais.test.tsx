@@ -34,6 +34,7 @@ import {
 } from "@/components/approvals/inline-approval";
 import { WaitingForYou } from "@/components/approvals/waiting";
 import { ServerToolLine } from "@/components/channels/chat-transcript";
+import { ToolActivity } from "@/components/channels/tool-activity";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
 import { depotDansFil, recuSuite } from "@/lib/plugins/recu-suite";
@@ -825,6 +826,11 @@ test("Littoral : après le refus de l'invitation, le créneau sans invité a son
     .closest("summary")!;
   expect(first.textContent).not.toContain("maelle@");
   expect(second.textContent).not.toContain("maelle@");
+  // L'ancien « Event created. » seul ne fournit pas de reçu.
+  expect(view.queryByRole("link")).toBeNull();
+  expect(
+    view.getByText("Vérifiez votre agenda avant de réessayer."),
+  ).toBeTruthy();
   expect(view.queryByRole("radio")).toBeNull();
   const user = userEvent.setup({ document });
   await user.tab();
@@ -843,6 +849,116 @@ const accordAgenda = {
   consumedAt: "2026-12-13T10:02:00Z",
   result: { content: "Event created." },
 };
+const recuOutlook = {
+  ...accordAgenda,
+  result: { event: { host: "outlook.office365.com", id: "AAMkAA==" } },
+};
+
+for (const groupe of [false, true]) {
+  test.each(["fr", "en"] as const)(
+    `#1270 %s, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`,
+    async (language) => {
+      setLocale(language);
+      try {
+        const fr = language === "fr";
+        serving([recuOutlook]);
+        const view = draw(
+          <ApprovalScopeContext.Provider value={eventScope}>
+            {groupe ? (
+              <PendingApprovals toolCallIds={["agenda-call"]} />
+            ) : (
+              <InlineApproval toolCallId="agenda-call" fallback={null} />
+            )}
+          </ApprovalScopeContext.Provider>,
+        );
+        const link = await view.findByRole("link", {
+          name: fr ? "Ouvrir dans Outlook" : "Open in Outlook",
+        });
+        expect(link.getAttribute("href")).toBe(
+          "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D",
+        );
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+        expect(link.closest("details")).toBeNull();
+        expect(
+          view.getByText(fr ? "Événement créé." : "Event created."),
+        ).toBeTruthy();
+        expect(view.queryByText(/Vérifiez votre agenda/)).toBeNull();
+        const summary = view
+          .getByText(
+            fr
+              ? "Création sans invité autorisée"
+              : "Event without guests approved",
+          )
+          .closest("summary")!;
+        expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+        const user = userEvent.setup({ document });
+        await user.tab();
+        expect(document.activeElement).toBe(link);
+        await user.tab();
+        expect(document.activeElement).toBe(summary);
+        expect(view.queryByRole("radio")).toBeNull();
+      } finally {
+        setLocale("fr");
+      }
+    },
+  );
+}
+
+test("#1270, une création confirmée sans lien ne demande pas de recommencer", async () => {
+  serving([{ ...accordAgenda, result: { event: { id: "AAMkAA==" } } }]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={eventScope}>
+      <InlineApproval toolCallId="agenda-call" fallback={null} />
+    </ApprovalScopeContext.Provider>,
+  );
+  expect(await view.findByText("Événement créé.")).toBeTruthy();
+  expect(view.queryByRole("link")).toBeNull();
+  expect(view.queryByText(/réessayer/)).toBeNull();
+});
+
+test("#1270, seules les créations confirmées du bon fil ont un lien", async () => {
+  const refus = { ...recuOutlook, decision: "deny", consumedAt: null };
+  const variations = [
+    refus,
+    { ...recuOutlook, consumedAt: null },
+    { ...recuOutlook, result: { ...recuOutlook.result, error: "Incertain" } },
+    { ...recuOutlook, result: { event: { id: "id", host: "autre.test" } } },
+    { ...recuOutlook, result: { event: { id: "" } } },
+    { ...recuOutlook, action: { ...recuOutlook.action, scope: "autre" } },
+    { ...recuOutlook, action: { ...recuOutlook.action, effect: "read" } },
+  ];
+  const scope = {
+    ...eventScope,
+    tools: new Map(
+      variations.map((_, i) => [String(i), "mcp__microsoft-365__create_event"]),
+    ),
+  };
+  serving([
+    ...variations.map((r, i) => ({
+      ...r,
+      id: String(i),
+      action: { ...r.action, toolCallId: String(i) },
+    })),
+    {
+      ...recuOutlook,
+      id: "autre",
+      action: { ...recuOutlook.action, toolCallId: "0", threadId: "ailleurs" },
+    },
+  ]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={scope}>
+      <PendingApprovals toolCallIds={[...scope.tools.keys()]} />
+    </ApprovalScopeContext.Provider>,
+  );
+  await view.findByText("Création sans invité refusée");
+  expect(view.queryByRole("link")).toBeNull();
+  expect(view.queryByText("Événement créé.")).toBeNull();
+  expect(
+    view.getAllByText("Vérifiez votre agenda avant de réessayer."),
+  ).toHaveLength(3);
+});
+
 for (const [cas, variation] of [
   ["résultat absent", { result: null }],
   ["erreur de création", { result: { error: "Échec" } }],
@@ -900,6 +1016,46 @@ const enveloppe = (texte: string) =>
     texte,
     "</untrusted_data>",
   ].join("\n");
+for (const groupe of [false, true]) {
+  test(`#1270, l'ancien résultat agenda reste en texte sans lien actif (${groupe ? "groupe" : "fil"})`, () => {
+    serving([]);
+    const name = "mcp__microsoft-365__create_event";
+    const result = JSON.stringify(
+      enveloppe("Event created: <https://autre.test/item/2> (id: 1)."),
+    );
+    const view = draw(
+      groupe ? (
+        <ToolActivity
+          active={false}
+          group={{
+            kind: "tools",
+            id: "g",
+            steps: [
+              {
+                kind: "tool",
+                id: "agenda-call",
+                toolCall: {
+                  id: "agenda-call",
+                  type: "function",
+                  function: { name, arguments: "{}" },
+                },
+                result,
+              },
+            ],
+          }}
+        />
+      ) : (
+        <ServerToolLine name={name} result={result} />
+      ),
+    );
+    for (const summary of view.container.querySelectorAll("summary"))
+      fireEvent.click(summary);
+    expect(view.container.textContent).toContain("(id: 1)");
+    expect(view.container.textContent).not.toContain("CRITICAL");
+    expect(view.container.querySelector("a")).toBeNull();
+  });
+}
+
 const documentCree =
   enveloppe(`Created [Compte rendu Atlas 8 décembre 2026](http://localhost:8071/docs/${itemId}/)
 documentId: ${itemId}

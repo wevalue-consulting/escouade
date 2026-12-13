@@ -101,3 +101,59 @@ export function eventDetailsFr(
     ];
   });
 }
+
+// #1270. Conserver le minimum pour rouvrir le créneau. Aucun lien libre
+// du fournisseur, du modèle ou du fil n'est repris comme destination.
+export type EventReceipt = {
+  id: string;
+  host?: "outlook.office365.com" | "outlook.live.com";
+};
+
+export function eventId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 2048 &&
+    /^[a-zA-Z0-9_+/-]+={0,2}$/.test(value)
+  );
+}
+
+/** Les deux formes publiées par Microsoft Graph pour event.webLink.
+ * https://learn.microsoft.com/graph/api/resources/event#properties */
+export function eventReceipt(
+  id: unknown,
+  webLink: unknown,
+): EventReceipt | undefined {
+  if (!eventId(id)) return;
+  if (typeof webLink !== "string") return { id };
+  const item = encodeURIComponent(id);
+  for (const host of ["outlook.office365.com", "outlook.live.com"] as const) {
+    const origin = `https://${host}`;
+    if (
+      webLink ===
+        `${origin}/owa/?itemid=${item}&exvsurl=1&path=/calendar/item` ||
+      webLink === `${origin}/calendar/item/${item}`
+    )
+      return { id, host };
+  }
+  // Un 201 avec identifiant suffit à confirmer la création, pas le lien.
+  return { id };
+}
+
+/** Revalider le reçu à la lecture. Ne jamais reprendre les paramètres d'Outlook. */
+export function outlookEventUrl(value: unknown): string | undefined {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, "id") ||
+    !Object.hasOwn(value, "host")
+  )
+    return;
+  const { id, host } = value as Record<string, unknown>;
+  if (
+    !eventId(id) ||
+    (host !== "outlook.office365.com" && host !== "outlook.live.com")
+  )
+    return;
+  return `https://${host}/calendar/item/${encodeURIComponent(id)}`;
+}

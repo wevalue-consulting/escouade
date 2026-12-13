@@ -49,6 +49,8 @@ const LIEU_PIEGE = `[Salle 4](${PIEGE}/lieu) &#x202E; \`code`;
 const WEBURL_PIEGE = `https://sharepoint.example.test/Docs/Budget)%20[x](${PIEGE}/adresse).md`;
 
 const fake = startFakeMicrosoft({
+  eventWebLink: (id) =>
+    `https://outlook.office365.com/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`,
   mailboxes: {
     eve: {
       messages: [
@@ -546,7 +548,9 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     expect(cree.isError).toBe(false);
     const lien =
       cree.text.match(/^Event created: <([^>]+)> \(id: /)?.[1] ?? "(absent)";
-    expect(lien).toStartWith("https://outlook.example.test/calendar/");
+    expect(lien).toBe(
+      `https://outlook.office365.com/calendar/item/${fake.createdEvents.at(-1)?.id}`,
+    );
     expect(liensDe(cree.text)).toEqual([{ url: lien, texte: lien }]);
   });
 

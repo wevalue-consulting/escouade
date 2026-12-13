@@ -151,6 +151,8 @@ export const SENDING_PATHS =
 
 export function startFakeMicrosoft(input: {
   mailboxes: Record<string, FakeMailbox>;
+  /** Lien rendu à la création, sans jamais le suivre. */
+  eventWebLink?: (id: string) => string;
   /** La disponibilité de collègues, par adresse : leurs créneaux occupés, en UTC. */
   freeBusy?: Record<string, { start: string; end: string }[]>;
   /**
@@ -471,7 +473,9 @@ export function startFakeMicrosoft(input: {
         createdEvents.push({ owner, body, id });
         return json(201, {
           id,
-          webLink: `https://outlook.example.test/calendar/${id}`,
+          webLink:
+            input.eventWebLink?.(id) ??
+            `https://outlook.example.test/calendar/${id}`,
         });
       }
       if (request.method === "POST" && path === "/search/query") {

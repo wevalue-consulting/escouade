@@ -7,6 +7,10 @@ import {
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 
+// #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
+// Seul le reçu privé de la validation propose un lien vers l'événement.
+export const MICROSOFT_EVENT_TOOL = "mcp__microsoft-365__create_event";
+
 /**
  * What the server puts in front of a refused call's reason.
  *

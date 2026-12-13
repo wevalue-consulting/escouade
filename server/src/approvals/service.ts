@@ -39,6 +39,7 @@ import {
 } from "../proactive/private-share";
 import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
 import { isMarkedUntrusted } from "../untrusted-content";
+import { eventContent, eventResult, reviewedEvent } from "./event";
 import { additionResult, reviewedAddition } from "./grist-add";
 import {
   confirmedContent,
@@ -808,6 +809,7 @@ export function createApprovalService(
               content,
               ...(failure ? { error: content } : {}),
               ...(mail ? { mail } : {}),
+              ...eventResult(request, output),
               ...additionResult(action, output),
               ...updateResult(
                 action,
@@ -1227,12 +1229,14 @@ export function createApprovalService(
               const content =
                 verified ??
                 mailContent(output) ??
+                eventContent(output) ??
                 (typeof output === "string" ? output : JSON.stringify(output));
               if (content === undefined)
                 throw new Error("The approved action returned no result.");
               result = {
                 content,
                 ...(mail ? { mail } : {}),
+                ...eventResult(request, output),
                 ...additionResult(request.action, output),
                 ...updateResult(
                   request.action,
@@ -1456,6 +1460,7 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
     recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
   );
   const mail = reviewedMail(request, args);
+  const event = reviewedEvent(request);
   const destination =
     request.status === "pending" && request.decision === null
       ? suiteDestinationUrl(action, args, origins)
@@ -1467,7 +1472,11 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
         ? reviewedUpdate(request)
         : action.toolRef === GRIST_ADD
           ? reviewedAddition(request)
-          : { error: request.result.error, ...(mail ? { mail } : {}) }
+          : {
+              error: request.result.error,
+              ...(mail ? { mail } : {}),
+              ...(event ? { event } : {}),
+            }
       : null,
     action: {
       botId: action.botId,

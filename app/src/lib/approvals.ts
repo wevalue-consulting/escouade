@@ -5,7 +5,10 @@ import {
   type GristAddOutcome,
   type GristUpdateOutcome,
 } from "@openbot/shared/grist-update";
-import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
+import {
+  type EventReceipt,
+  MICROSOFT_EVENT,
+} from "@openbot/shared/microsoft-event";
 import {
   focusManager,
   onlineManager,
@@ -88,6 +91,7 @@ export type ApprovalInboxData = {
     result?: {
       error?: string;
       mail?: MailReceipt;
+      event?: EventReceipt;
       gristUpdate?: GristUpdateOutcome;
       gristAdd?: GristAddOutcome;
       gristAddedIds?: number[];
