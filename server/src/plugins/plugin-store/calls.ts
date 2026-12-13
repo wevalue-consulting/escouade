@@ -6,6 +6,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
+import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
@@ -113,6 +114,12 @@ import { readSourceServiceScope } from "./source-scopes";
  * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
  */
 const EARLY_TOKEN_MAX_AGE_MS = 60_000;
+
+// #1057. Même après consommation de l'accord, le dernier contrôle peut
+// refuser le dépôt avant réservation. Un reçu inaccessible ne le prouve pas.
+const REFUS_AVANT_RESERVATION = Object.values(REFUS_DEPOT).filter(
+  (motif) => motif !== REFUS_DEPOT.recuInaccessible,
+);
 
 /** Le refus est déjà consigné avant de lever, y compris pendant une nouvelle tentative de lecture. */
 class OtherServiceError extends PluginRefusedError {}
@@ -1137,7 +1144,9 @@ export function callMethods(context: StoreContext) {
       let destination: NotionDestination | undefined;
       const depotFichiers =
         access.transport === "lasuite-drive" && toolName === "upload_file";
-      let answeredUpload: { partial: boolean; consumed: boolean } | undefined;
+      let answeredUpload:
+        | { partial: boolean; mayHaveUploaded: boolean }
+        | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1164,7 +1173,8 @@ export function callMethods(context: StoreContext) {
             [answeredUpload] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
-                consumed: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL`,
+                mayHaveUploaded: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL
+                  AND COALESCE(${approvalRequests.result}->>'error', '') NOT IN ${REFUS_AVANT_RESERVATION}`,
               })
               .from(approvalRequests)
               .where(

@@ -742,6 +742,18 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     const replay = await settled(callIn(aliceId, continuation));
     expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
     expect((replay.error as Error).message).toBe(DEPOT_A_VERIFIER);
+    const folder = fake.items.get(SHARED_FOLDER);
+    if (!folder) throw new Error("Dossier partagé absent.");
+    const editors = folder.editors;
+    try {
+      folder.editors = [];
+      const denied = await settled(callIn(aliceId, continuation));
+      expect(denied.error).toMatchObject({
+        message: REFUS_DEPOT.recuInaccessible,
+      });
+    } finally {
+      folder.editors = editors;
+    }
     expect(
       fake.requests.slice(before).filter((r) => r.method === "POST"),
     ).toHaveLength(2);
@@ -972,9 +984,10 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     }
   });
 
-  for (const [changement, motif] of [
-    ["lecture seule", REFUS_DEPOT.lectureSeule],
-    ["disparition", REFUS_DEPOT.dossierIndisponible],
+  for (const [changement, motif, controle] of [
+    ["lecture seule", REFUS_DEPOT.lectureSeule, 1],
+    ["disparition", REFUS_DEPOT.dossierIndisponible, 1],
+    ["lecture seule après consommation", REFUS_DEPOT.lectureSeule, 2],
   ] as const) {
     test(`Dossier après la carte : ${changement}, puis une nouvelle demande (#1057)`, async () => {
       const folderId = randomUUID();
@@ -994,35 +1007,48 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
         );
         const avant = fake.requests.length;
         const stockage = fake.storageRequests.length;
-        if (changement === "lecture seule") dossier.editors = [];
-        else fake.items.delete(folderId);
+        let passage = 0;
         const accord = await approveOnce(
           aliceId,
           demande.toolCallId,
-          executeApproved,
+          async (action) => {
+            if (++passage === controle) {
+              if (changement === "disparition") fake.items.delete(folderId);
+              else dossier.editors = [];
+            }
+            return executeApproved(action);
+          },
         );
+        expect(passage).toBe(controle);
+        const erreur = controle === 1 ? notDoneOnRecheck(motif) : motif;
         const refus = await approvals.get(aliceId, accord.id);
         expect(refus.status).toBe("completed");
-        expect(refus.result?.error).toBe(notDoneOnRecheck(motif));
+        expect(refus.result?.error).toBe(erreur);
         expect(refus.result?.content).toBe(refus.result?.error);
-        expect(fake.requests.slice(avant).map((r) => r.method)).toEqual([
-          "GET",
-        ]);
+        expect(fake.requests.slice(avant).map((r) => r.method)).toEqual(
+          controle === 1 ? ["GET"] : ["GET", "GET", "GET"],
+        );
         expect(fake.storageRequests).toHaveLength(stockage);
 
-        expect(refus.consumedAt).toBeNull();
+        expect(Boolean(refus.consumedAt)).toBe(controle === 2);
         const sansAcces = await settled(callIn(aliceId, demande));
         expect(sansAcces.error).toBeInstanceOf(PluginRefusedError);
         expect(sansAcces.error).toMatchObject({ message: motif });
+        // Un nouveau contrôle ne révèle jamais le motif précédent.
+        if (controle === 2) {
+          fake.items.delete(folderId);
+          const disparu = await settled(callIn(aliceId, demande));
+          expect(disparu.error).toMatchObject({
+            message: REFUS_DEPOT.dossierIndisponible,
+          });
+        }
 
         // Le retour du dossier ne réactive pas l'ancien accord.
         dossier.editors = ["alice"];
         fake.items.set(folderId, dossier);
         const reprise = await settled(callIn(aliceId, demande));
         expect(reprise.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
-        expect(reprise.error).toMatchObject({
-          message: notDoneOnRecheck(motif),
-        });
+        expect(reprise.error).toMatchObject({ message: erreur });
         const nouvelle = inConversation("upload_file", args, demande.threadId);
         expect((await settled(callIn(aliceId, nouvelle))).error).toBeInstanceOf(
           HeadlessToolSuspension,

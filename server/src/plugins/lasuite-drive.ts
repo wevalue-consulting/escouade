@@ -255,7 +255,7 @@ type Connection = {
   token?: string;
   actorId?: string;
   /** Seulement pour restituer un reçu, jamais pour exécuter le dépôt (#1081). */
-  answeredUpload?: { partial: boolean; consumed: boolean };
+  answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
@@ -1062,10 +1062,10 @@ export async function readBeforeApproval(
   const read = await drive(bounded, environment, "GET", `/items/${folderId}/`);
   if (!read.ok && ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
-  // #1057. Sans consommation de l'accord, le dépôt n'a pas pu partir.
-  // Sinon, le refus actuel ne dit rien du résultat du dépôt précédent.
+  // #1057. Si la réservation a pu partir, le refus actuel ne dit rien du
+  // résultat du dépôt précédent. Ne jamais en restituer le contenu ici.
   const refusDossier = (motif: string) => ({
-    refusal: ouverte.answeredUpload?.consumed
+    refusal: ouverte.answeredUpload?.mayHaveUploaded
       ? REFUS_DEPOT.recuInaccessible
       : motif,
   });
