@@ -64,7 +64,7 @@ import { useSessionView } from "@/lib/auth/session-watch";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
-import { locale, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import { approvalDetails, approvalPhrase } from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
@@ -313,9 +313,7 @@ function MailReview({ request }: { request: ApprovalRequest }) {
 
 function reviewedEvent(request: ApprovalRequest) {
   return (
-    request.status === "completed" &&
-    request.action.toolRef === MICROSOFT_EVENT &&
-    locale() === "fr"
+    request.status === "completed" && request.action.toolRef === MICROSOFT_EVENT
   );
 }
 

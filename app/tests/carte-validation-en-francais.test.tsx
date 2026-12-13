@@ -855,37 +855,54 @@ const recuOutlook = {
 };
 
 for (const groupe of [false, true]) {
-  test(`#1270, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`, async () => {
-    serving([recuOutlook]);
-    const view = draw(
-      <ApprovalScopeContext.Provider value={eventScope}>
-        {groupe ? (
-          <PendingApprovals toolCallIds={["agenda-call"]} />
-        ) : (
-          <InlineApproval toolCallId="agenda-call" fallback={null} />
-        )}
-      </ApprovalScopeContext.Provider>,
-    );
-    const link = await view.findByRole("link", { name: "Ouvrir dans Outlook" });
-    expect(link.getAttribute("href")).toBe(
-      "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D",
-    );
-    expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(link.closest("details")).toBeNull();
-    expect(view.getByText("Événement créé.")).toBeTruthy();
-    expect(view.queryByText(/Vérifiez votre agenda/)).toBeNull();
-    const summary = view
-      .getByText("Création sans invité autorisée")
-      .closest("summary")!;
-    expect(summary.parentElement?.hasAttribute("open")).toBe(false);
-    const user = userEvent.setup({ document });
-    await user.tab();
-    expect(document.activeElement).toBe(link);
-    await user.tab();
-    expect(document.activeElement).toBe(summary);
-    expect(view.queryByRole("radio")).toBeNull();
-  });
+  test.each(["fr", "en"] as const)(
+    `#1270 %s, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`,
+    async (language) => {
+      setLocale(language);
+      try {
+        const fr = language === "fr";
+        serving([recuOutlook]);
+        const view = draw(
+          <ApprovalScopeContext.Provider value={eventScope}>
+            {groupe ? (
+              <PendingApprovals toolCallIds={["agenda-call"]} />
+            ) : (
+              <InlineApproval toolCallId="agenda-call" fallback={null} />
+            )}
+          </ApprovalScopeContext.Provider>,
+        );
+        const link = await view.findByRole("link", {
+          name: fr ? "Ouvrir dans Outlook" : "Open in Outlook",
+        });
+        expect(link.getAttribute("href")).toBe(
+          "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D",
+        );
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+        expect(link.closest("details")).toBeNull();
+        expect(
+          view.getByText(fr ? "Événement créé." : "Event created."),
+        ).toBeTruthy();
+        expect(view.queryByText(/Vérifiez votre agenda/)).toBeNull();
+        const summary = view
+          .getByText(
+            fr
+              ? "Création sans invité autorisée"
+              : "Event without guests approved",
+          )
+          .closest("summary")!;
+        expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+        const user = userEvent.setup({ document });
+        await user.tab();
+        expect(document.activeElement).toBe(link);
+        await user.tab();
+        expect(document.activeElement).toBe(summary);
+        expect(view.queryByRole("radio")).toBeNull();
+      } finally {
+        setLocale("fr");
+      }
+    },
+  );
 }
 
 test("#1270, une création confirmée sans lien ne demande pas de recommencer", async () => {

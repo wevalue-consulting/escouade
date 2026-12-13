@@ -1352,6 +1352,10 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
           });
         await resume();
         await resume();
+        // L'appel initial peut aussi revenir après la reprise du serveur.
+        const replay = await callIn(aliceId, turn);
+        expect(replay.isError).toBe(false);
+        expect(vendorAnswer(replay)).toContain("Event created");
       }
       const restored = createApprovalService(createApprovalStore(database));
       const find = async (owner: string) =>

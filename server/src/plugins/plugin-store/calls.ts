@@ -8,6 +8,7 @@ import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
 import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -1630,8 +1631,9 @@ export function callMethods(context: StoreContext) {
         // #1093 : la chaîne de vendorAnswer ne porte pas l’organisation. Pour
         // une écriture déjà exécutée, prepareWrite a revérifié le périmètre
         // de la carte. Seule cette organisation est à contrôler à la sortie.
+        // #1270. La reprise d'un événement garde aussi le texte déjà enveloppé.
         const answer = (
-          (depotFichiers || answeredUpdate) &&
+          (depotFichiers || answeredUpdate || input.ref === MICROSOFT_EVENT) &&
           typeof approval.replay === "string"
             ? {
                 text: approval.replay,
