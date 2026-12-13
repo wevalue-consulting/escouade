@@ -8,11 +8,17 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
+  ODS_MIME,
   textFileUnderExcelType,
   transcriptMimeType,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import {
+  readSpreadsheetCut,
+  SPREADSHEET_CUT_HEADER,
+} from "@openbot/shared/spreadsheet-cut";
 import {
   and,
   eq,
@@ -38,6 +44,7 @@ import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
   extractOfficeText,
+  isSpreadsheet,
   OFFICE_FORMAT_MIME,
   type OfficeRefusal,
   type OfficeText,
@@ -1205,7 +1212,7 @@ export function createChannelAttachmentRoutes(
             and attachments.attached_at is null
         ),
         written as (
-          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes)
+          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes, spreadsheet_cut)
           select
             membership.id,
             ${actor.id}::text,
@@ -1213,7 +1220,8 @@ export function createChannelAttachmentRoutes(
             ${name}::text,
             ${storedType}::text,
             ${bytes.byteLength}::integer,
-            ${Buffer.from(bytes)}::bytea
+            ${Buffer.from(bytes)}::bytea,
+            ${spreadsheetCut(officeText)}::text
           from membership, staged, held
           where staged.waiting < ${MAX_ATTACHMENTS_PER_MESSAGE}::integer
             and held.waiting < ${MAX_STAGED_ATTACHMENTS_PER_UPLOADER}::integer
@@ -1509,17 +1517,33 @@ function ifNoneMatchHolds(header: string | undefined, etag: string): boolean {
     );
 }
 
+/** La cellule indiquée peut être incomplète. À 100 %, seules les annexes manquent. */
+function spreadsheetCut(read: OfficeText | null): string | null {
+  if (!read || !isSpreadsheet(read.format) || !read.truncated) return null;
+  const { readPercent, sheet } = read.truncated;
+  if (readPercent === 100) return "notes";
+  if (!sheet) return "values";
+  const position = `${sheet.index}/${sheet.count}:${sheet.cell}`;
+  return readSpreadsheetCut(position) ? position : "values";
+}
+
 /**
  * The headers a stored attachment is served under — by `GET` and by `HEAD` alike, from one place,
  * because a probe that disagreed with the fetch about the type or the disposition would be worse
  * than no probe at all.
  */
 function attachmentHeaders(
-  row: { name: string; mimeType: string },
+  row: { name: string; mimeType: string; spreadsheetCut: string | null },
   etag: string,
 ): Record<string, string> {
   const kind = classifyAttachment(row.mimeType);
+  const cut = row.spreadsheetCut;
   return {
+    ...((row.mimeType === XLSX_MIME || row.mimeType === ODS_MIME) &&
+    cut &&
+    readSpreadsheetCut(cut)
+      ? { [SPREADSHEET_CUT_HEADER]: cut }
+      : {}),
     // The type this server sniffed from the bytes at upload time, never the client's original
     // claim — that claim is exactly what this header exists to override, so trusting it here
     // would undo the sniff.
@@ -1792,6 +1816,7 @@ export function createAttachmentRoutes(
             name: attachments.name,
             mimeType: attachments.mimeType,
             sizeBytes: attachments.sizeBytes,
+            spreadsheetCut: attachments.spreadsheetCut,
           })
           .from(attachments)
           .where(visibleToActor(database, actor.id, id)),
@@ -1824,6 +1849,7 @@ export function createAttachmentRoutes(
         .select({
           name: attachments.name,
           mimeType: attachments.mimeType,
+          spreadsheetCut: attachments.spreadsheetCut,
           bytes: attachments.bytes,
         })
         .from(attachments)

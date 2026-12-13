@@ -655,6 +655,10 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
 'Budget 2027'!D2 = 0.15 (15 %)
 ```
 
+Si la pièce envoyée indique **Lecture partielle**, vérifiez où la lecture s'est arrêtée.
+Une cellule mentionnée peut elle-même être incomplète. Avant un import, [comparez les lignes
+avec l'original](remboursements-grist.md#si-la-lecture-du-classeur-est-partielle).
+
 Vous pouvez joindre directement les exports `.xlsx` qui déclarent le type du classeur par défaut
 pour les fichiers XML (#659). Si le fichier déclare un type particulier pour sa partie principale,
 cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suffit donc pas.

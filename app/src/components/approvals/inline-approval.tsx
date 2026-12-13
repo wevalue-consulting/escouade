@@ -157,7 +157,12 @@ type ApprovalRequest = ApprovalInboxData["requests"][number];
 
 // L'identifiant fourni par le modèle peut être réutilisé dans un autre fil ou une
 // autre exécution. Le fil identifie ses appels et écarte les doublons avant tout affichage.
-type ApprovalScope = { threadId: string; tools: ReadonlyMap<string, string> };
+export type WorkbookWarning = "partial" | "unverified";
+type ApprovalScope = {
+  threadId: string;
+  tools: ReadonlyMap<string, string>;
+  workbookWarning?: WorkbookWarning;
+};
 export const ApprovalScopeContext = createContext<ApprovalScope | undefined>(
   undefined,
 );
@@ -416,6 +421,7 @@ export function InlineApproval({
   // pendant le départ, après un nouveau rendu de la même carte.
   const [session] = useState(outboxSession);
   const scope = useContext(ApprovalScopeContext);
+  const workbookNoteId = useId();
   const resolveRequest = (requests: readonly ApprovalRequest[]) =>
     approvalId
       ? requests.find(
@@ -520,6 +526,12 @@ export function InlineApproval({
   }, [bubble]);
   if (!active) return null;
   if (request?.gristSuspended) return <GristSuspended />;
+  // Seul forCall a vérifié la correspondance entre cet appel et la carte.
+  const warnAboutWorkbook =
+    !approvalId &&
+    scope?.workbookWarning &&
+    (request?.action.toolRef === GRIST_ADD ||
+      request?.action.toolRef === GRIST_UPDATE);
   return (
     <>
       {/* Seule une vraie réponse garde la carte pendant son repli. Toute
@@ -561,11 +573,27 @@ export function InlineApproval({
             ) : null}
             <DecisionCard
               afterDetails={
-                toolCallId &&
-                !approvalId &&
-                isMailDraft(request.action.toolRef) &&
-                scope?.tools.get(toolCallId) ===
-                  `mcp__${request.action.toolRef.replace("/", "__")}` ? (
+                warnAboutWorkbook ? (
+                  <p
+                    role="note"
+                    id={workbookNoteId}
+                    className="px-4 pb-3 font-medium text-sm"
+                  >
+                    {scope.workbookWarning === "partial"
+                      ? t(
+                          "Un classeur de cette demande n'a été lu qu'en partie. Vérifiez les lignes avant d'autoriser.",
+                          "A spreadsheet in this request was only partially read. Check the rows before approving.",
+                        )
+                      : t(
+                          "Lecture du classeur non vérifiée. Comparez les lignes avec l'original avant d'autoriser.",
+                          "Spreadsheet reading status unknown. Compare the rows with the original before approving.",
+                        )}
+                  </p>
+                ) : toolCallId &&
+                  !approvalId &&
+                  isMailDraft(request.action.toolRef) &&
+                  scope?.tools.get(toolCallId) ===
+                    `mcp__${request.action.toolRef.replace("/", "__")}` ? (
                   <ComparerDiffusion key={request.id} action={request.action} />
                 ) : null
               }
@@ -589,7 +617,11 @@ export function InlineApproval({
                   : undefined)
               }
               createdAt={request.createdAt}
-              describedBy={bubble ? bubbleId : undefined}
+              describedBy={
+                [bubble && bubbleId, warnAboutWorkbook && workbookNoteId]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               error={
                 decision.variables?.id === request.id
                   ? decision.error?.message

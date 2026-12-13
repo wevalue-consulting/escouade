@@ -599,6 +599,8 @@ export const attachments = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     bytes: bytea("bytes").notNull(),
+    /** Coupure du classeur constatée à l'envoi. NULL aussi pour les anciennes pièces. */
+    spreadsheetCut: text("spreadsheet_cut"),
     createdAt: createdAt(),
     /**
      * When this appeared in a sent message. Null means staged.

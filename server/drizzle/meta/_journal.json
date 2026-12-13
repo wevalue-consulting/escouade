@@ -785,6 +785,13 @@
       "when": 1797095816887,
       "tag": "0111_mesures_interrompues",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1797139798441,
+      "tag": "0112_lecture_classeur",
+      "breakpoints": true
     }
   ]
 }
