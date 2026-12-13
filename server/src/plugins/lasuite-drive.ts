@@ -234,7 +234,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         folderId: {
           type: "string",
           description:
-            "The folderId of the folder to put it in. Leave out to put it at the top level.",
+            "The folderId of the destination folder. Omit only if the person chose the top level.",
         },
       },
       required: ["filename", "content"],

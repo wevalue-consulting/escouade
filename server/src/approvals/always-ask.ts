@@ -85,7 +85,12 @@ export function notShownWholeRefusal(
   )
     return null;
   if (shownWhole(args)) return null;
-  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
+  // #1057. Retirer folderId changerait la destination du dépôt.
+  const suite =
+    entry?.key === "lasuite-drive" && tool === "upload_file"
+      ? "Ask the person how to proceed before changing the destination or content."
+      : `Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. ${suite}`;
 }
 
 /**

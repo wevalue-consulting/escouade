@@ -1137,6 +1137,10 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     };
     const { error } = await settled(callIn(aliceId, continuation));
     expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain(
+      "Ask the person how to proceed before changing the destination or content.",
+    );
+    expect(String(error)).not.toContain("leave folderId out");
     expect(
       (await approvals.list(aliceId)).filter(
         (row) => row.action.toolCallId === continuation.toolCallId,
