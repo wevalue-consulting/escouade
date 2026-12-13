@@ -2009,27 +2009,31 @@ function transcription(id: string, filename: string): Message {
   };
 }
 
-async function brouillon(
+async function courriel(
   pieces: Message[],
-  scope = "messagerie",
-  reponse = false,
+  {
+    scope = "messagerie",
+    outil = "create_draft",
+    args = {},
+  }: { scope?: string; outil?: string; args?: Record<string, unknown> } = {},
 ) {
   setLocale("fr");
   const demande = (threadId: string, adresse: string) => ({
-    id: `brouillon-${threadId}`,
+    id: `courriel-${threadId}`,
     status: "pending",
     createdAt: "2026-12-12T10:00:00Z",
     action: {
       threadId,
       toolCallId: CALL,
-      toolRef: `${scope}/create_draft`,
+      toolRef: `${scope}/${outil}`,
       scope,
+      effect: "write",
       args: {
         subject: "Compte rendu",
         to: [adresse],
         cc: ["zoe@example.test"],
         body: "Bonsoir",
-        ...(reponse ? { replyToMessageId: "AB12" } : {}),
+        ...args,
       },
       policy: { behaviour: "ask", closed: true },
     },
@@ -2051,8 +2055,11 @@ async function brouillon(
           id: CALL,
           type: "function",
           function: {
-            name: `mcp__${scope}__create_draft`,
-            arguments: JSON.stringify({ to: ["appel-brut@example.test"] }),
+            name: `mcp__${scope}__${outil}`,
+            arguments: JSON.stringify({
+              to: ["appel-brut@example.test"],
+              body: "Texte non vérifié",
+            }),
           },
         },
       ],
@@ -2061,7 +2068,7 @@ async function brouillon(
 }
 
 test("depuis le brouillon, comparer au clavier les adresses de la carte au passage choisi sans donner son accord", async () => {
-  const view = await brouillon([transcription(littoral, "littoral.vtt")]);
+  const view = await courriel([transcription(littoral, "littoral.vtt")]);
   const card = within(
     await view.findByRole("region", { name: "En attente de votre validation" }),
   );
@@ -2087,6 +2094,7 @@ test("depuis le brouillon, comparer au clavier les adresses de la carte au passa
   expect(lecteur.getByText("En copie")).toBeTruthy();
   expect(lecteur.getByText("zoe@example.test")).toBeTruthy();
   expect(lecteur.queryByText(/autre-fil|appel-brut/)).toBeNull();
+  expect(lecteur.queryByText("Relire le courriel")).toBeNull();
   expect(lecteur.queryByRole("radio")).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
@@ -2098,13 +2106,118 @@ test("depuis le brouillon, comparer au clavier les adresses de la carte au passa
   ]);
 });
 
+test("avant l'envoi direct, comparer les décisions et les copies avec la source sans autoriser l'envoi", async () => {
+  const body = "La navette partira à 7 h.\n<em>Paul valide.</em>";
+  const view = await courriel([transcription(littoral, "littoral.vtt")], {
+    outil: "send_mail",
+    args: { body },
+  });
+  const card = within(
+    await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  const bouton = await card.findByRole("button", {
+    name: "Comparer avec littoral.vtt",
+  });
+  expect(lectures).toEqual([]);
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  const dialog = await view.findByRole("dialog");
+  const lecteur = within(dialog);
+  const adresses = lecteur.getByRole("region", { name: "Adresses de l’envoi" });
+  expect(
+    within(adresses).getByText("Destinataires").nextElementSibling?.textContent,
+  ).toBe("idriss@example.test");
+  expect(
+    within(adresses).getByText("En copie").nextElementSibling?.textContent,
+  ).toBe("zoe@example.test");
+  expect(dialog.textContent).not.toMatch(
+    /autre-fil|appel-brut|Texte non vérifié/,
+  );
+  const detail = lecteur.getByText("Relire le courriel");
+  expect(detail.closest("details")?.open).toBe(false);
+  await user.click(detail);
+  const message = lecteur.getByRole("region", { name: "Courriel à envoyer" });
+  expect(
+    within(message).getByText("Objet").nextElementSibling?.textContent,
+  ).toBe("Compte rendu");
+  expect(
+    within(message).getByText("Message").nextElementSibling?.textContent,
+  ).toBe(body);
+  expect(message.querySelector("em")).toBeNull();
+  await user.type(lecteur.getByLabelText("Début du passage"), "01:36{Enter}");
+  await lecteur.findByText(/réservé à Idriss et à Paul/);
+  expect(detail.closest("details")?.open).toBe(true);
+  expect(adresses.isConnected).toBe(true);
+  expect(lecteur.queryByRole("radio")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(card.queryByRole("radio", { checked: true })).toBeNull();
+  expect(decisions).toEqual([]);
+  expect(lectures).toEqual([
+    `GET ${attachmentUrl(littoral)}`,
+    `GET ${attachmentUrl(littoral)}`,
+  ]);
+});
+
+test("la relecture avant envoi se ferme dès que la validation du fil disparaît", async () => {
+  const view = await courriel([transcription(archives, "archives.vtt")], {
+    outil: "send_mail",
+  });
+  fireEvent.click(
+    await view.findByRole("button", { name: "Comparer avec archives.vtt" }),
+  );
+  await view.findByText(/seule destinataire du compte rendu/);
+  await updateInbox(inbox.slice(0, 1));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.queryByText("idriss@example.test")).toBeNull();
+  expect(view.queryByText("autre-fil@example.test")).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+test("une coupure pendant la relecture suspend l'envoi et le retour ne donne aucun accord", async () => {
+  const view = await courriel([transcription(archives, "archives.vtt")], {
+    outil: "send_mail",
+  });
+  const bouton = { name: "Comparer avec archives.vtt" };
+  fireEvent.click(await view.findByRole("button", bouton));
+  await view.findByText(/seule destinataire du compte rendu/);
+  act(() => onlineManager.setOnline(false));
+  await view.findByText(/Hors ligne.*vérifiez l'état de l'envoi/);
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByRole("radio")).toBeNull();
+  act(() => onlineManager.setOnline(true));
+  await view.findByRole("button", bouton);
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  expect(lectures).toEqual([`GET ${attachmentUrl(archives)}`]);
+  expect(decisions).toEqual([]);
+});
+
+for (const [cas, args] of [
+  ["sans corps", { body: "" }],
+  ["avec un champ inconnu", { bcc: ["tiers@example.test"] }],
+  ["sans destinataire", { to: [] }],
+] as const) {
+  test(`un envoi ${cas} ne propose aucune comparaison partielle`, async () => {
+    const view = await courriel([transcription(archives, "archives.vtt")], {
+      outil: "send_mail",
+      args,
+    });
+    await view.findByRole("region", { name: "En attente de votre validation" });
+    expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+    expect(lectures).toEqual([]);
+    expect(decisions).toEqual([]);
+  });
+}
+
 test("Outlook, la personne choisit une transcription antérieure sans lecture automatique de la plus récente", async () => {
-  const view = await brouillon(
+  const view = await courriel(
     [
       transcription(littoral, "littoral.vtt"),
       transcription(archives, "archives.vtt"),
     ],
-    "microsoft-365",
+    { scope: "microsoft-365" },
   );
   const card = within(
     await view.findByRole("region", { name: "En attente de votre validation" }),
@@ -2126,18 +2239,17 @@ test("Outlook, la personne choisit une transcription antérieure sans lecture au
 });
 
 test("la carte sans pièce du fil ne propose aucune comparaison", async () => {
-  const view = await brouillon([]);
+  const view = await courriel([]);
   await view.findByLabelText("Détails du brouillon");
   expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
   expect(lectures).toEqual([]);
 });
 
 test("une réponse Outlook ne présente pas les adresses proposées comme destinataires", async () => {
-  const view = await brouillon(
-    [transcription(littoral, "littoral.vtt")],
-    "microsoft-365",
-    true,
-  );
+  const view = await courriel([transcription(littoral, "littoral.vtt")], {
+    scope: "microsoft-365",
+    args: { replyToMessageId: "AB12" },
+  });
   await view.findByRole("button", {
     name: "Relire la transcription littoral.vtt",
   });
