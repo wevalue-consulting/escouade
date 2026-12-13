@@ -13,12 +13,14 @@ import { createGroupStore } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import {
   CHANNEL_SUMMARY_KIND,
+  type ChannelSummaryOptions,
   type ChannelTitler,
   offerChannelsAwaitingSummary,
   summariseClaimedChannels,
   type ThreadTranscript,
 } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
+import { createChannelTitler } from "../src/channels/titler";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -26,6 +28,7 @@ import {
   channelMemberships,
   channels,
   channelThreads,
+  consommationJetons,
   users,
   workItems,
 } from "../src/db/schema";
@@ -152,12 +155,14 @@ async function offer(channelId: string) {
 }
 
 const options = (overrides: {
+  ecart?: ChannelSummaryOptions["ecart"];
   transcript?: ThreadTranscript;
   title?: ChannelTitler;
   owner?: string;
 }) => ({
   database,
   queue,
+  ecart: overrides.ecart ?? (async () => null),
   transcript:
     overrides.transcript ?? transcriptOf("Which receipts?", "The hotel."),
   title: overrides.title ?? titler("Travel receipt rules"),
@@ -313,6 +318,134 @@ describe("a backlog of unnamed conversations", () => {
     // The next batch, not the first one again.
     expect(second.written.some((id) => first.written.includes(id))).toBe(false);
     expect(calls).toBe(4);
+  });
+});
+
+describe("#1269, titres et droits du propriétaire du fil", () => {
+  test("seul le fil encore autorisé est lu et nommé", async () => {
+    const removed = await createUser();
+    const active = await createUser();
+    const first = await createUsedChannel(removed);
+    const second = await createUsedChannel(active);
+    await offer(first.id);
+    await offer(second.id);
+    const reads: string[] = [];
+    let calls = 0;
+    const run = options({
+      ecart: async (id) => (id === removed.id ? "person_removed" : null),
+      transcript: {
+        async getThreadMessages(params) {
+          reads.push(params.userId);
+          return transcriptOf("Le comité ?", "Demain.").getThreadMessages(
+            params,
+          );
+        },
+      },
+      title: async () => {
+        calls++;
+        return "Comité";
+      },
+    });
+    const report = await summariseClaimedChannels(run);
+    expect(reads).toEqual([active.id]);
+    expect(calls).toBe(1);
+    expect(report.written).toEqual([second.id]);
+    expect((await summaryOf(first.id))?.summary).toBeNull();
+    expect((await summariseClaimedChannels(run)).considered).toBe(0);
+  });
+
+  test("un rôle perdu pendant la lecture empêche l’appel au modèle", async () => {
+    const channel = await createUsedChannel(await createUser());
+    await offer(channel.id);
+    let read = false;
+    let calls = 0;
+    const report = await summariseClaimedChannels(
+      options({
+        ecart: async () => (read ? "no_role" : null),
+        transcript: {
+          async getThreadMessages(params) {
+            read = true;
+            return transcriptOf("Le comité ?", "Demain.").getThreadMessages(
+              params,
+            );
+          },
+        },
+        title: async () => {
+          calls++;
+          return "Comité";
+        },
+      }),
+    );
+    expect(read).toBe(true);
+    expect(calls).toBe(0);
+    expect(report.written).toEqual([]);
+    expect((await summaryOf(channel.id))?.summary).toBeNull();
+  });
+
+  test("retrait pendant la lecture de la clé, aucun envoi ni relevé", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner);
+    await offer(channel.id);
+    let removed = false;
+    let calls = 0;
+    const run = options({
+      ecart: async () => (removed ? "person_removed" : null),
+      title: createChannelTitler({
+        model: "test",
+        environment: { OPENAI_BASE_URL: "https://modele.example.test/v1" },
+        resolveApiKey: async () => {
+          removed = true;
+          return "test";
+        },
+        fetchImpl: (async () => {
+          calls++;
+          return Response.json({
+            choices: [{ message: { content: "Comité" } }],
+          });
+        }) as unknown as typeof fetch,
+      }),
+    });
+    const report = await summariseClaimedChannels(run);
+    const rows = await database
+      .select()
+      .from(consommationJetons)
+      .where(eq(consommationJetons.userId, owner.id));
+    expect(removed).toBe(true);
+    expect(calls).toBe(0);
+    expect(rows).toEqual([]);
+    expect(report.written).toEqual([]);
+    expect((await summaryOf(channel.id))?.summary).toBeNull();
+  });
+
+  test("une panne de contrôle laisse la tâche en attente sans appel", async () => {
+    const channel = await createUsedChannel(await createUser());
+    await offer(channel.id);
+    let calls = 0;
+    await summariseClaimedChannels(
+      options({
+        ecart: async () => {
+          throw new Error("indisponible");
+        },
+        title: async () => {
+          calls++;
+          return "Comité";
+        },
+      }),
+    );
+    expect(calls).toBe(0);
+    const [item] = await database
+      .select()
+      .from(workItems)
+      .where(eq(workItems.key, channel.id));
+    expect(item?.finishedAt).toBeNull();
+    expect(item?.attempts).toBe(1);
+    await database
+      .update(workItems)
+      .set({ runAt: new Date(0) })
+      .where(eq(workItems.key, channel.id));
+    expect((await summariseClaimedChannels(options({}))).written).toEqual([
+      channel.id,
+    ]);
   });
 });
 

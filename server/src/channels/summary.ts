@@ -21,6 +21,7 @@ import {
   channelThreads,
   workItems,
 } from "../db/schema";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
 import { MAX_TITLE_GRAPHEMES, oneLine, plainLine } from "./text";
@@ -40,6 +41,7 @@ const MAX_EXCERPT_GRAPHEMES = 600;
 export type ChannelTitler = ((
   excerpt: string,
   record: (usage: TokenUsage) => Promise<void>,
+  maySend: () => Promise<boolean>,
 ) => Promise<string | null>) & { mesure?: boolean };
 
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
@@ -52,6 +54,7 @@ export type ThreadTranscript = {
 export type ChannelSummaryOptions = {
   database: Database;
   queue: WorkQueue;
+  ecart: EcartDeLaPersonne;
   transcript: ThreadTranscript;
   title: ChannelTitler;
   /** Who this replica is, for the lease. */
@@ -234,6 +237,7 @@ export async function summariseClaimedChannels(
 type Attempt =
   | "written"
   | "nothing to name it with"
+  | "title access refused"
   | "title budget refused"
   | { readAt: string };
 
@@ -278,6 +282,9 @@ async function summariseOne(
   // No member holds a thread for this channel yet, so there is nothing to read — yet.
   if (!owner) return { readAt: existing.readAt };
 
+  // #1269. La lecture puis le départ du modèle peuvent être séparés par
+  // une attente. Un refus clôt cette tâche. Une panne remonte à la file.
+  if (await options.ecart(owner.userId)) return "title access refused";
   const excerpt = await openingOf(options.transcript, owner);
   if (!excerpt) return { readAt: existing.readAt };
 
@@ -286,25 +293,32 @@ async function summariseOne(
   if (await refusDeTitrage(owner.userId, options.title.mesure === true))
     return "title budget refused";
 
-  // Final, unlike the two above: no key or nothing usable does not change a minute later.
-  const answer = await options.title(excerpt, async (usage) => {
-    // Une tentative de titre a sa propre identité, même en cas de refus ou de
-    // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
-    const lines = lignesDeLExecution(
-      { ...owner, agentId: CHANNEL_SUMMARY_KIND, runId: crypto.randomUUID() },
-      [usage],
-    );
-    try {
-      await enregistrerExecution(options.database, lines);
-    } catch {
-      console.error(
-        JSON.stringify({
-          type: "consommation-ecriture-echouee",
-          agentId: CHANNEL_SUMMARY_KIND,
-        }),
+  // Le plan part directement. Un fournisseur avec clé contrôle aussi le départ
+  // après la lecture asynchrone du coffre.
+  const maySend = async () => (await options.ecart(owner.userId)) === null;
+  if (!(await maySend())) return "title access refused";
+  const answer = await options.title(
+    excerpt,
+    async (usage) => {
+      // Une tentative de titre a sa propre identité, même en cas de refus ou de
+      // relance. Un relevé manqué ne doit surtout pas refaire partir la demande.
+      const lines = lignesDeLExecution(
+        { ...owner, agentId: CHANNEL_SUMMARY_KIND, runId: crypto.randomUUID() },
+        [usage],
       );
-    }
-  });
+      try {
+        await enregistrerExecution(options.database, lines);
+      } catch {
+        console.error(
+          JSON.stringify({
+            type: "consommation-ecriture-echouee",
+            agentId: CHANNEL_SUMMARY_KIND,
+          }),
+        );
+      }
+    },
+    maySend,
+  );
   if (!answer) return "nothing to name it with";
 
   const title = titleFrom(answer);

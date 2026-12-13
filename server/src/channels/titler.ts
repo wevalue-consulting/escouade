@@ -53,6 +53,7 @@ export function createChannelTitler(options: TitlerOptions) {
   const title = async (
     excerpt: string,
     record?: (usage: TokenUsage) => Promise<void>,
+    maySend?: () => Promise<boolean>,
   ): Promise<string | null> => {
     if (options.plan) {
       // PlanModel ne rend pas les jetons. Compter la tentative seule.
@@ -66,6 +67,9 @@ export function createChannelTitler(options: TitlerOptions) {
     }
     const apiKey = await options.resolveApiKey();
     if (!apiKey) return null;
+    // #1269. La lecture du coffre a pu attendre. Un refus ici ne doit
+    // produire ni appel au modèle ni relevé pour une tentative fictive.
+    if (maySend && !(await maySend())) return null;
 
     const environment = options.environment ?? process.env;
     const anthropic = options.provider === "anthropic";

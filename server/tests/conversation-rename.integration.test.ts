@@ -161,6 +161,7 @@ const transcript: ThreadTranscript = {
 async function sweep(channelId: string, title: ChannelTitler) {
   await queue.offer({ kind: CHANNEL_SUMMARY_KIND, key: channelId });
   return await summariseClaimedChannels({
+    ecart: async () => null,
     database,
     queue,
     transcript,
