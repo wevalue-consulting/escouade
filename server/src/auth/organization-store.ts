@@ -1,6 +1,7 @@
 import { ne } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { users } from "../db/schema";
+import { isAccessRevoked } from "../people/store";
 import { DEV_ACTOR } from "./dev-actor";
 import type { AuthenticatedActor } from "./guards";
 import { setRole } from "./roles";
@@ -8,6 +9,9 @@ import { setRole } from "./roles";
 /** Reconcile only an employee verified by the pinned authority; retain existing local history IDs. */
 export function organizationUserStore(database: Database) {
   return async (user: AuthenticatedActor) => {
+    // L’organisation atteste l’identité. Le retrait sur cette instance
+    // reste prioritaire, avant même la mise à jour du profil ou du rôle.
+    if (await isAccessRevoked(database, user.email)) return null;
     const [local] = await database
       .insert(users)
       .values({

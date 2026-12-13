@@ -170,6 +170,16 @@ function normalize(email: string): string {
   return email.trim().toLowerCase();
 }
 
+/** Même contrôle pour les identités locales et les sessions de l’organisation. */
+export async function isAccessRevoked(database: Database, email: string) {
+  const rows = await database
+    .select({ email: revokedAccess.email })
+    .from(revokedAccess)
+    .where(inArray(revokedAccess.email, [normalize(email)]))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /**
  * What else has to be retired when somebody is removed.
  *
@@ -397,13 +407,6 @@ export function createPeopleStore(
         .where(eq(revokedAccess.email, normalize(user.email)));
     },
 
-    async isRevoked(email) {
-      const rows = await database
-        .select({ email: revokedAccess.email })
-        .from(revokedAccess)
-        .where(inArray(revokedAccess.email, [normalize(email)]))
-        .limit(1);
-      return rows.length > 0;
-    },
+    isRevoked: (email) => isAccessRevoked(database, email),
   };
 }

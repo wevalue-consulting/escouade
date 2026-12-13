@@ -1905,10 +1905,12 @@ vaut aussi quand l'annuaire retire l'accès par SCIM, et pour ce qui était pré
 n'avait pas encore commencé. Si la lecture échoue (une panne de la base), rien ne part non plus.
 Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bout. Le retrait arrête :
 
-- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée. Le serveur
-  vérifie la session avant chaque lot de mises à jour du fil. Au prochain envoi, il ferme
-  la connexion devenue invalide. Rétablir l'accès demande une nouvelle identification.
-  Les données déjà transmises ne peuvent pas être rappelées ;
+- **ses sessions locales** sont fermées. Le serveur vérifie la session avant chaque lot
+  de mises à jour du fil. Au prochain envoi, il ferme la connexion devenue invalide.
+  Les données déjà transmises ne peuvent pas être rappelées. Si l'organisation gère la
+  connexion (`OPENBOT_ORGANIZATION_AUTH_URL`), le retrait local bloque aussi l'accès à
+  cette instance. Pour fermer la session de l'organisation, terminez-la auprès de son
+  fournisseur. Sinon, elle peut encore être valide lorsque vous rétablissez l'accès ;
 - **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
   sa page des tâches programmées les montre « En pause ». La ligne du registre
   (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;

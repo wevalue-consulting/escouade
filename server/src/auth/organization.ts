@@ -138,7 +138,9 @@ function sessionCookie(value: unknown): value is string {
 
 export function createOrganizationAuth(options: {
   authorityUrl: string;
-  materializeUser: (user: AuthenticatedActor) => Promise<AuthenticatedActor>;
+  materializeUser: (
+    user: AuthenticatedActor,
+  ) => Promise<AuthenticatedActor | null>;
   /**
    * Ends what else the person is signed in with here (their Recorder connections, index.ts) when they sign out, before
    * the organization is asked to end their session. Throws when it could not, and then the sign-out does not happen:
@@ -183,7 +185,9 @@ export function createOrganizationAuth(options: {
     if (!response.ok) return { kind: "unexpected", status: response.status };
     const user = actor(await response.json().catch(() => null));
     if (!user) return { kind: "unexpected", status: response.status };
-    return { kind: "actor", actor: await options.materializeUser(user) };
+    const local = await options.materializeUser(user);
+    if (!local) return { kind: "refused", authenticationFailed: false };
+    return { kind: "actor", actor: local };
   }
 
   async function verify(

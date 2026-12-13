@@ -12,6 +12,7 @@ import {
   userRoles,
   users,
 } from "../src/db/schema";
+import { createPeopleStore } from "../src/people/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -25,6 +26,7 @@ test("verified employee keeps the same-email local account and history identity 
   const email = `employee-${randomUUID()}@example.test`;
   const channelId = `history-${randomUUID()}`;
   const history = "Existing employee instructions and history owner";
+  const people = createPeopleStore(database, []);
   const authority = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -117,8 +119,22 @@ test("verified employee keeps the same-email local account and history identity 
       (await auth.api.getSession({ headers: new Headers({ cookie }) }))?.user
         .id,
     ).toBe(localId);
+
+    // #1265. L’autorité continue de reconnaître la personne. Le retrait
+    // de l’instance vaut aussi pour les lectures de session et le Recorder.
+    await people.revoke(localId, "admin");
+    expect(
+      await auth.api.getSession({ headers: new Headers({ cookie }) }),
+    ).toBeNull();
+    expect(await auth.verifySessionQuietly(cookie)).toBeNull();
+    await people.restore(localId);
+    expect(
+      (await auth.api.getSession({ headers: new Headers({ cookie }) }))?.user
+        .id,
+    ).toBe(localId);
   } finally {
     authority.stop(true);
+    await people.restore(localId);
     await database.delete(channels).where(eq(channels.id, channelId));
     await database.delete(users).where(eq(users.id, localId));
     await database.delete(users).where(eq(users.id, authorityId));
