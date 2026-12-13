@@ -8,7 +8,7 @@ import { SQL } from "bun";
 type Passage = Record<
   "personne" | "fil" | "execution" | "debut" | "fin",
   string
->;
+> & { reprises?: string[] };
 // Les bornes de clock_timestamp() ont jusqu'à six décimales. Date.parse
 // perdrait les microsecondes et accepterait le 31 février par normalisation.
 function instant(utc: string) {
@@ -24,24 +24,30 @@ function instant(utc: string) {
   return seconde + (match?.[2] ?? "").padEnd(6, "0");
 }
 
-function lirePassage(x: unknown): Passage {
+function identifiant(valeur: unknown) {
+  return (
+    typeof valeur === "string" && valeur.trim() !== "" && valeur.length <= 512
+  );
+}
+
+function lirePassage(x: unknown) {
   const cles = ["personne", "fil", "execution", "debut", "fin"] as const;
   const p = x as Passage;
+  if (!p || typeof p !== "object") throw new Error("Passage invalide.");
+  const avecReprises = Object.hasOwn(p, "reprises");
+  const reprises = avecReprises ? p.reprises : [];
   if (
-    !p ||
-    typeof p !== "object" ||
-    Object.keys(p).length !== cles.length ||
-    !cles.every(
-      (k) =>
-        Object.hasOwn(p, k) &&
-        typeof p[k] === "string" &&
-        p[k].trim() &&
-        p[k].length <= 512,
-    ) ||
+    Object.keys(p).length !== cles.length + Number(avecReprises) ||
+    !cles.every((k) => Object.hasOwn(p, k) && identifiant(p[k])) ||
+    !Array.isArray(reprises) ||
+    !reprises.every(identifiant) ||
     instant(p.debut) >= instant(p.fin)
   )
     throw new Error("Passage invalide.");
-  return p;
+  const departs = [p.execution, ...reprises];
+  if (new Set(departs).size !== departs.length)
+    throw new Error("Passage invalide.");
+  return { ...p, departs };
 }
 
 function nombre(n: unknown) {
@@ -77,9 +83,12 @@ export async function compteurs(sql: SQL, entree: unknown) {
       GROUP BY t.id, r.run_id, r.agent_id, r.created_at
     ), executions AS (
       SELECT * FROM historique WHERE dans_periode
-    ), racine AS (
-      SELECT chaine FROM executions
-      WHERE fil = ${p.fil} AND run_id = ${p.execution} AND chaine IS NOT NULL
+    ), departs AS (
+      -- Le banc désigne chaque reprise après connexion par son exécution.
+      -- Plusieurs départs peuvent partager leur chaîne. IN ne la compte qu'une fois.
+      SELECT min(chaine) AS chaine FROM executions
+      WHERE fil = ${p.fil} AND run_id IN ${sql(p.departs)}
+      GROUP BY run_id HAVING count(*) = 1 AND count(chaine) = 1
     ), lignes AS (
       SELECT c.*, e.chaine, e.dans_periode AS execution_dans_periode,
         c.created_at >= ${p.debut}::timestamptz AND c.created_at < ${p.fin}::timestamptz AS dans_periode
@@ -94,7 +103,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
     ), retenues AS (
       SELECT *, count(*) OVER (PARTITION BY thread_id, run_id, agent_id, fournisseur, modele) AS repetitions
       FROM lignes WHERE dans_periode AND execution_dans_periode
-        AND chaine = (SELECT chaine FROM racine) AND agent_id <> 'channel.summary'
+        AND chaine IN (SELECT chaine FROM departs) AND agent_id <> 'channel.summary'
     ), fins AS (
       -- Si un pas manque, le toolkit garde les jetons connus sans total.
       -- Vérifier la fin de chaque exécution, sans additionner ses jetons à ceux de la table.
@@ -108,7 +117,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
       LEFT JOIN LATERAL jsonb_array_elements(r.events) f
         ON f->>'type' IN ('RUN_FINISHED', 'RUN_ERROR') AND coalesce(f->>'subagentRunId','') = ''
         AND coalesce(f->>'runId', x.run_id) = x.run_id AND coalesce(f->>'threadId', x.fil) = x.fil
-      WHERE x.chaine = (SELECT chaine FROM racine)
+      WHERE x.chaine IN (SELECT chaine FROM departs)
       GROUP BY x.fil, x.run_id
     ), totaux AS (
       SELECT fil, run_id, count(*) AS nb,
@@ -119,32 +128,32 @@ export async function compteurs(sql: SQL, entree: unknown) {
       GROUP BY fil, run_id
       HAVING bool_and(coalesce(jsonb_typeof(u->'totalTokens') = 'number', false))
     ), consultations AS (
-      SELECT payload->>'run' AS depart, payload->>'to' AS specialiste, event_type,
+      SELECT payload->>'chaine' AS chaine, payload->>'run' AS depart, payload->>'to' AS specialiste, event_type,
         created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz AS dans_periode
       FROM audit_events WHERE actor_user_id = ${p.personne}
-        AND payload->>'chaine' = (SELECT chaine FROM racine)
+        AND payload->>'chaine' IN (SELECT chaine FROM departs)
         AND event_type IN ('agent.consulted', 'agent.consultation_failed')
     ), attendues AS (
       -- Un refus peut précéder tout appel. Une consultation réussie doit en
       -- revanche avoir laissé un sous-fil distinct pour le bon spécialiste.
-      SELECT p.fil, c.specialiste, count(*) AS nb
+      SELECT c.chaine, p.fil, c.specialiste, count(*) AS nb
       FROM consultations c LEFT JOIN executions p ON p.run_id=c.depart
-        AND p.chaine = (SELECT chaine FROM racine)
+        AND p.chaine = c.chaine
       WHERE c.dans_periode AND c.event_type='agent.consulted'
-      GROUP BY p.fil, c.specialiste
+      GROUP BY c.chaine, p.fil, c.specialiste
     ), trouvees AS (
-      SELECT parent, agent_id, count(DISTINCT fil) AS nb
+      SELECT chaine, parent, agent_id, count(DISTINCT fil) AS nb
       FROM executions JOIN fins USING (fil,run_id)
-      WHERE fins.nb = 1 AND fins.reussite AND chaine = (SELECT chaine FROM racine)
+      WHERE fins.nb = 1 AND fins.reussite AND chaine IN (SELECT chaine FROM departs)
         AND parent <> fil AND fil <> ${p.fil}
-      GROUP BY parent, agent_id
+      GROUP BY chaine, parent, agent_id
     )
     SELECT
-      (SELECT count(*) FROM racine) AS racines,
-      (SELECT count(*) FROM executions WHERE chaine = (SELECT chaine FROM racine)) AS executions,
+      (SELECT count(*) FROM departs) AS racines,
+      (SELECT count(*) FROM executions WHERE chaine IN (SELECT chaine FROM departs)) AS executions,
       (SELECT count(*) FROM executions WHERE chaine IS NULL) AS sans_chaine,
-      (SELECT count(*) FROM executions WHERE chaine <> (SELECT chaine FROM racine)) AS hors_chaine,
-      (SELECT count(*) FROM executions e WHERE e.chaine = (SELECT chaine FROM racine)
+      (SELECT count(*) FROM executions WHERE chaine NOT IN (SELECT chaine FROM departs)) AS hors_chaine,
+      (SELECT count(*) FROM executions e WHERE e.chaine IN (SELECT chaine FROM departs)
          AND NOT EXISTS (SELECT 1 FROM retenues c WHERE c.thread_id = e.fil
             AND c.run_id = e.run_id AND c.agent_id = e.agent_id)) AS sans_compteur,
       (SELECT count(*) FROM (
@@ -163,10 +172,10 @@ export async function compteurs(sql: SQL, entree: unknown) {
       (SELECT coalesce(sum(jetons_sortie), 0) FROM titres) AS sortie_titre,
       (SELECT count(*) FROM consultations WHERE dans_periode) AS consultations,
       (SELECT coalesce(sum(greatest(a.nb - coalesce(t.nb, 0), 0)), 0)
-         FROM attendues a LEFT JOIN trouvees t ON t.parent = a.fil
+         FROM attendues a LEFT JOIN trouvees t ON t.chaine = a.chaine AND t.parent = a.fil
             AND t.agent_id = a.specialiste) AS manquantes,
-      (SELECT count(*) FROM historique WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
-        + (SELECT count(*) FROM lignes WHERE NOT dans_periode AND chaine = (SELECT chaine FROM racine))
+      (SELECT count(*) FROM historique WHERE NOT dans_periode AND chaine IN (SELECT chaine FROM departs))
+        + (SELECT count(*) FROM lignes WHERE NOT dans_periode AND chaine IN (SELECT chaine FROM departs))
         + (SELECT count(*) FROM consultations WHERE NOT dans_periode) AS hors_periode,
       count(*) AS lignes,
       count(DISTINCT (fournisseur,modele)) FILTER (WHERE mesure='mesure'
@@ -177,7 +186,7 @@ export async function compteurs(sql: SQL, entree: unknown) {
       sum(jetons_entree) FILTER (WHERE mesure='mesure') AS entree,
       sum(jetons_sortie) FILTER (WHERE mesure='mesure') AS sortie
     FROM retenues`;
-  if (!r || nombre(r.racines) !== 1)
+  if (!r || nombre(r.racines) !== p.departs.length)
     throw new Error("Chaîne absente ou ambiguë.");
   const ecarts = {
     executions_sans_chaine: nombre(r.sans_chaine),
@@ -222,7 +231,7 @@ if (import.meta.main) {
   } catch {
     // Ne jamais recopier l'erreur brute de connexion ni les arguments.
     console.error(
-      "Relevé impossible. Vérifiez la base de test, la période et l'exécution initiale.",
+      "Relevé impossible. Vérifiez la base de test, la période et les exécutions indiquées.",
     );
     process.exitCode = 1;
   } finally {
