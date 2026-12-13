@@ -290,7 +290,7 @@ async function openGroup() {
     });
     return reads;
   }
-  return { view, user, refresh };
+  return { view, user, refresh, queryClient };
 }
 
 test.each([
@@ -317,11 +317,69 @@ test.each([
     ).toBeTruthy();
     expect(view.getByRole("button", { name: /Maya Chen/ })).toBeTruthy();
     // Une lecture de nouveau autorisée ne doit pas rouvrir la liste des membres.
-    await refresh(200, source);
+    if (source === "channels") {
+      await refresh(200, "channels");
+      expect(view.queryByText("Décision du comité")).toBeNull();
+    }
+    await refresh(200, "groups");
     await view.findByText("Décision du comité");
     expect(view.getByText("Groupe du guide")).toBeTruthy();
     expect(await view.findByRole("button", { name: "2 people" })).toBeTruthy();
     expect(view.queryByRole("dialog")).toBeNull();
+  },
+);
+
+test.each(["channels", "groups"] as const)(
+  "#1276 : sans titre en cache, Recharger attend les deux lectures (%s en premier)",
+  async (first) => {
+    const { queryClient, view, user } = await openGroup();
+    const key = channelKeys.detail("guide");
+    const channel = queryClient.getQueryData(key);
+    const groupKey = groupKeys.detail("guide");
+    const group = queryClient.getQueryData(groupKey);
+    // Le fil était chargé. Le canal, lui, repart sans données et reçoit 404.
+    await act(async () => {
+      await queryClient.resetQueries({ queryKey: key });
+    });
+    await view.findByText("This group is unavailable.");
+    expect(queryClient.getQueryData(key)).toBeUndefined();
+
+    const title = Promise.withResolvers<Response>();
+    const conversation = Promise.withResolvers<Response>();
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/channels/guide") return title.promise;
+        if (String(input) === "/api/groups/guide") return conversation.promise;
+        return Response.json({}, { status: 404 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    function hidden() {
+      expect(view.queryByText("Décision du comité")).toBeNull();
+      expect(view.queryByText("2 people")).toBeNull();
+      expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+    }
+    await user.click(view.getByRole("button", { name: "Reload conversation" }));
+    expect(queryClient.isFetching({ queryKey: key })).toBe(1);
+    hidden();
+    const titleFirst = first === "channels";
+    if (titleFirst) title.resolve(Response.json({ channel }));
+    else conversation.resolve(Response.json(group));
+    const pending = (queryKey: readonly string[]) =>
+      queryClient.isFetching({ queryKey });
+    await waitFor(() => expect(pending(titleFirst ? key : groupKey)).toBe(0));
+    expect(pending(titleFirst ? groupKey : key)).toBe(1);
+    hidden();
+    if (titleFirst) {
+      conversation.resolve(Response.json({}, { status: 403 }));
+      await waitFor(() => expect(pending(groupKey)).toBe(0));
+      await view.findByText("This group is unavailable.");
+      hidden();
+    } else {
+      title.resolve(Response.json({ channel }));
+      await view.findByText("Décision du comité");
+      expect(await view.findByText("2 people")).toBeTruthy();
+    }
   },
 );
 

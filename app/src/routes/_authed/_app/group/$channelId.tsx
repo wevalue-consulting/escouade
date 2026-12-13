@@ -28,7 +28,7 @@ function RouteComponent() {
     enabled: false,
     select: (data) => data !== null,
   });
-  const available = !channel.isError && !group.isError && group.data === true;
+  const available = channel.isSuccess && group.isSuccess && group.data;
   const header = available ? channel.data : undefined;
   useMarkOpenChannelRead(channelId);
   return (

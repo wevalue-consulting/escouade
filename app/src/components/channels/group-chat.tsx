@@ -32,6 +32,7 @@ import { channelReadDenied } from "@/lib/channels/queries";
 import {
   answerGroupQuestionMutationOptions,
   type GroupMessage,
+  groupKeys,
   groupQueryOptions,
   groupWorking,
   type OutgoingGroupLine,
@@ -83,7 +84,10 @@ export function GroupChat({
   channel,
 }: {
   channelId: string;
-  channel?: Pick<UseQueryResult, "error" | "isFetching" | "refetch">;
+  channel?: Pick<
+    UseQueryResult,
+    "error" | "isFetching" | "isSuccess" | "refetch"
+  >;
 }) {
   const queryClient = useQueryClient();
   const group = useQuery(groupQueryOptions(channelId));
@@ -189,10 +193,21 @@ export function GroupChat({
   // #1098 : une relecture peut échouer pendant la saisie. Ne pas démonter
   // le champ et sa protection, ni exposer le dernier résultat en cache.
   const [hasDraft, setHasDraft] = useState(false);
-  if (!useSessionView() || (group.isPending && !channel?.error)) return null;
   const data = group.data;
+  // #1276. Écarter le fil en cache dès le refus du canal. Au retour du
+  // réseau ou sur demande, les deux lectures peuvent finir dans les deux
+  // ordres. Ne pas effacer le nouveau fil pendant la relecture du canal.
+  const refused = channelReadDenied(channel?.error) && !channel?.isFetching;
+  useLayoutEffect(() => {
+    if (refused && data)
+      queryClient.setQueryData(groupKeys.detail(channelId), null);
+  }, [refused, data, queryClient, channelId]);
+  if (!useSessionView()) return null;
   const denied = data === null || channelReadDenied(channel?.error);
-  const hidden = !data || group.isError || !!channel?.error;
+  // #1276. Une lecture sans données qui repart n'a déjà plus d'erreur.
+  // Garder le brouillon monté et masqué jusqu'au succès des deux lectures.
+  const hidden = !data || !group.isSuccess || channel?.isSuccess === false;
+  const loading = hidden && !denied && !group.error && !channel?.error;
   const unavailable = hidden || readOnly;
   const transcript = hidden ? (
     <div className="p-8" role="alert">
@@ -288,7 +303,7 @@ export function GroupChat({
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {transcript}
+      {loading ? null : transcript}
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       {unavailable && !hasDraft ? null : (
         <div hidden={hidden} className="mx-auto w-full max-w-2xl shrink-0 pb-4">
