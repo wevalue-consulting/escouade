@@ -251,7 +251,7 @@ test("la tuile envoyée réutilise le HEAD et perd la commande à la déconnexio
     }),
   ).toBeTruthy();
   expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "HEAD"]]);
-  act(() => forgetOfflineOutbox());
+  await act(async () => forgetOfflineOutbox());
   expect(vue.queryByRole("button")).toBeNull();
   client.clear();
 });
