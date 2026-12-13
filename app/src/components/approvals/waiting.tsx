@@ -53,9 +53,9 @@ import {
   answerPersonQuestionMutationOptions,
   approvalInboxOptions,
   decideApprovalMutationOptions,
+  decisionBlockedOffline,
   dismissPersonQuestionMutationOptions,
-  mailDecisionBlocked,
-  useMailDecisionPaused,
+  useDecisionPaused,
 } from "@/lib/approvals";
 import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
@@ -65,13 +65,18 @@ import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
-export function MailDecisionPaused() {
+export function DecisionPaused({ request }: { request: WaitingRequest }) {
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {t(
-        "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
-        "You're offline. Check the email status when you're back online. If a decision is still needed, review the email before confirming.",
-      )}
+      {request.action.toolRef === MICROSOFT_EVENT
+        ? t(
+            "Hors ligne. Au retour du réseau, vérifiez votre agenda. Si votre décision est encore attendue, relisez l'événement et les éventuels invités avant de confirmer.",
+            "You're offline. Check your calendar when you're back online. If a decision is still needed, review the event and any guests before confirming.",
+          )
+        : t(
+            "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
+            "You're offline. Check the email status when you're back online. If a decision is still needed, review the email before confirming.",
+          )}
     </p>
   );
 }
@@ -306,9 +311,9 @@ function useRequestDecision(request: WaitingRequest) {
   const decision = useMutation(
     decideApprovalMutationOptions(cache, undefined, request),
   );
-  const paused = useMailDecisionPaused(request) && !decision.isPending;
+  const paused = useDecisionPaused(request) && !decision.isPending;
   const decide = (choice: ApprovalDecision) => {
-    if (mailDecisionBlocked(request)) return;
+    if (decisionBlockedOffline(request)) return;
     decision.mutate({ id: request.id, choice });
   };
   return { decision, decide, paused };
@@ -327,7 +332,7 @@ function RequestRow({
 }) {
   const { decision, decide, paused } = useRequestDecision(request);
   if (request.gristSuspended) return <GristSuspended />;
-  if (paused) return <MailDecisionPaused />;
+  if (paused) return <DecisionPaused request={request} />;
   const words = approvalWords(request.action);
   return (
     <Item size="sm">
@@ -643,7 +648,7 @@ function AnswerDialog({
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
   const { decision, decide, paused } = useRequestDecision(request);
   if (request.gristSuspended) return <GristSuspended />;
-  if (paused) return <MailDecisionPaused />;
+  if (paused) return <DecisionPaused request={request} />;
   const words = approvalWords(request.action);
   const handOff = request.action.policy?.behaviour === "hand_off";
   const action = words.action.charAt(0).toUpperCase() + words.action.slice(1);

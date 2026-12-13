@@ -2598,6 +2598,14 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   création de l'événement.** Si la carte indique **Invités** puis **Aucun**, Outlook ajoute seulement
   l'événement à votre agenda.
 
+  **Si le réseau se coupe**, vérifiez votre agenda au retour de la connexion. Un accord
+  déjà transmis a pu créer le rendez-vous et envoyer les invitations. Si l'événement existe,
+  ne le recréez pas. En cas de doute, vérifiez le résultat dans Outlook avant toute reprise.
+
+  Quand la carte signale que vous êtes hors ligne, votre choix ne part pas à la reconnexion.
+  Si l'événement reste à créer et que votre décision est toujours attendue, relisez le créneau
+  et la liste des invités avant de confirmer ou de refuser.
+
   Vérifiez le jour et le décalage par rapport à UTC au début et à la fin, surtout si la réunion
   passe minuit. Par exemple, **14 décembre 2026 à 09:25 (UTC+01:00)** reste affiché à cette heure
   même si vous voyagez. Si une date reste en format brut ou sans fuseau, refusez la proposition et

@@ -29,8 +29,8 @@ import {
 import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalDetails,
+  DecisionPaused,
   GristSuspended,
-  MailDecisionPaused,
 } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
@@ -47,10 +47,11 @@ import {
   type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
+  decisionBlockedOffline,
   decisionNetwork,
-  mailDecisionBlocked,
+  isMailOrEvent,
   recheckGristApproval,
-  useMailDecisionPaused,
+  useDecisionPaused,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { sessionMutationOptions } from "@/lib/auth/session-mutation";
@@ -388,9 +389,12 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
 
 // Garder la place de la carte dans le fil : ses chiffres et Entrée ne
 // doivent jamais passer à une demande plus ancienne pendant la coupure.
-function PausedMailCard({ createdAt }: { createdAt: string }) {
-  useNewestDecision(useId(), true, { approval: true, createdAt });
-  return <MailDecisionPaused />;
+function PausedApprovalCard({ request }: { request: ApprovalRequest }) {
+  useNewestDecision(useId(), true, {
+    approval: true,
+    createdAt: request.createdAt,
+  });
+  return <DecisionPaused request={request} />;
 }
 
 export function InlineApproval({
@@ -446,18 +450,26 @@ export function InlineApproval({
   // Le retrait de la radio ou du bouton rendrait le focus au document,
   // donc les chiffres à une autre carte plus récente. Le garder sur cette
   // demande à la coupure et au retour, sans le reprendre à une autre cible.
-  const focusedMail = useRef<string | undefined>(undefined);
-  const mailSection = useCallback(
+  const focusedRequest = useRef<string | undefined>(undefined);
+  const preserveFocus = useCallback(
     (node: HTMLElement | null) => {
       if (!node) {
-        focusedMail.current = section.current?.contains(document.activeElement)
+        focusedRequest.current = section.current?.contains(
+          document.activeElement,
+        )
           ? pendingId
           : undefined;
       } else if (
         pendingId &&
-        focusedMail.current === pendingId &&
+        focusedRequest.current === pendingId &&
         document.activeElement === document.body
       ) {
+        // Une section toujours focalisable capterait aussi le clic sur
+        // le titre et bloquerait les raccourcis ordinaires de la carte.
+        node.tabIndex = -1;
+        node.addEventListener("blur", () => node.removeAttribute("tabindex"), {
+          once: true,
+        });
         node.focus({ preventScroll: true });
       }
       section.current = node;
@@ -510,8 +522,8 @@ export function InlineApproval({
   const { entered, onTransitionEnd } = useEntrance();
   const active = useSessionView();
   const pending = active && Boolean(pendingId) && !request?.gristSuspended;
-  const mailPaused =
-    useMailDecisionPaused(request) &&
+  const paused =
+    useDecisionPaused(request) &&
     pending &&
     !answered &&
     !(decision.isPending && decision.variables.id === pendingId);
@@ -539,11 +551,7 @@ export function InlineApproval({
   }));
   const bubble = useBubbleClaim(
     bubbleId,
-    pending &&
-      !mailPaused &&
-      Boolean(request) &&
-      notYetExplained &&
-      !bubbleClosed,
+    pending && !paused && Boolean(request) && notYetExplained && !bubbleClosed,
   );
   /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
@@ -568,10 +576,10 @@ export function InlineApproval({
   }, [bubble]);
   if (!active) return null;
   if (request?.gristSuspended) return <GristSuspended />;
-  if (mailPaused && request)
+  if (paused && request)
     return (
-      <div ref={mailSection} tabIndex={-1}>
-        <PausedMailCard createdAt={request.createdAt} />
+      <div ref={preserveFocus}>
+        <PausedApprovalCard request={request} />
       </div>
     );
   // Seul forCall a vérifié la correspondance entre cet appel et la carte.
@@ -601,8 +609,7 @@ export function InlineApproval({
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             onTransitionEnd={onTransitionEnd}
-            ref={request.action.toolRef === SEND_MAIL ? mailSection : section}
-            tabIndex={request.action.toolRef === SEND_MAIL ? -1 : undefined}
+            ref={isMailOrEvent(request) ? preserveFocus : section}
             style={{ overflow: "hidden" }}
             transition={{
               duration: reduceMotion ? 0 : 0.22,
@@ -678,7 +685,10 @@ export function InlineApproval({
               }
               pickFirst={false}
               onSubmit={(value) => {
-                if (session !== outboxSession() || mailDecisionBlocked(request))
+                if (
+                  session !== outboxSession() ||
+                  decisionBlockedOffline(request)
+                )
                   return;
                 decision.mutate({
                   id: request.id,
