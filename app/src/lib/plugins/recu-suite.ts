@@ -41,7 +41,8 @@ export function depotDansFil(name: string, answer: string | undefined) {
     (m) =>
       answer === m ||
       answer === `${REFUSAL_MARKER} ${m}` ||
-      answer === notDoneOnRecheck(m),
+      answer === notDoneOnRecheck(m) ||
+      answer === `${REFUSAL_MARKER} ${notDoneOnRecheck(m)}`,
   );
   if (!motif) return depotAVerifier(FICHIERS, answer);
   return {

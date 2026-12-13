@@ -1010,11 +1010,19 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
         ]);
         expect(fake.storageRequests).toHaveLength(stockage);
 
+        expect(refus.consumedAt).toBeNull();
+        const sansAcces = await settled(callIn(aliceId, demande));
+        expect(sansAcces.error).toBeInstanceOf(PluginRefusedError);
+        expect(sansAcces.error).toMatchObject({ message: motif });
+
         // Le retour du dossier ne réactive pas l'ancien accord.
         dossier.editors = ["alice"];
         fake.items.set(folderId, dossier);
         const reprise = await settled(callIn(aliceId, demande));
         expect(reprise.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+        expect(reprise.error).toMatchObject({
+          message: notDoneOnRecheck(motif),
+        });
         const nouvelle = inConversation("upload_file", args, demande.threadId);
         expect((await settled(callIn(aliceId, nouvelle))).error).toBeInstanceOf(
           HeadlessToolSuspension,

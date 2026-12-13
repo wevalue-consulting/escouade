@@ -1137,7 +1137,7 @@ export function callMethods(context: StoreContext) {
       let destination: NotionDestination | undefined;
       const depotFichiers =
         access.transport === "lasuite-drive" && toolName === "upload_file";
-      let answeredUpload: { partial: boolean } | undefined;
+      let answeredUpload: { partial: boolean; consumed: boolean } | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1156,14 +1156,15 @@ export function callMethods(context: StoreContext) {
           );
           earlyToken = { ...opened, at: Date.now() };
           // #1081 : après un dépôt, la liste contient le fichier que cet appel
-          // vient de créer. Pour un appel déjà répondu, ne reprendre que la
-          // présence de l’avertissement sur la carte. La porte reste seule à
-          // comparer l’empreinte et à restituer le résultat. Aucun envoi permis.
+          // vient de créer. Conserver le signal de tout appel déjà répondu,
+          // même si le contrôle a refusé le dépôt avant consommation de l'accord.
+          // Seule la porte compare l'empreinte et restitue le résultat.
           const call = currentApprovalContext();
           if (options.approvalGate && depotFichiers && call) {
             [answeredUpload] = await database
               .select({
                 partial: sql<boolean>`(${approvalRequests.action}->'args'->>'folderCheck') IS NOT NULL`,
+                consumed: sql<boolean>`${approvalRequests.consumedAt} IS NOT NULL`,
               })
               .from(approvalRequests)
               .where(

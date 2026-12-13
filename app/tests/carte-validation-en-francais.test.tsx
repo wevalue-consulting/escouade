@@ -934,16 +934,21 @@ test("#1057, le fil distingue les refus de dépôt d'une copie précédente à v
   const motifs = Object.values(REFUS_DEPOT);
   const view = draw(
     motifs.flatMap((m) =>
-      [m, `Refused. ${m}`, JSON.stringify(notDoneOnRecheck(m))].map(
-        (result) => <ServerToolLine key={result} name={name} result={result} />,
-      ),
+      [
+        m,
+        `Refused. ${m}`,
+        JSON.stringify(notDoneOnRecheck(m)),
+        `Refused. ${notDoneOnRecheck(m)}`,
+      ].map((result) => (
+        <ServerToolLine key={result} name={name} result={result} />
+      )),
     ),
   );
-  expect(view.getAllByText("Dépôt impossible")).toHaveLength(15);
-  expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(3);
+  expect(view.getAllByText("Dépôt impossible")).toHaveLength(20);
+  expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(4);
   for (const motif of motifs) {
     const lignes = view.getAllByText(motif);
-    expect(lignes).toHaveLength(3);
+    expect(lignes).toHaveLength(4);
     for (const ligne of lignes)
       expect(
         ligne.closest("details")?.querySelector("summary")?.textContent,
@@ -966,6 +971,8 @@ test("#1057, seul le motif exact du dépôt dans Fichiers fait foi", () => {
     enveloppe(notDoneOnRecheck(motif)),
     `Refused.  ${motif}`,
     `${notDoneOnRecheck(motif)} autre contenu`,
+    `Refused. ${notDoneOnRecheck(motif)} autre contenu`,
+    enveloppe(`Refused. ${notDoneOnRecheck(motif)}`),
     `${motif}\n`,
     DECLINED_BY_PERSON,
     fichierDepose,
@@ -975,8 +982,12 @@ test("#1057, seul le motif exact du dépôt dans Fichiers fait foi", () => {
     "mcp__lasuite-drive__read_file",
     "mcp__lasuite-docs__create_document",
     "mcp__microsoft-365__upload_file",
-  ])
+  ]) {
     expect(depotDansFil(autre, notDoneOnRecheck(motif))).toBeUndefined();
+    expect(
+      depotDansFil(autre, `Refused. ${notDoneOnRecheck(motif)}`),
+    ).toBeUndefined();
+  }
 });
 
 test("#1057, le refus et le doute sont aussi expliqués en anglais", () => {
