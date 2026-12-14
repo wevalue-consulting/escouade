@@ -78,6 +78,7 @@ describe("#1303. Première demande de compte rendu", () => {
   test("une demande retouchée, un fichier seul ou une autre pièce laissent le tour ordinaire", () => {
     for (const content of [
       [{ ...text, text: `${text.text} Dépose-le.` }, file],
+      [{ ...text, source: file.source }, file],
       [file],
       [file, text],
       [text, file, file],

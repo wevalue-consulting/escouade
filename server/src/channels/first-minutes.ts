@@ -28,6 +28,8 @@ export function minutesAttachment(
   const [request, file] = message.content;
   if (
     request?.type !== "text" ||
+    // Une source peut remplacer même une partie texte lors de la lecture des pièces.
+    "source" in request ||
     (request.text !== MINUTES_REQUEST_FR &&
       request.text !== MINUTES_REQUEST_EN) ||
     file?.type !== "document"
