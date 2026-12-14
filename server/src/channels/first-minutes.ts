@@ -2,10 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import type { RunAgentInput } from "@ag-ui/client";
-import {
-  MINUTES_REQUEST_EN,
-  MINUTES_REQUEST_FR,
-} from "@openbot/shared/meeting-minutes";
+import { isMinutesRequest } from "@openbot/shared/meeting-minutes";
 import { attachmentIdsIn } from "./attachment-parts";
 
 /** #1303. Reconnaître la demande avant de résoudre le contenu non fiable de la pièce. */
@@ -30,8 +27,8 @@ export function minutesAttachment(
     request?.type !== "text" ||
     // Une source peut remplacer même une partie texte lors de la lecture des pièces.
     "source" in request ||
-    (request.text !== MINUTES_REQUEST_FR &&
-      request.text !== MINUTES_REQUEST_EN) ||
+    // #1292. Un onglet d'avant la mise à jour garde l'ancienne demande.
+    !isMinutesRequest(request.text) ||
     file?.type !== "document"
   )
     return;
