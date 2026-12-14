@@ -11,7 +11,7 @@ import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   isConsultationInitiator,
   luEnConsultation,
@@ -1166,6 +1166,8 @@ export function callMethods(context: StoreContext) {
       const creationDocs =
         access.transport === "lasuite-docs" && toolName === "create_document";
       let answeredCreation: { partial: boolean } | undefined;
+      // #1416 : une création validée, que sa reprise vérifie ou exécute, avec le partage du parent montré.
+      let approvedCreation: { parentAccess: string } | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1222,9 +1224,36 @@ export function callMethods(context: StoreContext) {
               )
               .limit(1);
           }
+          if (
+            options.approvalGate &&
+            creationDocs &&
+            call &&
+            !answeredCreation
+          ) {
+            const [validee] = await database
+              .select({
+                parentAccess: sql<
+                  string | null
+                >`${approvalRequests.action}->'args'->>'parentAccess'`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  inArray(approvalRequests.status, ["approved", "consumed"]),
+                  isNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+            if (typeof validee?.parentAccess === "string")
+              approvedCreation = { parentAccess: validee.parentAccess };
+          }
           return {
             ...(answeredUpload ? { answeredUpload } : {}),
             ...(answeredCreation ? { answeredCreation } : {}),
+            ...(approvedCreation ? { approvedCreation } : {}),
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
             ...(currentService ? { sourceService: currentService } : {}),

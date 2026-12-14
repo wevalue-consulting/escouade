@@ -2,7 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  notDoneOnRecheck,
+  outcomeForPerson,
+} from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
+import { PARTAGE_PARENT_CHANGE } from "@openbot/shared/lasuite-docs";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
@@ -1781,5 +1786,138 @@ describe("#1418 : un accès Docs expiré chez le fournisseur d'identité", () =>
     expect((await approvals.get(emileId, request.id)).result?.error).toBe(
       undefined,
     );
+  });
+});
+
+/*
+ * Escouade (#1416) : le partage du parent change entre la carte et l'accord. La reprise relit le
+ * parent : qui le voit n'est plus ce que la carte acceptée a montré. Rien n'est créé, et la personne
+ * comme le collègue IA lisent pourquoi et quoi faire, au lieu de « la cible a changé ». Un autre
+ * changement (le titre du parent) garde le refus générique. La reprise passe par l'exécuteur de
+ * production, qui change le refus du magasin en refus de la validation.
+ */
+describe("#1416 · le partage du parent change entre la carte et l'accord", () => {
+  const executeApproved = createApprovedActionExecutor({
+    sourceFor: async () => true,
+    gate: service.gate,
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => store.callTool(input),
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => undefined,
+    coordinationCall: async () => null,
+    answer: vendorAnswer,
+    privateShareToolRef: "bot/private_share",
+    refusalMarker: REFUSAL_MARKER,
+    personInitiator: { kind: "person" },
+  });
+
+  /** La carte, l'accord, puis la reprise, avec `changer` entre la carte et l'accord. */
+  async function apresChangement(title: string, changer: () => void) {
+    const continuation = inConversation("create_document", {
+      title,
+      content: "Décisions du comité.",
+      parentId: SHARED_PARENT,
+    });
+    expect((await settled(callIn(aliceId, continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    changer();
+    const avant = {
+      requests: fake.requests.length,
+      created: fake.created.length,
+    };
+    expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
+      "approved",
+    );
+    const answers: { content: string; error?: string }[] = [];
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async ({ result }) => {
+        answers.push(result);
+      },
+    });
+    const close = await approvals.get(aliceId, request.id);
+    // Rien n'est créé : la reprise n'a fait que lire.
+    expect(fake.created).toHaveLength(avant.created);
+    expect(
+      fake.requests.slice(avant.requests).filter((r) => r.method !== "GET"),
+    ).toEqual([]);
+    expect(close.status).toBe("completed");
+    expect(close.consumedAt).toBeFalsy();
+    expect(answers).toHaveLength(1);
+    const refus = close.result?.error ?? "";
+    expect(answers[0]?.content).toBe(refus);
+    return { refus, continuation };
+  }
+
+  test("qui peut lire le parent a changé : refusé, avec la raison et quoi faire, en français", async () => {
+    const parent = fake.documents.get(SHARED_PARENT);
+    if (!parent) throw new Error("Parent attendu.");
+    try {
+      const { refus, continuation } = await apresChangement(
+        "Relevé du comité, partage changé",
+        () => {
+          parent.linkReach = "public";
+        },
+      );
+      // Le collègue IA reçoit la raison, et non « la cible a changé ».
+      expect(refus).toBe(notDoneOnRecheck(PARTAGE_PARENT_CHANGE));
+      // La personne la lit en français, avec ce qu'elle peut faire.
+      const lu = outcomeForPerson(refus, "fr");
+      expect(lu).toContain("qui peut lire le document parent a changé");
+      expect(lu).toContain("Relisez le partage du document parent dans Docs");
+      expect(lu).not.toContain("cible a changé");
+      // Le partage revenu ne réactive pas l'ancien accord : rejouée, l'étape rend la même raison.
+      const created = fake.created.length;
+      parent.linkReach = "authenticated";
+      const rejeu = await settled(callIn(aliceId, continuation));
+      expect(rejeu.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect((rejeu.error as Error).message).toBe(refus);
+      // Redemandée, la création passe par une carte neuve.
+      const nouvelle = inConversation(
+        "create_document",
+        continuation.args as Record<string, unknown>,
+        continuation.threadId,
+      );
+      expect((await settled(callIn(aliceId, nouvelle))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      expect(
+        (await approvals.list(aliceId)).some(
+          (row) =>
+            row.action.toolCallId === nouvelle.toolCallId &&
+            row.status === "pending",
+        ),
+      ).toBe(true);
+      expect(fake.created).toHaveLength(created);
+    } finally {
+      parent.linkReach = "authenticated";
+    }
+  });
+
+  test("un autre changement (le titre du parent) garde le refus générique", async () => {
+    const parent = fake.documents.get(SHARED_PARENT);
+    if (!parent) throw new Error("Parent attendu.");
+    const titre = parent.title;
+    try {
+      const { refus } = await apresChangement(
+        "Relevé du comité, parent renommé",
+        () => {
+          parent.title = "Comptes rendus de la direction (archives)";
+        },
+      );
+      expect(refus).toBe(
+        notDoneOnRecheck("The approved action or resolved target has changed."),
+      );
+    } finally {
+      parent.title = titre;
+    }
   });
 });

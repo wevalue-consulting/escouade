@@ -46,3 +46,12 @@ export function encadree(
     texte.endsWith(forme.fin)
   );
 }
+
+/**
+ * #1416 : à la reprise d'une création validée sous un parent, qui peut lire ce parent n'est plus ce
+ * que la carte a montré. Rien n'est créé. En français pour le collègue IA comme pour la personne,
+ * comme les motifs d'un dépôt dans Fichiers (`shared/lasuite-drive.ts`) ; le serveur l'envoie dans
+ * `notDoneOnRecheck`.
+ */
+export const PARTAGE_PARENT_CHANGE =
+  "Qui peut lire le document parent a changé depuis la carte. Aucun document créé. Relisez le partage du document parent dans Docs, puis redemandez la création si elle est toujours voulue.";

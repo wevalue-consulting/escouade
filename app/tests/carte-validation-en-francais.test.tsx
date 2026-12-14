@@ -11,6 +11,7 @@ import {
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
+  PARTAGE_PARENT_CHANGE,
   SOUS_PARENT_INTERDIT,
 } from "@openbot/shared/lasuite-docs";
 import {
@@ -2315,4 +2316,35 @@ test("#1414, une liste des validations en erreur ne fait pas dire que la validat
   expect(volet.textContent).toContain("Création non confirmée ici.");
   expect(volet.textContent).not.toMatch(/aucune validation|Created/);
   expect(volet.querySelectorAll("a")).toHaveLength(0);
+});
+
+test("#1416, une création Docs non faite parce que le partage du parent a changé le dit en français", async () => {
+  const refus = notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
+  // La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée (`failedCall`).
+  const view = draw(
+    <>
+      {[refus, JSON.stringify(refus), `Refused. ${refus}`].map((result) => (
+        <ServerToolLine
+          key={result}
+          name="mcp__lasuite-docs__create_document"
+          result={result}
+        />
+      ))}
+    </>,
+  );
+  const lignes = view.getAllByText("Document non créé");
+  expect(lignes).toHaveLength(3);
+  const user = userEvent.setup({ document });
+  for (const ligne of lignes) {
+    await user.click(ligne);
+    const texte = ligne.closest("details")?.textContent ?? "";
+    expect(texte).toContain("qui peut lire le document parent a changé");
+    expect(texte).toContain("Relisez le partage du document parent dans Docs");
+    expect(texte).not.toMatch(/Not done|Ask the person|cible a changé/);
+  }
+  // Une autre étape que la création Docs ne la reprend pas.
+  const autre = draw(
+    <ServerToolLine name="mcp__lasuite-drive__upload_file" result={refus} />,
+  );
+  expect(within(autre.container).queryByText("Document non créé")).toBeNull();
 });

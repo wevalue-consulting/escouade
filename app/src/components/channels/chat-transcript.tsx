@@ -132,6 +132,7 @@ import { useOnline } from "@/lib/online";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
+  creationDansFil,
   depotDansFil,
   ecritureSuite,
   recuSansAccord,
@@ -2589,7 +2590,7 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
-  const depot = depotDansFil(name, answer);
+  const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
   if (depot)
     return (
       <ToolLine label={depot.label} detail={named.detail}>

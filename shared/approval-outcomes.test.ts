@@ -355,3 +355,18 @@ test("#1414, les refus de Docs avant la carte se disent à la personne, sans le 
   const vide = `${docs.PARENT_ILLISIBLE.debut}${docs.PARENT_ILLISIBLE.fin}`;
   expect(outcomes.outcomeForPerson(vide, "fr")).toBe(vide);
 });
+
+test("#1416, le partage du parent changé à la reprise se dit à la personne, avec quoi faire", async () => {
+  const { PARTAGE_PARENT_CHANGE } = await import("./lasuite-docs");
+  const refus = outcomes.notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
+  // Le collègue IA reçoit la même raison que la personne.
+  expect(refus).toContain(PARTAGE_PARENT_CHANGE);
+  expect(outcomes.outcomeForPerson(refus, "fr")).toBe(
+    "Non fait : qui peut lire le document parent a changé depuis la carte. Aucun document créé. Relisez le partage du document parent dans Docs, puis redemandez la création si elle est toujours voulue.",
+  );
+  expect(outcomes.outcomeForPerson(refus, "en")).toContain(
+    "who can read the parent document has changed since the card",
+  );
+  // Une phrase fixe, sans rien de l'action : lisible au registre.
+  expect(outcomes.isFixedOutcome(refus)).toBe(true);
+});

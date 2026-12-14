@@ -6,6 +6,7 @@ import {
   encadree,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
+  PARTAGE_PARENT_CHANGE,
   SOUS_PARENT_INTERDIT,
 } from "./lasuite-docs";
 import { policyRefusalForPerson } from "./policy-refusal";
@@ -464,6 +465,14 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "You can open the parent document but cannot create documents under it: nothing was asked or created. Choose another place, or ask for access in Docs.",
       fr: "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui : rien n'a été demandé ni créé. Choisissez un autre emplacement, ou demandez l'accès dans Docs.",
+    },
+  ],
+  // Escouade (#1416) : à la reprise, le partage du parent n'est plus celui que la carte a montré.
+  [
+    notDoneOnRecheck(PARTAGE_PARENT_CHANGE),
+    {
+      en: "Not done: who can read the parent document has changed since the card. No document was created. Check the parent document's sharing in Docs, then ask again if the document is still needed.",
+      fr: "Non fait : qui peut lire le document parent a changé depuis la carte. Aucun document créé. Relisez le partage du document parent dans Docs, puis redemandez la création si elle est toujours voulue.",
     },
   ],
 ]);
