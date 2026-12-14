@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
+import { useQuery } from "@tanstack/react-query";
+import {
+  eventDecision,
+  eventReceipt,
+  mailReceipt,
+} from "@/components/approvals/inline-approval";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
+import { t } from "@/lib/i18n";
+import {
+  mailWords,
+  SEND_MAIL,
+  SEND_MAIL_TOOL,
+} from "@/lib/plugins/recu-courriel";
+import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
+import { MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
+import type { ToolGroup } from "./tool-activity";
+
+type Request = ApprovalInboxData["requests"][number];
+type Step = ToolGroup["steps"][number];
+
+export function actionDuBilan(name: string) {
+  if (name === SEND_MAIL_TOOL) return SEND_MAIL;
+  if (name === MICROSOFT_EVENT_TOOL) return MICROSOFT_EVENT;
+  if (ecritureSuite(name) === "lasuite-docs/create_document")
+    return "lasuite-docs/create_document";
+}
+
+// #1052. Ne transmettre au rendu que les mots du reçu, jamais les destinataires,
+// le texte du document, les arguments du modèle ou une adresse de consultation.
+function etat(
+  request: Request,
+  step: Step,
+): { label: string; detail?: string } | undefined {
+  const { action, decision, status, consumedAt, result } = request;
+  const mail = action.toolRef === SEND_MAIL;
+  if (status === "pending" && !decision && !consumedAt && !result)
+    return { label: t("En attente de validation", "Awaiting approval") };
+  if (
+    decision === "deny" &&
+    !consumedAt &&
+    (status === "denied" || status === "completed")
+  ) {
+    if (mail) return { label: t("Envoi refusé", "Send declined") };
+    const refusal =
+      action.toolRef === MICROSOFT_EVENT ? eventDecision(request) : null;
+    return { label: refusal ?? t("Création refusée", "Creation declined") };
+  }
+  if (
+    (status === "approved" || status === "consumed") &&
+    !result &&
+    (decision === "allow_once" ||
+      decision === "allow_always" ||
+      decision === "allow_conversation")
+  )
+    return { label: t("En attente du résultat", "Awaiting result") };
+  if (mail && (status === "completed" || status === "consumed"))
+    return mailWords(mailReceipt(request)?.outcome);
+  if (status !== "completed") return;
+  const label =
+    action.toolRef === MICROSOFT_EVENT
+      ? eventReceipt(request).created && t("Événement créé", "Event created")
+      : recuSuite(request, step.result);
+  return { label: label || t("À vérifier", "Check the outcome") };
+}
+
+export function retrouverCarte(view: HTMLElement | null, id: string) {
+  if (!view) return;
+  // La carte Outlook se trouve hors du groupe. Pendant la reprise après
+  // décision, seule son étape peut être présente, dans le groupe replié.
+  const card =
+    Array.from(view.querySelectorAll<HTMLElement>("[data-action-card]")).find(
+      (el) =>
+        el.dataset.actionCard === id && !el.closest("[data-earlier-subject]"),
+    ) ??
+    Array.from(view.querySelectorAll<HTMLElement>("[data-action-step]")).find(
+      (el) =>
+        el.dataset.actionStep === id && !el.closest("[data-earlier-subject]"),
+    );
+  if (!card) return;
+  const group = card.closest("details");
+  if (group) group.open = true;
+  const details =
+    card.querySelector<HTMLDetailsElement>(":scope > div > details") ??
+    card.querySelector<HTMLDetailsElement>(":scope > details");
+  if (details) details.open = true;
+  // Une cible permanente capterait les clics dans les validations et
+  // empêcherait les raccourcis clavier réservés à la dernière demande.
+  card.tabIndex = -1;
+  card.addEventListener("blur", () => card.removeAttribute("tabindex"), {
+    once: true,
+  });
+  card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: "start" });
+}
+
+export function BilanActions({
+  threadId,
+  steps,
+  onJump,
+}: {
+  threadId: string;
+  steps: readonly { step: Step; index: number }[];
+  onJump: (id: string, index: number) => void;
+}) {
+  const inbox = useQuery({ ...approvalInboxOptions(), enabled: false });
+  if (!useSessionView() || inbox.isError || !inbox.data) return null;
+  const demandes = new Map<string, Request | null>();
+  for (const request of inbox.data.requests) {
+    const { toolCallId, threadId: fil } = request.action;
+    if (fil === threadId && toolCallId)
+      demandes.set(toolCallId, demandes.has(toolCallId) ? null : request);
+  }
+  const lines = steps.flatMap(({ step, index }) => {
+    const {
+      id,
+      function: { name },
+    } = step.toolCall;
+    const request = demandes.get(id);
+    if (!request) return [];
+    const { toolRef, scope, effect } = request.action;
+    if (
+      toolRef !== actionDuBilan(name) ||
+      scope !== toolRef.split("/")[0] ||
+      effect !== "write"
+    )
+      return [];
+    const words = etat(request, step);
+    if (!words) return [];
+    const service =
+      toolRef === SEND_MAIL
+        ? t("Messagerie", "Mail")
+        : toolRef === MICROSOFT_EVENT
+          ? t("Agenda Microsoft", "Microsoft Calendar")
+          : "Docs";
+    return [
+      <li key={id}>
+        <button
+          type="button"
+          className="min-h-9 cursor-pointer text-left text-link underline underline-offset-4"
+          onClick={() => onJump(id, index)}
+        >
+          {service} · {words.label}
+        </button>
+        {words.detail ? (
+          <p className="text-muted-foreground">{words.detail}</p>
+        ) : null}
+      </li>,
+    ];
+  });
+  if (!lines.length) return null;
+  return (
+    <details className="my-2 min-w-0 text-sm">
+      <summary className="cursor-pointer py-2 font-medium">
+        {t("Bilan des actions", "Action summary")} ({lines.length})
+      </summary>
+      <p className="text-muted-foreground">
+        {t(
+          "Sélectionnez une action pour retrouver sa carte. Seules les actions de ce fil associées à vos validations disponibles sont affichées.",
+          "Select an action to return to its card. Only actions in this thread with an available approval record are shown.",
+        )}
+      </p>
+      <ol className="space-y-1">{lines}</ol>
+    </details>
+  );
+}

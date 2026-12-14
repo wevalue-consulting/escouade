@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { elide } from "./elision";
 
 /**
  * Escouade (#187, spec 11 §2) : le catalogue des codes d'erreur que lit une personne.
@@ -49,16 +50,6 @@ function mo(bytes: number): string {
 /** Un nombre écrit en français, les milliers séparés par une espace fine insécable : « 2 000 ». */
 function milliers(value: number): string {
   return value.toLocaleString("fr-FR");
-}
-
-/**
- * « que » devant le nom du produit, élidé devant une voyelle : « qu'Escouade », « que Brigade ».
- * La même règle que `queProduit` de `app/src/lib/product-name.ts`, que `shared` ne peut pas importer.
- */
-const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
-
-function queProduit(name: string): string {
-  return ELIDING.test(name) ? `qu'${name}` : `que ${name}`;
 }
 
 /** Le texte d'un refus de PDF : le même début, une raison et quoi faire. */
@@ -147,6 +138,20 @@ const CATALOGUE = {
       "Ce modèle ne propose pas ce niveau de réflexion. Choisissez-en un autre.",
     en: () => "That model can't think at that level. Pick another one.",
   } satisfies Entry<Record<never, never>>,
+  "conversation.model_turn_timeout": {
+    params: {},
+    fr: () =>
+      "Le temps prévu pour la réponse est écoulé. Vérifiez les actions déjà effectuées, puis demandez uniquement la suite.",
+    en: () =>
+      "Time ran out for this response. Check which actions already took place, then ask only for what remains.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.model_stalled": {
+    params: {},
+    fr: () =>
+      "Le modèle ne répond plus. Le tour s'est arrêté. Vérifiez les actions déjà effectuées avant de reprendre.",
+    en: () =>
+      "The model stopped responding. This turn has ended. Check which actions already took place before continuing.",
+  } satisfies Entry<Record<never, never>>,
   "conversation.model_save_failed": {
     params: {},
     fr: () => "Impossible d'enregistrer le modèle. Réessayez.",
@@ -163,6 +168,47 @@ const CATALOGUE = {
       "Le collègue IA a déjà agi pendant ce tour, et le relancer referait ce qu'il a fait. Écrivez-lui pour continuer.",
     en: () =>
       "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+  } satisfies Entry<Record<never, never>>,
+  /**
+   * Escouade (#427, spec 14 §1) : la file des messages écrits pendant un tour
+   * (`server/src/channels/file-d-attente.ts`).
+   */
+  "queue.full": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `${p.limit} messages attendent déjà. Attendez que le collègue IA les lise, ou retirez-en un.`,
+    en: (p: { limit: number }) =>
+      `${p.limit} messages are already waiting. Wait for the Bot to read them, or remove one.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Un message compte au plus ${milliers(p.limit)} caractères. Raccourcissez-le.`,
+    en: (p: { limit: number }) =>
+      `A message can be at most ${p.limit} characters. Shorten it.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.attachment_limit": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Les messages en attente portent au plus ${p.limit} fichiers ensemble. Retirez-en un, ou attendez que le collègue IA ait fini.`,
+    en: (p: { limit: number }) =>
+      `Waiting messages can carry ${p.limit} files between them. Remove one, or wait for the Bot to finish.`,
+  } satisfies Entry<{ limit: number }>,
+  "queue.not_found": {
+    params: {},
+    fr: () => "Ce message en attente est introuvable.",
+    en: () => "Couldn't find that waiting message.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.already_sent": {
+    params: {},
+    fr: () =>
+      "Ce message est déjà parti au collègue IA. Il ne peut plus être retiré.",
+    en: () => "This message has already gone to the Bot and can't be removed.",
+  } satisfies Entry<Record<never, never>>,
+  "queue.failed": {
+    params: {},
+    fr: () => "Impossible de mettre ce message en attente. Réessayez.",
+    en: () => "Couldn't queue that message. Try again.",
   } satisfies Entry<Record<never, never>>,
   "agent.not_found": {
     params: {},
@@ -182,6 +228,23 @@ const CATALOGUE = {
       "Personne ne s'est encore connecté avec ce courriel. Vérifiez l'adresse, ou attendez que la personne se connecte une première fois.",
     en: () => "Nobody with that email has signed in to this deployment yet.",
   } satisfies Entry<Record<never, never>>,
+  "group.choose_service": {
+    params: {},
+    fr: () => "Choisissez un de vos services pour créer le groupe.",
+    en: () => "Choose one of your services to create the group.",
+  } satisfies Entry<Record<never, never>>,
+  "group.read_only": {
+    params: {},
+    fr: () => "Ce groupe est en lecture seule.",
+    en: () => "This group is read-only.",
+  } satisfies Entry<Record<never, never>>,
+  "group.outside_service": {
+    params: { email: "string", service: "string" },
+    fr: ({ email, service }) =>
+      `${email} ne fait pas partie du service ${service} : elle ne peut pas rejoindre ce groupe.`,
+    en: ({ email, service }) =>
+      `${email} does not belong to the ${service} service and cannot join this group.`,
+  } satisfies Entry<{ email: string; service: string }>,
   "group.unavailable": {
     params: {},
     fr: () => "Les conversations de groupe ne sont pas disponibles ici.",
@@ -313,7 +376,7 @@ const CATALOGUE = {
   "auth.organization_unreadable": {
     params: { product: "string" },
     fr: (p: { product: string }) =>
-      `Votre organisation a donné une réponse que ${p.product} ne sait pas lire. Réessayez.`,
+      `Votre organisation a donné une réponse ${elide("que", p.product)} ne sait pas lire. Réessayez.`,
     en: (p: { product: string }) =>
       `The organization gave an answer ${p.product} could not read. Try again.`,
   } satisfies Entry<{ product: string }>,
@@ -733,10 +796,17 @@ const CATALOGUE = {
   "attachment.type_refused": {
     params: { name: "string", type: "string", product: "string" },
     fr: (p: { name: string; type: string; product: string }) =>
-      `« ${p.name} » n'est pas un type de fichier ${queProduit(p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
+      `« ${p.name} » n'est pas un type de fichier ${elide("que", p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
     en: (p: { name: string; type: string; product: string }) =>
       `'${p.name}' isn't a file type ${p.product} can read${p.type ? ` (${p.type})` : ""}.`,
   } satisfies Entry<{ name: string; type: string; product: string }>,
+  "attachment.transcript_unreadable": {
+    params: NAME,
+    fr: (p: { name: string }) =>
+      `Impossible de lire la transcription « ${p.name} ». Joignez un fichier VTT ou SRT en UTF-8 avec au moins un passage horodaté. Pour du texte libre, utilisez un fichier .txt.`,
+    en: (p: { name: string }) =>
+      `Couldn't read the transcript "${p.name}". Attach a UTF-8 VTT or SRT file with at least one timed passage. For plain text, use a .txt file.`,
+  } satisfies Entry<{ name: string }>,
   "attachment.image_too_large": {
     params: { name: "string", limitBytes: "number" },
     fr: (p: { name: string; limitBytes: number }) =>
@@ -944,6 +1014,154 @@ const CATALOGUE = {
       `${file} couldn't be read. Try again; if it keeps happening, the document is probably damaged.`,
     NAME,
   ),
+
+  // Escouade (#609) : le lecteur n'a pas pu s'isoler par le noyau, et n'a donc rien lu. Ce n'est
+  // pas le fichier : c'est le déploiement, et seul un administrateur peut le régler. Le même code
+  // pour un PDF et pour un document (`unconfined`, dans `pdf-text.ts` et `office-text.ts`).
+  "attachment.reader_unconfined": pdf(
+    (file) =>
+      `${file} n'a pas été lu : ce déploiement ne peut pas lire les documents joints pour l'instant. Prévenez un administrateur.`,
+    (file) =>
+      `${file} wasn't read: this deployment can't read attached documents right now. Let an administrator know.`,
+    NAME,
+  ),
+
+  // Escouade (#631) : les compétences, sur une instance à services
+  // (`server/src/plugins/route-groups/grants.ts`).
+  "skill.withheld_grant": {
+    params: {},
+    fr: () =>
+      "Une autre personne a écrit cette compétence. Seule cette personne peut la proposer sur un collègue IA.",
+    en: () =>
+      "Another person wrote this skill. Only that person can offer it on a Bot.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#97) : l'installation d'une fiche du catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.entry_unknown": {
+    params: {},
+    fr: () =>
+      "Cette fiche n'est pas proposée par ce déploiement. Rechargez la page Catalogue.",
+    en: () =>
+      "This catalogue entry isn't offered on this deployment. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.team_edition_only": {
+    params: {},
+    fr: () =>
+      "Le catalogue ne s'installe que sur un déploiement d'équipe : ses règles d'action n'auraient pas d'effet ici.",
+    en: () =>
+      "The catalogue installs only on a team deployment: its approval rules would have no effect here.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.entry_changed": {
+    params: {},
+    fr: () =>
+      "Cette fiche a changé depuis l'affichage. Rechargez la page et relisez-la avant d'installer.",
+    en: () =>
+      "This entry changed since the page was shown. Reload the page and read it again before installing.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.grants_changed": {
+    params: {},
+    fr: () =>
+      "Ce que l'installation accorderait a changé depuis l'affichage. Rechargez la page et relisez les droits avant d'installer.",
+    en: () =>
+      "What installing would grant changed since the page was shown. Reload the page and read the grants again before installing.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#98) : la mise à jour de collègues installés depuis le catalogue (`server/src/catalogue/routes.ts`).
+  "catalogue.update_unknown": {
+    params: {},
+    fr: () =>
+      "Ces collègues IA n'ont pas de mise à jour proposée. Rechargez la page Catalogue.",
+    en: () => "These Bots have no update on offer. Reload the Catalogue page.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_changed": {
+    params: {},
+    fr: () =>
+      "La fiche ou ces collègues IA ont changé depuis l'affichage. Rechargez la page et relisez la mise à jour.",
+    en: () =>
+      "The entry or these Bots changed since the page was shown. Reload the page and read the update again.",
+  } satisfies Entry<Record<never, never>>,
+  "catalogue.update_unconfirmed": {
+    params: {},
+    fr: () =>
+      "Chaque droit nouveau ou plus large doit être confirmé. Rien n'a été mis à jour.",
+    en: () =>
+      "Every new or wider grant must be confirmed. Nothing was updated.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Escouade (#589) : la liste des modèles autorisés, sur une instance qui exige l'Union européenne
+  // (`MODELES_EN_UE=exige`, `server/src/admin/routes.ts`).
+  "models.outside_eu": {
+    params: { models: "string", count: "number" },
+    fr: ({ models, count }) =>
+      count === 1
+        ? `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y est pas servi, ou son lieu de service n'est pas connu : retirez-le de la liste, puis enregistrez.`
+        : `Ce déploiement n'admet que des modèles servis dans l'Union européenne. ${models} n'y sont pas servis, ou leur lieu de service n'est pas connu : retirez-les de la liste, puis enregistrez.`,
+    en: ({ models, count }) =>
+      count === 1
+        ? `This deployment only admits models served in the European Union. ${models} isn't served there, or where it's served isn't known: remove it from the list, then save.`
+        : `This deployment only admits models served in the European Union. ${models} aren't served there, or where they're served isn't known: remove them from the list, then save.`,
+  } satisfies Entry<{ models: string; count: number }>,
+
+  // Escouade (#549) : la protection du registre d'audit, lue dans la base (`server/src/app.ts`).
+  "audit.protection_unreadable": {
+    params: {},
+    fr: () =>
+      "La protection du registre n'a pas pu être lue. Rechargez la page, ou consultez le journal du serveur.",
+    en: () =>
+      "Couldn't read whether the audit trail is protected. Reload the page, or check the server log.",
+  } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#549) : un changement dont le registre d'audit n'a pas pu écrire la trace, et qui n'a
+   * donc pas été fait (`server/src/trace-obligatoire.ts`, réponse 503). Un geste d'arrêt n'y passe
+   * jamais : il se fait même quand le registre est en panne.
+   */
+  "audit.write_failed": {
+    params: {},
+    fr: () =>
+      "Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "This change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
+  // Escouade (#549) : rendre privé un collègue IA est fait même registre en panne ; seul le reste de
+  // la modification est refusé.
+  "audit.private_rest_refused": {
+    params: {},
+    fr: () =>
+      "Le collègue IA est maintenant privé. Le reste du changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit.",
+    en: () =>
+      "The Bot is now private. The rest of the change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+  } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#559) : Administration › Personnes › Retirer. L'accès est retiré, mais une partie de ce
+   * que la personne avait connecté (ses applications, ses comptes reliés, ses Recorders) n'a pas pu
+   * l'être (`POST /api/admin/people/:userId/access`, réponse 500). Ce que le registre n'a pas pu
+   * inscrire du retrait de ses applications est dit à part (`notRecorded`).
+   */
+  "people.retire_failed": {
+    params: {},
+    fr: () =>
+      "L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée. Réessayez dans un instant, ou consultez le journal du serveur.",
+    en: () =>
+      "This person's access is removed, but some of what they had connected couldn't be retired. Try again in a moment, or check the server log.",
+  } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#692) : la dernière lecture de la liste des collections Albert a échoué. Pas une
+   * réponse d'erreur : le code accompagne l'application Albert dans `GET /api/plugins` pour une
+   * personne qui n'administre pas (`lastErrorCode`, `listServers` de
+   * `server/src/plugins/plugin-store/servers.ts`), à la place du diagnostic, qui peut nommer une
+   * collection d'un autre service. La liste n'est relue que par un administrateur : la phrase dit
+   * donc de le prévenir, et de réessayer après sa relecture.
+   */
+  "albert.inventory_unavailable": {
+    params: {},
+    fr: () =>
+      "La liste des collections Albert n'a pas pu être lue. Prévenez l'administrateur, puis réessayez quand il l'aura actualisée.",
+    en: () =>
+      "Albert's list of collections couldn't be read. Let an admin know, then try again once they have refreshed it.",
+  } satisfies Entry<Record<never, never>>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

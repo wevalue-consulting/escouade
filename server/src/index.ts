@@ -1,4 +1,5 @@
 import "./sovereign-defaults";
+import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import {
   DEFAULT_PRODUCT_NAME,
@@ -12,6 +13,10 @@ import {
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import {
+  cataloguePourAccueil,
+  installationsVisibles,
+} from "./accueil/catalogue";
 import { createAccueil, departPour } from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
 import {
@@ -56,7 +61,6 @@ import {
   isBotPaused,
 } from "./agents/lifecycle";
 import { createBotReset } from "./agents/lifecycle-reset";
-import { subscriptionLeftovers } from "./agents/plan-model";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
 import { isUnattended, runModeOf } from "./agents/run-mode";
@@ -74,6 +78,10 @@ import {
 } from "./agents/wake-up";
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
+import {
+  CONTROLE_IMPOSSIBLE,
+  controlerModeGrist,
+} from "./approvals/bascule-grist";
 import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
@@ -83,6 +91,7 @@ import {
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
 import { createQuestionAuthority } from "./approvals/question-authority";
+import { createApprovalQuestions } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
@@ -124,22 +133,34 @@ import {
   withPersonBrowsers,
 } from "./browser/host";
 import { personBrowserId, personBrowserInstallId } from "./browser/person";
+import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
+import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
 import {
-  loadAttachmentForTurn,
+  loadActorAttachment,
   markAttachmentsSent,
 } from "./channels/attachments";
 import {
   createChannelEventHub,
   startChannelActivityListener,
 } from "./channels/events";
+import { createFileDAttente, forgetTurn } from "./channels/file-d-attente";
+import {
+  answersFromQueue,
+  channelBotOf,
+  createFileServeur,
+  queueTurn,
+  SERVER_DRAIN_EVERY_MS,
+} from "./channels/file-d-attente-serveur";
 import {
   createGroupConversations,
   createGroupStore,
   type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
+import { initializeGroupServices } from "./channels/group-service";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
+import { createReactions } from "./channels/reactions";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
@@ -176,6 +197,7 @@ import {
   createComputerProvider,
   describeComputerIsolation,
 } from "./computer/provider";
+import { createSeatTurns } from "./computer/seat-turns";
 import { createSnapshotStore } from "./computer/snapshot-store";
 import { intelligenceLeftovers, loadServerConfig } from "./config";
 import { installerConsommation } from "./consommation/budget";
@@ -195,12 +217,14 @@ import {
   credentialNamesReader,
   resolveModelApiKey,
 } from "./credentials";
-import { createDatabase } from "./db/client";
+import { createDatabase, type Database } from "./db/client";
+import { reasonWithoutStatement } from "./db/query-failure";
 import { brokeredConnections, recorderConnections, users } from "./db/schema";
 import { createDeliveryRouter, DELIVERY_WORK_KINDS } from "./delivery/router";
 import { configuredDeliveryProviders } from "./delivery/routes";
 import { createDeliveryScopes } from "./delivery/scope";
 import { createDeliveryStore } from "./delivery/store";
+import { deliveryTurn } from "./delivery/turn";
 import type { DeliveryScope } from "./delivery/types";
 import { DeliveryRefusedError } from "./delivery/types";
 import { createPdfOcr } from "./documents/pdf-ocr";
@@ -211,8 +235,15 @@ import { retireIdentityLinks, retireOwnedAccounts } from "./identity/retire";
 import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
+import { avertissementDeLaListeHorsUe } from "./lieu-des-modeles";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
+import {
+  createRappelParSens,
+  RATTRAPAGE_PREMIER_MS,
+  RATTRAPAGE_TOUTES_LES_MS,
+  vectoriseurDuFournisseur,
+} from "./memory/rappel-par-sens";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
@@ -231,9 +262,9 @@ import {
 } from "./passwords/resume";
 import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
+import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
 import { createOnboardingStore } from "./people/onboarding";
 import { createProfileStore } from "./people/profile";
-import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
 import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
@@ -245,6 +276,8 @@ import { assertActivatable, providerDecision } from "./plugins/broker";
 import { useRoutineTools } from "./plugins/builtin-routines";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
+import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
+import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
@@ -270,7 +303,7 @@ import {
   createSharedUseStore,
 } from "./plugins/shared-use-store";
 import { ensureSingleUserIdentity } from "./plugins/single-user-identity";
-import { createPluginStore } from "./plugins/store";
+import { createServerPluginStore } from "./plugins/store";
 import {
   connectedSystems,
   grantedSkills,
@@ -292,6 +325,10 @@ import { checkInToolsFor, createCheckInScope } from "./proactive/scope";
 import { createProactiveStore } from "./proactive/store";
 import { createProviderOAuthProxy } from "./provider-oauth";
 import { createRecorderExtension } from "./recorder/wiring";
+import {
+  ligneDuJournal,
+  lireProtectionDuRegistre,
+} from "./registre-protection";
 import { createRequestActor } from "./request-actor";
 import { createResponsibilityBindingStore } from "./responsibilities/bindings";
 import {
@@ -315,7 +352,10 @@ import { responsibilityTools } from "./responsibilities/tools";
 import { createTriggerIngressRoutes } from "./responsibilities/trigger-routes";
 import { useTriggerTools } from "./responsibilities/trigger-tools";
 import { createTriggerStore } from "./responsibilities/triggers";
-import type { Responsibility } from "./responsibilities/types";
+import type {
+  Responsibility,
+  ResponsibilityEventResult,
+} from "./responsibilities/types";
 import { createServerResponsibilityEngine } from "./responsibilities/wiring";
 import { createRoutineRunner } from "./routines/runner";
 import { createRoutineStore } from "./routines/store";
@@ -337,16 +377,15 @@ import { createTaskStore } from "./tasks/store";
 import { createTaskTurn } from "./tasks/turn";
 import { createTeamBots } from "./team-bots/team-bots";
 import { createProductTelemetry } from "./telemetry/product";
-import {
-  deliveryLineage,
-  productHeadlessBoundary,
-} from "./telemetry/product-boundaries";
+import { productHeadlessBoundary } from "./telemetry/product-boundaries";
 import {
   createPackageStatusReader,
   deploymentNameOf,
   loadTenantPackage,
   synchronizeTenantPackage,
 } from "./tenant-package";
+import { reglerLesImagesDOutils } from "./tool-images";
+import type { Inscription } from "./trace-obligatoire";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
 import {
@@ -361,6 +400,7 @@ import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
 
 const config = loadServerConfig();
+const servicesEnabled = Boolean(config.services?.length);
 // Escouade (#31) : un ancien déploiement CopilotKit Intelligence démarre ici sur Postgres, où ses
 // conversations ne sont pas. Le dire au démarrage, par le nom des variables seulement.
 {
@@ -413,19 +453,6 @@ if (!verrouInstance) {
   );
   process.exit(CODE_SORTIE_SERVEUR_DEJA_LANCE);
 }
-// Escouade (#181) : les abonnements ChatGPT et Claude ne sont plus lus (`agents/plan-model.ts`).
-// Le dire au démarrage, par le nom des variables seulement.
-{
-  const abonnements = subscriptionLeftovers(process.env);
-  if (abonnements.length > 0)
-    console.warn(
-      JSON.stringify({
-        type: "subscription-variables-ignored",
-        variables: abonnements,
-        message: `Ces variables d'abonnement ne sont plus lues : ${DEFAULT_PRODUCT_NAME} n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.`,
-      }),
-    );
-}
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.
@@ -438,6 +465,17 @@ setEdition(config.edition);
 // `serverPort` in config.ts for what `process.env.PORT ?? …` did with `PORT=` instead.
 const port = config.port;
 const database = createDatabase(config.databaseUrl);
+const refusGrist = await controlerModeGrist(
+  database.$client,
+  servicesEnabled ? "services" : "instance",
+  "demarrage",
+).catch(() => CONTROLE_IMPOSSIBLE);
+if (refusGrist) {
+  console.error(
+    JSON.stringify({ type: "mode-grist-refuse", message: refusGrist }),
+  );
+  process.exit(78); // EX_CONFIG : s6 arrête le conteneur au lieu de relancer les reprises.
+}
 /*
  * Fork souverain : les conversations sont tenues par ce runner, en base, et en mémoire dans les
  * bornes ci-dessous. C'est le seul mode : CopilotKit Intelligence est retiré d'Escouade.
@@ -505,10 +543,13 @@ setProductName(tenantPackage.productName);
 const deploymentId =
   config.deploymentId ?? (await deploymentNameOf(database, tenantPackage));
 const threadIdentity = createThreadIdentity(deploymentId);
+await initializeGroupServices(database, config.services ?? []);
 const baseChannelStore = createChannelStore(
   database,
   agentProfileStore,
   threadIdentity,
+  config.services,
+  (userId) => ecartDeLaPersonne(userId),
 );
 /**
  * A person spoke in one of their conversations. Bound once memory defaults exist (memory/defaults.ts):
@@ -560,10 +601,22 @@ const loadAgentsForActor = createRuntimeAgentLoader(
 );
 await synchronizeTenantPackage(database, tenantPackage);
 /*
+ * Escouade (#96, spec 02 §1) : le catalogue de collègues IA livré avec Escouade. Une fiche fautive
+ * est écartée, et le journal le dit (`catalogue-entry-skipped`) ; le serveur démarre quand même.
+ * L'écran Catalogue (#97) en montre les fiches et les raisons, et installe les fiches proposées
+ * (`catalogue/installation.ts`). Lu une fois : une fiche change avec la version du serveur.
+ */
+const catalogueLivre = await chargerCatalogue(CATALOGUE_LIVRE);
+/*
  * Built before `auth`, because the deny list is consulted during sign-in and the store is what
  * holds it. It needs the administrator list too, so it can tell the screen which people the
  * deployment's configuration has already decided about.
  */
+const serviceDirectory = createServiceDirectory(
+  database,
+  config.services,
+  config.scimEnabled,
+);
 const peopleStore = createPeopleStore(
   database,
   config.auth?.initialAdminEmails ?? [],
@@ -593,7 +646,7 @@ const peopleStore = createPeopleStore(
       // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
-  createServiceDirectory(database, config.services, config.scimEnabled),
+  serviceDirectory,
 );
 const identityProviderStore = createIdentityProviderStore(database);
 /*
@@ -767,12 +820,18 @@ let deliveryNotifications: (
  * sitting in front of them in chat. This asks the same repository the request path asks, so a routine
  * sees exactly the coworkers its owner sees.
  */
-const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
+const actorFor = async (
+  ownerUserId: string,
+  connection?: Pick<Database, "select">,
+): Promise<AgentActor> => {
   // One person, and they are an administrator. The id stays the routine owner's rather than being
   // rewritten to DEV_ACTOR's: in this mode they are the same person, and if they ever were not,
   // silently borrowing the dev actor's identity would be worse than finding nothing.
   if (config.singleUser) return { id: ownerUserId, role: DEV_ACTOR.role };
-  const roles = await roleRepository.rolesForUser(ownerUserId);
+  const repository = connection
+    ? createRoleRepository(connection)
+    : roleRepository;
+  const roles = await repository.rolesForUser(ownerUserId);
   if (!roles.includes("admin") && !roles.includes("user")) {
     // Escouade (#645) : une classe à part, que la vérification de la personne distingue d'une panne.
     throw new SansRole("A routine requires an authorized owner.");
@@ -799,13 +858,16 @@ const { channelSourceForRun, sourceForCoordinationRun } =
   createRunSources(database);
 
 // Escouade (#196) : la règle d'une question enregistrée, dans approvals/question-authority.ts.
+const groupScopeOfThread = groupScopeForThread(database, config.services ?? []);
 const authoriseQuestion = createQuestionAuthority({
   sourceForCoordinationRun,
+  groupScopeOfThread,
   botAvailable: async (actorId, botId) =>
     Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
 });
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
+  servicesEnabled,
   askBeforeChangesDefault: config.askBeforeChangesDefault,
 });
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
@@ -947,8 +1009,8 @@ const approvalComputerTools = async (
   const profile = await agentProfileStore.get(actor, agentId);
   if (!profile)
     throw new ApprovalRefusedError("That Bot is no longer available to you.");
-  // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-  return computerGateway && canUseComputer(profile, actor)
+  // Le tour utilise le siège autorisé pour la personne qui agit.
+  return computerGateway && canUseComputer(profile, actor, servicesEnabled)
     ? createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -960,6 +1022,8 @@ const approvalComputerTools = async (
 };
 
 const approvalService = createServerApprovalService({
+  gristOrganizationsOf: (owner, thread) =>
+    pluginStore.gristOrganizationsOf(owner, thread),
   storedApprovals,
   config,
   sourceForCoordinationRun,
@@ -983,15 +1047,42 @@ const retentionSweeps = startRetentionSweeps(
   pageFrameStore,
   { proactive: proactiveStore, chainesDesRuns },
 );
+/*
+ * Escouade (#549) : au démarrage, dire au journal si le registre d'audit tient contre le compte de
+ * base de données de l'application. Un avertissement tant qu'il ne tient pas, avec la marche à
+ * suivre ; le démarrage, lui, continue comme avant : la protection est un geste de l'exploitant.
+ */
+void lireProtectionDuRegistre(database)
+  .then((protection) => {
+    const { niveau, ligne } = ligneDuJournal(
+      protection,
+      config.auditRetentionDays,
+    );
+    (niveau === "warn" ? console.warn : console.info)(JSON.stringify(ligne));
+  })
+  .catch((error: unknown) => {
+    console.warn(
+      JSON.stringify({
+        type: "registre-protection-illisible",
+        note: "La protection du registre d'audit n'a pas pu être lue au démarrage. Voir docs/guide/rssi.md, « Protéger le registre ».",
+        error: reasonWithoutStatement(error),
+      }),
+    );
+  });
 /**
- * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
- * still holds the switch (`runsIsolated`, agents/isolation.ts). A provider that cannot make a
- * computer for one Bot (the one shared computer) gives every Bot a seat for the person instead.
- * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire. Le branchement
- * est dans `deploymentComputerSeats`, que l'essai à deux comptes appelle aussi.
+ * Le résolveur commun aux tours et aux essais à deux comptes choisit le poste pour
+ * la personne qui agit. Il tient compte du fournisseur, de la publication et du mode services.
  */
 const computerSeats = computerProvider
-  ? deploymentComputerSeats(database, computerProvider)
+  ? deploymentComputerSeats(database, computerProvider, servicesEnabled)
+  : undefined;
+
+/*
+ * Escouade (#837) : une frappe ou une touche à la fois par siège, de son jugement à la note du focus,
+ * sur tous les réplicas (computer/seat-turns.ts). Sa connexion à part est rendue à l'arrêt.
+ */
+const computerSeatTurns = computerProvider
+  ? createSeatTurns(config.databaseUrl)
   : undefined;
 
 const computerGateway = computerProvider
@@ -1036,6 +1127,7 @@ const computerGateway = computerProvider
       // when the snapshot was taken by another server. A Map here would be blank on every replica
       // but the one that snapshotted, and the boundary would decide with no element to look at.
       snapshots: createSnapshotStore(database),
+      ...(computerSeatTurns ? { turns: computerSeatTurns } : {}),
       // So wiping a profile takes the pictures of its signed-in pages with it, which is what the
       // sentence on that button already promised.
       pageFrames: pageFrameStore,
@@ -1087,6 +1179,11 @@ const providerWiring = selectProviderWiring(config, {
 });
 useComposioClient(providerWiring.install.composio);
 useArcadeClient(providerWiring.install.arcade);
+/*
+ * Escouade (#983) : une image rendue par un outil ne se télécharge du stockage de Composio que si un
+ * courtier Composio est construit. Sans lui, aucun résultat d'outil ne fait sortir de requête.
+ */
+reglerLesImagesDOutils(config);
 const wiredProvider = providerWiring.provider;
 const composio =
   wiredProvider && providerWiring.broker
@@ -1144,6 +1241,7 @@ const signInService = computerGateway
             "savedLoginGrants",
           )) ?? true,
         checkBot: createGrantBotCheck({
+          servicesEnabled,
           database,
           perPersonComputer: computerProvider?.isolation === "per-person",
           seatFor: (botId, personId) =>
@@ -1270,13 +1368,27 @@ await ensureSingleUserIdentity(database, {
 // In the personal edition, every tool an app lists goes to every Bot; in every edition, Routines
 // is given to every Bot. See personal-defaults.ts.
 const pluginStore = withPersonalDefaults(
-  createPluginStore({
+  createServerPluginStore({
+    singleUser: config.singleUser,
+    sourceServicesOf: serviceDirectory.servicesOf,
+    sourceGroupOfThread: groupScopeOfThread,
+    declaredSourceServices: config.services,
+    prepareComputerFile: preparerDepotSurOrdinateur({
+      servicesEnabled,
+      gateway: computerGateway,
+      isolation: computerProvider?.isolation,
+      singleUser: config.singleUser,
+      actorFor,
+      profileFor: (actor, botId) => agentProfileStore.get(actor, botId),
+    }),
     database,
     deploymentId,
     auditStore: bootAuditStore,
     credentials: credentialStore,
     encryptionKey: config.keyEncryptionKey,
     policy: () => policyStore.get(),
+    mayReuseRead: approvalService.mayReuseRead,
+    mayReadForApproval: approvalService.mayReadForApproval,
     approvalGate: approvalService.gate,
     sharedUse: createSharedUseGate(sharedUseStore, bootAuditStore),
     // A connector send to other people asks the owner first. See plugins/share-target.ts.
@@ -1403,6 +1515,8 @@ const responsibilityStore = createResponsibilityStore(database, {
       ? { threadId: channel.threadId }
       : null;
   },
+  // Escouade (#663) : le run d'un objectif d'une personne écartée est sauté, sans tour.
+  ecart: ecartDeLaPersonne,
 });
 const responsibilityBindings = createResponsibilityBindingStore(database, {
   store: credentialStore,
@@ -1444,7 +1558,8 @@ const responsibilityTriggerStore = createTriggerStore(
 );
 const triggerIngressDeps = {
   directory: responsibilityTriggerStore.directory,
-  ingest: (event: unknown) => responsibilityEngine.ingest(event),
+  ingest: (event: unknown, inscrire?: Inscription<ResponsibilityEventResult>) =>
+    responsibilityEngine.ingest(event, inscrire),
   auditStore: bootAuditStore,
 };
 const inboundEmail = inboundEmailConfigFromEnv(process.env);
@@ -1516,6 +1631,8 @@ const handoffDesk = createHandoffDesk({
     actorFor(userId).catch(() => null),
   auditStore: bootAuditStore,
   caps: config.handoff,
+  // Escouade (#631) : sur une instance à services, la ligne d'un relais ne garde que sa longueur.
+  servicesEnabled,
   // The asking conversation, told it is now waiting on the Bot it asked. See `onOffered`.
   onOffered: (threadId) => channelStore.signalWork(threadId),
 });
@@ -1735,6 +1852,36 @@ const modelChoices = createModelChoices({
   catalogue: modelCatalogue,
 });
 
+/**
+ * Escouade (#427) : la file des messages écrits pendant un tour, gardée en base, servie par
+ * `/api/channels/:id/queue`. Une exécution en cours dans ce processus se lit sur le verrou des
+ * tours du serveur et dans le store du runtime pour un run du navigateur ; la base garde l'état
+ * « travaille » de chaque fil pour les autres réplicas et entre deux exécutions.
+ */
+const runsInThisProcess = (threadId: string) =>
+  durableRunner.locks.blocks(threadId, "") ||
+  ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+const fileDAttente = createFileDAttente({
+  database,
+  running: runsInThisProcess,
+  // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
+  inMemory: (threadId, messageId) =>
+    durableRunner
+      .peekThread(threadId)
+      ?.messages.some(
+        (message) => (message as { id?: unknown }).id === messageId,
+      ) === true,
+});
+
+/**
+ * Escouade (#429) : les réactions des collègues IA sur les messages de la personne, servies par
+ * `/api/channels/:id/reactions`. Voir channels/reactions.ts.
+ */
+const reactions = createReactions({
+  database,
+  threadOf: fileDAttente.threadOf,
+});
+
 /*
  * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
  * l'application de bureau d'OpenBot, qu'Escouade ne livre pas : il n'est plus construit, ses routes
@@ -1745,7 +1892,20 @@ const modelChoices = createModelChoices({
 // Tools run here, not in the browser. Each connector still executes through the plugin store, so the
 // grant, the policy and the audit row are exactly where they were.
 // Memory lives in OpenBot's own tables (`personal_memories`), and only there. See memory/store.ts.
-const personalMemoryStore = createMemoryStore(database);
+// Escouade (#629) : un fait observé porte les services du tour, et n'est rendu que tant que la
+// personne en est. Les services se relisent à chaque appel, comme à la porte des applications.
+// Escouade (#8) : le rappel par sens, par les vecteurs du fournisseur des modèles (`OPENAI_BASE_URL`,
+// `OPENAI_API_KEY`) et de lui seul. Sans lui, coupé ou en panne, le rappel par mots seul.
+const rappelParSens = createRappelParSens({
+  database,
+  vectoriseur: vectoriseurDuFournisseur({
+    reglages: config.memoireRappelParSens,
+  }),
+});
+const personalMemoryStore = createMemoryStore(database, {
+  servicesOfTurn: pluginStore.servicesOfTurn,
+  rappelParSens,
+});
 const recorderExtension = createRecorderExtension({
   config,
   database,
@@ -1825,6 +1985,7 @@ const memoryIngestion = createMemoryIngestion({
 /** Team Bots: published Bots, their audiences, and teammates' consent to their own accounts. */
 const teamBots = createTeamBots({
   database,
+  singleUser: config.singleUser,
   connectedServers: async (userId) =>
     new Set(
       [
@@ -1887,6 +2048,23 @@ const memoryRuntime = createMemoryRuntime({
   ingestion: memoryIngestion,
 });
 const memorySweep = repeatAfterEach(memoryRuntime.sweep, 60_000);
+/*
+ * Escouade (#8) : les mémoires sans vecteur, celles d'avant la migration comme celles écrites
+ * pendant une panne, reçoivent le leur en tâche de fond : un premier passage peu après le
+ * démarrage, qu'il ne retarde pas, puis un toutes les cinq minutes. Rien dans une édition sans
+ * mémoire. L'état (ouvert, ou fermé et pourquoi) est écrit au journal au démarrage.
+ */
+const rattrapageDesVecteurs = editionHasMemory(config.edition)
+  ? repeatAfterEach(
+      async () => {
+        await rappelParSens.rattraper();
+      },
+      RATTRAPAGE_TOUTES_LES_MS,
+      setTimeout,
+      RATTRAPAGE_PREMIER_MS,
+    )
+  : null;
+if (editionHasMemory(config.edition)) console.info(rappelParSens.etat());
 // Follow-ups a Bot schedules for itself, on the shared work queue. See agents/wake-up.ts.
 const wakeUpStore = createWakeUpStore(database, { auditStore: bootAuditStore });
 
@@ -1982,13 +2160,7 @@ const loadInstructionsForActor = (actorId: string) => () =>
  * `markAttachmentsSentForActor` below.
  */
 const loadAttachmentForActor = (actorId: string): LoadAttachment =>
-  // Escouade : `reader` porte la personne jusqu'au lecteur de PDF, pour que les PDF relus par ses
-  // tours passent dans sa voie (voir `LoadAttachment` dans copilot.ts).
-  Object.assign(
-    (id: string, threadId: string) =>
-      loadAttachmentForTurn(database, { actorId, threadId }, id),
-    { reader: actorId },
-  );
+  loadActorAttachment(database, actorId);
 
 /**
  * That the files on a message went out in it, recorded when a turn turns out to be a send.
@@ -2048,12 +2220,14 @@ const signRunForActor =
         );
       return previousAssertion as string;
     }
+    const source = sourceThreadId();
     return mintRunAssertion(
       {
         botId,
         actorId,
         runId,
         threadId,
+        ...(source ? { sourceThreadId: source } : {}),
         initiator,
         ...(depth ? { depth } : {}),
         ...(chaine ? { chaine } : {}),
@@ -2076,8 +2250,8 @@ const signRunForActor =
  * Read per request rather than held, because a connector added a minute ago has to count.
  * Let failures reach buildAgents, which reports the missing guidance once and keeps the run usable.
  */
-const loadVendors = async () =>
-  connectedSystems(await pluginStore.listServers());
+const loadVendors = async (actorId?: string) =>
+  connectedSystems(await pluginStore.listServers(actorId));
 
 /*
  * How a run's tools are narrowed to the ones it is about.
@@ -2094,7 +2268,7 @@ const loadVendors = async () =>
  * lands on the whole catalogue: the narrowing is worth an accuracy point, never a capability.
  */
 const selectionForActor = (actorId: string): ToolSelection => ({
-  loadSkills: (botId) => grantedSkills({ store: pluginStore, botId }),
+  loadSkills: (botId) => grantedSkills({ store: pluginStore, botId, actorId }),
   // The deployment's own model and key, the same pair the intent router uses, so selection is
   // never a second thing to configure. It throws on a missing key, which reads as "could not
   // choose" and leaves the whole catalogue offered.
@@ -2150,7 +2324,11 @@ const agentFetch = createAgentFetch({
       // A trail that cannot be written must not take a refusal down with it: the request is
       // already refused by the time this runs, and the alternative to a logged failure here is
       // an unhandled rejection.
-      console.error("Could not record a refused agent dial.", error);
+      // Escouade (#549) : la raison, sans la requête ni ses valeurs (l'adresse refusée).
+      console.error(
+        "Could not record a refused agent dial.",
+        reasonWithoutStatement(error),
+      );
     });
   },
 });
@@ -2208,8 +2386,8 @@ const routineRunner = createRoutineRunner({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -2219,6 +2397,19 @@ const routineRunner = createRoutineRunner({
       });
     },
   }),
+});
+
+const equipes = createEquipes({
+  // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
+  actorFor: (userId) => actorFor(userId).catch(() => null),
+  roster: (actor) => agentProfileStore.list(actor),
+  atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
+  enPause: isBotPaused,
+  lignes: lignesDAgents(database),
+  // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
+  ...(config.managedAgent?.endpoint
+    ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
+    : {}),
 });
 
 /**
@@ -2276,19 +2467,12 @@ const subagents = createSubagents({
    * `bot`, la visibilité et la pause, relus à chaque tour et à chaque appel (agents/equipe.ts).
    */
   consultation: {
-    equipes: createEquipes({
-      // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
-      actorFor: (userId) => actorFor(userId).catch(() => null),
-      roster: (actor) => agentProfileStore.list(actor),
-      atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
-      enPause: isBotPaused,
-      lignes: lignesDAgents(database),
-      // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
-      ...(config.managedAgent?.endpoint
-        ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
-        : {}),
-    }),
+    equipes,
+    // Escouade (#152) : chaque consultation lancée écrit sa ligne au registre quand elle finit.
+    registre: auditSink(bootAuditStore),
   },
+  // Escouade (#663) : une personne écartée ne lance plus de sous-agent ni de consultation.
+  ecart: ecartDeLaPersonne,
 });
 /*
  * Escouade (#82) : ce qu'un spécialiste consulté peut lire, relu à chaque question : les lectures
@@ -2315,7 +2499,11 @@ const actorAgentResolver = createActorAgentResolver({
       agentId,
     ),
   loadAgents: loadAgentsForActor,
-  model: runtimeModel,
+  model: {
+    ...runtimeModel,
+    modelStallTimeoutMs: config.modelStallTimeoutMs,
+    modelTurnTimeoutMs: config.modelTurnTimeoutMs,
+  },
   resolveModelApiKey: resolveRuntimeModelApiKey,
   pickedModelForActor: (actorId, initiator) => (input) =>
     modelChoices.forRun(actorId, input.threadId, {
@@ -2356,6 +2544,7 @@ const actorAgentResolver = createActorAgentResolver({
   handoffForActor: coordinationDuTour({
     coordinationForActor: (actorId, initiator, depth) =>
       coordinationForActor(actorId, initiator, depth),
+    consultationTurnTimeoutMs: config.consultationTurnTimeoutMs,
     sousAgentPour: (parent) => subagents.toolForRun(parent),
     lignee: (actorId, forwardedProps) =>
       productTelemetry.lineageOf(actorId, forwardedProps),
@@ -2374,6 +2563,11 @@ const actorAgentResolver = createActorAgentResolver({
   // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61), par la
   // livraison du câblage, interrupteurs relus (#143 ; `apprentissage-cablage.test.ts` le tient).
   loadPersonalSkillsForActor: apprentissage.pourLesRuns,
+  // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas, par sa file.
+  remiseForActor: (actorId) => fileDAttente.remiseEntreDeuxPas(actorId),
+  // Escouade (#429) : les réactions du collègue IA sur les messages de la personne.
+  reactionsForActor: (actorId, options) => (agentId) =>
+    reactions.pourLesRuns(actorId, agentId, options),
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -2385,13 +2579,17 @@ const copilotRuntime = mountCopilotRuntime(
     productTelemetry,
     runner: durableRunner,
     decisionWaits: createDecisionWaits(database),
+    // Escouade (#427) : sous le nom du run qui tient le verrou, pour que sa fin ne retire que lui.
     onRunBusy: (input) => {
-      void channelStore.signalBusy(input.threadId, input.busy).catch(() => {});
+      void channelStore
+        .signalBusy(input.threadId, input.busy, `execution:${input.runId}`)
+        .catch(() => {});
     },
   },
 );
 
 const responsibilityEngine = createServerResponsibilityEngine({
+  servicesEnabled,
   productTelemetry,
   database,
   responsibilityStore,
@@ -2522,7 +2720,11 @@ const approvalContinuationRunner = lanceurDesReprises({
  * apply unchanged; Bots answering each other reuse the handoff desk's grant and caps.
  */
 const groupConversations = createGroupConversations({
-  store: createGroupStore(database, () => threadIdentity.mint()),
+  store: createGroupStore(
+    database,
+    () => threadIdentity.mint(),
+    config.services,
+  ),
   queue: createWorkQueue(database),
   owner: workOwner("group"),
   roster: async (ownerUserId, channelId) => {
@@ -2556,8 +2758,8 @@ const groupConversations = createGroupConversations({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -2574,6 +2776,8 @@ const groupConversations = createGroupConversations({
       await pluginStore.botsReachableFrom(fromBotId).catch(() => [] as string[])
     ).includes(toBotId),
   auditStore: bootAuditStore,
+  // Escouade (#631) : sur une instance à services, la ligne d'un relais ne garde que sa longueur.
+  servicesEnabled,
   activity: async (turn, agentId, text, sourceId) =>
     channelStore.recordActivity(
       await actorFor(turn.ownerUserId),
@@ -2587,13 +2791,20 @@ const groupConversations = createGroupConversations({
       turn.channelId,
       busy,
     ),
-  createChannel: async (ownerUserId, agentIds) =>
-    channelStore.create(await actorFor(ownerUserId), agentIds),
+  createChannel: async (ownerUserId, agentIds, service) =>
+    channelStore.create(
+      await actorFor(ownerUserId),
+      agentIds,
+      undefined,
+      service,
+    ),
   // The owner says whether a Bot's words may reach the other people in a group.
   privateShare: createPrivateShareCheck({ approvals: approvalService.store }),
   // A Team Bot's consent card raised in a group turn is drawn in the shared transcript.
   listenForConsent: (ownerUserId, agentId) =>
     teamBots.listenForConsent(ownerUserId, agentId),
+  // Escouade (#663) : le tour de groupe d'une personne écartée ne part pas.
+  ecart: ecartDeLaPersonne,
 });
 
 /*
@@ -2603,6 +2814,7 @@ const groupConversations = createGroupConversations({
  */
 const approvalSweep = repeatApprovalResumes(
   createApprovalResumeTick({
+    recordDeadlineLine: (line) => durableRunner.recordDeadlineLine(line),
     approvalQueue,
     approvalOwner,
     approvalService,
@@ -2656,48 +2868,20 @@ const deliveryRouter = createDeliveryRouter({
   authoriseScope: authoriseDeliveryScope,
   scopeFor: deliveryScopeFor,
   notifyEvent: (event) => responsibilityEngine.ingest(event),
-  runTurn: async (input) => {
-    if (!(await authoriseDeliveryScope(input)))
-      throw new Error(
-        "The delivery owner no longer has access to this conversation.",
-      );
-    const actor = await actorFor(input.ownerUserId);
-    await channelStore.recordActivity(
-      actor,
-      input.channelId,
-      { text: input.text, agentId: null, at: new Date() },
-      { id: `delivery-input:${input.runId}` },
-    );
-    await channelStore.signalBusy(input.threadId, true);
-    try {
-      const result = await approvalContinuationRunner({
-        ownerUserId: input.ownerUserId,
-        routineId: `delivery:${input.runId}`,
-        runId: input.runId,
-        agentId: input.agentId,
-        threadId: input.threadId,
-        instruction: input.text,
-        userMessage: {
-          id: `delivery:${input.runId}`,
-          role: "user",
-          content: input.text,
-        },
-        initiator: PERSON_INITIATOR,
-        telemetry: deliveryLineage(input.source, input.runId),
-        signal: input.signal,
-      });
-      if (result.replyText)
-        await channelStore.recordActivity(
-          actor,
-          input.channelId,
-          { text: result.replyText, agentId: input.agentId, at: new Date() },
-          { id: `delivery-reply:${input.runId}` },
-        );
-      return result;
-    } finally {
-      await channelStore.signalBusy(input.threadId, false);
-    }
-  },
+  runTurn: deliveryTurn({
+    authoriseScope: authoriseDeliveryScope,
+    actorFor,
+    channels: channelStore,
+    // Escouade (#430) : un tour refusé par le verrou retire son tour de l'état « travaille ».
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
+    runner: approvalContinuationRunner,
+  }),
+  /*
+   * Escouade (#430) : un message de Slack ou de Teams arrivé pendant un tour attend la fin de ce
+   * tour, comme les messages écrits dans la conversation : la file en sait le tour en cours, dans ce
+   * processus, entre deux exécutions et sur les autres réplicas.
+   */
+  threadBusy: (threadId) => fileDAttente.working(threadId),
   audit: (event) =>
     recordAuditEvent(bootAuditStore, {
       actorUserId: event.ownerUserId,
@@ -2718,6 +2902,44 @@ const deliveryRouter = createDeliveryRouter({
 deliveryNotifications = (scope, input) => deliveryRouter.notify(scope, input);
 
 /*
+ * Escouade (#427) : les messages écrits pendant un tour que personne n'a pris partent 30 secondes
+ * après la fin du tour, en un seul tour de la personne, par la porte d'admission des tours sans
+ * navigateur, comme un message arrivé par la messagerie ci-dessus. Voir file-d-attente-serveur.ts.
+ */
+const queueQuestions = createApprovalQuestions(
+  database,
+  authoriseQuestion,
+  config.services,
+);
+const fileServeur = createFileServeur({
+  database,
+  file: fileDAttente,
+  running: runsInThisProcess,
+  agentOf: channelBotOf(database),
+  ...answersFromQueue(queueQuestions),
+  runTurn: queueTurn({
+    channels: channelStore,
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
+    actorFor,
+    runner: approvalContinuationRunner,
+  }),
+  // Escouade (#645) : rien ne part au nom d'une personne écartée.
+  ecart: ecartDeLaPersonne,
+});
+// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
+const queueStop = new AbortController();
+const queueSweep = repeatAfterEach(async () => {
+  await fileServeur.pass(queueStop.signal).catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "queue-sweep-failed",
+        error: error instanceof Error ? error.name : "UnknownError",
+      }),
+    ),
+  );
+}, SERVER_DRAIN_EVERY_MS);
+
+/*
  * Started work: an item a check-in raised, started by the person, runs as a task in a conversation
  * of its own with the item's Bot, as the person's own turn through the approval continuation runner,
  * so every send or change meets the approval gate. See tasks/runner.ts.
@@ -2733,6 +2955,8 @@ const taskRunner = createTaskRunner({
   scopeFor: deliveryScopeFor,
   runTask: createTaskTurn({
     channels: channelStore,
+    // Escouade (#427) : un essai refusé par le verrou retire son tour de la file des messages.
+    forgetTurn: (threadId, turn) => forgetTurn(database, threadId, turn),
     actorFor,
     runTurn: approvalContinuationRunner,
     // Escouade (#603) : la ligne d'une tâche dont le tour a été arrêté.
@@ -2832,8 +3056,8 @@ const wakeUpRunner = createWakeUpRunner({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -2844,6 +3068,8 @@ const wakeUpRunner = createWakeUpRunner({
     },
   }),
   notify: (scope, input) => deliveryNotifications(scope, input),
+  // Escouade (#663) : le réveil d'une personne écartée est sauté, sans tour.
+  ecart: ecartDeLaPersonne,
 });
 const wakeUpSweep = repeatAfterEach(async () => {
   try {
@@ -2917,6 +3143,7 @@ const groupTurnReaper = repeatHousekeeping(async () => {
 
 const personResponseSweep = repeatAfterEach(
   createPersonResponseTick({
+    recordDeadlineLine: (line) => durableRunner.recordDeadlineLine(line),
     approvalQueue,
     personResponseOwner,
     authoriseQuestion,
@@ -2930,6 +3157,8 @@ const personResponseSweep = repeatAfterEach(
     notify: (scope, input) => deliveryNotifications(scope, input),
     // Escouade (#603) : la ligne d'une réponse dont le tour repris a été arrêté.
     auditStore: bootAuditStore,
+    // Escouade (#663) : la réponse d'une personne écartée n'est pas reprise.
+    ecart: ecartDeLaPersonne,
   }),
   2_000,
 );
@@ -2962,6 +3191,7 @@ let workOfferedListener: WorkOfferedListener | undefined;
 
 if (config.handoff.maxDepth > 0 && config.handoff.maxPerRun > 0) {
   workOfferedListener = await startHandoffDelivery({
+    ecart: ecartDeLaPersonne,
     productTelemetry,
     config,
     database,
@@ -2987,6 +3217,7 @@ if (config.handoff.maxDepth > 0 && config.handoff.maxPerRun > 0) {
  * Its own loop rather than a phase of the sweep, so an hour of failing to reap never delays an answer.
  */
 const reaper = createHandoffRunner({
+  ecart: ecartDeLaPersonne,
   queue: createWorkQueue(database),
   owner: workOwner("reaper"),
   sign: () => "",
@@ -3019,6 +3250,7 @@ repeatHousekeeping(async () => {
  */
 const channelSummaries = {
   database,
+  ecart: ecartDeLaPersonne,
   queue: createWorkQueue(database),
   // The runtime's own store, read without network.
   transcript: threadPlatform,
@@ -3090,6 +3322,18 @@ guardDeliveryStore(
   (message) => new DeliveryRefusedError(message),
 );
 auditRoutineStore(routineStore, bootAuditStore);
+/*
+ * Escouade (#589) : une liste des modèles autorisés enregistrée à l'écran avant `MODELES_EN_UE=exige`
+ * peut nommer un modèle que l'instance refuse désormais. Le démarrage l'avertit sans refuser : un
+ * refus à cause d'une ligne en base empêcherait l'administrateur d'ouvrir l'écran qui la corrige.
+ */
+{
+  const avertissement = avertissementDeLaListeHorsUe(
+    enterpriseControls()?.snapshot()?.settings.modelAllowlist?.models ?? [],
+    process.env,
+  );
+  if (avertissement) console.warn(avertissement);
+}
 
 const identityGithubCallback =
   config.githubApp && config.publicUrl
@@ -3116,6 +3360,23 @@ const identityGithubCallback =
  */
 const userPreferencesStore = createUserPreferencesStore(database);
 const accueil = createAccueil({
+  catalogue:
+    config.edition === "personal"
+      ? undefined
+      : cataloguePourAccueil({
+          catalogue: catalogueLivre,
+          installations: installationsVisibles(database),
+          equipes,
+          enPause: isBotPaused,
+        }),
+  sourceOuverte: async (actorId, serverId, toolName) => {
+    if (!servicesEnabled) return true;
+    if (serverId === "grist")
+      return Boolean((await pluginStore.gristOrganizationsOf(actorId))?.length);
+    return (
+      await pluginStore.decideSourceService({ actorId, serverId, toolName })
+    ).allowed;
+  },
   paquet: tenantPackage.agents,
   collegues: (actor) => agentProfileStore.list(actor),
   serveurs: () => pluginStore.listServers(),
@@ -3126,7 +3387,8 @@ const app = createApp(
   config,
   auth,
   roleRepository,
-  createAuditReader(database),
+  // Escouade (#631) : sur une instance à services, le registre ne rend le texte d'aucun relais.
+  createAuditReader(database, { servicesEnabled }),
   createCredentialAdminService(
     config.keyEncryptionKey,
     credentialStore,
@@ -3234,6 +3496,23 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    /*
+     * Escouade (#97, #98) : l'écran Catalogue, l'installation et la mise à jour. Les règles de la
+     * fiche passent par le magasin des validations, dans la transaction de l'installation ou de la
+     * mise à jour ; le paquet de l'instance sert à signaler un collègue au rôle proche.
+     */
+    ...(storedApprovals.policy?.createTeamRules
+      ? {
+          catalogue: createCatalogueAdmin({
+            database,
+            catalogue: catalogueLivre,
+            paquet: tenantPackage.agents,
+            reglesDEquipe: {
+              createTeamRules: storedApprovals.policy.createTeamRules,
+            },
+          }),
+        }
+      : {}),
     // Escouade (#84) : l'accueil, et la conversation de départ tant que la personne n'en a pas.
     accueil: {
       service: accueil,
@@ -3313,6 +3592,7 @@ const app = createApp(
       : {}),
     boundaryWriter: writeBoundaries,
     approvalRules: { vocabulary: () => loadRuleVocabulary(database) },
+    registre: { protection: () => lireProtectionDuRegistre(database) },
     auditQuestions: {
       complete: askTheAuditTrail,
       vocabulary: () => readAuditVocabulary(database, () => policyStore.get()),
@@ -3391,6 +3671,8 @@ const app = createApp(
     },
     models: modelCatalogue,
     modelChoices,
+    fileDAttente,
+    reactions,
     // The checklist onboarding ends on. Facts and verdicts about this configuration, never values.
     setup: createSetupSources({
       productName: tenantPackage.productName,
@@ -3450,12 +3732,15 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     wakeUpSweep.stop();
     wakeUpReaper.stop();
     memorySweep.stop();
+    rattrapageDesVecteurs?.stop();
     proactiveSweep.stop();
     taskSweep.stop();
     approvalSweep.stop();
     approvalResumeReaper.stop();
     personResponseSweep.stop();
     groupSweep.stop();
+    queueSweep.stop();
+    queueStop.abort();
     groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();
@@ -3470,6 +3755,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       // Started only where handing work between Bots is switched on, so it is often not there.
       workOfferedListener?.stop() ?? Promise.resolve(),
       Promise.resolve(retentionSweeps.stop()),
+      computerSeatTurns?.close() ?? Promise.resolve(),
     ]).finally(() => process.exit(0));
   });
 }

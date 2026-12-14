@@ -55,6 +55,7 @@ import {
   ISOLATION_NOT_ALLOWED,
   ISOLATION_UNAVAILABLE,
   isolatedExplained,
+  publicComputerOnServices,
 } from "@/lib/agents/isolation";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import {
@@ -211,8 +212,8 @@ function defaultInstructions(name: string, runtime: Runtime): string {
  * `min-h-0` and no overflow of its own shrinks and paints over the footer instead.
  */
 function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const deployment = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = deployment?.edition === "personal";
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
   /*
    * Assumed available while the answer loads, so the common deployment never sees the option flash
@@ -358,7 +359,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
      */
     await Promise.allSettled(
       giveable
-        .filter((app) => !leftOut.has(app.key))
+        .filter((app) => app.key !== ALWAYS_ON_APP && !leftOut.has(app.key))
         .map((app) => giveBotApp({ agentId: agent.id, app: app.key })),
     );
     void queryClient.invalidateQueries({ queryKey: pluginKeys.all });
@@ -498,6 +499,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                     })
                   }
                   isolation={{
+                    servicesEnabled: deployment?.servicesEnabled,
                     checked: isolated,
                     available: isolationAvailable,
                     allowed: isolationAllowed,
@@ -815,50 +817,58 @@ function AboutStep({
       )}
       {personal ? (
         <EveryAppList turnedOn={turnedOn} />
-      ) : apps.length > 0 ? (
+      ) : (
         <FieldSet>
           <FieldLegend variant="label">
             {t("Applications qu'il peut utiliser", "Apps it can use")}
           </FieldLegend>
           <FieldDescription>
-            {t(
-              "Il utilise toujours le compte de la personne qui le sollicite.",
-              "It always uses the account of whoever is asking.",
-            )}
-          </FieldDescription>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {apps.map((app) => (
-              // The tile holds the label, and beside Routines an example and a link the box's name
-              // must not take in, so they sit outside the label.
-              <div
-                className={cn(
-                  "flex items-center gap-3 rounded-lg bg-muted/50 pr-3 text-sm",
-                  app.key === ALWAYS_ON_APP && "sm:col-span-2",
+            {apps.some((app) => app.key !== ALWAYS_ON_APP)
+              ? t(
+                  "Il utilise toujours le compte de la personne qui le sollicite.",
+                  "It always uses the account of whoever is asking.",
+                )
+              : t(
+                  "Après la création, vérifiez vos Connexions ou demandez à votre administrateur l'accès à une autre application.",
+                  "After creating this Bot, check Connections or ask your administrator for access to another app.",
                 )}
-                key={app.key}
-              >
-                <label
-                  className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3"
-                  htmlFor={`new-bot-app-${app.key}`}
-                >
-                  <Checkbox
-                    checked={!leftOut.has(app.key)}
-                    id={`new-bot-app-${app.key}`}
-                    onCheckedChange={(checked) =>
-                      onApp(app.key, checked === true)
-                    }
-                  />
-                  <PluginLogo logo={app.logo} />
-                  <span className="min-w-0 truncate font-medium">
-                    {app.displayName}
-                  </span>
-                </label>
-                {app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : null}
-              </div>
-            ))}
-          </div>
+          </FieldDescription>
+          {apps.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {apps.map((app) =>
+                app.key === ALWAYS_ON_APP ? (
+                  <div
+                    className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-3 text-sm sm:col-span-2"
+                    key={app.key}
+                  >
+                    <PluginLogo logo={app.logo} />
+                    <span className="font-medium">{app.displayName}</span>
+                    <RoutinesAppHint />
+                  </div>
+                ) : (
+                  <label
+                    className="flex min-w-0 items-center gap-3 rounded-lg bg-muted/50 p-3 text-sm"
+                    htmlFor={`new-bot-app-${app.key}`}
+                    key={app.key}
+                  >
+                    <Checkbox
+                      checked={!leftOut.has(app.key)}
+                      id={`new-bot-app-${app.key}`}
+                      onCheckedChange={(checked) =>
+                        onApp(app.key, checked === true)
+                      }
+                    />
+                    <PluginLogo logo={app.logo} />
+                    <span className="min-w-0 truncate font-medium">
+                      {app.displayName}
+                    </span>
+                  </label>
+                ),
+              )}
+            </div>
+          )}
         </FieldSet>
-      ) : null}
+      )}
     </FieldGroup>
   );
 }
@@ -899,7 +909,7 @@ function EveryAppList({ turnedOn }: { turnedOn: UseQueryResult<PluginsPage> }) {
             <li
               className={cn(
                 "flex items-center gap-3 rounded-lg bg-muted/50 p-3 text-sm",
-                server.id === ALWAYS_ON_APP && "sm:col-span-2",
+                server.id === ALWAYS_ON_APP && "flex-wrap sm:col-span-2",
               )}
               key={server.id}
             >
@@ -918,6 +928,7 @@ function EveryAppList({ turnedOn }: { turnedOn: UseQueryResult<PluginsPage> }) {
 
 /** The Isolated box's state and what decides whether it can be ticked. */
 type IsolationChoice = {
+  servicesEnabled: boolean | undefined;
   checked: boolean;
   /** Whether this deployment can make a computer for one Bot. */
   available: boolean;
@@ -941,12 +952,22 @@ type IsolationChoice = {
  * box when pressed.
  */
 function IsolatedOption({
+  servicesEnabled,
   checked,
   available,
   allowed,
   isPublic,
   onChange,
 }: IsolationChoice & { isPublic: boolean }) {
+  const publicComputer =
+    isPublic && servicesEnabled !== false
+      ? servicesEnabled
+        ? publicComputerOnServices()
+        : t(
+            "Le choix de l'ordinateur dépend des réglages de cette instance.",
+            "The computer used depends on this deployment's settings.",
+          )
+      : null;
   const reason = !available
     ? ISOLATION_UNAVAILABLE
     : !allowed
@@ -995,7 +1016,7 @@ function IsolatedOption({
                 }
               />
               <TooltipContent className="block text-pretty">
-                {isolatedExplained(isPublic)}
+                {publicComputer ?? isolatedExplained(isPublic)}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -1004,6 +1025,7 @@ function IsolatedOption({
             id="new-bot-isolated-summary"
           >
             {reason ??
+              publicComputer ??
               t(
                 "Un ordinateur à lui, au lieu de partager le vôtre.",
                 "A computer of its own, instead of sharing yours.",

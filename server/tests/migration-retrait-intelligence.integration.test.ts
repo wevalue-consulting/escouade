@@ -287,13 +287,21 @@ describe("les migrations de #32", () => {
     await applyMigrations(client, FOLDER);
     await expectSchemaAtHead(client);
 
-    // Chaque mémoire est là, chaque colonne qui reste à l'identique : seules les deux d'Intelligence partent.
+    // Les données conservées restent identiques. Une ancienne mémoire ne reçoit aucune preuve Grist,
+    // ni les services d'un tour (#629) : elle n'en a jamais eu. Ni vecteur (#8) : la migration n'en
+    // calcule aucun, le rattrapage du serveur les calcule ensuite.
     const memoriesAfter = await client`
       select * from personal_memories order by id
     `;
     expect(memoriesAfter.map((row) => ({ ...row }))).toEqual(
       memoriesBefore.map(
-        ({ intelligence_memory_id, intelligence_digest, ...kept }) => kept,
+        ({ intelligence_memory_id, intelligence_digest, ...kept }) => ({
+          ...kept,
+          grist_organizations: null,
+          turn_services: null,
+          embedding: null,
+          embedding_model: null,
+        }),
       ),
     );
     // Chaque fil de conversation est là, avec le modèle choisi, sous le nouveau nom.

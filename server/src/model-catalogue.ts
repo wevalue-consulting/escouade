@@ -29,6 +29,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { type AppVariables, requireAdmin } from "./auth/guards";
 import type { RuntimeModel } from "./copilot";
+import { type LieuxDesModeles, lieuxDesModeles } from "./lieu-des-modeles";
 import { onModelRejected } from "./model-rejection";
 
 export {
@@ -1152,6 +1153,11 @@ export function createModelCatalogue(options: {
     read,
     available,
     choose,
+    /**
+     * Escouade (#589) : où chaque modèle est servi, lu de l'adresse écrite, sans aucun appel. Pour
+     * Administration > Fournisseurs. Voir `lieu-des-modeles.ts`.
+     */
+    lieux: (): LieuxDesModeles => lieuxDesModeles(environment, provider),
     /** Read the listing and capability data again now. Resolves once both have been tried. */
     refresh,
     /**
@@ -1215,6 +1221,12 @@ export function createModelRoutes(
     const denied = requireAdmin(context);
     if (denied) return denied;
     return context.json(await catalogue.available());
+  });
+  // Escouade (#589) : où chaque modèle est servi, pour l'administrateur seul : l'écran nomme les hôtes.
+  routes.get("/lieux", (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    return context.json(catalogue.lieux());
   });
   return routes;
 }

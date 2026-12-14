@@ -20,8 +20,12 @@ import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * #75 et #341 : une personne déconnecte elle-même son compte d'un connecteur OAuth personnel, par la

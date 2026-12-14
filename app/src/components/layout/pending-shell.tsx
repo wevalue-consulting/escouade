@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { useRouterState } from "@tanstack/react-router";
+import { SidebarBrand } from "@/components/layout/escouade-band";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Sidebar, SidebarInset } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,7 +23,7 @@ import { useActiveSkin } from "@/skins/registry";
  * une réponse qui arrive juste après ne la fait pas paraître et disparaître d'un coup.
  *
  * LA PAGE NE BOUGE PAS QUAND LE CONTENU ARRIVE. La coquille est le cadre même de l'application :
- * `SidebarShell`, avec le bandeau, la largeur de barre latérale que la personne a gardée pour cet
+ * `SidebarShell`, avec la marque, la largeur de barre latérale que la personne a gardée pour cet
  * écran et son état replié, puis `Sidebar` et `SidebarInset`. Seul le contenu change. La barre
  * latérale d'un écran étroit est un tiroir fermé, comme dans l'application.
  *
@@ -117,7 +118,7 @@ function SidebarBars({ roster }: { roster: boolean }) {
   return (
     <div aria-hidden="true" className="flex h-full flex-col">
       <div className="flex h-12 shrink-0 items-center px-4">
-        <Bar className="h-4 w-24" />
+        <SidebarBrand />
       </div>
       {roster ? (
         <>

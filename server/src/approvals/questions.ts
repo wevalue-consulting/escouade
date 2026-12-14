@@ -1,9 +1,16 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { z } from "zod";
+import { textesReunis } from "@openbot/shared/file-d-attente";
 import { personError } from "@openbot/shared/person-messages";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { questionPartSchema } from "../agents/escalation";
-import { groupSourceForRun, submitGroupTurn } from "../channels/group";
+import {
+  GroupRefusedError,
+  groupSourceForRun,
+  submitGroupTurn,
+} from "../channels/group";
 import type { Database } from "../db/client";
+import { queuedMessages } from "../db/schema/file-d-attente";
+import { groupBotThreads } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
 import { ApprovalNotFoundError, ApprovalRefusedError } from "./types";
 
@@ -11,6 +18,8 @@ const questionSchema = z.object({
   actorId: z.string().min(1),
   botId: z.string().min(1),
   threadId: z.string().min(1),
+  /** Origine des sources conservée par le serveur quand le relais utilise un autre fil. */
+  sourceThreadId: z.string().min(1).optional(),
   runId: z.string().min(1),
   question: z.string().min(1).max(6000),
   why: z.string().max(6000).optional(),
@@ -64,9 +73,10 @@ export const questionConversationBot = (question: PersonQuestion) =>
  * conversation's turn does not have.
  */
 export const questionContinuesInConversation = (question: PersonQuestion) =>
-  question.initiator === undefined || question.initiator.kind === "person";
+  (!question.sourceThreadId || question.sourceThreadId === question.threadId) &&
+  (question.initiator === undefined || question.initiator.kind === "person");
 export const questionResponseMessage = (
-  question: PersonQuestion,
+  question: Pick<PersonQuestion, "question">,
   response: string,
   id: string,
 ) => ({
@@ -106,6 +116,7 @@ export type ApprovalQuestions = ReturnType<typeof createApprovalQuestions>;
 export function createApprovalQuestions(
   database: Database,
   authorise: (question: PersonQuestion) => Promise<void>,
+  declaredServices: readonly string[] = [],
 ) {
   const owned = (owner: string, key?: string) =>
     and(
@@ -138,7 +149,15 @@ export function createApprovalQuestions(
       owner: string,
       id: string,
       response: string,
-      { inConversation = false }: { inConversation?: boolean } = {},
+      {
+        inConversation = false,
+        queueMessageId,
+        queueSource = "tab",
+      }: {
+        inConversation?: boolean;
+        queueMessageId?: string;
+        queueSource?: "tab" | "server";
+      } = {},
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
@@ -172,29 +191,112 @@ export function createApprovalQuestions(
           throw new ApprovalRefusedError(
             personError("approval.question_answered"),
           );
+        const continueHere =
+          !group &&
+          inConversation &&
+          questionContinuesInConversation(parsed.data);
+        if (queueMessageId) {
+          // #1124 : une seule réponse pour cette prise, dans le fil de la
+          // personne. Ne retirer ni des mots différents ni une pièce jointe.
+          const claim = and(
+            eq(queuedMessages.userId, owner),
+            eq(queuedMessages.threadId, parsed.data.threadId),
+            parsed.data.channelId
+              ? eq(queuedMessages.channelId, parsed.data.channelId)
+              : undefined,
+            eq(queuedMessages.state, "sent"),
+            eq(queuedMessages.messageId, queueMessageId),
+            isNull(queuedMessages.answerMessageId),
+          );
+          const held = await tx
+            .select({
+              text: queuedMessages.text,
+              files: queuedMessages.attachmentIds,
+              commands: queuedMessages.commandIds,
+            })
+            .from(queuedMessages)
+            .where(claim)
+            .orderBy(asc(queuedMessages.arrival))
+            .for("update");
+          if (
+            !held.length ||
+            held.some((m) => m.files.length || m.commands.length) ||
+            textesReunis(held).trim() !== answer
+          )
+            throw new ApprovalRefusedError(personError("queue.not_found"));
+          if (continueHere) {
+            // #1113, #1131 : après interruption, attendre une confirmation.
+            // Le serveur écrit sous l'identifiant de la prise, l'onglet sous
+            // celui de la réponse. Dans les deux cas, la prise est déjà liée.
+            await tx
+              .update(queuedMessages)
+              .set({
+                requiresConfirmation: true,
+                answerMessageId:
+                  queueSource === "server"
+                    ? queueMessageId
+                    : `person-response:${id}`,
+              })
+              .where(claim);
+          } else {
+            // Le groupe ou la boucle des réponses reçoit les mots dans cette
+            // même transaction. Une erreur restitue aussi la prise.
+            await tx.delete(queuedMessages).where(claim);
+          }
+        }
         if (group) {
+          if (
+            parsed.data.sourceThreadId &&
+            parsed.data.sourceThreadId !== parsed.data.threadId
+          ) {
+            // Le tour mis en file relira le service de ce groupe. Deux fils de groupes différents
+            // ne doivent donc jamais être confondus au moment de publier la réponse.
+            const [origin] = await tx
+              .select({
+                channelId: groupBotThreads.channelId,
+                owner: groupBotThreads.ownerUserId,
+              })
+              .from(groupBotThreads)
+              .where(eq(groupBotThreads.threadId, parsed.data.sourceThreadId))
+              .limit(1);
+            if (
+              origin &&
+              (origin.owner !== owner || origin.channelId !== group.channelId)
+            )
+              throw new ApprovalRefusedError(
+                personError("approval.question_source_changed"),
+              );
+          }
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })
             .where(owned(owner, id));
-          await submitGroupTurn(tx, {
-            ownerUserId: owner,
-            channelId: group.channelId,
-            messageId: `person-response:${id}`,
-            agentIds: [group.botId],
-            text: answer,
-            inResponseTo: parsed.data.question,
+          await submitGroupTurn(
+            tx,
+            {
+              ownerUserId: owner,
+              channelId: group.channelId,
+              messageId: `person-response:${id}`,
+              agentIds: [group.botId],
+              text: answer,
+              inResponseTo: parsed.data.question,
+            },
+            declaredServices,
+          ).catch((error) => {
+            if (error instanceof GroupRefusedError)
+              throw new ApprovalRefusedError(error.body);
+            throw error;
           });
           return { id, queued: true as const };
         }
-        if (inConversation && questionContinuesInConversation(parsed.data)) {
+        if (continueHere) {
           await tx
             .update(workItems)
             .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })
             .where(owned(owner, id));
           return { id, continueHere: true as const };
         }
-        await tx
+        const [created] = await tx
           .insert(workItems)
           .values({
             kind: "person.response",
@@ -205,7 +307,14 @@ export function createApprovalQuestions(
               response: answer,
             },
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ key: workItems.key });
+        // Un travail antérieur ne porte pas nécessairement cette saisie.
+        // Annuler aussi la suppression de la prise dans ce cas.
+        if (!created)
+          throw new ApprovalRefusedError(
+            personError("approval.question_answered"),
+          );
         await tx
           .update(workItems)
           .set({ finishedAt: sql`now()`, updatedAt: sql`now()` })

@@ -7,24 +7,33 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { Message } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import { CHAINE_PROP } from "@openbot/shared/chaine";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
+import {
+  currentApprovalContext,
+  withApprovalContext,
+} from "@openbot/toolkit/continuation";
 import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray } from "drizzle-orm";
+import { Hono } from "hono";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { avecChaine } from "../src/agents/chaine";
 import {
   consultationInitiator,
   createConsultationScope,
@@ -33,8 +42,10 @@ import {
 import {
   consignesDuChef,
   createEquipes,
+  DESCRIPTION_POUR_CONSULTER,
   echecs,
   lignesDAgents,
+  messageDeConsultation,
   refus,
 } from "../src/agents/equipe";
 import {
@@ -48,7 +59,13 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { hasReadOutsideContent } from "../src/approvals/outside-content";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import { createServerApprovalService } from "../src/approvals/wiring";
+import { auditSink, createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import {
+  type AppVariables,
+  createRequireUser,
+  createRoleRepository,
+} from "../src/auth/guards";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -59,22 +76,42 @@ import {
   approvalRules,
   auditEvents,
   botLifecycle,
+  brokeredConnections,
   credentials,
   mcpServers,
   mcpTools,
   mcpUserCredentials,
   pluginGrants,
+  userRoles,
   users,
   workItems,
 } from "../src/db/schema";
 import { setEdition } from "../src/edition";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { createPeopleStore } from "../src/people/store";
+import { connectorActorAccess } from "../src/plugins/plugin-store/actor-access";
+import {
+  ALREADY_FETCHED,
+  MAX_APP_CALLS_AT_ONCE,
+  type RunCalls,
+  runCalls,
+  withAppCallsOf,
+} from "../src/plugins/run-calls";
+import {
+  createPluginStore,
+  createServerPluginStore,
+  PluginRefusedError,
+} from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   restrictCoordinationForRun,
   restrictToolsForRun,
 } from "../src/proactive/restriction";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { stubBroker } from "./support/stub-broker";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /*
  * Escouade (#82) : un collègue IA consulte les collègues que ses droits `bot` lui ouvrent (spec 16 :
@@ -206,11 +243,45 @@ const sectionsOf = (prompt: string) =>
 const sectionOf = (prompt: string, tag: string) =>
   prompt.match(new RegExp(`^<${tag}>\\n([\\s\\S]*?)\\n</${tag}>$`, "m"))?.[1];
 
+/** Escouade (#152) : le message de la personne qu'un tour lit, le dernier. */
+const ditAuModele = (request: ChatCompletionRequest | undefined) =>
+  (request?.messages ?? [])
+    .filter((message) => message.role === "user")
+    .map(text)
+    .at(-1);
+/** Escouade (#152) : la description d'un outil, telle que le modèle la reçoit. */
+const descriptionDe = (
+  request: ChatCompletionRequest | undefined,
+  name: string,
+) =>
+  request?.tools?.find((tool) => tool.function.name === name)?.function
+    .description;
+/** Escouade (#152) : les lignes de consultation qu'un tour du chef a écrites au registre. */
+async function consultationsDu(runId: string) {
+  const lignes = await database
+    .select()
+    .from(auditEvents)
+    .where(
+      and(
+        inArray(auditEvents.eventType, [
+          "agent.consulted",
+          "agent.consultation_failed",
+        ]),
+        eq(auditEvents.actorUserId, personne),
+      ),
+    );
+  return lignes.filter(
+    (ligne) => (ligne.payload as { run?: unknown }).run === runId,
+  );
+}
+
+const REPONSE_ATTENDUE = "Une réponse courte, avec ses sources.";
+
 const consulter = (colleague: string, task: string) => ({
   name: SUBAGENT_TOOL,
   arguments: JSON.stringify({
     task,
-    answer: "Une réponse courte, avec ses sources.",
+    answer: REPONSE_ATTENDUE,
     colleague,
   }),
 });
@@ -229,16 +300,26 @@ let environmentBefore: Record<string, string | undefined> = {};
 
 const vendorCalls: { url: string; tool: string }[] = [];
 const auditStore = createAuditStore(database);
+/**
+ * Escouade (#854) : le registre où chaque consultation lancée écrit sa ligne, nommé pour qu'un test
+ * le fasse écrire hors de la demande (`la ligne d'une consultation au registre`).
+ */
+const registre = auditSink(auditStore);
+/** Escouade (#854) : lancer du travail hors de tout tour, sans appel d'outil ni chaîne en cours. */
+const horsDeToutTour = AsyncLocalStorage.snapshot();
 const approvalStore = createApprovalStore(database);
 const approvalService = createApprovalService(approvalStore);
-const plugins = createPluginStore({
+let porte = approvalService.gate;
+const configuration: Parameters<typeof createPluginStore>[0] = {
   brokerProvider: "composio",
   database,
   auditStore,
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-  approvalGate: approvalService.gate,
+  actorAccess: connectorActorAccess(database, false),
+  approvalGate: (candidate) => porte(candidate),
+  mayReuseRead: approvalService.mayReuseRead,
   callVendor: async (connection, toolName) => {
     vendorCalls.push({ url: connection.url, tool: toolName });
     return {
@@ -251,6 +332,10 @@ const plugins = createPluginStore({
   exchangeRefreshToken: async ({ refreshToken }) => ({
     accessToken: `access-for-${refreshToken}`,
   }),
+};
+const plugins = createServerPluginStore({
+  ...configuration,
+  singleUser: false,
 });
 
 const threads = new Map<string, { userId: string; agentId: string }>();
@@ -356,7 +441,11 @@ const subagents = createSubagents({
       lignes: lignesDAgents(database),
     }),
     limites,
+    // Comme `index.ts` : chaque consultation lancée écrit sa ligne au registre (#152).
+    registre,
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const consultationScope = createConsultationScope({ catalogue: plugins });
 const resolver = createActorAgentResolver({
@@ -393,8 +482,11 @@ const resolver = createActorAgentResolver({
     ]),
 });
 
-/** La demande de la personne, dans sa conversation avec le collègue IA. */
-async function ask(said: string, bot = CHEF) {
+/**
+ * La demande de la personne, dans sa conversation avec le collègue IA. Escouade (#152) : `chaine`,
+ * la chaîne que le navigateur ou le relais passe au run.
+ */
+async function ask(said: string, bot = CHEF, chaine?: string) {
   const agent = await resolver.resolveAgentForActor(
     { id: personne, role: "user" },
     bot,
@@ -407,7 +499,10 @@ async function ask(said: string, bot = CHEF) {
   histories.set(thread, messages);
   agent.setMessages(messages);
   const runId = randomUUID();
-  await agent.runAgent({ runId });
+  await agent.runAgent({
+    runId,
+    ...(chaine ? { forwardedProps: { [CHAINE_PROP]: chaine } } : {}),
+  });
   return { agent, runId, thread };
 }
 
@@ -512,6 +607,10 @@ beforeAll(async () => {
   await database.insert(users).values([
     { id: personne, email: `${personne}@example.test`, name: "Dana" },
     { id: autre, email: `${autre}@example.test`, name: "Eli" },
+  ]);
+  await database.insert(userRoles).values([
+    { userId: personne, role: "user" },
+    { userId: autre, role: "user" },
   ]);
   await database.insert(agents).values(
     BOTS.map((id) => ({
@@ -762,8 +861,11 @@ describe("un chef d'équipe consulte son équipe", () => {
       return { content: "Personne." };
     };
 
+    const chaine = randomUUID();
     const { agent, runId } = await ask(
       "Préparez-moi un point sur la rénovation de l'école.",
+      CHEF,
+      chaine,
     );
 
     // Les trois en même temps.
@@ -837,6 +939,58 @@ describe("un chef d'équipe consulte son équipe", () => {
     expect(toutCeQuiEstEnvoye(premier)).toEqual(
       expect.arrayContaining([...RUNTIME_STATE_TOOLS]),
     );
+
+    /*
+     * Escouade (#152) : le chef lit la description de `run_subagent` d'un collègue qui consulte ; le
+     * spécialiste, ses consignes en français, avec le nom du chef, à la place du cadrage d'un
+     * sous-agent.
+     */
+    expect(descriptionDe(premier, SUBAGENT_TOOL)).toBe(
+      DESCRIPTION_POUR_CONSULTER,
+    );
+    expect(ditAuModele(subventions)).toBe(
+      messageDeConsultation({
+        chef: NOMS[CHEF] ?? "",
+        tache: "Quels dispositifs pour rénover l'école ?",
+        reponse: REPONSE_ATTENDUE,
+        herite: false,
+      }),
+    );
+
+    /*
+     * Escouade (#152) : chaque consultation lancée a sa ligne au registre, sur la personne, avec le
+     * collègue qui consulte et le spécialiste, dans la chaîne de la demande, sans la tâche.
+     */
+    const consultations = await consultationsDu(runId);
+    expect(
+      consultations.map((ligne) => [ligne.eventType, ligne.targetId]).sort(),
+    ).toEqual(
+      [COURRIER, SUBVENTIONS, VEILLE]
+        .map((id) => ["agent.consulted", id])
+        .sort(),
+    );
+    for (const ligne of consultations) {
+      expect(ligne).toMatchObject({
+        targetType: "agent",
+        initiatorKind: "person",
+        payload: {
+          bot: CHEF,
+          from: CHEF,
+          to: ligne.targetId,
+          run: runId,
+          characters: expect.any(Number),
+          durationMs: expect.any(Number),
+          steps: expect.any(Number),
+        },
+      });
+      expect(JSON.stringify(ligne.payload)).not.toContain("préfecture");
+    }
+    const chaines = new Set(
+      consultations.map(
+        (ligne) => (ligne.payload as { chaine?: unknown }).chaine,
+      ),
+    );
+    expect([...chaines]).toEqual([chaine]);
 
     // Sa lecture est partie, et le registre dit qu'elle vient d'une consultation de ce tour du chef.
     expect(vendorCalls.map((call) => call.tool)).toEqual([SEARCH]);
@@ -930,6 +1084,92 @@ describe("un chef d'équipe consulte son équipe", () => {
     } finally {
       lacher();
     }
+  }, 30_000);
+
+  /*
+   * Escouade (#152) : la consigne 4 (reconsulter une fois). Le modèle est scripté : ce test tient le
+   * chemin (une deuxième consultation du même collègue, dans le même tour, qui ne voit que sa tâche),
+   * pas le jugement du modèle, mesuré dans #138.
+   */
+  test("deux réponses qui se contredisent : le chef reconsulte l'un des deux une fois, la contradiction dans la tâche", async () => {
+    const PREMIERE =
+      "La DETR finance 30 % des travaux (source : Notion, DETR 2027).";
+    const CONTRAIRE =
+      "Un décret du 2 décembre porte la DETR à 40 % des travaux.";
+    const RECONSULTE = `Tu as répondu : « ${PREMIERE} ». Veille dit : « ${CONTRAIRE} ». Lequel vaut pour 2027 ? Cite le texte.`;
+    script = (request) => {
+      const qui = quiDemande(request);
+      const resultats = toolResults(request);
+      if (qui === CHEF) {
+        if (resultats.length === 0)
+          return {
+            toolCalls: [
+              consulter(SUBVENTIONS, "Quel taux de DETR pour l'école ?"),
+              consulter(
+                VEILLE,
+                "Un texte récent change-t-il le taux de la DETR ?",
+              ),
+            ],
+          };
+        if (resultats.length === 2)
+          return { toolCalls: [consulter(SUBVENTIONS, RECONSULTE)] };
+        return {
+          content:
+            "Le taux reste à trancher : Subventions dit 30 %, Veille 40 % selon un décret du 2 décembre.",
+        };
+      }
+      if (qui === SUBVENTIONS)
+        return {
+          content: ditAuModele(request)?.includes("Tu as répondu")
+            ? "Je n'ai pas le décret dans Notion : je ne peux pas trancher."
+            : PREMIERE,
+        };
+      if (qui === VEILLE) return { content: CONTRAIRE };
+      return { content: "Personne." };
+    };
+
+    const { runId } = await ask("Quel taux de DETR pour l'école ?");
+
+    // La consigne est dans la section que le chef lit.
+    const [premier, second, troisieme] = requestsOf(CHEF);
+    expect(
+      sectionOf(systemOf(premier as ChatCompletionRequest), "consultation"),
+    ).toContain("reconsulte ce collègue une\n   fois.");
+    // Les deux réponses qui se contredisent, puis la réponse à la reconsultation, dans le même tour.
+    expect(
+      resultsIn(second)
+        .map((result) => result.colleague?.id)
+        .sort(),
+    ).toEqual([SUBVENTIONS, VEILLE].sort());
+    expect(resultsIn(troisieme)).toHaveLength(3);
+    const reprise = resultsIn(troisieme).at(-1);
+    expect(reprise).toMatchObject({
+      colleague: { id: SUBVENTIONS },
+      answer: expect.stringContaining("je ne peux pas trancher"),
+    });
+
+    // Subventions consulté deux fois ; la seconde, il ne voit que sa tâche, où est la contradiction.
+    const parSubventions = requestsOf(SUBVENTIONS);
+    expect(parSubventions).toHaveLength(2);
+    const reconsultation = parSubventions[1];
+    expect(ditAuModele(reconsultation)).toBe(
+      messageDeConsultation({
+        chef: NOMS[CHEF] ?? "",
+        tache: RECONSULTE,
+        reponse: REPONSE_ATTENDUE,
+        herite: true,
+      }),
+    );
+    expect(
+      reconsultation?.messages.filter(
+        (message) => message.role === "user" || message.role === "assistant",
+      ),
+    ).toHaveLength(1);
+
+    // Trois consultations au registre : deux sur Subventions, une sur Veille, sous le plafond de cinq.
+    expect(
+      (await consultationsDu(runId)).map((ligne) => ligne.targetId).sort(),
+    ).toEqual([SUBVENTIONS, SUBVENTIONS, VEILLE].sort());
   }, 30_000);
 });
 
@@ -1203,4 +1443,848 @@ describe("arrêté avant une lecture à valider", () => {
       demandes.map((row) => JSON.stringify(row.result)).join(" "),
     ).not.toContain(SUBAGENT_HANDED_BACK);
   }, 30_000);
+
+  /*
+   * Escouade (#854) : la ligne au registre s'écrit avant le retrait des demandes en cours. Un retrait
+   * qui lève (la base qui tombe entre deux requêtes) ne laisse pas la consultation lancée sans ligne.
+   * #980 : le retrait de secours échoue avant de toucher la base. La demande doit être déjà retirée.
+   */
+  test("un retrait qui lève ne laisse pas la consultation lancée sans sa ligne au registre", async () => {
+    await database.insert(approvalRules).values({
+      id: `regle-demande-retrait-${suite}`,
+      ownerUserId: personne,
+      botId: SUBVENTIONS,
+      toolRef: "*",
+      effect: "*",
+      scope: "*",
+      behaviour: "ask",
+    });
+    const politique = approvalStore.policy;
+    if (!politique) throw new Error("Pas de magasin de règles.");
+    const retrait = spyOn(politique, "withdrawPending").mockImplementation(
+      async () => {
+        throw new Error("connexion à la base perdue");
+      },
+    );
+    script = (request) => {
+      const qui = quiDemande(request);
+      if (qui === CHEF)
+        return toolResults(request).length === 0
+          ? { toolCalls: [consulter(SUBVENTIONS, "Quels dispositifs ?")] }
+          : { content: "Subventions n'a pas pu répondre." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, SEARCH),
+            arguments: JSON.stringify({ query: "école" }),
+          },
+        ],
+      };
+    };
+    try {
+      const { runId } = await ask("Quels dispositifs pour l'école ?");
+      expect(
+        (await approvalStore.list(personne)).filter(
+          (demande) => demande.status === "pending",
+        ),
+      ).toEqual([]);
+      expect(retrait).toHaveBeenCalledTimes(1);
+      expect(vendorCalls).toEqual([]);
+      const consultations = await consultationsDu(runId);
+      expect(consultations).toEqual([
+        expect.objectContaining({
+          eventType: "agent.consultation_failed",
+          targetId: SUBVENTIONS,
+          payload: expect.objectContaining({
+            from: CHEF,
+            to: SUBVENTIONS,
+            reason: "approval_needed",
+            tool: modelName(NOTION, SEARCH),
+          }),
+        }),
+      ]);
+    } finally {
+      retrait.mockRestore();
+    }
+  }, 30_000);
+});
+
+// #1180 : le fournisseur d'outil a déjà atteint la porte quand le tour s'arrête.
+// Le retour de l'outil au chef précède volontairement l'insertion en base.
+describe("une validation de consultation dont l'ouverture se termine après l'arrêt", () => {
+  for (const cause of ["délai commun", "délai individuel", "arrêt manuel"]) {
+    test(cause, async () => {
+      await database.insert(approvalRules).values({
+        id: randomUUID(),
+        ownerUserId: personne,
+        botId: SUBVENTIONS,
+        toolRef: "*",
+        effect: "*",
+        scope: "*",
+        behaviour: "ask",
+      });
+      script = () => ({
+        toolCalls: [
+          {
+            name: modelName(NOTION, SEARCH),
+            arguments: JSON.stringify({ query: "école" }),
+          },
+        ],
+      });
+      const debut = Promise.withResolvers<void>();
+      const liberer = Promise.withResolvers<void>();
+      const ouvert =
+        Promise.withResolvers<Awaited<ReturnType<typeof approvalStore.open>>>();
+      const ouvrir = approvalStore.open.bind(approvalStore);
+      const retard = spyOn(approvalStore, "open").mockImplementation(
+        async (...args) => {
+          debut.resolve();
+          await liberer.promise;
+          // Le magasin peut finir hors du contexte du tour. Un rejeu du même appel
+          // doit retrouver la trace unique, sans ouvrir de demande supplémentaire.
+          const insertion = horsDeToutTour(async () => {
+            await ouvrir(...args);
+            return ouvrir(...args);
+          });
+          ouvert.resolve(insertion);
+          return insertion;
+        },
+      );
+      const notifications: string[] = [];
+      const serveur = createServerApprovalService({
+        storedApprovals: approvalStore,
+        gristOrganizationsOf: async () => null,
+        config: { keyEncryptionKey: KEY },
+        sourceForCoordinationRun: async (run) => ({
+          channelId: randomUUID(),
+          botId: run.botId,
+        }),
+        actorFor: async (id) => ({ id, role: "user" }),
+        agentProfileStore: profiles,
+        database,
+        authoriseQuestion: async () => undefined,
+        threadPlatform: { getThreadMessages: async () => ({ messages: [] }) },
+        approvalComputerTools: async () => [],
+        review: async () => {
+          throw new Error("aucun modèle de revue");
+        },
+        notify: async (_scope, demande) => {
+          notifications.push(demande.id);
+        },
+      });
+      porte = serveur.gate;
+      const arret = new AbortController();
+      if (cause === "délai individuel") limites.consultationTimeoutMs = 1_000;
+      const outil = subagents.toolForRun({
+        actorId: personne,
+        botId: CHEF,
+        threadId: randomUUID(),
+        runId: randomUUID(),
+        initiator: PERSON_INITIATOR,
+        consultationTurnTimeoutMs: cause === "délai commun" ? 1_000 : 0,
+      });
+      try {
+        const appel = Promise.resolve(
+          outil.execute(
+            {
+              task: "Quels dispositifs ?",
+              answer: "Une liste.",
+              colleague: SUBVENTIONS,
+            },
+            { toolCallId: randomUUID(), signal: arret.signal },
+          ),
+        ).then(
+          (resultat) => String(resultat),
+          () => "arrêté",
+        );
+        expect(await Promise.race([debut.promise, appel])).toBeUndefined();
+        if (cause === "arrêt manuel") arret.abort();
+        const rendu = await appel;
+        if (cause === "arrêt manuel") expect(rendu).toBe("arrêté");
+        else
+          expect(rendu).toContain(
+            cause === "délai commun" ? "délai commun" : "à temps",
+          );
+        liberer.resolve();
+        // L'état rendu par open est aussi celui qui déclenche la notification si pending.
+        const carte = await ouvert.promise;
+        expect(carte).toMatchObject({
+          status: "denied",
+          decision: null,
+          consumedAt: null,
+          result: { error: echecs.demandeRetiree(NOMS[SUBVENTIONS] ?? "") },
+        });
+        expect((await approvalStore.get(personne, carte.id)).status).toBe(
+          "denied",
+        );
+        await expect(
+          approvalService.decide(personne, carte.id, "allow_once"),
+        ).rejects.toThrow();
+        expect(
+          await database
+            .select()
+            .from(workItems)
+            .where(
+              and(
+                eq(workItems.kind, "approval.resume"),
+                eq(workItems.key, carte.id),
+              ),
+            ),
+        ).toEqual([]);
+        expect(vendorCalls).toEqual([]);
+        expect(retard).toHaveBeenCalledTimes(1);
+        const traces = await database
+          .select()
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.actorUserId, personne),
+              eq(auditEvents.targetId, carte.id),
+            ),
+          );
+        expect(traces).toEqual([
+          expect.objectContaining({
+            eventType: "approval.withdrawn",
+            initiatorKind: "consultation",
+            payload: expect.objectContaining({
+              bot: SUBVENTIONS,
+              tool: carte.action.toolRef,
+              reason: carte.result?.error,
+            }),
+          }),
+        ]);
+        // Une continuation recopiée, y compris son initiateur, ne confère pas cette portée.
+        const continuation = carte.action.continuation;
+        if (!continuation) throw new Error("Continuation absente");
+        const runId = randomUUID();
+        await expect(
+          serveur.gate({
+            ...carte.action,
+            continuation: { ...continuation, runId },
+          }),
+        ).rejects.toThrow("waiting for your approval");
+        const ordinaire = (await approvalStore.list(personne)).find(
+          (demande) => demande.action.runId === runId,
+        );
+        if (!ordinaire) throw new Error("Validation ordinaire absente");
+        expect(ordinaire.status).toBe("pending");
+        expect(notifications).toEqual([ordinaire.id]);
+        await approvalStore.policy?.withdrawPending(
+          personne,
+          "Fin du test.",
+          (action) => action.runId === ordinaire.action.runId,
+          { resume: false },
+        );
+      } finally {
+        liberer.resolve();
+        porte = approvalService.gate;
+        retard.mockRestore();
+      }
+    }, 10_000);
+  }
+});
+
+/*
+ * Escouade (#854) : la ligne d'une consultation porte d'elle-même la chaîne de sa demande. Écrite
+ * pendant la demande, comme `index.ts` l'écrit, le registre la remettrait de lui-même
+ * (`dansLaChaine`, dans `audit.ts`) ; écrite hors d'elle (un contexte asynchrone que Bun perd, un
+ * registre qui écrit plus tard, pendant une autre demande), seule la ligne la garde.
+ */
+describe("la ligne d'une consultation au registre", () => {
+  test("garde la chaîne de sa demande, même écrite pendant une autre", async () => {
+    const ecrire = registre.record;
+    const autreChaine = randomUUID();
+    const espion = spyOn(registre, "record").mockImplementation((ligne) =>
+      horsDeToutTour(() => avecChaine(autreChaine, () => ecrire(ligne))),
+    );
+    script = (request) =>
+      quiDemande(request) === CHEF
+        ? toolResults(request).length === 0
+          ? { toolCalls: [consulter(VEILLE, "Un texte récent ?")] }
+          : { content: "Veille signale un décret." }
+        : { content: "Un décret du 2 décembre." };
+    try {
+      const chaine = randomUUID();
+      const { runId } = await ask("Un texte récent ?", CHEF, chaine);
+      expect(espion).toHaveBeenCalledTimes(1);
+      const consultations = await consultationsDu(runId);
+      expect(
+        consultations.map((ligne) => [
+          ligne.eventType,
+          (ligne.payload as { chaine?: unknown }).chaine,
+        ]),
+      ).toEqual([["agent.consulted", chaine]]);
+    } finally {
+      espion.mockRestore();
+    }
+  }, 30_000);
+});
+
+// #1189. Les lectures du demandeur ne rendent leurs places qu'après la soumission
+// de la lecture du spécialiste. Aucun délai arbitraire pour provoquer l'attente.
+describe("le spécialiste qui partage la file de son demandeur", () => {
+  for (const [nombre, lecture] of [
+    [MAX_APP_CALLS_AT_ONCE - 1, SEARCH],
+    [MAX_APP_CALLS_AT_ONCE, SEARCH],
+    [MAX_APP_CALLS_AT_ONCE, FETCH],
+  ] as const) {
+    test(`${nombre} lectures puis une consultation avec ${lecture}`, async () => {
+      await database.insert(approvalRules).values({
+        id: randomUUID(),
+        ownerUserId: personne,
+        botId: SUBVENTIONS,
+        toolRef: "*",
+        effect: "*",
+        scope: "*",
+        behaviour: "ask",
+      });
+      const argumentsDuChef = (i: number) =>
+        JSON.stringify({ id: `document-${i}` });
+      const attendu =
+        lecture === FETCH
+          ? argumentsDuChef(0)
+          : JSON.stringify({ query: "école" });
+      script = (request) => {
+        if (toolResults(request).length) return { content: "Fin." };
+        if (quiDemande(request) === CHEF)
+          return {
+            toolCalls: [
+              ...Array.from({ length: nombre }, (_, i) => ({
+                name: modelName(NOTION, FETCH),
+                arguments: argumentsDuChef(i),
+              })),
+              consulter(SUBVENTIONS, "Quels dispositifs ?"),
+            ],
+          };
+        return {
+          toolCalls: [{ name: modelName(NOTION, lecture), arguments: attendu }],
+        };
+      };
+      const file = runCalls();
+      const laisserPasser = Promise.withResolvers<void>();
+      const soumissions: string[] = [];
+      const groupe: RunCalls = {
+        call(cle, faire, verifier) {
+          const consultation =
+            currentApprovalContext()?.initiator?.kind === "consultation";
+          soumissions.push(consultation ? SUBVENTIONS : CHEF);
+          const appel = file.call(
+            cle,
+            async () => {
+              if (!consultation) await laisserPasser.promise;
+              return faire();
+            },
+            verifier,
+          );
+          if (consultation || soumissions.length > nombre)
+            laisserPasser.resolve();
+          return appel;
+        },
+      };
+      if (lecture === FETCH) await grantApps(SUBVENTIONS, [ref(NOTION, FETCH)]);
+      try {
+        const { thread, runId } = await withAppCallsOf(groupe, () =>
+          ask("Quels dispositifs ?"),
+        );
+        expect(soumissions).toEqual([...Array(nombre).fill(CHEF), SUBVENTIONS]);
+        const [rendu] = resultsIn(requestsOf(CHEF)[1]);
+        if (!rendu || !("handedBack" in rendu))
+          throw new Error("Consultation sans retour de validation");
+        expect(rendu.threadId).not.toBe(thread);
+        expect(rendu.handedBack.tool).toBe(modelName(NOTION, lecture));
+        const demandes = (await approvalStore.list(personne)).filter(
+          ({ action }) => action.threadId === rendu.threadId,
+        );
+        expect(demandes).toEqual([
+          expect.objectContaining({
+            status: "denied",
+            decision: null,
+            action: expect.objectContaining({
+              botId: SUBVENTIONS,
+              sourceThreadId: thread,
+              continuation: expect.objectContaining({
+                threadId: rendu.threadId,
+                toolName: modelName(NOTION, lecture),
+                args: JSON.parse(attendu),
+                initiator: expect.objectContaining({
+                  kind: "consultation",
+                  id: runId,
+                }),
+              }),
+            }),
+          }),
+        ]);
+        expect(vendorCalls.map((c) => c.tool)).toEqual(
+          Array(nombre).fill(FETCH),
+        );
+        expect(
+          (await approvalStore.list(personne)).filter(
+            (row) => row.status === "pending",
+          ),
+        ).toEqual([]);
+      } finally {
+        laisserPasser.resolve();
+        if (lecture === FETCH)
+          await database
+            .delete(pluginGrants)
+            .where(
+              and(
+                eq(pluginGrants.agentId, SUBVENTIONS),
+                eq(pluginGrants.ref, ref(NOTION, FETCH)),
+              ),
+            );
+      }
+    }, 10_000);
+  }
+});
+
+describe("#1193 – nouvelle remise d'une lecture dans le même tour", () => {
+  const cible = ref(NOTION, SEARCH);
+  const retirer = () =>
+    database
+      .delete(pluginGrants)
+      .where(
+        and(
+          eq(pluginGrants.kind, "mcp"),
+          eq(pluginGrants.agentId, SUBVENTIONS),
+          eq(pluginGrants.ref, cible),
+        ),
+      );
+  async function lecteur(store = plugins, reference = cible) {
+    let envois = 0;
+    const outils = await grantedTools({
+      store,
+      actorId: personne,
+      botId: SUBVENTIONS,
+      initiator: PERSON_INITIATOR,
+      credentialActorFor: async () => personne,
+      spendOneTimeConsent: async () => {
+        envois++;
+      },
+    });
+    const outil = outils.find((x) => x.ref === reference);
+    if (!outil) throw Error("Outil de lecture absent");
+    const threadId = randomUUID();
+    const runId = randomUUID();
+    const lire = async (signal?: AbortSignal) => {
+      const toolCallId = randomUUID();
+      const args = { query: "école" };
+      return withApprovalContext(
+        {
+          threadId,
+          runId,
+          toolCallId,
+          toolName: outil.name,
+          args,
+          messages: [],
+          context: [],
+          state: {},
+          forwardedProps: {},
+        },
+        async () =>
+          String(
+            await outil.execute(args, {
+              toolCallId,
+              ...(signal ? { signal } : {}),
+            }),
+          ),
+      );
+    };
+    return { lire, envois: () => envois };
+  }
+  function refuse(reponse: string) {
+    expect(reponse).toContain(REFUSAL_MARKER);
+    expect(reponse).not.toContain("DETR");
+    expect(reponse).not.toContain(ALREADY_FETCHED);
+    expect(reponse).not.toMatch(/connect|recommenc|réessay|select /i);
+  }
+
+  test("#1196, la personne perd son dernier rôle pendant un tour déjà admis", async () => {
+    const reponses: string[] = [];
+    const appels = ["école", "école", "archives"];
+    script = async (request) => {
+      const resultats = toolResults(request);
+      if (resultats.length === 1)
+        await database.delete(userRoles).where(eq(userRoles.userId, personne));
+      const dernier = resultats.at(-1);
+      if (dernier) reponses.push(dernier);
+      const query = appels[resultats.length];
+      return query
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, SEARCH),
+                arguments: JSON.stringify({ query }),
+              },
+            ],
+          }
+        : { content: "Terminé." };
+    };
+    try {
+      const app = new Hono<{ Variables: AppVariables }>();
+      const authentifier = createRequireUser(
+        {
+          handler: () => new Response(null, { status: 404 }),
+          api: {
+            getSession: async () => ({
+              user: { id: personne, email: `${personne}@example.test` },
+            }),
+          },
+        },
+        createRoleRepository(database),
+      );
+      const chemin = `/api/copilotkit/agent/${SUBVENTIONS}/run`;
+      app.post(chemin, authentifier, async (context) => {
+        const { agent } = await ask(
+          "Consulte l’école puis les archives.",
+          SUBVENTIONS,
+        );
+        return context.json({
+          actor: context.var.actor.id,
+          messages: agent.messages.length,
+        });
+      });
+      const envoyer = () => app.request(chemin, { method: "POST" });
+      const tour = await envoyer();
+      expect(tour.status).toBe(200);
+      expect(await tour.json()).toMatchObject({ actor: personne });
+      expect((await envoyer()).status).toBe(403);
+      expect(reponses).toHaveLength(3);
+      expect(reponses[0]).toContain("DETR");
+      refuse(reponses[1] ?? "");
+      refuse(reponses[2] ?? "");
+      expect(vendorCalls.map((c) => c.tool)).toEqual([SEARCH]);
+    } finally {
+      await database
+        .insert(userRoles)
+        .values({ userId: personne, role: "user" })
+        .onConflictDoNothing();
+    }
+  });
+
+  test("#1196, retirer l’accès avant de révoquer la connexion bloque la copie et le nouvel appel", async () => {
+    const people = createPeopleStore(database, []);
+    const { lire } = await lecteur();
+    const autreLecture = await lecteur();
+    expect(await lire()).toContain("DETR");
+    await people.revoke(personne, autre);
+    try {
+      refuse(await lire());
+      refuse(await autreLecture.lire());
+      expect(vendorCalls).toHaveLength(1);
+    } finally {
+      await people.restore(personne);
+    }
+    expect(await autreLecture.lire()).toContain("DETR");
+    expect(vendorCalls).toHaveLength(2);
+  });
+
+  test("#1196, si le contrôle devient impossible, rien ne part et le résultat n’est pas remis", async () => {
+    let panne = false;
+    const store = createPluginStore({
+      ...configuration,
+      actorAccess: async () => {
+        if (panne) throw new Error("select détails internes");
+        return true;
+      },
+    });
+    const { lire } = await lecteur(store);
+    const autreLecture = await lecteur(store);
+    expect(await lire()).toContain("DETR");
+    panne = true;
+    refuse(await lire());
+    refuse(await autreLecture.lire());
+    expect(vendorCalls).toHaveLength(1);
+  });
+
+  test("règles inchangées, une requête fournisseur et un consentement pour des lectures simultanées puis successives", async () => {
+    let renouvellements = 0;
+    const { lire, envois } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        exchangeRefreshToken: async () => {
+          renouvellements++;
+          return { accessToken: "fictif" };
+        },
+      }),
+    );
+    const [premiere, copie] = await Promise.all([lire(), lire()]);
+    expect(premiere).toContain("DETR");
+    expect(copie).toContain(ALREADY_FETCHED);
+    const sql = spyOn(database.$client, "unsafe");
+    const durees: number[] = [];
+    try {
+      for (let i = 0; i < 20; i++) {
+        const debut = performance.now();
+        const resultat = await lire();
+        durees.push(performance.now() - debut);
+        expect(resultat).toContain(ALREADY_FETCHED);
+        expect(resultat).toContain("DETR");
+      }
+      if (process.env.MESURE_CACHE_1193 === "1")
+        console.info(
+          "mesure #1193",
+          sql.mock.calls.length,
+          durees.toSorted((a, b) => a - b),
+        );
+      expect(sql.mock.calls.length).toBeGreaterThan(0);
+      expect(sql.mock.calls.length).toBeLessThanOrEqual(durees.length * 10);
+    } finally {
+      sql.mockRestore();
+    }
+    expect(envois()).toBe(1);
+    expect(vendorCalls).toHaveLength(1);
+    expect(renouvellements).toBe(1);
+    expect(requests).toHaveLength(0);
+  });
+
+  for (const simultane of [false, true])
+    test(`retrait du droit sur l'outil ${simultane ? "pendant" : "après"} la première lecture`, async () => {
+      const debut = Promise.withResolvers<void>();
+      const fin = Promise.withResolvers<void>();
+      const { lire, envois } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          callVendor: async (...args) => {
+            debut.resolve();
+            await fin.promise;
+            if (!configuration.callVendor) throw Error("Fournisseur absent");
+            return configuration.callVendor(...args);
+          },
+        }),
+      );
+      try {
+        const premiere = lire();
+        await Promise.race([debut.promise, premiere]);
+        if (!simultane) {
+          fin.resolve();
+          await premiere;
+        }
+        const copie = simultane ? lire() : undefined;
+        await retirer();
+        fin.resolve();
+        expect(await premiere).toContain("DETR");
+        refuse(await (copie ?? lire()));
+        expect(envois()).toBe(1);
+        expect(vendorCalls).toHaveLength(1);
+      } finally {
+        fin.resolve();
+        await grantApps(SUBVENTIONS, [cible]);
+      }
+    });
+
+  for (const behaviour of ["ask", "pre_approved"] as const)
+    test(`une règle personnelle (${behaviour}) bloque la copie sans carte ni appel au modèle`, async () => {
+      let revues = 0;
+      const service = createApprovalService(
+        approvalStore,
+        undefined,
+        undefined,
+        {
+          review: async () => {
+            revues++;
+            throw Error("La copie ne demande pas de revue");
+          },
+        },
+      );
+      const { lire } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          approvalGate: service.gate,
+          mayReuseRead: service.mayReuseRead,
+        }),
+      );
+      expect(await lire()).toContain("DETR");
+      const ouverture = spyOn(approvalStore, "open");
+      try {
+        await database.insert(approvalRules).values({
+          id: randomUUID(),
+          ownerUserId: personne,
+          botId: SUBVENTIONS,
+          toolRef: "*",
+          effect: "*",
+          scope: "*",
+          behaviour,
+        });
+        refuse(await lire());
+        expect(revues).toBe(0);
+        expect(ouverture).not.toHaveBeenCalled();
+        expect(vendorCalls).toHaveLength(1);
+        expect(requests).toHaveLength(0);
+      } finally {
+        ouverture.mockRestore();
+      }
+    });
+
+  test("une nouvelle interdiction de l'instance bloque la copie", async () => {
+    let interdit = false;
+    const { lire } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        policy: () => ({
+          mode: "enforce",
+          deny: interdit ? ["true"] : [],
+          allow: ["true"],
+        }),
+      }),
+    );
+    expect(await lire()).toContain("DETR");
+    interdit = true;
+    refuse(await lire());
+    expect(vendorCalls).toHaveLength(1);
+  });
+
+  test("révocation, changement de portée et reconnexion OAuth interdisent la copie", async () => {
+    const compte = and(
+      eq(mcpUserCredentials.serverId, NOTION),
+      eq(mcpUserCredentials.userId, personne),
+    );
+    const [avant] = await database
+      .select()
+      .from(mcpUserCredentials)
+      .where(compte);
+    if (!avant) throw Error("Compte absent");
+    const { lire } = await lecteur();
+    expect(await lire()).toContain("DETR");
+    const acces = eq(credentials.id, avant.credentialId);
+    try {
+      await database
+        .update(credentials)
+        .set({ revokedAt: new Date() })
+        .where(acces);
+      refuse(await lire());
+      await database.update(credentials).set({ revokedAt: null }).where(acces);
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: "autre" })
+        .where(compte);
+      refuse(await lire());
+      const autreAcces = await secret(
+        {
+          kind: "mcp_user_token",
+          provider: NOTION,
+          keyId: randomUUID(),
+          metadata: {},
+        },
+        "renouvellement",
+      );
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: avant.scope, credentialId: autreAcces })
+        .where(compte);
+      refuse(await lire());
+      expect(vendorCalls).toHaveLength(1);
+    } finally {
+      await database.update(credentials).set({ revokedAt: null }).where(acces);
+      await database
+        .update(mcpUserCredentials)
+        .set({ scope: avant.scope, credentialId: avant.credentialId })
+        .where(compte);
+    }
+  });
+
+  test("une panne locale ou un arrêt durant le contrôle ne livre aucune copie", async () => {
+    const arret = new AbortController();
+    const { lire } = await lecteur(
+      createPluginStore({
+        ...configuration,
+        mayReuseRead: async () => {
+          arret.abort();
+          return true;
+        },
+      }),
+    );
+    expect(await lire()).toContain("DETR");
+    const panne = spyOn(database.$client, "unsafe").mockImplementation(() => {
+      throw Error("select secret");
+    });
+    try {
+      refuse(await lire());
+    } finally {
+      panne.mockRestore();
+    }
+    expect(await lire(arret.signal)).toContain("Tour arrêté");
+    expect(vendorCalls).toHaveLength(1);
+  });
+
+  test("courtier local, même compte puis retrait sans contacter le courtier", async () => {
+    const app = `mail-${suite}`;
+    const lien = and(
+      eq(brokeredConnections.app, app),
+      eq(brokeredConnections.userId, personne),
+    );
+    await database.insert(brokeredConnections).values({
+      provider: "composio",
+      app,
+      holder: "person",
+      userId: personne,
+      vendorUserId: personne,
+    });
+    try {
+      const courtier = stubBroker({ grantIsLocal: true, authorizations: null });
+      const { lire } = await lecteur(
+        createPluginStore({ ...configuration, broker: courtier.broker }),
+        ref(MAIL, MAIL_FETCH),
+      );
+      expect(await lire()).toContain("DETR");
+      expect(await lire()).toContain(ALREADY_FETCHED);
+      await database.delete(brokeredConnections).where(lien);
+      refuse(await lire());
+      expect(vendorCalls).toHaveLength(1);
+      courtier.expectNothingUnprovidedReached();
+    } finally {
+      await database.delete(brokeredConnections).where(lien);
+    }
+  });
+
+  for (const nature of ["Entra", "courtier distant"])
+    test(`${nature}, une lecture par demande explicite, sans sonde ou incitation à recommencer`, async () => {
+      const entra = nature === "Entra";
+      const serveur = entra ? `entra-${suite}` : MAIL;
+      const reference = ref(serveur, MAIL_FETCH);
+      if (entra) {
+        await server({
+          id: serveur,
+          title: "Annuaire",
+          vendor: "fictif",
+          url: "https://annuaire.example.test",
+          provenance: "custom",
+          entraScope: "api://fictif/.default",
+        });
+        await tool({ serverId: serveur, name: MAIL_FETCH, effect: "read" });
+        await grantApps(SUBVENTIONS, [reference]);
+      }
+      const courtier = stubBroker({
+        grantIsLocal: false,
+        authorizations: null,
+      });
+      let identifications = 0;
+      const { lire, envois } = await lecteur(
+        createPluginStore({
+          ...configuration,
+          broker: courtier.broker,
+          entra: {
+            tokenFor: async () => {
+              identifications++;
+              return "fictif";
+            },
+          },
+        }),
+        reference,
+      );
+      const resultats = await Promise.all([lire(), lire()]);
+      resultats.push(await lire());
+      for (const resultat of resultats) {
+        expect(resultat).toContain("DETR");
+        expect(resultat).not.toContain(ALREADY_FETCHED);
+        expect(resultat).not.toMatch(
+          /\bconnect\b|reconnect|recommenc|réessay|retry|try again/i,
+        );
+      }
+      expect(envois()).toBe(3);
+      expect(vendorCalls).toHaveLength(3);
+      expect(identifications).toBe(entra ? 3 : 0);
+      expect(requests).toHaveLength(0);
+      courtier.expectNothingUnprovidedReached();
+    });
 });

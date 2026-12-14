@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import type { AppVariables, AuthenticatedActor } from "../src/auth/guards";
-import { personSeat } from "../src/computer/computer-key";
+import { botSeat, personSeat } from "../src/computer/computer-key";
 import type { ComputerGateway } from "../src/computer/gateway";
 import type { PageFrameStore } from "../src/computer/page-frames";
 import type { PolicyStore } from "../src/computer/policy-store";
@@ -41,7 +41,10 @@ function harness(options?: {
   navigate?: () => Promise<{ url: string; title: string }>;
   status?: (botId: string) => Promise<{ botId: string; state: string }>;
   isolation?: "per-person" | "shared";
+  servicesEnabled?: boolean;
+  seatFor?: ComputerGateway["seatFor"];
 }) {
+  const lectures: string[] = [];
   const saved: Array<{
     computerId: string;
     toolCallId: string;
@@ -49,8 +52,9 @@ function harness(options?: {
     frame: string;
   }> = [];
   const gateway = {
-    seatFor: async (botId: string, personId: string) =>
-      personSeat(personId, botId),
+    seatFor:
+      options?.seatFor ??
+      (async (botId: string, personId: string) => personSeat(personId, botId)),
     provider: { isolation: options?.isolation ?? "per-person" },
     navigate:
       options?.navigate ??
@@ -79,6 +83,7 @@ function harness(options?: {
       });
     },
     async load(computerId, toolCallId) {
+      lectures.push(computerId);
       const found = saved.find(
         (row) => row.computerId === computerId && row.toolCallId === toolCallId,
       );
@@ -98,8 +103,12 @@ function harness(options?: {
     asActor,
     async () => true,
     pageFrames,
+    undefined,
+    undefined,
+    undefined,
+    options?.servicesEnabled,
   );
-  return { routes, saved };
+  return { routes, saved, lectures };
 }
 
 function navigate(
@@ -200,6 +209,25 @@ describe("the frame a page was opened on", () => {
       asking = actor;
     }
   });
+
+  test.each([
+    { servicesEnabled: true, cles: ["bot:bot-9", "person:user-1/bot-9"] },
+    {
+      servicesEnabled: false,
+      cles: ["bot:bot-9", "person:user-1/bot-9", "bot-9"],
+    },
+  ])(
+    "clés de capture consultées sur un poste dédié, services=$servicesEnabled",
+    async ({ servicesEnabled, cles }) => {
+      const { routes, lectures } = harness({
+        servicesEnabled,
+        seatFor: async (id) => botSeat(id),
+      });
+      const reponse = await routes.request("/bot-9/page-frame/capture-fictive");
+      expect(await reponse.json()).toEqual({ frame: null });
+      expect(lectures).toEqual([...cles]);
+    },
+  );
 
   test("a frame kept before computers were per person still reads back", async () => {
     const { routes, saved } = harness();

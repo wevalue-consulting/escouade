@@ -1068,6 +1068,42 @@ describe("recovering what was said", () => {
     });
   });
 
+  test("Escouade (#428) : les mots de la personne remis entre deux pas ne sont pas la réponse du tour", async () => {
+    const { run } = harness({
+      drive: ({ agent, observer }) => {
+        const dit = (
+          messageId: string,
+          role: "user" | "assistant",
+          texte: string,
+        ) => {
+          for (const subscriber of agent.subscribers) {
+            void subscriber.onTextMessageStartEvent?.({
+              event: { type: EventType.TEXT_MESSAGE_START, messageId, role },
+              textMessageBuffer: "",
+              messages: agent.messages,
+              state: agent.state,
+              agent,
+              // biome-ignore lint/suspicious/noExplicitAny: the subscriber params are not the subject.
+            } as any);
+            void subscriber.onTextMessageEndEvent?.({
+              event: { type: EventType.TEXT_MESSAGE_END, messageId },
+              textMessageBuffer: texte,
+              messages: agent.messages,
+              state: agent.state,
+              agent,
+              // biome-ignore lint/suspicious/noExplicitAny: the subscriber params are not the subject.
+            } as any);
+          }
+        };
+        dit("remis", "user", "Non, le fichier de mars.");
+        dit("reponse", "assistant", "Mars, donc.");
+        observer.complete();
+      },
+    });
+
+    expect(await run()).toEqual({ replyText: "Mars, donc." });
+  });
+
   test("throws when the turn finished without saying anything", async () => {
     const { run, calls } = harness({
       drive: ({ observer }) => observer.complete(),

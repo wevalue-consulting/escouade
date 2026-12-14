@@ -20,6 +20,7 @@ import {
 } from "../src/copilot";
 import { createModelCatalogue } from "../src/model-catalogue";
 import { loadTenantPackage } from "../src/tenant-package";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 /*
  * A Bot knows the model it answers on, by the name the composer's model picker shows.
@@ -89,6 +90,7 @@ function catalogueFor(
       // A ChatGPT plan's listing, from its harness.
       return fetch(url, init);
     }) as typeof fetch,
+    now: jourDuReleve,
   });
 }
 

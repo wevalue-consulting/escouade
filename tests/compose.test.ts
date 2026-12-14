@@ -138,13 +138,18 @@ test("passes no telemetry identity, metadata or opt-out from the host into the s
     OPENBOT_OS_VERSION: "26.0",
     OPENBOT_ENGINE: "docker",
     COPILOTKIT_TELEMETRY_DISABLED: "1",
-    DO_NOT_TRACK: "1",
     OPENBOT_PRODUCT_TELEMETRY: "0",
   };
-  const enterprise = runComposeConfig(telemetry).services;
+  // Escouade (#994) : `DO_NOT_TRACK` est écrit en dur dans le fichier, à `"1"` : il n'est pas pris de
+  // l'hôte, qui le mettrait ici à `0`.
+  const enterprise = runComposeConfig({
+    ...telemetry,
+    DO_NOT_TRACK: "0",
+  }).services;
   for (const key of Object.keys(telemetry)) {
     expect(enterprise.server.environment[key]).toBeUndefined();
   }
+  expect(enterprise.server.environment.DO_NOT_TRACK).toBe("1");
 });
 
 test("leaves optional telemetry settings absent for ordinary Compose startup", () => {
@@ -155,10 +160,12 @@ test("leaves optional telemetry settings absent for ordinary Compose startup", (
     "OPENBOT_DISTRIBUTION",
     "OPENBOT_PRODUCT_TELEMETRY",
     "COPILOTKIT_TELEMETRY_DISABLED",
-    "DO_NOT_TRACK",
   ]) {
     expect(env[key] ?? undefined).toBeUndefined();
   }
+  // Escouade (#994) : sauf `DO_NOT_TRACK`, que Bun lit au lancement, posé à `"1"` par le fichier
+  // (`tests/do-not-track.test.ts`).
+  expect(env.DO_NOT_TRACK).toBe("1");
 });
 
 // `docker compose config` pays a one-off cold start on the first call in a process — the Compose
@@ -732,7 +739,10 @@ test("gives the server container addresses, not the host's loopback", () => {
   expect(environment).toMatchObject({
     PORT: "3001",
     SERVER_PORT: "3001",
-    DATABASE_URL: "postgres://openbot:openbot@postgres:5432/openbot",
+    // Escouade (#549) : le compte d'application d'un registre protégé, par `DATABASE_CONTAINER_URL`.
+    DATABASE_URL:
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du fichier de Compose, pas un gabarit.
+      "${DATABASE_CONTAINER_URL:-postgres://openbot:openbot@postgres:5432/openbot}",
     AGENT_COMPUTER_URL: "http://agent-computer:4100",
   });
   for (const [name, value] of Object.entries(environment)) {
@@ -758,14 +768,35 @@ test("gives the server the supervisor unless the deployment empties it", () => {
   expect(none?.AGENT_COMPUTER_URL).toBe("http://agent-computer:4100");
 });
 
+/**
+ * Escouade (#549) : une fois le registre d'audit protégé, les migrations, le serveur et le worker
+ * se connectent sous le compte de l'application (`docs/guide/rssi.md`, « Protéger le registre »).
+ * Les trois lisent la même adresse ; sans elle, rien ne change.
+ */
+test("connects migrate, the server and the worker under one account, the deployment's if it names one", () => {
+  const services = ["migrate", "server", "worker"];
+  const defaut = runComposeConfig({}).services;
+  for (const name of services)
+    expect(defaut[name]?.environment.DATABASE_URL).toBe(
+      "postgres://openbot:openbot@postgres:5432/openbot",
+    );
+
+  const compte = "postgres://escouade_app:secret@postgres:5432/openbot";
+  const protege = runComposeConfig({ DATABASE_CONTAINER_URL: compte }).services;
+  for (const name of services)
+    expect(protege[name]?.environment.DATABASE_URL).toBe(compte);
+});
+
 test("puts the server beside the database and the Bots, and the worker beside the database only", () => {
   const services = composeServices();
 
   // Escouade (#550) : et le réseau interne des ordinateurs, pour les joindre par leur nom.
   expect(services.server.networks).toEqual(["data", "default", "ordinateurs"]);
   expect(services.worker.networks).toEqual(["data"]);
+  // Escouade (#994) : et `DO_NOT_TRACK`, que Bun lit lui-même (`tests/do-not-track.test.ts`).
   expect(Object.keys(services.worker.environment ?? {}).sort()).toEqual([
     "DATABASE_URL",
+    "DO_NOT_TRACK",
     "SERVER_INTERNAL_URL",
     "WORKER_SHARED_SECRET",
   ]);

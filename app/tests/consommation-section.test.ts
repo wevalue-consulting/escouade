@@ -20,7 +20,8 @@ const donnees = (plafond: number | null): ConsommationJetons => ({
   usageInconnu: "autoriser",
   jour: {
     executions: 12,
-    inconnues: 1,
+    inconnues: 0,
+    partielles: 0,
     jetonsEntree: 150_000,
     jetonsSortie: 20_000,
     personnes: 4,
@@ -29,7 +30,8 @@ const donnees = (plafond: number | null): ConsommationJetons => ({
   },
   mois: {
     executions: 340,
-    inconnues: 3,
+    inconnues: 0,
+    partielles: 0,
     jetonsEntree: 2_000_000,
     jetonsSortie: 300_000,
   },
@@ -73,12 +75,42 @@ describe("la consommation de jetons", () => {
     ).toBe(`${nombre(90_000)} jetons`);
   });
 
-  test("compte les exécutions sans mesure", () => {
+  test("distingue un minimum, une absence de mesure et un vrai zéro", () => {
+    const bilan = donnees(null);
+    bilan.jour.inconnues = 1;
+    bilan.mois.partielles = 2;
+    const lignes = lignesConsommation(bilan);
+    expect(valeur(lignes, "Ces 24 heures")).toBe(
+      `Au moins ${nombre(170_000)} jetons, 12 exécutions`,
+    );
+    expect(valeur(lignes, "Ces 30 jours")).toBe(
+      `Au moins ${nombre(2_300_000)} jetons, 340 exécutions`,
+    );
+    expect(
+      valeur(lignes, "Exécutions avec mesure partielle, ces 30 jours"),
+    ).toBe("2");
+    bilan.jour.jetonsEntree = bilan.jour.jetonsSortie = 0;
+    bilan.jour.inconnues = bilan.jour.executions;
+    expect(valeur(lignesConsommation(bilan), "Ces 24 heures")).toBe(
+      "Aucune mesure disponible",
+    );
     expect(
       valeur(
-        lignesConsommation(donnees(null)),
-        "Exécutions sans mesure, ces 30 jours",
+        lignesConsommation(bilan),
+        "Plus forte consommation d'une personne",
       ),
+    ).toBe("Aucune mesure disponible");
+    bilan.jour.inconnues = 0;
+    expect(valeur(lignesConsommation(bilan), "Ces 24 heures")).toBe(
+      "0 jetons, 12 exécutions",
+    );
+  });
+
+  test("compte les exécutions sans mesure", () => {
+    const bilan = donnees(null);
+    bilan.mois.inconnues = 3;
+    expect(
+      valeur(lignesConsommation(bilan), "Exécutions sans mesure, ces 30 jours"),
     ).toBe("3");
   });
 });

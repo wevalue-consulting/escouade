@@ -208,6 +208,7 @@ export function accountBook(context: StoreContext) {
     title: string;
     account: PersonAccount;
     named: unknown;
+    localOnly?: boolean;
   }): Promise<PinnedAccount | null> {
     const { toolkit, title, account, named } = input;
     let rows = ordered(await rowsFor(toolkit, account.userId)).filter((row) =>
@@ -247,7 +248,12 @@ export function accountBook(context: StoreContext) {
      * listed accounts has no rows until the app's page is opened; a call naming an account is the
      * one moment that matters, so the listing is made here rather than refusing a real account.
      */
-    if (!found.row && rows.length === 0 && wanted !== null) {
+    if (
+      !input.localOnly &&
+      !found.row &&
+      rows.length === 0 &&
+      wanted !== null
+    ) {
       await sync({ toolkit, account }).catch(() => []);
       rows = ordered(await rowsFor(toolkit, account.userId)).filter((row) =>
         filedUnderPerson(row.vendorUserId, account.vendorUserId),

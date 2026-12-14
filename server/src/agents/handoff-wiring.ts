@@ -20,6 +20,7 @@ import {
   groupBotThreads,
   channelThreads,
 } from "../db/schema";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import type { ProductTelemetry } from "../telemetry/product";
 import { productHandoffInput } from "../telemetry/product-boundaries";
 import { repeatAfterEach } from "../work/loop";
@@ -145,6 +146,7 @@ export function botNamesFrom(database: Database) {
  * shutdown can give the connection back. Called only where handing work between Bots is on.
  */
 export async function startHandoffDelivery(deps: {
+  ecart: EcartDeLaPersonne;
   productTelemetry?: ProductTelemetry;
   config: DeploymentConfig;
   database: Database;
@@ -167,6 +169,7 @@ export async function startHandoffDelivery(deps: {
   } = deps;
   const productTelemetry = deps.productTelemetry;
   const runner = createHandoffRunner({
+    ecart: deps.ecart,
     queue: createWorkQueue(database),
     owner: workOwner("handoff"),
     auditStore: bootAuditStore,
@@ -180,6 +183,7 @@ export async function startHandoffDelivery(deps: {
     onSettled: (work) => channelStore.signalWork(work.threadId),
     answerGone: answerGoneFrom(database),
     delivery: createHandoffDelivery({
+      ecart: deps.ecart,
       ...(productTelemetry
         ? {
             prepareRunInput: (input, work) =>
@@ -246,7 +250,13 @@ export async function startHandoffDelivery(deps: {
       },
       // The asking conversation shown as working while a hop runs in it. Keyed by thread, resolved
       // to its channel by the store; a scratch thread maps to none and signals nowhere.
-      setBusy: (input) => channelStore.signalBusy(input.threadId, input.busy),
+      // Escouade (#427) : un tour par fil qui demande, pour la file des messages de ce fil.
+      setBusy: (input) =>
+        channelStore.signalBusy(
+          input.threadId,
+          input.busy,
+          `relais-aller:${input.threadId}`,
+        ),
       // Who answered, for another Bot's answer in the conversation a forward hop quotes.
       botNames: botNamesFrom(database),
       newRunId: () => randomUUID(),

@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Escouade : fork souverain d'OpenBot pour l'administration
 
 Escouade (nom de code) est un fork d'OpenBot (CopilotKit), importé depuis la version v1.0.3, publiée sous licence

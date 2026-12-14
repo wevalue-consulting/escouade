@@ -50,8 +50,12 @@ import {
   type PluginStore,
   type ServerRecord,
 } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { stubBroker } from "./support/stub-broker";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * What a work app is for one person on one Bot, the requests they file when only an administrator

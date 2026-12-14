@@ -5,6 +5,7 @@ import { answeredBy } from "@openbot/shared/handoff-markers";
 import { IconCheck, IconCopy, IconRefresh } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { TranscriptItem } from "./tool-activity";
@@ -81,17 +82,25 @@ type Said = "copied" | "failed" | null;
  */
 export function AnswerActions({
   text,
+  justFinished = false,
   last,
   onRetry,
 }: {
   /** Le Markdown de la réponse entière : voir `answersToCopy`. */
   text: string;
+  /**
+   * Escouade (#536) : la réponse vient de se terminer sous les yeux de la personne. Ses actions
+   * arrivent alors au ressort, l'un des trois moments en relief du mouvement « Signature ».
+   */
+  justFinished?: boolean;
   /** La dernière réponse du fil : actions toujours visibles. */
   last: boolean;
   /** « Réessayer » : seulement sous la dernière réponse, quand sa demande peut repartir. */
   onRetry?: (() => void) | undefined;
 }) {
   const [said, setSaid] = useState<Said>(null);
+  // Escouade (#536) : le ressort ne joue qu'une fois, même si la ligne est déplacée (`useEntrance`).
+  const { entered, onTransitionEnd } = useEntrance();
   const [announced, setAnnounced] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -122,13 +131,18 @@ export function AnswerActions({
       aria-label={t("Actions sur la réponse", "Answer actions")}
       className={cn(
         "-ml-2 flex items-center gap-0.5 text-muted-foreground",
-        "motion-safe:transition-opacity motion-safe:duration-150",
         last
-          ? // Arrive en fondu quand la réponse se termine, sans bouger ce qui l'entoure.
-            "starting:opacity-0"
-          : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/answer:opacity-100 focus-within:opacity-100 data-[said]:opacity-100",
+          ? /*
+             * Escouade (#536) : quand la réponse se termine, ses actions montent au ressort
+             * (`.signature-spring`, un `translate` : rien ne bouge autour). Sous la dernière réponse
+             * d'une conversation qu'on ouvre, elles sont là, sans mouvement. Rien sous mouvement
+             * réduit.
+             */
+            justFinished && !entered && "signature-spring"
+          : "motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/answer:opacity-100 focus-within:opacity-100 data-[said]:opacity-100",
       )}
       data-slot="answer-actions"
+      onTransitionEnd={onTransitionEnd}
       {...(said ? { "data-said": said } : {})}
       role="group"
     >

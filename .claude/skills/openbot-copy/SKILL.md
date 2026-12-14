@@ -39,6 +39,7 @@ glossaire. Qui change le glossaire relit cet extrait.
 | **Administration** | La section réservée aux administrateurs. | Admin |
 | **application** | Un service qu'un collègue IA utilise (Gmail, Google Drive, Notion), administration comprise. | plugin, connecteur |
 | **validation**, valider, refuser | Ce qu'une personne décide avant qu'un collègue IA agisse. | approbation |
+| **sujet**, Nouveau sujet, Sujets, Pour ce sujet | La conversation de la personne avec un collègue IA seul, hors tâche confiée. Un groupe, la conversation d'une tâche confiée et une consultation restent des conversations. | conversation pour un sujet ; fil, discussion |
 | **Paramètres** | Les choix de la personne, et la section qui les regroupe. | Réglages |
 | **registre** (titre complet : Registre d'audit) | La trace des actions. | journal |
 | **courriel**, courriels | Le courrier électronique. | e-mail |
@@ -48,7 +49,8 @@ glossaire. Qui change le glossaire relit cet extrait.
 « assistant » reste écarté comme nom commun d'un collègue IA.
 
 L'écran « Plugins » de l'administration s'appelle « Applications » (#197) : un texte qui y renvoie
-le nomme ainsi. Un test fixe ces mots du côté français de `t()` :
+le nomme ainsi. Un test fixe ces mots du côté français de `t()`, des tables de mots en français
+(`…_FR`, propriété `fr`), celles de `shared/` comprises, et du catalogue des messages (#602) :
 `app/tests/glossaire-cote-francais.test.ts`.
 
 **Jamais Intelligence ni CopilotKit** dans un texte affiché : nommer la partie (l'interface, le
@@ -143,12 +145,11 @@ Une erreur d'une route porte un code ; ses deux textes, français et anglais, vo
 - **Une personne ne lit jamais un code seul** : un code sans texte au catalogue montre le repli de
   l'appel.
 
-Le catalogue arrive avec #187 (proposé : `shared/person-messages.ts`). Il couvre d'abord la dictée
-(`server/src/dictation/`) et les refus d'une pièce jointe (`server/src/channels/attachments.ts`), avec
-un test qui exige un code du catalogue dans chaque réponse d'erreur des fichiers couverts. Le reste de
-`server/src` suit (#196) ; la liste des fichiers couverts ne fait que grandir. D'ici là, une erreur
-garde sa phrase anglaise dans `error`, que l'interface montre telle quelle, ou traduite si elle est
-dans `SERVER_WORDS_FR`.
+Le catalogue est `shared/person-messages.ts`. Un test exige un code du catalogue dans chaque réponse
+d'erreur des fichiers couverts, et la liste des fichiers couverts ne fait que grandir (#196). Dans un
+fichier qui n'est pas encore couvert, une erreur déjà écrite garde sa phrase anglaise dans `error`,
+que l'interface montre telle quelle, ou traduite si elle est dans `SERVER_WORDS_FR` ; une erreur
+nouvelle y prend un code, comme ailleurs.
 
 ## Le style
 
@@ -202,7 +203,7 @@ dans `SERVER_WORDS_FR`.
 | Une apostrophe courbe ou un tiret cadratin | l'apostrophe droite ; deux phrases courtes |
 | Un texte affiché hors de `t()` : texte JSX, `aria-label`, `title`, `placeholder`, `alt`, `fallback` d'un appel à `client` | `t("…", "…")` |
 | L'anglais d'origine retouché en ajoutant `t()` | le remettre mot pour mot |
-| Une erreur de route qui n'a qu'une phrase, une fois le catalogue en place | un `code`, ses `params`, les deux textes au catalogue |
+| Une erreur de route nouvelle ou modifiée qui n'a qu'une phrase | un `code`, ses `params`, les deux textes au catalogue |
 | Une phrase de réponse de route ajoutée à `SERVER_WORDS_FR` | un code |
 | Le texte d'un résultat d'outil montré tel quel sur une carte | une variante pour la personne |
 | Une consigne ou une description d'outil traduite au passage | la laisser : c'est un changement de comportement à part |

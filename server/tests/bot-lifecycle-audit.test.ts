@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { retireReplacedKey } from "../src/agents/auth-header";
 import { createAgentRoutes } from "../src/agents/routes";
 import type { AuditEventInput, AuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
+import type { Inscription } from "../src/trace-obligatoire";
 
 /**
  * The actions that change what a Bot is, and what it can reach.
@@ -19,6 +20,15 @@ import type { AppVariables } from "../src/auth/guards";
 
 const ACTOR = { id: "u1", email: "admin@openbot.test", role: "admin" } as const;
 
+/**
+ * Escouade (#549) : un faux magasin qui fait ce que fait le vrai, inscrire la trace dans la
+ * transaction du changement, qui n'est ici qu'un objet vide.
+ */
+async function inscrit<T>(resultat: T, inscrire?: Inscription<T>): Promise<T> {
+  await inscrire?.({} as never, resultat);
+  return resultat;
+}
+
 function app(overrides: Record<string, unknown> = {}) {
   const rows: AuditEventInput[] = [];
   const auditStore: AuditStore = {
@@ -28,13 +38,40 @@ function app(overrides: Record<string, unknown> = {}) {
   const store = {
     get: async (_actor: unknown, id: string) =>
       id === "bot-1" ? { id: "bot-1", name: "Sales" } : null,
-    create: async () => ({ id: "bot-1", name: "Sales" }),
-    update: async () => ({ id: "bot-1", name: "Sales" }),
-    duplicate: async () => ({ id: "bot-2", name: "Sales copy" }),
-    setHidden: async () => undefined,
-    setPinned: async () => undefined,
+    create: async (
+      _actor: unknown,
+      _input: unknown,
+      inscrire?: Inscription<unknown>,
+    ) => inscrit({ id: "bot-1", name: "Sales" }, inscrire),
+    update: async (
+      _actor: unknown,
+      _id: string,
+      _input: unknown,
+      inscrire?: Inscription<unknown>,
+    ) => inscrit({ id: "bot-1", name: "Sales" }, inscrire),
+    duplicate: async (
+      _actor: unknown,
+      _id: string,
+      inscrire?: Inscription<unknown>,
+    ) => inscrit({ id: "bot-2", name: "Sales copy" }, inscrire),
+    setHidden: async (
+      _actor: unknown,
+      _id: string,
+      _hidden: boolean,
+      inscrire?: Inscription,
+    ) => inscrit(undefined, inscrire),
+    setPinned: async (
+      _actor: unknown,
+      _id: string,
+      _pinned: boolean,
+      inscrire?: Inscription,
+    ) => inscrit(undefined, inscrire),
     softDelete: async () => undefined,
-    issueCallbackToken: async () => "the-token-nobody-records",
+    issueCallbackToken: async (
+      _actor: unknown,
+      _id: string,
+      inscrire?: Inscription<unknown>,
+    ) => inscrit("the-token-nobody-records", inscrire),
     revokeCallbackToken: async () => undefined,
     // Escouade : repointer vers une adresse externe lit le propriétaire, ici administrateur.
     externalHolder: async () => ({ ownerRole: "admin", fromPackage: false }),
@@ -282,8 +319,13 @@ describe("what a Bot is, on the trail", () => {
     expect(rows).toHaveLength(0);
   });
 
-  test("a trail that is down does not fail the change", async () => {
-    // The Bot is already updated and the caller has been told so.
+  /*
+   * Escouade (#549, décision du 10 décembre 2026) : un changement et sa trace s'écrivent dans la
+   * même transaction. Un registre en panne fait échouer le changement, qui n'est pas fait ; les
+   * gestes d'arrêt, eux, se font quand même. La base réelle est éprouvée par
+   * `trace-obligatoire.integration.test.ts`.
+   */
+  function sansRegistre(store: Record<string, unknown>) {
     const failing: AuditStore = {
       insert: async () => {
         throw new Error("the trail is unavailable");
@@ -294,21 +336,84 @@ describe("what a Bot is, on the trail", () => {
       await next();
     };
     const routes = createAgentRoutes(
-      { setHidden: async () => undefined } as never,
+      store as never,
       requireUser,
       true,
       failing,
     );
-    const hono = new Hono<{ Variables: AppVariables }>().route(
-      "/api/agents",
-      routes,
-    );
+    return new Hono<{ Variables: AppVariables }>().route("/api/agents", routes);
+  }
+
+  test("a trail that is down refuses the change, 503 audit.write_failed", async () => {
+    let hidden = false;
+    const hono = sansRegistre({
+      setHidden: async (
+        _actor: unknown,
+        _id: string,
+        flag: boolean,
+        inscrire?: Inscription,
+      ) => {
+        // Le vrai magasin défait sa transaction quand l'inscription échoue.
+        await inscrire?.({} as never, undefined);
+        hidden = flag;
+      },
+    });
 
     const response = await hono.request("http://t/api/agents/bot-1/hide", {
       method: "POST",
     });
 
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "audit.write_failed",
+    );
+    expect(hidden).toBe(false);
+  });
+
+  test("a trail that is down does not stop a Bot from being removed", async () => {
+    let removed = false;
+    const hono = sansRegistre({
+      softDelete: async () => {
+        removed = true;
+      },
+    });
+
+    const response = await hono.request("http://t/api/agents/bot-1", {
+      method: "DELETE",
+    });
+
     expect(response.status).toBe(204);
+    expect(removed).toBe(true);
+  });
+
+  /*
+   * Un refus ne change rien : sa ligne reste écrite au mieux. Le registre en panne ne transforme pas
+   * un refus en panne du serveur, et la ligne manquée part au journal.
+   */
+  test("a refusal the trail cannot record is still the refusal, and the missed row is logged", async () => {
+    let created = false;
+    const hono = sansRegistre({
+      create: async () => {
+        created = true;
+      },
+    });
+    const logged: string[] = [];
+    const errors = spyOn(console, "error").mockImplementation(
+      (line: unknown) => void logged.push(String(line)),
+    );
+    let response: Response;
+    try {
+      response = await hono.request(
+        "http://t/api/agents",
+        json({ isolated: true }),
+      );
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(response.status).toBe(400);
+    expect(created).toBe(false);
+    expect(logged.join("\n")).toContain("bot-audit-write-failed");
   });
 });
 

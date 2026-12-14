@@ -2,7 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { describe, expect, test } from "bun:test";
-import { loadConfig, SHARED_COMPUTER_REFUSAL } from "../src/config";
+import {
+  loadConfig,
+  loadServerConfig,
+  SHARED_COMPUTER_REFUSAL,
+} from "../src/config";
 import { startServer } from "./support/serveur-complet";
 
 /**
@@ -14,6 +18,9 @@ import { startServer } from "./support/serveur-complet";
 
 const PHRASE =
   "Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez Escouade.";
+
+const PHRASE_SERVICES =
+  "Cette instance déclare des services dans OPENBOT_SERVICES. L'ordinateur partagé est refusé, même avec OPENBOT_SHARED_COMPUTER=true. Configurez COMPUTER_SUPERVISOR_URL pour donner un ordinateur à chaque personne, ou retirez AGENT_COMPUTER_URL pour démarrer sans ordinateur.";
 
 // Un déploiement d'équipe : un fournisseur d'identité, donc plusieurs personnes.
 const equipe = {
@@ -105,30 +112,104 @@ describe("ordinateur partagé à plusieurs personnes", () => {
    * Le serveur complet (`src/index.ts`), lancé en sous-processus, refuse et le dit avant de sortir.
    * Aucune base n'est nécessaire : la configuration est lue avant la première connexion.
    */
-  test("le serveur complet refuse de démarrer et le dit", async () => {
-    const refused = await startServer({
-      databaseUrl: "postgres://openbot:openbot@127.0.0.1:9/aucune",
-      modelPort: 9,
-      extraEnv: {
-        OPENBOT_SINGLE_USER: "",
-        GOOGLE_OAUTH_CLIENT_ID: "google-client-id",
-        GOOGLE_OAUTH_CLIENT_SECRET: "google-client-secret",
-        BETTER_AUTH_SECRET: "a-long-enough-local-development-auth-secret",
-        BETTER_AUTH_URL: "http://localhost:3001",
-        INITIAL_ADMIN_EMAILS: "admin@openbot.test",
+  test.each([
+    ["instance", "", PHRASE],
+    ["Finances,Ressources humaines", "true", PHRASE_SERVICES],
+  ])(
+    "le serveur complet refuse le partage avec OPENBOT_SERVICES=%s",
+    async (services, accord, phrase) => {
+      const refused = await startServer({
+        databaseUrl: "postgres://openbot:openbot@127.0.0.1:9/aucune",
+        modelPort: 9,
+        extraEnv: {
+          OPENBOT_SINGLE_USER: "",
+          OPENBOT_SERVICES: services,
+          OPENBOT_SHARED_COMPUTER: accord,
+          GOOGLE_OAUTH_CLIENT_ID: "google-client-id",
+          GOOGLE_OAUTH_CLIENT_SECRET: "google-client-secret",
+          BETTER_AUTH_SECRET: "a-long-enough-local-development-auth-secret",
+          BETTER_AUTH_URL: "http://localhost:3001",
+          INITIAL_ADMIN_EMAILS: "admin@openbot.test",
+          ...partage,
+        },
+      }).then(
+        async (server) => {
+          await server.stop();
+          return undefined;
+        },
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(Error);
+      const output = (refused as Error).message;
+      expect(output).toContain("Le serveur n'a pas démarré");
+      expect(output).toContain(phrase);
+      expect(output).not.toContain("OpenBot server listening");
+    },
+    70_000,
+  );
+});
+
+describe("ordinateur d'une instance à services", () => {
+  test.each(["administrateurs", "rssi"])(
+    "le guide %s cite les deux messages du démarrage en entier",
+    async (guide) => {
+      const fichier = new URL(`../../docs/guide/${guide}.md`, import.meta.url);
+      const texte = (await Bun.file(fichier).text()).replace(/\s+/gu, " ");
+      expect(texte).toContain(PHRASE);
+      expect(texte).toContain(PHRASE_SERVICES);
+    },
+  );
+
+  const instance = {
+    ...equipe,
+    OPENBOT_SERVICES: "Finances,Ressources humaines",
+  };
+
+  test.each([undefined, "false", "true"])(
+    "le refus complet est le même avec OPENBOT_SHARED_COMPUTER=%p",
+    (accord) => {
+      expect(() =>
+        loadServerConfig({
+          ...instance,
+          ...partage,
+          OPENBOT_SHARED_COMPUTER: accord,
+        }),
+      ).toThrow(new Error(PHRASE_SERVICES));
+    },
+  );
+
+  test("un service nommé, même seul, active la règle", () => {
+    expect(() =>
+      loadServerConfig({
+        ...seul,
         ...partage,
-      },
-    }).then(
-      async (server) => {
-        await server.stop();
-        return undefined;
-      },
-      (error: unknown) => error,
-    );
-    expect(refused).toBeInstanceOf(Error);
-    const output = (refused as Error).message;
-    expect(output).toContain("Le serveur n'a pas démarré");
-    expect(output).toContain(PHRASE);
-    expect(output).not.toContain("OpenBot server listening");
-  }, 70_000);
+        OPENBOT_SINGLE_USER: "true",
+        OPENBOT_SERVICES: "Finances",
+      }),
+    ).toThrow(new Error(PHRASE_SERVICES));
+  });
+
+  test("le superviseur reste prioritaire si les deux adresses sont configurées", () => {
+    const config = loadServerConfig({
+      ...instance,
+      ...partage,
+      OPENBOT_SHARED_COMPUTER: "true",
+      COMPUTER_SUPERVISOR_URL: "http://localhost:4300",
+    });
+    expect(config.computer?.provider).toBe("docker");
+  });
+
+  test("l'instance peut démarrer sans ordinateur", () => {
+    expect(loadServerConfig(instance).computer).toBeUndefined();
+  });
+
+  test("la déclaration instance conserve le partage accepté à plusieurs personnes", () => {
+    const config = loadServerConfig({
+      ...equipe,
+      ...partage,
+      OPENBOT_SERVICES: "instance",
+      OPENBOT_SHARED_COMPUTER: "true",
+    });
+    expect(config.computer?.provider).toBe("shared");
+  });
 });

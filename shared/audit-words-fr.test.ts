@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { AUDIT_EFFECT_WORDS, AUDIT_INTENT_WORDS } from "./audit-filters";
 import {
   AUDIT_ACTION_WORDS,
   AUDIT_CHANGE_WORDS,
@@ -11,6 +12,7 @@ import {
   auditChangeWords,
   auditEventWords,
   auditRoutingReasonWords,
+  auditRowActionWords,
   auditTypeWords,
   DATA_FUNCTION_WORDS,
   dataWords,
@@ -19,7 +21,9 @@ import {
 import {
   AUDIT_ACTION_WORDS_FR,
   AUDIT_CHANGE_WORDS_FR,
+  AUDIT_EFFECT_WORDS_FR,
   AUDIT_EVENT_WORDS_FR,
+  AUDIT_INTENT_WORDS_FR,
   AUDIT_TYPE_WORDS_FR,
   DATA_FUNCTION_WORDS_FR,
   ROUTING_REASON_WORDS_FR,
@@ -33,6 +37,8 @@ import {
  */
 
 const TABLES: [string, Record<string, string>, Record<string, string>][] = [
+  ["AUDIT_INTENT_WORDS", AUDIT_INTENT_WORDS, AUDIT_INTENT_WORDS_FR],
+  ["AUDIT_EFFECT_WORDS", AUDIT_EFFECT_WORDS, AUDIT_EFFECT_WORDS_FR],
   ["AUDIT_ACTION_WORDS", AUDIT_ACTION_WORDS, AUDIT_ACTION_WORDS_FR],
   ["AUDIT_EVENT_WORDS", AUDIT_EVENT_WORDS, AUDIT_EVENT_WORDS_FR],
   ["AUDIT_CHANGE_WORDS", AUDIT_CHANGE_WORDS, AUDIT_CHANGE_WORDS_FR],
@@ -69,6 +75,47 @@ describe("les mots du registre en français", () => {
         .map(([key]) => key);
       expect({ name, empty }).toEqual({ name, empty: [] });
     }
+  });
+
+  test("un type ancien garde son code exact en français et ses mots historiques en anglais", () => {
+    const code = "agent.Legacy_Action.v1";
+    for (const nommer of [auditEventWords, auditTypeWords]) {
+      expect(nommer(code, "fr")).toBe(
+        "Autre action (type enregistré : agent.Legacy_Action.v1)",
+      );
+      expect(nommer(code, "en")).toBe("Bot legacy action v1");
+      expect(nommer(code)).toBe("Bot legacy action v1");
+    }
+  });
+
+  test("Activité dit « Autre action » d'un type ancien, sans son code interne", () => {
+    const code = "agent.Legacy_Action.v1";
+    expect(auditEventWords(code, "fr", false)).toBe("Autre action");
+    expect(auditEventWords(code, "en", false)).toBe("Bot legacy action v1");
+    // Un type connu se dit de même dans les deux éditions.
+    expect(auditEventWords("channel.routed", "fr", false)).toBe(
+      "Choisir un collègue IA pour un message",
+    );
+  });
+
+  test("une action sans mots sur une ligne d'un type ancien se lit en français par ce type", () => {
+    const code = "agent.Legacy_Action.v1";
+    expect(auditRowActionWords("legacy_save_file", code, "fr")).toBe(undefined);
+    // L'outil d'une application garde son nom, une action connue ses mots.
+    expect(auditRowActionWords("gmail/send_email", code, "fr")).toBe(
+      "Send email",
+    );
+    expect(auditRowActionWords("gmail/*", code, "fr")).toBe("Utiliser Gmail");
+    expect(auditRowActionWords("computer_write_file", code, "fr")).toBe(
+      "Enregistrer un fichier",
+    );
+    // L'anglais garde ses mots historiques.
+    expect(auditRowActionWords("legacy_save_file", code, "en")).toBe(
+      "Legacy save file",
+    );
+    expect(auditRowActionWords("legacy_save_file", code)).toBe(
+      "Legacy save file",
+    );
   });
 
   test("le français suit le glossaire", () => {

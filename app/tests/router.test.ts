@@ -97,3 +97,13 @@ test("does not manually chunk lazy content or dependencies", () => {
     ),
   ).toBeUndefined();
 });
+
+/*
+ * Escouade (#832) : le routeur de l'application suit les changements d'écran (`followScreenChanges`),
+ * pour mener le focus au titre du nouvel écran. Ce qu'il en fait : `focus-changement-ecran.test.tsx`.
+ */
+test("le routeur de l'application suit les changements d'écran, pour y mener le focus", () => {
+  const events = [...router.subscribers].map((listener) => listener.eventType);
+  expect(events).toContain("onBeforeNavigate");
+  expect(events).toContain("onRendered");
+});

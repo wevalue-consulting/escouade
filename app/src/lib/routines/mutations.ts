@@ -41,6 +41,9 @@ export type RoutineInput = {
  * Bot, and named after the routine so the sidebar says what it is for. A routine the server then
  * refuses takes that conversation back with it: an empty conversation nobody asked for is not
  * what a refused form should leave behind.
+ *
+ * Escouade (#505) : elle est créée sans `writing`, car la personne n'y écrit pas : elle ne devient pas
+ * son sujet en cours avec ce collègue IA, et celui où elle écrivait le reste.
  */
 export function createRoutineMutationOptions(queryClient: QueryClient) {
   return mutationOptions({

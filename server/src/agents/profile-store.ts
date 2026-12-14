@@ -1,13 +1,17 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
+import { consignesAjoutees } from "../catalogue/consignes";
+import { retirerInstallation } from "../catalogue/retrait";
 import type { CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
 import {
   agentPreferences,
   agentProfiles,
   agents,
+  catalogueInstalls,
   deploymentPackages,
   userRoles,
 } from "../db/schema";
@@ -15,8 +19,10 @@ import { teamBotPublications } from "../db/schema/team-bots";
 import {
   assignedCondition,
   assignedToActor,
-  teamBotAccess,
+  hasTeamBotPublication,
+  visibleProfile,
 } from "../team-bots/access";
+import type { Inscription } from "../trace-obligatoire";
 import {
   authFromConfiguration,
   retireReplacedKey,
@@ -76,15 +82,36 @@ export type AgentProfileStore = {
        */
       systemPrompt?: string;
     },
+    /**
+     * Escouade (#549) : la trace de la création, écrite dans sa transaction. Les autres changements
+     * ci-dessous la prennent aussi ; un refus du registre les défait (`trace-obligatoire.ts`).
+     */
+    inscrire?: Inscription<AgentProfile>,
   ): Promise<AgentProfile>;
   update(
     actor: AgentActor,
     id: string,
     input: CreateAgentInput,
+    inscrire?: Inscription<AgentProfile>,
   ): Promise<AgentProfile>;
-  duplicate(actor: AgentActor, id: string): Promise<AgentProfile>;
-  setHidden(actor: AgentActor, id: string, hidden: boolean): Promise<void>;
-  setPinned(actor: AgentActor, id: string, pinned: boolean): Promise<void>;
+  duplicate(
+    actor: AgentActor,
+    id: string,
+    inscrire?: Inscription<AgentProfile>,
+  ): Promise<AgentProfile>;
+  setHidden(
+    actor: AgentActor,
+    id: string,
+    hidden: boolean,
+    inscrire?: Inscription,
+  ): Promise<void>;
+  setPinned(
+    actor: AgentActor,
+    id: string,
+    pinned: boolean,
+    inscrire?: Inscription,
+  ): Promise<void>;
+  /** Un geste d'arrêt : sa trace reste écrite après lui, au mieux (#549). */
   softDelete(actor: AgentActor, id: string): Promise<void>;
   /**
    * Issue this agent a credential for calling tools back, and return it once.
@@ -93,7 +120,11 @@ export type AgentProfileStore = {
    * a readable form. Calling it again replaces the old one, which is how rotation works and how a
    * leaked token is retired.
    */
-  issueCallbackToken(actor: AgentActor, id: string): Promise<string>;
+  issueCallbackToken(
+    actor: AgentActor,
+    id: string,
+    inscrire?: Inscription,
+  ): Promise<string>;
   /** Take the credential away. The agent may talk, and may no longer call anything back. */
   revokeCallbackToken(actor: AgentActor, id: string): Promise<void>;
   /**
@@ -223,10 +254,19 @@ const joinedProjection = {
   pinnedAt: agentPreferences.pinnedAt,
   deletedAt: agentProfiles.deletedAt,
   isolated: agentProfiles.isolated,
+  published: hasTeamBotPublication(agentProfiles.agentId),
   /* The hash, only so a surface can say whether one exists. It never leaves this module. */
   callbackTokenHash: agentProfiles.callbackTokenHash,
   configuration: agents.configuration,
   type: agents.type,
+  // Escouade (#98) : la fiche d'un collègue installé depuis le catalogue, null pour tout autre.
+  catalogueEntryId: catalogueInstalls.entryId,
+  catalogueVersion: catalogueInstalls.version,
+  installId: catalogueInstalls.installId,
+  // Conserver les microsecondes de PostgreSQL, comme l'ordre de l'accueil (#895).
+  installation: sql<
+    number | null
+  >`extract(epoch from ${catalogueInstalls.installedAt})`.mapWith(Number),
 };
 
 function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
@@ -245,18 +285,14 @@ function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
         eq(agentPreferences.userId, actor.id),
       ),
     )
-    .leftJoin(deploymentPackages, eq(deploymentPackages.id, agents.packageId));
+    .leftJoin(deploymentPackages, eq(deploymentPackages.id, agents.packageId))
+    .leftJoin(catalogueInstalls, eq(catalogueInstalls.agentId, agents.id));
 }
 
 function accessFilter(actor: AgentActor) {
   if (actor.role === "admin") return undefined;
 
-  return or(
-    eq(agentProfiles.visibility, "public"),
-    eq(agentProfiles.ownerUserId, actor.id),
-    // A private Bot its owner published to the team, to this person, or to a group they are in.
-    teamBotAccess(actor.id, agentProfiles.agentId),
-  );
+  return visibleProfile(actor.id);
 }
 
 function mapProfile(
@@ -283,12 +319,36 @@ function mapProfile(
     assignedToMe: Boolean(row.assignedToMe),
     deletedAt: row.deletedAt,
     isolated: row.isolated,
+    ...(row.published ? { published: true } : {}),
     endpoint: endpointOf(row.configuration),
     // Whether a key is set, never which. The form needs to show "a key is set" so a person does not
     // wipe one by saving an unrelated edit; showing the value would put a secret in a screenshot.
     hasAuth: authFromConfiguration(row.configuration) !== null,
     instructions: starterInstructionsOf(row),
     ...frameworkField(row),
+    ...catalogueField(row),
+  };
+}
+
+/**
+ * Escouade (#98, spec 02 §4) : la fiche d'un collègue installé depuis le catalogue et ses deux couches
+ * de consignes, celle de la fiche (`configuration.systemPrompt`) et celle de l'administration
+ * (`configuration.addedInstructions`). Rien pour un autre collègue. La route ne les montre qu'à qui
+ * peut le gérer (`agentDto`).
+ */
+function catalogueField(row: {
+  catalogueEntryId: string | null;
+  catalogueVersion: number | null;
+  configuration: unknown;
+}): Pick<AgentProfile, "catalogue"> {
+  if (row.catalogueEntryId === null || row.catalogueVersion === null) return {};
+  return {
+    catalogue: {
+      entryId: row.catalogueEntryId,
+      version: row.catalogueVersion,
+      ficheInstructions: promptOf(row.configuration, "systemPrompt") ?? "",
+      addedInstructions: promptOf(row.configuration, "addedInstructions") ?? "",
+    },
   };
 }
 
@@ -372,7 +432,7 @@ function remoteAgentIdOf(configuration: unknown): string | null {
  */
 function promptOf(
   configuration: unknown,
-  key: "systemPrompt" | "standingInstructions",
+  key: "systemPrompt" | "standingInstructions" | "addedInstructions",
 ): string | null {
   if (!configuration || typeof configuration !== "object") return null;
   const prompt = (configuration as Record<string, unknown>)[key];
@@ -424,7 +484,20 @@ export function runForDuplicate(
 ): AgentRun | null {
   const systemPrompt = promptOf(source.configuration, "systemPrompt");
   if (source.type === "built_in" && systemPrompt) {
-    return { type: "built_in", configuration: { systemPrompt } };
+    /*
+     * Escouade (#98) : la copie d'un collègue installé depuis le catalogue n'est pas du catalogue, et
+     * n'a qu'une couche de consignes. Les consignes ajoutées par l'administration y suivent celles de
+     * la fiche, avec leur phrase, comme dans le prompt de l'original : la copie se comporte pareil.
+     */
+    const added = promptOf(source.configuration, "addedInstructions");
+    return {
+      type: "built_in",
+      configuration: {
+        systemPrompt: added
+          ? `${systemPrompt}\n\n${consignesAjoutees(added)}`
+          : systemPrompt,
+      },
+    };
   }
 
   const endpoint = endpointOf(source.configuration);
@@ -585,7 +658,29 @@ export function createAgentProfileStore(
             : isNull(agentPreferences.hiddenAt),
         ),
       );
-      return rows.map(mapProfile);
+      const profils = rows.map(mapProfile);
+      if (!hidden) {
+        // #1055. Seulement après le filtrage des droits et des masquages. Trier
+        // les installations entre homonymes sans changer l'ordre des profils.
+        const parId = new Map(profils.map((p) => [p.id, p]));
+        for (const groupe of Map.groupBy(rows, (r) => r.name).values()) {
+          if (groupe.length < 2) continue;
+          const installes = groupe
+            .filter((r) => r.installId !== null)
+            .sort(
+              (a, b) =>
+                (b.installation ?? 0) - (a.installation ?? 0) ||
+                (a.installId ?? "").localeCompare(b.installId ?? "") ||
+                a.id.localeCompare(b.id),
+            );
+          for (const [index, ligne] of installes.entries()) {
+            const profil = parId.get(ligne.id);
+            if (profil)
+              profil.rangCatalogue = installes.length === 1 ? 0 : index + 1;
+          }
+        }
+      }
+      return profils;
     },
 
     get(actor, id) {
@@ -597,7 +692,7 @@ export function createAgentProfileStore(
       return findAccessibleProfile(executor, actor, id);
     },
 
-    async create(actor, input) {
+    async create(actor, input, inscrire) {
       if (input.isolated === true) await requireMayIsolate(actor);
       return database.transaction(async (transaction) => {
         const id = newAgentId();
@@ -672,11 +767,12 @@ export function createAgentProfileStore(
 
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
+        await inscrire?.(transaction, profile);
         return profile;
       });
     },
 
-    async update(actor, id, input) {
+    async update(actor, id, input, inscrire) {
       if (input.isolated === true)
         await requireOwnerMayIsolate(database, actor, id);
       return database.transaction(
@@ -739,6 +835,12 @@ export function createAgentProfileStore(
            * one sentence written for a person.
            */
           const starter = previous.personalStarter === true;
+          /*
+           * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue a ses consignes en
+           * deux couches, chacune modifiée à part. Ce qu'il fait ne va jamais dans ses consignes :
+           * sinon modifier une ligne de description effacerait la couche de la fiche.
+           */
+          const fromCatalogue = profile.catalogue !== undefined;
           const described = input.roleDescription !== profile.roleDescription;
           const instructed =
             starter &&
@@ -752,8 +854,17 @@ export function createAgentProfileStore(
             !sameAddress(input.endpoint, profile.endpoint);
           const configuration: Record<string, unknown> = {
             ...previous,
-            ...(!starter && row?.type === "built_in" && described
+            ...(!starter &&
+            !fromCatalogue &&
+            row?.type === "built_in" &&
+            described
               ? { systemPrompt: input.roleDescription }
+              : {}),
+            ...(fromCatalogue && input.ficheInstructions !== undefined
+              ? { systemPrompt: input.ficheInstructions }
+              : {}),
+            ...(fromCatalogue && input.addedInstructions !== undefined
+              ? { addedInstructions: input.addedInstructions }
               : {}),
             ...(instructed
               ? { [starterInstructionsKey(row.type)]: input.instructions }
@@ -791,6 +902,11 @@ export function createAgentProfileStore(
             delete configuration.standingInstructions;
           }
 
+          // Escouade (#98) : des consignes ajoutées vides sont retirées, pas gardées vides.
+          if (configuration.addedInstructions === "") {
+            delete configuration.addedInstructions;
+          }
+
           /*
            * The key this one replaces is already retired, by the rotation above.
            *
@@ -824,13 +940,14 @@ export function createAgentProfileStore(
 
           const updated = await findAccessibleProfile(transaction, actor, id);
           if (!updated) throw new AgentNotFoundError(id);
+          await inscrire?.(transaction, updated);
           return updated;
         },
         { isolationLevel: "read committed" },
       );
     },
 
-    async duplicate(actor, id) {
+    async duplicate(actor, id, inscrire) {
       /*
        * A copy is the duplicator's Bot, so it keeps a computer of its own only if they may give it
        * one. Asked up front for the reason `requireMayIsolate` gives, and answered for every
@@ -876,7 +993,11 @@ export function createAgentProfileStore(
           ownerUserId: actor.id,
           title: source.title,
           roleDescription: source.roleDescription,
-          avatarSeed: source.avatarSeed,
+          // Escouade (#851) : la copie de Dr Éclosion ne garde pas sa tête, qui n'est qu'à lui.
+          avatarSeed:
+            source.avatarSeed === TETE_SAVANT_FOU
+              ? duplicateId
+              : source.avatarSeed,
           visibility: "private",
           isolated: source.isolated && mayKeepIsolated,
         });
@@ -887,11 +1008,12 @@ export function createAgentProfileStore(
           duplicateId,
         );
         if (!duplicate) throw new AgentNotFoundError(duplicateId);
+        await inscrire?.(transaction, duplicate);
         return duplicate;
       });
     },
 
-    setHidden(actor, id, hidden) {
+    setHidden(actor, id, hidden, inscrire) {
       return database.transaction(async (transaction) => {
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
@@ -921,6 +1043,7 @@ export function createAgentProfileStore(
             target: [agentPreferences.userId, agentPreferences.agentId],
             set: { hiddenAt: hidden ? new Date() : null },
           });
+        await inscrire?.(transaction, undefined);
       });
     },
 
@@ -930,7 +1053,7 @@ export function createAgentProfileStore(
      * two tabs, pinning at once meet on the (user, agent) primary key, so the second write updates
      * the row the first one made instead of failing.
      */
-    setPinned(actor, id, pinned) {
+    setPinned(actor, id, pinned, inscrire) {
       return database.transaction(async (transaction) => {
         const profile = await findAccessibleProfile(transaction, actor, id);
         if (!profile) throw new AgentNotFoundError(id);
@@ -946,6 +1069,7 @@ export function createAgentProfileStore(
             target: [agentPreferences.userId, agentPreferences.agentId],
             set: { pinnedAt: pinned ? new Date() : null },
           });
+        await inscrire?.(transaction, undefined);
       });
     },
 
@@ -962,6 +1086,13 @@ export function createAgentProfileStore(
             .update(agentProfiles)
             .set({ deletedAt, updatedAt: deletedAt })
             .where(eq(agentProfiles.agentId, id));
+
+          /*
+           * Escouade (#97, spec 02 §2) : un collègue installé depuis le catalogue perd son origine
+           * et ses règles d'équipe ici, dans cette transaction. La ligne `agents` reste, donc aucune
+           * cascade ne le ferait, et `bot_id` d'une règle n'est pas une clé étrangère.
+           */
+          await retirerInstallation(transaction, id, actor.id);
 
           /*
            * And its key stops working.
@@ -992,7 +1123,7 @@ export function createAgentProfileStore(
       );
     },
 
-    issueCallbackToken(actor, id) {
+    issueCallbackToken(actor, id, inscrire) {
       return database.transaction(
         async (transaction) => {
           await lockProfileMutationRows(transaction, id);
@@ -1016,6 +1147,7 @@ export function createAgentProfileStore(
               updatedAt: issuedAt,
             })
             .where(eq(agentProfiles.agentId, id));
+          await inscrire?.(transaction, undefined);
 
           // The only time it is readable. Nothing here writes it to a log.
           return token;

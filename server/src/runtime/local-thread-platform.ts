@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 import type { BaseEvent, Message } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { ThreadBusyError, ThreadLockLostError } from "@openbot/toolkit/lease";
@@ -290,7 +292,12 @@ export type LocalThreadPlatform = ReturnType<typeof createLocalThreadPlatform>;
  */
 export function createLocalThreadLock(options: {
   locks: ThreadLocks;
-  onRunBusy?: (input: { threadId: string; busy: boolean }) => void;
+  /** `runId` : le run qui prend puis rend le verrou, pour que « a fini » ne vaille que pour lui (#427). */
+  onRunBusy?: (input: {
+    threadId: string;
+    busy: boolean;
+    runId: string;
+  }) => void;
 }): ThreadLock {
   const { locks, onRunBusy } = options;
   return {
@@ -300,7 +307,11 @@ export function createLocalThreadLock(options: {
       try {
         const held = locks.acquire(input);
         try {
-          onRunBusy?.({ threadId: input.threadId, busy: true });
+          onRunBusy?.({
+            threadId: input.threadId,
+            busy: true,
+            runId: held.runId,
+          });
         } catch {}
         return { runId: held.runId };
       } catch (error) {
@@ -313,7 +324,11 @@ export function createLocalThreadLock(options: {
     },
     release: async (input) => {
       try {
-        onRunBusy?.({ threadId: input.threadId, busy: false });
+        onRunBusy?.({
+          threadId: input.threadId,
+          busy: false,
+          runId: input.runId,
+        });
       } catch {}
       locks.release(input);
     },

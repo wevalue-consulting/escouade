@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
+import {
+  attachmentUrl,
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_FILE_BYTES,
+  mediaTypeOf,
+} from "@/lib/channels/attachments";
+import { isSessionRefusal, sessionCheckOnRefusal } from "@/lib/client";
+
+export type Source = {
+  id: string;
+  type: typeof VTT_MIME | typeof SRT_MIME;
+  taille?: number;
+};
+
+// #1301. Une référence hors page ne prouve ni le format ni le droit
+// de lecture. Ne jamais utiliser directement l'URL fournie par le fil.
+export function referenceLocale(id: string, url: string) {
+  return (
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) &&
+    url === attachmentUrl(id)
+  );
+}
+
+// La tuile reçoit l'URL et le nom du message. Seule la route de la pièce
+// jointe atteste du format (HEAD), puis donne accès au texte (GET).
+export function sourceDeTranscription(
+  id: string,
+  url: string,
+  entetes: Headers,
+): Source | undefined {
+  if (!referenceLocale(id, url)) return;
+  const type = mediaTypeOf(entetes.get("Content-Type") ?? "");
+  if (type !== VTT_MIME && type !== SRT_MIME) return;
+  const taille = entetes.has("Content-Encoding")
+    ? null
+    : entetes.get("Content-Length");
+  return { id, type, ...(taille !== null ? { taille: Number(taille) } : {}) };
+}
+
+async function demanderPiece(
+  id: string,
+  method: "HEAD" | "GET",
+  signal: AbortSignal,
+) {
+  const url = attachmentUrl(id);
+  if (!referenceLocale(id, url)) return;
+  const verifierSession = sessionCheckOnRefusal();
+  const reponse = await fetch(url, {
+    method,
+    credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    signal,
+  });
+  if (verifierSession && !reponse.ok && (await isSessionRefusal(reponse)))
+    verifierSession();
+  if (!signal.aborted && !reponse.redirected) return reponse;
+}
+
+// Uniquement à l'ouverture du lecteur, pour la pièce choisie hors page.
+export async function verifierTranscription(id: string, signal: AbortSignal) {
+  const reponse = await demanderPiece(id, "HEAD", signal);
+  if (reponse?.status !== 200 || reponse.headers.has("Content-Range")) return;
+  const source = sourceDeTranscription(id, attachmentUrl(id), reponse.headers);
+  if (
+    source?.taille !== undefined &&
+    (!Number.isSafeInteger(source.taille) ||
+      source.taille <= 0 ||
+      source.taille > MAX_FILE_BYTES)
+  )
+    return;
+  return source;
+}
+
+export async function lireTranscription(source: Source, signal: AbortSignal) {
+  const reponse = await demanderPiece(source.id, "GET", signal);
+  if (!reponse) return { erreur: "indisponible" } as const;
+  const piece = sourceDeTranscription(
+    source.id,
+    attachmentUrl(source.id),
+    reponse.headers,
+  );
+  if (reponse.status === 206 || reponse.headers.has("Content-Range"))
+    return { erreur: "partielle" } as const;
+  if (reponse.status !== 200 || !reponse.body || piece?.type !== source.type)
+    return { erreur: "indisponible" } as const;
+
+  // Content-Length du GET peut être la longueur compressée. La comparer
+  // uniquement sans encodage. Le HEAD du serveur donne la taille stockée.
+  const taille =
+    source.taille ??
+    (reponse.headers.has("Content-Encoding") ? undefined : piece.taille);
+  const lecteur = reponse.body.getReader();
+  const decodeur = new TextDecoder("utf-8", { fatal: true });
+  let longueur = 0;
+  let texte = "";
+  try {
+    for (;;) {
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      longueur += value.byteLength;
+      if (longueur > MAX_FILE_BYTES) return { erreur: "partielle" } as const;
+      texte += decodeur.decode(value, { stream: true });
+    }
+    texte += decodeur.decode();
+  } finally {
+    await lecteur.cancel().catch(() => undefined);
+  }
+  if (taille !== undefined && taille !== longueur)
+    return { erreur: "partielle" } as const;
+  return { texte } as const;
+}
+
+type Parole = { voix?: string; texte: string };
+
+export type Passage = {
+  numero: number;
+  debut: string;
+  fin: string;
+  paroles: Parole[];
+  original?: string;
+};
+
+// N'interpréter ni HTML ni Markdown. Les comparaisons littérales, les
+// caractères inconnus et les balises étrangères restent du texte. Décoder
+// les entités une seule fois après le balisage pour conserver « &lt;i&gt; ».
+function caracteres(texte: string) {
+  return texte.replace(/&(?:amp|lt|gt|nbsp|quot);/g, (entite) => {
+    switch (entite) {
+      case "&amp;":
+        return "&";
+      case "&lt;":
+        return "<";
+      case "&gt;":
+        return ">";
+      case "&quot;":
+        return '"';
+      default:
+        return "\u00a0";
+    }
+  });
+}
+
+function parolesDuPassage(texte: string, type: Source["type"]) {
+  const vtt = type === VTT_MIME;
+  // En SRT, la mise en forme peut entourer l'étiquette elle-même ou
+  // s'arrêter juste avant les deux-points. Ne retirer que les marques
+  // reconnues, une seule fois et avant tout décodage des caractères.
+  // En VTT, la voix est une balise et doit se lire sur le texte brut.
+  const source =
+    vtt || !texte.includes("<")
+      ? texte
+      : texte.replace(
+          /<(?:\/?[bius]|\/font|font[ \t]+(?:color|face|size)=[^<>\r\n]+)>/gi,
+          "",
+        );
+  const paroles: Parole[] = [];
+  let debut = 0;
+  let voix: string | undefined;
+  function conserver(fin: number) {
+    const brut = source.slice(debut, fin);
+    const extrait = (
+      vtt && brut.includes("<")
+        ? brut.replace(
+            /<(?:\/(?:[biuc]|lang)|[biuc](?:\.[^.<>\s]+)*|lang[ \t]+[\w-]+|(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3})>/g,
+            "",
+          )
+        : brut
+    ).trim();
+    if (extrait) paroles.push({ voix, texte: caracteres(extrait) });
+  }
+  // En SRT, repérer les étiquettes après un éventuel tiret de dialogue.
+  // Les deux espaces insécables occupent chacun une unité UTF-16. Les
+  // positions restent donc celles du texte à conserver, sans le modifier.
+  const reperes = vtt ? source : source.replace(/[\u00a0\u202f]/g, " ");
+  // Seul le préfixe explicite « Participant N: » nomme une voix. En cas
+  // de doute, garder la ligne entière sans prolonger la voix précédente.
+  const etiquettes = vtt
+    ? /<\/v>|<v(?:\.[^.<>\s]+)*(?:[ \t]([^<>\r\n]*))?>/g
+    : /^(?:[ \t]*(?:[-–—][ \t]*)?(Participant[ \t]+\d+)[ \t]*:[ \t]*|(?=[ \t]*(?:[-–—][ \t]*)?(?:(?:<|&lt;)[^\r\n]*)?\bParticipant(?:[ \t]+|&nbsp;)\d+\b))/gim;
+  for (const match of reperes.matchAll(etiquettes)) {
+    conserver(match.index);
+    voix = match[1]?.trim() ? caracteres(match[1].trim()) : undefined;
+    debut = match.index + match[0].length;
+  }
+  conserver(source.length);
+  return paroles;
+}
+
+const ligneDeTemps =
+  /^((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})(?:[ \t]|$)/;
+
+export function repere(valeur: string) {
+  const lu = /^(?:(\d{1,6}):)?([0-5]?\d):([0-5]\d)(?:[.,](\d{2,3}))?$/.exec(
+    valeur.trim(),
+  );
+  if (!lu) return;
+  const secondes =
+    Number(lu[1] ?? 0) * 3600 + Number(lu[2]) * 60 + Number(lu[3]);
+  return { secondes, millisecondes: lu[4]?.padEnd(3, "0") };
+}
+
+// Consommer chaque plage en entier pour ne pas proposer la fin comme début.
+// Une citation isolée ou séparée de la plage par un nom reste sans attribution.
+const horaire =
+  /(?<![\d:])(?:\d{1,6}:)?\d{1,2}:\d{2}(?:[.,]\d{2,3})?(?![\d:]|[.,]\d)/u
+    .source;
+const citationAvant = /«([^«»\r\n]+)»\*{0,2}[\p{Zs}\t]*(?:[-–—][\p{Zs}\t]*)?/u
+  .source;
+const intervalle = /[\p{Zs}\t]*[-–—à][\p{Zs}\t]*/u.source;
+const reperesDuTexte = new RegExp(
+  String.raw`https?:\/\/[^\s)]+|(?:${citationAvant})?(${horaire})${intervalle}${horaire}|${horaire}`,
+  "dgiu",
+);
+
+export type CitationDuBrouillon = {
+  debut: string;
+  citation?: string;
+  position: number;
+};
+
+export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
+  const resultats: CitationDuBrouillon[] = [];
+  const vus = new Set<string>();
+  for (const occurrence of texte.matchAll(reperesDuTexte)) {
+    const [valeur, extrait, plage] = occurrence;
+    const debut = plage ?? valeur;
+    if (!repere(debut)) continue;
+    const citation = extrait?.trim();
+    const cle = `${debut}|${citation ?? ""}`;
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    // #1306. Retenir la position du début de plage (deuxième groupe)
+    // ou du repère isolé. Le même horaire peut figurer dans un lien,
+    // à la fin d'une plage ou dans une autre citation.
+    const position = occurrence.indices?.[2]?.[0] ?? occurrence.index;
+    resultats.push({ debut, position, ...(citation ? { citation } : {}) });
+  }
+  return resultats;
+}
+
+function mots(texte: string) {
+  return texte
+    .normalize("NFC")
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+// Lire chaque passage séparément. Ne jamais reporter une étiquette depuis
+// la prise de parole précédente ni confondre un commentaire VTT avec une voix.
+export function passagesDuFichier(texte: string, type: Source["type"]) {
+  const passages: Passage[] = [];
+  let incomplet = type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(texte);
+  let courant: { debut: string; fin: string; lignes: string[] } | undefined;
+  let ignorer = false;
+  let identifiantSeul = false;
+  function terminer() {
+    if (!courant) return;
+    const { debut, fin, lignes } = courant;
+    const contenu = lignes.join("\n");
+    if (!contenu.trim()) {
+      incomplet = true;
+      courant = undefined;
+      return;
+    }
+    const paroles = parolesDuPassage(contenu, type);
+    if (!paroles.length) incomplet = true;
+    passages.push({
+      numero: passages.length + 1,
+      debut,
+      fin,
+      paroles,
+      ...(paroles.length === 1 &&
+      paroles[0].texte === contenu &&
+      !paroles[0].voix
+        ? {}
+        : { original: contenu }),
+    });
+    courant = undefined;
+  }
+  for (const [, ligne] of texte.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+    const valeur = ligne.trim();
+    if (!valeur) {
+      if (identifiantSeul) incomplet = true;
+      identifiantSeul = false;
+      terminer();
+      ignorer = false;
+      continue;
+    }
+    if (ignorer) continue;
+    if (
+      !courant &&
+      type === VTT_MIME &&
+      /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(valeur)
+    ) {
+      ignorer = true;
+      continue;
+    }
+    const temps = ligneDeTemps.exec(valeur);
+    if (temps) {
+      identifiantSeul = false;
+      const debut = repere(temps[1]);
+      const fin = repere(temps[2]);
+      if (
+        !debut ||
+        !fin ||
+        fin.secondes < debut.secondes ||
+        (debut.secondes === fin.secondes &&
+          Number(fin.millisecondes) <= Number(debut.millisecondes))
+      )
+        incomplet = true;
+      if (courant) {
+        // Si un séparateur manque, le numéro du prochain SRT ne
+        // constitue pas une parole à la fin du précédent.
+        if (
+          type === SRT_MIME &&
+          /^\d+$/.test(courant.lignes.at(-1)?.trim() ?? "")
+        )
+          courant.lignes.pop();
+        incomplet = true;
+        terminer();
+      }
+      courant = { debut: temps[1], fin: temps[2], lignes: [] };
+    } else if (valeur.includes("-->")) {
+      incomplet = true;
+      terminer();
+    } else if (courant) courant.lignes.push(ligne);
+    else if (type !== VTT_MIME || !/^WEBVTT(?:[ \t]|$)/.test(valeur)) {
+      if (identifiantSeul) incomplet = true;
+      identifiantSeul = true;
+    }
+  }
+  terminer();
+  return {
+    passages,
+    incomplet:
+      incomplet ||
+      identifiantSeul ||
+      !passages.length ||
+      /\[(?:attachment truncated|transcription tronquée|fin manquante)/iu.test(
+        texte,
+      ),
+    limiteModele: texte.length > MAX_EXTRACTED_CHARACTERS,
+  };
+}
+
+export function rechercherPassages(
+  passages: Passage[],
+  extrait: string,
+  debut: string,
+) {
+  const citation = mots(extrait)
+    .replace(/^(?:«(.+)»|“(.+)”|"(.+)")$/u, "$1$2$3")
+    .trim();
+  const heure = repere(debut);
+  const memeDebut = (p: Passage) => {
+    const position = repere(p.debut);
+    return (
+      heure &&
+      heure.secondes === position?.secondes &&
+      (heure.millisecondes === undefined ||
+        heure.millisecondes === position.millisecondes)
+    );
+  };
+  // Un repère erroné ne doit pas faire disparaître la citation réelle.
+  // Deux interventions ne forment jamais une seule citation, même au
+  // même repère. Une étiquette n'est pas non plus une parole.
+  const trouves = citation
+    ? passages.filter((p) =>
+        p.paroles.some((parole) => mots(parole.texte).includes(citation)),
+      )
+    : heure
+      ? passages.filter(memeDebut)
+      : passages;
+  return {
+    trouves,
+    decale: Boolean(
+      citation && heure && trouves.length && !trouves.some(memeDebut),
+    ),
+  };
+}

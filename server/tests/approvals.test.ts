@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
 import type { AbstractAgent } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
+import { GRIST_UPDATE, GRIST_UPDATE_TOOL } from "@openbot/shared/grist-update";
 import { readSubagentResult } from "@openbot/shared/subagent";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { sourceThreadId, withSourceThread } from "../src/agents/source-thread";
 import { createSubagents } from "../src/agents/subagent";
+import { eventOf, reviewedEvent, withEvent } from "../src/approvals/event";
+import { GRIST_RECEIPT_UNAVAILABLE } from "../src/approvals/grist-update";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import * as serviceModule from "../src/approvals/service";
 import {
@@ -17,12 +21,14 @@ import {
   ApprovalRefusedError,
   type ApprovalStore,
   approvalAction,
+  approvalPreview,
   withApprovalContext,
 } from "../src/approvals/types";
 import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
 import { createHostAccessBroker } from "../src/host-access/broker";
 import { CatalogueEntryUnknownError } from "../src/plugins/store";
+import { markUntrusted } from "../src/untrusted-content";
 
 const context = {
   runId: "run",
@@ -134,7 +140,7 @@ function storeFixture() {
       const row = require(owner, id);
       if (row.action.actionDigest !== digest)
         throw new ApprovalRefusedError("The approved action has changed.");
-      if (row.status !== "approved") return false;
+      if (row.status !== "approved" || row.result !== null) return false;
       if (
         row.decision === "allow_always" &&
         !rules.some(
@@ -149,9 +155,10 @@ function storeFixture() {
       row.consumedAt = new Date();
       return true;
     },
-    saveResult: async (owner, id, result) => {
+    saveResult: async (owner, id, result, expectedStatus) => {
       const row = require(owner, id);
-      if (row.result) return false;
+      if (row.result || (expectedStatus && row.status !== expectedStatus))
+        return false;
       row.result = result;
       return true;
     },
@@ -293,6 +300,8 @@ async function subagentApprovalFixture(turnTimeoutMs?: number) {
       );
       for (const row of pending) await store.decide(owner, row.id, "deny");
     },
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return {
     store,
@@ -380,6 +389,69 @@ test("directly stopping a child interrupts its approval drain before the deadlin
   expect(fixture.trace).not.toContain("stop");
 });
 
+test("#1270, seul un reçu du bon appel Outlook consommé est affichable", () => {
+  const event = {
+    host: "outlook.office365.com",
+    id: "event-camille-1",
+  } as const;
+  const output = withEvent({ text: "Event created.", isError: false }, event);
+  const stored = { content: output.text, event: eventOf(output) };
+  const args = { subject: "Point budget", attendees: [] };
+  const card: ApprovalRecord = {
+    id: "card",
+    ownerUserId: "owner",
+    decision: "allow_once",
+    status: "completed",
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    consumedAt: new Date(),
+    completedAt: new Date(),
+    result: stored,
+    action: approvalAction({
+      ...candidate,
+      args,
+      toolRef: "microsoft-365/create_event",
+      scope: "microsoft-365",
+      target: { serverId: "microsoft-365", toolName: "create_event" },
+      continuation: {
+        ...context,
+        args,
+        toolName: "mcp__microsoft-365__create_event",
+      },
+    }),
+  };
+  expect(reviewedEvent(card)).toEqual(event);
+  const reference = { id: event.id };
+  expect(
+    reviewedEvent({ ...card, result: { ...stored, event: reference } }),
+  ).toEqual(reference);
+  expect(reviewedEvent({ ...card, status: "approved" })).toBeUndefined();
+  expect(reviewedEvent({ ...card, ownerUserId: "other" })).toBeUndefined();
+  expect(reviewedEvent({ ...card, consumedAt: null })).toBeUndefined();
+  expect(reviewedEvent({ ...card, decision: "deny" })).toBeUndefined();
+  expect(
+    reviewedEvent({ ...card, result: { ...stored, error: "incertain" } }),
+  ).toBeUndefined();
+  expect(
+    reviewedEvent({ ...card, result: { content: JSON.stringify(stored) } }),
+  ).toBeUndefined();
+  for (const change of [
+    { toolRef: "other" },
+    { scope: "other" },
+    { effect: "read" },
+    { runId: "other" },
+    { threadId: "other" },
+    { toolCallId: "other" },
+  ]) {
+    expect(
+      reviewedEvent({ ...card, action: { ...card.action, ...change } }),
+    ).toBeUndefined();
+  }
+  expect(eventOf(JSON.parse(JSON.stringify(output)))).toBeUndefined();
+  expect(eventOf({ event })).toBeUndefined();
+  expect(eventOf(withEvent({ isError: true }, event))).toBeUndefined();
+});
+
 test("personal approval forwards the exact side effect once and continues its original AG-UI tool result after service restart", async () => {
   expect(typeof serviceModule.createApprovalService).toBe("function");
   const store = storeFixture();
@@ -414,6 +486,41 @@ test("personal approval forwards the exact side effect once and continues its or
     continuation: { runId: "run", threadId: "thread", toolCallId: "call" },
     result: { content: "clicked" },
   });
+});
+
+test("une validation du sous-agent retrouve le fil source à chaque étape de la reprise", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(
+    withSourceThread("groupe", () => service.gate(candidate)),
+  ).rejects.toMatchObject({ name: "HeadlessToolSuspension" });
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("Validation absente");
+  expect(row.action.sourceThreadId).toBe("groupe");
+  await service.decide("owner", row.id, "allow_once");
+  const steps: string[] = [];
+  const step = (name: string) => {
+    steps.push(name);
+    expect(sourceThreadId()).toBe("groupe");
+  };
+  await serviceModule.createApprovalService(store).resume("owner", row.id, {
+    refusal: async () => {
+      step("porte");
+      return null;
+    },
+    validate: async () => {
+      step("validation");
+      return approvalAction(candidate);
+    },
+    execute: async () => {
+      step("exécution");
+      return "terminé";
+    },
+    continue: async () => {
+      step("reprise");
+    },
+  });
+  expect(steps).toEqual(["porte", "validation", "exécution", "reprise"]);
 });
 
 test("current authority and a changed resolved target defeat an earlier approval", async () => {
@@ -662,6 +769,439 @@ test("owner inbox exposes sanitized context and rejects another owner's decision
   });
 });
 
+for (const [serverId, toolName, origin, parent, path] of [
+  [
+    "lasuite-docs",
+    "create_document",
+    "https://docs.atlas.test",
+    "parent",
+    "/docs/",
+  ],
+  [
+    "lasuite-drive",
+    "upload_file",
+    "https://fichiers.atlas.test",
+    "folder",
+    "/explorer/items/",
+  ],
+] as const) {
+  test(`#1049 · ${serverId} propose la destination résolue de chaque homonyme avant décision uniquement`, async () => {
+    const store = storeFixture();
+    const service = serviceModule.createApprovalService(
+      store,
+      undefined,
+      undefined,
+      {
+        docsOrigin: "https://docs.atlas.test",
+        driveOrigin: "https://fichiers.atlas.test",
+      },
+    );
+    const target = {
+      serverId,
+      toolName,
+      url: `${origin}/external_api/v1.0`,
+      effect: "write",
+    };
+    const content = `${"x".repeat(2_000)}Fin du compte rendu`;
+    const open = async (
+      id: unknown,
+      destination: unknown = target,
+      resolved = true,
+    ) => {
+      const args = {
+        title: "Compte rendu",
+        content,
+        [`${parent}Id`]: id,
+        ...(resolved
+          ? {
+              [`${parent}Title`]: "Comité",
+              [`${parent}Access`]: "Deux personnes",
+            }
+          : {}),
+      };
+      return store.open(
+        approvalAction({
+          ...candidate,
+          scope: serverId,
+          toolRef: `${serverId}/${toolName}`,
+          args,
+          target: destination,
+          continuation: {
+            ...context,
+            toolCallId: crypto.randomUUID(),
+            args: { ...args, suiteDestinationUrl: "https://autre.test/" },
+          },
+        }),
+      );
+    };
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const a = await open(first);
+    const b = await open(second);
+    // Racine, ancienne demande sans lecture, faux identifiant, autre API.
+    const root = await open(null);
+    await open(first, target, false);
+    await open(`${first}/../${second}`);
+    await open(first, null);
+    await open(first, {
+      ...target,
+      url: "https://ancien.test/external_api/v1.0",
+    });
+    await open(first, { ...target, url: `${target.url}?token=secret` });
+    await open(first, { ...target, toolName: "read_file" });
+    await open(first, { ...target, serverId: "autre" });
+
+    const liens = async (s = service) =>
+      (await s.inbox("owner")).requests.flatMap(({ id, action }) =>
+        action.suiteDestinationUrl ? [[id, action.suiteDestinationUrl]] : [],
+      );
+    // #1284. Le lien du parent reste celui de la carte. Seule la création
+    // Docs sous parent montre le texte long, jamais Fichiers ni la racine.
+    const cards = (await service.inbox("owner")).requests;
+    expect(cards.find(({ id }) => id === a.id)?.action.args).toEqual(
+      serverId === "lasuite-docs"
+        ? a.action.args
+        : approvalPreview(a.action.args),
+    );
+    expect(cards.find(({ id }) => id === root.id)?.action.args).toEqual(
+      approvalPreview(root.action.args),
+    );
+    expect(await liens()).toEqual([
+      [a.id, `${origin}${path}${first}/`],
+      [b.id, `${origin}${path}${second}/`],
+    ]);
+    expect(await liens(serviceModule.createApprovalService(store))).toEqual([]);
+    expect((await service.inbox("intruder")).requests).toEqual([]);
+    expect((await store.get("owner", a.id)).action).toEqual(a.action);
+    await store.decide("owner", a.id, "deny");
+    await store.decide("owner", b.id, "allow_once");
+    expect(await liens()).toEqual([]);
+  });
+}
+
+test("#1282 · seule une création Docs confirmée sur l’instance actuelle reçoit son origine", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const service = (docsOrigin?: string) =>
+    serviceModule.createApprovalService(store, undefined, undefined, {
+      docsOrigin,
+    });
+  const target = {
+    serverId: "lasuite-docs",
+    toolName: "create_document",
+    url: `${origin}/external_api/v1.0`,
+    effect: "write",
+  };
+  const row = await store.open(
+    approvalAction({
+      ...candidate,
+      scope: target.serverId,
+      toolRef: "lasuite-docs/create_document",
+      args: { parentId: crypto.randomUUID() },
+      target,
+      continuation: { ...context, args: { docsOrigin: "https://autre.test" } },
+    }),
+  );
+  const receipt = async (instance = service(origin)) =>
+    (await instance.inbox("owner")).requests[0];
+  expect((await receipt())?.action).not.toHaveProperty("docsOrigin");
+  await store.decide("owner", row.id, "allow_once");
+  await store.consume("owner", row.id, row.action.actionDigest);
+  const success = { content: "Contenu privé du reçu" };
+  await store.saveResult("owner", row.id, success);
+  expect((await receipt())?.action).not.toHaveProperty("docsOrigin");
+  await store.finish("owner", row.id);
+  const confirmed = await receipt();
+  expect(confirmed?.action.docsOrigin).toBe(origin);
+  expect(JSON.stringify(confirmed)).not.toContain(success.content);
+  expect(JSON.stringify(confirmed)).not.toContain("https://autre.test");
+  expect((await receipt(service()))?.action).not.toHaveProperty("docsOrigin");
+  expect(
+    (await receipt(service("https://nouvelle.atlas.test")))?.action,
+  ).not.toHaveProperty("docsOrigin");
+  expect((await service(origin).inbox("intruder")).requests).toEqual([]);
+
+  const completed = await store.get("owner", row.id);
+  const { action } = completed;
+  // La racine n'a pas de parent à résoudre.
+  store.list = async () => [{ ...completed, action: { ...action, args: {} } }];
+  expect((await receipt())?.action.docsOrigin).toBe(origin);
+  // Chaque incohérence suffit, même si les autres traces du succès subsistent.
+  const changes: Partial<ApprovalRecord>[] = [
+    { decision: null },
+    { decision: "deny" },
+    { decision: "handled" },
+    { decision: "allow_always" },
+    { decision: "allow_conversation" },
+    { consumedAt: null },
+    { result: null },
+    { result: { ...success, error: "Échec" } },
+    { result: { ...success, deploymentRefusal: true } },
+    { action: { ...action, effect: "read" } },
+    { action: { ...action, scope: "autre" } },
+    { action: { ...action, toolRef: "lasuite-docs/read_document" } },
+    ...[
+      { ...target, url: `${target.url}?autre` },
+      { ...target, effect: "read" },
+      { ...target, toolName: "read_document" },
+      { ...target, serverId: "lasuite-drive" },
+    ].map((target) => ({ action: { ...action, target } })),
+  ];
+  store.list = async () =>
+    changes.map((change) => ({ ...completed, ...change }));
+  const { requests } = await service(origin).inbox("owner");
+  expect(requests).toHaveLength(changes.length);
+  for (const request of requests)
+    expect(request.action).not.toHaveProperty("docsOrigin");
+});
+
+test.each(["messagerie/send_mail", "messagerie/create_draft"])(
+  "#1286 · %s lie l'adresse à la décision et permet de refuser une ancienne carte",
+  async (toolRef) => {
+    const store = storeFixture();
+    const service = serviceModule.createApprovalService(store);
+    const action = {
+      ...candidate,
+      toolRef,
+      scope: "messagerie",
+      continuation: context,
+    };
+    const first = approvalAction({ ...action, mailSender: "A@ministere.test" });
+    const other = approvalAction({ ...action, mailSender: "a@ministere.test" });
+    expect(first.actionDigest).not.toBe(other.actionDigest);
+    const legacy = await store.open(approvalAction(action));
+    expect(
+      (await service.inbox("owner")).requests[0]?.action,
+    ).not.toHaveProperty("mailSender");
+    await expect(
+      service.decide("owner", legacy.id, "allow_once"),
+    ).rejects.toThrow();
+    expect((await service.decide("owner", legacy.id, "deny")).status).toBe(
+      "denied",
+    );
+  },
+);
+
+test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divulguer le lien", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const path = "/docs/38d0e636-d756-438b-9888-d9ba1cd21b97/";
+  const link = origin + path;
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    { docsOrigin: origin },
+  );
+  const open = async (toolRef: string, args: Record<string, unknown>) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef,
+        args,
+        target: null,
+        continuation: { ...context, toolCallId: crypto.randomUUID(), args },
+      }),
+    );
+  const draft = "messagerie/create_draft";
+  const long = await open(draft, {
+    to: ["ines@atlas.test"],
+    cc: ["marc@atlas.test"],
+    body: `${"x".repeat(2200)} ${link}?token=confidentiel`,
+  });
+  const first = await service.inbox("owner");
+  expect(first.requests[0]?.action).toMatchObject({
+    linksToDocs: true,
+    args: { to: ["ines@atlas.test"], cc: ["marc@atlas.test"] },
+  });
+  expect(JSON.stringify(first)).not.toContain(origin);
+  expect(JSON.stringify(first)).not.toContain("confidentiel");
+  expect(await service.inbox("owner")).toEqual(first);
+  expect((await service.inbox("intruder")).requests).toEqual([]);
+  expect((await store.get("owner", long.id)).action).toEqual(long.action);
+  const unconfigured = serviceModule.createApprovalService(store);
+  expect(
+    (await unconfigured.inbox("owner")).requests[0]?.action,
+  ).not.toHaveProperty("linksToDocs");
+  await store.decide("owner", long.id, "deny");
+  const reply = await open("microsoft-365/create_draft", {
+    replyToMessageId: "AB12",
+    body: `Lire (${link}#titre).`,
+  });
+  const send = await open("messagerie/send_mail", {
+    body: `Voir https://DOCS.atlas.test:443${path}?page=2`,
+  });
+  const nbsp = await open(draft, { body: `Voir\u00a0${link}\u00a0ici` });
+  const narrow = await open(draft, { body: `Voir\u202f${link}\u202fici` });
+  await open("another/create_draft", { body: link });
+  await open(draft, {
+    subject: link,
+    to: [link],
+    cc: [link],
+    linksToDocs: true,
+    body: "Bonjour",
+  });
+  for (const body of [
+    null,
+    { url: link },
+    `http://docs.atlas.test${path}`,
+    `https://docs.atlas.test.evil.test${path}`,
+    `${origin}:8443${path}`,
+    `https://user@docs.atlas.test${path}`,
+    `${link}autre`,
+    `${origin}/docs/invalide/`,
+    "https://[",
+    `https://autre.test/?url=${link}`,
+    `texte${link}`,
+    "https://autre.test/ ".repeat(1001) + link,
+    "https://autre.test/\u202f".repeat(1001) + link,
+  ])
+    await open(draft, { body });
+  const { requests } = await service.inbox("owner");
+  expect(requests.filter((r) => r.action.linksToDocs).map((r) => r.id)).toEqual(
+    [reply.id, send.id, nbsp.id, narrow.id],
+  );
+});
+
+test.each(["messagerie", "microsoft-365"])(
+  "#1151 · seul le titulaire du brouillon enregistré dans %s garde le rappel Docs",
+  async (scope) => {
+    const store = storeFixture();
+    const origin = "https://docs.atlas.test";
+    const inbox = (docsOrigin = origin, owner = "owner") =>
+      serviceModule
+        .createApprovalService(store, undefined, undefined, { docsOrigin })
+        .inbox(owner);
+    const args = {
+      body: `${"x".repeat(2200)} ${origin}/docs/${crypto.randomUUID()}/`,
+    };
+    const continuation = {
+      ...context,
+      toolName: `mcp__${scope}__create_draft`,
+      args,
+    };
+    const row = await store.open(
+      approvalAction({
+        ...candidate,
+        scope,
+        toolRef: `${scope}/create_draft`,
+        args,
+        continuation,
+        target: null,
+      }),
+    );
+    const card = async () => (await inbox()).requests[0];
+    expect((await card())?.action.linksToDocs).toBe(true);
+    await store.decide("owner", row.id, "allow_once");
+    expect((await card())?.action).not.toHaveProperty("linksToDocs");
+    await store.consume("owner", row.id, row.action.actionDigest);
+    const text = "Identifiant privé du brouillon";
+    const success = { content: markUntrusted(text, "connector result") };
+    await store.saveResult("owner", row.id, success);
+    expect((await card())?.action).not.toHaveProperty("linksToDocs");
+    await store.finish("owner", row.id);
+    const receipt = await card();
+    expect(receipt?.action.linksToDocs).toBe(true);
+    expect(await card()).toEqual(receipt);
+    expect((await inbox(origin, "intruder")).requests).toEqual([]);
+    // Changer d'instance retire le seul booléen, sans dévoiler le lien
+    // hors aperçu ni le contenu du reçu.
+    const other = (await inbox("https://autre.test")).requests[0];
+    expect(receipt).toEqual({
+      ...other,
+      action: { ...other?.action, linksToDocs: true },
+    });
+    expect(JSON.stringify(receipt)).not.toContain(origin);
+    expect(JSON.stringify(receipt)).not.toContain(text);
+
+    const completed = await store.get("owner", row.id);
+    const { action } = completed;
+    const direct = (isError: boolean) => ({
+      content: JSON.stringify({ text, isError }),
+    });
+    const changes: Partial<ApprovalRecord>[] = [
+      { decision: "deny" },
+      { decision: "handled" },
+      { consumedAt: null },
+      { ownerUserId: "other" },
+      { result: null },
+      { result: { ...success, error: "Échec" } },
+      { result: { ...success, deploymentRefusal: true } },
+      { result: { content: text } },
+      { result: { content: markUntrusted(text, "connector error") } },
+      { result: direct(true) },
+      { action: { ...action, args: { body: "Bonjour" } } },
+      { action: { ...action, actorId: "other" } },
+      { action: { ...action, scope: "other" } },
+      { action: { ...action, threadId: "other" } },
+      { action: { ...action, toolCallId: "other" } },
+      { action: { ...action, toolRef: "messagerie/send_mail" } },
+    ];
+    store.list = async () => [
+      { ...completed, decision: "allow_always", result: direct(false) },
+      { ...completed, decision: "allow_conversation" },
+      ...changes.map((change) => ({ ...completed, ...change })),
+    ];
+    const { requests } = await inbox();
+    expect(requests.map((r) => r.action.linksToDocs)).toEqual([
+      true,
+      true,
+      ...changes.map(() => undefined),
+    ]);
+  },
+);
+
+test("la boîte et la fin des reprises Grist exigent l'organisation exacte, y compris pour les anciennes cartes", async () => {
+  const store = storeFixture();
+  const open = (toolCallId: string, gristOrganizationId?: string) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef: GRIST_UPDATE,
+        scope: "grist",
+        gristOrganizationId,
+        continuation: { ...context, toolName: GRIST_UPDATE_TOOL, toolCallId },
+      }),
+    );
+  const visible = await open("accessible", "pilotage");
+  const other = await open("autre", "finances");
+  await open("ancienne");
+  await store.decide("owner", other.id, "allow_once");
+  await store.consume("owner", other.id, other.action.actionDigest);
+  await store.saveResult("owner", other.id, {
+    content: "reçu réservé aux finances",
+    gristUpdate: "confirmed",
+  });
+
+  const reads: string[] = [];
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    {
+      gristOrganizationsOf: async (owner, thread) => {
+        reads.push(`${owner}/${thread}`);
+        return ["pilotage"];
+      },
+    },
+  );
+  const { requests } = await service.inbox("owner");
+  expect(requests.map((request) => request.id)).toEqual([visible.id]);
+  expect(reads).toEqual(["owner/thread"]);
+  await service.abandon("owner", other.id, "interruption", {
+    continue: async ({ result }) => {
+      expect(result).toEqual({
+        content: GRIST_RECEIPT_UNAVAILABLE,
+        error: GRIST_RECEIPT_UNAVAILABLE,
+      });
+    },
+  });
+  expect(reads).toEqual(["owner/thread", "owner/thread"]);
+  expect((await store.get("owner", other.id)).result?.gristUpdate).toBe(
+    "confirmed",
+  );
+});
+
 test("an approved action whose re-check refuses tells the Bot and continues the conversation", async () => {
   const store = storeFixture();
   const service = serviceModule.createApprovalService(store);
@@ -862,6 +1402,32 @@ test("an approved action the deployment no longer allows is not carried out, and
   expect(stored.result?.error).toContain("Use Bots is turned off");
 });
 
+test("un refus de déploiement ne clôt pas un accord pris pendant la vérification", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  const unexpected = async () => {
+    throw new Error("La reprise doit laisser la main à l'appel en cours.");
+  };
+  await service.resume("owner", row.id, {
+    refusal: async () => {
+      expect(
+        await store.consume("owner", row.id, row.action.actionDigest),
+      ).toBe(true);
+      return "Use Bots is turned off for you.";
+    },
+    validate: unexpected,
+    execute: unexpected,
+    continue: unexpected,
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("consumed");
+  expect(stored.result).toBeNull();
+});
+
 test("a permanent failure during the re-check is an answer for the Bot, not a retry", async () => {
   const store = storeFixture();
   const service = serviceModule.createApprovalService(store);
@@ -917,6 +1483,28 @@ test("an approved action that ran out of tries tells the Bot once, across replic
   expect(continued).toHaveLength(1);
   expect(continued[0]?.result.error).toContain("could not be carried out");
   expect((await store.get("owner", row.id)).status).toBe("completed");
+});
+
+test("après consommation de l'accord, l'abandon signale un résultat inconnu", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  await expect(service.gate(candidate)).rejects.toThrow();
+  const [row] = await store.list("owner");
+  if (!row) throw new Error("missing request");
+  await service.decide("owner", row.id, "allow_once");
+  expect(await store.consume("owner", row.id, row.action.actionDigest)).toBe(
+    true,
+  );
+  const continued: unknown[] = [];
+  await service.abandon("owner", row.id, "the platform was unreachable", {
+    continue: async ({ result }) => {
+      continued.push(result);
+    },
+  });
+  const stored = await store.get("owner", row.id);
+  expect(stored.status).toBe("completed");
+  expect(stored.result?.error).toBe(serviceModule.OUTCOME_UNKNOWN);
+  expect(continued).toEqual([stored.result]);
 });
 
 test.each([
@@ -1045,3 +1633,80 @@ test.each([
     expect(typeof allowed?.complete).toBe("function");
   },
 );
+
+test("la reprise remet au modèle la seule modification Grist autorisée sans exposer celle d'un autre service", async () => {
+  for (const autorise of [true, false]) {
+    const store = storeFixture();
+    const appel = (id: string, valeur: string) => ({
+      id,
+      role: "assistant" as const,
+      toolCalls: [
+        {
+          id,
+          type: "function" as const,
+          function: {
+            name: GRIST_UPDATE_TOOL,
+            arguments: JSON.stringify({ docId: valeur }),
+          },
+        },
+      ],
+    });
+    const action = approvalAction({
+      ...candidate,
+      toolRef: GRIST_UPDATE,
+      scope: "grist",
+      gristOrganizationId: "RH",
+      continuation: {
+        ...context,
+        toolName: GRIST_UPDATE_TOOL,
+        args: { docId: "doc-actuel" },
+        messages: [
+          { id: "personne", role: "user", content: "Ma demande" },
+          appel("autre", "doc-précédent"),
+          {
+            id: "réponse",
+            role: "tool",
+            toolCallId: "autre",
+            content: "reçu-précédent",
+          },
+          appel(context.toolCallId, "doc-actuel"),
+        ],
+      },
+    });
+    const { id } = await store.open(action);
+    await store.decide("owner", id, "allow_once");
+    await store.consume("owner", id, action.actionDigest);
+    await store.saveResult("owner", id, {
+      content: "reçu-actuel",
+      gristUpdate: "confirmed",
+    });
+    const service = serviceModule.createApprovalService(
+      store,
+      undefined,
+      undefined,
+      {
+        gristOrganizationsOf: async () => (autorise ? ["RH"] : ["Autre"]),
+      },
+    );
+    const interdit = async (): Promise<never> => {
+      throw new Error("Un reçu enregistré ne se rejoue pas");
+    };
+    const suites: string[] = [];
+    await service.resume("owner", id, {
+      validate: interdit,
+      execute: interdit,
+      continue: async (suite) => {
+        suites.push(JSON.stringify(suite));
+      },
+    });
+    expect(suites).toHaveLength(1);
+    expect(suites[0]).toContain("Ma demande");
+    expect(suites[0]).not.toContain("doc-précédent");
+    expect(suites[0]).not.toContain("reçu-précédent");
+    expect(suites[0]?.includes("doc-actuel")).toBe(autorise);
+    expect(suites[0]?.includes("reçu-actuel")).toBe(autorise);
+    const saved = await store.get("owner", id);
+    expect(saved.action).toEqual(action);
+    expect(saved.result?.content).toBe("reçu-actuel");
+  }
+});

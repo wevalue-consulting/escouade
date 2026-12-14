@@ -29,6 +29,7 @@ import {
 } from "@/lib/plugins/queries";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -60,6 +61,10 @@ function entry(
 const CATALOGUE = [
   entry("notion", "Notion", "user-oauth", true),
   entry("google-drive", "Google Drive", "user-oauth", false),
+  {
+    ...entry("lasuite-docs", "Docs", "user-oauth", false),
+    docsOrigin: "https://docs.ministere.test",
+  },
   entry("exa", "Exa Search", "none", true),
   entry(
     "exa-authenticated",
@@ -239,7 +244,7 @@ describe("Connections in the personal edition", () => {
     expect(view.queryByTestId("account-google-drive")).toBeNull();
     expect(view.queryByTestId("account-exa-authenticated")).toBeNull();
     await user.click(
-      view.getByRole("button", { name: "Show 2 apps that need setup" }),
+      view.getByRole("button", { name: "Show 3 apps that need setup" }),
     );
     expect(tile(view, "google-drive")).toBeTruthy();
     expect(
@@ -344,6 +349,20 @@ describe("an app under Connections in the personal edition", () => {
   });
 });
 
+test("avant de connecter Docs, le lien ouvre l'instance sans actionner la tuile", () =>
+  dansLaLangue("fr", async () => {
+    servers = [server("lasuite-docs")];
+    const { view } = draw("team");
+    const link = await view.findByRole("link", { name: /Ouvrir Docs/ });
+    expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    expect(view.getByText(/Si vous n'avez jamais utilisé Docs/)).toBeTruthy();
+    const account = tile(view, "lasuite-docs");
+    expect(account.contains(link)).toBe(false);
+    expect(account.getAttribute("href")).toBe("/connections/lasuite-docs");
+    expect(writes).toEqual([]);
+  }));
+
 test("the team edition's Connections still lists only what an admin turned on, as your accounts", async () => {
   const { view } = draw("team");
   expect(await view.findByTestId("account-notion")).toBeTruthy();
@@ -357,3 +376,18 @@ test("the team edition's app under Connections is still only your account", asyn
   await view.findAllByText("Notion");
   expect(view.queryByText("Turned on")).toBeNull();
 });
+
+test("élision dans la liste des connexions qui demandent une clé", () =>
+  dansLaLangue("fr", async () => {
+    composio = true;
+    servers = [
+      {
+        ...server("composio-anne"),
+        title: "Anne",
+        provenance: "composio",
+        authScheme: "API_KEY",
+      },
+    ];
+    const { view } = draw("personal");
+    expect(await view.findByText("Demande une clé d'Anne")).toBeTruthy();
+  }));

@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
+import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
+import { MAX_STRING_LENGTH } from "../plugins/content-governance";
+import { longDocsPreview } from "../plugins/lasuite-docs-card";
 import {
   APPROVAL_PREVIEW_CHARS,
   type ApprovalCandidate,
@@ -32,8 +39,7 @@ import {
  *   l'action à la personne (`hand_off`) ;
  * - elle ne touche que les outils nommés : le brouillon (`create_draft`) n'est pas concerné.
  */
-export const ALWAYS_ASK_REASON =
-  "Une invitation part chez les invités dès que l'événement est créé : elle vous est soumise à chaque fois.";
+export const ALWAYS_ASK_REASON = INVITATION_REASON;
 
 export function alwaysAsks(
   candidate: Pick<ApprovalCandidate, "toolRef">,
@@ -81,7 +87,16 @@ export function notShownWholeRefusal(
   )
     return null;
   if (shownWhole(args)) return null;
-  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most 20 fields, at most 20 entries in a list and at most 4 levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
+  if (entry?.key === "lasuite-docs" && tool === "create_document") {
+    if (longDocsPreview(args)) return null;
+    return `Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ${MAX_STRING_LENGTH} UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`;
+  }
+  // #1057. Retirer folderId changerait la destination du dépôt.
+  const suite =
+    entry?.key === "lasuite-drive" && tool === "upload_file"
+      ? "Ask the person how to proceed before changing the destination or content."
+      : `Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. ${suite}`;
 }
 
 /**
@@ -90,6 +105,16 @@ export function notShownWholeRefusal(
  * secret (`hidesSecret` dans types.ts). Même contrat que {@link notShownWholeRefusal} : la personne
  * ne valide jamais ce qu'elle n'a pas pu lire, et « Autoriser une fois » n'envoie jamais en clair ce
  * que la carte cachait. Un texte long n'est pas refusé : la carte le montre en entier dans Escouade.
+ *
+ * Escouade (#482) : la phrase est écrite dans `shared/approval-outcomes.ts`, à côté de ce qu'en lit
+ * la personne (`outcomeForPerson`, colonne « Décision » du registre), et reprise ici.
+ *
+ * Escouade (#485, suite de #232) : de même, le refus d'un envoi reconnu que sa carte ne montrerait
+ * pas en entier (`shownWholeOnSendCard` dans types.ts) : plus d'éléments dans une liste, ou plus de
+ * champs, qu'elle n'en montre, ou une imbrication plus profonde. `CUT_ON_CARD` dit ces limites, lues
+ * à la même source que la carte (`shared/approval-card-limits.ts`).
  */
-export const SECRET_HIDDEN_ON_CARD =
-  "Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would hide part of it because it looks like a password, a key or a token (such as password=…, token: …, api_key=…, Bearer …, or a field named like a password, a secret or a token). Allow once would then send it in clear without the person having read it. Nothing was sent and no card was shown. Leave such values out and try again; if the person wants to share a secret or change it, tell them to do it themselves.";
+export {
+  CUT_ON_CARD,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";

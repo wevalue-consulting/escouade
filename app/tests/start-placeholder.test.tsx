@@ -159,6 +159,17 @@ test("the placeholder for a Bot named with @ is that conversation's own screen, 
     view.container.querySelector('[data-slot="conversation-header"]')
       ?.textContent,
   ).toBe("Knowledge");
+  // Escouade (#540) : the Bot's face and name above "Thinking…", where its answer will be written,
+  // and the face is thinking.
+  const speaker = await waitFor(() => {
+    const found = view.container.querySelector(
+      '[data-slot="thinking"] [data-slot="speaker"]',
+    );
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(speaker.textContent).toBe("Knowledge");
+  expect(speaker.getAttribute("data-speaker-state")).toBe("thinking");
 });
 
 test("coming back to a placeholder whose conversation now exists opens the conversation", async () => {

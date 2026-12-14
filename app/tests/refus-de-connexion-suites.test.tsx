@@ -16,6 +16,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { searchWithoutRefusal, signPageUrlFor } from "@/lib/auth/resume";
+import { locale, setLocale } from "@/lib/i18n";
 
 /**
  * Escouade (#510) : les suites de la page de connexion après un refus (PR 484).
@@ -36,7 +37,7 @@ const spy: Starter = async (...args) => {
   started.push(args);
 };
 mock.module("@/lib/auth/client", () => ({
-  providerName: () => "ProConnect",
+  providerName: realAuthClient.providerName,
   signInWith: (...args: Parameters<Starter>) => spy(...args),
   signInWithEmailDomain: (...args: Parameters<Starter>) => spy(...args),
 }));
@@ -66,11 +67,14 @@ afterAll(() => {
  * La page de connexion à cette adresse. Le routeur du test tient sa propre histoire en mémoire ;
  * la fenêtre est mise à la même adresse, comme dans le navigateur, pour lire ce que la page en fait.
  */
-function renderSignAt(entry: string, options: { ssoRequired?: boolean } = {}) {
+function renderSignAt(
+  entry: string,
+  options: { ssoRequired?: boolean; provider?: "okta" | "proconnect" } = {},
+) {
   setURL(`${ORIGIN}${entry}`);
   const queryClient = new QueryClient();
   queryClient.setQueryData(authKeys.providers(), {
-    providers: ["proconnect"],
+    providers: [options.provider ?? "proconnect"],
     sso: true,
     ssoRequired: options.ssoRequired ?? false,
   });
@@ -335,4 +339,20 @@ test("avec l'historique du navigateur, la tentative suivante efface l'alerte et 
   );
   // Le handle est toujours celui de l'adresse, encodé dans l'adresse de refus.
   expect(started.at(-1)?.[3]).toBe(`${ORIGIN}/sign?flow_id=f%201%2F2`);
+});
+
+test("l'ouverture du fournisseur Okta se lit avec une élision", async () => {
+  const langue = locale();
+  setLocale("fr");
+  try {
+    const { view, user } = renderSignAt("/sign", { provider: "okta" });
+    await user.click(
+      await view.findByRole("button", { name: "S'identifier avec Okta" }),
+    );
+    expect(
+      await view.findByRole("button", { name: "Ouverture d'Okta…" }),
+    ).toBeTruthy();
+  } finally {
+    setLocale(langue);
+  }
 });

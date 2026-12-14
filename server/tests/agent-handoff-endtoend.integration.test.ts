@@ -140,6 +140,7 @@ describe("a hop, from the tool call to the delivery", () => {
     // A different process entirely, sharing nothing but the row.
     const delivered: Array<{ work: HandoffWork; message: string }> = [];
     const runner = createHandoffRunner({
+      ecart: async () => null,
       queue: createWorkQueue(database),
       owner: `replica-${suite}`,
       sign: () => "signed",
@@ -193,6 +194,7 @@ describe("a hop, from the tool call to the delivery", () => {
       return {
         seen,
         runner: createHandoffRunner({
+          ecart: async () => null,
           queue: createWorkQueue(database),
           owner,
           sign: () => "signed",
@@ -234,6 +236,7 @@ describe("a hop, from the tool call to the delivery", () => {
     await tool?.execute({ bot: "Target", task: "have a look" });
 
     const runner = createHandoffRunner({
+      ecart: async () => null,
       queue: createWorkQueue(database),
       owner: `replica-${suite}`,
       sign: () => "signed",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { ApprovalGate } from "../src/approvals/types";
 import type { AuditEventInput, AuditStore } from "../src/audit";
 import { StaleSnapshotError } from "../src/computer/client";
 import {
@@ -233,6 +234,7 @@ async function gatewayWith(
     resetResult?: { cleared: boolean };
     locations?: ComputerLocation[];
     token?: string;
+    approvalGate?: ApprovalGate;
     /** Endpoints the computer answers differently, for the calls that have to fail. */
     routes?: Record<
       string,
@@ -249,6 +251,7 @@ async function gatewayWith(
     auditStore: store,
     policy: () => policy,
     token: options?.token,
+    ...(options?.approvalGate ? { approvalGate: options.approvalGate } : {}),
   });
   // Every test acts on refs, so the server must hold a snapshot first, exactly as the real flow does.
   await gateway.snapshot(botSeat("bot-1"));
@@ -436,6 +439,86 @@ describe("the computer gateway", () => {
       path: "config/prod.json",
     });
     expect(calls).toEqual(["readFile"]);
+  });
+
+  test("le dépôt gouverné d'un fichier envoie les octets et inscrit seulement le chemin", async () => {
+    const bytes = Uint8Array.of(0, 255, 13, 10, 128);
+    const sha256 =
+      "672098eecaca353d3dee05da38b00e81d3dede461ea74c33d9d3cea60ae9a500";
+    const { gateway, requests, rows } = await gatewayWith(PERMISSIVE, {
+      approvalGate: async () => {
+        throw new Error(
+          "La validation du poste a déjà été vérifiée par le connecteur.",
+        );
+      },
+      routes: {
+        "/files/write": async (init) => {
+          expect(new Headers(init?.headers).get("content-type")).toBe(
+            "application/octet-stream",
+          );
+          expect(
+            new Uint8Array(await new Response(init?.body).arrayBuffer()),
+          ).toEqual(bytes);
+          return Response.json({ size: 5, sha256 });
+        },
+      },
+    });
+    const result = await gateway.saveFileToComputer(
+      botSeat("bot-1"),
+      ACTOR,
+      "../note privée.CSV",
+      bytes,
+    );
+    expect(result.path).toMatch(/^import-[a-f0-9-]{36}\.csv$/);
+    expect(result).toEqual({ path: result.path, size: 5, sha256 });
+    expect(new URL(requests.at(-1)?.url ?? "").searchParams.get("path")).toBe(
+      result.path,
+    );
+    expect(rows[0]?.payload).toMatchObject({ file: result.path });
+    expect(JSON.stringify(rows)).not.toContain("privée");
+    expect(JSON.stringify(rows)).not.toContain(sha256);
+  });
+
+  test("la politique du poste et le plafond arrêtent le dépôt avant tout envoi", async () => {
+    const { gateway, calls, rows } = await gatewayWith({
+      ...PERMISSIVE,
+      deny: ['tool.name == "computer_write_file" && file.extension == "csv"'],
+    });
+    await expect(
+      gateway.saveFileToComputer(
+        botSeat("bot-1"),
+        ACTOR,
+        "budget.csv",
+        Uint8Array.of(10),
+      ),
+    ).rejects.toThrow(ActionRefusedError);
+    expect(rows[0]?.eventType).toBe("computer.action_refused");
+    await expect(
+      gateway.saveFileToComputer(
+        botSeat("bot-1"),
+        ACTOR,
+        "budget.xlsx",
+        new Uint8Array(1_000_001),
+      ),
+    ).rejects.toThrow("limite");
+    expect(calls).toEqual([]);
+  });
+
+  test("le dépôt refuse un reçu dont l'empreinte diffère", async () => {
+    const { gateway } = await gatewayWith(PERMISSIVE, {
+      routes: {
+        "/files/write": () =>
+          Response.json({ size: 1, sha256: "0".repeat(64) }),
+      },
+    });
+    await expect(
+      gateway.saveFileToComputer(
+        botSeat("bot-1"),
+        ACTOR,
+        "budget.csv",
+        Uint8Array.of(10),
+      ),
+    ).rejects.toThrow("confirmé");
   });
 
   test("a permitted write happens and is recorded by path, never by contents", async () => {

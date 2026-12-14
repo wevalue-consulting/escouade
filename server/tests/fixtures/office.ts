@@ -329,6 +329,10 @@ export type XlsxParts = {
   files?: ZipFile[];
   overrides?: string;
   mainType?: string;
+  /** Le type du classeur est déclaré par défaut pour les XML, sans surcharge pour le classeur. */
+  mainByDefault?: boolean;
+  /** Le contenu de la liste des relations à la racine du paquet. */
+  rootRelationships?: string;
   relationships?: string;
 };
 
@@ -425,6 +429,13 @@ export function xlsx(
     });
     externals.push(`<externalReference r:id="rIdX${n}"/>`);
   }
+  const mainType = parts.mainType ?? XLSX_MAIN;
+  const declaration = parts.mainByDefault
+    ? `<Default Extension="xml" ContentType="${mainType}"/>`
+    : `<Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${mainType}"/>`;
+  const rootRelationships =
+    parts.rootRelationships ??
+    `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/>`;
   const workbookPr = parts.date1904 ? '<workbookPr date1904="1"/>' : "";
   const references = externals.length
     ? `<externalReferences>${externals.join("")}</externalReferences>`
@@ -432,11 +443,11 @@ export function xlsx(
   return zip([
     {
       name: "[Content_Types].xml",
-      data: `${xmlHead}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${parts.mainType ?? XLSX_MAIN}"/>${parts.overrides ?? ""}</Types>`,
+      data: `${xmlHead}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${declaration}${parts.overrides ?? ""}</Types>`,
     },
     {
       name: "_rels/.rels",
-      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rootRelationships}</Relationships>`,
     },
     {
       name: "xl/workbook.xml",

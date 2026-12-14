@@ -151,7 +151,11 @@ export function createHeadlessComputerTools(options: {
       "computer_snapshot",
       "List fields, buttons and links with refs. Call before clicking or typing and pass the returned snapshotId with every ref. If refs are stale take a fresh snapshot.",
       noArgs,
-      async () => ({ ok: true, ...(await gateway.snapshot(seat)) }),
+      // Escouade (#845) : Arrêter interrompt l'attente de son tour derrière une frappe ou une touche.
+      async (_input, { signal }) => ({
+        ok: true,
+        ...(await gateway.snapshot(seat, signal)),
+      }),
     ),
     tool(
       "computer_screenshot",

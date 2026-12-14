@@ -22,7 +22,10 @@ const source = stripComments(
 describe("#605 : le résolveur de sièges du serveur", () => {
   test("index.ts prend celui du déploiement, que l'essai à deux comptes appelle", () => {
     expect(source).toMatch(
-      /const computerSeats = computerProvider\s*\?\s*deploymentComputerSeats\(database, computerProvider\)\s*:\s*undefined;/,
+      /const servicesEnabled = Boolean\(config\.services\?\.length\);/,
+    );
+    expect(source).toMatch(
+      /const computerSeats = computerProvider\s*\?\s*deploymentComputerSeats\(\s*database,\s*computerProvider,\s*servicesEnabled,?\s*\)\s*:\s*undefined;/,
     );
   });
 

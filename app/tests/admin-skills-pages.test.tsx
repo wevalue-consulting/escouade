@@ -28,6 +28,7 @@ import userEvent from "@testing-library/user-event";
 import { NewSkillPage } from "@/components/manage/new-skill-page";
 import { SkillPage } from "@/components/manage/skill-page";
 import { SkillsPage } from "@/components/manage/skills-page";
+import { EditSkill } from "@/components/skills/edit-skill";
 import { type PluginSkill, pluginKeys } from "@/lib/plugins/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -168,6 +169,24 @@ function renderAt(path: string) {
     </QueryClientProvider>,
   );
   return { view, router };
+}
+
+/** The edit panel of `/capabilities/skills?edit=triage`, drawn alone under a root route. */
+function renderEditSkill() {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => <EditSkill slug="triage" />,
+    }),
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
 }
 
 describe("the Skills list", () => {
@@ -319,6 +338,87 @@ describe("a skill's page", () => {
     expect(writes).toEqual([
       { method: "DELETE", path: "/api/plugins/skills/triage", body: null },
     ]);
+  });
+
+  // Escouade (#631) : sur une instance à services, les consignes d'une compétence d'une autre
+  // personne ne sont pas rendues. Pas de formulaire vide, qui les effacerait à l'enregistrement.
+  test("another person's skill whose instructions are withheld: no form, its tools, and its switches", async () => {
+    skills = [
+      skill({
+        ownerUserId: "someone-else",
+        instructions: "",
+        instructionsWithheld: true,
+        tools: ["notion/search_pages"],
+      }),
+    ];
+    const { view } = renderAt("/admin/skills/triage");
+
+    expect(
+      await view.findByText(
+        "Another person wrote this skill. You can see its title, summary and tools, but not its instructions.",
+      ),
+    ).toBeTruthy();
+    expect(view.getByText("notion/search_pages")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+    // Retirée d'un collègue IA qui la propose, oui ; posée sur un autre, non (le serveur le refuse).
+    const grace = view.getByRole("switch", {
+      name: "Grace offers Triage the inbox",
+    });
+    expect(grace.hasAttribute("data-disabled")).toBe(true);
+    expect(
+      view.getByText(
+        "Only the person who wrote it can offer it on a Bot. You can take it off.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    const ada = view.getByRole("switch", {
+      name: "Ada offers Triage the inbox",
+    });
+    expect(ada.hasAttribute("data-disabled")).toBe(false);
+    fireEvent.click(ada);
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          method: "DELETE",
+          path: "/api/plugins/grants?kind=skill&ref=triage&agentId=bot-ada",
+          body: null,
+        },
+      ]),
+    );
+  });
+
+  // Escouade (#631) : le panneau de modification (`/capabilities/skills?edit=`) a la même garde.
+  test("the edit panel shows no form for a skill whose instructions are withheld", async () => {
+    skills = [
+      skill({
+        ownerUserId: "someone-else",
+        instructions: "",
+        instructionsWithheld: true,
+      }),
+    ];
+    const view = renderEditSkill();
+
+    expect(
+      await view.findByText(
+        "Another person wrote this skill, and you can't see its instructions, so it can't be edited here.",
+      ),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
+  // Le même panneau, pour une compétence dont les consignes sont rendues : le formulaire, rempli.
+  test("the edit panel still shows the form for a skill whose instructions are shown", async () => {
+    const view = renderEditSkill();
+
+    expect(
+      await view.findByRole("button", { name: "Save changes" }),
+    ).toBeTruthy();
+    expect(
+      view.getByDisplayValue("Read my unread mail and sort it."),
+    ).toBeTruthy();
   });
 
   test("a skill that is not there says so", async () => {

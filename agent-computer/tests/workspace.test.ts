@@ -47,6 +47,35 @@ function workspace() {
 }
 
 describe("reading and writing inside the workspace", () => {
+  test("un import conserve chaque octet et refuse un nom déjà pris", async () => {
+    const ws = workspace();
+    const path = `import-${crypto.randomUUID()}.csv`;
+    const bytes = Uint8Array.of(0, 255, 13, 10, 128);
+    expect(await ws.writeImport(path, bytes)).toEqual({
+      size: 5,
+      sha256:
+        "672098eecaca353d3dee05da38b00e81d3dede461ea74c33d9d3cea60ae9a500",
+    });
+    await expect(ws.writeImport(path, Uint8Array.of(42))).rejects.toThrow();
+    expect(await readFile(join(root, path))).toEqual(Buffer.from(bytes));
+  });
+
+  test("un import refuse un lien pendant et un fichier trop grand avant publication", async () => {
+    const ws = workspace();
+    const path = `import-${crypto.randomUUID()}.csv`;
+    const cible = join(root, "autre.csv");
+    await symlink(cible, join(root, path));
+    await expect(ws.writeImport(path, Uint8Array.of(1))).rejects.toThrow(
+      WorkspacePathError,
+    );
+    expect(await Bun.file(cible).exists()).toBe(false);
+    const neuf = `import-${crypto.randomUUID()}.csv`;
+    await expect(
+      ws.writeImport(neuf, new Uint8Array(1_000_001)),
+    ).rejects.toThrow("limite");
+    expect(await Bun.file(join(root, neuf)).exists()).toBe(false);
+  });
+
   test("writes a file and reads it back", async () => {
     const ws = workspace();
     const written = await ws.write("notes.md", "# Findings\nAll good.");

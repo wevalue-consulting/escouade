@@ -5,6 +5,10 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -30,7 +34,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Streamdown } from "streamdown";
+import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
@@ -40,7 +46,8 @@ import {
   folderStepBody,
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
-import { plural, t } from "@/lib/i18n";
+import { locale, plural, t } from "@/lib/i18n";
+import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
   outcomeForPerson,
@@ -53,14 +60,19 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
+import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
+import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
   readResearchSources,
 } from "@/lib/plugins/research-results";
 import {
+  agendaForPerson,
   asText,
+  doneByYou,
   forDisplay,
+  MICROSOFT_EVENT_TOOL,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -78,7 +90,11 @@ import {
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
-import { SubtaskStep } from "./subtask-step";
+import {
+  CONSULTED_FACE,
+  etatDeLaConsultation,
+  SubtaskStep,
+} from "./subtask-step";
 import { InvalidCallBody, ToolLine } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -197,7 +213,17 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    * registry cannot say so. Never folded — not even while its answer is still on the way, or the
    * card would land inside a group and then jump out of it.
    */
-  if (name === SHOW_APP_ACCESS_TOOL) return false;
+  // #1095 : le résultat de la mise à jour doit rester visible, même
+  // entre deux lectures. Son détail vient de la carte privée du fil.
+  if (
+    name === SHOW_APP_ACCESS_TOOL ||
+    // #1049. Un refus dans Fichiers ne doit pas masquer la création dans Docs.
+    ecritureSuite(name) ||
+    name === SEND_MAIL_TOOL ||
+    name === GRIST_UPDATE_TOOL ||
+    name === GRIST_ADD_TOOL
+  )
+    return false;
   return !asksThePerson(item.result);
 }
 
@@ -249,7 +275,12 @@ function asksThePerson(result: string | undefined): boolean {
 
 /** The app a tool item draws a card for, or null when it draws none. */
 function cardApp(item: ToolItem): string | null {
-  if (item.result === undefined) return null;
+  if (
+    item.result === undefined ||
+    item.toolCall.function.name === GRIST_UPDATE_TOOL ||
+    item.toolCall.function.name === GRIST_ADD_TOOL
+  )
+    return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
     ? readConnectPrompt(answer.slice(REFUSAL_MARKER.length).trim())
@@ -297,6 +328,7 @@ type StepKind =
   | "subtask";
 
 export type StepDetails = {
+  eventCallId?: string;
   id: string;
   kind: StepKind;
   label: string;
@@ -421,6 +453,26 @@ export function stepDetailsIn(
 }
 
 function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
+  // #1181 : les étapes d'un sujet précédent ou d'une consultation n'ont
+  // pas la carte privée. Ni les arguments ni le résultat ne font foi ici.
+  const name = step.toolCall.function.name;
+  if (name === GRIST_ADD_TOOL || name === GRIST_UPDATE_TOOL)
+    return {
+      id: step.id,
+      kind: "connector",
+      label:
+        name === GRIST_ADD_TOOL
+          ? unavailableGristAddition()
+          : t(
+              "Modification dans Grist, détails indisponibles",
+              "Grist change, details unavailable",
+            ),
+      pending: false,
+      failed: false,
+      refused: false,
+      pages: 0,
+      inputs: [],
+    };
   const args = objectOf(step.toolCall.function.arguments);
   const inputs = readableInputs(step.toolCall.function.name, args);
   if (isBrowserStep(step)) {
@@ -433,14 +485,14 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...(browser.href ? { href: browser.href } : {}),
       pending: browser.pending,
       failed: browser.failed,
-      refused: false,
+      // Escouade (#722) : refusée, elle le dit (« Bloqué »), et non « Sans succès », avec sa raison.
+      refused: browser.refused,
       ...(browser.reason ? { reason: browser.reason } : {}),
       pages: browser.visited ? 1 : 0,
       inputs,
     };
   }
 
-  const name = step.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
@@ -470,7 +522,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
-  const body = refused ? outcomeForPerson(reason) : answer;
+  const body =
+    agendaForPerson(name, answer) ??
+    (refused ? outcomeForPerson(reason) : answer);
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
@@ -498,13 +552,16 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ? { output: invalid.sentence, technical: invalid.detail }
       : unfinished && answer
         ? { output: outcomeForPerson(answer) }
-        : body && !own && folderStepBody(name, body)
-          ? {
-              output: unoffered
-                ? UNOFFERED_TOOL_SENTENCE
-                : (folderStepBody(name, body) ?? ""),
-            }
-          : {}),
+        : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
+          doneByYou(answer)
+          ? { output: outcomeForPerson(answer) }
+          : body && !own && folderStepBody(name, body)
+            ? {
+                output: unoffered
+                  ? UNOFFERED_TOOL_SENTENCE
+                  : (folderStepBody(name, body) ?? ""),
+              }
+            : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
@@ -568,9 +625,13 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   return {
     ...base,
     kind: "connector",
+    ...(name === MICROSOFT_EVENT_TOOL ? { eventCallId: step.toolCall.id } : {}),
+    ...(name === MICROSOFT_EVENT_TOOL && "output" in outcome
+      ? { output: forDisplay(outcome.output), verbatim: true }
+      : {}),
     ...(detail ? { detail } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: connectorName(server, locale()),
   };
 }
 
@@ -905,12 +966,15 @@ export function StepIcon({
  *
  * The first is drawn on top. Drawn the other way, each circle's ring cuts into the icon before it,
  * and a magnifying glass with its handle cut off reads as the letter C.
+ *
+ * Escouade (#509) : exporté pour la ligne des étapes d'un sujet précédent (`sujet-separation.tsx`).
  */
-function IconStack({ kinds }: { kinds: StepKind[] }) {
+export function IconStack({ kinds }: { kinds: StepKind[] }) {
   return (
     <span aria-hidden className="flex items-center">
       {kinds.map((kind, index) => (
         <span
+          data-kind={kind}
           key={kind}
           style={{ zIndex: kinds.length - index }}
           className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
@@ -982,6 +1046,9 @@ export function StepRow({
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
    */
+  const action = step.eventCallId
+    ? { "data-action-step": step.eventCallId }
+    : {};
   const running = active && step.pending;
   const line = (
     <span className="flex min-w-0 items-center gap-2">
@@ -1018,13 +1085,13 @@ export function StepRow({
   // and what came back, which no other place in the transcript shows.
   if (step.kind === "browser" || (!step.inputs.length && !step.output))
     return (
-      <li className="min-w-0">
+      <li className="min-w-0" {...action}>
         {line}
         {reason}
       </li>
     );
   return (
-    <li className="min-w-0">
+    <li className="min-w-0" {...action}>
       <details className="tool-line min-w-0">
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
           <span
@@ -1149,6 +1216,80 @@ export function enConsultation(noms: string[], sousTaches: number): string {
       );
 }
 
+/** Escouade (#540) : un spécialiste consulté, tel que la ligne repliée le montre. */
+export type Consulte = {
+  id: string;
+  nom: string;
+  /** La graine de sa tête, prise dans la liste de la personne ; son identifiant sinon. */
+  seed: string;
+  /** Une de ses consultations est en cours. */
+  running: boolean;
+  /** Une de ses consultations a rendu une réponse. */
+  rendue: boolean;
+};
+
+/** Au plus trois têtes sur la ligne : le libellé, lui, les nomme tous. */
+const TETES_MONTREES = 3;
+
+/**
+ * Escouade (#540) : les spécialistes que montre la ligne repliée d'un groupe d'étapes, une fois
+ * chacun, dans l'ordre de leurs consultations. Une consultation refusée n'a consulté personne : elle
+ * n'a pas de tête, comme elle n'a pas de nom dans le libellé (`summarise`).
+ */
+export function consultesDe(
+  steps: readonly StepDetails[],
+  active: boolean,
+  roster: readonly { id: string; avatarSeed?: string }[] | undefined,
+): Consulte[] {
+  const parId = new Map<string, Consulte>();
+  for (const step of steps) {
+    const consultation = step.subtask?.consultation;
+    if (!consultation || step.refused) continue;
+    const cle = consultation.id.toLowerCase();
+    const running = active && step.pending;
+    const rendue = etatDeLaConsultation(step, running) === "rendue";
+    const deja = parId.get(cle);
+    if (deja) {
+      deja.running ||= running;
+      deja.rendue ||= rendue;
+      continue;
+    }
+    const seed = roster?.find(
+      (bot) => bot.id.toLowerCase() === cle,
+    )?.avatarSeed;
+    parId.set(cle, {
+      id: consultation.id,
+      nom: nomDuConsulte(step),
+      seed: seed || consultation.id,
+      running,
+      rendue,
+    });
+  }
+  return [...parId.values()];
+}
+
+/**
+ * Escouade (#540) : la tête d'un spécialiste consulté (20 px), avec son état. Il travaille tant que
+ * sa consultation est en cours ; il a fini pendant 30 secondes quand elle rend sa réponse sous vos
+ * yeux, puis il est au repos. Refusée, en échec ou arrêtée, il n'a rien fini. Rouverte plus tard, la
+ * consultation est au repos. Un spécialiste consulté n'attend jamais de validation : il rend la main
+ * (`inbox: false`).
+ */
+function TeteConsultee({ consulte }: { consulte: Consulte }) {
+  const state = useColleagueState(
+    { waiting: false, working: consulte.running },
+    { inbox: false },
+  );
+  return (
+    <ColleagueFace
+      name={consulte.nom}
+      seed={consulte.seed}
+      size={CONSULTED_FACE}
+      state={consulte.running ? "working" : consulte.rendue ? state : "idle"}
+    />
+  );
+}
+
 export function ToolActivity({
   group,
   active,
@@ -1201,13 +1342,34 @@ export function ToolActivity({
     (step) => !estUneConsultation(step),
   ).length;
   const issues = steps.filter((step) => step.failed || step.refused).length;
-  const kinds = [...new Set(steps.map((step) => step.kind))];
+  /*
+   * Escouade (#540) : la consultation se voit. La ligne porte la tête de chaque spécialiste consulté,
+   * avec son état, à la place de l'icône des sous-tâches quand toutes en sont.
+   */
+  const consultes = consulte ? consultesDe(steps, active, roster) : [];
+  const parLesTetes =
+    consultes.length > 0 &&
+    steps
+      .filter((step) => step.kind === "subtask")
+      .every((step) => estUneConsultation(step) && !step.refused);
+  const kinds = [...new Set(steps.map((step) => step.kind))].filter(
+    (kind) => !parLesTetes || kind !== "subtask",
+  );
   // The folded line draws its own steps, so a waiting approval gets its card beside it, not inside.
   return (
     <>
       <ToolLine
         bare
-        icon={<IconStack kinds={kinds} />}
+        face={
+          consultes.length > 0 ? (
+            <span className="flex items-center gap-0.5">
+              {consultes.slice(0, TETES_MONTREES).map((one) => (
+                <TeteConsultee consulte={one} key={one.id} />
+              ))}
+            </span>
+          ) : undefined
+        }
+        icon={kinds.length > 0 ? <IconStack kinds={kinds} /> : undefined}
         label={
           running && consulting.length
             ? enConsultation(consulting, working)

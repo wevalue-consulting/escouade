@@ -6,6 +6,7 @@ import {
   type CredentialStore,
 } from "../credentials";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { identityLinkChallenges, identityLinks } from "../db/schema";
 import { identityRealmLock, identityUserLock } from "./store";
 
@@ -145,6 +146,11 @@ export async function retireIdentityLinks(
  * the caller's error handling sees it. On success, the count is the accounts retired; the person's
  * Recorder connections, which end with their sign-in (recorder/sign-out.ts), are not accounts and are
  * not counted.
+ *
+ * Escouade (#559) : quand une partie échoue alors que le retrait des connecteurs a manqué des
+ * inscriptions au registre, l'échec part dans une {@link RetirementNotRecordedError}, qui porte les
+ * deux : l'échec en `cause`, et le nombre `notRecorded`. Avant, ce nombre se perdait, et
+ * l'administrateur ne voyait que l'échec. Sans inscription manquée, l'échec part tel quel.
  */
 export async function retireOwnedAccounts(retirers: {
   plugins: () => Promise<{ retired: number; notRecorded?: number }>;
@@ -178,16 +184,47 @@ export async function retireOwnedAccounts(retirers: {
       failures.push({ part: "Recorder connections", error });
     }
   }
-  if (failures.length === 1) throw failures[0]?.error;
-  if (failures.length > 1)
-    throw new AggregateError(
-      failures.map((failure) => failure.error),
-      `Retiring a removed person's accounts failed in ${failures.length} parts: ${failures
-        .map((failure) => `${failure.part}: ${messageOf(failure.error)}`)
-        .join("; ")}`,
-    );
-  return { retired, ...(notRecorded > 0 ? { notRecorded } : {}) };
+  if (failures.length === 0)
+    return { retired, ...(notRecorded > 0 ? { notRecorded } : {}) };
+  const failure =
+    failures.length === 1
+      ? failures[0]?.error
+      : new AggregateError(
+          failures.map((entry) => entry.error),
+          `Retiring a removed person's accounts failed in ${failures.length} parts: ${failures
+            .map((entry) => `${entry.part}: ${messageOf(entry.error)}`)
+            .join("; ")}`,
+        );
+  // Escouade (#559) : ce que le registre a manqué part avec l'échec, au lieu de se perdre.
+  if (notRecorded > 0)
+    throw new RetirementNotRecordedError(failure, notRecorded);
+  throw failure;
 }
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+/**
+ * Escouade (#559) : le retrait des comptes d'une personne a échoué, et le registre n'a pas pu
+ * inscrire `notRecorded` étapes du retrait de ses connecteurs, qui ont bien eu lieu.
+ *
+ * L'échec reste un échec : la route des personnes le dit comme tel (500), avec le nombre à côté, et
+ * rien n'est dit fait qui ne l'est pas. Le premier échec, ou l'AggregateError de tous, est en
+ * `cause` ; le message le nomme, avec le nombre, pour qui écrit `String(error)` au journal du
+ * serveur (le retrait par l'annuaire, `admin/controls.ts`).
+ */
+export class RetirementNotRecordedError extends Error {
+  readonly notRecorded: number;
+
+  constructor(failure: unknown, notRecorded: number) {
+    super(
+      `${messageOf(failure)} (the audit trail also missed ${notRecorded} of the connector retirements, which did happen)`,
+      { cause: failure },
+    );
+    this.name = "RetirementNotRecordedError";
+    this.notRecorded = notRecorded;
+  }
+}
+
+/*
+ * Escouade (#559) : sans la requête ni ses valeurs, comme `recordWithoutStopping` : ce message part
+ * au journal du serveur, par la route des personnes comme par le retrait de l'annuaire.
+ */
+const messageOf = (error: unknown) => reasonWithoutStatement(error);

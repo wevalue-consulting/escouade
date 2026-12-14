@@ -1,8 +1,10 @@
+import type { ApprovalCandidate } from "../approvals/types";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
 import type { ToolArgumentInspection } from "./content-governance";
+import type { SaveFileToComputer } from "./fichier-ordinateur";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
@@ -11,6 +13,7 @@ import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as messagerie from "./messagerie";
 import * as microsoftGraph from "./microsoft-graph";
+import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as searxng from "./searxng";
 
 /**
@@ -101,6 +104,12 @@ export type VendorTransport = {
   }): Promise<ListedTool[]>;
   callTool(
     connection: {
+      /** Périmètre vérifié pour la personne de cet appel. */
+      sourceService?: SourceServiceScope;
+      gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
+      gristAddScope?: ApprovalCandidate["gristAddScope"];
+      saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
       tokenHeader?: string;
@@ -119,6 +128,8 @@ export type VendorTransport = {
        * read another person's mail.
        */
       actorId?: string;
+      /** #1286. Adresse contrôlée par le transport de messagerie avant écriture. */
+      mailSender?: string;
       /** The Bot the run belongs to. A routine runs as its Bot, which is never a name a model supplies. */
       botId?: string;
       /**
@@ -199,11 +210,16 @@ export type VendorTransport = {
     toolName: string,
     args: Record<string, unknown>,
     connection: () => Promise<{
+      sourceService?: SourceServiceScope;
       url: string;
       token?: string;
       signal?: AbortSignal;
     }>,
-  ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null>;
+  ): Promise<
+    | { args: Record<string, unknown>; driveFolderDigest?: string }
+    | { refusal: string }
+    | null
+  >;
 };
 
 /**
@@ -278,6 +294,29 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   messagerie,
   "albert-collections": albertCollections,
 };
+
+/** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */
+export function refusalBeforeApprovalFor(
+  kind: TransportKind,
+  tool: string,
+  args: Record<string, unknown>,
+  connection?: {
+    url: string;
+    gristServices?: readonly string[];
+    signal?: AbortSignal;
+  },
+) {
+  if (kind === "grist" && connection) {
+    return grist.refusalBeforeApproval(
+      tool,
+      args,
+      undefined,
+      undefined,
+      connection,
+    );
+  }
+  return transportFor(kind).refusalBeforeApproval?.(tool, args);
+}
 
 /**
  * The transport for a resolved kind.

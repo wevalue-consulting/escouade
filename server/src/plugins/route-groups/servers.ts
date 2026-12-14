@@ -3,10 +3,11 @@ import { reasonWithoutStatement } from "../../db/query-failure";
 import { BROKERED_PROFILE } from "../access";
 import { disconnectRevocation } from "../account-check";
 import { brokerSentence, schemeKind } from "../broker";
-import { offeredCatalogue, summaryFor } from "../catalogue";
+import { laSuiteFor, offeredCatalogue, summaryFor } from "../catalogue";
 import { vendorSentence } from "../composio";
 import { redirectUriFor } from "../oauth";
 import { ALWAYS_ON_REFUSAL, isAlwaysOn } from "../personal-defaults";
+import { SourceServiceScopeError } from "../plugin-store/source-scopes";
 import { asAccountMode } from "../shared-accounts";
 import { asSharedUseApproval, type SharedUseApproval } from "../shared-use";
 import {
@@ -31,6 +32,44 @@ export function mountServerRoutes({
   actorEmail,
   skillActor,
 }: PluginRouteContext) {
+  routes.on(
+    ["GET", "PUT"],
+    "/servers/:id/source-services",
+    requireUser,
+    async (context) => {
+      const forbidden = requireAdmin(context);
+      if (forbidden) return forbidden;
+      const id = context.req.param("id");
+      try {
+        if (context.req.method === "PUT") {
+          const body: unknown = await context.req.json().catch(() => null);
+          if (
+            !body ||
+            typeof body !== "object" ||
+            !("toolName" in body) ||
+            (body.toolName !== null && typeof body.toolName !== "string") ||
+            !("scope" in body)
+          )
+            return context.json(
+              { error: "Indiquez la source et son périmètre." },
+              400,
+            );
+          await store.setSourceServiceScope(id, body.toolName, body.scope);
+        }
+        return context.json(await store.listSourceServiceScopes(id));
+      } catch (error) {
+        if (error instanceof CatalogueEntryUnknownError)
+          return context.json(
+            { error: "Cette application est introuvable." },
+            404,
+          );
+        if (error instanceof SourceServiceScopeError)
+          return context.json({ error: error.message }, 400);
+        throw error;
+      }
+    },
+  );
+
   /** Everything the Plugins page draws: the catalogue, what is added, and the skills. */
   routes.get("/", requireUser, async (context) =>
     context.json({
@@ -40,6 +79,10 @@ export function mountServerRoutes({
         vendor: entry.vendor,
         summary: summaryFor(entry),
         docsUrl: entry.docsUrl,
+        // Seule l'origine validée de l'instance actuelle, jamais la documentation ni une ancienne URL en base.
+        ...(entry.transport === "lasuite-docs"
+          ? { docsOrigin: laSuiteFor()?.docsOrigin }
+          : {}),
         guide: entry.guide,
         /*
          * The kind, not the whole thing. The page needs to know what to ask an administrator for;
@@ -127,7 +170,9 @@ export function mountServerRoutes({
        * the name this page shows and the parser those routes use cannot come apart.
        */
       provider: activeProvider,
-      servers: await store.listServers(),
+      servers: await store.listServers(
+        skillActor(context).isAdmin ? undefined : context.var.actor.id,
+      ),
       // Scoped: the deployment's skills plus this person's own. An administrator sees them all.
       skills: await store.listSkills(skillActor(context)),
       /*

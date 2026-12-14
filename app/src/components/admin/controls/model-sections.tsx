@@ -40,10 +40,13 @@ import { markFor } from "@/lib/marks";
 import { effortLabel } from "@/lib/models/effort";
 import {
   availableModelsQueryOptions,
+  lieuDUneEntree,
+  lieuxDesModelesQueryOptions,
   type ModelOption,
   type ModelSource,
 } from "@/lib/models/queries";
 import { ControlsSection } from "./controls-section";
+import { lieuLabel } from "./lieu-des-modeles-section";
 
 /** Who serves the models, by the name an admin knows it by. */
 const SOURCE_NAMES: Record<ModelSource, string> = {
@@ -427,6 +430,16 @@ export function AllowedModelsDialog({
     ...availableModelsQueryOptions(),
     enabled: open,
   });
+  /*
+   * Escouade (#589) : où chaque modèle est servi, et, sur un déploiement qui exige l'Union
+   * européenne, ceux qu'il refuse. Le verdict est celui du serveur (`admis`), qui refuse aussi
+   * l'enregistrement : un modèle refusé ne se coche pas, mais une entrée déjà enregistrée se décoche.
+   */
+  const lieux = useQuery({ ...lieuxDesModelesQueryOptions(), enabled: open });
+  const lieuDe = (name: string) =>
+    lieux.data ? lieuDUneEntree(name, lieux.data) : undefined;
+  const refused = (name: string) => lieuDe(name)?.admis === false;
+  const rowIds = useId();
   const [selected, setSelected] = useState<string[]>([...initial]);
   const [search, setSearch] = useState("");
   const [other, setOther] = useState("");
@@ -462,6 +475,12 @@ export function AllowedModelsDialog({
     );
   const otherName = other.trim();
   const otherValid = isModelName(other);
+  /*
+   * Escouade (#589) : un nom bien écrit, mais d'un modèle que ce déploiement refuse, n'est pas
+   * ajouté. Le refus est dit sous le champ dès l'essai d'ajout, et part dès que le nom change.
+   */
+  const otherRefusedId = useId();
+  const [otherRefused, setOtherRefused] = useState(false);
   /*
    * Escouade (#352) : Modern Web Guidance, `validate-input-after-interaction`. The browser checks the
    * name (`pattern`); the error shows only once the person is done with it (the field left after a
@@ -548,6 +567,14 @@ export function AllowedModelsDialog({
               )}
             </p>
           ) : null}
+          {lieux.data?.exigeUe ? (
+            <p className="text-muted-foreground text-sm">
+              {t(
+                "Ce déploiement exige l'Union européenne (MODELES_EN_UE=exige) : un modèle servi ailleurs, ou dont le lieu de service n'est pas connu, ne peut pas être autorisé.",
+                "This deployment requires the European Union (MODELES_EN_UE=exige): a model served elsewhere, or whose location isn't known, can't be allowed.",
+              )}
+            </p>
+          ) : null}
           {rows.length === 0 ? (
             <PageEmpty
               icon={IconSearch}
@@ -555,52 +582,74 @@ export function AllowedModelsDialog({
             />
           ) : (
             <div className="flex flex-col gap-px">
-              {rows.map((model) => (
-                <Item key={model.name} size="sm" variant="muted">
-                  {/* The same mark the composer's picker draws, or its plain model icon. */}
-                  <ItemMedia>
-                    {model.model?.vendor && markFor(model.model.vendor) ? (
-                      <HarnessMark
-                        className="size-4"
-                        id={model.model.vendor}
-                        name={model.label}
-                      />
-                    ) : (
-                      <IconCube
-                        aria-hidden
-                        className="size-4 text-muted-foreground"
-                      />
-                    )}
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>{model.label}</ItemTitle>
-                    <ItemDescription className="text-xs">
-                      <span className="font-mono">{model.name}</span>
-                      {model.name === defaultName
-                        ? t(" · par défaut", " · default")
-                        : ""}
-                      {model.model?.efforts?.length
-                        ? t(
-                            ` · Réflexion : ${model.model.efforts.map(effortLabel).join(", ")}`,
-                            ` · Thinking: ${model.model.efforts.map(effortLabel).join(", ")}`,
-                          )
-                        : ""}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Checkbox
-                      aria-label={t(
-                        `Autoriser ${model.label}`,
-                        `Allow ${model.label}`,
+              {rows.map((model, index) => {
+                const lieu = lieuDe(model.name);
+                const refuse = refused(model.name);
+                const checked = selected.includes(model.name);
+                const descriptionId = `${rowIds}-${index}`;
+                return (
+                  <Item key={model.name} size="sm" variant="muted">
+                    {/* The same mark the composer's picker draws, or its plain model icon. */}
+                    <ItemMedia>
+                      {model.model?.vendor && markFor(model.model.vendor) ? (
+                        <HarnessMark
+                          className="size-4"
+                          id={model.model.vendor}
+                          name={model.label}
+                        />
+                      ) : (
+                        <IconCube
+                          aria-hidden
+                          className="size-4 text-muted-foreground"
+                        />
                       )}
-                      checked={selected.includes(model.name)}
-                      onCheckedChange={(checked) =>
-                        toggle(model.name, checked === true)
-                      }
-                    />
-                  </ItemActions>
-                </Item>
-              ))}
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{model.label}</ItemTitle>
+                      {/* Refusé, la raison se lit en entier : elle n'est pas coupée à deux lignes. */}
+                      <ItemDescription
+                        className={
+                          refuse ? "line-clamp-none text-xs" : "text-xs"
+                        }
+                        id={descriptionId}
+                      >
+                        <span className="font-mono">{model.name}</span>
+                        {model.name === defaultName
+                          ? t(" · par défaut", " · default")
+                          : ""}
+                        {model.model?.efforts?.length
+                          ? t(
+                              ` · Réflexion : ${model.model.efforts.map(effortLabel).join(", ")}`,
+                              ` · Thinking: ${model.model.efforts.map(effortLabel).join(", ")}`,
+                            )
+                          : ""}
+                        {lieu ? ` · ${lieuLabel(lieu.lieu)}` : ""}
+                        {refuse
+                          ? t(
+                              " · Refusé : ce déploiement exige l'Union européenne",
+                              " · Refused: this deployment requires the European Union",
+                            )
+                          : ""}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <Checkbox
+                        aria-describedby={descriptionId}
+                        aria-label={t(
+                          `Autoriser ${model.label}`,
+                          `Allow ${model.label}`,
+                        )}
+                        checked={checked}
+                        // Escouade (#589) : refusé, il ne se coche pas ; déjà coché, il se décoche.
+                        disabled={refuse && !checked}
+                        onCheckedChange={(next) =>
+                          toggle(model.name, next === true)
+                        }
+                      />
+                    </ItemActions>
+                  </Item>
+                );
+              })}
             </div>
           )}
           <form
@@ -611,6 +660,10 @@ export function AllowedModelsDialog({
               // the same, and counted as the server counts.
               if (!otherValid) {
                 setOtherDone(true);
+                return;
+              }
+              if (refused(otherName)) {
+                setOtherRefused(true);
                 return;
               }
               toggle(otherName, true);
@@ -627,14 +680,19 @@ export function AllowedModelsDialog({
             </p>
             <div className="flex items-center gap-2">
               <Input
-                aria-describedby={
-                  otherInvalid ? `${otherHintId} ${otherErrorId}` : otherHintId
-                }
-                aria-invalid={otherInvalid}
+                aria-describedby={[
+                  otherHintId,
+                  ...(otherInvalid ? [otherErrorId] : []),
+                  ...(otherRefused ? [otherRefusedId] : []),
+                ].join(" ")}
+                aria-invalid={otherInvalid || otherRefused}
                 aria-label={t("Autre modèle", "Another model")}
                 className="font-mono text-xs user-invalid:border-destructive user-invalid:ring-3 user-invalid:ring-destructive/20"
                 onBlur={(event) => otherLeft(event.currentTarget.value)}
-                onChange={(event) => setOther(event.target.value)}
+                onChange={(event) => {
+                  setOther(event.target.value);
+                  setOtherRefused(false);
+                }}
                 // An add tried with a name off `pattern`, or too long: the browser's own check, which
                 // counts as done.
                 onInvalid={() => setOtherDone(true)}
@@ -654,6 +712,18 @@ export function AllowedModelsDialog({
             {otherInvalid ? (
               <p className="text-destructive text-xs" id={otherErrorId}>
                 {otherError}
+              </p>
+            ) : null}
+            {otherRefused ? (
+              <p
+                className="text-destructive text-xs"
+                id={otherRefusedId}
+                role="alert"
+              >
+                {t(
+                  "Erreur : ce déploiement n'admet que des modèles servis dans l'Union européenne. Ce modèle n'y est pas servi, ou son lieu de service n'est pas connu : il n'a pas été ajouté.",
+                  "Error: this deployment only admits models served in the European Union. This model isn't served there, or where it's served isn't known: it wasn't added.",
+                )}
               </p>
             ) : null}
             <p aria-live="polite" className="sr-only">

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { deleteChannelMutationOptions } from "@/lib/channels/mutations";
+import { leftWithoutCancellation } from "@/lib/draft-navigation";
 import { t } from "@/lib/i18n";
 
 /**
@@ -28,6 +30,7 @@ export function DeleteConversationDialog({
   name,
   onOpenChange,
   open,
+  subject = false,
 }: {
   channelId: string;
   /** Navigates away from the conversation. Only passed where it is the one on screen. */
@@ -35,6 +38,11 @@ export function DeleteConversationDialog({
   name: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /**
+   * Escouade (#505) : un sujet, la conversation de la personne avec ce collègue IA seul. Il n'a
+   * qu'une personne : la boîte ne parle pas des participants.
+   */
+  subject?: boolean;
 }) {
   const queryClient = useQueryClient();
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
@@ -45,8 +53,17 @@ export function DeleteConversationDialog({
     if (open) reset();
   }, [open, reset]);
 
+  const pending = useRef<symbol | null>(null);
+  const close = (next: boolean) => {
+    if (!next) pending.current = null;
+    onOpenChange(next);
+  };
   const confirm = async () => {
-    if (leave) await leave();
+    const attempt = Symbol();
+    pending.current = attempt;
+    const session = outboxSession();
+    if (leave && !(await leftWithoutCancellation(leave))) return;
+    if (pending.current !== attempt || session !== outboxSession()) return;
     try {
       await deleteChannel.mutateAsync(channelId);
     } catch {
@@ -57,17 +74,22 @@ export function DeleteConversationDialog({
   };
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={close} open={open}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
             {t(`Supprimer « ${name} » ?`, `Delete ${name}?`)}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              "Elle disparaît pour tous les participants à la conversation.",
-              "It disappears for everyone in the conversation.",
-            )}
+            {subject
+              ? t(
+                  "Il disparaît de vos sujets, avec ses messages.",
+                  "It disappears from your topics, with its messages.",
+                )
+              : t(
+                  "Elle disparaît pour tous les participants à la conversation.",
+                  "It disappears for everyone in the conversation.",
+                )}
           </DialogDescription>
         </DialogHeader>
         {deleteChannel.error ? (
@@ -76,7 +98,7 @@ export function DeleteConversationDialog({
           </p>
         ) : null}
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
+          <Button onClick={() => close(false)} size="sm" variant="ghost">
             {t("Annuler", "Cancel")}
           </Button>
           <Button

@@ -2,8 +2,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { type ServerWebSocket, serve } from "bun";
-import type { ConsoleMessage, Page } from "playwright";
-import { downloadHeaders } from "../../shared/file-download";
+import type { ConsoleMessage, ElementHandle, Page } from "playwright";
+import { downloadHeaders, readBytesAtMost } from "../../shared/file-download";
 import {
   isPersonBrowserId,
   RECORDER_DIR_ENV,
@@ -36,6 +36,7 @@ import {
 import { keyForOpenList } from "./dropdown-list";
 import { handleEgressPolicyRequest, startEgressFilter } from "./egress";
 import { enterText, FieldValueError } from "./enter-text";
+import { FOCUS_MOVED, focusedRefOf, holdsFocus } from "./focused-key";
 import { identity } from "./identity";
 import { createInputQueue, type InputQueue } from "./input-queue";
 import {
@@ -57,6 +58,7 @@ import {
   personMayUse,
   refusedHere,
 } from "./person-access";
+import { presserTouche, ToucheInconnueError } from "./pression-touche";
 import { createProfiles, numberFromEnv, VIEWPORT } from "./profiles";
 import { createRealBrowserHost, isRealBrowserPath } from "./real-browser";
 import {
@@ -95,6 +97,7 @@ import {
 import { startVirtualDisplay } from "./virtual-display";
 import { applyWebBotAuthPush } from "./web-bot-auth";
 import {
+  DEFAULT_WORKSPACE_LIMITS,
   WorkspaceFileError,
   WorkspaceFileNotFoundError,
   WorkspaceFileTooLargeError,
@@ -725,6 +728,27 @@ function sameAddress(live: string, opening: string, pageUrl: string): boolean {
     return new URL(live, pageUrl).href === new URL(opening).href;
   } catch {
     return false;
+  }
+}
+
+/** Combien de temps la page a pour dire si l'élément pressé a encore le focus. */
+const FOCUS_CHECK_MS = 1_000;
+
+/**
+ * Escouade (#837) : si l'élément pressé a encore le focus (`holdsFocus`, focused-key.ts). Faux quand la
+ * page ne répond pas tout de suite, ou qu'elle a changé : le serveur ne note alors rien.
+ */
+async function focusKeptBy(handle: ElementHandle): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      handle.evaluate(holdsFocus).catch(() => false),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), FOCUS_CHECK_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1510,6 +1534,10 @@ serve<StreamData & TerminalSocketData>({
           );
           return json(done);
         } catch (error) {
+          // Escouade (#997, revue de la PR 1007) : une touche que Playwright ne connaît pas est la
+          // demande à corriger, pas l'ordinateur en panne. Rien n'a été enfoncé.
+          if (error instanceof ToucheInconnueError)
+            return json({ error: error.message }, 400);
           return json({ error: describe(error, "That did not work.") }, 502);
         }
       }
@@ -1875,6 +1903,46 @@ serve<StreamData & TerminalSocketData>({
       }
 
       if (url.pathname === "/files/write" && request.method === "POST") {
+        if (
+          request.headers.get("content-type") === "application/octet-stream"
+        ) {
+          const length = request.headers.get("content-length");
+          if (length === null || !/^\d+$/.test(length))
+            return json({ error: "La taille du fichier est requise." }, 411);
+          if (Number(length) > DEFAULT_WORKSPACE_LIMITS.writeBytes)
+            return json(
+              { error: "Le fichier dépasse la limite du poste." },
+              413,
+            );
+          try {
+            const bytes = await readBytesAtMost(
+              request,
+              DEFAULT_WORKSPACE_LIMITS.writeBytes,
+            );
+            if (bytes === null)
+              return json(
+                { error: "Le fichier dépasse la limite du poste." },
+                413,
+              );
+            if (bytes.byteLength !== Number(length))
+              return json(
+                { error: "Le transfert du fichier est incomplet." },
+                400,
+              );
+            const { files } = await workspaces.for(botId);
+            return json(
+              await files.writeImport(
+                url.searchParams.get("path") ?? "",
+                bytes,
+              ),
+            );
+          } catch (error) {
+            return json(
+              { error: "Le fichier n'a pas pu être enregistré." },
+              fileStatus(error),
+            );
+          }
+        }
         const body = (await request.json().catch(() => null)) as {
           path?: unknown;
           contents?: unknown;
@@ -2020,6 +2088,11 @@ serve<StreamData & TerminalSocketData>({
           if (error instanceof FieldValueError) {
             return json({ error: error.message }, 400);
           }
+          // Escouade (#997) : une touche que Playwright ne connaît pas, refusée avant que rien ne
+          // soit enfoncé. Au collègue IA de la nommer autrement.
+          if (error instanceof ToucheInconnueError) {
+            return json({ error: error.message }, 400);
+          }
           // The element is on the page and the action could not finish: the page refused to send its
           // form, something covers the element, it is hidden or turned off, or the page is still
           // loading what the action set off. Said as that, and marked so the server does not read the
@@ -2076,6 +2149,8 @@ type ActionBody = {
   key?: unknown;
   deltaY?: unknown;
   submit?: unknown;
+  /** Escouade (#815) : pour une touche sans ref, l'élément sur lequel le serveur l'a jugée. */
+  focused?: unknown;
 };
 
 const ACTIONS = new Set(["/click", "/type", "/key", "/scroll"]);
@@ -2159,7 +2234,9 @@ async function performHumanInput(
     if (typeof body.key !== "string" || !body.key) {
       throw new Error("A key press needs a key name.");
     }
-    await target.keyboard.press(body.key);
+    // Escouade (#997) : refusée sans rien enfoncer si Playwright ne la connaît pas, et rien ne reste
+    // enfoncé après un échec, qui partirait avec la touche suivante du collègue IA.
+    await presserTouche(target.keyboard, body.key);
     return { action: "human_key", key: body.key, url: target.url() };
   }
 
@@ -2220,7 +2297,12 @@ async function performAction(
     if (body.submit === true) {
       // Enter on a dropdown whose list is open would accept the list's stale highlight over the
       // choice just typed, so it closes the list instead (dropdown-list.ts).
-      await field.press(await keyForOpenList(target, "Enter", field), acting);
+      await presserTouche(
+        target.keyboard,
+        await keyForOpenList(target, "Enter", field),
+        field,
+        acting,
+      );
     }
     // The text itself is deliberately NOT returned. It is echoed nowhere: this response is read by
     // the model and logged by the server, and a value typed into a form is exactly where a password
@@ -2241,12 +2323,55 @@ async function performAction(
     // An Enter meant for a dropdown's open list closes it, keeping the Bot's choice (dropdown-list.ts).
     if (ref) {
       const element = await resolveRef(session, target, ref, expected);
-      await element.press(
-        await keyForOpenList(target, body.key, element),
-        acting,
-      );
+      /*
+       * Escouade (#837, revue de la PR 836) : Playwright met l'élément au focus avant d'appuyer, et la
+       * touche l'y laisse ou non (Tab, une flèche dans un groupe de boutons radio, la page elle-même).
+       * Le serveur note l'élément au focus seulement s'il l'a encore après l'appui (`focusKept`) :
+       * une touche sans ref qui suit se juge alors sur lui. Lu sur l'élément saisi avant l'appui, qui
+       * répond aussitôt, faux, si la touche a changé de page.
+       */
+      const handle = await element.elementHandle({
+        timeout: ACTION_TIMEOUT_MS,
+      });
+      try {
+        await presserTouche(
+          target.keyboard,
+          await keyForOpenList(target, body.key, element),
+          element,
+          acting,
+        );
+        return {
+          action: "key",
+          key: body.key,
+          ref,
+          url: target.url(),
+          focusKept: await focusKeptBy(handle),
+        };
+      } finally {
+        await handle.dispose().catch(() => undefined);
+      }
     } else {
-      await target.keyboard.press(await keyForOpenList(target, body.key));
+      // Escouade (#815) : jugée par le serveur sur l'élément qui avait le focus, la touche n'est
+      // pressée que s'il l'a toujours ; sinon elle presserait un autre élément que celui de sa carte.
+      // Elle est pressée sur lui (revue de la PR 824) : Playwright le remet au focus juste avant,
+      // et un focus déplacé entre la vérification et l'appui ne l'envoie pas ailleurs.
+      const focused = focusedRefOf(body);
+      if (focused) {
+        const element = await resolveRef(session, target, focused, expected);
+        if (!(await element.evaluate(holdsFocus)))
+          throw new StaleSnapshotError(FOCUS_MOVED);
+        await presserTouche(
+          target.keyboard,
+          await keyForOpenList(target, body.key, element),
+          element,
+          acting,
+        );
+      } else {
+        await presserTouche(
+          target.keyboard,
+          await keyForOpenList(target, body.key),
+        );
+      }
     }
     return { action: "key", key: body.key, ref, url: target.url() };
   }

@@ -6,10 +6,11 @@ import {
   IconNotes,
   IconPlugConnected,
   IconShieldCheck,
+  IconBook,
   IconTag,
   IconTextCaption,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import type { ZodType } from "zod";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
@@ -55,6 +56,8 @@ import {
   ISOLATION_UNAVAILABLE,
   ISOLATION_WITHDRAWN,
   isolatedExplained,
+  isolatedOnServices,
+  publicComputerOnServices,
 } from "@/lib/agents/isolation";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import {
@@ -67,9 +70,15 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
-import { queryClient } from "@/query-client";
+import { teamBotsQueryOptions } from "@/lib/team-bots";
 
-type TextField = "name" | "title" | "roleDescription" | "instructions";
+type TextField =
+  | "name"
+  | "title"
+  | "roleDescription"
+  | "instructions"
+  | "ficheInstructions"
+  | "addedInstructions";
 
 const TEXT_FIELDS: {
   field: TextField;
@@ -96,6 +105,23 @@ const TEXT_FIELDS: {
     icon: IconNotes,
     multiline: true,
   },
+  /*
+   * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue a ses consignes en deux
+   * couches. Celles de la fiche, qu'une mise à jour de la fiche peut remplacer (l'écran de la mise à
+   * jour montre alors le conflit) ; celles de l'administration, qu'aucune mise à jour ne touche.
+   */
+  {
+    field: "ficheInstructions",
+    label: t("Consignes de la fiche", "Entry instructions"),
+    icon: IconBook,
+    multiline: true,
+  },
+  {
+    field: "addedInstructions",
+    label: t("Consignes ajoutées", "Added instructions"),
+    icon: IconNotes,
+    multiline: true,
+  },
 ];
 
 const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
@@ -103,14 +129,16 @@ const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
   title: agentFormSchema.shape.title,
   roleDescription: agentFormSchema.shape.roleDescription,
   instructions: agentFormSchema.shape.instructions.unwrap(),
+  ficheInstructions: agentFormSchema.shape.ficheInstructions.unwrap(),
+  addedInstructions: agentFormSchema.shape.addedInstructions.unwrap(),
 };
 
 /** Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else. */
 export function SetupSections({ agent }: { agent: AgentProfile }) {
   // One person and one shared computer: nobody to see a Bot, and no computer of its own to give it.
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  const update = useMutation(updateAgentMutationOptions(queryClient));
+  const deployment = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = deployment?.edition === "personal";
+  const update = useMutation(updateAgentMutationOptions(useQueryClient()));
   const [editing, setEditing] = useState<TextField | null>(null);
   const save = (patch: Partial<AgentFormValues>) =>
     update.mutateAsync({
@@ -124,7 +152,11 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
    * change that.
    */
   const shown = (field: TextField) =>
-    field === "title" ? shownSubtitle(agent.title) : agent[field];
+    field === "title"
+      ? shownSubtitle(agent.title)
+      : field === "ficheInstructions" || field === "addedInstructions"
+        ? (agent.catalogue?.[field] ?? "")
+        : agent[field];
   const saveText = (field: TextField, value: string) =>
     save({
       [field]:
@@ -132,9 +164,12 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
           ? agent.title
           : value,
     });
-  const fields = TEXT_FIELDS.filter(
-    ({ field }) =>
-      field !== "instructions" || typeof agent.instructions === "string",
+  const fields = TEXT_FIELDS.filter(({ field }) =>
+    field === "instructions"
+      ? typeof agent.instructions === "string"
+      : field === "ficheInstructions" || field === "addedInstructions"
+        ? agent.catalogue !== undefined
+        : true,
   );
 
   return (
@@ -157,7 +192,14 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{label}</ItemTitle>
-                  <ItemDescription>{shown(field)}</ItemDescription>
+                  <ItemDescription>
+                    {field === "addedInstructions" && !shown(field)
+                      ? t(
+                          "Aucune. Elles s'ajoutent à celles de la fiche et l'emportent sur elles.",
+                          "None. They add to the entry's and take precedence over them.",
+                        )
+                      : shown(field)}
+                  </ItemDescription>
                 </ItemContent>
                 {agent.canManage ? (
                   <ItemActions>
@@ -172,12 +214,14 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             <>
               <Separator />
               <VisibilityRow
+                servicesEnabled={deployment?.servicesEnabled}
                 agent={agent}
                 onSave={(visibility) => save({ visibility })}
               />
               <Separator />
               <IsolatedRow
                 agent={agent}
+                servicesEnabled={deployment?.servicesEnabled}
                 onSave={(isolated) => save({ isolated })}
               />
             </>
@@ -222,14 +266,34 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
 
 /** Two named choices that write on pick: no draft worth holding, so no dialog. */
 function VisibilityRow({
+  servicesEnabled,
   agent,
   onSave,
 }: {
   agent: AgentProfile;
+  servicesEnabled: boolean | undefined;
   onSave: (visibility: AgentProfile["visibility"]) => Promise<unknown>;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const description =
+    agent.visibility === "private"
+      ? t(
+          "Vous seul pouvez le voir et démarrer des conversations avec lui.",
+          "Only you can see it and start conversations with it.",
+        )
+      : t(
+          `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser.`,
+          `Everyone on ${PRODUCT} can find and use it.`,
+        );
+  const partageDuPoste =
+    agent.isolationActive && servicesEnabled !== undefined
+      ? servicesEnabled
+        ? publicComputerOnServices()
+        : agent.visibility === "private"
+          ? ISOLATED_MAKING_PUBLIC
+          : ISOLATED_PUBLIC_SHARES_LOGINS
+      : null;
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -239,25 +303,7 @@ function VisibilityRow({
         <ItemTitle>{t("Visibilité", "Visibility")}</ItemTitle>
         <ItemDescription>
           {error ??
-            (agent.visibility === "private"
-              ? agent.isolationActive
-                ? t(
-                    `Vous seul pouvez le voir et démarrer des conversations avec lui. ${ISOLATED_MAKING_PUBLIC}`,
-                    `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`,
-                  )
-                : t(
-                    "Vous seul pouvez le voir et démarrer des conversations avec lui.",
-                    "Only you can see it and start conversations with it.",
-                  )
-              : agent.isolationActive
-                ? t(
-                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
-                    `Everyone on ${PRODUCT} can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
-                  )
-                : t(
-                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser.`,
-                    `Everyone on ${PRODUCT} can find and use it.`,
-                  ))}
+            (partageDuPoste ? `${description} ${partageDuPoste}` : description)}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -324,9 +370,11 @@ function VisibilityRow({
  */
 function IsolatedRow({
   agent,
+  servicesEnabled,
   onSave,
 }: {
   agent: AgentProfile;
+  servicesEnabled?: boolean;
   onSave: (isolated: boolean) => Promise<unknown>;
 }) {
   const { data: capabilities } = useQuery(agentCapabilitiesQueryOptions());
@@ -342,6 +390,38 @@ function IsolatedRow({
     !agent.systemOwned &&
     (agent.isolated || (available && allowed));
 
+  const privateOnServices =
+    servicesEnabled === true && !isPublic && agent.mine && editable;
+  // Pour un profil privé, le motif « services » confirme déjà la publication.
+  const publications = useQuery({
+    ...teamBotsQueryOptions(),
+    enabled: privateOnServices && agent.isolationOffReason !== "services",
+  });
+  const published =
+    agent.isolationOffReason === "services" ||
+    (publications.isError
+      ? undefined
+      : publications.data?.teamBots?.some((bot) => bot.id === agent.id));
+  let effect: string | null = null;
+  if (privateOnServices && published !== false) {
+    if (published === undefined) {
+      effect = t(
+        "Si ce collègue IA est publié, les personnes admises peuvent utiliser les outils de leur ordinateur quand la case est cochée. Quand elle est décochée, seuls le propriétaire et les administrateurs gardent ces outils. Les autres membres peuvent toujours discuter avec lui.",
+        "If this Bot is published, people it is published to can use their own computer tools when Isolated is on. When it is off, only the owner and admins keep those tools. Other members can still chat with the Bot.",
+      );
+    } else {
+      effect = agent.isolated
+        ? t(
+            "Si vous décochez cette case, les personnes admises à la publication pourront toujours discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs garderont les outils de leur propre ordinateur.",
+            "If you turn this off, people this Bot is published to will still be able to chat with it. Only its owner and admins will keep their own computer tools.",
+          )
+        : t(
+            "Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
+            "Members of the publication can chat with this Bot. Currently, only you and admins can use your own computer tools. Turn this on so each member can use their own computer tools.",
+          );
+    }
+  }
+
   const summary = agent.systemOwned
     ? t(
         `Fourni avec ${PRODUCT} : il s'exécute sur l'ordinateur de la personne qui l'utilise.`,
@@ -354,12 +434,22 @@ function IsolatedRow({
           ? ISOLATION_WITHDRAWN
           : agent.isolationOffReason === "deployment"
             ? ISOLATION_GONE
-            : sharedSummary(isPublic)
+            : agent.isolationOffReason === "services"
+              ? isolatedOnServices()
+              : sharedSummary(isPublic)
       : !available
         ? ISOLATION_UNAVAILABLE
         : !allowed && agent.canManage
           ? ISOLATION_NOT_ALLOWED
           : sharedSummary(isPublic);
+
+  /*
+   * Escouade (#705) : l'alerte annonce l'échec à son apparition ; la description de la case la cite
+   * tant qu'elle est là, pour qu'une personne qui revient sur la case au clavier retrouve
+   * l'explication puis l'erreur. La tentative suivante l'efface, et la description avec.
+   */
+  const effectId = `isolation-effect-${agent.id}`;
+  const errorId = `isolation-error-${agent.id}`;
 
   return (
     <Item size="sm">
@@ -370,14 +460,21 @@ function IsolatedRow({
         <ItemTitle id={`isolated-${agent.id}`}>
           {t("Isolé", "Isolated")}
         </ItemTitle>
-        <ItemDescription className="line-clamp-none">
-          {error ?? summary}
+        <ItemDescription className="line-clamp-none" id={effectId}>
+          {summary}
+          {effect ? ` ${effect}` : ""}
         </ItemDescription>
+        {error ? (
+          <p className="text-sm text-destructive" id={errorId} role="alert">
+            {error}
+          </p>
+        ) : null}
       </ItemContent>
       <ItemActions>
         {agent.canManage && !agent.systemOwned ? (
           <Switch
             aria-labelledby={`isolated-${agent.id}`}
+            aria-describedby={error ? `${effectId} ${errorId}` : effectId}
             checked={agent.isolated}
             disabled={saving || !editable}
             onCheckedChange={async (next) => {

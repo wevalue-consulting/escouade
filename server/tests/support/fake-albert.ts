@@ -37,7 +37,8 @@
  * recherche ou la lecture d'un document répond le statut choisi. C'est ce qu'Albert fait quand
  * OpenGateRAG ne parvient pas, lui, à lire `/v1/me` : il change tout échec de cette lecture en 403
  * (`_accesscontroller.py` L30-33 d'OpenGateRAG 0.2.3, cité par la PR 326). Un faux qui refuse une
- * clé partout de la même façon ne le produit jamais : `/v1/me` la refuse d'abord, en 401.
+ * clé partout de la même façon ne le produit jamais : `/v1/me` la refuse d'abord, en 401. Document
+ * par document, `perDocument` choisit aussi le statut et l'attente avant la réponse (#340).
  *
  * Tout ce qui arrive est enregistré, y compris ce qui est refusé, pour vérifier ce qui n'a PAS été
  * appelé. Les chemins que le transport n'utilise jamais (création, modification, suppression)
@@ -69,6 +70,11 @@ export type FakeAlbertFailure = {
   documents?: number;
   /** Les seuls documents dont la lecture échoue ; absent, tous. */
   documentIds?: number[];
+  /**
+   * Le statut de la lecture de chaque document nommé, et l'attente avant sa réponse (#340) : pour
+   * faire répondre plusieurs documents dans l'ordre voulu. L'emporte sur `documents`.
+   */
+  perDocument?: Record<number, { status: number; delayMs?: number }>;
 };
 
 export type FakeAlbertAccount = { id: number; key: string; email: string };
@@ -249,6 +255,11 @@ export function startFakeAlbert(input: {
 
       const documentId = path.match(DOCUMENT_PATH)?.[1];
       if (request.method === "GET" && documentId) {
+        const own = failure?.perDocument?.[Number(documentId)];
+        if (own) {
+          if (own.delayMs) await Bun.sleep(own.delayMs);
+          return failed(own.status);
+        }
         if (
           failure?.documents !== undefined &&
           (failure.documentIds?.includes(Number(documentId)) ?? true)

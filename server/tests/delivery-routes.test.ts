@@ -60,6 +60,7 @@ function fixture(
       target?: unknown;
       notionDestination?: unknown;
       effect?: string;
+      mailSender?: string;
       actionDigest?: string;
     };
     /** Escouade (#511) : the person's other requests, as the store lists them. */
@@ -69,6 +70,8 @@ function fixture(
      * the 100 it lists (`servedLike`). Absent, the store has no such lookup.
      */
     servedLike?: unknown[];
+    /** Escouade (#430) : l'adresse d'OpenTag pour l'envoi après coup (`OPENTAG_URL`). */
+    opentagUrl?: string;
   } = {},
 ) {
   const binding = options.bound || bound;
@@ -156,7 +159,10 @@ function fixture(
       ownerUserId === "owner"
         ? { ownerUserId, channelId, agentId, threadId: "canonical" }
         : null,
-    slack: createOpenTagTransport({ secret: SECRET }),
+    slack: createOpenTagTransport({
+      secret: SECRET,
+      ...(options.opentagUrl ? { url: options.opentagUrl } : {}),
+    }),
     ingestSlack: async (event) => {
       calls.push({ trigger: event });
       return { matched: 0, deliveries: [] };
@@ -735,6 +741,68 @@ test("in a conversation others may read, the answer goes to the owner privately"
     expect(sent[0]?.text).toBe("Your salary review is attached.");
   }
 });
+
+/*
+ * Escouade (#430, spec 14 §6) : un message envoyé pendant un tour est accusé tout de suite. L'accusé
+ * dit où arrivera la réponse ; sans envoi après coup configuré, il dit de la lire dans le produit.
+ */
+test.each([
+  {
+    cas: "envoi après coup configuré, message direct",
+    opentagUrl: "https://opentag.test",
+    replyHere: true,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini, et sa réponse arrivera ici.",
+  },
+  {
+    cas: "envoi après coup configuré, conversation que d'autres lisent",
+    opentagUrl: "https://opentag.test",
+    replyHere: true,
+    conversation: { id: "C0123456789", kind: "channel" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini, et sa réponse vous arrivera en message direct.",
+  },
+  {
+    cas: "sans envoi après coup configuré",
+    replyHere: true,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans Escouade.",
+  },
+  {
+    cas: "les préférences de la personne gardent les réponses hors de Slack",
+    opentagUrl: "https://opentag.test",
+    replyHere: false,
+    conversation: { id: "D0123456789", kind: "im" },
+    attendu:
+      "Research Bot travaille encore sur autre chose. Votre message attend qu'il ait fini. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans Escouade.",
+  },
+])(
+  "#430 : un message pendant un tour est accusé ($cas)",
+  async ({ opentagUrl, replyHere, conversation, attendu }) => {
+    const f = fixture({
+      ...(opentagUrl ? { opentagUrl } : {}),
+      converse: { kind: "queued", binding: bound, inboxId: "in1", replyHere },
+    });
+    const result = await run(f, {
+      context: [sender("slack:T1:U1", conversation)],
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          content: "<@UBOT> plutôt le fichier de mars",
+        },
+      ],
+    });
+    expect(said(result.events)).toBe(attendu);
+    expect(result.events.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
+    // Rien ne part maintenant : la réponse suivra le tour du message, par l'envoi après coup.
+    expect(f.calls.filter((c) => (c as { notify?: unknown }).notify)).toEqual(
+      [],
+    );
+  },
+);
 test("verified Slack events feed the owners' triggers once, and observe-only runs stay quiet", async () => {
   const f = fixture();
   await run(f, {
@@ -968,6 +1036,36 @@ test("Escouade : les autres validations se disent dans la langue du message qui 
   );
   expect(said(result.events)).not.toContain("more approval request");
 });
+test.each(["send_mail", "create_draft"])(
+  "#1286 · %s se décide sur la carte privée, y compris depuis un ancien bouton",
+  async (tool) => {
+    const mailSender = "secretariat@ministere.test";
+    for (const known of [true, false]) {
+      const f = waitingOn({
+        action: {
+          toolRef: `messagerie/${tool}`,
+          scope: "messagerie",
+          args: {
+            to: ["destinataire@ministere.test"],
+            subject: "Objet",
+            body: "Texte",
+          },
+          ...(known ? { mailSender } : {}),
+        },
+      });
+      const result = await asked(f);
+      expect(interruptOf(result)).toBeUndefined();
+      expect(said(result.events)).toContain("décidez dans Escouade");
+      expect(JSON.stringify(result.events)).not.toContain(mailSender);
+      await answer(f, { confirmed: true, by: "slack:T1:U1" });
+      await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+      expect(f.decisions).toEqual([]);
+      await answer(f, { confirmed: false, by: "slack:T1:U1" });
+      expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+    }
+  },
+);
+
 test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas en carte (#104)", async () => {
   const action = (content: string) => ({
     toolRef: "lasuite-docs/create_document",
@@ -1361,6 +1459,127 @@ test("a click waiting in Slack is named in words, with no tool id or page handle
   expect(JSON.stringify([asked.events, denied.events])).not.toMatch(
     /computer_click|snapshotId|f3e43/,
   );
+});
+
+/*
+ * Escouade (#819) : un lien suivi (`computer_click` sur un lien vers une autre page, jugé comme
+ * `computer_navigate`) montre dans Slack et Teams l'adresse qu'il ouvrira, tirée de sa cible, comme
+ * la carte d'Escouade, et masquée par le même aperçu. Son appel ne porte que `ref` et `snapshotId` :
+ * la carte n'avait aucune ligne. Fermée (la carte d'un contenu tiers, `outsideContentAsks`), elle ne
+ * s'autorise d'ici que si l'adresse y tient en entier.
+ */
+const followedLink = (pageUrl: string) => ({
+  toolRef: "computer_navigate",
+  scope: "achats.example.test",
+  effect: "read",
+  args: { ref: "e7", snapshotId: 3 },
+  target: {
+    pageUrl,
+    element: { ref: "e7", role: "link", name: "PO 102", type: "" },
+    snapshotId: 3,
+  },
+});
+const OUTSIDE_CONTENT: ApprovalPolicyOutcome = {
+  behaviour: "ask",
+  source: "safety",
+  closed: true,
+  reason:
+    "Ce collègue IA a lu un contenu tiers dans cette conversation (courriel, page ou fichier reçu). Il veut maintenant lire achats.example.test, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu. Cette lecture vous est soumise.",
+};
+const fieldsOf = (result: Awaited<ReturnType<typeof run>>) =>
+  interruptOf(result)?.value.__copilotkit_interrupt_value__.args.fields;
+test("Escouade (#819) : la carte Slack d'un lien suivi montre l'adresse qu'il ouvrira, sans les poignées du clic", async () => {
+  const address = "https://achats.example.test/commandes/102";
+  const result = await asked(waitingOn({ action: followedLink(address) }));
+  expect(
+    interruptOf(result)?.value.__copilotkit_interrupt_value__.args,
+  ).toMatchObject({
+    action: "Research Bot wants to open a page on achats.example.test",
+    fields: [{ label: "URL", value: address }],
+  });
+  expect(JSON.stringify(interruptOf(result))).not.toMatch(/snapshotId|"e7"/);
+  // Une navigation demandée par le modèle porte déjà son adresse : une seule ligne.
+  const byModel = await asked(
+    waitingOn({
+      action: {
+        toolRef: "computer_navigate",
+        scope: "achats.example.test",
+        args: { url: address },
+        target: { pageUrl: address },
+      },
+    }),
+  );
+  expect(fieldsOf(byModel)).toEqual([{ label: "URL", value: address }]);
+  // Une carte ordinaire, même longue, y arrive comme avant : l'adresse coupée et marquée « … ».
+  const long = await asked(
+    waitingOn({ action: followedLink(`${address}?suivi=${"a".repeat(400)}`) }),
+  );
+  const [field] = fieldsOf(long);
+  expect(field.label).toBe("URL");
+  expect(field.value).toHaveLength(300);
+  expect(field.value.startsWith(`${address}?suivi=`)).toBe(true);
+  expect(field.value.endsWith("…")).toBe(true);
+});
+test("Escouade (#819) : l'adresse d'un lien suivi est masquée sur la carte Slack comme sur toute carte", async () => {
+  const result = await asked(
+    waitingOn({
+      action: followedLink(
+        "https://achats.example.test/desinscription?token=zq81x9t4kd02",
+      ),
+    }),
+  );
+  expect(fieldsOf(result)).toEqual([
+    {
+      label: "URL",
+      value: "https://achats.example.test/desinscription?token=[private value]",
+    },
+  ]);
+  expect(JSON.stringify(result.events)).not.toContain("zq81x9t4kd02");
+});
+test("Escouade (#819) : fermée, la carte d'un lien suivi ne s'autorise depuis Slack que si son adresse y tient en entier", async () => {
+  const long = waitingOn({
+    policy: OUTSIDE_CONTENT,
+    action: followedLink(
+      `https://achats.example.test/commandes/102?suivi=${"a".repeat(300)}`,
+    ),
+  });
+  const longAsked = await asked(long);
+  expect(interruptOf(longAsked)).toBeUndefined();
+  expect(said(longAsked.events)).toContain(
+    "Research Bot attend votre validation pour une action que cette messagerie ne peut pas montrer en entier",
+  );
+  // Une carte plus ancienne ne l'autorise pas non plus ; la refuser reste possible.
+  await answer(long, { confirmed: true, by: "slack:T1:U1" });
+  expect(long.decisions).toEqual([]);
+  await answer(long, { confirmed: false, by: "slack:T1:U1" });
+  expect(long.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+
+  // Une adresse que la carte masquerait : de même.
+  const hidden = await asked(
+    waitingOn({
+      policy: OUTSIDE_CONTENT,
+      action: followedLink(
+        "https://achats.example.test/desinscription?token=zq81x9t4kd02",
+      ),
+    }),
+  );
+  expect(interruptOf(hidden)).toBeUndefined();
+
+  // Une adresse qui tient sur la carte y arrive, sans « Toujours ».
+  const short = await asked(
+    waitingOn({
+      policy: OUTSIDE_CONTENT,
+      action: followedLink("https://achats.example.test/commandes/102"),
+    }),
+  );
+  expect(
+    interruptOf(short)?.value.__copilotkit_interrupt_value__.args,
+  ).toMatchObject({
+    fields: [
+      { label: "URL", value: "https://achats.example.test/commandes/102" },
+    ],
+    allow_always: false,
+  });
 });
 test("SMS STOP and START record opt-out without a turn or a second reply", async () => {
   const f = fixture();

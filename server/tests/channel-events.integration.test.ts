@@ -15,6 +15,7 @@ import {
   ChannelPackageOwnedError,
   createChannelStore,
 } from "../src/channels/routes";
+import { subscribeChannelSocket } from "../src/channels/socket";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
 import {
@@ -22,8 +23,8 @@ import {
   agents,
   channelMemberships,
   channels,
-  deploymentPackages,
   channelThreads,
+  deploymentPackages,
   users,
 } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -131,6 +132,79 @@ describe("channel event hub", () => {
 
     expect(() => hub.deliver(event())).not.toThrow();
     expect(healthy).toHaveLength(1);
+  });
+});
+
+describe("#1265 : remise des événements à la session d'ouverture", () => {
+  function connexion(maySend: () => Promise<boolean>) {
+    const hub = createChannelEventHub();
+    const recus: string[] = [];
+    const fin = Promise.withResolvers<number>();
+    const detacher = subscribeChannelSocket(
+      hub,
+      "user-1",
+      {
+        send: (text) => recus.push(JSON.parse(text).channelId),
+        close: fin.resolve,
+      },
+      maySend,
+    );
+    const publier = (channelId: string) => hub.deliver(event({ channelId }));
+    return { hub, recus, detacher, publier, fin: fin.promise };
+  }
+
+  test("une seule lecture par rafale, jamais réutilisée pour les trames arrivées pendant la lecture", async () => {
+    const premiere = Promise.withResolvers<boolean>();
+    let lectures = 0;
+    const fil = connexion(async () => ++lectures === 1 && premiere.promise);
+    for (let i = 0; i < 50; i++) fil.publier(String(i));
+    await Promise.resolve();
+    expect(lectures).toBe(1);
+    for (let i = 50; i < 100; i++) fil.publier(String(i));
+    await Promise.resolve();
+    expect(lectures).toBe(1);
+    expect(fil.recus).toEqual([]);
+    premiere.resolve(true);
+    expect(await fil.fin).toBe(4401);
+    expect(fil.recus).toEqual(Array.from({ length: 50 }, (_, i) => String(i)));
+    expect(lectures).toBe(2);
+    expect(fil.hub.connectionCount("user-1")).toBe(0);
+  });
+
+  test("une panne ferme la connexion sans annonce de déconnexion du compte", async () => {
+    const fil = connexion(async () => {
+      throw new Error("lecture impossible");
+    });
+    fil.publier("titre");
+    expect(await fil.fin).toBe(1011);
+    expect(fil.recus).toEqual([]);
+    expect(fil.hub.connectionCount("user-1")).toBe(0);
+  });
+
+  test("une fermeture pendant la lecture écarte aussi le lot déjà pris", async () => {
+    const lecture = Promise.withResolvers<boolean>();
+    const fil = connexion(() => lecture.promise);
+    fil.publier("un");
+    await Promise.resolve();
+    fil.publier("deux");
+    fil.detacher();
+    lecture.resolve(true);
+    await Promise.resolve();
+    expect(fil.recus).toEqual([]);
+    expect(fil.hub.connectionCount("user-1")).toBe(0);
+  });
+
+  test("la file reste bornée si la lecture ne répond plus", async () => {
+    const lecture = Promise.withResolvers<boolean>();
+    const fil = connexion(() => lecture.promise);
+    fil.publier("un");
+    await Promise.resolve();
+    for (let i = 0; i < 129; i++) fil.publier(String(i));
+    expect(await fil.fin).toBe(1013);
+    lecture.resolve(true);
+    await Promise.resolve();
+    expect(fil.recus).toEqual([]);
+    expect(fil.hub.connectionCount("user-1")).toBe(0);
   });
 });
 

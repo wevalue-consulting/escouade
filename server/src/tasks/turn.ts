@@ -82,6 +82,12 @@ export type TaskTurn = (
  */
 export function createTaskTurn(deps: {
   channels: Pick<ChannelStore, "recordActivity" | "signalBusy">;
+  /**
+   * Escouade (#427) : retire ce tour de l'état « travaille » que garde la file des messages, sans
+   * rien annoncer (`forgetTurn` de `channels/file-d-attente.ts`). Pour un tour refusé par le verrou,
+   * qui ne dit pas « a fini » pour ne pas éteindre le point de l'autre tour (#512).
+   */
+  forgetTurn?: (threadId: string, turn: string) => Promise<void>;
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
   /** The approval continuation runner, so a write the Bot tries is held for the person. */
   runTurn: TurnRunner;
@@ -99,7 +105,8 @@ export function createTaskTurn(deps: {
       );
     if (!input.askSaid)
       await record(input.text, null, `${input.askId}${ASK_LINE}`);
-    await deps.channels.signalBusy(scope.threadId, true).catch(() => {});
+    const turn = `tache:${input.runId}`;
+    await deps.channels.signalBusy(scope.threadId, true, turn).catch(() => {});
     /*
      * Escouade (#512) : refusé par le verrou, le tour n'a rien fait, et la conversation est à un
      * autre tour. Son point « au travail » est le sien : ce tour-ci ne l'éteint pas en partant.
@@ -172,7 +179,11 @@ export function createTaskTurn(deps: {
       await record(error.message, scope.agentId, `${input.runId}:waiting`);
     } finally {
       if (!conversationTenue)
-        await deps.channels.signalBusy(scope.threadId, false).catch(() => {});
+        await deps.channels
+          .signalBusy(scope.threadId, false, turn)
+          .catch(() => {});
+      // Escouade (#427) : refusé, il retire quand même son propre tour de la file, et seulement lui.
+      else await deps.forgetTurn?.(scope.threadId, turn).catch(() => {});
     }
   };
 }

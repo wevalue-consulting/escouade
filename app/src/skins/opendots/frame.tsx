@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ComputerUnavailable } from "@/components/computer/computer-unavailable";
 import { NavigationTarget } from "@/components/layout/navigation-target";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -44,13 +45,14 @@ import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { computerDrivable } from "@/lib/copilot/computer-available";
 import { appConfig } from "@/lib/generated/application-config";
 import { type NavigationItem, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { ComputerPane } from "./computer-pane";
 import { CoworkerPersona } from "./persona";
-import { botName, type Place, usePlace } from "./place";
+import { type Place, usePlace } from "./place";
 import { IconAction, initialsOf, OpenDotsSidebar } from "./sidebar";
 
 /** The rail's square buttons: 36px, borderless, a grey glyph that darkens on hover. */
@@ -269,7 +271,10 @@ function Topbar({
   onToggleComputer: () => void;
 }) {
   const agents = useQuery(agentListQueryOptions());
-  const name = botName(agents.data, place.botId);
+  const bot = agents.data?.find((candidate) => candidate.id === place.botId);
+  const name = bot?.name;
+  const computerRefused =
+    place.ownsWatch && bot !== undefined && !computerDrivable(bot);
   return (
     <header
       data-opendots-chrome
@@ -314,17 +319,26 @@ function Topbar({
         {place.botId && name ? (
           <PauseControl botId={place.botId} name={name} />
         ) : null}
-        <IconAction
-          aria-expanded={computerOpen}
-          className={cn(
-            "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
-            computerOpen && "bg-(--opendots-tab) text-foreground",
-          )}
-          label={computerOpen ? "Hide computer" : "Show computer"}
-          onClick={onToggleComputer}
-        >
-          <IconDeviceDesktop />
-        </IconAction>
+        {place.ownsWatch && bot?.canUseComputer === false ? (
+          <ComputerUnavailable />
+        ) : (
+          <IconAction
+            disabled={computerRefused}
+            aria-expanded={computerOpen && !computerRefused}
+            className={cn(
+              "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
+              computerOpen && "bg-(--opendots-tab) text-foreground",
+            )}
+            label={
+              computerOpen && !computerRefused
+                ? "Hide computer"
+                : "Show computer"
+            }
+            onClick={onToggleComputer}
+          >
+            <IconDeviceDesktop />
+          </IconAction>
+        )}
       </div>
     </header>
   );

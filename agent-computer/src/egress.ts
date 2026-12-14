@@ -274,6 +274,27 @@ function normalizeHost(host: string): string {
     .replace(/^\[|\]$/g, "");
 }
 
+/** Escouade (#1000) : une étiquette d'un nom d'hôte, de 1 à 63 octets. */
+const HOST_LABEL = /^[A-Za-z0-9_-]{1,63}$/;
+
+/**
+ * Escouade (#1000) : vrai quand `host` s'écrit comme un nom d'hôte, un point final mis à part : des
+ * étiquettes de 1 à 63 octets séparées par un point, faites de lettres ASCII, de chiffres, de tirets
+ * ou de soulignés (ceux des services Docker Compose), 253 octets au plus en tout (RFC 1035, § 2.3.4).
+ * Les longueurs se comptent en caractères : seuls des caractères ASCII passent, un octet chacun.
+ * Un octet nul, un caractère de contrôle, une espace, une étiquette vide ou trop longue n'en font pas
+ * un : le filtre et le mandataire de sortie ne jugent, ne résolvent, ne joignent et n'écrivent au
+ * journal aucun nom qui ne s'écrit pas ainsi. Une adresse IPv4 s'écrit aussi ainsi : `isIP` la lit
+ * d'abord.
+ */
+export function isHostName(host: string): boolean {
+  const name = host.endsWith(".") ? host.slice(0, -1) : host;
+  return (
+    name.length <= 253 &&
+    name.split(".").every((label) => HOST_LABEL.test(label))
+  );
+}
+
 function parseCidr(
   value: string,
 ): { address: string; prefix: number; family: "ipv4" | "ipv6" } | null {
@@ -782,6 +803,37 @@ export function egressDecision(
   };
 }
 
+/**
+ * Escouade (#982) : le refus qu'une politique oppose à un nom quelles que soient ses adresses, ou null
+ * quand ses adresses peuvent encore décider. La même règle que {@link egressDecision}, jugée sans
+ * adresse : seule une règle de plage qui couvre ce port peut admettre un nom par ses adresses, et ni
+ * sous `deny_all`, ni pour un nom qui désigne un service refusé de la politique. Rien d'autre ne
+ * dépend des adresses : l'écriture du nom, son port et le mode décident seuls. Une adresse écrite en
+ * chiffres n'a rien à résoudre : null.
+ *
+ * Le mandataire de sortie juge ainsi un nom avant de le résoudre (`judgeNamesBeforeResolving`) : un
+ * nom refusé ici ne part pas en requête DNS. Un nom qui passe est résolu, et ses adresses sont jugées
+ * comme avant.
+ */
+export function refusalBeforeResolution(
+  policy: EgressPolicy,
+  hostInput: string,
+  port: number,
+  audience: EgressAudience = "bot",
+): EgressDecision | null {
+  const host = normalizeHost(hostInput);
+  if (isIP(host) !== 0) return null;
+  const decision = egressDecision(policy, hostInput, port, [], audience);
+  if (decision.allowed) return null;
+  const admissibleByItsAddresses =
+    policy.mode !== "deny_all" &&
+    !reachesRefusedService(policy, host, [], []) &&
+    policy.rules.some(
+      (rule) => rule.type === "cidr" && portsMatch(rule.ports, port),
+    );
+  return admissibleByItsAddresses ? null : decision;
+}
+
 /** True when deciding needs the host's addresses: a name, and at least one IP-range rule. */
 export function needsResolution(policy: EgressPolicy, host: string): boolean {
   return (
@@ -922,6 +974,7 @@ async function decide(
   host: string,
   port: number,
   direct: boolean,
+  namesFirst = false,
 ): Promise<EgressDecision & { addresses?: string[] }> {
   const judging = policiesFor(botId);
   if (judging === "refuse") {
@@ -934,6 +987,19 @@ async function decide(
     botId,
     judging.map(([owner]) => owner),
   );
+  /*
+   * Escouade (#982) : le mandataire de sortie juge le nom avant toute résolution, la sienne comme
+   * celle des services refusés. Un nom qu'une politique refuse quelles que soient ses adresses est
+   * refusé ici, sans requête DNS : sinon une commande ferait partir au DNS un nom de son choix, et une
+   * donnée avec lui, quelle que soit la liste. La décision ne change pas : un nom qui passe est résolu
+   * et jugé plus bas, comme avant.
+   */
+  if (namesFirst) {
+    for (const [, policy] of judging) {
+      const refusal = refusalBeforeResolution(policy, host, port, audience);
+      if (refusal) return refusal;
+    }
+  }
   let resolved: string[] = [];
   /*
    * Resolved whenever this filter makes the connection itself, so the address checked is the
@@ -1151,6 +1217,46 @@ function refuse(socket: Socket, reason: string) {
   );
 }
 
+/** Escouade (#1000) : une requête que le filtre n'a pas pu lire ou juger jusqu'au bout. */
+const UNREADABLE = "This proxy request could not be read.";
+
+/** Escouade (#1000) : une cible qui ne nomme ni un hôte ni un port qu'on puisse joindre. */
+const UNREADABLE_TARGET =
+  "A proxy request names a host (a host name or an IP address, IPv6 in brackets) and a port from 1 to 65535.";
+
+/** Escouade (#1000) : un CONNECT illisible, refusé sans rien juger, résoudre ni joindre. */
+function refuseUnreadable(socket: Socket, reason: string) {
+  socket.end(
+    `HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain\r\nconnection: close\r\ncontent-length: ${Buffer.byteLength(reason)}\r\n\r\n${reason}`,
+  );
+}
+
+/**
+ * Escouade (#1000) : répondre `status` à une requête en clair, ou fermer sa connexion si une réponse
+ * est déjà partie ou ne peut pas s'écrire. Ne lève jamais : elle sert là où une erreur n'aurait plus
+ * personne pour la rattraper.
+ */
+function answerOrClose(
+  response: import("node:http").ServerResponse,
+  status: number,
+  body: string,
+) {
+  if (!response.headersSent) {
+    try {
+      response
+        .writeHead(status, {
+          "content-type": "text/plain",
+          connection: "close",
+        })
+        .end(body);
+      return;
+    } catch {
+      // Plus rien à répondre : la connexion est fermée, plus bas.
+    }
+  }
+  response.destroy();
+}
+
 /**
  * The answer a browser's listener gives a connection without its credentials: a 407, the one thing
  * that makes Chromium send the proxy credentials it was launched with. It sends them only when asked,
@@ -1201,22 +1307,37 @@ function tunnel(
     );
   });
   let head = Buffer.alloc(0);
+  /*
+   * Escouade (#1000) : le tunnel aboutit ou échoue, une fois. Un proxy amont qui fermait sans répondre
+   * laissait le CONNECT sans réponse, jusqu'à ce que le client renonce. Une fois le tunnel ouvert, sa
+   * fermeture ou une erreur sont à l'appelant (`onReady`).
+   */
+  let settled = false;
+  const fail = (error: Error) => {
+    if (settled) return;
+    settled = true;
+    socket.destroy();
+    onError(error);
+  };
   const onData = (chunk: Buffer) => {
     head = Buffer.concat([head, chunk]);
     const end = head.indexOf("\r\n\r\n");
     if (end === -1) return;
     socket.off("data", onData);
     if (!/^HTTP\/1\.[01] 200/.test(head.subarray(0, end).toString())) {
-      socket.destroy();
-      onError(new Error("The upstream proxy refused the tunnel."));
+      fail(new Error("The upstream proxy refused the tunnel."));
       return;
     }
+    settled = true;
     const rest = head.subarray(end + 4);
     if (rest.length > 0) socket.unshift(rest);
     onReady(socket);
   };
   socket.on("data", onData);
-  socket.once("error", onError);
+  socket.on("error", fail);
+  socket.once("close", () =>
+    fail(new Error("The upstream proxy closed without answering the tunnel.")),
+  );
 }
 
 export type EgressFilterOptions = {
@@ -1254,6 +1375,15 @@ export type EgressFilterOptions = {
     port: number;
     addresses: readonly string[];
   }) => string | null;
+  /**
+   * Escouade (#982) : juger un nom avant de le résoudre, sur toutes les voies du filtre (CONNECT, HTTP
+   * en adresse absolue, l'un et l'autre derrière un proxy amont). Un nom que la politique refuse
+   * quelles que soient ses adresses (`refusalBeforeResolution`) est refusé sans requête DNS. Le
+   * mandataire de sortie la pose : il résout pour tous les ordinateurs, et leur seul chemin vers le DNS
+   * passe par lui. Sans elle, le filtre d'un poste résout comme avant : hors de la composition, son
+   * terminal joint le DNS sans lui.
+   */
+  judgeNamesBeforeResolving?: boolean;
 };
 
 /*
@@ -1319,7 +1449,13 @@ export async function startEgressFilter(
     port: number,
     direct: boolean,
   ): Promise<EgressDecision & { addresses?: string[] }> => {
-    const decision = await decide(botId, host, port, direct);
+    const decision = await decide(
+      botId,
+      host,
+      port,
+      direct,
+      options.judgeNamesBeforeResolving === true,
+    );
     if (!decision.allowed || !options.checkAddresses) return decision;
     if (!decision.addresses) {
       /*
@@ -1349,15 +1485,25 @@ export async function startEgressFilter(
    * for its credentials, and each browser's connections are judged by its own policy alone. The
    * shell's commands keep a listener of their own that asks for nothing, judged as before: their
    * proxy variable has no credentials in it, and must not, since any command could read them.
+   *
+   * Escouade (#1000) : une erreur levée en lisant ou en jugeant une requête est rattrapée ici. Rejetée
+   * sans que rien l'attende, elle arrêtait le processus : le poste avec son ordinateur, ou `sortie` avec
+   * la sortie de tous les ordinateurs, autant de fois qu'un terminal le voulait. La requête reçoit un
+   * 400, et le filtre reste debout.
    */
   const listener = (asks: boolean) => {
-    const server = createServer(async (request, response) => {
-      await handlePlain(request, response, asks);
+    const server = createServer((request, response) => {
+      handlePlain(request, response, asks).catch(() =>
+        answerOrClose(response, 400, UNREADABLE),
+      );
     });
     server.on(
       "connect",
-      async (request: IncomingMessage, client: Socket, head: Buffer) => {
-        await handleConnect(request, client, head, asks);
+      (request: IncomingMessage, client: Socket, head: Buffer) => {
+        client.on("error", () => undefined);
+        handleConnect(request, client, head, asks).catch(() =>
+          refuseUnreadable(client, UNREADABLE),
+        );
       },
     );
     return server;
@@ -1400,6 +1546,16 @@ export async function startEgressFilter(
     const port = Number(
       target.port || (target.protocol === "https:" ? 443 : 80),
     );
+    // Escouade (#1000) : un hôte qui ne s'écrit ni comme une adresse ni comme un nom (`a..site.fr`, une
+    // étiquette de 64 octets), ou le port 0 : ni jugé, ni résolu, ni joint.
+    if (
+      (isIP(unbracketed(target.hostname)) === 0 &&
+        !isHostName(target.hostname)) ||
+      port < 1
+    ) {
+      answerOrClose(response, 400, UNREADABLE_TARGET);
+      return;
+    }
     const upstream = upstreamFor(botId ?? "", env);
     const decision = await judge(botId, target.hostname, port, !upstream);
     if (!decision.allowed) {
@@ -1425,21 +1581,20 @@ export async function startEgressFilter(
     head: Buffer,
     asks: boolean,
   ) => {
-    const [host = "", portText = "443"] = splitHostPort(request.url ?? "");
-    const port = Number(portText);
+    const target = connectTarget(request.url ?? "");
     const botId = botFromProxyAuthorization(
       request.headers["proxy-authorization"] as string | undefined,
       secret,
     );
-    client.on("error", () => undefined);
     if (asks && !botId) {
       client.end(PROXY_CHALLENGE);
       return;
     }
-    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
-      refuse(client, "A CONNECT names host:port.");
+    if (!target) {
+      refuseUnreadable(client, UNREADABLE_TARGET);
       return;
     }
+    const { host, port } = target;
     // The browser asking only so that it holds its credentials: answered here, and nothing is reached.
     if (asks && normalizeHost(host) === FILTER_CREDENTIALS_HOST) {
       refuse(client, "Nothing is here: the browser now holds its credentials.");
@@ -1519,15 +1674,27 @@ function unbracketed(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, "");
 }
 
-function splitHostPort(value: string): [string, string] {
-  if (value.startsWith("[")) {
-    const end = value.indexOf("]");
-    return [value.slice(1, end), value.slice(end + 2) || "443"];
-  }
-  const colon = value.lastIndexOf(":");
-  return colon === -1
-    ? [value, "443"]
-    : [value.slice(0, colon), value.slice(colon + 1)];
+/**
+ * Escouade (#1000) : la cible d'un CONNECT, `hôte:port`, ou null quand elle ne se lit pas. L'hôte est
+ * un nom (`isHostName`), une adresse IPv4, ou une adresse IPv6 entre crochets, et rien d'autre entre
+ * crochets ; le port s'écrit en chiffres décimaux, de 1 à 65535 (`Number` lisait `0x1bb`, `+443` ou
+ * `1e2`), 443 quand il manque. Une cible illisible n'est ni jugée, ni résolue, ni jointe, ni écrite au
+ * journal.
+ */
+function connectTarget(raw: string): { host: string; port: number } | null {
+  const read = /^(?:\[([^\]]*)\]|([^:[\]]*))(?::(\d{1,5}))?$/.exec(raw);
+  if (!read) return null;
+  const [, bracketed, plain = "", portText = "443"] = read;
+  const port = Number(portText);
+  if (port < 1 || port > 65535) return null;
+  const host = bracketed ?? plain;
+  if (
+    bracketed !== undefined
+      ? isIP(host) !== 6
+      : isIP(host) !== 4 && !isHostName(host)
+  )
+    return null;
+  return { host, port };
 }
 
 function forwardPlain(
@@ -1537,6 +1704,12 @@ function forwardPlain(
   upstream: Egress | null,
   addresses?: readonly string[],
 ) {
+  /*
+   * Escouade (#1000) : un garde-fou. Une erreur émise par la réponse au client, que rien d'autre
+   * n'écoute, arrêterait le processus : `sortie` avec la sortie de tous les ordinateurs, ou le poste.
+   * Aucune voie connue n'en émet plus (plus bas, une réponse commencée est coupée, pas finie).
+   */
+  response.on("error", () => undefined);
   const headers = { ...request.headers };
   delete headers["proxy-authorization"];
   delete headers["proxy-connection"];
@@ -1556,13 +1729,32 @@ function forwardPlain(
       headers: { ...headers, ...(auth ? { "proxy-authorization": auth } : {}) },
     },
     (answer) => {
-      response.writeHead(answer.statusCode ?? 502, answer.headers);
+      try {
+        response.writeHead(answer.statusCode ?? 502, answer.headers);
+      } catch {
+        /*
+         * Escouade (#1000) : une réponse que l'analyseur lit et que `writeHead` refuse de réécrire, un
+         * statut `000` par exemple. Levée dans ce rappel, l'erreur n'avait personne pour la rattraper
+         * et arrêtait le processus : un site admis pouvait faire tomber `sortie`, ou le poste en direct.
+         */
+        answer.destroy();
+        answerOrClose(response, 502, "The site's answer could not be read.");
+        return;
+      }
       answer.pipe(response);
     },
   );
+  /*
+   * Escouade (#1000) : le site, ou le proxy amont, qui se trompe au milieu de sa réponse. Un trailer
+   * mal formé (`0\r\nx t: 1\r\n\r\n`, ou `x-t: \x01`) fait lever le client HTTP avant qu'il rende le
+   * corps déjà lu. La réponse était finie ici, puis `pipe` y écrivait ce corps après sa fin : l'erreur
+   * que la réponse émettait alors, que personne n'écoutait, arrêtait le processus, `sortie` ou le
+   * poste. Une réponse commencée est donc coupée, pas finie : rien ne s'y écrit plus, et le client ne
+   * prend pas une réponse tronquée pour une réponse entière.
+   */
   outbound.on("error", () => {
-    if (!response.headersSent) response.writeHead(502);
-    response.end();
+    if (!response.headersSent) response.writeHead(502).end();
+    else response.destroy();
   });
   request.pipe(outbound);
 }

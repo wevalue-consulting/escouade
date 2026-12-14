@@ -2,8 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import { de } from "@openbot/shared/elision";
 import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
-import { providerRefusalForPerson as refusalIn } from "@openbot/shared/provider-refusal";
+import {
+  type RefusalPlace,
+  providerRefusalForPerson as refusalIn,
+} from "@openbot/shared/provider-refusal";
 import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
 
@@ -159,9 +163,15 @@ export function invalidToolCallForPerson(
  * crédit, trop de demandes, fournisseur en difficulté…), dans la langue de l'interface. Le serveur
  * l'écrit en anglais dans le RUN_ERROR ; undefined pour tout autre texte. Voir
  * `shared/provider-refusal.ts`.
+ *
+ * Escouade (#505) : `place` dit où la personne le lit. Dans un sujet, « trop long » et « trop
+ * volumineux » parlent de nouveau sujet ; ailleurs, la phrase d'une conversation.
  */
-export function providerRefusalForPerson(text: string): string | undefined {
-  return refusalIn(text, locale());
+export function providerRefusalForPerson(
+  text: string,
+  place: RefusalPlace = "conversation",
+): string | undefined {
+  return refusalIn(text, locale(), place);
 }
 
 /** Les états qu'écrit `server/src/activity/activity.ts`. */
@@ -207,17 +217,28 @@ export function memorySourceStatus(status: string): string {
     : status;
 }
 
-/** Le titre d'un élément de l'activité : les titres de repli du serveur, en français. */
+/**
+ * Le titre d'un élément de l'activité : les titres de repli du serveur, en français.
+ *
+ * Escouade (#740) : « Delegated task » est le repli d'un relais sans texte de tâche
+ * (`server/src/activity/activity.ts`) : un passage de relais, jamais une « Tâche confiée », qui est
+ * la tâche démarrée depuis un point de suivi.
+ */
 export function activityTitle(title: string): string {
   if (locale() !== "fr") return title;
-  if (title === "Delegated task") return "Tâche confiée";
+  if (title === "Delegated task") return "Passage de relais";
   if (title === "Follow-up") return "Relance";
   if (title === "Routine") return "Tâche programmée";
-  if (title.startsWith("Run of ")) return `Exécution de ${title.slice(7)}`;
+  if (title.startsWith("Run of ")) return `Exécution ${de(title.slice(7))}`;
   return title;
 }
 
-/** Le détail d'un élément de l'activité, en français quand le serveur l'a écrit ou qu'il est connu. */
+/**
+ * Le détail d'un élément de l'activité, en français quand le serveur l'a écrit ou qu'il est connu.
+ *
+ * Escouade (#740) : le détail d'un relais s'accorde avec « Passage de relais », le libellé de sa
+ * ligne : « Confié à … », « Demandé par … ».
+ */
 export function activityDetail(item: {
   detail: string | null;
   detailFr?: string;
@@ -225,8 +246,8 @@ export function activityDetail(item: {
   if (locale() !== "fr" || item.detail === null) return item.detail;
   if (item.detailFr) return item.detailFr;
   if (item.detail.startsWith("Delegated to "))
-    return `Confiée à ${item.detail.slice(13)}`;
+    return `Confié à ${item.detail.slice(13)}`;
   if (item.detail.startsWith("Asked by "))
-    return `Demandée par ${item.detail.slice(9)}`;
+    return `Demandé par ${item.detail.slice(9)}`;
   return outcomeForPerson(item.detail);
 }

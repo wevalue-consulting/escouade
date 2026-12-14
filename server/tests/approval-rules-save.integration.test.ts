@@ -80,7 +80,7 @@ beforeAll(async () => {
     avatarSeed: bot,
     visibility: "public",
   });
-  // Ask before making changes, so an ordinary update asks: a `default` verdict a rule can change.
+  // Ask before making changes, so an ordinary update asks: a closed `default` verdict an allow rule cannot change.
   await store.setEnabled(owner, true);
   await service.setPreferences(owner, { enabled: true });
 });
@@ -188,7 +188,7 @@ const allowUpdates = {
   behaviour: "allow",
 };
 
-test("a rule replayed over what the gate really decided says which asks it removes, and that a person had denied one", async () => {
+test("le rejeu d'une autorisation ne promet pas de supprimer les demandes de vigilance (#810)", async () => {
   await asked(
     "SALESFORCE_UPDATE_OPPORTUNITY",
     { id: "006A", stage: "Won" },
@@ -209,22 +209,22 @@ test("a rule replayed over what the gate really decided says which asks it remov
   // Two actions, each with a verdict row and a request, counted once each.
   expect(report).toMatchObject({
     matched: 2,
-    changed: 2,
-    removedAsks: 2,
-    removedDenied: 1,
+    changed: 0,
+    removedAsks: 0,
+    removedDenied: 0,
     addedAsks: 0,
-    fixed: 0,
+    fixed: 2,
   });
   expect(
     report.changes.map((change: { person: string }) => change.person),
-  ).toEqual(["deny", "allow_once"]);
+  ).toEqual(expect.arrayContaining(["deny", "allow_once"]));
   expect(report.changes[0]).toMatchObject({
     bot,
     toolRef: `${app}/SALESFORCE_UPDATE_OPPORTUNITY`,
     was: "ask",
     wasSource: "default",
-    would: "allow",
-    change: "removes_ask",
+    would: "ask",
+    change: "fixed",
     ownerUserId: owner,
   });
   // The verdict rows now name their call, which is what paired them.
@@ -328,7 +328,9 @@ test("saving rules from a description adds them together, with one row naming wh
   ).toEqual(ids);
   expect(payload.after.length - payload.before.length).toBe(2);
 
-  // In force: the next update by this Bot is allowed by the team rule, without asking.
+  // La règle ne suffit qu'après désactivation de la vigilance.
+  await asked("SALESFORCE_UPDATE_OPPORTUNITY", { id: "006C" }, "allow_once");
+  await service.setPreferences(owner, { enabled: false });
   await expect(
     service.gate(candidate("SALESFORCE_UPDATE_OPPORTUNITY", { id: "006C" })),
   ).resolves.toBeUndefined();

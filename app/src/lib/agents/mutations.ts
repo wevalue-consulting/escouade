@@ -1,5 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { channelKeys } from "@/lib/channels/queries";
+import { channelKeys, rereadColleagues } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import {
@@ -28,6 +28,12 @@ export type AgentInput = {
    * the Bot is told what runs it whatever its subtitle says. Only New Bot sends it.
    */
   harness?: string;
+  /**
+   * Escouade (#98) : les deux couches des consignes d'un collègue installé depuis le catalogue, que
+   * seule sa page envoie. Absentes, elles ne changent pas.
+   */
+  ficheInstructions?: string;
+  addedInstructions?: string;
 };
 
 /** The sentence for every write here, since they all fail the same way to a reader. */
@@ -39,6 +45,17 @@ const FALLBACK = t(
 /** Server-derived fields are invalidated instead of patched by hand. */
 function invalidateAgents(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: agentKeys.all });
+}
+
+/**
+ * Escouade (#506) : la barre de gauche aussi. Épingler, masquer ou supprimer un collègue IA dans
+ * `/bots` change sa ligne, et aucun évènement de la WebSocket ne le dit.
+ */
+function invalidateAgentsAndBar(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateAgents(queryClient),
+    rereadColleagues(queryClient),
+  ]);
 }
 
 export function createAgentMutationOptions(queryClient: QueryClient) {
@@ -70,6 +87,12 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
         invalidateAgents(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
       ]),
+    /*
+     * Escouade (#549) : un refus n'est pas toujours « rien n'a changé ». Rendre privé un collègue IA
+     * public se fait même quand le registre est en panne, et seul le reste est alors refusé. L'écran
+     * relit le collègue IA pour montrer ce qui est fait.
+     */
+    onError: () => invalidateAgents(queryClient),
   });
 }
 
@@ -92,7 +115,7 @@ export function setAgentHiddenMutationOptions(queryClient: QueryClient) {
         { method: "POST", fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 
@@ -104,7 +127,7 @@ export function setAgentPinnedMutationOptions(queryClient: QueryClient) {
         { method: "POST", fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 
@@ -116,7 +139,7 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: () => invalidateAgentsAndBar(queryClient),
   });
 }
 

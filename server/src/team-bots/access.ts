@@ -2,7 +2,7 @@
  * The Team Bot access rule as SQL, kept free of anything heavier than the schema so the profile
  * store and the runtime loader can import it without a cycle.
  */
-import { type SQL, sql } from "drizzle-orm";
+import { eq, or, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, users } from "../db/schema/core";
@@ -48,6 +48,11 @@ export const describedForTeam = sql`exists (
     )})
 )`;
 
+/** L'existence de la publication décide du siège même si sa liste de destinataires est vide. */
+export function hasTeamBotPublication(agentId: AnyPgColumn) {
+  return sql<boolean>`exists (select 1 from ${teamBotPublications} where ${teamBotPublications.agentId} = ${agentId})`;
+}
+
 export function teamBotAccess(actorId: string, agentId: AnyPgColumn): SQL {
   return sql`exists (
     select 1 from ${teamBotPublications}
@@ -70,6 +75,15 @@ export function teamBotAccess(actorId: string, agentId: AnyPgColumn): SQL {
         )
       )
   )`;
+}
+
+/** Le même périmètre hors administration pour le profil, le tour et ses outils. */
+export function visibleProfile(actorId: string) {
+  return or(
+    eq(agentProfiles.visibility, "public"),
+    eq(agentProfiles.ownerUserId, actorId),
+    teamBotAccess(actorId, agentProfiles.agentId),
+  );
 }
 
 /** Whether an administrator has put this published Bot in this person's sidebar. */

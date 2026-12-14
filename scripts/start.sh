@@ -11,6 +11,13 @@
 
 set -euo pipefail
 
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report, pour chaque processus Bun que ce
+# script lance sur la machine : serveur, worker, application, ordinateur local. Sous macOS et
+# Windows, Bun l'envoie de lui-même, sauf si `DO_NOT_TRACK=1` est dans l'environnement qu'il reçoit
+# au lancement : celui que sovereign-defaults.ts écrit dans `process.env` ne lui arrive pas
+# (`tests/do-not-track.test.ts`).
+export DO_NOT_TRACK=1
+
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 if [ -f "$ROOT/.openbot-update-journal.json" ]; then

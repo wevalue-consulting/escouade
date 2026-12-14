@@ -1,10 +1,17 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryList, RememberFact } from "@/components/memory/memories";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /** Settings → Memory: what the person's Bots know about them, and which Bot learned it. */
@@ -152,4 +159,96 @@ test("reopening Remember a fact after a failure starts clean", async () => {
   })) as HTMLTextAreaElement;
   expect(field.value).toBe("");
   expect(view.queryByRole("alert")).toBeNull();
+});
+
+/**
+ * Escouade (#629) : un fait observé dans un service que la personne a quitté reste dans sa liste,
+ * marqué, et elle peut l'oublier. Le serveur dit pourquoi il n'est plus rendu (`withheld`).
+ */
+function servingWithheld() {
+  serving();
+  const answer = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (
+      (init?.method ?? "GET") !== "GET" ||
+      !String(input).endsWith("/api/memory")
+    )
+      return answer(input, init);
+    return Response.json({
+      memories: [
+        memory({
+          id: "quitte",
+          content: "Montant engagé : 12 400 euros.",
+          formedBy: "bot",
+          formedByAgentId: "expenses",
+          sourceApp: "Grist",
+          withheld: "left_service",
+        }),
+        memory({
+          id: "ancien",
+          content: "Réunion budgétaire le mardi.",
+          formedBy: "bot",
+          formedByAgentId: "expenses",
+          withheld: "service_unknown",
+        }),
+        memory({
+          id: "rendu",
+          content: "Je préfère le matin.",
+          withheld: null,
+        }),
+      ],
+    });
+  }) as unknown as typeof fetch;
+}
+
+test("#629 : un fait d'un service quitté est marqué, et la personne l'oublie", async () => {
+  servingWithheld();
+  setLocale("fr");
+  try {
+    const view = draw(<MemoryList />);
+    const ligneDe = async (contenu: string) => {
+      const ligne = (await view.findByText(contenu)).closest(
+        '[data-slot="item-content"]',
+      );
+      if (!(ligne instanceof HTMLElement)) throw new Error("ligne introuvable");
+      return within(ligne);
+    };
+    const quitte = await ligneDe("Montant engagé : 12 400 euros.");
+    expect(
+      quitte.getByText(
+        "D'un service que vous avez quitté : vos collègues IA ne s'en servent plus.",
+      ),
+    ).toBeTruthy();
+    expect(
+      (await ligneDe("Réunion budgétaire le mardi.")).getByText(
+        "Formé avant la prise en compte de vos services : vos collègues IA ne s'en servent plus.",
+      ),
+    ).toBeTruthy();
+    // Une mention par fait retenu, aucune sur le fait que les collègues IA reçoivent.
+    expect(view.queryAllByText(/ne s'en servent plus/)).toHaveLength(2);
+    expect(
+      (await ligneDe("Je préfère le matin.")).queryByText(
+        /ne s'en servent plus/,
+      ),
+    ).toBeNull();
+    fireEvent.click(quitte.getByRole("button", { name: "Oublier" }));
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        request: "DELETE /api/memory/quitte",
+        body: null,
+      }),
+    );
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("#629 : the mention reads in English too", async () => {
+  servingWithheld();
+  const view = draw(<MemoryList />);
+  expect(
+    await view.findByText(
+      "From a service you have left: your Bots no longer use it.",
+    ),
+  ).toBeTruthy();
 });

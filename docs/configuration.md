@@ -6,8 +6,41 @@ YAML). Le serveur valide les deux au démarrage et refuse de démarrer sur une c
 Cette page couvre la configuration utile à Escouade. Les variables gardent leur préfixe d'origine
 `OPENBOT_`. Les fonctions d'OpenBot non retenues pour Escouade (courtiers Composio et Arcade, Slack et
 Teams par OpenTag, SMS Twilio, courriel entrant par Amazon SES, appels vocaux OpenAI ou xAI,
-apprentissage automatique, édition personnelle et application de bureau, Web Bot Auth, proxys
-résidentiels) sont décrites dans la [référence d'origine, en anglais](amont-openbot/configuration-reference.md).
+apprentissage automatique, édition personnelle et application de bureau, Web Bot Auth) sont décrites
+dans la [référence d'origine, en anglais](amont-openbot/configuration-reference.md).
+
+## Fonctions non retenues : `OPENBOT_UPSTREAM_FEATURES`
+
+Celles qui mènent à un service hors de l'Union européenne, ou à un client qu'Escouade ne livre pas, sont
+fermées derrière une seule porte (#206). Sans `OPENBOT_UPSTREAM_FEATURES`,
+`server/src/sovereign-defaults.ts` retire de l'environnement les variables de chaque fonction, avant que
+tout autre module ne les lise : poser `COMPOSIO_API_KEY` ou `VOICE_PROVIDER` ne rouvre plus rien.
+`OPENBOT_UPSTREAM_FEATURES` liste, séparées par des virgules ou des espaces, les clés des fonctions que
+l'exploitant rouvre. **Non prise en charge : rouverte à vos risques, sans test ni guide.**
+
+| Fonction | Clé | Variables retirées sans la clé |
+|---|---|---|
+| Courtier Composio | `composio` | `COMPOSIO_*` ; `OPENBOT_BROKER_PROVIDER` quand elle vaut `composio` |
+| Courtier Arcade | `arcade` | `ARCADE_*` ; `OPENBOT_BROKER_PROVIDER` quand elle vaut `arcade` |
+| Slack et Teams par OpenTag | `opentag` | `OPENTAG_*`, et les variables de l'ancien Slack direct (`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_TEAM_ID`, `SLACK_SIGNING_SECRET`), qui feraient refuser le démarrage |
+| SMS par Twilio | `twilio` | `TWILIO_*`, `DELIVERY_PUBLIC_URL` |
+| Courriel entrant par Amazon SES | `inbound-email` | `OPENBOT_INBOUND_EMAIL_*` |
+| Voix en direct, OpenAI ou xAI | `voice` | `VOICE_*` |
+| Web Bot Auth | `web-bot-auth` | `WEB_BOT_AUTH`, `WEB_BOT_AUTH_*` |
+| Édition personnelle | `personal-edition` | `OPENBOT_EDITION` quand elle vaut `personal` |
+
+Une clé inconnue refuse le démarrage : « La fonction “slack” de OPENBOT_UPSTREAM_FEATURES n'existe pas.
+Clés admises : composio, arcade, opentag, twilio, inbound-email, voice, web-bot-auth,
+personal-edition. » Au démarrage, un avertissement (`variables-non-retenues-ignorees`) nomme chaque
+variable retirée, par son nom seul, et les clés qui la rouvriraient. `/api/capabilities` annonce les clés
+rouvertes (`upstreamFeatures`, dans l'ordre de la table).
+
+L'application de bureau et l'application mobile ne sont pas livrées, et aucune clé ne les rouvre :
+`OPENBOT_DESKTOP_HOST_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, `OPENBOT_MODEL_OAUTH_FILE`,
+`EXPO_PROJECT_ID`, `EXPO_ACCESS_TOKEN` et `OPENBOT_EXPO_PUSH` sont toujours retirées, et nommées dans
+l'avertissement `variables-bureau-mobile-ignorees`. « Abonnement ChatGPT » et « Abonnement Claude » ne
+sont jamais annoncés, le relais OAuth vers Google et xAI ne s'ouvre pas, et aucune notification ne part
+par Expo.
 
 ## Mise en place
 
@@ -76,10 +109,11 @@ et poser un budget ».
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. L'interface prend son nom du paquet donné à la construction de l'image (`docker build --build-arg TENANT_PACKAGE_DIR=...`, même défaut) ; celui monté au démarrage ne change que ce que dit le serveur. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
+| `OPENBOT_CATALOGUE_APPS` | non défini (fermé) | Applications du catalogue que l'exploitant ouvre, par leur clé : `notion`, `google-drive`, séparées par des virgules. Non défini : aucune. Fermées, elles ne sont ni proposées dans Administration → Applications, ni ajoutables ; une ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont refusés avant tout envoi. Ouvertes, c'est encore un administrateur qui les ajoute. Voir [Notion](#notion) et [Google Drive](#google-drive). |
 | `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
-| `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
+| `OPENBOT_EXPO_PUSH` | retirée | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). L'application mobile n'est pas livrée : la variable est toujours retirée au démarrage, avec `EXPO_PROJECT_ID` et `EXPO_ACCESS_TOKEN`, même à `true` (#206, voir [Fonctions non retenues](#fonctions-non-retenues--openbot_upstream_features)). Aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
-| `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
+| `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. Sur un registre protégé, la purge garde au moins la durée écrite à la protection ([Protéger le registre](guide/rssi.md#protéger-le-registre)). |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
 | `AGENT_TOOL_TOKEN` | généré par `start.sh` | Secret qu'un collègue IA présente pour rappeler un outil accordé. Sans lui, aucun collègue IA ne peut utiliser d'outil. |
 | `OPENBOT_TOOL_URL` | `http://127.0.0.1:3001/api/agent-tools/call` | Adresse où les collègues IA à framework rappellent les outils. |
@@ -87,10 +121,13 @@ et poser un budget ».
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
 | `OPENBOT_BROWSER_DICTATION` | `false` (fermé par défaut) | Dictée du navigateur (Web Speech API) quand aucun fournisseur de transcription n'est configuré : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` l'ouvre, sur l'appareil seulement ; toute autre valeur refuse le démarrage. Voir [Dictée du navigateur](#dictée-du-navigateur). |
-| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. Une fois l'option ouverte, les composants médias d'une interface A2UI (images, vidéos, sons, `HtmlView`) s'affichent en texte, et une carte (`EntityCard`) sans son image : aucun ne charge l'adresse que le modèle a écrite (#433). Un fond ou une couleur écrits `url(…)` par le modèle (`background`, `hoverBackground`…) sont retirés avant l'affichage, et ne chargent rien non plus (#463). Charge encore ce qu'il demande : le HTML de l'interface générée en HTML, que le même interrupteur ouvre. Voir le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement). |
+| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces A2UI qu'ils composent eux-mêmes (`render_ui`), à partir du catalogue de composants d'Escouade : formulaires, tableaux, graphiques, cartes, dessinés par l'application elle-même. `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. **Ce que l'ouverture permet** : ces interfaces, et rien qui charge une adresse écrite par le modèle. Leurs composants médias (images, vidéos, sons, `HtmlView`) s'affichent en texte, et une carte (`EntityCard`) sans son image (#433) ; un fond ou une couleur écrits `url(…)` par le modèle (`background`, `hoverBackground`…) sont retirés avant l'affichage (#463). **Ce qu'elle ne permet plus** (#490) : l'interface écrite en HTML par le modèle, que cet interrupteur ouvrait aussi, et dont le cadre charge ce que le modèle a écrit ; elle a désormais le sien, `OPENBOT_GENERATIVE_UI_HTML`, fermé. Voir le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement). |
+| `OPENBOT_GENERATIVE_UI_HTML` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'une page qu'ils écrivent en HTML, CSS et JavaScript (`generateSandboxedUi`), que le navigateur de la personne dessine dans un cadre isolé du SDK de CopilotKit (`sandbox="allow-scripts"`, sans accès à la session ni aux données du déploiement). `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Ne s'ouvre que par `true`, et seulement avec `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur la laisse fermée, et fermer `OPENBOT_GENERATIVE_UI` la ferme aussi. **Ce que l'ouverture permet** : au navigateur de chaque personne de demander ce que le modèle a écrit, à l'adresse qu'il a choisie, chaîne de requête comprise : une bibliothèque d'un CDN public (la consigne de dessin le lui propose), une image (`src`, `srcset`, `<picture>`), une feuille de style et ses `@import`, une police, un fond, un cadre, un objet, un préchargement, un `fetch`, un `XMLHttpRequest`, un `sendBeacon`, et la navigation du cadre lui-même (`location`, `<meta http-equiv="refresh">`). Le modèle peut écrire ces adresses sous l'influence d'un texte tiers (un courriel, un document, une page lue). Une politique de sécurité du contenu posée dans le cadre arrête ses ressources, mais pas sa navigation : seule la politique de la page qui le contient la règle (`frame-src`), et l'application n'en impose aucune. Mesuré dans Chromium par `app/tests/images-exterieures-navigateur.test.tsx`. **Fermée**, aucune interface en HTML n'est proposée au modèle (ni par le navigateur, ni par le runtime, qui ne l'annonce plus sur `/api/copilotkit/info`) ni dessinée, celles qu'une conversation garde d'avant comprises. Voir le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement). |
 | `OPENBOT_MEMORY_SOURCE_DEFAULTS` | `false` (fermé par défaut) | Sources de mémoire automatiques : ouvertes, chaque application qu'une personne connecte avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond, à son nom. `server/src/sovereign-defaults.ts` écrit `false` quand la variable est absente ou vide. `true` ou `1` les ouvre, `false` ou `0` les coupe ; toute autre valeur refuse le démarrage. Les couper n'arrête que les nouvelles : les sources déjà adoptées restent, et une personne en ajoute une à la main. Voir le [guide du RSSI](guide/rssi.md). |
+| `MEMOIRE_RAPPEL_PAR_SENS` | `actif` | Rappel par sens des mémoires (#8) : le texte de chaque mémoire et celui de chaque recherche dans la mémoire partent à `OPENAI_BASE_URL` suivie de `/embeddings`, avec `OPENAI_API_KEY`, pour leur vecteur. Fermé sans ces deux variables. `coupe` arrête tout appel : la mémoire se rappelle par mots. Toute autre valeur que `actif` ou `coupe` refuse le démarrage. Voir le [guide de l'administrateur](guide/administrateurs.md#le-rappel-par-sens-des-mémoires). |
+| `MEMOIRE_MODELE_EMBEDDINGS` | `openweight-embeddings` | Le modèle d'embeddings du rappel par sens : celui d'Albert (bge-m3, 1 024 dimensions). Un modèle d'une autre dimension est refusé, et la mémoire se rappelle par mots. |
 | `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` | `false` | « Vigilance renforcée » (validation avant toute modification) pour une personne qui ne l'a pas encore réglée, dans les deux éditions. `true` ou `1` l'active, `false` ou `0` la désactive ; toute autre valeur refuse le démarrage. Lue au démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui a basculé l'interrupteur, ou changé un autre réglage des validations, garde son choix. `.env.souverain.example` : `true`. Voir le [guide de l'administrateur](guide/administrateurs.md#vigilance-renforcée-par-défaut). |
-| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
+| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. Lue seulement quand `OPENBOT_UPSTREAM_FEATURES` contient `voice` : sinon, toutes les `VOICE_*` sont retirées au démarrage (#206). **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
 `AGENT_TOOL_TOKEN` et `MANAGED_AGENT_TOKEN` forment une paire non interchangeable : le second prouve
@@ -110,6 +147,8 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Non défini, c'est le modèle des collègues IA : aucun modèle n'est deviné (#175). |
 | `MODEL_ALLOWLIST` | non défini | Liste des modèles qu'une équipe peut choisir, `<fournisseur>/<modèle>` séparés par des virgules. Posée, elle fixe la liste blanche au démarrage et l'écran d'administration ne peut plus la modifier. Absente : la liste se règle dans l'écran. Sans effet avec `OPENBOT_SINGLE_USER=true`. Voir le [guide des administrateurs](guide/administrateurs.md#fixer-la-liste-des-modèles-dans-la-configuration). |
 | `OPENAI_CONTAINER_BASE_URL` | non défini | Remplace `OPENAI_BASE_URL` dans les conteneurs seulement, s'ils atteignent l'endpoint par une autre route. |
+| `MODELES_EN_UE` | `exige` (profil souverain) ; non défini ailleurs | `exige` : chaque adresse de modèle écrite (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`, `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_*`, `OPENBOT_MODEL_OAUTH_FILE`) doit être servie dans l'Union européenne, sinon le démarrage refuse et dit quoi changer ; une adresse locale ou privée n'est admise que déclarée dans `MODELES_HOTES_UE`, puisqu'elle peut relayer ailleurs ; la liste des modèles autorisés suit la même règle. Non définie, rien n'est exigé. Toute autre valeur refuse le démarrage (#589). |
+| `MODELES_HOTES_UE` | non défini | Hôtes que l'exploitant sait servis dans l'Union européenne, noms ou adresses seuls séparés par des virgules (`modeles.exemple.fr`, `ollama`, `10.0.0.5`, `fd12::1`). Albert et l'adresse européenne de Mistral n'ont pas besoin d'y être. Avec `MODELES_EN_UE=exige`, une adresse locale ou privée (`localhost`, `host.docker.internal`, un service de la composition) doit y être : l'exploitant atteste que rien n'en sort hors de l'Union européenne, ce qu'Escouade ne voit pas. Un hôte connu hors de l'Union européenne refuse le démarrage (#589). |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `off` (fermé par défaut) | Source des niveaux de réflexion et des prix des modèles. `server/src/sovereign-defaults.ts` écrit `off` si la variable est absente ou vide : rien n'est lu. Pour l'ouvrir, nommer un miroir interne ou `https://models.dev/api.json` (appel sortant, lu au démarrage puis toutes les six heures). Sans elle, la liste des modèles reste celle du fournisseur, sans les niveaux de réflexion qu'il ne publie pas lui-même. |
 
 `scripts/albert-models.sh` liste les modèles du compte :
@@ -138,6 +177,22 @@ cette adresse, et nulle part sans elle. Un déploiement sur OpenAI ou Anthropic 
 toutes lettres : `OPENAI_BASE_URL=https://api.openai.com/v1`,
 `ANTHROPIC_BASE_URL=https://api.anthropic.com/v1`. Sans clé ni adresse, le serveur démarre et aucun
 appel au modèle ne part.
+
+**Une adresse, la même pour le serveur et les harnais** (#486). `ANTHROPIC_BASE_URL` et
+`GOOGLE_GENERATIVE_AI_BASE_URL` s'écrivent avec la version de l'API :
+`https://api.anthropic.com/v1`, `https://generativelanguage.googleapis.com/v1beta`, ou l'adresse
+d'une passerelle suivie de la même version. Écrite sans la version (`/v1` pour Anthropic, `/v1beta`
+pour Google) ou avec une barre finale, elle donne le même chemin : la règle partagée
+(`shared/model-address.ts`) la lit une fois pour le serveur et pour `agent-langgraph`, et chaque
+appel part sur `…/v1/messages` ou `…/v1beta/models/…`, jamais sur `…/v1/v1/messages`. Une autre
+version de Google écrite (`/v1`, `/v1alpha`) est gardée des deux côtés. Anthropic n'a que `/v1` :
+un autre segment final (`/v2`) reste dans l'adresse, et `/v1` s'y ajoute. Un harnais publié
+(`agent-harness`) n'est pas construit depuis ce dépôt et reçoit la valeur telle qu'écrite : gardez
+la version. Une adresse écrite mais inutilisable refuse le démarrage du serveur comme d'`agent-langgraph`,
+clé ou pas clé, avec un message qui nomme la variable : sans `http://` ou `https://` et un hôte
+(`/v1beta`, ce que donne `${PASSERELLE}/v1beta` avec `PASSERELLE` vide), d'un autre protocole, ou
+avec une requête ou un fragment (`?`, `#`). Sans ce refus, une racine vide menait la bibliothèque de
+Google à `generativelanguage.googleapis.com`.
 
 Dans `model.yaml` du paquet de configuration :
 
@@ -254,6 +309,7 @@ sont décrits dans le [guide de l'administrateur](guide/administrateurs.md).
 | Variable | Signification |
 |---|---|
 | `OPENBOT_SINGLE_USER` | Un administrateur unique, sans connexion. **Obligatoire** sans fournisseur d'identité ; refusé sur une adresse publique ; ignoré dès qu'un fournisseur est configuré. |
+| `OPENBOT_SERVICES` | Services de l'instance, séparés par des virgules. Une liste de noms active le cloisonnement. Écrivez `instance` si toute l'instance forme un seul service. La déclaration est obligatoire si plusieurs personnes peuvent se connecter. |
 | `BETTER_AUTH_SECRET` | Au moins 32 caractères. Obligatoire avec tout fournisseur. |
 | `BETTER_AUTH_URL` | Adresse publique du serveur, où reviennent les retours d'authentification. Obligatoire avec tout fournisseur. |
 | `TRUSTED_ORIGINS` | Origines de l'application acceptées par l'API, séparées par des virgules, plus chaque hôte du document de découverte d'un fournisseur OIDC enregistré. |
@@ -320,7 +376,8 @@ lancées dans deux onglets : seule la dernière aboutit. Le cookie est exigé au
 Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
 par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
 monde, c'est-à-dire une intégration partagée. Les courtiers (Composio, Arcade) restent fermés tant que
-`COMPOSIO_API_KEY` et `ARCADE_API_KEY` ne sont pas posées ; une instance qui les pose peut y activer une
+`OPENBOT_UPSTREAM_FEATURES` ne les rouvre pas ([Fonctions non retenues](#fonctions-non-retenues--openbot_upstream_features)) ;
+une instance qui les rouvre et pose `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` peut y activer une
 app Notion partagée, ce que ces règles ne couvrent pas.
 
 ### Microsoft 365
@@ -396,7 +453,15 @@ confirmation lui dit de retirer son consentement dans « Mes applications » de 
 
 ### Notion
 
-Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
+Fermé par défaut (#205) : l'exploitant pose `OPENBOT_CATALOGUE_APPS=notion` dans `.env` (avec
+`google-drive` s'il ouvre aussi Google Drive, séparés par une virgule), puis un administrateur
+l'ajoute dans **Administration → Applications**. Sans la variable, Notion n'y est pas proposé ; une
+ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un
+compte sont refusés avant tout appel à `mcp.notion.com`. Seule la révocation du jeton d'une personne
+(déconnexion, retrait) y part encore. Une instance qui se sert de Notion pose la variable avant la
+version qui le ferme.
+
+Rien d'autre à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
 (`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
 URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
 pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
@@ -430,8 +495,9 @@ l'autre, 10 secondes au plus chacune.
 
 Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
 Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
-(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Applications → Google
-Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
+(`drive.readonly`). Fermé par défaut (#205) : l'exploitant le nomme dans `OPENBOT_CATALOGUE_APPS`
+(`google-drive`), comme Notion. Puis l'administrateur pose le client OAuth dans **Administration →
+Applications → Google Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
 
 Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses
 épinglées dans `server/src/plugins/catalogue.ts` :
@@ -737,17 +803,14 @@ du proxy ci-dessus.
 
 ## Grist (La Suite numérique) : la clé d'un compte de service
 
-Un collègue IA lit, ajoute et met à jour des enregistrements dans les documents Grist de
-l'**organisation réservée** à Escouade, et nulle part ailleurs. Grist est installé par
-[`docker/grist/`](../docker/grist/compose.yaml) ([`docs/grist.md`](grist.md)) ; l'organisation et son
-compte de service y sont décrits. L'application est servie dans le déploiement
-(`server/src/plugins/grist.ts`), par l'API REST de Grist : aucun serveur MCP.
+Un collègue IA lit, ajoute et met à jour des enregistrements dans les organisations Grist
+autorisées pour la personne du tour. Avec des services nommés, chaque organisation a son compte
+de service et sa clé. En mode historique, les outils accordés au collègue IA portent sur une seule
+organisation.
+L'application utilise l'API REST de Grist. Voir [Installer Grist et créer les comptes](grist.md)
+et le [guide du RSSI](guide/rssi.md#grist).
 
-Tout collègue IA à qui un administrateur donne les outils Grist passe par **la même clé**, celle du
-compte de service, quelle que soit la personne qui lui parle : n'y mettre que ce que tous les agents
-de l'instance peuvent voir par un collègue IA (voir le [guide du RSSI](guide/rssi.md#grist)).
-
-**Ce que le collègue IA fait** : lister les documents de l'organisation réservée, lister les tables
+**Ce que le collègue IA fait** : lister les documents des organisations autorisées, lister les tables
 d'un document et leurs colonnes, lire des enregistrements (filtre par valeurs exactes, tri), ajouter
 des enregistrements, mettre à jour des enregistrements désignés par leur identifiant. **Chaque
 écriture est soumise à la personne, à chaque fois**, Vigilance renforcée désactivée comprise : seuls
@@ -757,18 +820,20 @@ calculée par une formule est refusée avant la carte.
 
 ### Variables
 
-Fermé par défaut : sans les trois variables, aucun appel ne part vers Grist, et le serveur démarre
-quand même. Une variable posée mais invalide ferme aussi l'application ; elle n'est jamais complétée
-ni devinée. Le modèle et l'administrateur lisent alors laquelle est en cause.
+Sans configuration Grist, le serveur démarre et l'application reste fermée. Sur une instance à
+services, une configuration Grist incomplète empêche le démarrage. En mode historique, une
+configuration Grist incomplète laisse l'application fermée.
 
 | Variable | Signification |
 |---|---|
 | `LASUITE_GRIST_URL` | L'origine de Grist, sans chemin : `http://grist:8484` sur le réseau de Grist, ou `https://grist.ministere.fr`. Le chemin de l'API (`/api`) est celui du code. Même règle que les adresses de Docs : https, sans identifiant, paramètre ni fragment ; http seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud. |
-| `LASUITE_GRIST_API_KEY` | La clé du compte de service. Jamais en base, ni dans le coffre des clés, ni dans un journal ou un résultat : elle est lue dans la configuration à chaque appel et n'est envoyée qu'à l'origine ci-dessus, en `Authorization: Bearer`. Des caractères imprimables, sans espace. |
-| `LASUITE_GRIST_ORG` | Le nom de l'organisation réservée, tel qu'il paraît dans `/o/<nom>/` : lettres minuscules, chiffres et tirets. Ni `current`, ni un nombre, ni un site personnel (`docs`, `docs-…`), que Grist lit autrement. |
+| `LASUITE_GRIST_SERVICES` | Avec des services nommés, objet JSON contenant `services`, une liste d'entrées avec `service`, `organisation` et `variableCle`. Le champ facultatif `commune` contient `organisation` et `variableCle`. Une commune peut couvrir les services sans organisation propre. [Exemple complet](guide/administrateurs.md#brancher-grist). |
+| `LASUITE_GRIST_CLE_…` | Une variable secrète distincte par organisation, dont le nom figure dans `variableCle`. Après le préfixe, utilisez des majuscules, des chiffres ou des traits de soulignement. Chaque clé va uniquement à l'origine Grist déclarée. |
+| `LASUITE_GRIST_API_KEY` | Mode historique. La clé du compte dédié à l'unique organisation. Utilisez des caractères imprimables, sans espace. |
+| `LASUITE_GRIST_ORG` | Mode historique. Le nom de l'organisation dans `/o/<nom>/`. Pour tous les modes, il contient des minuscules, des chiffres ou des tirets. Les nombres seuls, `current`, `docs` et les sites personnels `docs-…` sont réservés. |
 
-Une nouvelle clé (changement, ou fuite) s'écrit dans `LASUITE_GRIST_API_KEY`, puis le serveur est
-redémarré ([`docs/grist.md`](grist.md#changer-la-clé-du-compte-dédié)).
+Pour une rotation, remplacez la valeur de la variable du compte concerné et redémarrez Escouade.
+Voir [Changer la clé du compte dédié](grist.md#changer-la-clé-du-compte-dédié).
 
 ### Limites
 
@@ -785,9 +850,10 @@ redémarré ([`docs/grist.md`](grist.md#changer-la-clé-du-compte-dédié)).
 Du serveur Escouade : l'API de Grist (`LASUITE_GRIST_URL` + `/api`), et rien d'autre. Aucune
 redirection n'est suivie : une réponse 3xx est une erreur, et la clé ne part jamais vers une autre
 adresse. L'adresse enregistrée en base pour l'application, et toute clé du coffre posée sur sa ligne,
-sont ignorées. Avant toute lecture ou écriture d'un document, Escouade demande à Grist l'organisation
-du document et refuse s'il n'est pas dans l'organisation réservée : Grist ouvre aussi au compte les
-documents publics de toute organisation, et ceux qui lui sont partagés directement. Ce qui part :
+sont ignorées. Sur une instance à services, Escouade cherche l'identifiant du document dans les
+listes des organisations de la personne et de l'organisation commune, si elle existe. Si le document
+y figure, Escouade vérifie son organisation auprès de Grist avant d'en lire ou d'en écrire les
+enregistrements. En mode historique, cette vérification porte sur l'unique organisation configurée. Ce qui part :
 les identifiants de documents, de tables et de colonnes, les filtres, et les valeurs écrites.
 
 Le réseau, quand Escouade et Grist tournent sur la même machine : le serveur d'Escouade rejoint le
@@ -866,15 +932,15 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 
 | Variable | Signification |
 |---|---|
-| `AGENT_COMPUTER_URL` | Adresse du poste partagé. Absente : les routes des postes ne sont pas montées. |
+| `AGENT_COMPUTER_URL` | Adresse du poste partagé. Si `OPENBOT_SERVICES` nomme des services, le serveur refuse ce poste. Retirez cette adresse pour démarrer sans ordinateur, ou configurez le superviseur. |
 | `COMPUTER_TOKEN` | Secret exigé par tout poste. Un poste créé pour une personne ou un collègue IA isolé reçoit un jeton dérivé, qui n'ouvre que lui. |
-| `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur : un poste par personne. Absente : tous partagent `AGENT_COMPUTER_URL`. |
-| `OPENBOT_SHARED_COMPUTER` | `true`, et seulement cette valeur, accepte que plusieurs personnes partagent le poste de `AGENT_COMPUTER_URL`. Sans elle, un déploiement où plusieurs personnes peuvent se connecter (fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`) refuse de démarrer sur ce poste sans `COMPUTER_SUPERVISOR_URL` (#180). Sans effet avec le superviseur ou pour une personne seule (`OPENBOT_SINGLE_USER=true`). Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
+| `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur qui fournit un poste par personne. Si les deux adresses sont configurées, le superviseur a la priorité. |
+| `OPENBOT_SHARED_COMPUTER` | Avec `OPENBOT_SERVICES=instance`, la valeur exacte `true` accepte le poste partagé entre plusieurs personnes. Dès qu'un service est nommé dans `OPENBOT_SERVICES`, le poste partagé est refusé même avec cette valeur. Le superviseur et le démarrage sans ordinateur restent possibles. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
 | `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |
 | `COMPUTER_SANDBOX_NAMESPACE`, `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE`, `COMPUTER_PROVIDER=sandbox` | Retirées avec les ordinateurs en `Sandbox` Kubernetes (#303) : le serveur refuse de démarrer tant que l'une d'elles est posée (`COMPUTER_PROVIDER=sandbox` quelle que soit la casse, #321), et dit quoi poser à la place (`COMPUTER_SUPERVISOR_URL` ou `AGENT_COMPUTER_URL`). `COMPUTER_SANDBOX`, ci-dessus, n'est pas concernée. |
-| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle vaut `on` dès qu'un fournisseur d'identité est configuré, et `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur). |
+| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle suit la décision du serveur (`config.singleUser`, #496) : `on` dès qu'un fournisseur d'identité ou une autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) est configuré, `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur ni autorité d'organisation), et `on` si la décision ne se lit pas. |
 | `COMPUTER_MAX_BROWSERS` | Nombre de navigateurs ouverts simultanément. `8` par défaut. |
 | `COMPUTER_BROWSER_IDLE_MS` | Durée de conservation d'un navigateur inutilisé. 30 minutes par défaut. |
 | `COMPUTER_MEMORY_HIGH_PERCENT` | Seuil de mémoire à partir duquel les navigateurs inutilisés sont fermés. `85` par défaut, `0` désactive. |
@@ -997,16 +1063,34 @@ compromis ne peut pas l'élever.
 
 **Ce que fait `sortie`.**
 
-- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout chaque nom lui-même,
-  refuse un nom dont une seule adresse est privée, de bouclage, de lien local ou réservée, admis ou
-  non, sauf adresse ou plage écrite dans la liste, et se connecte à l'adresse vérifiée. Un nom qui
-  répondrait une adresse publique au poste, puis une adresse interne au mandataire (*DNS rebinding*),
-  est donc refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy
-  qui résout un nom admis par son écriture et s'y connecte : sa configuration doit refuser les
-  adresses privées.
+- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout lui-même chaque nom que
+  la liste peut admettre (point suivant), refuse un nom dont une seule adresse est privée, de
+  bouclage, de lien local ou réservée, admis ou non, sauf adresse ou plage écrite dans la liste, et
+  se connecte à l'adresse vérifiée. Un nom qui répondrait une adresse publique au poste, puis une
+  adresse interne au mandataire (*DNS rebinding*), est donc refusé là. Derrière le proxy de
+  l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis par son écriture
+  et s'y connecte : sa configuration doit refuser les adresses privées.
+- Il juge un nom avant de le résoudre, sur chacune de ses voies : `CONNECT`, requête HTTP en adresse
+  absolue, derrière le proxy de l'administration compris (#982). Un nom qu'aucune entrée ne nomme,
+  sur un port qu'aucune adresse ni plage de la liste n'ouvre, est refusé sans requête DNS : une
+  commande qui vise `sortie` ne fait pas sortir une donnée dans un nom. La règle reste la même : une
+  adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports. Sur ces ports (tous,
+  pour une entrée sans port), un nom absent de la liste est donc résolu pour être jugé, et sous `*`,
+  tout nom l'est : la fuite par le DNS y reste ouverte (#999). Une raison de plus d'écrire une adresse
+  seule, avec son port.
+- Aucune requête ne le fait tomber (#1000). Une requête qu'il ne lit pas reçoit un 400, et une
+  réponse de site qu'il ne sait pas réécrire (un statut `000`), un 502 ; une réponse qu'un site rompt
+  au milieu (un trailer mal formé) est coupée, pas finie, pour que le client ne la prenne pas pour
+  entière ; le processus reste debout.
+  Avant, une seule requête à une URL invalide (`GET http://a%00b.exemple.fr/`), venue du terminal de
+  n'importe quel ordinateur, l'arrêtait, et avec lui la sortie de tous. Un nom qui ne s'écrit pas
+  comme un nom d'hôte (un octet nul, un caractère de contrôle, une espace, une étiquette vide ou de
+  plus de 63 octets, un nom de plus de 253 octets) n'est ni résolu, ni joint, ni écrit au journal,
+  sur aucune voie, `/resoudre` compris. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une
+  adresse IPv6 entre crochets, et un port écrit en chiffres, de 1 à 65535. Le filtre de chaque poste,
+  le même code, fait de même : un statut `000` arrêtait aussi l'ordinateur.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
-  seulement un nom admis (tous sous `*`) : un autre nom ne part pas en requête DNS, ce qui ferme la
-  fuite d'une donnée par le DNS.
+  seulement un nom qu'une entrée nomme (tous sous `*`) : un autre nom ne part pas en requête DNS.
 - Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
   même nommé dans `SORTIE_HOTES` ou couvert par l'une de ses plages (#112).
 - Il lit `egress.env` et enchaîne vers `EGRESS_PROXY_DEFAULT`. Dans cette forme, les
@@ -1046,6 +1130,9 @@ pas éprouvé.
 - Le journal du superviseur ne porte pas `computer-network-outside-closed`.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
+  Il donne aussi à `sortie` un faux DNS, à la place des résolveurs de l'hôte, et vérifie qu'aucun nom
+  refusé n'y arrive, par `CONNECT`, en HTTP ou par `/resoudre` (#982), pas même un nom à l'octet nul
+  sous un nom admis, et que `sortie` n'a démarré qu'une fois, une URL invalide reçue (#1000).
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 
@@ -1073,7 +1160,9 @@ Web Bot Auth, proxy résidentiel) ne sont pas retenus dans Escouade.
 | PostgreSQL | 5432 | `POSTGRES_PORT` |
 
 Un service déplacé exige aussi la mise à jour de l'adresse correspondante : `DATABASE_URL`,
-`AGENT_COMPUTER_URL`, `MANAGED_AGENT_AG_UI_URL`. Pour deux déploiements sur le même hôte Docker,
+`AGENT_COMPUTER_URL`, `MANAGED_AGENT_AG_UI_URL`. Dans la composition, `migrate`, `server` et `worker`
+se connectent à `postgres` sous `openbot` ; `DATABASE_CONTAINER_URL` leur donne un autre compte, celui
+du registre protégé ([Protéger le registre](guide/rssi.md#protéger-le-registre), #549). Pour deux déploiements sur le même hôte Docker,
 donner au second ses propres `COMPOSE_PROJECT_NAME`, `COMPUTER_NAMESPACE`, `COMPUTER_IMAGE` et
 `DEPLOYMENT_ID`.
 
@@ -1154,12 +1243,14 @@ Chaque collègue IA exige `id`, `name`, `title`, `role_description` et `type`.
 | Type | Champ requis |
 |---|---|
 | `built-in` | `system_prompt` |
-| `remote-ag-ui` | `endpoint` |
-| `remote-mastra` | `endpoint`, et `remote_agent_id` pour choisir un agent sur ce serveur Mastra |
+| `remote-ag-ui` | `endpoint` ; `system_prompt` facultatif |
+| `remote-mastra` | `endpoint`, et `remote_agent_id` pour choisir un agent sur ce serveur Mastra ; `system_prompt` facultatif |
 
 Un collègue IA distant dont l'endpoint est vide est ignoré, et retiré des `permitted_agents` de chaque
-conversation. Un collègue IA `remote-ag-ui` ne reçoit du paquet que sa `role_description` : la rédiger
-comme sa consigne complète. Un collègue IA peut lister `skills:` (compétences de `skills.yaml`).
+conversation. Un collègue IA distant reçoit du paquet sa `role_description` et, s'il en a un, son
+`system_prompt` (#852) : ses consignes, envoyées après sa `role_description` dans son rôle permanent.
+Sans `system_prompt`, rédiger la `role_description` comme sa consigne complète. Un `system_prompt`
+vide fait refuser le paquet. Un collègue IA peut lister `skills:` (compétences de `skills.yaml`).
 
 ### `agents/`
 
@@ -1197,7 +1288,8 @@ sources:
 ```
 
 Le fichier est validé au démarrage, mais rien ne lit encore les sources. Pour Escouade, les sources
-documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4).
+documentaires viendront de La Suite numérique (Docs, Fichiers), exposée en serveurs MCP (lot 4). Le
+paquet par défaut (`examples/service-public`) le livre vide, `sources: []` (#205).
 
 ### `skills.yaml` (facultatif)
 

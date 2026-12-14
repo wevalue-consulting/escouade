@@ -37,8 +37,10 @@ test("Run now opens a run as the caller, hands it to the real runner, and audits
   const calls: unknown[][] = [];
   const response = await app(
     {
-      async startManualRun(ownerUserId, id) {
+      async startManualRun(ownerUserId, id, inscrire) {
         calls.push([ownerUserId, id]);
+        // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du passage.
+        await inscrire?.({} as never, { runId: "routine_run_9" });
         return { runId: "routine_run_9" };
       },
     },

@@ -27,9 +27,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Accueil } from "@/lib/accueil/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
+import { Route as ConversationRoute } from "@/routes/_authed/_app/bots.$agentId.conversation";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { settleReactWork } from "./settle-react-work";
 
@@ -43,7 +45,7 @@ const PRODUCT = appConfig.brand.productName;
  * opens the app.
  *
  * Escouade (#84, spec 03) : trois étapes au plus, Bienvenue, le nom (laissé de côté quand il est
- * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le chef d'équipe. Chaque
+ * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le collègue choisi. Chaque
  * étape a « Passer », qui n'écrit rien pour elle.
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
@@ -114,6 +116,7 @@ const ACCUEIL = {
 };
 
 const originalFetch = globalThis.fetch;
+let accueil: Accueil;
 let saved: number;
 let saves: number[];
 let completed: boolean;
@@ -136,6 +139,7 @@ beforeEach(() => {
     queries: { ...defaults.queries, retry: false },
     mutations: { ...defaults.mutations, retry: false },
   });
+  accueil = ACCUEIL;
   saved = 0;
   saves = [];
   completed = false;
@@ -201,8 +205,11 @@ beforeEach(() => {
         return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
+      // Escouade (#505) : une personne qui arrive n'a aucun sujet en cours.
+      if (path.startsWith("/api/channels/current"))
+        return Response.json({ channelId: null });
       if (path === "/api/setup") return Response.json({ checklist });
-      if (path === "/api/accueil") return Response.json({ accueil: ACCUEIL });
+      if (path === "/api/accueil") return Response.json({ accueil });
       if (path === "/api/approvals")
         return Response.json({ enabled: askFirst, rules: [], pending: [] });
       if (path === "/api/approvals/preferences" && method === "PATCH") {
@@ -246,6 +253,20 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
     }),
     component: () => <p>New conversation</p>,
   });
+  /*
+   * Escouade (#505) : le bouton mène à l'adresse du collègue IA, la vraie route, qui lit le sujet en
+   * cours et ouvre `/channel/new?agent=` quand il n'y en a pas, ce qui est le cas d'une personne qui
+   * arrive.
+   */
+  const conversation = (
+    ConversationRoute as unknown as {
+      update: (options: unknown) => typeof ConversationRoute;
+    }
+  ).update({
+    id: "/bots/$agentId/conversation",
+    path: "/bots/$agentId/conversation",
+    getParentRoute: () => authedRoute,
+  });
   const wired = (
     OnboardingRoute as unknown as {
       update: (options: unknown) => typeof OnboardingRoute;
@@ -258,7 +279,12 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
   const history = given ?? createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([homeRoute, newConversationRoute, wired]),
+      authedRoute.addChildren([
+        homeRoute,
+        newConversationRoute,
+        conversation,
+        wired,
+      ]),
     ]),
     history,
     context: { queryClient },
@@ -559,7 +585,7 @@ test("Welcome says what always asks before the switch, and the switch says what 
   const row = ask.closest("[data-slot='item']");
   expect(row?.textContent).toContain("Extra vigilant");
   expect(row?.textContent).toContain(
-    "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+    "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
   );
 
   const later = view.getByText("You can change this anytime in Settings.");
@@ -784,6 +810,8 @@ test("a new person reaches the starter conversation in three clicks, with the te
   expect(completed).toBe(true);
   expect(view.router.state.location.pathname).toBe("/channel/new");
   expect(view.router.state.location.search).toEqual({ agent: "chef-equipe" });
+  // Escouade (#505) : par l'adresse du chef d'équipe, qui a cherché son sujet en cours et l'a remplacée.
+  expect(requested).toContain("/api/channels/current?agentId=chef-equipe");
 });
 
 test("Your Bots shows the colleagues in the server's order, each with a face, a name and a role", async () => {
@@ -807,6 +835,171 @@ test("Your Bots shows the colleagues in the server's order, each with a face, a 
   expect(list.querySelector("[data-mark='team-lead']")).toBeNull();
   // Its button names who it opens a conversation with.
   expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
+});
+
+test("the selected Bot is the one named on the button and opened on first use", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["finance", "archives", "watch", "general-assistant", "records"].map(
+        (id) => ({
+          id,
+          name: id === "general-assistant" ? "General Assistant" : id,
+          roleDescription: `Role ${id}`,
+          avatarSeed: id,
+        }),
+      ),
+    ],
+    propositions: [
+      { agentId: "watch", title: "News", message: "Show the news" },
+    ],
+    generales: false,
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("watch")).toBeTruthy();
+  expect(within(list).queryByText("archives")).toBeNull();
+
+  const user = userEvent.setup({ document });
+  await user.click(within(list).getByText("General Assistant"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "general-assistant",
+  );
+  expect(completed).toBe(false);
+  await user.click(await ready(view, "Message General Assistant"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.router.state.location.search).toEqual({
+    agent: "general-assistant",
+  });
+  expect(requested).toContain(
+    "/api/channels/current?agentId=general-assistant",
+  );
+  expect(requested).not.toContain("/api/channels/current?agentId=chef-equipe");
+});
+
+test("la Veille installée apparaît une seule fois dans la sélection et ouvre son propre sujet", async () => {
+  const veille = {
+    id: "veille",
+    name: "Veille",
+    roleDescription: "Textes publiés.",
+    avatarSeed: "tete-03",
+  };
+  const id = "agent_42";
+  const proposition = {
+    agentId: id,
+    title: "Synthétiser",
+    message: "Faites une synthèse.",
+  };
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      { ...veille, id: "general-assistant", name: "General Assistant" },
+      veille,
+      { ...veille, id, catalogue: true, rangCatalogue: 0 },
+    ],
+    propositions: [proposition],
+    retenues: [proposition],
+    generales: false,
+    depart: [id],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "chef-equipe",
+  );
+  expect(within(list).queryByText("Veille")).toBeNull();
+  expect(within(list).getByText("Veille (catalogue)")).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "veille",
+  );
+  expect(within(list).queryByText("Veille (catalogue)")).toBeNull();
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille (catalogue)"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByText("General Assistant")).toBeTruthy();
+  expect(within(list).getByText("Team Lead")).toBeTruthy();
+  await user.click(await ready(view, "Message Veille (catalogue)"));
+  await waitFor(() =>
+    expect(view.router.state.location.search).toEqual({ agent: id }),
+  );
+  expect(requested).toContain("/api/channels/current?agentId=agent_42");
+  expect(requested).not.toContain("/api/channels/current?agentId=veille");
+});
+
+test("une installation visible garde sa place même sans proposition disponible", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["general-assistant", "archives", "veille"].map((id) => ({
+        id,
+        name: id,
+        avatarSeed: id,
+        roleDescription: "",
+      })),
+      {
+        id: "agent_7",
+        name: "Suivi",
+        avatarSeed: "suivi",
+        roleDescription: "Dossiers",
+        catalogue: true,
+      },
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("Suivi")).toBeTruthy();
+  expect(within(list).getByText("general-assistant")).toBeTruthy();
+  expect(requested.some((path) => path.includes("/api/admin/catalogue"))).toBe(
+    false,
+  );
+});
+
+test("showing everyone and choosing by keyboard keeps that choice in the short list", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["Alice", "Bruno", "Chloé"].map((name) => ({
+        id: name,
+        name,
+        roleDescription: "",
+        avatarSeed: name,
+      })),
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const user = userEvent.setup({ document });
+  const more = await ready(view, "Show all 5 Bots");
+  await user.click(more);
+  const choice = view.getByRole("radio", { name: "Chloé" });
+  choice.focus();
+  await user.keyboard(" ");
+  expect(await ready(view, "Message Chloé")).toBeTruthy();
+  await user.click(more);
+  expect(view.getAllByRole("radio")).toHaveLength(4);
+  expect(view.getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "Chloé",
+  );
+  await user.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
 });
 
 /*

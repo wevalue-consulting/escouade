@@ -64,6 +64,10 @@ import { createTaskStore } from "../src/tasks/store";
 import { createTaskTurn } from "../src/tasks/turn";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /*
  * A task started from a check-in, working with the apps the person connected: it reads their own
@@ -157,6 +161,13 @@ const slowPage = (() => {
   return latch;
 })();
 
+// #535, #1044 : faire arriver la mise à jour chez le fournisseur avant que
+// l'autre appel interrompe le flux pour sa validation. Sans cet ordre, une
+// écriture encore en attente peut légitimement être arrêtée avant de partir.
+let miseAJourEnCours:
+  | ReturnType<typeof Promise.withResolvers<void>>
+  | undefined;
+
 function notionServer() {
   const mcp = new McpServer({ name: "notion", version: "1.0.0" });
   mcp.registerTool(
@@ -230,6 +241,7 @@ function notionServer() {
     },
     async (args) => {
       vendorCalls.push({ tool: UPDATE, args });
+      miseAJourEnCours?.resolve();
       return { content: [{ type: "text", text: "Page updated." }] };
     },
   );
@@ -548,7 +560,11 @@ const plugins = createPluginStore({
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-  approvalGate: approvalService.gate,
+  approvalGate: async (candidate) => {
+    if (candidate.toolRef === ref(NOTION, COMMENT) && miseAJourEnCours)
+      await miseAJourEnCours.promise;
+    return approvalService.gate(candidate);
+  },
   privateShareCheck: createPrivateShareCheck({ approvals: approvalStore }),
   exchangeRefreshToken: async ({ refreshToken: spent }) => ({
     accessToken: `access-for-${spent}`,
@@ -632,6 +648,7 @@ const tasks = createTaskRunner({
 });
 
 const resumeApproval = createApprovalResumeTick({
+  recordDeadlineLine: async () => {},
   // Escouade (#645) : personne n'est écartée ici.
   ecart: async () => null,
   approvalQueue: queue,
@@ -751,6 +768,7 @@ const callsOf = (tool: string) =>
   vendorCalls.filter((call) => call.tool === tool);
 
 beforeEach(() => {
+  miseAJourEnCours = undefined;
   vendorCalls.length = 0;
   script = () => ({ content: "Done." });
 });
@@ -972,6 +990,7 @@ describe("a task works with the apps the person connected", () => {
   test("in the person's own conversation, a write beside a send that waits ran, and the resume says it may have run (#535)", async () => {
     const { owner, own, item } = await seed();
     expect(await approvalStore.enabled(owner.id)).toBe(false);
+    miseAJourEnCours = Promise.withResolvers<void>();
     const resumed: ChatCompletionRequest[] = [];
     script = (request) => {
       if (answeredSinceAsk(request) === 0)
@@ -1526,5 +1545,393 @@ describe("a task works with the apps the person connected", () => {
       "secret_hidden_on_card",
     ]);
     expect(JSON.stringify(rejected)).not.toContain("zz451indice");
+  });
+
+  /*
+   * Escouade (#485, suite de #232) : la carte d'un envoi reconnu montre ses textes en entier, mais au
+   * plus vingt éléments par liste et quatre niveaux d'imbrication. Un 21e destinataire, ou une mise
+   * en forme imbriquée plus profond, n'y figurerait pas, et « Autoriser une fois » l'enverrait quand
+   * même. L'envoi est refusé avant elle : rien n'est envoyé, aucune carte ne s'ouvre, et le registre
+   * garde la raison, jamais le contenu.
+   */
+  test("Escouade : in a task, a recognised send its card would not show whole is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam and the team");
+    const mentions = Array.from(
+      { length: 21 },
+      (_, i) => `zz485personne${i + 1}`,
+    );
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify(
+              answered === 0
+                ? { page_id: "r-1", text: "Voici la réponse.", mentions }
+                : {
+                    page_id: "r-1",
+                    text: "Voici la réponse.",
+                    blocks: [
+                      {
+                        paragraph: {
+                          rich_text: [{ text: { content: "zz485profond" } }],
+                        },
+                      },
+                    ],
+                  },
+            ),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "cut_on_card",
+      "cut_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz485");
+  });
+
+  /*
+   * Revue de la PR 748, point 1 : comme pour un secret (#232, revue de la PR 451), ce refus classe
+   * l'appel sur le candidat de la porte, adresse du serveur comprise. Une écriture que seule cette
+   * adresse (`…/credentials/mcp`) fait lire comme un changement d'identifiant ouvrirait une carte
+   * coupée à son 21e élément : elle est refusée avant elle.
+   */
+  test("Escouade : in a task, a write the gate reads as a sign-in change because of the server's address is refused when its card would not show it whole", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the update in the page chat",
+    );
+    await database
+      .update(mcpServers)
+      .set({ url: "https://mcp.notion.com/credentials/mcp" })
+      .where(eq(mcpServers.id, NOTION));
+    try {
+      script = (request) =>
+        answeredSinceAsk(request) === 0
+          ? {
+              toolCalls: [
+                {
+                  name: modelName(NOTION, CHAT_POST),
+                  arguments: JSON.stringify({
+                    page_id: "r-1",
+                    text: "Voici la mise à jour.",
+                    mentions: Array.from(
+                      { length: 21 },
+                      (_, i) => `zz748personne${i + 1}`,
+                    ),
+                  }),
+                },
+              ],
+            }
+          : { content: "I could not post it." };
+      await start(owner, item.id);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ url: "https://mcp.notion.com/mcp" })
+        .where(eq(mcpServers.id, NOTION));
+    }
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz748");
+  });
+
+  /*
+   * Revue de la PR 748 sur 3ffac93 : l'étiquette de version que le serveur ajoute à une action
+   * versionnée (`__version`) compte parmi les champs, car la carte la montre. La carte relit
+   * l'action en base, où `jsonb` range les clés par longueur : l'étiquette (9 caractères) y passe
+   * devant un nom plus long, comme `mentioned_people`. Vingt champs du modèle, plus l'étiquette,
+   * pousseraient ce champ hors de la carte, et « Autoriser une fois » l'enverrait : ils sont refusés
+   * avant elle. Dix-neuf s'ouvrent sur la carte de la tâche, relue comme la personne la voit
+   * (`inbox`), qui les montre tous.
+   */
+  const VERSION = "20260903_00";
+  /** Les arguments d'un commentaire : `combien` champs du modèle, dont un nom long qui nomme quelqu'un. */
+  const commentaireLong = (combien: number) => ({
+    page_id: "r-1",
+    text: "Voici la réponse.",
+    mentioned_people: ["zz748cache"],
+    ...Object.fromEntries(
+      Array.from({ length: combien - 3 }, (_, i) => [`c${i + 1}`, "x"]),
+    ),
+  });
+  async function avecVersion<T>(run: () => Promise<T>): Promise<T> {
+    const where = and(
+      eq(mcpTools.serverId, NOTION),
+      eq(mcpTools.name, COMMENT),
+    );
+    const [before] = await database
+      .select({ version: mcpTools.version })
+      .from(mcpTools)
+      .where(where);
+    await database.update(mcpTools).set({ version: VERSION }).where(where);
+    try {
+      return await run();
+    } finally {
+      await database
+        .update(mcpTools)
+        .set({ version: before?.version ?? null })
+        .where(where);
+    }
+  }
+
+  test("Escouade : in a task, a versioned recognised send counts the version the server adds, so twenty fields of the model, one with a long name, are refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam and the team");
+    const args = commentaireLong(20);
+    expect(Object.keys(args)).toHaveLength(20);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    const task = await avecVersion(() => start(owner, item.id));
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz748cache");
+  });
+
+  test("Escouade : in a task, a versioned recognised send with nineteen fields of the model opens the task's card, which shows every one of them", async () => {
+    const { owner, item } = await seed("Reply to Sam and the team");
+    const args = commentaireLong(19);
+    expect(Object.keys(args)).toHaveLength(19);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await avecVersion(() => start(owner, item.id));
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ ...args, __version: VERSION });
+    expect(card?.action.args).toMatchObject({
+      mentioned_people: ["zz748cache"],
+    });
+  });
+
+  /*
+   * Escouade (#485) : aux limites de la carte, vingt éléments dans une liste et une valeur sous
+   * quatre niveaux, l'envoi ouvre la carte de la tâche, qui le montre tel quel.
+   */
+  test("Escouade : in a task, a recognised send at the card's limits opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam and the team");
+    const args = {
+      page_id: "r-1",
+      text: "Voici la réponse.",
+      mentions: Array.from({ length: 20 }, (_, i) => `personne${i + 1}`),
+      blocks: [{ paragraph: { rich_text: "Voici la réponse." } }],
+    };
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify(args),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual(args);
+  });
+
+  /*
+   * Escouade (#808, revue de la PR 807) : un envoi dont le texte parle de paiement a la carte d'un
+   * paiement (les mots d'un paiement passent devant l'envoi), mais il reste un envoi reconnu. Le
+   * message de la revue, « Le paiement est validé. Accès : Bearer … », n'ouvre donc jamais une carte
+   * qui masquerait le jeton : il est refusé avant elle, en français comme en anglais. Avant, la
+   * carte du paiement s'ouvrait, le masquait, et « Autoriser une fois » l'envoyait en clair.
+   */
+  test("Escouade : in a task, a recognised send that talks about a payment and hides a secret is refused before any card", async () => {
+    const { owner, botId, item } = await seed(
+      "Tell Sam the payment went through",
+    );
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify({
+              page_id: "r-1",
+              text:
+                answered === 0
+                  ? "Le paiement est validé. Accès : Bearer zz808porteur"
+                  : "The payment went through. Access: Bearer zz808bearer",
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz808");
+  });
+
+  /*
+   * Escouade (#808) : de même, un envoi qui parle de remboursement et que sa carte ne montrerait pas
+   * en entier (un 21e destinataire) est refusé avant elle (#485).
+   */
+  test("Escouade : in a task, a recognised send that talks about a refund and that its card would not show whole is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Tell the team about the refund");
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({
+                  page_id: "r-1",
+                  text: "Le remboursement des frais est validé.",
+                  mentions: Array.from(
+                    { length: 21 },
+                    (_, i) => `zz808personne${i + 1}`,
+                  ),
+                }),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual(["cut_on_card"]);
+    expect(JSON.stringify(rejected)).not.toContain("zz808");
+  });
+
+  /*
+   * Escouade (#808) : et sa carte montre son texte en entier, sans la coupe à 2 000 caractères,
+   * comme celle de tout envoi reconnu (#232, point 2), même si les mots du paiement passent devant.
+   */
+  test("Escouade : in a task, a long recognised send that talks about a refund opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam about the refund");
+    const long = `Compte rendu. ${"Le remboursement des frais passe à 30 jours. ".repeat(60)}Fin 808.`;
+    expect(long.length).toBeGreaterThan(2000);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({ page_id: "r-1", text: long }),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ page_id: "r-1", text: long });
   });
 });

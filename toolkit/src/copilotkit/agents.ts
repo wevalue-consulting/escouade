@@ -22,23 +22,47 @@ import {
   takeUntil,
 } from "rxjs";
 import { sanitizeSeededHistory } from "../history-sanitize";
-import { firingChecklist } from "./firing-checklist";
-import { explainsInvalidCalls } from "./invalid-calls";
-import { answersOnLastStep, type RunSteps, startRun } from "./last-step";
-import {
-  type CompteurJetons,
-  compteLesJetons,
-  completerUsage,
-  nouveauCompteur,
-  remettreAZero,
-} from "./run-usage";
-import { oneMessagePerStep } from "./step-messages";
 import {
   type NativeRunScope,
   nativeApprovalRun,
   nativeRunScope,
   withinNativeRun,
 } from "../native-approval";
+import { firingChecklist } from "./firing-checklist";
+import { explainsInvalidCalls } from "./invalid-calls";
+import {
+  answerOnly,
+  answersOnLastStep,
+  type RunSteps,
+  startRun,
+} from "./last-step";
+import {
+  avecLaReaction,
+  commencerLesReactions,
+  nouvellesReactions,
+  type ReactionsDuCollegue,
+  type ReactionsEnCours,
+} from "./reactions";
+import {
+  avecLesMessagesRemis,
+  commencerLaRemise,
+  nouvelleRemise,
+  type RemiseEnCours,
+  type RemiseEntreDeuxPas,
+  remetEntreDeuxPas,
+  rendLaRemiseInterrompue,
+  rendreLaRemise,
+} from "./remise";
+import {
+  associerCompteur,
+  type CompteurJetons,
+  completerUsage,
+  compteLesJetons,
+  nouveauCompteur,
+  remettreAZero,
+} from "./run-usage";
+import { type LimiteSilence, SilenceModele } from "./silence-modele";
+import { oneMessagePerStep } from "./step-messages";
 
 /**
  * The CopilotKit agents OpenBot runs its Bots as: a built-in Bot that will not send a broken
@@ -63,6 +87,8 @@ type HeaderBearingAgent = AbstractAgent & { headers?: AgentHeaders };
 
 /** What the host does around a built-in Bot's run. */
 export type BuiltInAgentHooks = {
+  /** #1303. Ce tour rédige uniquement, sans outils du navigateur ni du runtime. */
+  answerOnly?: boolean;
   /**
    * Replace a person's attached files with their bytes, given the run's conversation. Absent, the
    * conversation goes up as it is, without deferring the run.
@@ -90,6 +116,20 @@ export type BuiltInAgentHooks = {
    * that has to finish on its own (`UNATTENDED_STEPS`) rather than chat's. Absent, a person is.
    */
   unattended?: boolean;
+  /** La limite de silence d'une demande explicite du navigateur (#1044). */
+  silence?: LimiteSilence;
+  /**
+   * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas de
+   * l'exécution, dans son fil. Absent (un sous-agent, une consultation, un collègue IA qui n'est pas
+   * dans une conversation), rien n'est remis et le message attend la fin du tour. Voir `remise.ts`.
+   */
+  remise?: RemiseEntreDeuxPas;
+  /**
+   * Escouade (#429) : où le collègue IA pose ses réactions sur les messages de la personne, par
+   * l'outil `react_to_message`. Absent (un sous-agent, une consultation), l'outil n'est pas offert.
+   * Voir `reactions.ts`.
+   */
+  reactions?: ReactionsDuCollegue;
 };
 
 /**
@@ -234,6 +274,17 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   private readonly steps: RunSteps;
   /** Les jetons de cette exécution, posés sur son événement de fin (#69). Voir `run-usage.ts`. */
   private readonly jetons: CompteurJetons;
+  private readonly silence: SilenceModele | undefined;
+  /** Escouade (#428) : les messages remis entre deux pas de cette exécution. Voir `remise.ts`. */
+  private readonly remise: RemiseEnCours;
+  /** Escouade (#429) : ce que vise une réaction dans cette exécution. Voir `reactions.ts`. */
+  private readonly reactions: ReactionsEnCours;
+  /**
+   * Escouade (#429) : la configuration avec ce que l'agent y ajoute, l'outil des réactions, telle
+   * que le fournisseur la reçoit. {@link configuration} reste celle qu'il a reçue, pour {@link clone},
+   * qui l'ajoute de nouveau.
+   */
+  private readonly offerte: BuiltInAgentConfiguration;
 
   constructor(
     configuration: BuiltInAgentConfiguration,
@@ -242,20 +293,36 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const scope = nativeRunScope();
     const steps: RunSteps = {};
     const jetons = nouveauCompteur();
+    const remise = nouvelleRemise(hooks.remise);
+    const reactions = nouvellesReactions();
+    // Escouade (#429) : l'outil des réactions, compté et enveloppé comme tout outil configuré.
+    const offerte = hooks.answerOnly
+      ? configuration
+      : avecLaReaction(configuration, hooks.reactions, reactions, remise);
+    remise.reagit = offerte !== configuration;
+    const silence =
+      hooks.silence?.ms || hooks.silence?.totalMs
+        ? new SilenceModele(hooks.silence)
+        : undefined;
+    // #1045 : compter chaque requête avant que le pas additionne les relances.
+    // Le compteur peut encore vider le premier flux lorsque le suivant commence.
+    // Le délai surveille donc la lecture du pas, sans lecture anticipée entre eux.
+    const comptee = compteLesJetons(explainsInvalidCalls(offerte), jetons);
+    const surveillee = silence ? silence.envelopper(comptee) : comptee;
     super(
       toolsWithin(
-        // Outermost, so each step is counted once, as the runtime sees it.
-        compteLesJetons(
-          // Outside the last step's wrapper, so a step it asks twice is still one message.
+        remetEntreDeuxPas(
+          // One message per step, even when the last-step wrapper asks twice.
           oneMessagePerStep(
-            answersOnLastStep(
-              // Innermost, the last word before the provider: an invalid call says what to fix.
-              explainsInvalidCalls(configuration),
-              steps,
-              { unattended: hooks.unattended === true },
-            ),
+            hooks.answerOnly
+              ? answerOnly(surveillee)
+              : answersOnLastStep(surveillee, steps, {
+                  unattended: hooks.unattended === true,
+                }),
           ),
-          jetons,
+          steps,
+          remise,
+          { unattended: hooks.unattended === true },
         ),
         scope,
       ),
@@ -265,6 +332,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     this.scope = scope;
     this.steps = steps;
     this.jetons = jetons;
+    this.silence = silence;
+    this.remise = remise;
+    this.reactions = reactions;
+    this.offerte = offerte;
     /*
      * The runtime names where a model is hosted from its name, for its own telemetry, and a model
      * handed over already wrapped has no name to read. Named from the configuration it was given.
@@ -278,7 +349,20 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   run(input: RunAgentInput): Observable<BaseEvent> {
     // Counted from nothing, and the count put on the run's last event when the runtime put none.
     remettreAZero(this.jetons);
-    return completerUsage(this.runCounted(input), this.jetons);
+    associerCompteur(input, this.jetons);
+    // Escouade (#428) : rien de remis encore dans le fil de cette exécution, ni ce qu'elle a déjà ;
+    // rendu si elle s'arrête.
+    commencerLaRemise(this.remise, input.threadId, input.messages);
+    // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
+    commencerLesReactions(this.reactions, input.threadId, input.messages);
+    const compte = completerUsage(
+      this.runCounted(this.hooks.answerOnly ? { ...input, tools: [] } : input),
+      this.jetons,
+    );
+    return rendLaRemiseInterrompue(
+      this.silence ? this.silence.surveiller(compte, this.jetons) : compte,
+      this.remise,
+    );
   }
 
   private runCounted(input: RunAgentInput): Observable<BaseEvent> {
@@ -287,7 +371,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * never started, and nothing downstream should record it as though it had.
      */
     const refusal = this.hooks.admitTools?.(
-      toolNamesSent(this.configuration, input, this.hooks.waiting),
+      this.hooks.answerOnly
+        ? []
+        : toolNamesSent(this.offerte, input, this.hooks.waiting),
     );
     if (refusal !== undefined)
       return of(
@@ -318,12 +404,16 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      */
     const toModel = (messages: Message[]) =>
       observe(
-        super.run({
-          ...input,
-          messages: checklist.toModel(
-            attribute ? attribute(messages) : messages,
-          ),
-        }),
+        // Escouade (#428) : the person's words delivered between two steps, at their place.
+        avecLesMessagesRemis(
+          super.run({
+            ...input,
+            messages: checklist.toModel(
+              attribute ? attribute(messages) : messages,
+            ),
+          }),
+          this.remise,
+        ),
       );
     /*
      * ALONGSIDE THE GUARD ABOVE, NOT INSTEAD OF IT. One drops a conversation the model provider is
@@ -334,12 +424,15 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * Nothing to load means nothing to inline, and the run goes up exactly as it did before any of
      * this existed.
      */
-    if (!inline)
-      return nativeApprovalRun(
+    // La validation reprend le fil avec ses références. Seul le modèle reçoit
+    // les fichiers résolus, pour que chaque reprise vérifie à nouveau leur accès.
+    const runWithApproval = (modelMessages: Message[]) =>
+      nativeApprovalRun(
         { ...input, messages: history },
-        () => toModel(history),
+        () => toModel(modelMessages),
         this.scope,
       );
+    if (!inline) return runWithApproval(history);
     /*
      * Deferred, because `run` has to answer with a stream straight away and reading the bytes is a
      * database round trip. `defer` puts that read on the subscription, which is where the run
@@ -349,15 +442,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
       from(
         // The run's own conversation, not the actor's channels at large.
         inline(history, input.threadId),
-      ).pipe(
-        switchMap((messages) =>
-          nativeApprovalRun(
-            { ...input, messages },
-            () => toModel(messages),
-            this.scope,
-          ),
-        ),
-      ),
+      ).pipe(switchMap(runWithApproval)),
     );
   }
 
@@ -366,6 +451,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     // A suspension already stopped the provider. Stop must also close its tool-settlement wait,
     // even when a tool is still finishing work that does not observe the provider's abort signal.
     this.scope.run?.abort();
+    // Escouade (#428) : what this run delivered goes back to the queue, for the next turn.
+    this.remise.arretee = true;
+    void rendreLaRemise(this.remise);
   }
 
   /**

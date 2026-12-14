@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { RecordingSection } from "@/components/admin/controls/recording-section";
+import { RegistreSection } from "@/components/admin/controls/registre-section";
 import { AuditPage } from "@/components/manage/audit-page";
 
 /**
@@ -42,6 +43,7 @@ function AdminAuditPage() {
         navigate({ to: "/admin/audit", search: bot ? { bot } : {} })
       }
     >
+      <RegistreSection />
       <RecordingSection />
     </AuditPage>
   );

@@ -241,6 +241,46 @@ describe("agent input parser", () => {
   });
 });
 
+describe("la tête de Dr Éclosion (#851)", () => {
+  test("ne se choisit pas : demandée, elle est ignorée comme une graine absente", () => {
+    expect(
+      parseAgentInput({ ...validInput, avatarSeed: "savant-fou" }),
+    ).toEqual({ ok: true, value: validInput });
+    // Une autre graine passe toujours, même voisine.
+    expect(
+      parseAgentInput({ ...validInput, avatarSeed: "Savant-Fou" }),
+    ).toEqual({ ok: true, value: { ...validInput, avatarSeed: "Savant-Fou" } });
+  });
+
+  test("ni la création ni la modification ne la donnent", async () => {
+    const store = fakeStore();
+    const admin = { ...actor, role: "admin" } as const;
+    const app = appFor(store, async (context, next) => {
+      context.set("actor", admin);
+      await next();
+    });
+    for (const [path, method] of [
+      ["/", "POST"],
+      ["/agent-1", "PATCH"],
+    ] as const) {
+      const response = await app.request(`http://openbot.test${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...validInput, avatarSeed: "savant-fou" }),
+      });
+      expect(response.status).toBe(method === "POST" ? 201 : 200);
+    }
+    const written = store.calls.filter(
+      ([name]) => name === "create" || name === "update",
+    );
+    expect(written).toHaveLength(2);
+    for (const call of written) {
+      expect(call.at(-1)).toMatchObject(validInput);
+      expect(call.at(-1)).not.toHaveProperty("avatarSeed");
+    }
+  });
+});
+
 describe("agent lifecycle routes", () => {
   test("attaches authentication middleware to every route before calling the store", async () => {
     const store = fakeStore();
@@ -355,6 +395,8 @@ describe("agent lifecycle routes", () => {
         actor,
         { ...validInput, systemPrompt: validInput.roleDescription },
       ],
+      // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+      ["get", actor, "agent-1"],
       ["update", actor, "agent-1", validInput],
       // Escouade : un non-administrateur ne copie pas un collègue IA externe, la route lit l'original.
       ["get", actor, "agent-1"],
@@ -399,6 +441,7 @@ describe("agent lifecycle routes", () => {
           pinned: false,
           systemOwned: false,
           canManage: true,
+          canUseComputer: true,
           mine: true,
           builtIn: false,
           endpoint: null,
@@ -422,6 +465,7 @@ describe("agent lifecycle routes", () => {
           pinned: false,
           systemOwned: false,
           canManage: false,
+          canUseComputer: false,
           mine: false,
           builtIn: false,
           endpoint: null,
@@ -445,6 +489,7 @@ describe("agent lifecycle routes", () => {
           pinned: false,
           systemOwned: true,
           canManage: false,
+          canUseComputer: true,
           mine: false,
           builtIn: false,
           endpoint: null,
@@ -521,6 +566,8 @@ describe("agent lifecycle routes", () => {
           actor,
           { ...expected, systemPrompt: validInput.roleDescription },
         ],
+        // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+        ["get", actor, "agent-1"],
         ["update", actor, "agent-1", expected],
       ]);
     },
@@ -572,6 +619,8 @@ describe("agent lifecycle routes", () => {
       // Repointer vers une adresse externe : la route lit l'adresse actuelle et le propriétaire.
       ["get", admin, "agent-1"],
       ["externalHolder", "agent-1"],
+      // Escouade (#549) : rendre privé lit l'avant, pour faire d'abord le retrait d'accès s'il était public.
+      ["get", admin, "agent-1"],
       ["update", admin, "agent-1", expected],
     ]);
   });
@@ -891,4 +940,74 @@ test("agents: making a Bot public that uses a shared app says what needs approva
   expect(body.sharedApps.needsApproval).toEqual([
     { serverId: "gh", title: "Team GitHub" },
   ]);
+});
+
+describe("Escouade (#98) : les deux couches des consignes d'un collègue du catalogue", () => {
+  const catalogue = {
+    entryId: "veille-juridique",
+    version: 2,
+    ficheInstructions: "Tu fais la veille.",
+    addedInstructions: "Cite la source.",
+  };
+
+  test("le lecteur prend chaque couche à part, rognée ; la fiche ne peut pas être vide, la couche ajoutée oui", () => {
+    const lu = parseAgentInput({
+      ...validInput,
+      ficheInstructions: "  Tu fais la veille.  ",
+      addedInstructions: "  Cite la source. ",
+    });
+    if (!lu.ok) throw new Error("Les deux couches auraient dû être lues.");
+    expect(lu.value.ficheInstructions).toBe("Tu fais la veille.");
+    expect(lu.value.addedInstructions).toBe("Cite la source.");
+    expect(lu.value.name).toBe(validInput.name);
+    const sansRien = parseAgentInput(validInput);
+    if (!sansRien.ok) throw new Error("L'entrée valide aurait dû être lue.");
+    expect("ficheInstructions" in sansRien.value).toBe(false);
+    expect("addedInstructions" in sansRien.value).toBe(false);
+    const videe = parseAgentInput({ ...validInput, addedInstructions: "  " });
+    if (!videe.ok)
+      throw new Error("Une couche ajoutée vide aurait dû être lue.");
+    expect(videe.value.addedInstructions).toBe("");
+    expect("ficheInstructions" in videe.value).toBe(false);
+    for (const ficheInstructions of ["", "   ", 42, null, "x".repeat(20_001)])
+      expect(parseAgentInput({ ...validInput, ficheInstructions }).ok).toBe(
+        false,
+      );
+    for (const addedInstructions of [42, null, ["x"], "x".repeat(20_001)])
+      expect(parseAgentInput({ ...validInput, addedInstructions }).ok).toBe(
+        false,
+      );
+  });
+
+  test("la fiche et ses consignes ne sont montrées qu'à qui peut gérer le collègue", async () => {
+    const store = fakeStore({
+      async get(_actor, id) {
+        return profile({
+          id,
+          ownerUserId: null,
+          visibility: "public",
+          catalogue,
+        });
+      },
+    });
+    const admin: MiddlewareHandler<{ Variables: AppVariables }> = async (
+      context,
+      next,
+    ) => {
+      context.set("actor", { ...actor, role: "admin" });
+      await next();
+    };
+    const vuParUnAdministrateur = (await json(
+      await appFor(store, admin).request("http://openbot.test/agent-1"),
+    )) as { agent: { canManage: boolean; catalogue?: unknown } };
+    expect(vuParUnAdministrateur.agent).toMatchObject({
+      canManage: true,
+      catalogue,
+    });
+    const vuParUnePersonne = (await json(
+      await appFor(store).request("http://openbot.test/agent-1"),
+    )) as { agent: { canManage: boolean; catalogue?: unknown } };
+    expect(vuParUnePersonne.agent.canManage).toBe(false);
+    expect(vuParUnePersonne.agent).not.toHaveProperty("catalogue");
+  });
 });

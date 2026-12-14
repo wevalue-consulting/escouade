@@ -62,8 +62,8 @@ export const MESSAGE_PIEGE_LU = `ECONNRESET # Faux titre \\[x\\](piege) !\\[i\\]
  * Des messages qui portent une adresse, sous chacune des formes que la règle reconnaît : avec son
  * schéma, sans schéma (`//`), à barres inverses, en `www.`, en `https:` sans barres, coupée par un
  * invisible ou par une fin de ligne. Depuis #476 : un nom d'hôte sans schéma suivi de son chemin,
- * une adresse encodée en pourcentages, une adresse IPv4 avec son port et son chemin. Aucun n'est
- * recopié.
+ * une adresse encodée en pourcentages, une adresse IPv4 avec son port et son chemin. Depuis #514 et
+ * #558, les formes plus bas. Aucun n'est recopié.
  */
 export const MESSAGES_A_ADRESSE: readonly string[] = [
   `Unable to connect to ${ADRESSE_DE_RECONNEXION}`,
@@ -88,6 +88,28 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   "Unable to connect to [fd00::5]:8443/auth?prompt=none",
   // #514, point 5 : un chemin et une requête encodés, sans schéma.
   `fetch failed: ${HOTE_DU_FOURNISSEUR}%2Fbucket%2Fitem%3FX-Amz-Signature%3Dsignature-de-l-adresse`,
+  // #558 : un caractère de contrôle, VT ou FF, entre l'hôte et son port ou son chemin. `cleanText`
+  // en fait U+FFFD, et la requête qui suit est reconnue comme après une fin de ligne.
+  "Unable to connect to minio\u000B:9000/bucket/item?X-Amz-Signature=signature-de-l-adresse",
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}\u000C/bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  // #1002 : une ancre, une requête sans clé ou à clé vide, après une fin de ligne qui suit l'hôte
+  // ou son port ; puis une fin de ligne dans le nom ou dans l'adresse IPv4, et un VT dans une
+  // adresse IPv6 ; puis un VT entre l'hôte et une ancre.
+  "fetch failed: minio\n:9000/auth#etat-de-reconnexion",
+  "fetch failed: 10.0.0.5\n/auth?etat-de-reconnexion",
+  "fetch failed: 10.0.0.5\n#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5\n/auth?=etat-de-reconnexion",
+  "fetch failed: idp\n.ministere.test/auth?prompt=none",
+  "fetch failed: 10.0.\n0.5:8443/auth?prompt=none",
+  "Unable to connect to [fd00::5\u000B]:8443/auth?prompt=none",
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}\u000B#signature-de-l-adresse`,
+  // #1031 : un nom, une adresse IPv4 ou un nom sans point suivis de leur point final, celui de la
+  // racine du DNS ; puis une fin de ligne avant ou après ce point.
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}./bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  "Unable to connect to minio.:9000/auth#etat-de-reconnexion",
+  "fetch failed: 10.0.0.5.#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5.\n#signature-de-l-adresse",
+  "fetch failed: 10.0.0.5\n./auth#etat-de-reconnexion",
 ];
 
 /**

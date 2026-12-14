@@ -20,11 +20,13 @@ import {
   createModelRoutes,
 } from "../src/model-catalogue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 /*
  * One person's model and effort pick per conversation: saved through the route's store, read back by
  * the run by thread, and only ever the person's own. The catalogue is the real one, reading OpenAI's
- * own listing and models.dev as captured on 2026-11-05 (tests/fixtures/model-listings/).
+ * own listing and models.dev as captured on 2026-11-05 (tests/fixtures/model-listings/), on that day:
+ * the listing retires `o3` and `gpt-4o` on dates that have come or will come (#1024).
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -87,6 +89,7 @@ function choices(
     model,
     apiKey: async () => "synthetic-key",
     environment: { ...OPENAI_DIRECT },
+    now: jourDuReleve,
     fetch: (async (url: string | URL | Request) =>
       Response.json(
         String(url) === "https://models.dev/api.json" ? modelsDev : listing,
@@ -310,6 +313,7 @@ describe("who decides which models people may pick", () => {
       model,
       apiKey: async () => "synthetic-key",
       environment: { ...OPENAI_DIRECT },
+      now: jourDuReleve,
       fetch: (async (url: string | URL | Request) =>
         Response.json(
           String(url) === "https://models.dev/api.json" ? modelsDev : listing,
@@ -407,6 +411,7 @@ describe("who decides which models people may pick", () => {
         model: { provider: "openai", defaultModel: "gpt-5.5" },
         apiKey: async () => "synthetic-key",
         environment: { ...OPENAI_DIRECT },
+        now: jourDuReleve,
         fetch: (async (url: string | URL | Request) =>
           Response.json(
             String(url) === "https://models.dev/api.json" ? modelsDev : listing,

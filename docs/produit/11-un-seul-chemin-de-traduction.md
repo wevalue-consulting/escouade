@@ -37,7 +37,7 @@ Objectifs :
 
 - Un chemin, et un seul, pour chaque sorte de texte lu par une personne. Le skill le dit, un test
   le vérifie.
-- En v1, ce qu'un Valuer voit en utilisant l'instance WeValue est en français : les erreurs des
+- En v1, ce qu'un Valuer voit en utilisant la première instance est en français : les erreurs des
   pièces jointes et de la dictée, les deux chemins qui contournent `client` ; les textes en dur de
   la conversation et de l'ordinateur du collègue IA ; le registre d'audit. Les autres erreurs du
   serveur (conversation, routage, création d'un collègue IA) passent au pilote (question 1).

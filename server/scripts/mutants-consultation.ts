@@ -25,7 +25,15 @@
  *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
  *    par texte n'apprendrait rien de plus que les deux qui sont ici ;
  *  - (#150) le texte de la demande retirée, passé tel quel à `withdrawPending` par `index.ts` : la
- *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté.
+ *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté ;
+ *  - (#152) le registre passé par `index.ts` à la consultation (`registre: auditSink(…)`) : la
+ *    suite d'intégration en est le miroir. Les consignes du spécialiste et la description de l'outil
+ *    mot par mot : `equipe.test.ts` les relit dans la spec ; le choix de chacune est muté ici.
+ *
+ * Escouade (#711) : le filtre « Lancé par » du registre propose la consultation (groupe « filtre ») :
+ * le menu, sa puce et le code envoyé à l'écran, pour la liste comme pour l'export ; l'origine
+ * enregistrée et une question au registre au serveur ; et, sur la vraie base, ce que le filtre
+ * trouve, sans rien faire lire de plus à un administrateur, sur une instance à services comme sans.
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
@@ -42,9 +50,18 @@ const CARTE = "app/tests/subtask-step.test.tsx";
 const REGISTRE = "app/tests/audit-consultation.test.tsx";
 const CABLAGE_TESTS = "server/tests/cablage-du-tour.test.ts";
 const LIVRAISON_TESTS = "server/tests/agent-handoff-delivery.test.ts";
+// Escouade (#711) : le filtre « Lancé par » du registre, à l'écran et au serveur.
+const FILTRE_ECRAN = "app/tests/registre-lance-par-consultation.test.tsx";
+const FILTRE_SERVEUR = "server/tests/registre-filtre-consultation.test.ts";
+const FILTRE_INTEGRATION =
+  "server/tests/registre-filtre-consultation.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION, GRIST_INTEGRATION]);
+const NEEDS_DATABASE = new Set([
+  INTEGRATION,
+  GRIST_INTEGRATION,
+  FILTRE_INTEGRATION,
+]);
 
 const EQUIPE = "server/src/agents/equipe.ts";
 const CONSULTATION = "server/src/agents/consultation.ts";
@@ -87,6 +104,11 @@ const TOOL_SEARCH_TESTS = "server/tests/tool-search.test.ts";
 const DRY_RUN_TESTS = "server/tests/policy-dry-run.test.ts";
 const ET_SI_TESTS = "server/tests/what-if-consultation.test.ts";
 const TELEMETRIE = "server/tests/product-telemetry-stop-outcome.test.ts";
+// Escouade (#711)
+const FILTRES = "app/src/components/audit/audit-filters.tsx";
+const REGISTRE_SERVEUR = "server/src/audit.ts";
+const QUESTION_AU_REGISTRE = "server/src/audit-ask.ts";
+const PAGE_DU_REGISTRE = "app/src/components/manage/audit-page.tsx";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -97,7 +119,9 @@ type Mutant = {
     | "lancement"
     | "délai"
     | "retour"
-    | "carte";
+    | "carte"
+    | "registre"
+    | "filtre";
   file: string;
   from: string;
   to: string;
@@ -520,7 +544,7 @@ const MUTANTS: Mutant[] = [
     name: "une consultation arrêtée par son minuteur passe pour une autre erreur",
     group: "délai",
     file: SUBAGENT,
-    from: "error instanceof TurnTimedOutError || minuterie?.signal.aborted",
+    from: "error instanceof TurnTimedOutError ||\n                minuterie?.signal.aborted",
     to: "error instanceof TurnTimedOutError",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -611,15 +635,15 @@ const MUTANTS: Mutant[] = [
     name: "un arrêt avant validation dit au chef d'appeler l'outil lui-même",
     group: "retour",
     file: SUBAGENT,
-    from: "            if (collegue) {\n              const tool =",
-    to: "            if (false) {\n              const tool =",
+    from: "            if (collegue) {\n              const textes = echecs.arretAvantValidation(",
+    to: "            if (false) {\n              const textes = echecs.arretAvantValidation(",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
   {
     name: "une consultation qui échoue est rendue comme un sous-agent",
     group: "retour",
     file: SUBAGENT,
-    from: "if (collegue && !(error instanceof HeadlessToolSuspension)) {",
+    from: "if (collegue && (epuisee || !suspension)) {",
     to: "if (false) {",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -656,11 +680,12 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
   },
   {
+    // Escouade (#760) : `horsDu` suit la règle commune (`de`, #557).
     name: "le nom du produit est élidé devant une consonne",
     group: "retour",
     file: EQUIPE,
-    from: "/^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(produit)",
-    to: "true",
+    from: `return \`hors \${de(produit)}\`;`,
+    to: `return \`hors d'\${produit}\`;`,
     suites: [EQUIPE_TESTS],
   },
   {
@@ -1116,6 +1141,227 @@ const MUTANTS: Mutant[] = [
     from: "<NomDuConsultantContext.Provider value={botProfile?.name}>",
     to: "<NomDuConsultantContext.Provider value={undefined}>",
     suites: [CARTE_CONVERSATION],
+  },
+  // Escouade (#152) : ce que lisent le spécialiste et le collègue qui consulte.
+  {
+    name: "le spécialiste consulté lit le cadrage d'un sous-agent",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "content: collegue\n                      ? messageDeConsultation({",
+    to: "content: false\n                      ? messageDeConsultation({",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "le spécialiste consulté n'hérite plus du contenu tiers",
+    group: "lancement",
+    file: EQUIPE,
+    from: "    ...(message.herite ? [OUTSIDE_CONTENT_INHERITED] : []),",
+    to: "",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "le collègue qui consulte garde la description du sous-agent",
+    group: "lancement",
+    file: COPILOT,
+    from: "[...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]",
+    to: "[...offered, ...passing]",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "un collègue qui ne consulte personne reçoit la description pour consulter",
+    group: "lancement",
+    file: EQUIPE,
+    from: "  if (equipe === null) return [...tools];\n",
+    to: "",
+    suites: [EQUIPE_TESTS],
+  },
+  // Escouade (#152) : la ligne du registre de chaque consultation lancée (spec 01, §5).
+  {
+    name: "une consultation rendue n'écrit rien au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: "            await inscrire();\n",
+    to: "",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "une consultation arrêtée avec le tour qui consulte n'écrit rien au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'await inscrire({ reason: "stopped" });',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un échec au registre dit toujours « error »",
+    group: "registre",
+    file: SUBAGENT,
+    from: "await inscrire({ reason: raison });",
+    to: 'await inscrire({ reason: "error" });',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation arrêtée avant une lecture à valider ne dit pas l'outil au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'await inscrire({ reason: "approval_needed", tool });',
+    to: 'await inscrire({ reason: "approval_needed" });',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la ligne du registre garde la tâche",
+    group: "registre",
+    file: SUBAGENT,
+    from: "                  from: parent.botId,\n",
+    to: "                  from: parent.botId,\n                  task: parsed.data.task,\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    /*
+     * Escouade (#854) : écrite pendant la demande, la ligne reçoit la chaîne du registre lui-même
+     * (`dansLaChaine`). La suite d'intégration voit ce mutant parce qu'un de ses tests fait écrire
+     * la ligne pendant une autre demande, où seule la ligne garde la chaîne de la sienne.
+     */
+    name: "la ligne du registre perd la chaîne",
+    group: "registre",
+    file: SUBAGENT,
+    from: "                  ...(chaine ? { chaine } : {}),\n                },",
+    to: "                },",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un registre qui n'écrit pas fait échouer la consultation",
+    group: "registre",
+    file: SUBAGENT,
+    from: "            } catch (failure) {\n              console.error(",
+    to: "            } catch (failure) {\n              throw failure;\n              console.error(",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation qui échoue passe pour rendue au registre",
+    group: "registre",
+    file: SUBAGENT,
+    from: 'eventType: echec\n                  ? "agent.consultation_failed"\n                  : "agent.consulted",',
+    to: 'eventType: "agent.consulted",',
+    suites: [CONSULTATION_TESTS],
+  },
+  // Escouade (#711) : le filtre « Lancé par » du registre propose la consultation.
+  {
+    name: "le menu Lancé par ne propose pas la consultation",
+    group: "filtre",
+    file: FILTRES,
+    from: '    {\n      kind: "consultation",\n      label: t(\n        "Une consultation entre collègues IA",\n        "A consultation between Bots",\n      ),\n    },\n',
+    to: "",
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "la consultation prend le libellé du relais",
+    group: "filtre",
+    file: FILTRES,
+    from: '        "Une consultation entre collègues IA",\n        "A consultation between Bots",\n',
+    to: '        "Un autre collègue IA",\n        "Another Bot",\n',
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "le menu envoie un autre code que celui que le registre enregistre",
+    group: "filtre",
+    file: FILTRES,
+    from: '      kind: "consultation",\n',
+    to: '      kind: "consulted",\n',
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "la puce Lancé par affiche le code enregistré",
+    group: "filtre",
+    file: FILTRES,
+    from: "some((filters.initiatorKind ?? []).map(startedByWords))",
+    to: "some(filters.initiatorKind ?? [])",
+    suites: [FILTRE_ECRAN],
+  },
+  {
+    name: "le registre n'enregistre plus la consultation parmi ses origines",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "  // Escouade (#82) : le tour d'un spécialiste consulté par son chef d'équipe.\n  \"consultation\",\n",
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "le modèle ne sait pas ce que la consultation désigne",
+    group: "filtre",
+    file: QUESTION_AU_REGISTRE,
+    from: '  consultation: "a consulting Bot asking a colleague, who only reads",\n',
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "la relecture d'une question au registre dit la consultation par son code",
+    group: "filtre",
+    file: QUESTION_AU_REGISTRE,
+    from: '  // Escouade (#82)\n  consultation: "a consulting Bot",\n',
+    to: "",
+    suites: [FILTRE_SERVEUR],
+  },
+  {
+    name: "le lecteur du registre ignore le filtre Lancé par",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "        matchesRequested(\n          auditEvents.initiatorKind,\n          requestedValues(query.initiatorKind),\n        ),\n",
+    to: "",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "une liste filtrée par origine garde le texte confié sur une instance à services",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "          { servicesEnabled: options.servicesEnabled === true },\n",
+    to: "          {\n            servicesEnabled:\n              options.servicesEnabled === true && !query.initiatorKind,\n          },\n",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "une liste filtrée par origine échappe au lecteur des partages privés",
+    group: "filtre",
+    file: REGISTRE_SERVEUR,
+    from: "        events: await withoutPrivateShareText(\n",
+    to: "        events: await (query.initiatorKind\n          ? async (_base: unknown, lignes: AuditEvent[]) => lignes\n          : withoutPrivateShareText)(\n",
+    suites: [FILTRE_INTEGRATION],
+  },
+  {
+    name: "l'export du registre ne demande pas l'origine que la liste demande",
+    group: "filtre",
+    file: PAGE_DU_REGISTRE,
+    from: "href={auditExportUrl(search)}",
+    to: 'href={auditExportUrl("")}',
+    suites: [FILTRE_ECRAN],
+  },
+  // Escouade (#854) : suites de la PR 850. Ajoutés en fin de liste, sans renuméroter les autres.
+  {
+    name: "la ligne du registre attend le retrait des demandes en cours",
+    group: "registre",
+    file: SUBAGENT,
+    from:
+      '            await inscrire({ reason: "approval_needed", tool });\n' +
+      "            await retirer(error);\n",
+    to:
+      "            await retirer(error);\n" +
+      '            await inscrire({ reason: "approval_needed", tool });\n',
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un sous-agent passe par la ligne du registre d'une consultation",
+    group: "registre",
+    file: SUBAGENT,
+    from: "if (!collegue || !registre) return;",
+    to: "if (!registre) return;",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une demande de consultation peut s'ouvrir après son retrait",
+    group: "retour",
+    file: "server/src/approvals/service.ts",
+    from: "const retrait = retraitDeConsultation(action);",
+    to: "const retrait = undefined;",
+    suites: [INTEGRATION],
   },
 ];
 

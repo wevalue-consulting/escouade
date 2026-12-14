@@ -17,16 +17,18 @@
  * l'exécution de JavaScript, pas seulement un déni de service. CVE-2024-4367 (pdf.js avant 4.2.67)
  * le faisait, par le code qu'il compilait à partir d'une police. pdf.js 6 n'a plus ce chemin : il ne
  * compile plus rien (pas d'`eval`, voir l'en-tête de `pdf-text-child.ts`). Ce qui suit borne ce
- * qu'une telle faille atteindrait, sans être un bac à sable du noyau. Le revers : un correctif de
- * pdf.js n'arrive ici qu'une fois repris par unpdf, d'où la version épinglée et sa mise à jour
- * suivie par Renovate.
+ * qu'une telle faille atteindrait ; sous Linux, le noyau la borne aussi (#609). Le revers : un
+ * correctif de pdf.js n'arrive ici qu'une fois repris par unpdf, d'où la version épinglée et sa mise
+ * à jour suivie par Renovate.
  * Licences : unpdf MIT, pdf.js Apache-2.0, décodeurs JBIG2 et OpenJPEG embarqués BSD (jamais appelés
  * ici : on ne décode aucune image) ; toutes compatibles avec l'EUPL-1.2. Leurs textes sont livrés
  * avec le paquet, dans `unpdf/dist/licenses`.
  *
  * ISOLEMENT. L'analyse tourne dans un processus enfant (`pdf-text-child.ts`), du même utilisateur
- * et dans le même conteneur que le serveur : ce qui suit borne ses ressources et ne lui confie aucun
- * secret, mais ce n'est pas un bac à sable du noyau (voir l'en-tête de l'enfant). Il est :
+ * et dans le même conteneur que le serveur. Sous Linux, l'enfant s'isole lui-même par le noyau avant
+ * de lire (#609, Landlock et seccomp, `kernel-sandbox.ts`) : ni réseau, ni programme lancé, ni fichier
+ * du serveur, ni écriture (voir l'en-tête de l'enfant). Ce qui suit borne ses ressources et ne lui
+ * confie aucun secret. Il est :
  *  - lancé sans les variables d'environnement du serveur (sa seule variable : `DO_NOT_TRACK=1`, voir
  *    `runChild`), sans `.env`, sans installation automatique de Bun
  *    (`--no-install`, sans quoi un module manquant déclencherait un appel au registre npm), et sans
@@ -170,6 +172,12 @@ export type PdfRefusal =
   | "memory"
   | "busy"
   | "failed"
+  /**
+   * Escouade (#609) : l'enfant n'a pas pu s'isoler par le noyau (Landlock ou seccomp manque, voir
+   * `kernel-sandbox.ts`) et s'est arrêté sans rien lire. Ce n'est pas le fichier, c'est l'hôte :
+   * chaque document échouera de même tant qu'un administrateur ne l'a pas réglé.
+   */
+  | "unconfined"
   /** Escouade (#108) : un PDF scanné que l'OCR n'a pas pu lire (refus, délai, réponse illisible). */
   | "ocr-failed"
   /** Escouade (#108) : un PDF scanné où l'OCR n'a trouvé aucun texte. */
@@ -465,7 +473,26 @@ const CHILD_REFUSALS: ReadonlySet<string> = new Set([
   "protected",
   "malformed",
   "scanned",
+  "unconfined",
 ]);
+
+/**
+ * Escouade (#609) : la ligne du journal quand un enfant de lecture dit n'avoir pas pu s'isoler
+ * (`unconfined`, rendu par `closeTheNetwork` avant toute lecture). La personne lit « prévenez un
+ * administrateur » ; l'exploitant lit ici quoi vérifier. Écrite à chaque document refusé : la cause
+ * tient à l'hôte, pas au fichier. Un enfant détourné pourrait la provoquer sans raison ; il n'y
+ * gagnerait qu'une ligne de journal et un refus, qu'il peut déjà obtenir.
+ */
+export function logUnconfinedReader(reader: "pdf" | "office"): void {
+  console.warn(
+    JSON.stringify({
+      type: "document-reader-unconfined",
+      reader,
+      message:
+        "Lecture d'un document joint refusée : le processus de lecture n'a pas pu s'isoler par le noyau (Landlock, puis seccomp). Sans Landlock (noyau antérieur à Linux 5.13, Landlock absent de lsm=, profil seccomp du conteneur qui refuse landlock_*), aucun document ne se lit. Dans server/, lancer bun scripts/verifier-lecture-isolee.ts pour voir ce qui manque.",
+    }),
+  );
+}
 
 /**
  * Lance un enfant sur un PDF et attend sa réponse, sous délai et plafond de mémoire.
@@ -566,6 +593,7 @@ async function runChild(
     typeof reply.reason === "string" &&
     CHILD_REFUSALS.has(reply.reason)
   ) {
+    if (reply.reason === "unconfined") logUnconfinedReader("pdf");
     // Escouade (#108) : le nombre de pages d'un PDF scanné, revérifié comme le reste. L'enfant ne le
     // donne que s'il a lu chaque page ; au-delà de `maxPages`, il n'a pas pu, et l'OCR ne s'ouvre pas.
     const pages = reply.pages;
@@ -733,6 +761,8 @@ export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
     memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,
     busy: `${unread} pour l'instant : trop de PDF étaient en cours de lecture. Un nouvel essai dans un instant peut aboutir.`,
     failed: `${unread} : sa lecture a échoué.`,
+    // Escouade (#609) : ni le fichier ni son contenu ne sont en cause.
+    unconfined: `${unread} : ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture. Le fichier n'y est pour rien, et un nouvel essai ne changera rien tant qu'un administrateur ne l'a pas réglé.`,
     // Escouade (#108) : le connecteur ne passe pas par l'OCR ; ces deux-là ne lui arrivent pas.
     "ocr-failed": `${unread} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti.`,
     "ocr-empty": `${unread} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte.`,
@@ -755,6 +785,7 @@ const PDF_REFUSAL_CODE = {
   memory: "attachment.pdf_memory",
   busy: "attachment.pdf_busy",
   failed: "attachment.pdf_failed",
+  unconfined: "attachment.reader_unconfined",
   "ocr-failed": "attachment.pdf_ocr_failed",
   "ocr-empty": "attachment.pdf_ocr_empty",
 } as const satisfies Record<PdfRefusal, PersonMessageCode>;

@@ -119,7 +119,7 @@ afterAll(async () => {
 
 type Actor = typeof admin | typeof owner | typeof colleague;
 
-function appFor(actor: Actor, available = true) {
+function appFor(actor: Actor, available = true, servicesEnabled = false) {
   const app = new Hono<{ Variables: AppVariables }>();
   const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
     context,
@@ -143,7 +143,7 @@ function appFor(actor: Actor, available = true) {
       "https://managed.example.test/ag-ui",
       undefined,
       undefined,
-      { available },
+      { available, servicesEnabled },
     ),
   );
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
@@ -449,6 +449,30 @@ describe("changing it later", () => {
 });
 
 describe("whether it is in effect", () => {
+  test("le profil servi au navigateur sépare gestion et usage du poste isolé", async () => {
+    const prive = await createBot(owner, `Poste privé ${suite}`, {
+      isolated: true,
+    });
+    const publicIsole = await createBot(owner, `Poste public ${suite}`, {
+      isolated: true,
+      visibility: "public",
+    });
+    const app = appFor(admin, true, true);
+    for (const [profil, usage, motif] of [
+      [prive, false, null],
+      [publicIsole, true, "services"],
+    ] as const) {
+      const response = await app.request(`/api/agents/${profil.id}`);
+      expect(response.status).toBe(200);
+      expect((await response.json()).agent).toMatchObject({
+        canManage: true,
+        canUseComputer: usage,
+        isolated: true,
+        isolationOffReason: motif,
+      });
+    }
+  });
+
   test("follows the owner's switch as it is now, for everybody who looks", async () => {
     const agent = await createBot(owner, `Effect ${suite}`, {
       isolated: true,

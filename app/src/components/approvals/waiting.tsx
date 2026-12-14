@@ -1,13 +1,16 @@
+import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import {
   IconDots,
+  IconExternalLink,
   IconHandStop,
   IconMessageQuestion,
   IconX,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { PageRows } from "@/components/layout/page-shell";
 import { BoardRow } from "@/components/needs-you/board-row";
@@ -50,14 +53,48 @@ import {
   answerPersonQuestionMutationOptions,
   approvalInboxOptions,
   decideApprovalMutationOptions,
+  decisionBlockedOffline,
   dismissPersonQuestionMutationOptions,
+  useDecisionPaused,
 } from "@/lib/approvals";
+import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
+import {
+  approvalDetails,
+  approvalWords,
+  withMailSender,
+} from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+
+export function DecisionPaused({ request }: { request: WaitingRequest }) {
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {request.action.toolRef === MICROSOFT_EVENT
+        ? t(
+            "Hors ligne. Au retour du réseau, vérifiez votre agenda. Si votre décision est encore attendue, relisez l'événement et les éventuels invités avant de confirmer.",
+            "You're offline. Check your calendar when you're back online. If a decision is still needed, review the event and any guests before confirming.",
+          )
+        : t(
+            "Hors ligne. Au retour du réseau, vérifiez l'état de l'envoi. Si votre décision est encore attendue, relisez le courriel avant de confirmer.",
+            "You're offline. Check the email status when you're back online. If a decision is still needed, review the email before confirming.",
+          )}
+    </p>
+  );
+}
+
+export function GristSuspended() {
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t(
+        "Demande Grist masquée jusqu'à la vérification de vos accès en ligne.",
+        "Grist request hidden until your access can be checked online.",
+      )}
+    </p>
+  );
+}
 
 type WaitingQuestion = ApprovalInboxData["questions"][number];
 type WaitingRequest = ApprovalInboxData["requests"][number];
@@ -68,9 +105,16 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  * the Bot whose conversation it is.
  */
 function useWaiting(agentId: string | undefined) {
-  const inbox = useQuery(approvalInboxOptions());
+  const session = useConfirmedSession();
+  const inbox = useQuery({
+    ...approvalInboxOptions(),
+    enabled: session !== null,
+  });
+  if (session === null)
+    return { session, error: null, questions: [], pending: [] };
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
+    session,
     error: inbox.error,
     questions: (inbox.data?.questions ?? []).filter((question) =>
       ours(question.conversationBotId ?? question.botId),
@@ -81,6 +125,28 @@ function useWaiting(agentId: string | undefined) {
   };
 }
 
+/** #1125 : deux clics ou Ctrl+Entrée peuvent précéder le rendu de isPending. */
+function useQuestionAnswer(id: string, onSuccess?: () => void) {
+  const [text, setText] = useState("");
+  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const pending = useRef(false);
+  const ready = text.trim().length > 0 && !answer.isPending;
+  const send = () => {
+    if (!ready || pending.current) return;
+    pending.current = true;
+    answer.mutate(
+      { id, response: text },
+      {
+        onSuccess: () => onSuccess?.(),
+        onSettled: () => {
+          pending.current = false;
+        },
+      },
+    );
+  };
+  return { text, setText, answer, ready, send };
+}
+
 /** A question a Bot asked mid-run, answered on the row's own footer line. */
 function QuestionRow({
   question,
@@ -89,8 +155,7 @@ function QuestionRow({
   question: WaitingQuestion;
   botName: string;
 }) {
-  const [text, setText] = useState("");
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const { text, setText, answer, ready, send } = useQuestionAnswer(question.id);
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -114,11 +179,7 @@ function QuestionRow({
           placeholder={t("Votre réponse", "Your answer")}
           value={text}
         />
-        <Button
-          disabled={answer.isPending || !text.trim()}
-          onClick={() => answer.mutate({ id: question.id, response: text })}
-          size="sm"
-        >
+        <Button disabled={!ready} onClick={send} size="sm">
           {t("Envoyer la réponse", "Send answer")}
         </Button>
         {answer.error ? (
@@ -131,42 +192,162 @@ function QuestionRow({
   );
 }
 
+export function docsAccessWarning() {
+  return t(
+    "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
+    "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
+  );
+}
+
 /**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
+ *
+ * Escouade (#804) : une commande, un texte tapé ou un fichier d'un ordinateur y arrive en entier, et
+ * le cadre défile au-delà de sa hauteur. Il se fait défiler au clavier, Safari compris, qui ne donne
+ * pas le focus à un cadre qui défile : une zone nommée, dans l'ordre de tabulation (Modern Web
+ * Guidance, `form-factor-adaptation`, comme le tableau de `gallery/table.tsx`).
+ *
+ * Escouade (#819) : un lien suivi y montre l'adresse qu'il ouvrira, « URL », tirée de sa cible, en
+ * entier et secret masqué comme le serveur l'envoie. Une adresse sans espace se coupe où il faut
+ * (`break-words`, `overflow-wrap: break-word`, Modern Web Guidance, `typography`).
  */
 export function ApprovalDetails({
   args,
   toolRef,
   destination,
+  linksToDocs,
+  mailSender,
+  suiteDestinationUrl,
+  target,
   className,
 }: {
   args: unknown;
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
   destination?: unknown;
+  linksToDocs?: boolean;
+  mailSender?: string;
+  suiteDestinationUrl?: string;
+  /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
+  target?: unknown;
   className?: string;
 }) {
-  const details = approvalDetails(args, toolRef, destination);
-  if (details.length === 0) return null;
-  return (
-    <dl
-      aria-label={t("Ce qui serait envoyé", "What it would send")}
-      className={cn(
-        "max-h-52 space-y-1 overflow-auto rounded bg-muted p-3 text-xs",
-        className,
-      )}
-    >
-      {details.map((detail) => (
-        <div key={detail.label}>
-          <dt className="font-medium">{detail.label}</dt>
-          <dd className="whitespace-pre-wrap break-words text-muted-foreground">
-            {detail.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+  const notice = useId();
+  const details = withMailSender(
+    approvalDetails(args, toolRef, destination, target),
+    toolRef,
+    mailSender,
   );
+  if (details.length === 0) return null;
+  // #1080. Le nombre d'accès ne permet pas de connaître les membres des équipes.
+  const folderId =
+    toolRef === "lasuite-drive/upload_file" &&
+    args &&
+    typeof args === "object" &&
+    "folderId" in args
+      ? args.folderId
+      : undefined;
+  // #1284. Au-delà des 2 000 caractères de l'aperçu ordinaire, le contenu
+  // sous parent reste entier mais le cadre peut ne montrer que son titre.
+  const longDocument =
+    toolRef === "lasuite-docs/create_document" &&
+    args &&
+    typeof args === "object" &&
+    "parentId" in args &&
+    typeof args.parentId === "string" &&
+    args.parentId.trim() &&
+    "content" in args &&
+    typeof args.content === "string" &&
+    args.content.length > 2_000;
+  const warning = linksToDocs
+    ? docsAccessWarning()
+    : typeof folderId === "string" && folderId
+      ? t(
+          "Le nombre d'accès ne dit pas qui peut lire le fichier. Vérifiez aussi les équipes et les dossiers parents.",
+          "The access count does not tell you who can read the file. Check teams and parent folders too.",
+        )
+      : longDocument
+        ? t(
+            "Faites défiler le texte pour relire le document jusqu'à la fin.",
+            "Scroll through the text to review the entire document.",
+          )
+        : undefined;
+  // #1049. L'adresse vient de la demande en attente, jamais des arguments du modèle.
+  const destinationLabel =
+    toolRef === "lasuite-docs/create_document"
+      ? t(
+          "Ouvrir le document parent dans Docs",
+          "Open the parent document in Docs",
+        )
+      : toolRef === "lasuite-drive/upload_file"
+        ? t("Ouvrir le dossier dans Fichiers", "Open the folder in Drive")
+        : null;
+  return (
+    <>
+      {destinationLabel &&
+        suiteDestinationUrl &&
+        /^https?:\/\//.test(suiteDestinationUrl) && (
+          <a
+            className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
+            href={suiteDestinationUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {destinationLabel}
+            <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+            <span className="sr-only">
+              {t(" (nouvel onglet)", " (new tab)")}
+            </span>
+          </a>
+        )}
+      {warning && (
+        <p id={notice} className="text-sm font-medium">
+          {warning}
+        </p>
+      )}
+      <section
+        aria-describedby={warning ? notice : undefined}
+        aria-label={
+          isMailDraft(toolRef)
+            ? t("Détails du brouillon", "Draft details")
+            : toolRef === MICROSOFT_EVENT
+              ? t("Détails de l'événement", "What it would send")
+              : t("Ce qui serait envoyé", "What it would send")
+        }
+        className={cn(
+          "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
+          className,
+        )}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
+        tabIndex={0}
+      >
+        <dl className="space-y-1">
+          {details.map((detail) => (
+            <div key={detail.label}>
+              <dt className="font-medium">{detail.label}</dt>
+              <dd className="whitespace-pre-wrap break-words text-muted-foreground">
+                {detail.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </>
+  );
+}
+
+function useRequestDecision(request: WaitingRequest) {
+  const cache = useQueryClient();
+  const decision = useMutation(
+    decideApprovalMutationOptions(cache, undefined, request),
+  );
+  const paused = useDecisionPaused(request) && !decision.isPending;
+  const decide = (choice: ApprovalDecision) => {
+    if (decisionBlockedOffline(request)) return;
+    decision.mutate({ id: request.id, choice });
+  };
+  return { decision, decide, paused };
 }
 
 /**
@@ -180,7 +361,9 @@ function RequestRow({
   request: WaitingRequest;
   botName: string;
 }) {
-  const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const { decision, decide, paused } = useRequestDecision(request);
+  if (request.gristSuspended) return <GristSuspended />;
+  if (paused) return <DecisionPaused request={request} />;
   const words = approvalWords(request.action);
   return (
     <Item size="sm">
@@ -202,13 +385,17 @@ function RequestRow({
             {request.action.policy.behaviour === "hand_off"
               ? t("Confié à vous : ", "Handed to you: ")
               : ""}
-            {approvalReasonForPerson(request.action.policy)}
+            {approvalReasonForPerson(request.action.policy, request.action)}
           </p>
         ) : null}
         <ApprovalDetails
+          mailSender={request.action.mailSender}
+          suiteDestinationUrl={request.action.suiteDestinationUrl}
+          linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
           className="mt-1"
+          target={request.action.target}
           toolRef={request.action.toolRef}
         />
       </ItemContent>
@@ -216,16 +403,14 @@ function RequestRow({
         <ItemFooter className="flex-wrap justify-start pl-11">
           <Button
             disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({ id: request.id, choice: "handled" })
-            }
+            onClick={() => decide("handled")}
             size="sm"
           >
             {t("Je l'ai fait moi-même", "I did it myself")}
           </Button>
           <Button
             disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
+            onClick={() => decide("deny")}
             size="sm"
             variant="outline"
           >
@@ -236,12 +421,7 @@ function RequestRow({
         <ItemFooter className="flex-wrap justify-start pl-11">
           <Button
             disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({
-                id: request.id,
-                choice: "allow_once",
-              })
-            }
+            onClick={() => decide("allow_once")}
             size="sm"
           >
             {t("Autoriser une fois", "Allow once")}
@@ -250,12 +430,7 @@ function RequestRow({
             <>
               <Button
                 disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_conversation",
-                  })
-                }
+                onClick={() => decide("allow_conversation")}
                 size="sm"
                 variant="outline"
               >
@@ -263,12 +438,7 @@ function RequestRow({
               </Button>
               <Button
                 disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_always",
-                  })
-                }
+                onClick={() => decide("allow_always")}
                 size="sm"
                 variant="outline"
               >
@@ -278,7 +448,7 @@ function RequestRow({
           ) : null}
           <Button
             disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
+            onClick={() => decide("deny")}
             size="sm"
             variant="outline"
           >
@@ -311,13 +481,19 @@ export function useWaitingByBot(agentId: string | undefined) {
   for (const question of waiting.questions)
     add(
       question.conversationBotId ?? question.botId,
-      <QuestionBoardRow key={`question-${question.id}`} question={question} />,
+      <QuestionBoardRow
+        key={`${waiting.session}-question-${question.id}`}
+        question={question}
+      />,
       question.createdAt,
     );
   for (const request of waiting.pending)
     add(
       request.action.botId,
-      <RequestBoardRow key={`request-${request.id}`} request={request} />,
+      <RequestBoardRow
+        key={`${waiting.session}-request-${request.id}`}
+        request={request}
+      />,
       request.createdAt,
     );
   return { error: waiting.error, byBot };
@@ -408,20 +584,14 @@ function AnswerDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [text, setText] = useState("");
-  const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
+  const { text, setText, answer, ready, send } = useQuestionAnswer(
+    question.id,
+    () => onOpenChange(false),
+  );
   const agents = useQuery(agentListQueryOptions());
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
   const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
-  const ready = text.trim().length > 0 && !answer.isPending;
-  const send = () => {
-    if (!ready) return;
-    answer.mutate(
-      { id: question.id, response: text },
-      { onSuccess: () => onOpenChange(false) },
-    );
-  };
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="gap-5 sm:max-w-xl">
@@ -508,11 +678,11 @@ function AnswerDialog({
  * nobody allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const { decision, decide, paused } = useRequestDecision(request);
+  if (request.gristSuspended) return <GristSuspended />;
+  if (paused) return <DecisionPaused request={request} />;
   const words = approvalWords(request.action);
   const handOff = request.action.policy?.behaviour === "hand_off";
-  const decide = (choice: ApprovalDecision) =>
-    decision.mutate({ id: request.id, choice });
   const action = words.action.charAt(0).toUpperCase() + words.action.slice(1);
   return (
     <BoardRow
@@ -596,7 +766,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
         request.action.policy ? (
           <span key="why">
             {handOff ? t("Confié à vous : ", "Handed to you: ") : ""}
-            {approvalReasonForPerson(request.action.policy)}
+            {approvalReasonForPerson(request.action.policy, request.action)}
           </span>
         ) : null,
         decision.error ? (
@@ -607,8 +777,12 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          mailSender={request.action.mailSender}
+          suiteDestinationUrl={request.action.suiteDestinationUrl}
+          linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
+          target={request.action.target}
           toolRef={request.action.toolRef}
         />
       }
@@ -630,14 +804,14 @@ export function useWaitingRows(agentId: string | undefined) {
       ...waiting.questions.map((question) => (
         <QuestionRow
           botName={botName(question.botId)}
-          key={`question-${question.id}`}
+          key={`${waiting.session}-question-${question.id}`}
           question={question}
         />
       )),
       ...waiting.pending.map((request) => (
         <RequestRow
           botName={botName(request.action.botId)}
-          key={`request-${request.id}`}
+          key={`${waiting.session}-request-${request.id}`}
           request={request}
         />
       )),

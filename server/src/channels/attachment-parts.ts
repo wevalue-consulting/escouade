@@ -21,6 +21,7 @@ import {
   type OfficeRefusal,
   officeCutNote,
 } from "../documents/office-text";
+import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
@@ -52,7 +53,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The attachment id a part points at, or null if this part is not one of
  * ours — already-inline content (`source.type === "data"`), a plain text
  * part with no `source` at all, or a URL that does not name an attachment.
- * Any of those pass through untouched.
+ * The first two pass through untouched. The last does not: see
+ * {@link designeUneAdresse}.
  *
  * THE SOURCE URL IS THE ONLY GATE, AND `part.type` IS DELIBERATELY NOT READ.
  * AG-UI's part union is `text | image | audio | video | document | binary`,
@@ -98,6 +100,80 @@ export function attachmentIdsIn(content: unknown): string[] {
 }
 
 /**
+ * Escouade (#1008) : vrai pour une partie qui désigne un fichier par une adresse, là où CopilotKit ou
+ * l'AI SDK la lisent. Une pièce jointe du déploiement est reconnue avant (`attachmentIdFor`).
+ *
+ * POURQUOI. Le `BuiltInAgent` de CopilotKit fait d'une source `url` (parties `image`, `audio`,
+ * `video`, `document`) une image ou un fichier de l'AI SDK qui porte l'adresse, et de même pour
+ * l'ancienne partie `binary` et son champ `url` (`convertUserMessageContent`). L'AI SDK lit aussi
+ * comme une adresse une valeur de source `data`, ou le `data` d'une partie `binary`, qui en est une
+ * (`convertToLanguageModelV3DataContent`). Avant d'appeler le modèle (`downloadAssets`), il confie
+ * l'adresse au fournisseur quand celui-ci la prend, une image `http(s)` en Chat Completions par
+ * exemple, et la fait télécharger par le serveur sinon. Mesuré sur le serveur complet avant #1008
+ * (`egress-fichiers-par-adresse.integration.test.ts`) : pour six formes sur dix, le serveur
+ * demandait au DNS le nom d'une adresse publique pour la télécharger ; pour les quatre autres, des
+ * images, l'adresse partait au fournisseur, adresse interne (`127.0.0.1`, `169.254.169.254`)
+ * comprise. Le téléchargeur par défaut refusait déjà, lui, les adresses non publiques.
+ *
+ * La règle tient à la forme, comme `attachmentIdFor` : `part.type` n'est lu que pour `binary`, qui
+ * n'a pas de `source`. Une valeur en base64 ne se lit jamais comme une adresse : elle n'a pas de `:`.
+ * Une source `file` (un fichier chez le fournisseur) n'est pas une adresse : CopilotKit la laisse de
+ * côté avec un avertissement.
+ */
+function designeUneAdresse(part: unknown): boolean {
+  if (!isRecord(part)) return false;
+  if (isRecord(part.source)) {
+    const { type, value } = part.source;
+    if (type === "url") return true;
+    return type === "data" && typeof value === "string" && URL.canParse(value);
+  }
+  if (part.type !== "binary") return false;
+  return (
+    typeof part.url === "string" ||
+    (typeof part.data === "string" && URL.canParse(part.data))
+  );
+}
+
+/**
+ * Escouade (#1008) : ce que le modèle lit à la place d'un fichier désigné par une adresse. L'adresse
+ * n'y est pas : elle ne part pas non plus au fournisseur.
+ */
+export const NOTE_FICHIER_PAR_ADRESSE =
+  "[Un fichier désigné par une adresse web n'a pas été joint : ce déploiement ne va chercher aucun fichier à une adresse. Dites-le plutôt que de répondre sur son contenu.]";
+
+/**
+ * Escouade (#1008) : le refus que porte {@link aucunTelechargement}, lu par la personne dans l'erreur
+ * du tour.
+ */
+export const TELECHARGEMENT_REFUSE =
+  "Ce message désigne un fichier par une adresse web, et ce déploiement ne va chercher aucun fichier à une adresse. Joignez le fichier au message.";
+
+/**
+ * Escouade (#1008) : le téléchargeur (`urlDownload`) de chaque collègue IA intégré, qui ne télécharge
+ * rien et ne confie aucune adresse au fournisseur.
+ *
+ * LE DEUXIÈME VERROU. Le premier est {@link resolveAttachmentParts}, qui remplace chaque partie qui
+ * désigne un fichier par une adresse avant le modèle, et laisse le tour se faire. Celui-ci est le
+ * dernier point où l'AI SDK demande quoi faire d'une adresse (`downloadAssets`, à chaque pas) : il
+ * tient même pour un tour que le premier ne voit pas, un collègue IA construit sans chargeur de
+ * pièces jointes, ou une forme de partie qu'une version future lirait. Il fait alors échouer le tour.
+ *
+ * Le téléchargeur par défaut du `BuiltInAgent` téléchargeait toute adresse publique. Ni
+ * `"disabled"` ni des `allowedHosts` ne suffisent : une adresse que le fournisseur prend
+ * (`isUrlSupportedByModel`) lui est confiée telle quelle, et c'est lui qui va la chercher, peut-être
+ * dans le réseau du déploiement quand le modèle y est hébergé. Ici, toute adresse est refusée. Une
+ * adresse `data:` n'arrive jamais ici : l'AI SDK la décode avant.
+ *
+ * L'AI SDK l'appelle à chaque pas, même sans adresse : une liste vide rend une liste vide.
+ */
+export async function aucunTelechargement(
+  demandes: readonly { url: URL; isUrlSupportedByModel: boolean }[],
+): Promise<null[]> {
+  if (demandes.length > 0) throw new Error(TELECHARGEMENT_REFUSE);
+  return [];
+}
+
+/**
  * Cuts extracted text at `MAX_EXTRACTED_CHARACTERS` and says so, rather
  * than either sending the whole file (which can blow the context window on
  * its own, see `shared/attachments.ts`) or dropping the overflow silently,
@@ -140,9 +216,29 @@ export function attachmentIdsIn(content: unknown): string[] {
  * Escouade (#381, point 2) : le texte et la note de coupe sont rendus à part. Le texte part dans
  * l'enveloppe des contenus non fiables ; la note, écrite par Escouade, reste dehors, comme celle
  * d'un PDF.
+ *
+ * Escouade (#742) : les octets se décodent par la règle des connecteurs de fichiers
+ * (`decodeTextFile`, #654). Un fichier en UTF-8 se lit comme avant : la marque d'ordre des octets
+ * que le décodeur retire, `cleanText` la retirait déjà. Un export en Windows-1252, que l'envoi
+ * accepte depuis #742 (`sniffMimeType`), garde ses accents, et la note le dit au modèle, après celle
+ * de la coupe. Une ligne rangée comme texte n'a jamais la signature d'un fichier composite : l'envoi
+ * l'a refusée.
  */
 function extractDocumentText(bytes: Buffer): { text: string; note?: string } {
-  const full = cleanText(bytes.toString("utf8"));
+  const decoded = decodeTextFile(bytes);
+  const raw = decoded.kind === "text" ? decoded.text : "";
+  const { text, note } = cutForModel(cleanText(raw));
+  if (decoded.kind !== "text" || decoded.encoding !== "windows-1252")
+    return note === undefined ? { text } : { text, note };
+  return {
+    text,
+    note:
+      note === undefined ? WINDOWS_1252_NOTE : `${note}\n${WINDOWS_1252_NOTE}`,
+  };
+}
+
+/** Le texte nettoyé, coupé à {@link MAX_EXTRACTED_CHARACTERS}, et la note de coupe s'il l'a été. */
+function cutForModel(full: string): { text: string; note?: string } {
   if (full.length <= MAX_EXTRACTED_CHARACTERS) return { text: full };
   const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);
   const last = sliced.charCodeAt(sliced.length - 1);
@@ -678,6 +774,9 @@ const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de PDF sont en cours de lecture",
   failed: "sa lecture a échoué",
+  // Escouade (#609) : ni le fichier, ni un échec passager.
+  unconfined:
+    "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture ; le fichier n'y est pour rien",
   // Escouade (#108).
   "ocr-failed":
     "il ne contient que des images, et leur lecture par OCR n'a pas abouti",
@@ -735,6 +834,8 @@ const OFFICE_REREAD_FAILURE: Record<OfficeRefusal, string> = {
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de documents sont en cours de lecture",
   failed: "sa lecture a échoué",
+  unconfined:
+    "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture ; le fichier n'y est pour rien",
 };
 
 async function officePart(
@@ -781,6 +882,11 @@ async function officePart(
  * declares itself to be, and into whatever the STORED bytes turn out to be.
  * See `attachmentIdFor` for why the declared type is not a gate, and
  * `resolvePart` for why it does not choose the modality either.
+ *
+ * Escouade (#1008) : une partie qui désigne un fichier par une autre adresse
+ * ({@link designeUneAdresse}) devient {@link NOTE_FICHIER_PAR_ADRESSE}, sans
+ * rien lire ni rien débiter. Le tour se fait, et le modèle sait qu'un fichier
+ * manque.
  *
  * Returns `content` BY IDENTITY when no part needs resolving. Every message
  * in a thread passes through here on every turn and almost none carry an
@@ -855,7 +961,12 @@ export async function resolveAttachmentParts(
   if (!Array.isArray(content)) return content;
 
   const ids = content.map((part) => attachmentIdFor(part));
-  if (ids.every((id) => id === null)) return content;
+  // Escouade (#1008) : une partie qui désigne un fichier par une adresse est remplacée elle aussi.
+  const parAdresse = content.map(
+    (part, index) => ids[index] === null && designeUneAdresse(part),
+  );
+  if (ids.every((id) => id === null) && !parAdresse.includes(true))
+    return content;
 
   const reads = new Map<string, Promise<StoredAttachment | null>>();
   const loadOnce = (id: string): Promise<StoredAttachment | null> => {
@@ -869,6 +980,10 @@ export async function resolveAttachmentParts(
   const resolved: unknown[] = [];
   for (const [index, part] of content.entries()) {
     const id = ids[index];
+    if (parAdresse[index]) {
+      resolved.push({ type: "text", text: NOTE_FICHIER_PAR_ADRESSE });
+      continue;
+    }
     resolved.push(
       id === null
         ? part

@@ -111,10 +111,10 @@ test("in the conversation, a check-in task's approval offers Allow once and Deny
   const view = draw(
     <>
       <section aria-label="task">
-        <InlineApproval toolCallId="task-call" fallback={null} />
+        <InlineApproval approvalId="task-request" fallback={null} />
       </section>
       <section aria-label="own">
-        <InlineApproval toolCallId="own-call" fallback={null} />
+        <InlineApproval approvalId="own-request" fallback={null} />
       </section>
     </>,
   );

@@ -182,3 +182,70 @@ describe("le refus du fournisseur du modèle, dans la langue de l'interface (#32
     expect(invisibles).toEqual([]);
   });
 });
+
+/*
+ * Escouade (#505, spec 15 §2) : dans un sujet, une conversation avec un collègue IA seul, les refus
+ * « trop long » et « trop volumineux » parlent de nouveau sujet. Le serveur écrit toujours la même
+ * phrase anglaise ; un groupe, une tâche confiée et une consultation gardent leur texte.
+ */
+describe("le refus d'un sujet parle de nouveau sujet (#505)", () => {
+  const audience = { provider: "OpenAI", signIn: false, personal: false };
+
+  test("trop long et trop volumineux, dans les deux langues", () => {
+    const tooLong = providerRefusalWords("too_long", audience, "");
+    const tooLarge = providerRefusalWords("too_large", audience, "");
+    expect(providerRefusalForPerson(tooLong, "fr", "subject")).toBe(
+      "OpenAI a refusé la demande : ce sujet est trop long pour le modèle. Commencez un nouveau sujet, puis réessayez.",
+    );
+    expect(providerRefusalForPerson(tooLarge, "fr", "subject")).toBe(
+      "OpenAI a refusé la demande : elle était trop volumineuse. Retirez des pièces jointes ou commencez un nouveau sujet, puis réessayez.",
+    );
+    expect(providerRefusalForPerson(tooLong, "en", "subject")).toBe(
+      "OpenAI turned down the request because this topic is too long for the model. Start a new topic, then try again.",
+    );
+    expect(providerRefusalForPerson(tooLarge, "en", "subject")).toBe(
+      "OpenAI turned down the request because it was too large. Remove some attachments or start a new topic, then try again.",
+    );
+  });
+
+  test("ailleurs, et pour les autres refus, la phrase ne change pas", () => {
+    for (const { kind, audience: who } of every) {
+      const sent = providerRefusalWords(kind, who, SAID);
+      for (const language of ["fr", "en"] as const) {
+        const elsewhere = providerRefusalForPerson(sent, language);
+        expect(providerRefusalForPerson(sent, language, "conversation")).toBe(
+          elsewhere,
+        );
+        if (kind !== "too_long" && kind !== "too_large")
+          expect(providerRefusalForPerson(sent, language, "subject")).toBe(
+            elsewhere,
+          );
+      }
+    }
+  });
+
+  test("le français d'un sujet suit le glossaire et ne parle plus de conversation", () => {
+    for (const kind of ["too_long", "too_large"] as const)
+      for (const who of AUDIENCES) {
+        const french = providerRefusalForPerson(
+          providerRefusalWords(kind, who, ""),
+          "fr",
+          "subject",
+        );
+        expect(french).toContain("nouveau sujet");
+        expect(french).not.toContain("conversation");
+        for (const pattern of NOT_FRENCH)
+          if (pattern.test(french ?? ""))
+            throw new Error(`${pattern} dans : ${french}`);
+      }
+  });
+
+  test("le serveur n'écrit pas la phrase d'un sujet : elle n'est pas reconnue", () => {
+    const subject = providerRefusalForPerson(
+      providerRefusalWords("too_long", audience, ""),
+      "en",
+      "subject",
+    );
+    expect(providerRefusalForPerson(subject ?? "", "fr")).toBeUndefined();
+  });
+});

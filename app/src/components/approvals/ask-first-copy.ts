@@ -10,8 +10,8 @@ import { t } from "@/lib/i18n";
  * - With personal rules turned off by the admin, no standing answer counts, so every card that asks
  *   offers only Allow once and Deny (Escouade, #169, #213). alwaysAsks() then says two answers.
  * - A password or other sign-in detail changed on a website is a hand-off: only the person has it.
- * - The switch asks before every change that isn't a read, a Bot's own workspace included, unless a
- *   rule allows it.
+ * - The switch asks before every change that isn't a read, a Bot's own workspace included,
+ *   even if a rule allows it (#810).
  * - A Bot's own workspace (`computer_write_file`, `computer_run_command`) is left out of the safety
  *   asks, so deleting a file there asks only when the switch, Auto-review or a rule says so.
  */
@@ -20,19 +20,19 @@ import { t } from "@/lib/i18n";
  * What always asks, and the answers a card then offers. Called at render, so a test that switches
  * the language reads it in that language.
  *
- * Escouade (#213) : `personalRulesOff` quand l'administrateur a désactivé les règles personnelles. La
+ * Escouade (#213) : `onceOnly` si la vigilance est active ou les règles personnelles désactivées. La
  * carte n'offre alors que « Autoriser une fois » et « Refuser » : la phrase ne propose plus « pour une
  * conversation » ni « toujours ».
  *
  * Escouade (#177) : sinon, les catégories demandent à chaque fois par défaut ; la phrase dit que
  * l'administrateur peut en rouvrir une, sans savoir lesquelles il a rouvertes.
  */
-export function alwaysAsks(personalRulesOff: boolean): string {
+export function alwaysAsks(onceOnly: boolean): string {
   const asks = t(
     "Les collègues IA vous demandent de valider avant de supprimer, d'envoyer, de partager, de publier ou de payer dans vos applications ou sur des sites web.",
     "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites.",
   );
-  const answers = personalRulesOff
+  const answers = onceOnly
     ? t(
         "Vous pouvez autoriser chaque action une fois, ou la refuser.",
         "You can allow each one once, or deny it.",
@@ -63,6 +63,6 @@ export const HANDED_TO_YOU = t(
 export const ASK_FIRST_TITLE = t("Vigilance renforcée", "Extra vigilant");
 
 export const ASK_FIRST_DESCRIPTION = t(
-  "Exiger votre validation pour chaque modification de vos applications, sites web et fichiers, y compris les retouches et mises à jour courantes.",
-  "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+  "Exiger votre validation pour chaque modification de vos applications, sites web et fichiers, même si une règle l'autorise déjà.",
+  "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
 );

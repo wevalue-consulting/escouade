@@ -145,6 +145,23 @@ export type SnapshotElement = {
    * link on the top page that has an address; a click on such a link opens it (see `ActionResult`).
    */
   url?: string;
+  /**
+   * Escouade (#801) : le nom du dialogue ou du menu nommé le plus proche qui contient l'élément
+   * (« Schedule send », « Programmer l'envoi »), tel que la page le donne. Pour la porte des
+   * validations : le choix d'une heure dans un menu qui ne fait que programmer un envoi est un envoi
+   * (`choosesSendTime`, approvals/policy.ts). Gardé avec l'instantané, il n'est pas montré au
+   * collègue IA (`snapshot` dans ./gateway.ts). Absent d'un ordinateur d'avant #801.
+   */
+  within?: string;
+  /**
+   * Escouade (#815) : présent, et vrai, sur l'élément qui a le focus quand l'instantané est pris (la
+   * marque `[active]` de Playwright). Pour la porte des validations : une touche Entrée ou Espace
+   * sans ref presse cet élément, et se juge comme un clic sur lui quand c'est un bouton, un lien ou
+   * une entrée de menu, ou depuis #826 une case, un interrupteur ou un bouton radio (`govern` dans
+   * ./gateway.ts) ; la politique de l'ordinateur le voit alors, et la ligne du registre le nomme.
+   * Gardé avec l'instantané, il n'est pas montré au collègue IA. Absent d'un ordinateur d'avant #815.
+   */
+  focused?: true;
 };
 
 export type SnapshotResult = {

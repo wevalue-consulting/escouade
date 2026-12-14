@@ -20,6 +20,7 @@ import {
   schemeKind,
 } from "../broker";
 import {
+  catalogueAppRefusal,
   catalogueEntry,
   consentAuthFor,
   oauthEndpointsFor,
@@ -948,6 +949,15 @@ export function mountConnectionRoutes({
         400,
       );
     }
+
+    /*
+     * Escouade (#205) : une application que l'exploitant n'a pas nommée dans OPENBOT_CATALOGUE_APPS
+     * ne se connecte pas, même si sa ligne est encore en base : ni enregistrement du client chez le
+     * fournisseur (Notion), ni page de consentement, ni cookie. Avant le client, qui irait le
+     * chercher.
+     */
+    const closed = catalogueAppRefusal(entry);
+    if (closed) return context.json({ error: closed }, 409);
 
     /*
      * A dynamic entry introduces the deployment itself on first use; a manual one still waits

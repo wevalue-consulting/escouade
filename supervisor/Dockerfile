@@ -9,6 +9,10 @@ FROM ghcr.io/spiffe/spire-server:1.15.1 AS spire
 
 FROM oven/bun:1.4.3-alpine
 
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
+
 WORKDIR /app
 # The lockfile as well as the manifest: `--frozen-lockfile` with no lockfile present resolves afresh
 # and exits 0. This is the process whose compromise costs the host, so what it runs is the tree that

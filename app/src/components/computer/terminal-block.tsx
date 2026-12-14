@@ -16,7 +16,7 @@ import { TERMINAL_BACKGROUND, TERMINAL_TEXT } from "./terminal-theme";
 /**
  * A command the Bot ran, drawn as a terminal: the prompt and the command, what it printed, and how it
  * exited. In the chat, where each `computer_run_command` is one of these, and in the Activity pane
- * beside the screen, so the two say the same thing in the same shape.
+ * beside the screen. The chat can fold a long successful result into one disclosure.
  *
  * The frame is the one the chat's coding cards are drawn in (`coding-tool-cards.tsx`): a sidebar-
  * coloured card with a header row. The body is the live terminal's own dark ground and colours
@@ -26,6 +26,8 @@ import { TERMINAL_BACKGROUND, TERMINAL_TEXT } from "./terminal-theme";
 
 /** Lines shown before the rest fold away. A line or two past it is shown rather than folded. */
 const SHOWN_LINES = 4;
+// Une seule ligne de JSON peut occuper tout l’écran une fois renvoyée à la ligne.
+const CHAT_OUTPUT_LIMIT = 320;
 
 export type TerminalBlockStatus =
   | { state: "running" }
@@ -94,6 +96,7 @@ export function TerminalBlock({
   output,
   status,
   truncated,
+  compactSuccess = false,
   label = t("A lancé une commande", "Ran a command"),
   aside,
 }: {
@@ -105,6 +108,8 @@ export function TerminalBlock({
   status: TerminalBlockStatus;
   /** The far side cut the output short; this is the end of it. */
   truncated?: boolean;
+  /** The chat opts in only for confirmed success without diagnostics. */
+  compactSuccess?: boolean;
   /** The header's words: "Ran a command", or a time in the Activity pane. */
   label?: ReactNode;
   /** Beside the status: a time, in the Activity pane. */
@@ -112,7 +117,14 @@ export function TerminalBlock({
 }) {
   const [open, setOpen] = useState(false);
   const lines = linesOf(output);
-  const folds = lines.length > SHOWN_LINES + 2;
+  const longOutput = lines.length > SHOWN_LINES + 2;
+  const compact =
+    compactSuccess &&
+    status.state === "exited" &&
+    status.exitCode === 0 &&
+    !status.timedOut &&
+    (longOutput || output.length > CHAT_OUTPUT_LIMIT);
+  const folds = longOutput && !compact;
   const shown = folds && !open ? lines.slice(-SHOWN_LINES) : lines;
   const finished = status.state !== "running" && status.state !== "starting";
   const ran = status.state === "exited";
@@ -147,7 +159,7 @@ export function TerminalBlock({
             color: ran ? TERMINAL_TEXT.foreground : TERMINAL_TEXT.muted,
           }}
         >
-          {shown.join("\n")}
+          {compact ? output : shown.join("\n")}
         </pre>
       ) : finished && ran ? (
         <div className="italic" style={{ color: TERMINAL_TEXT.muted }}>
@@ -168,10 +180,29 @@ export function TerminalBlock({
           className="size-4 shrink-0 text-muted-foreground"
         />
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {label}
+          {compact ? t("Commande réussie", "Command succeeded") : label}
         </span>
         {aside}
-        <StatusBadge status={status} />
+        {compact ? (
+          <Button
+            aria-expanded={open}
+            aria-label={t("Détails de la commande", "Command details")}
+            data-read-command={open ? undefined : ""}
+            onClick={() => setOpen((was) => !was)}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("Détails", "Details")}
+            {open ? (
+              <IconChevronUp aria-hidden />
+            ) : (
+              <IconChevronDown aria-hidden />
+            )}
+          </Button>
+        ) : (
+          <StatusBadge status={status} />
+        )}
         {openTerminal ? (
           <Button
             aria-label={t("Ouvrir dans le terminal", "Open in the terminal")}
@@ -185,8 +216,17 @@ export function TerminalBlock({
           </Button>
         ) : null}
       </header>
+      {compact && !open && truncated && (
+        <span className="px-1 text-xs text-muted-foreground">
+          {t(
+            "Seule la fin du résultat est disponible.",
+            "Only the end of the output is available.",
+          )}
+        </span>
+      )}
       <div
         className="min-w-0 overflow-hidden rounded-lg ring-1 ring-black/10 dark:ring-white/15"
+        hidden={compact && !open}
         style={{ background: TERMINAL_BACKGROUND }}
       >
         {openTerminal ? (
@@ -206,9 +246,11 @@ export function TerminalBlock({
             {body}
           </div>
         )}
-        {folds || truncated ? (
+        {compact || folds || truncated ? (
           <div className="flex items-center justify-between gap-2 border-white/10 border-t px-1.5 py-1">
-            {folds ? (
+            {compact ? (
+              <StatusBadge status={status} />
+            ) : folds ? (
               <Button
                 aria-expanded={open}
                 className="text-white/70 hover:bg-white/10 hover:text-white"

@@ -49,11 +49,13 @@ import { PluginRefusedError } from "./plugin-store/model";
  * fiable. Ce module n'en garde que le texte borné, le nom du document (lu par `GET /documents/{id}`,
  * qu'Albert ne met pas dans l'extrait) et les identifiants. Sur le doute, rien ne sort : un passage
  * n'est rendu que si la recherche le dit de la collection de l'outil ET que la lecture de son
- * document l'y range ; sinon il est écarté, nom et texte. Le magasin rend ce texte tel quel ;
- * l'enveloppe « untrusted data » est posée ensuite par `vendorAnswer` (`./tools.ts`), aux portes du
- * modèle (`grantedTools`, `/api/agent-tools/call`, l'action exécutée après sa validation dans
- * `approvals/execute.ts`), comme pour tout connecteur. Les noms et descriptions des collections, qui
- * finissent dans la description d'un outil, sont ramenés à une ligne bornée.
+ * document l'y range ; sinon il est écarté, nom et texte. Un passage écarté parce que son document
+ * ne s'est pas lu est signalé au modèle par une ligne fixe (`LEFT_OUT_NOTE`, #340), qui ne nomme
+ * rien. Le magasin rend ce texte tel quel ; l'enveloppe « untrusted data » est posée ensuite par
+ * `vendorAnswer` (`./tools.ts`), aux portes du modèle (`grantedTools`, `/api/agent-tools/call`,
+ * l'action exécutée après sa validation dans `approvals/execute.ts`), comme pour tout connecteur.
+ * Les noms et descriptions des collections, qui finissent dans la description d'un outil, sont
+ * ramenés à une ligne bornée.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : la collection et les documents cités.
  * Jamais la requête, ni un passage.
@@ -390,12 +392,30 @@ const failure = (message: string, definitive = false): McpCallResult => ({
   ...(definitive ? { definitive: true as const } : {}),
 });
 
-/** Un échec d'Albert : définitif pour un refus (401, 403, 404), qu'aucune relance ne change. */
+/**
+ * Un refus d'Albert (401, 403, 404), qu'aucune relance ne change. Tout autre échec (429, délai,
+ * Albert injoignable, 5xx, réponse illisible) est passager : le serveur ne relance pas la recherche
+ * (`transientAnswer` ne reconnaît pas ces textes), c'est le modèle qui peut la relancer.
+ */
+const definitiveStatus = (status: number | null): boolean =>
+  status === 401 || status === 403 || status === 404;
+
+/** Un échec d'Albert : définitif pour un refus, passager sinon (`definitiveStatus`). */
 const albertFailure = (answer: { status: number | null; message: string }) =>
-  failure(
-    answer.message,
-    answer.status === 401 || answer.status === 403 || answer.status === 404,
-  );
+  failure(answer.message, definitiveStatus(answer.status));
+
+/**
+ * La ligne fixe qui dit au modèle que des passages trouvés ont été écartés, faute d'avoir pu lire
+ * leur document (#340). Elle ne nomme rien : ni document, ni passage, ni nombre.
+ *
+ * Elle est écrite dans le JSON du résultat (`omitted`), à côté de `note`, et passe donc dans
+ * l'enveloppe des contenus extérieurs avec les passages qu'elle qualifie. Elle vient de nous, et
+ * aurait aussi sa place dans `McpCallResult.note` (#651), hors de l'enveloppe ; le choix est fait
+ * pour qu'elle soit lue avec la liste des passages, comme `note`. Quand le résultat est raccourci
+ * sous `MAX_RESULT_CHARS`, elle y reste.
+ */
+export const LEFT_OUT_NOTE =
+  "Some passages Albert found were left out, because their documents could not be read to confirm they belong to this collection. These results may be incomplete.";
 
 export type CitedPassage = {
   /** Le nom du document, à citer ; absent quand Albert ne l'a pas rendu. */
@@ -558,7 +578,8 @@ async function chercher(
   const documentIds = [...new Set(hits.map((hit) => hit.document_id))];
   const inCollection = new Set<number>();
   const names = new Map<number, string>();
-  const unread: { status: number | null; message: string }[] = [];
+  /** Les lectures qui ont échoué, par document : relues ensuite dans l'ordre des passages. */
+  const unread = new Map<number, { status: number | null; message: string }>();
   await Promise.all(
     documentIds.map(async (documentId) => {
       const answer = await ask(
@@ -570,7 +591,7 @@ async function chercher(
         arret,
       );
       if (!answer.ok) {
-        unread.push(answer);
+        unread.set(documentId, answer);
         return;
       }
       const document = record(answer.value);
@@ -598,9 +619,18 @@ async function chercher(
       ...(collectionName ? { name: collectionName } : {}),
     },
   };
+  // Les lectures échouées, dans l'ordre des passages, jamais dans celui où Albert a répondu (#340).
+  const failedReads = documentIds.flatMap((documentId) => {
+    const failed = unread.get(documentId);
+    return failed ? [failed] : [];
+  });
   // Des passages trouvés, mais aucun dont le document a pu être lu : un échec d'Albert, pas « aucun
-  // passage », que le modèle prendrait pour des documents muets. Un 429 ou un délai se relance.
-  const [failedRead] = unread;
+  // passage », que le modèle prendrait pour des documents muets. L'échec rendu suit une règle fixe
+  // (#340) : le premier passager s'il y en a un, car une nouvelle recherche peut alors réussir ; le
+  // premier refus sinon, définitif. Le serveur ne relance pas : c'est le modèle qui peut relancer.
+  const failedRead =
+    failedReads.find((failed) => !definitiveStatus(failed.status)) ??
+    failedReads[0];
   if (results.length === 0 && failedRead)
     return albertFailure({
       status: failedRead.status,
@@ -618,14 +648,17 @@ async function chercher(
       identifiers: identifiersOf([]),
     };
 
-  const note =
-    "Cite the document name of each passage you rely on, as written in `document`.";
+  const tail = {
+    note: "Cite the document name of each passage you rely on, as written in `document`.",
+    // Une partie seulement des documents s'est lue : le modèle sait que des passages manquent (#340).
+    ...(failedRead ? { omitted: LEFT_OUT_NOTE } : {}),
+  };
   // Retiré un passage à la fois depuis la fin, pour rester du JSON entier sous le plafond.
   let kept = results;
-  let rendered = JSON.stringify({ ...head, results: kept, note });
+  let rendered = JSON.stringify({ ...head, results: kept, ...tail });
   while (rendered.length > MAX_RESULT_CHARS && kept.length > 1) {
     kept = kept.slice(0, -1);
-    rendered = JSON.stringify({ ...head, results: kept, note });
+    rendered = JSON.stringify({ ...head, results: kept, ...tail });
   }
   return {
     text: rendered,

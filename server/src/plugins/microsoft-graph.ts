@@ -7,17 +7,12 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
+import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
 import { productName } from "@openbot/shared/product-name";
+import { z } from "zod";
+import { withEvent } from "../approvals/event";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
-import {
-  ADRESSE_ILLISIBLE,
-  adresseLue,
-  cleanText,
-  extractPdfText,
-  pdfCutNote,
-  pdfFileRefusal,
-  surUneLigne,
-} from "../documents/pdf-text";
 import {
   officeToolResult,
   officeWithoutReader,
@@ -31,8 +26,22 @@ import {
   claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
+import {
+  ADRESSE_ILLISIBLE,
+  adresseLue,
+  cleanText,
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+  surUneLigne,
+} from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
+import {
+  MAX_COMPUTER_FILE_BYTES,
+  type SaveFileToComputer,
+  saveDownloadedFile,
+} from "./fichier-ordinateur";
 import { asResult, codeCourt, isTextual } from "./google-drive-rest";
 import { jsonWithin } from "./lasuite-docs";
 import {
@@ -49,9 +58,20 @@ import {
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
+  type CalendarEvent,
+  calendarBusy,
+  calendarPage,
+  interval,
+  unavailableAttendees,
+  VIEW_MINUTES,
+} from "./microsoft-calendar";
+import {
   MAX_START_LINE,
   readLines,
+  START_LINE_SCHEMA,
+  startLineOf,
   type TextLines,
+  textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
 
@@ -113,6 +133,17 @@ const MAX_AUDITED_IDS = 50;
  * pour Docs, Fichiers et Grist. Sa phrase est coupée à 300 caractères (`messageDuReseau`).
  */
 const MAX_GRAPH_ERROR_BODY_CHARS = 20_000;
+
+const windowFields = (precision: "millisecond" | "second") => ({
+  start: {
+    type: "string",
+    description: `Start, ISO 8601 with Z or an explicit offset, e.g. 2026-12-07T08:00:00+01:00. At most ${precision} precision.`,
+  },
+  end: {
+    type: "string",
+    description: `End, ISO 8601 with Z or an explicit offset, at most ${precision} precision. Must be after start and within ${MAX_WINDOW_DAYS} days.`,
+  },
+});
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -187,12 +218,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description:
-            "Start of the window, ISO 8601 with a time zone, e.g. 2026-12-07T08:00:00+01:00.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields("millisecond"),
       },
       required: ["start", "end"],
     },
@@ -200,18 +226,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_free_slots",
     description:
-      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). Uses the person's calendar and their colleagues' free/busy. Times in UTC. Reads only.",
+      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). All requested calendars must be readable. Times in UTC. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description: "Start of the window, ISO 8601.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields("millisecond"),
         durationMinutes: {
-          type: "number",
-          description: "How long the meeting lasts, in minutes.",
+          type: "integer",
+          minimum: 5,
+          maximum: 480,
+          description:
+            "Meeting length in whole minutes, 5 to 480. Fractions are rejected.",
         },
         attendees: {
           type: "array",
@@ -229,11 +254,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       type: "object",
       properties: {
         subject: { type: "string", description: "The event's title." },
-        start: {
-          type: "string",
-          description: "Start, ISO 8601 with a time zone.",
-        },
-        end: { type: "string", description: "End, ISO 8601 with a time zone." },
+        ...windowFields("second"),
         attendees: {
           type: "array",
           items: { type: "string" },
@@ -273,12 +294,21 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       properties: {
         driveId: { type: "string", description: "The file's driveId." },
         itemId: { type: "string", description: "The file's itemId." },
-        startLine: {
-          type: "integer",
-          description:
-            "Text files only: the line to start reading at, 1 for the first. Default 1. Take it from the note of the previous call.",
-        },
+        startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+      },
+      required: ["driveId", "itemId"],
+    },
+  },
+  {
+    name: "save_file_to_computer",
+    description:
+      "Save the original bytes of a OneDrive or SharePoint file to your computer. Use the driveId and itemId from search_files. Returns the path, size in bytes and SHA-256 digest.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        driveId: { type: "string", description: "The file's driveId." },
+        itemId: { type: "string", description: "The file's itemId." },
       },
       required: ["driveId", "itemId"],
     },
@@ -287,7 +317,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 
 /**
  * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
- * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour nommer sa voie (`pdfReader`).
+ * (`plugin-store/calls.ts`). Il nomme la voie de lecture des documents et la personne qui dépose le fichier.
  *
  * `signal` : l'arrêt du tour (#379). Il coupe chaque requête de lecture, jamais celle qui écrit
  * (`write`, voir `graph`) : voir `arret-des-appels.ts`.
@@ -296,6 +326,7 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
 
@@ -342,25 +373,6 @@ const GRAPH_ID = /^[A-Za-z0-9!_=-]{1,1024}$/;
 export function graphIdSegment(value: unknown): string | null {
   if (typeof value !== "string" || !GRAPH_ID.test(value)) return null;
   return encodeURIComponent(value);
-}
-
-/**
- * Escouade (#651) : la ligne de départ de `read_file`, ou null. Absente, c'est la première. Un
- * entier de 1 à `MAX_START_LINE`, ou le même écrit en chiffres : un modèle envoie parfois un
- * nombre en texte. Rien d'autre : ni signe, ni décimale, ni exposant.
- */
-function startLineOf(value: unknown): number | null {
-  if (value === undefined || value === null) return 1;
-  const number =
-    typeof value === "string" && /^\d{1,8}$/.test(value)
-      ? Number(value)
-      : value;
-  return typeof number === "number" &&
-    Number.isInteger(number) &&
-    number >= 1 &&
-    number <= MAX_START_LINE
-    ? number
-    : null;
 }
 
 /**
@@ -442,23 +454,35 @@ function addresses(
   return { ok: true, list };
 }
 
-/** Un instant ISO 8601 venu du modèle, ou null. Sans fuseau, il est lu en UTC. */
+// Vérifier le jour civil avant la conversion en UTC. Date seule reporte
+// le 31 février en mars et tronque les fractions de milliseconde.
+const zonedDateTime = z.iso.datetime({ offset: true });
 function instant(value: unknown): Date | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const text = value.trim();
-  const withZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
-  const date = new Date(withZone);
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (typeof value !== "string") return null;
+  const text = value
+    .trim()
+    .replace(/z$/, "Z")
+    .replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  if (!zonedDateTime.safeParse(text).success || /\.\d{3}0*[1-9]/.test(text))
+    return null;
+  const date = new Date(text);
+  // Graph reçoit une année à quatre chiffres, même après le décalage.
+  const year = date.getUTCFullYear();
+  return year >= 1 && year <= 9999 ? date : null;
 }
 
 /** Une fenêtre de temps valide, ou l'erreur à rendre au modèle. */
-function timeWindow(
+export function timeWindow(
   args: Record<string, unknown>,
 ): { ok: true; start: Date; end: Date } | { ok: false; message: string } {
   const start = instant(args.start);
   const end = instant(args.end);
   if (!start || !end) {
-    return { ok: false, message: "start and end must be ISO 8601 date-times." };
+    return {
+      ok: false,
+      message:
+        "start and end must be ISO 8601 date-times with a valid calendar date, Z or an explicit offset, and at most millisecond precision.",
+    };
   }
   if (end.getTime() <= start.getTime()) {
     return { ok: false, message: "end must be after start." };
@@ -472,16 +496,27 @@ function timeWindow(
   return { ok: true, start, end };
 }
 
+// Une invitation doit partir aux heures validées, à la seconde exacte.
+// Même contrôle avant la carte et à la reprise de l’écriture.
+function eventWindow(
+  args: Record<string, unknown>,
+): ReturnType<typeof timeWindow> {
+  const span = timeWindow(args);
+  if (!span.ok) return span;
+  if (span.start.getUTCMilliseconds() || span.end.getUTCMilliseconds())
+    return {
+      ok: false,
+      message:
+        "create_event requires whole seconds for start and end. Fractional seconds cannot be sent.",
+    };
+  return span;
+}
+
 /** Une date pour Graph : sans fuseau ni millisecondes, accompagnée de `timeZone: "UTC"`. */
 const graphDateTime = (date: Date) => ({
   dateTime: date.toISOString().slice(0, 19),
   timeZone: "UTC",
 });
-
-/** Une date renvoyée par Graph en UTC (sans `Z`), relue comme un instant. */
-function fromGraph(value: { dateTime?: string } | undefined): Date | null {
-  return value?.dateTime ? instant(value.dateTime) : null;
-}
 
 /** Un texte non vide, ou null. */
 function text(value: unknown): string | null {
@@ -508,7 +543,10 @@ async function graph(
     prefer?: string;
     write?: true;
   } = {},
-): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; response: Response; signal: AbortSignal }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
   }
@@ -523,6 +561,9 @@ async function graph(
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.prefer) headers.prefer = options.prefer;
 
+  const signal = options.write
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -532,13 +573,12 @@ async function graph(
         ? { body: JSON.stringify(options.body) }
         : {}),
       redirect: "manual",
-      signal: options.write
-        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+      signal,
     });
   } catch (error) {
     return {
       ok: false,
+      signal,
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
@@ -546,7 +586,7 @@ async function graph(
     };
   }
   if (response.status >= 300 && response.status < 400) {
-    return { ok: true, response };
+    return { ok: true, response, signal };
   }
   if (!response.ok) {
     /*
@@ -586,12 +626,14 @@ async function graph(
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
     return {
       ok: false,
+      status: response.status,
+      signal,
       message: detail
         ? `Microsoft 365 refused this request (${statut}): ${detail}`
         : `Microsoft 365 refused this request (${statut}).`,
     };
   }
-  return { ok: true, response };
+  return { ok: true, response, signal };
 }
 
 /**
@@ -649,19 +691,6 @@ type Message = {
   webLink?: string;
   parentFolderId?: string;
 };
-type Event = {
-  id?: string;
-  subject?: string;
-  start?: { dateTime?: string };
-  end?: { dateTime?: string };
-  location?: { displayName?: string };
-  organizer?: Recipient;
-  attendees?: (Recipient & { status?: { response?: string } })[];
-  showAs?: string;
-  isCancelled?: boolean;
-  webLink?: string;
-};
-
 /*
  * CE QU'UN TIERS A ÉCRIT ET QUE LE MODÈLE LIT (#328). Un courriel, une invitation, un fichier
  * partagé viennent de n'importe qui. Leur texte passe par `cleanText`, la règle des PDF (#111) et de
@@ -749,13 +778,13 @@ function messageLine(message: Message): string {
   return `- ${parts.join(" · ")}${preview ? `\n  ${markdownLine(preview.slice(0, PREVIEW_CHARS).toWellFormed())}` : ""}`;
 }
 
-function eventLine(event: Event): string {
+function eventLine(event: CalendarEvent): string {
   const subject = cleanField(event.subject) || "(no title)";
   const parts = [
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
+    `${event.start.dateTime}Z → ${event.end.dateTime}Z`,
   ];
   const location = cleanField(event.location?.displayName);
   if (location) parts.push(`at ${markdownText(location)}`);
@@ -794,6 +823,13 @@ async function listMessages(
   };
 }
 
+/** Une lecture partielle (206) peut aussi contenir un JSON bien formé. */
+async function calendarResponse(response: Response) {
+  if (response.status === 200) return json<unknown>(response);
+  await response.body?.cancel().catch(() => {});
+  return null;
+}
+
 /** Les événements d'une fenêtre, en UTC. */
 async function eventsBetween(
   connection: Connection,
@@ -801,7 +837,8 @@ async function eventsBetween(
   end: Date,
   top: number,
 ): Promise<
-  { ok: true; events: Event[]; more: boolean } | { ok: false; message: string }
+  | { ok: true; events: CalendarEvent[]; more: boolean }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
     query: {
@@ -815,14 +852,19 @@ async function eventsBetween(
     prefer: 'outlook.timezone="UTC"',
   });
   if (!result.ok) return result;
-  const body = await json<{ value?: Event[]; "@odata.nextLink"?: string }>(
-    result.response,
+  const page = calendarPage(
+    await calendarResponse(result.response),
+    start,
+    end,
   );
-  return {
-    ok: true,
-    events: body?.value ?? [],
-    more: typeof body?.["@odata.nextLink"] === "string",
-  };
+  if (!page)
+    return {
+      ok: false,
+      signal: result.signal,
+      message:
+        "Microsoft 365 returned an unreadable calendar. Availability is not verified. Do not infer free times.",
+    };
+  return { ok: true, ...page };
 }
 
 type Interval = [number, number];
@@ -982,7 +1024,11 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-): Promise<{ args: Record<string, unknown> } | null> {
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  if (toolName === "create_event") {
+    const span = eventWindow(args);
+    if (!span.ok) return { refusal: span.message };
+  }
   const ecrits =
     toolName === "create_draft"
       ? brouillonSansEchappement(args)
@@ -996,6 +1042,7 @@ export async function readBeforeApproval(
 const ECRITURES: ReadonlySet<string> = new Set([
   "create_draft",
   "create_event",
+  "save_file_to_computer",
 ]);
 
 /**
@@ -1208,7 +1255,27 @@ async function appeler(
       span.end,
       PAGE_SIZE * 2,
     );
-    if (!listed.ok) return failure(listed.message);
+    if (!listed.ok) {
+      // #1044 : un 403 reste un refus même si son corps tarde. Le signal
+      // couvre aussi la lecture après les en-têtes, sans se fier au texte.
+      if (listed.status === 403)
+        return {
+          ...refusal(listed.message),
+          calendarAccessDenied: true,
+          note: REPLI_AGENDA,
+        };
+      if (listed.signal?.aborted && !connection.signal?.aborted)
+        return {
+          ...refusal(
+            listed.status
+              ? listed.message
+              : "Le délai de lecture de l’agenda Microsoft 365 est dépassé.",
+          ),
+          calendarTimedOut: true,
+          note: REPLI_AGENDA,
+        };
+      return failure(listed.message);
+    }
     const lines = listed.events.map(eventLine);
     if (listed.more)
       lines.push("[more events exist in this window: ask for a shorter one]");
@@ -1225,27 +1292,31 @@ async function appeler(
       typeof args.durationMinutes === "number"
         ? args.durationMinutes
         : Number.NaN;
-    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 8 * 60) {
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 8 * 60) {
       return failure(
-        "durationMinutes must be a number of minutes between 5 and 480.",
+        "durationMinutes must be a whole number of minutes between 5 and 480.",
       );
     }
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
 
-    const own = await eventsBetween(
-      connection,
-      span.start,
-      span.end,
-      BUSY_PAGE_SIZE,
-    );
+    // getSchedule reçoit des secondes entières. Resserre la période vers
+    // l’intérieur pour interroger et comparer tous les agendas aux mêmes bornes.
+    const start = new Date(Math.ceil(span.start.getTime() / 1000) * 1000);
+    const end = new Date(Math.floor(span.end.getTime() / 1000) * 1000);
+    const durationMs = minutes * 60_000;
+    if (end.getTime() - start.getTime() < durationMs)
+      return asResult("The requested duration does not fit in this window.");
+    const own = await eventsBetween(connection, start, end, BUSY_PAGE_SIZE);
     if (!own.ok) return failure(own.message);
+    if (own.more)
+      return failure(
+        "The calendar has more events than were read. Ask for a shorter window before checking free times.",
+      );
     const busy: Interval[] = [];
     for (const event of own.events) {
       if (event.isCancelled || event.showAs === "free") continue;
-      const from = fromGraph(event.start);
-      const to = fromGraph(event.end);
-      if (from && to) busy.push([from.getTime(), to.getTime()]);
+      busy.push(interval(event));
     }
 
     const unknown: string[] = [];
@@ -1257,61 +1328,43 @@ async function appeler(
         {
           body: {
             schedules: people.list,
-            startTime: graphDateTime(span.start),
-            endTime: graphDateTime(span.end),
-            availabilityViewInterval: 30,
+            startTime: graphDateTime(start),
+            endTime: graphDateTime(end),
+            availabilityViewInterval: VIEW_MINUTES,
           },
           prefer: 'outlook.timezone="UTC"',
         },
       );
       if (!schedule.ok) return failure(schedule.message);
-      const body = await json<{
-        value?: {
-          scheduleId?: string;
-          error?: unknown;
-          scheduleItems?: {
-            status?: string;
-            start?: { dateTime?: string };
-            end?: { dateTime?: string };
-          }[];
-        }[];
-      }>(schedule.response);
-      for (const person of body?.value ?? []) {
-        if (person.error) {
-          /*
-           * `scheduleId` est l'écho, par Graph, d'une adresse demandée (#346, point 5). Le résultat
-           * ne redit que l'adresse telle qu'elle a été demandée, déjà vérifiée par `addresses`, et
-           * jamais l'écho : ce que Graph en rendrait d'autre n'arrive pas au modèle.
-           */
-          const asked = people.list.find(
-            (address) =>
-              address.toLowerCase() === person.scheduleId?.toLowerCase(),
-          );
-          unknown.push(asked ? markdownText(asked) : "(someone)");
-          continue;
-        }
-        for (const item of person.scheduleItems ?? []) {
-          if (item.status === "free") continue;
-          const from = fromGraph(item.start);
-          const to = fromGraph(item.end);
-          if (from && to) busy.push([from.getTime(), to.getTime()]);
-        }
+      const response = await calendarResponse(schedule.response);
+      const calendars = calendarBusy(response, people.list, { start, end });
+      if (!calendars) {
+        const failed = unavailableAttendees(response, people.list);
+        const detail = failed.length
+          ? ` Free/busy unknown for: ${failed.map((i) => `attendee #${i}`).join(", ")}.`
+          : "";
+        return failure(
+          `Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.${detail}`,
+        );
       }
+      for (const range of calendars.busy) busy.push(range);
+      for (const address of calendars.unknown)
+        unknown.push(address ? markdownText(address) : "(someone)");
     }
 
-    const slots = freeSlots(span.start, span.end, minutes * 60_000, busy);
-    const lines = slots.map(
-      ([from, to]) =>
-        `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
-    );
-    if (slots.length === 0)
-      lines.push("No slot in this window suits everybody.");
-    if (own.more)
+    const lines: string[] = [];
+    if (unknown.length > 0) {
       lines.push(
-        "[the person's calendar has more events than were read: check the slots before proposing them]",
+        "Availability could not be verified for everyone. Do not propose a time.",
+        `Free/busy unknown for: ${unknown.join(", ")}.`,
       );
-    if (unknown.length > 0)
-      lines.push(`Free/busy unknown for: ${unknown.join(", ")}.`);
+    } else {
+      for (const [from, to] of freeSlots(start, end, durationMs, busy))
+        lines.push(
+          `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
+        );
+      if (!lines.length) lines.push("No slot in this window suits everybody.");
+    }
     return {
       text: lines.join("\n"),
       isError: false,
@@ -1323,7 +1376,7 @@ async function appeler(
   if (toolName === "create_event") {
     const subject = text(args.subject);
     if (!subject) return failure("An event needs a subject.");
-    const span = timeWindow(args);
+    const span = eventWindow(args);
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
@@ -1350,14 +1403,35 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
-    const event = await jsonApresEcriture<Event>(result.response);
-    const link = markdownAutolink(event?.webLink);
-    return {
-      text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
-      isError: false,
-      truncated: false,
-      identifiers: { eventId: event?.id ?? "", attendees: capped(people.list) },
-    };
+    // #1270. Graph confirme la création par 201. Une autre réponse après
+    // le POST peut cacher une écriture. Ne pas inciter à la répéter.
+    if (result.response.status !== 201) {
+      await result.response.body?.cancel().catch(() => {});
+      return {
+        text: "Microsoft 365 n’a pas confirmé la création de l’événement. Vérifiez votre agenda avant de réessayer.",
+        isError: true,
+        truncated: false,
+      };
+    }
+    const event = await jsonApresEcriture<{ id?: string; webLink?: string }>(
+      result.response,
+    );
+    // Le modèle et la carte utilisent le même reçu. Ne pas recopier une
+    // adresse libre ni un identifiant qui pourrait former un lien Markdown.
+    const receipt = eventReceipt(event?.id, event?.webLink);
+    const link = markdownAutolink(outlookEventUrl(receipt));
+    return withEvent(
+      {
+        text: `Event created${link ? `: ${link}` : ""}${receipt ? ` (id: ${receipt.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
+        isError: false,
+        truncated: false,
+        identifiers: {
+          eventId: receipt?.id ?? "",
+          attendees: capped(people.list),
+        },
+      },
+      receipt,
+    );
   }
 
   if (toolName === "search_files") {
@@ -1415,23 +1489,34 @@ async function appeler(
     };
   }
 
-  if (toolName === "read_file") {
+  if (toolName === "read_file" || toolName === "save_file_to_computer") {
     const drive = graphIdSegment(args.driveId);
     const item = graphIdSegment(args.itemId);
     if (!drive || !item) {
       return failure(
-        "read_file needs the driveId and itemId that search_files returned.",
+        `${toolName} needs the driveId and itemId that search_files returned.`,
       );
     }
     const identifiers = {
       file: `${String(args.driveId)}/${String(args.itemId)}`,
     };
+    if (
+      toolName === "save_file_to_computer" &&
+      (!connection.actorId?.trim() || !connection.saveFileToComputer)
+    )
+      return {
+        ...refusal(
+          "Saving a file requires the person's connection and an available computer.",
+        ),
+        identifiers,
+      };
     /*
      * Escouade (#651) : la ligne de départ d'un fichier texte, vérifiée avant toute requête. Elle
      * ne choisit que l'endroit où la lecture commence DANS le fichier demandé : elle n'entre dans
      * aucune adresse, et chaque appel garde le même plafond (`readLines`).
      */
-    const startLine = startLineOf(args.startLine);
+    const startLine =
+      toolName === "read_file" ? startLineOf(args.startLine) : 1;
     if (startLine === null) {
       return {
         ...failure(
@@ -1440,8 +1525,12 @@ async function appeler(
         identifiers,
       };
     }
-    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête.
-    const asked = sheetStartArgument(args);
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked =
+      toolName === "read_file"
+        ? sheetStartArgument(args)
+        : ({ ok: true, start: undefined } as const);
     if (!asked.ok) return { ...failure(asked.message), identifiers };
     const metadata = await graph(
       connection,
@@ -1473,6 +1562,8 @@ async function appeler(
     const inline = markdownText(name);
     const atLineStart = markdownLine(name);
     if (!file?.file) {
+      if (toolName === "save_file_to_computer")
+        return { ...refusal("This item is not a file."), identifiers };
       return {
         ...refusal(
           `${atLineStart} is a folder or not a file, so it has no text to read.`,
@@ -1480,6 +1571,15 @@ async function appeler(
         identifiers,
       };
     }
+    if (
+      toolName === "save_file_to_computer" &&
+      typeof file.size === "number" &&
+      file.size > MAX_COMPUTER_FILE_BYTES
+    )
+      return {
+        ...refusal("This file exceeds the computer's file size limit."),
+        identifiers,
+      };
     const pdf = looksLikePdf(file.file.mimeType, name);
     /*
      * Escouade (#571) : un document Word ou OpenDocument se lit comme une pièce jointe, par le même
@@ -1487,6 +1587,9 @@ async function appeler(
      * portes. L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(file.file.mimeType, name);
+    // Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte.
+    // Un classeur binaire renommé est refusé à la lecture (`readLines`).
+    const textUnderExcelType = textFileUnderExcelType(file.file.mimeType, name);
     // Un PDF ou un document se lit depuis son début : un départ ailleurs est refusé, pas ignoré.
     if ((pdf || office) && startLine > 1) {
       return {
@@ -1499,14 +1602,21 @@ async function appeler(
     // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
     // document Word ou OpenDocument) est refusé avant le téléchargement, comme `startLine` ailleurs.
     if (
-      asked.start !== undefined &&
-      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
-    )
-      return { ...sheetStartRefusal(inline), identifiers };
-    if (!pdf && !office && claimsToBeLegacyOffice(file.file.mimeType, name)) {
+      toolName === "read_file" &&
+      !pdf &&
+      !office &&
+      !textUnderExcelType &&
+      claimsToBeLegacyOffice(file.file.mimeType, name)
+    ) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     }
-    if (!pdf && !office && !isTextual(file.file.mimeType)) {
+    if (
+      toolName === "read_file" &&
+      !pdf &&
+      !office &&
+      !textUnderExcelType &&
+      !isTextual(file.file.mimeType)
+    ) {
       // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
       const link = markdownAutolink(file.webUrl);
       // Le type, que Graph déduit du nom donné par qui a déposé le fichier : écrit comme le nom.
@@ -1609,6 +1719,11 @@ async function appeler(
         };
       }
     }
+    if (toolName === "save_file_to_computer")
+      return {
+        ...(await saveDownloadedFile(connection, name, response)),
+        identifiers,
+      };
     if (pdf) {
       return {
         ...(await pdfResult(name, response, pdfReader(connection))),
@@ -1662,6 +1777,9 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    if (lu.kind === "legacy-office")
+      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
     /*
      * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien

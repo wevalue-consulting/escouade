@@ -10,6 +10,7 @@ import type { AgentProfileStore } from "../src/agents/profile-store";
 import type { AgentProfile } from "../src/agents/profile-types";
 import type { AuditStore } from "../src/audit";
 import type { WorkQueue } from "../src/work/queue";
+import type { Inscription } from "../src/trace-obligatoire";
 
 /**
  * One Bot handing work to another, and the four things that must never happen.
@@ -64,6 +65,7 @@ function desk(options?: {
       key: string;
       payload?: unknown;
       atMost?: { keyPrefix: string; max: number };
+      inscrire?: Inscription;
     }) => {
       // Idempotent on the key, exactly as the real one is — and it says so, because "already
       // there" and "just queued" are different answers to the caller.
@@ -73,6 +75,8 @@ function desk(options?: {
         return "refused";
       }
       rows.push({ kind: item.kind, key: item.key, payload: item.payload });
+      // Comme la vraie file : la trace d'un travail qui y entre (#549).
+      await item.inscrire?.({} as never, undefined);
       return "queued";
     },
   } as unknown as WorkQueue;

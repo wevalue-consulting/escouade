@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { createBotReset } from "../src/agents/lifecycle-reset";
 import { createAuditStore } from "../src/audit";
 import { createCredentialStore } from "../src/credentials";
@@ -122,6 +122,70 @@ async function source() {
     })
   ).source;
 }
+test("les souvenirs Grist ne reviennent que pour les organisations qui ont fourni leur contenu", async () => {
+  const source = await store.createSource(owner, {
+    agentId: bot,
+    toolRef: "grist/list_documents",
+    title: "Catalogue fictif",
+    args: {},
+  });
+  const record = (id: string, content: string) => ({
+    externalId: id,
+    content,
+    provenance: "Banc Grist",
+    digest: content,
+  });
+  const stable = record("stable", "Répertoire vérifié");
+  const modifie = record("note", "Note importée");
+  async function rappel(organizations: string[]) {
+    const rows = await store.retrieve(owner, [source.id], "", undefined, {
+      sourceIds: [source.id],
+      organizations,
+    });
+    return rows
+      .filter((row) => row.sourceId === source.id)
+      .map((row) => row.content)
+      .sort();
+  }
+  try {
+    // Ligne antérieure à la migration : pas d'affectation rétrospective sur la foi du service actuel.
+    await store.completeSync(owner, source.id, [stable]);
+    expect(await rappel(["org-a"])).toEqual([]);
+    // Le contenu identique acquiert une preuve lors de sa prochaine lecture autorisée.
+    await store.completeSync(
+      owner,
+      source.id,
+      [stable, modifie],
+      ["org-a", "org-commune"],
+    );
+    expect(await rappel(["org-a"])).toEqual([]);
+    expect(await rappel(["org-commune", "org-a"])).toEqual([
+      "Note importée",
+      "Répertoire vérifié",
+    ]);
+    const note = (await store.list(owner)).find(
+      (row) => row.sourceId === source.id && row.externalId === "note",
+    );
+    if (!note) throw new Error("La note importée manque.");
+    expect(note).not.toHaveProperty("gristOrganizations");
+    await store.update(owner, note.id, { content: "Note relue par A" });
+    // A a changé de service. Le contenu relu dans B peut revenir, la note éditée issue de A garde son origine.
+    await store.completeSync(
+      owner,
+      source.id,
+      [stable, record("note", "Nouvelle note")],
+      ["org-b"],
+    );
+    expect(await rappel(["org-b"])).toEqual(["Répertoire vérifié"]);
+    expect(await rappel(["org-a", "org-commune"])).toEqual([
+      "Note relue par A",
+    ]);
+    expect(await rappel([])).toEqual([]);
+  } finally {
+    await store.removeSource(owner, source.id);
+  }
+});
+
 test("facts are owner scoped on list, edit and delete", async () => {
   const fact = await store.create(owner, { content: "Private preference" });
   expect((await store.list(other)).some((row) => row.id === fact.id)).toBe(
@@ -489,5 +553,140 @@ test("resetting one Bot leaves another Bot's copy of the same fact", async () =>
     await database
       .delete(personalMemories)
       .where(eq(personalMemories.content, content));
+  }
+});
+
+/**
+ * Escouade (#629) : un fait observé porte les services du tour, lus quand il est formé, et n'est
+ * rendu que tant que la personne est de chacun d'eux. Les services sont relus à chaque appel.
+ */
+test("#629 : un fait observé n'est rendu que tant que la personne est de chacun des services de son tour", async () => {
+  const marque = randomUUID().slice(0, 8);
+  let services: readonly string[] | null = null;
+  const lus: (readonly string[] | null)[] = [];
+  const scoped = createMemoryStore(database, {
+    servicesOfTurn: async (personne) => {
+      expect(personne).toBe(owner);
+      lus.push(services);
+      return services;
+    },
+  });
+  const scopedIngestion = createMemoryIngestion({ store: scoped, plugins });
+  const former = async (texte: string, du: readonly string[] | null) => {
+    services = du;
+    return (
+      await scoped.formMemory(owner, {
+        agentId: bot,
+        content: `${texte} ${marque}`,
+        sourceApp: "Docs",
+      })
+    ).id;
+  };
+  const rendus = async (actuels: readonly string[] | null) => {
+    services = actuels;
+    return (await scopedIngestion.recall(owner, bot, marque))
+      .map((row) => row.content.replace(` ${marque}`, ""))
+      .sort();
+  };
+  const marques = async (actuels: readonly string[] | null) => {
+    services = actuels;
+    return Object.fromEntries(
+      (await scoped.list(owner))
+        .filter((row) => row.content.endsWith(marque))
+        .map((row) => [row.content.replace(` ${marque}`, ""), row.withheld]),
+    );
+  };
+  try {
+    await former("Fait des finances", ["Finances"]);
+    await former("Fait des deux services", ["Finances", "RH"]);
+    await former("Fait sans service", []);
+    await former("Fait sans services déclarés", null);
+    // Formé avant cette version : le magasin ne connaissait pas les services.
+    await store.formMemory(owner, {
+      agentId: bot,
+      content: `Fait d'avant ${marque}`,
+      sourceApp: "Docs",
+    });
+    await scoped.create(owner, { content: `Fait dicté ${marque}` });
+
+    const enBase = await database
+      .select({
+        content: personalMemories.content,
+        services: personalMemories.turnServices,
+      })
+      .from(personalMemories)
+      .where(eq(personalMemories.ownerUserId, owner));
+    expect(
+      Object.fromEntries(
+        enBase
+          .filter((row) => row.content.endsWith(marque))
+          .map((row) => [row.content.replace(` ${marque}`, ""), row.services]),
+      ),
+    ).toEqual({
+      "Fait des finances": ["Finances"],
+      "Fait des deux services": ["Finances", "RH"],
+      "Fait sans service": [],
+      "Fait sans services déclarés": null,
+      "Fait d'avant": null,
+      "Fait dicté": null,
+    });
+
+    const tous = [
+      "Fait d'avant",
+      "Fait des deux services",
+      "Fait des finances",
+      "Fait dicté",
+      "Fait sans service",
+      "Fait sans services déclarés",
+    ];
+    // Sans services déclarés, rien ne change.
+    expect(await rendus(null)).toEqual(tous);
+    expect(await rendus(["Finances"])).toEqual([
+      "Fait des finances",
+      "Fait dicté",
+      "Fait sans service",
+    ]);
+    expect(await rendus(["Finances", "RH"])).toEqual([
+      "Fait des deux services",
+      "Fait des finances",
+      "Fait dicté",
+      "Fait sans service",
+    ]);
+    // Changer de service retire les faits de l'ancien ; le fait dicté reste.
+    expect(await rendus(["RH"])).toEqual(["Fait dicté", "Fait sans service"]);
+    expect(await rendus([])).toEqual(["Fait dicté", "Fait sans service"]);
+
+    expect(await marques(["RH"])).toEqual({
+      "Fait des finances": "left_service",
+      "Fait des deux services": "left_service",
+      "Fait sans service": null,
+      "Fait sans services déclarés": "service_unknown",
+      "Fait d'avant": "service_unknown",
+      "Fait dicté": null,
+    });
+    expect(Object.values(await marques(null))).toEqual(
+      Array.from({ length: 6 }, () => null),
+    );
+
+    // Le même fait observé de nouveau dans un autre service garde le service de sa première fois.
+    services = ["RH"];
+    const encore = await scoped.formMemory(owner, {
+      agentId: bot,
+      content: `Fait des finances ${marque}`,
+      sourceApp: "Docs",
+    });
+    expect(encore.duplicate).toBe(true);
+    expect(await rendus(["RH"])).toEqual(["Fait dicté", "Fait sans service"]);
+    // Relus à chaque appel : quatre faits formés, six rappels, deux listes. Un doublon ne les lit pas.
+    expect(lus).toHaveLength(12);
+  } finally {
+    await database
+      .delete(personalMemories)
+      .where(
+        and(
+          eq(personalMemories.ownerUserId, owner),
+          like(personalMemories.content, `% ${marque}`),
+        ),
+      );
   }
 });

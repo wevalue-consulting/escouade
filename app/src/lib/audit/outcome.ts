@@ -96,6 +96,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "agent.handoff_failed",
   /** A question that reached nobody: the Bot stopped, and the person was never asked. */
   "agent.escalation_failed",
+  /**
+   * Escouade (#152) : une consultation lancée dont le collègue consulté n'a pas rendu de réponse
+   * (délai, quota, erreur, arrêt avant une lecture à valider ou avec le tour qui consultait). Rien ne
+   * l'a refusée, et elle n'a rien donné.
+   */
+  "agent.consultation_failed",
   /*
    * A tool call this deployment permitted and the vendor did not complete.
    *

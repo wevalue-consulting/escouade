@@ -1,5 +1,6 @@
 import { droitsDuPaquetMethods } from "../agents/droits-du-paquet";
 import { accountMethods } from "./plugin-store/accounts";
+import { connectorActorAccess } from "./plugin-store/actor-access";
 import { appAccessMethods } from "./plugin-store/app-access";
 import { callMethods } from "./plugin-store/calls";
 import { connectionMethods } from "./plugin-store/connections";
@@ -8,6 +9,7 @@ import { grantMethods } from "./plugin-store/grants";
 import type { PluginStoreOptions } from "./plugin-store/model";
 import { serverMethods } from "./plugin-store/servers";
 import { skillMethods } from "./plugin-store/skills";
+import { sourceScopeMethods } from "./plugin-store/source-scopes";
 
 export type { CatalogueEntry } from "./catalogue";
 export type { BrokeredAccountRecord } from "./plugin-store/accounts";
@@ -49,12 +51,24 @@ export {
   unlistedAdvertisedTools,
 } from "./plugin-store/model";
 
+/** Le serveur doit explicitement désigner son mode d'admission. */
+export function createServerPluginStore({
+  singleUser,
+  ...options
+}: Omit<PluginStoreOptions, "actorAccess"> & { singleUser: boolean }) {
+  return createPluginStore({
+    ...options,
+    actorAccess: connectorActorAccess(options.database, singleUser),
+  });
+}
+
 export function createPluginStore(options: PluginStoreOptions) {
   const context = createStoreContext(options);
   // In the order the methods were always declared. Each group's methods call each other through
   // `this`, which is the whole store when a method is called on it.
   return {
     ...serverMethods(context),
+    ...sourceScopeMethods(context),
     ...skillMethods(context),
     ...grantMethods(context),
     ...connectionMethods(context),

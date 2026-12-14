@@ -40,6 +40,7 @@ import { auditEvents } from "../src/db/schema";
 import { users } from "../src/db/schema/core";
 import type { WorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import type { Inscription } from "../src/trace-obligatoire";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `raison-relecteur-${randomUUID().slice(0, 8)}`;
@@ -93,7 +94,11 @@ function outils(destinataire: AgentProfile) {
   const audit = createAuditStore(database);
   const desk = createHandoffDesk({
     queue: {
-      offer: async () => "queued",
+      // Comme la vraie file : la trace d'un travail qui y entre, sur la base (#549).
+      offer: async (item: { inscrire?: Inscription }) => {
+        await item.inscrire?.(database as never, undefined);
+        return "queued";
+      },
     } as unknown as WorkQueue,
     profiles: {
       list: async () => [

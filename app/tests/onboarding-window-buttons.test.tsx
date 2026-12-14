@@ -184,6 +184,7 @@ function drawScreens(): Record<string, string> {
           describedBy="bulle"
           onSubmit={() => {}}
           options={CHOICES}
+          pickFirst={false}
           title="Envoyer un courriel à la préfecture"
         />
       </main>,

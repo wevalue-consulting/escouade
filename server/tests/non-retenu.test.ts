@@ -3,16 +3,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  planModelForEnvironment,
-  subscriptionLeftovers,
-} from "../src/agents/plan-model";
+import { planModelForEnvironment } from "../src/agents/plan-model";
 import {
   type ApprovedActionDependencies,
   createApprovedActionExecutor,
 } from "../src/approvals/execute";
 import { approvalAction } from "../src/approvals/types";
 import { runtimeModelForEnvironment } from "../src/copilot";
+import { fermerLesFonctionsNonRetenues } from "../src/fonctions-non-retenues";
 import { modelSourceFor } from "../src/model-catalogue";
 
 /**
@@ -73,21 +71,25 @@ describe("les abonnements ChatGPT et Claude", () => {
     },
   );
 
+  // Escouade (#206) : la porte de `sovereign-defaults.ts` les retire avant tout autre module, et
+  // le démarrage nomme celles qui étaient posées (`fonctions-non-retenues.ts`).
   test("le démarrage nomme les variables posées, et elles seules", () => {
-    expect(subscriptionLeftovers({})).toEqual([]);
+    const nommees = (environnement: Record<string, string | undefined>) =>
+      fermerLesFonctionsNonRetenues({ ...environnement })
+        .variablesDuBureauEtDuMobile;
+    expect(nommees({})).toEqual([]);
     expect(
-      subscriptionLeftovers({
+      nommees({
         CLAUDE_CODE_OAUTH_TOKEN: "  ",
         CHATGPT_AUTH_FILE: "",
         OPENAI_API_KEY: "cle",
       }),
     ).toEqual([]);
-    expect(subscriptionLeftovers(abonnements.claude)).toEqual([
+    expect(nommees(abonnements.claude)).toEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);
+    expect(nommees({ ...abonnements.claude, ...abonnements.chatgpt })).toEqual([
+      "CHATGPT_AUTH_FILE",
       "CLAUDE_CODE_OAUTH_TOKEN",
     ]);
-    expect(
-      subscriptionLeftovers({ ...abonnements.claude, ...abonnements.chatgpt }),
-    ).toEqual(["CLAUDE_CODE_OAUTH_TOKEN", "CHATGPT_AUTH_FILE"]);
   });
 });
 

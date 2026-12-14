@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../server/src/config";
+import { fermerLesFonctionsNonRetenues } from "../server/src/fonctions-non-retenues";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const directories: string[] = [];
@@ -45,6 +46,8 @@ async function fresh(): Promise<string> {
 
 const PERSONAL = {
   OPENBOT_EDITION: "personal",
+  // Escouade (#206) : sans sa clé, la porte des fonctions non retenues retire OPENBOT_EDITION=personal.
+  OPENBOT_UPSTREAM_FEATURES: "personal-edition",
   OPENBOT_SINGLE_USER: "true",
   TENANT_PACKAGE_DIR: "../examples/personal",
   OPENBOT_ONE_COMPUTER_EACH: "false",
@@ -93,6 +96,8 @@ test("the result starts as a personal edition once the secrets are filled in", a
       environment.INTELLIGENCE_GATEWAY_WS_URL || "ws://localhost:7103",
     INTELLIGENCE_API_KEY: environment.INTELLIGENCE_API_KEY || "key",
   });
+  // Ce que fait `server/src/sovereign-defaults.ts` au démarrage, avant toute lecture (#206).
+  fermerLesFonctionsNonRetenues(environment);
   const config = loadConfig(environment);
   expect(config.edition).toBe("personal");
   expect(config.computer?.provider).toBe("shared");

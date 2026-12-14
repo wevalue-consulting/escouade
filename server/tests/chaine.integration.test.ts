@@ -582,6 +582,7 @@ describe("un relais reste dans la chaîne de la demande", () => {
     });
     const livres: HandoffWork[] = [];
     const runner = createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: `ch-replica-${suite}`,
       sign: () => "signee",
@@ -623,6 +624,7 @@ describe("un relais mis en file sans chaîne", () => {
     const signes: (string | undefined)[] = [];
     const livres: (string | undefined)[] = [];
     await createHandoffRunner({
+      ecart: async () => null,
       queue,
       owner: `ch-replica-ancien-${suite}`,
       sign: (work) => {
@@ -675,6 +677,8 @@ describe("un suivi programmé pendant une demande ouvre sa propre chaîne", () =
         recordActivity: async () => undefined,
       },
       runTurn,
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     expect((await runner.sweep()).ran).toHaveLength(1);
     const duSuivi = chaineDuTour(inputs[0]) ?? "";
@@ -829,6 +833,8 @@ describe("le registre filtré par chaîne montre consultations, relais, actions 
         turn: tour,
         buildAgentFor: async () => new Silencieux(),
         withdrawApprovals: async () => undefined,
+        // Escouade (#663) : personne n'est écartée ici.
+        ecart: async () => null,
       });
       const outil = subagents.toolForRun({
         actorId: personne,
@@ -890,6 +896,7 @@ describe("le registre filtré par chaîne montre consultations, relais, actions 
         payload: work as unknown as Record<string, unknown>,
       });
       await createHandoffRunner({
+        ecart: async () => null,
         queue,
         owner: `ch-replica-${mode}-${suite}`,
         sign: () => "signee",

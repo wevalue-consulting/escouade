@@ -453,8 +453,11 @@ export function expandEnvironment(
  * A remote coworker whose endpoint interpolates to nothing is dropped rather than refused, and its
  * id is collected so a channel naming it is dropped too. That is what lets a package carry a row
  * for a Bot somebody has not picked yet.
+ *
+ * Escouade (#96) : une fiche du catalogue lit ses collègues par cette même fonction, après avoir
+ * refusé ce qu'une fiche ne porte pas (`catalogue/fiches.ts`).
  */
-function parseAgents(
+export function parseAgents(
   values: unknown[],
   source: string,
   omittedAgentIds: Set<string>,
@@ -577,6 +580,21 @@ function parseAgents(
                 agent.remote_agent_id.trim().length > 0
                   ? { remoteAgentId: agent.remote_agent_id.trim() }
                   : {}),
+                /*
+                 * Escouade (#852) : les consignes d'un collègue distant, facultatives. Il n'a pas
+                 * de `systemPrompt` : elles partent dans son rôle permanent, après ce qu'il fait
+                 * (`standingRoleMessage`), sous la clé où le collègue de départ garde déjà les
+                 * siennes. Sans elles, sa `role_description` reste sa seule consigne.
+                 */
+                ...(agent.system_prompt === undefined ||
+                agent.system_prompt === null
+                  ? {}
+                  : {
+                      standingInstructions: requiredString(
+                        agent.system_prompt,
+                        "agent.system_prompt",
+                      ),
+                    }),
               },
         skills:
           agent.skills === undefined || agent.skills === null
@@ -850,8 +868,10 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
  *
  * A slug is what a person types after `/`, so the shape the API enforces is enforced here too: a
  * package shipping `Find A Document` would create a command nobody can type.
+ *
+ * Escouade (#96) : les compétences d'une fiche du catalogue se lisent de même.
  */
-function parseTenantSkills(value: unknown): TenantSkill[] {
+export function parseTenantSkills(value: unknown): TenantSkill[] {
   if (value === undefined || value === null) return [];
   // Sync upserts one skill per entry, so a repeated slug silently became the last one.
   const slugs = new Set<string>();

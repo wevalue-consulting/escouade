@@ -120,6 +120,16 @@ function RouteComponent() {
         }
         messages={shown}
         onSubmit={() => undefined}
+        // Escouade (#540) : la tête et le nom du collègue IA nommé par un `@`, devant « Réflexion… ».
+        {...(bot
+          ? {
+              speaker: {
+                id: bot.id,
+                name: bot.name,
+                avatarSeed: bot.avatarSeed || bot.id,
+              },
+            }
+          : {})}
       />
     </div>
   );

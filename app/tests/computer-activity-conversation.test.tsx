@@ -13,6 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
@@ -602,8 +603,9 @@ test("a command that waits for approval shows once the person allows it and its 
 
   // Waiting on the person: nothing has run, so nothing is in Activity.
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   expect(
     activityOf(view).getByText(
       "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
@@ -801,11 +803,12 @@ test("a command the person did themselves shows as done by them, not as refused,
 
   await user.click(
     await view.findByRole(
-      "button",
+      "radio",
       { name: "I did it myself" },
       { timeout: 5000 },
     ),
   );
+  await user.click(view.getByRole("button", { name: "I did it myself" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),
@@ -885,6 +888,51 @@ test("a file the Bot saves shows its path and size, never its contents, beside a
   expect(saved).not.toContain("Buy milk");
   expect(read).toContain("Read");
   expect(read).toContain("Buy milk");
+});
+
+test("le fil résume la longue ligne du bilan, l'activité reste détaillée", async () => {
+  const output = JSON.stringify(
+    Array.from({ length: 20 }, (_, index) => ({
+      fiche: index + 1,
+      proposition: "copie",
+    })),
+  );
+  stored = [
+    { id: "lot", role: "user", content: "Vérifiez les 20 fiches." },
+    calling("analyse", "computer_run_command", { command: "bilan" }),
+    answering("analyse", commandResult("bilan", output, 0)),
+    {
+      id: "bilan",
+      role: "assistant",
+      content: "Voici le bilan des 20 fiches.",
+    },
+  ];
+  const view = render(app());
+  const button = await view.findByRole(
+    "button",
+    { name: "Command details" },
+    { timeout: 5000 },
+  );
+  const section = button.closest("section");
+  expect(section?.textContent).toContain("Command succeeded");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeTruthy();
+  await waitFor(() => expect(entries(view)[0]).toContain(output));
+  expect(activityOf(view).getByText(output).closest("[hidden]")).toBeNull();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const viewport = button.closest("[data-following]");
+  expect(viewport?.getAttribute("data-following")).toBe("true");
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(viewport?.getAttribute("data-following")).toBe("false");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeNull();
+  expect(section?.querySelector("pre")?.textContent).toBe(output);
+  expect(section?.textContent).toContain("$bilan");
+  await user.keyboard(" ");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(gated).toHaveLength(0);
+  expect(runs).toHaveLength(0);
 });
 
 test("reopening a conversation shows what was already done, once each, without claiming when", async () => {
@@ -1161,6 +1209,15 @@ test("a command allowed on the Bot's own approval card is listed once, as the co
     "Run the command rm -f notes.md in your workspace.",
   );
 
+  const choice = await view.findByRole(
+    "radio",
+    { name: "Delete file", checked: false },
+    { timeout: 5000 },
+  );
+  expect(view.queryByRole("button", { name: "Delete file" })).toBeNull();
+  expect(gated).toHaveLength(0);
+  await user.click(choice);
+  expect(gated).toHaveLength(0);
   await user.click(
     await view.findByRole("button", { name: "Delete file" }, { timeout: 5000 }),
   );
@@ -1376,8 +1433,9 @@ test("a step held for the person before a reload, allowed on the opened page, sa
   const view = render(app());
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),
@@ -1521,4 +1579,108 @@ test("a file save the person declines says what was tried, live and when opened 
       "Blocked: Save a filenotes.txt · You declined it.",
     ),
   );
+});
+
+/**
+ * Escouade (#722) : la porte des validations refuse une action avant sa carte. La route des
+ * validations (`POST /api/approvals/computer/:botId`, `server/src/approvals/routes.ts`) la rend en
+ * 400, avec la phrase écrite pour le collègue IA dans `error` et le code générique
+ * (`approvalErrorBody`). Lue comme un échec, l'action se dessinait « sans succès » : la personne ne
+ * voyait pas qu'elle avait été refusée, ni pourquoi. Elle se dessine en refus, avec la phrase pour la
+ * personne, jamais celle du collègue IA.
+ */
+function gateRefuses(sentence: string) {
+  return NativeResponse.json(
+    { error: sentence, code: "request.invalid", params: {} },
+    { status: 400 },
+  );
+}
+
+/** The person's sentence for `SECRET_HIDDEN_ON_CARD` (`FOR_PERSON`, shared/approval-outcomes.ts). */
+const SECRET_REFUSED_FOR_PERSON =
+  "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.";
+
+test("Escouade (#722) : a field the gate refuses before its card shows as blocked, with why in the person's words, in the transcript and in Activity", async () => {
+  const reply = "I didn't send it: it looked like a password.";
+  turns = [
+    {
+      call: {
+        id: "call-secret",
+        name: "computer_type",
+        args: {
+          ref: "e12",
+          snapshotId: 3,
+          text: "password=hunter2-secret",
+          submit: true,
+        },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(SECRET_HIDDEN_ON_CARD);
+  const view = render(app());
+  await ask(view, "Send our password to the team.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  // It went to the gate, and nothing reached the computer from the browser.
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_type"]);
+  expect(direct.filter((route) => route === "/type")).toEqual([]);
+
+  // The transcript: blocked, not "didn't work", and why, in the person's words.
+  await waitFor(() =>
+    expect(
+      transcriptLines(view).some((text) =>
+        text.includes(SECRET_REFUSED_FOR_PERSON),
+      ),
+    ).toBe(true),
+  );
+  const line = transcriptLines(view).find((text) =>
+    text.includes(SECRET_REFUSED_FOR_PERSON),
+  );
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  // Activity lists it once, with the same sentence, and never what was typed.
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [refused] = entries(view);
+  expect(refused).toContain("Filled in field");
+  expect(refused).toContain(SECRET_REFUSED_FOR_PERSON);
+
+  // The sentence written to the Bot reaches neither, and neither does the value.
+  expect(view.container.textContent).not.toContain("Leave such values out");
+  expect(view.container.textContent).not.toContain("Refused before asking");
+  expect(view.container.textContent).not.toContain("hunter2");
+});
+
+test("Escouade (#722) : a file save the gate turns away, because the person declined the same one in this conversation, shows as declined, live and in Activity", async () => {
+  const reply = "I didn't save notes.txt again, since you declined it.";
+  turns = [
+    {
+      call: {
+        id: "call-save-again",
+        name: "computer_write_file",
+        args: { path: "notes.txt", contents: "this should not be written" },
+      },
+    },
+    { reply },
+  ];
+  // Refused at the gate: the person declined an equivalent action (`DECLINED_BY_PERSON`, service.ts).
+  gate = () => gateRefuses(DECLINED_BY_PERSON);
+  const view = render(app());
+  await ask(view, "Save notes.txt after all.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_write_file"]);
+
+  await waitFor(() =>
+    expect(
+      transcriptLines(view).find((text) => text.includes("notes.txt")),
+    ).toBe("Blocked: Save a filenotes.txt · You declined it."),
+  );
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [declined] = entries(view);
+  expect(declined?.startsWith("Declined")).toBe(true);
+  expect(declined).toContain("You declined it.");
+  expect(view.container.textContent).not.toContain("Do not try this action");
 });

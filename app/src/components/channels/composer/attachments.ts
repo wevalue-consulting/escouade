@@ -190,6 +190,8 @@ export const FILE_PICKER_ACCEPT = [
   ".md",
   ".csv",
   ".json",
+  ".vtt",
+  ".srt",
 ].join(",");
 
 /**

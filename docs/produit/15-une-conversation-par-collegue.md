@@ -488,7 +488,7 @@ Non-objectifs :
 | Une donnée personnelle de plus. | Le résumé est un message du sujet : masqué avec lui, gardé en base comme lui, décrit dans le guide et dans `rssi.md`. |
 | Deux sujets du même collègue IA travaillent en même temps. | La ligne dit qu'il travaille ; chaque sujet garde son tour et sa file (spec 14). |
 | Un sujet ancien est plus dur à retrouver. | La liste des sujets, et une recherche par le serveur qui couvre tous les sujets, mieux qu'aujourd'hui. |
-| Les personnes de l'instance WeValue ont appris les conversations. | Les issues 1 et 2 changent l'écran avant l'ouverture aux Valuers (question 1) ; le guide le dit. |
+| Les personnes de la première instance ont appris les conversations. | Les issues 1 et 2 changent l'écran avant l'ouverture aux Valuers (question 1) ; le guide le dit. |
 | La route par collègue IA ralentit avec beaucoup de conversations. | Une requête groupée sur `channel_agents` et `channel_memberships`, avec un index si la mesure le demande. Test avec un millier de conversations. |
 | L'apprentissage voit d'autres morceaux. | Un sujet reste un canal, et la coupe reprend son délai de 4 heures : l'apprentissage voit les mêmes unités. |
 

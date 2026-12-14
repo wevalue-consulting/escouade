@@ -22,7 +22,7 @@ import {
   appAccessSentence,
 } from "@/components/plugins/app-access-action";
 import type { AppAccess } from "@/lib/app-access/queries";
-import { appAccess } from "./app-access-fixture";
+import { appAccess, dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -236,6 +236,27 @@ test("ready offers nothing to press", async () => {
   expect(view.queryByRole("link")).toBeNull();
 });
 
+test("Docs sign-in card gives the first-use hint without guessing an address", async () => {
+  const docs = appAccess({
+    key: "lasuite-docs",
+    displayName: "Docs",
+    provider: "catalogue",
+    connect: "oauth",
+    state: "not_connected",
+  });
+  const { view, sent, swap } = mounted(docs);
+  await view.findByText(/used Docs before/);
+  expect(view.queryByRole("link")).toBeNull();
+  swap({ ...docs, docsOrigin: "https://docs.ministere.test" });
+  const link = await view.findByRole("link", { name: /Open Docs/ });
+  expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+  expect(view.getByRole("button", { name: "Connect Docs" })).toBeTruthy();
+  expect(sent.filter((call) => call.method !== "GET")).toEqual([]);
+  swap({ ...docs, state: "reconnect" });
+  await view.findByRole("button", { name: "Reconnect Docs" });
+  expect(view.queryByText(/used Docs before/)).toBeNull();
+});
+
 test("not connected offers Connect, which starts the person's own consent in a new tab", async () => {
   const { view, sent, opened } = mounted(appAccess({ state: "not_connected" }));
   fireEvent.click(await view.findByRole("button", { name: "Connect Gmail" }));
@@ -273,6 +294,31 @@ test("a brokered app to reconnect goes to its page in Settings, on Composio and 
   expect(toArcade?.getAttribute("href")).toBe("/connections/arcade-Gmail");
   expect(arcade.opened).toEqual([]);
 });
+
+test("#1049 : la reconnexion nomme le compte de la personne et respecte le compte du propriétaire", () =>
+  dansLaLangue("fr", async () => {
+    const fichiers = appAccess({
+      key: "lasuite-drive",
+      displayName: "Fichiers",
+      provider: "catalogue",
+      connect: "oauth",
+      state: "reconnect",
+    });
+    const { view, swap } = mounted(fichiers);
+    await view.findByText("Reconnectez votre compte Fichiers pour continuer.");
+    expect(
+      view.getByRole("button", { name: "Reconnecter Fichiers" }),
+    ).toBeTruthy();
+
+    swap({ ...fichiers, key: "lasuite-docs", displayName: "Docs" });
+    await view.findByText("Reconnectez votre compte Docs pour continuer.");
+
+    swap({ ...fichiers, accountHolder: "owner" });
+    await view.findByText(/Seul son propriétaire peut le reconnecter/);
+    expect(
+      view.queryByRole("button", { name: "Reconnecter Fichiers" }),
+    ).toBeNull();
+  }));
 
 test("this deployment's own OAuth app reconnects in place, with a fresh consent", async () => {
   const { view, opened } = mounted(
@@ -712,3 +758,70 @@ test("Connect and allow opens the person's consent first, and gives the app once
   swap({ ...waiting, needsConnect: false });
   await waitFor(() => expect(gives()).toHaveLength(1));
 });
+
+test("élision dans les droits annoncés avant de donner une application", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Anne",
+        state: "not_granted",
+        requestKind: "grant",
+      }),
+      undefined,
+      { admin: true },
+    );
+    expect(
+      await view.findByText(
+        /ne recevra que les actions en lecture seule d'Anne\./,
+      ),
+    ).toBeTruthy();
+  }));
+
+/*
+ * #557 : chaque bouton qui attend la connexion nomme l'application avec l'élision. Trois boutons
+ * différents l'écrivent : celui de la connexion, celui de l'édition personnelle et celui du
+ * propriétaire qui donne son application.
+ */
+test("#557 : la connexion attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({ displayName: "Outlook", state: "not_connected" }),
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Connecter Outlook" }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));
+
+test("#557 : dans l'édition personnelle, l'activation attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Outlook",
+        state: "disabled",
+        unavailable: "absent",
+      }),
+      undefined,
+      { admin: true, personal: true },
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Connecter Outlook" }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));
+
+test("#557 : le propriétaire qui connecte avant d'autoriser attend « d'Outlook »", () =>
+  dansLaLangue("fr", async () => {
+    const { view } = mounted(
+      appAccess({
+        displayName: "Outlook",
+        state: "owner_grantable",
+        granted: false,
+        needsConnect: true,
+      }),
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: /une fois connecté$/ }),
+    );
+    expect(await view.findByText("En attente d'Outlook…")).toBeTruthy();
+  }));

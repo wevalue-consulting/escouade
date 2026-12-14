@@ -21,7 +21,8 @@
  * L'ADRESSE EST EN HTTPS. Le document entier y part : en clair, il serait lisible sur le chemin. Le
  * HTTP n'est admis que vers la boucle locale (un service d'essai sur la même machine).
  */
-import { DEFAULT_PRODUCT_NAME, elide } from "@openbot/shared/product-name";
+import { elide } from "@openbot/shared/elision";
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 
 export type OcrConfig = {
   provider: "mistral";

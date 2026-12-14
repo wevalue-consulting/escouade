@@ -69,6 +69,9 @@ jobs:
         working-directory: agent-computer
       - run: bun install --frozen-lockfile
         working-directory: supervisor
+      # Escouade (#884) : le serveur MCP Judilibre, un déployable à part avec son propre verrou.
+      - run: bun install --frozen-lockfile
+        working-directory: docker/judilibre
       - name: Format
         run: bun run format:check
       - name: Lint
@@ -89,6 +92,9 @@ jobs:
       - name: Types (supervisor)
         run: bun run typecheck
         working-directory: supervisor
+      - name: Types (Judilibre)
+        run: bun run typecheck
+        working-directory: docker/judilibre
       # Migration files and the schema they were generated from, checked against each other. A
       # snapshot that has drifted from the schema produces a migration nobody wrote, applied to
       # somebody's database on their next deploy. Neither command needs a running database; the URL
@@ -175,6 +181,9 @@ jobs:
         working-directory: agent-computer
       - run: bun install --frozen-lockfile
         working-directory: supervisor
+      # Escouade (#884) : les tests du serveur MCP Judilibre importent son SDK MCP, installé ici.
+      - run: bun install --frozen-lockfile
+        working-directory: docker/judilibre
       # The same migrator a deployment runs, rather than `drizzle-kit migrate`: it refuses a database
       # holding a stamp newer than the migrations it is about to walk past.
       - run: bun scripts/migrate.ts
@@ -265,12 +274,26 @@ jobs:
       # `--no-shell` as the image does, so the headless run below proves nothing needs the shell.
       - run: bunx playwright install --with-deps --no-shell chromium
         working-directory: agent-computer
+      # Le Google Chrome du runner vient avec son image : rien ne l'a lu sur cette machine avant que
+      # `person-browser.test.ts` le lance (la fenêtre de Desktop, « headless here »). Ce premier
+      # lancement lisait donc ses fichiers à froid, page par page, à mesure que Chrome en avait
+      # besoin, et le disque du runner les rendait lentement : jusqu'à 29 s pour la première
+      # ouverture du test, et parfois plus que ses 60 s. Lus ici d'un trait (460 Mo, de 4 à 37 s),
+      # ils sont en mémoire quand le test lance Chrome, et la même ouverture prend moins d'une
+      # seconde (#755, mesuré sur 25 runners neufs). Le Chromium de Playwright n'en a pas besoin :
+      # `playwright install` vient de l'écrire.
+      - name: Google Chrome du runner lu une fois, avant son premier lancement
+        run: |
+          debut=$(date +%s)
+          find /opt/google/chrome -type f -exec cat {} + > /dev/null
+          echo "$(du -sh /opt/google/chrome | cut -f1) lus en $(( $(date +%s) - debut )) s"
       - run: >-
           bun test tests/sign-in.test.ts tests/session-cookies.test.ts tests/follows-popup.test.ts
           tests/webrtc-proxy.test.ts tests/egress-private-browser.test.ts tests/web-bot-auth-browser.test.ts
           tests/handoff-page-restore.test.ts tests/handback-fresh-look.test.ts tests/enter-text.test.ts tests/parallel-actions-computer.test.ts tests/person-browser.test.ts tests/person-browser-computer.test.ts
           tests/bot-browser.test.ts tests/bot-browser-computer.test.ts tests/recorder-capture-pass.test.ts
           tests/screencast-keys-browser.test.ts tests/screencast-pacing-browser.test.ts tests/browser-memory.test.ts
+          tests/touche-focus-computer.test.ts tests/touches-relachees-navigateur.test.ts tests/touches-relachees-computer.test.ts
         working-directory: agent-computer
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
@@ -279,7 +302,7 @@ jobs:
       # Chromium installed above. The onboarding frame reads the generated app config.
       - run: |
           bun run generate:app-config
-          bun test app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/transcript-envoi-haut.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/images-exterieures-navigateur.test.tsx
+          bun test app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/transcript-envoi-haut.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/images-exterieures-navigateur.test.tsx app/tests/poste-indisponible-navigateur.test.tsx app/tests/mouvement-signature-navigateur.test.tsx app/tests/session-ecritures-navigateur.test.ts
         env:
           OPENBOT_APP_BROWSER: '1'
       # Headed is the default for hosted computers, so it is tested as one.
@@ -374,6 +397,27 @@ jobs:
             docker logs openbot-ci
             exit 1
           }
+      - name: pgvector sur une base neuve et un volume 0.6 (#1166)
+        run: bash scripts/ci-pgvector.sh openbot:ci
+      # Escouade (#496) : avant de démarrer l'ordinateur, separate-workspaces.sh demande au serveur
+      # s'il est à une personne ou à plusieurs (server/scripts/mode-une-personne.ts, sous apiuser). Les
+      # tests le lancent hors de l'image, chemins remplacés ; ici, avec les vrais, comme le service
+      # computer le lance (with-contenv, root). Une personne seule : la réponse se lit, et vaut `off`.
+      # Illisible, elle vaudrait `on`, avec une ligne sur la sortie d'erreur, lue ici aussi.
+      - name: The computer reads the server's one-person decision
+        run: |
+          set -uo pipefail
+          # /command, où sont s6-setuidgid et ce qu'appelle with-contenv : /init le met dans le PATH
+          # des services, pas dans celui de `docker exec`. GitHub lance l'étape sous `bash -e` :
+          # `|| status=$?` garde le diagnostic quand `docker exec` échoue.
+          status=0
+          decision=$(docker exec -e PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            openbot-ci /command/with-contenv /etc/s6-overlay/scripts/separate-workspaces.sh 2>&1) || status=$?
+          if [ "$status" -ne 0 ] || [ "$decision" != "off" ]; then
+            echo "::error::separate-workspaces.sh answered \"$decision\" (exit $status) for a one-person deployment, not off."
+            docker logs openbot-ci 2>&1 | tail -50
+            exit 1
+          fi
       # Reading a secret is one way to reach it, and the checks below the first two are the others.
       # Root reads /run/s6/container_environment, so anything that runs a command as root through
       # sudo is a read of every secret in it; and owning /app is rewriting the code the API runs and
@@ -497,6 +541,19 @@ jobs:
 
           [ "$failed" -eq 0 ] || exit 1
           echo "pwuser cannot reach KEY_ENCRYPTION_KEY, run anything as root but a package install, or change /app"
+      # Escouade (#609) : le processus qui lit un document joint s'isole par le noyau (Landlock et
+      # seccomp, server/src/documents/kernel-sandbox.ts) sans droit ajouté au conteneur, qui tourne
+      # ici avec le profil seccomp par défaut de Docker et aucune capacité en plus. Sous l'utilisateur
+      # de l'API, la sonde essaie chaque voie depuis l'enfant (socket, Bun.fetch, programme lancé,
+      # /proc/<pid du parent>/environ, écriture), puis un PDF de 20 pages et un document Word sont lus
+      # pour de bon. La mesure du coût, avant et après, va dans le résumé du job.
+      - name: Le lecteur de documents est isolé par le noyau, sous l'utilisateur de l'API
+        run: |
+          set -euo pipefail
+          echo "Noyau $(uname -r), Docker $(docker version --format '{{.Server.Version}}')"
+          docker exec -u apiuser -w /app/server openbot-ci bun scripts/verifier-lecture-isolee.ts
+          docker exec -u apiuser -w /app/server openbot-ci bun scripts/mesure-lecture-isolee.ts \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       # A Bot's computer run on its own from this image: as 1001, with the command overridden to the
       # browser process alone, which starts its own X display. What that prints at start is in every
       # install's logs, so it must be the computer's own lines.
@@ -528,6 +585,28 @@ jobs:
           echo "the computer started headed as 1001 with nothing from the X server"
       - if: always()
         run: docker rm -f openbot-ci openbot-ci-computer >/dev/null 2>&1 || true
+
+  # Escouade (#609) : l'image de l'API de la composition (`server/Dockerfile`, services `server`,
+  # `worker` et `migrate` de `docker-compose.yml`), que le job `image` ne construit pas. Construite
+  # ici, jamais publiée : un `docker build` simple, sans `push`, sans identifiant, sans cache. Puis la
+  # vérification de l'isolement du lecteur de documents, lancée comme la composition lance l'API :
+  # sous 1001:1001, avec le profil seccomp par défaut de Docker et aucune capacité ajoutée.
+  server-image:
+    name: image du serveur (construite, non publiée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construire server/Dockerfile
+        run: docker build --file server/Dockerfile --tag escouade-serveur:ci .
+      - name: Le lecteur de documents est isolé par le noyau, sous l'utilisateur de la composition
+        run: |
+          set -euo pipefail
+          echo "Noyau $(uname -r), Docker $(docker version --format '{{.Server.Version}}')"
+          docker run --rm --user 1001:1001 --workdir /app/server escouade-serveur:ci \
+            bun scripts/verifier-lecture-isolee.ts
 
   # L'image de l'ordinateur des Bots (`agent-computer/Dockerfile`), celle que lance le superviseur, est
   # publiée (.github/published-images.json), et le job `image` ne construit que le Dockerfile racine :
@@ -633,6 +712,40 @@ jobs:
       - name: Retirer le conteneur de l'ordinateur
         if: always()
         run: docker rm --force --volumes escouade-ordinateur-ci escouade-sortie-ci >/dev/null 2>&1 || true
+
+  # Escouade (#884) : l'image du serveur MCP Judilibre, construite et démarrée, jamais publiée. Sans
+  # identifiants PISTE et sans réseau : on vérifie qu'elle démarre, répond sur sa santé et refuse un
+  # appel MCP sans clé. Rien n'en sort.
+  judilibre-image:
+    name: image du serveur Judilibre (construite, non publiée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construire docker/judilibre/Dockerfile
+        run: docker build --tag escouade-judilibre:ci docker/judilibre
+      - name: Le serveur démarre, répond sur sa santé et refuse un appel sans clé
+        run: |
+          docker run --detach --name escouade-judilibre-ci --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --env JUDILIBRE_MCP_CLE=cle-factice-de-la-ci-0123456789abcdef \
+            escouade-judilibre:ci
+          for _ in $(seq 1 30); do
+            if docker exec escouade-judilibre-ci bun -e "const r = await fetch('http://127.0.0.1:8080/sante'); process.exit(r.ok ? 0 : 1)"; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec escouade-judilibre-ci bun -e "const r = await fetch('http://127.0.0.1:8080/sante'); process.exit(r.ok ? 0 : 1)"
+          docker exec escouade-judilibre-ci bun -e "const r = await fetch('http://127.0.0.1:8080/mcp', { method: 'POST', body: '{}' }); process.exit(r.status === 401 ? 0 : 1)"
+          docker logs escouade-judilibre-ci 2>&1 | tee "$RUNNER_TEMP/judilibre.log"
+          grep -q "identifiants PISTE absents" "$RUNNER_TEMP/judilibre.log"
+          ! grep -q "cle-factice" "$RUNNER_TEMP/judilibre.log"
+      - name: Retirer le conteneur
+        if: always()
+        run: docker rm --force escouade-judilibre-ci >/dev/null 2>&1 || true
 
   # Le banc Docker du superviseur (supervisor/tests/fixtures/docker-lifecycle.ts) : dix-neuf cas sur
   # un vrai Docker, dont le remplacement des ordinateurs (image, jeton, droits des paquets, réseau,

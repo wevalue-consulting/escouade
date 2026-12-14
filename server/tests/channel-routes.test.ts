@@ -73,7 +73,26 @@ function fakeStore(
   };
   const base: ChannelStore = {
     direct: unexpected,
+    currentSubject: unexpected,
+    // Escouade (#505) : le pointeur posé après une création ou un message, sans effet sur ces tests.
+    async markCurrentSubject() {
+      return true;
+    },
+    // Escouade (#781) : le pointeur remplacé par une création, et rendu quand elle est défaite.
+    async subjectPointer() {
+      return null;
+    },
+    async restoreCurrentSubject(receivedActor, channelId, previous) {
+      calls.push(["restoreCurrentSubject", receivedActor, channelId, previous]);
+      return true;
+    },
     list: unexpected,
+    colleagues: unexpected,
+    // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du changement.
+    async setColleaguePinned(receivedActor, agentId, pinned, inscrire) {
+      await inscrire?.({} as never, undefined);
+      calls.push(["setColleaguePinned", receivedActor, agentId, pinned]);
+    },
     recordActivity: unexpected,
     signalBusy: unexpected,
     signalChannelBusy: unexpected,
@@ -93,7 +112,8 @@ function fakeStore(
     async markRead(receivedActor, id) {
       calls.push(["markRead", receivedActor, id]);
     },
-    async softDelete(receivedActor, id) {
+    async softDelete(receivedActor, id, _discardFailedStart, inscrire) {
+      await inscrire?.({} as never, undefined);
       calls.push(["softDelete", receivedActor, id]);
       return true;
     },
@@ -338,6 +358,552 @@ describe("channel list limit", () => {
 
     expect(response.status).toBe(200);
     expect(calls.queries).toEqual([{}]);
+  });
+});
+
+/**
+ * Escouade (#505, spec 15 §1) : seules les routes d'un geste de la personne posent le sujet en cours.
+ * Ce que la base décide (un sujet, pas une tâche ni un groupe, l'heure du serveur) est prouvé dans
+ * `sujet-en-cours.integration.test.ts`.
+ */
+describe("le sujet en cours", () => {
+  function subjectApp(overrides: Partial<ChannelStore> = {}) {
+    const marked: unknown[][] = [];
+    const store = fakeStore({
+      async markCurrentSubject(receivedActor, channelId) {
+        marked.push([receivedActor.id, channelId]);
+        return true;
+      },
+      async recordActivity() {},
+      ...overrides,
+    });
+    return { app: appFor(store), marked };
+  }
+  const post = (body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  test("créer un sujet pour y écrire le pose ; créer un groupe ne pose rien", async () => {
+    const { app, marked } = subjectApp();
+    expect(
+      (await app.request("/", post({ agentIds: ["agent-1"], writing: true })))
+        .status,
+    ).toBe(201);
+    expect(marked).toEqual([["user-1", "channel-1"]]);
+    expect(
+      (
+        await app.request(
+          "/",
+          post({ agentIds: ["agent-1", "agent-2"], writing: true }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(marked).toEqual([["user-1", "channel-1"]]);
+  });
+
+  /*
+   * La conversation d'une tâche programmée est créée par son formulaire, sans `writing` : la personne
+   * n'y écrit pas, et son sujet en cours ne bouge pas. Seul `true` le dit.
+   */
+  test.each([
+    ["sans le mot", { agentIds: ["agent-1"] }],
+    ["avec une autre valeur", { agentIds: ["agent-1"], writing: "true" }],
+  ])("créer une conversation %s ne pose rien", async (_label, body) => {
+    const { app, marked } = subjectApp();
+    expect((await app.request("/", post(body))).status).toBe(201);
+    expect(marked).toEqual([]);
+  });
+
+  test("un message de la personne le pose ; une réponse du collègue IA, non", async () => {
+    const { app, marked } = subjectApp();
+    const at = new Date().toISOString();
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({ text: "Bonjour", agentId: null, at }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await app.request(
+          "/channel-8/activity",
+          post({ text: "Bonjour à vous", agentId: "agent-1", at }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([["user-1", "channel-7"]]);
+  });
+
+  test("un message mis en attente, que l'onglet envoie à la fin du tour, ne le reprend pas", async () => {
+    const { app, marked } = subjectApp();
+    const at = new Date().toISOString();
+    // Sa mise en attente l'a posé, quand la personne l'a écrit (`file-d-attente.test.ts`).
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({ text: "Et la facture ?", agentId: null, at, queued: true }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([]);
+    // Seul `true` le dit : une autre valeur est un message envoyé tout de suite.
+    expect(
+      (
+        await app.request(
+          "/channel-8/activity",
+          post({ text: "Bonjour", agentId: null, at, queued: "true" }),
+        )
+      ).status,
+    ).toBe(204);
+    expect(marked).toEqual([["user-1", "channel-8"]]);
+  });
+
+  test("la lecture d'une conversation dit le titre du sujet, pour son en-tête", async () => {
+    const { app } = subjectApp({
+      async get(_receivedActor, id) {
+        return {
+          ...channel({ id, agentIds: ["agent-1"] }),
+          title: "Courrier de décembre",
+          task: false,
+        };
+      },
+    });
+    const body = (await json(await app.request("/channel-3"))) as {
+      channel: { title?: string | null; task?: boolean };
+    };
+    expect(body.channel.title).toBe("Courrier de décembre");
+    expect(body.channel.task).toBe(false);
+  });
+
+  test("un message refusé ne le pose pas", async () => {
+    const { app, marked } = subjectApp({
+      async recordActivity() {
+        throw new ChannelNotFoundError("channel-7");
+      },
+    });
+    const response = await app.request(
+      "/channel-7/activity",
+      post({ text: "Bonjour", agentId: null, at: new Date().toISOString() }),
+    );
+    expect(response.status).toBe(404);
+    expect(marked).toEqual([]);
+  });
+
+  test("un pointeur qui ne s'écrit pas ne fait échouer ni la création ni le message", async () => {
+    const { app } = subjectApp({
+      async markCurrentSubject() {
+        throw new Error("connection reset");
+      },
+    });
+    expect(
+      (await app.request("/", post({ agentIds: ["agent-1"] }))).status,
+    ).toBe(201);
+    expect(
+      (
+        await app.request(
+          "/channel-7/activity",
+          post({
+            text: "Bonjour",
+            agentId: null,
+            at: new Date().toISOString(),
+          }),
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  /*
+   * Escouade (#781) : un sujet créé pour y écrire rend le pointeur qu'il remplace, que l'application
+   * rapporte si elle le défait avant son premier envoi. Ce que la base en fait (repris seulement s'il
+   * désigne encore un sujet de la personne, et si le pointeur désigne encore le sujet défait) est
+   * prouvé dans `sujet-en-cours.integration.test.ts`.
+   */
+  test("créer un sujet pour y écrire rend le pointeur qu'il remplace ; un groupe, ou une conversation sans `writing`, rien", async () => {
+    const read: unknown[][] = [];
+    const { app } = subjectApp({
+      async subjectPointer(receivedActor, agentId) {
+        read.push([receivedActor.id, agentId]);
+        return "channel-before";
+      },
+    });
+    const created = async (body: unknown) =>
+      (await json(await app.request("/", post(body)))) as Record<
+        string,
+        unknown
+      >;
+
+    expect(
+      await created({ agentIds: ["agent-1"], writing: true }),
+    ).toMatchObject({ replacedSubject: "channel-before" });
+    expect(read).toEqual([["user-1", "agent-1"]]);
+    expect(
+      await created({ agentIds: ["agent-1", "agent-2"], writing: true }),
+    ).not.toHaveProperty("replacedSubject");
+    expect(await created({ agentIds: ["agent-1"] })).not.toHaveProperty(
+      "replacedSubject",
+    );
+    expect(read).toHaveLength(1);
+  });
+
+  test("sans pointeur avant, la création le dit ; une lecture qui échoue ne la fait pas échouer, et ne rend rien", async () => {
+    const none = subjectApp({
+      async subjectPointer() {
+        return null;
+      },
+    });
+    expect(
+      await json(
+        await none.app.request(
+          "/",
+          post({ agentIds: ["agent-1"], writing: true }),
+        ),
+      ),
+    ).toMatchObject({ replacedSubject: null });
+
+    const failing = subjectApp({
+      async subjectPointer() {
+        throw new Error("connection reset");
+      },
+    });
+    const response = await failing.app.request(
+      "/",
+      post({ agentIds: ["agent-1"], writing: true }),
+    );
+    expect(response.status).toBe(201);
+    expect(await json(response)).not.toHaveProperty("replacedSubject");
+    expect(failing.marked).toEqual([["user-1", "channel-1"]]);
+  });
+
+  test("défaire un sujet rend le pointeur rapporté ; une suppression ordinaire, ou répétée, ne rend rien", async () => {
+    const store = fakeStore();
+    const app = appFor(store);
+    const restored = () =>
+      store.calls.filter(([method]) => method === "restoreCurrentSubject");
+
+    expect(
+      (
+        await app.request(
+          "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+          { method: "DELETE" },
+        )
+      ).status,
+    ).toBe(204);
+    expect(restored()).toEqual([
+      ["restoreCurrentSubject", actor, "channel-1", "channel-before"],
+    ]);
+
+    // Sans pointeur rapporté, il est vidé, et le repli répond.
+    await app.request("/channel-2?discardFailedStart=true", {
+      method: "DELETE",
+    });
+    expect(restored().at(-1)).toEqual([
+      "restoreCurrentSubject",
+      actor,
+      "channel-2",
+      null,
+    ]);
+
+    // Une suppression ordinaire ne rend rien, même avec le mot.
+    await app.request("/channel-3?replacedSubject=channel-before", {
+      method: "DELETE",
+    });
+    expect(restored()).toHaveLength(2);
+
+    // Une répétition n'a rien supprimé : elle ne rend rien non plus.
+    const repeat = fakeStore({
+      async softDelete() {
+        return false;
+      },
+    });
+    await appFor(repeat).request(
+      "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+      { method: "DELETE" },
+    );
+    expect(
+      repeat.calls.filter(([method]) => method === "restoreCurrentSubject"),
+    ).toEqual([]);
+  });
+
+  test("un pointeur qui ne se rend pas ne fait pas échouer la suppression", async () => {
+    const app = appFor(
+      fakeStore({
+        async restoreCurrentSubject() {
+          throw new Error("connection reset");
+        },
+      }),
+    );
+    expect(
+      (
+        await app.request(
+          "/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+          { method: "DELETE" },
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  test("l'adresse lit le sujet en cours pour la personne connectée, et exige le collègue IA", async () => {
+    const asked: unknown[][] = [];
+    const { app } = subjectApp({
+      async currentSubject(receivedActor, agentId) {
+        asked.push([receivedActor.id, agentId]);
+        return agentId === "agent-1" ? "channel-3" : null;
+      },
+    });
+    expect(await json(await app.request("/current?agentId=agent-1"))).toEqual({
+      channelId: "channel-3",
+    });
+    expect(await json(await app.request("/current?agentId=agent-9"))).toEqual({
+      channelId: null,
+    });
+    expect((await app.request("/current")).status).toBe(400);
+    expect(asked).toEqual([
+      ["user-1", "agent-1"],
+      ["user-1", "agent-9"],
+    ]);
+  });
+
+  test("la liste des sujets d'un collègue IA demande agentId et alone=true ensemble", async () => {
+    const queries: unknown[] = [];
+    const { app } = subjectApp({
+      async list(_actor, query) {
+        queries.push(query);
+        return { channels: [], nextCursor: null };
+      },
+    });
+    expect(
+      (await app.request("/?agentId=agent-1&alone=true&limit=5")).status,
+    ).toBe(200);
+    for (const query of [
+      "agentId=agent-1",
+      "alone=true",
+      "agentId=agent-1&alone=false",
+      "agentId=&alone=true",
+    ])
+      expect((await app.request(`/?${query}`)).status).toBe(400);
+    expect(queries).toEqual([{ limit: 5, subjectsOf: "agent-1" }]);
+  });
+});
+
+describe("une ligne par collègue IA (#506)", () => {
+  const put = (body: unknown) => ({
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  test("les groupes se demandent par kind=group, seul, et rien d'autre", async () => {
+    const queries: unknown[] = [];
+    const app = appFor(
+      fakeStore({
+        async list(_actor, query) {
+          queries.push(query);
+          return { channels: [], nextCursor: null };
+        },
+      }),
+    );
+    expect((await app.request("/?kind=group&limit=5")).status).toBe(200);
+    for (const query of [
+      "kind=subject",
+      "kind=",
+      "kind=group&agentId=agent-1&alone=true",
+      "kind=group&alone=true",
+    ])
+      expect((await app.request(`/?${query}`)).status).toBe(400);
+    expect(queries).toEqual([{ kind: "group", limit: 5 }]);
+  });
+
+  test("la route par collègue IA rend ses lignes, l'heure en ISO-8601, sans l'ordre ni le masquage", async () => {
+    const asked: unknown[] = [];
+    const app = appFor(
+      fakeStore({
+        async colleagues(receivedActor, options) {
+          asked.push([receivedActor.id, options]);
+          return [
+            {
+              agentId: "agent-1",
+              name: "Albertine",
+              active: true,
+              pinned: true,
+              assigned: false,
+              hidden: false,
+              currentChannelId: "channel-1",
+              title: "Le courrier",
+              lastMessageAt: new Date("2026-12-08T10:00:00.000Z"),
+              unread: ["channel-2"],
+              working: false,
+              waiting: true,
+              recency: new Date("2026-12-08T10:00:00.000Z"),
+            },
+          ];
+        },
+      }),
+    );
+    expect(await json(await app.request("/colleagues"))).toEqual({
+      colleagues: [
+        {
+          agentId: "agent-1",
+          name: "Albertine",
+          active: true,
+          pinned: true,
+          assigned: false,
+          currentChannelId: "channel-1",
+          title: "Le courrier",
+          lastMessageAt: "2026-12-08T10:00:00.000Z",
+          unread: ["channel-2"],
+          working: false,
+          waiting: true,
+        },
+      ],
+    });
+    // Déclarée avant `/:channelId` : « colleagues » n'est pas lu comme une conversation.
+    expect(asked).toEqual([["user-1", undefined]]);
+  });
+
+  test("épingler une ligne passe par le collègue IA ; un corps mal formé est refusé", async () => {
+    const store = fakeStore();
+    const app = appFor(store);
+    expect(
+      (await app.request("/colleagues/agent-1/pin", put({ pinned: false })))
+        .status,
+    ).toBe(200);
+    for (const body of [{}, { pinned: "yes" }, []])
+      expect(
+        (await app.request("/colleagues/agent-1/pin", put(body))).status,
+      ).toBe(400);
+    expect(store.calls).toEqual([
+      ["setColleaguePinned", actor, "agent-1", false],
+    ]);
+
+    const refused = appFor(
+      fakeStore({
+        async setColleaguePinned() {
+          throw new AgentNotFoundError("agent-9");
+        },
+      }),
+    );
+    expect(
+      (await refused.request("/colleagues/agent-9/pin", put({ pinned: true })))
+        .status,
+    ).toBe(404);
+  });
+
+  test("la recherche demande un texte, pas trop long, et cherche les masqués par leur nom", async () => {
+    const asked: unknown[] = [];
+    const app = appFor(
+      fakeStore({
+        async colleagues(_actor, options) {
+          asked.push(["colleagues", options]);
+          return [];
+        },
+        async list(_actor, query) {
+          asked.push(["list", query]);
+          return { channels: [], nextCursor: "encore" };
+        },
+      }),
+    );
+    expect(await json(await app.request("/search?q=%20budget%20"))).toEqual({
+      colleagues: [],
+      channels: [],
+      more: true,
+    });
+    expect(asked).toEqual([
+      ["colleagues", { includeHidden: true }],
+      ["list", { search: "budget", limit: 50 }],
+    ]);
+    expect((await app.request("/search")).status).toBe(400);
+    expect((await app.request("/search?q=%20")).status).toBe(400);
+    expect((await app.request(`/search?q=${"a".repeat(201)}`)).status).toBe(
+      400,
+    );
+    // Deux cents tout juste, ce que le champ de la barre laisse taper, passent.
+    expect((await app.request(`/search?q=${"a".repeat(200)}`)).status).toBe(
+      200,
+    );
+  });
+
+  test("une marque diacritique seule ne trouve rien, sans rien demander au magasin ; « ^ » se cherche", async () => {
+    const asked: unknown[] = [];
+    const app = appFor(
+      fakeStore({
+        async colleagues() {
+          asked.push("colleagues");
+          return [];
+        },
+        async list(_actor, query) {
+          asked.push(query?.search);
+          return { channels: [], nextCursor: null };
+        },
+      }),
+    );
+    const mark = await app.request(`/search?q=${encodeURIComponent("\u0301")}`);
+    expect(mark.status).toBe(200);
+    expect(await json(mark)).toEqual({
+      colleagues: [],
+      channels: [],
+      more: false,
+    });
+    expect(asked).toEqual([]);
+    // Un signe du clavier n'est pas un accent : la recherche le garde.
+    for (const sign of ["^", "`"])
+      expect(
+        (await app.request(`/search?q=${encodeURIComponent(sign)}`)).status,
+      ).toBe(200);
+    expect(asked).toEqual(["colleagues", "^", "colleagues", "`"]);
+  });
+
+  test("épingler depuis la barre s'inscrit au registre comme depuis /bots, pas une épingle refusée", async () => {
+    const audited: AuditEventInput[] = [];
+    const auditStore: AuditStore = {
+      insert: async (event) => void audited.push(event),
+    };
+    const appWith = (store: ChannelStore) => {
+      const app = new Hono<{ Variables: AppVariables }>();
+      app.route(
+        "/",
+        createChannelRoutes(store, requireUser, undefined, auditStore),
+      );
+      return app;
+    };
+    const app = appWith(fakeStore());
+    for (const pinned of [true, false])
+      expect(
+        (await app.request("/colleagues/agent-1/pin", put({ pinned }))).status,
+      ).toBe(200);
+    expect(audited).toEqual([
+      {
+        eventType: "bot.pinned",
+        targetType: "agent",
+        targetId: "agent-1",
+        actorUserId: actor.id,
+        payload: { bot: "agent-1", actor: actor.email },
+      },
+      {
+        eventType: "bot.unpinned",
+        targetType: "agent",
+        targetId: "agent-1",
+        actorUserId: actor.id,
+        payload: { bot: "agent-1", actor: actor.email },
+      },
+    ]);
+
+    const refused = appWith(
+      fakeStore({
+        async setColleaguePinned() {
+          throw new AgentNotFoundError("agent-9");
+        },
+      }),
+    );
+    expect(
+      (await refused.request("/colleagues/agent-9/pin", put({ pinned: true })))
+        .status,
+    ).toBe(404);
+    expect(audited).toHaveLength(2);
   });
 });
 
@@ -743,6 +1309,43 @@ describe("channel delete audit", () => {
     ]);
   });
 
+  /*
+   * Escouade (#1019, revue de la PR 1015) : défaire un sujet avant son premier envoi
+   * (`discardFailedStart`) est une suppression comme une autre, inscrite au registre dans sa
+   * transaction ; il rend en plus le pointeur d'avant.
+   */
+  test("un sujet défait avant son premier envoi écrit sa ligne, comme une suppression ordinaire", async () => {
+    const received: unknown[] = [];
+    const store = fakeStore({
+      async softDelete(_receivedActor, _id, discardFailedStart, inscrire) {
+        received.push(discardFailedStart);
+        await inscrire?.({} as never, undefined);
+        return true;
+      },
+    });
+    const response = await appWithAudit(store).request(
+      "http://openbot.test/channel-1?discardFailedStart=true&replacedSubject=channel-before",
+      { method: "DELETE" },
+    );
+
+    expect(response.status).toBe(204);
+    expect(received).toEqual([true]);
+    expect(audited).toEqual([
+      {
+        eventType: "channel.deleted",
+        targetType: "channel",
+        targetId: "channel-1",
+        actorUserId: actor.id,
+        payload: { mechanism: "soft" },
+      },
+    ]);
+    expect(
+      store.calls.filter(([method]) => method === "restoreCurrentSubject"),
+    ).toEqual([
+      ["restoreCurrentSubject", actor, "channel-1", "channel-before"],
+    ]);
+  });
+
   test("a repeat delete answers 204 and writes no second row", async () => {
     // The store's answer for a channel that was already deleted: nothing changed.
     const response = await appWithAudit(
@@ -814,17 +1417,30 @@ describe("channel delete audit", () => {
   });
 
   /*
-   * The channel is already hidden and the caller has already been told so by the time this runs. A
-   * trail that is briefly unavailable is not a reason to report a failure that did not happen.
+   * Escouade (#549, décision du 10 décembre 2026) : supprimer une conversation est un changement.
+   * Sa trace s'écrit dans la même transaction ; un registre en panne la refuse, et la conversation
+   * reste (503 `audit.write_failed`).
    */
-  test("still answers when the audit write throws", async () => {
-    const response = await appWithAudit(fakeStore(), {
-      insert: async () => {
-        throw new Error("audit table is unreachable");
-      },
-    }).request("http://openbot.test/channel-1", { method: "DELETE" });
+  test("a trail that is down refuses the delete: 503 audit.write_failed", async () => {
+    const store = fakeStore();
+    const realError = console.error;
+    console.error = () => undefined;
+    let response: Response;
+    try {
+      response = await appWithAudit(store, {
+        insert: async () => {
+          throw new Error("audit table is unreachable");
+        },
+      }).request("http://openbot.test/channel-1", { method: "DELETE" });
+    } finally {
+      console.error = realError;
+    }
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "audit.write_failed",
+    );
+    expect(store.calls).toEqual([]);
   });
 
   test("deletes without a trail when the deployment keeps none", async () => {
@@ -1066,7 +1682,12 @@ describe("channel store integration", () => {
     const created = await persistentStore.create(actor, [agentId]);
     createdChannelIds.push(created.id);
 
-    expect(await persistentStore.get(actor, created.id)).toEqual(created);
+    // Escouade (#505) : la lecture dit aussi le titre du sujet, et s'il est celui d'une tâche confiée.
+    expect(await persistentStore.get(actor, created.id)).toEqual({
+      ...created,
+      title: null,
+      task: false,
+    });
   });
 
   test("does not expose a member's channel to another user through public agents", async () => {
@@ -1184,6 +1805,8 @@ describe("channel store integration", () => {
     expect(await persistentStore.get(actor, created.id)).toEqual({
       ...created,
       active: false,
+      title: null,
+      task: false,
     });
   });
 

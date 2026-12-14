@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { t } from "@/lib/i18n";
 import type { ComposioApp } from "./queries";
 
@@ -152,7 +153,7 @@ export function keyNeededLine(
   app: Pick<ComposioApp, "connection" | "name">,
 ): string | null {
   return needsKey(app)
-    ? t(`Demande une clé de ${app.name}`, `Needs a key from ${app.name}`)
+    ? t(`Demande une clé ${de(app.name)}`, `Needs a key from ${app.name}`)
     : null;
 }
 

@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -127,7 +128,7 @@ export function ConnectAppCard({
             to="/connections/$key"
           >
             {t(
-              `Saisissez-la sur la page de ${title}`,
+              `Saisissez-la sur la page ${de(title)}`,
               `Enter it on ${title}'s page`,
             )}
           </Link>
@@ -138,7 +139,7 @@ export function ConnectAppCard({
           {/* The heading above already names the app; the button says what pressing it does. */}
           <Button disabled={pending} onClick={open} size="sm">
             {waiting
-              ? t(`En attente de ${title}…`, `Waiting for ${title}…`)
+              ? t(`En attente ${de(title)}…`, `Waiting for ${title}…`)
               : t("Connecter", "Connect")}
           </Button>
           {waiting ? (

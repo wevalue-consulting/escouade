@@ -6,7 +6,8 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { channelQueryOptions } from "@/lib/channels/queries";
+import { channelQueryOptions, channelReadDenied } from "@/lib/channels/queries";
+import { groupQueryOptions } from "@/lib/groups";
 import { t } from "@/lib/i18n";
 
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
@@ -16,7 +17,19 @@ export const Route = createFileRoute("/_authed/_app/group/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const channel = useQuery(channelQueryOptions(channelId));
+  const channel = useQuery({
+    ...channelQueryOptions(channelId),
+    retry: (count, error) => !channelReadDenied(error) && count < 1,
+  });
+  // #1276. Le titre et le fil viennent de deux lectures distinctes. Observer
+  // celle du fil sans la relancer ni ajouter de minuterie.
+  const group = useQuery({
+    ...groupQueryOptions(channelId),
+    enabled: false,
+    select: (data) => data !== null,
+  });
+  const available = channel.isSuccess && group.isSuccess && group.data;
+  const header = available ? channel.data : undefined;
   useMarkOpenChannelRead(channelId);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -25,20 +38,21 @@ function RouteComponent() {
         data-slot="conversation-header"
       >
         <SidebarToggle />
-        <ChannelAvatar
-          participantIds={channel.data?.agentIds ?? []}
-          size={22}
-        />
+        {header ? (
+          <ChannelAvatar participantIds={header.agentIds} size={22} />
+        ) : null}
         <span className="min-w-0 truncate text-sm tracking-tight">
-          {channel.data?.name ?? t("Groupe", "Group")}
+          {header?.name ?? t("Groupe", "Group")}
         </span>
-        <GroupPeopleButton channelId={channelId} />
+        {available ? (
+          <GroupPeopleButton channelId={channelId} key={channelId} />
+        ) : null}
       </div>
-      {(channel.data?.agentIds ?? []).map((agentId) => (
+      {(header?.agentIds ?? []).map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
       {/* Remounted per channel so one group's transcript never flashes in another. */}
-      <GroupChat channelId={channelId} key={channelId} />
+      <GroupChat channelId={channelId} channel={channel} key={channelId} />
     </div>
   );
 }

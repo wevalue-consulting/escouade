@@ -147,11 +147,18 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function draw(screen: ReactNode, edition: "team" | "personal" = "team") {
+function draw(
+  screen: ReactNode,
+  edition: "team" | "personal" = "team",
+  servicesEnabled = false,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(deploymentKeys.capabilities(), { edition });
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    edition,
+    servicesEnabled,
+  });
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "person",
     email: "person@example.test",
@@ -404,20 +411,26 @@ test("the person's own apps arrive ticked, and the ones left ticked are given on
       account: "personal",
     },
     {
-      key: "routines",
-      displayName: "Routines",
+      key: "notion",
+      displayName: "Notion",
       logo: null,
-      account: "deployment",
+      account: "personal",
     },
+    ...ROUTINES_ONLY,
   ];
   const { view, user } = await opened();
   await user.type(await view.findByLabelText("Name"), "Research");
   const gmail = await view.findByRole("checkbox", { name: "Gmail" });
-  const routines = view.getByRole("checkbox", { name: "Routines" });
+  const notion = view.getByRole("checkbox", { name: "Notion" });
   expect(gmail.getAttribute("aria-checked")).toBe("true");
-  expect(routines.getAttribute("aria-checked")).toBe("true");
-  await user.click(routines);
-  expect(routines.getAttribute("aria-checked")).toBe("false");
+  expect(notion.getAttribute("aria-checked")).toBe("true");
+  expect(view.queryByRole("checkbox", { name: /Routines/ })).toBeNull();
+  expect(view.getByText("Always available")).toBeTruthy();
+  expect(
+    view.getByText("It always uses the account of whoever is asking."),
+  ).toBeTruthy();
+  await user.click(notion);
+  expect(notion.getAttribute("aria-checked")).toBe("false");
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   expect(await view.findByText("Research is ready")).toBeTruthy();
   expect(given).toEqual([
@@ -425,11 +438,14 @@ test("the person's own apps arrive ticked, and the ones left ticked are given on
   ]);
 });
 
-test("a person with no apps to give is asked nothing about apps", async () => {
+test("a person with no apps to give knows where to get access", async () => {
   const { view } = await opened();
   await view.findByLabelText("Name");
   await settle();
-  expect(view.queryByText("Apps it can use")).toBeNull();
+  expect(
+    view.getByText(/check Connections or ask your administrator/),
+  ).toBeTruthy();
+  expect(view.queryByText("Routines")).toBeNull();
 });
 
 /** On the details step the sheet opens on, with a name typed. */
@@ -462,6 +478,27 @@ test("Isolated is offered with what it means, and a public Bot is told who share
   expect(await isolatedTooltip(view, user)).toBe(
     `${ISOLATED_EXPLAINED} ${ISOLATED_PUBLIC}`,
   );
+});
+
+test("la création publique à services garde la case Isolé et annonce le poste de chacun", async () => {
+  const view = draw(
+    <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    "team",
+    true,
+  );
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("Name"), "Public");
+  await user.click(await view.findByRole("checkbox", { name: "Isolated" }));
+  await user.click(view.getByRole("button", { name: /Public/ }));
+  const summary = document.getElementById("new-bot-isolated-summary");
+  expect(summary?.textContent).toContain(
+    "a public Bot works on each person's computer",
+  );
+  const toggle = view.getByRole("checkbox", { name: "Isolated" });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  expect(await view.findByText("Public is ready")).toBeTruthy();
+  expect(creates[0]).toMatchObject({ visibility: "public", isolated: true });
 });
 
 test("a ticked Isolated is sent with the Bot, and an unticked one says no", async () => {
@@ -573,7 +610,7 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     "Gmail",
     "Parallel Search",
     // Routines says what asking for one sounds like, and where they all are.
-    "Routinese.g. “every weekday at 9, send me…”Open Routines",
+    "RoutinesAlways availablee.g. “every weekday at 9, send me…”Open Routines",
   ]);
   expect(
     within(list)
@@ -586,18 +623,26 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
   expect(view.queryAllByRole("checkbox")).toHaveLength(0);
 });
 
-test("team: the sheet offers only the apps the person can give, ticked", async () => {
+test("team: Routines is always available without an optional grant", async () => {
   servers = TURNED_ON;
   giveable = ROUTINES_ONLY;
-  const { view } = await opened();
-  const routines = await view.findByRole("checkbox", { name: "Routines" });
-  expect(routines.getAttribute("aria-checked")).toBe("true");
+  const { view, user } = await opened();
+  expect(await view.findByText("Routines")).toBeTruthy();
+  expect(view.getByText("Always available")).toBeTruthy();
+  expect(view.queryByRole("checkbox", { name: /Routines/ })).toBeNull();
+  expect(
+    view.getByRole("link", { name: "Open Routines" }).getAttribute("href"),
+  ).toBe("/routines");
   expect(view.queryByText("Gmail")).toBeNull();
   expect(view.queryByText("Parallel Search")).toBeNull();
   expect(
-    view.getByText("It always uses the account of whoever is asking."),
+    view.getByText(/check Connections or ask your administrator/),
   ).toBeTruthy();
   expect(requested).not.toContain("/api/plugins");
+  await user.type(view.getByLabelText("Name"), "Camille");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  expect(await view.findByText("Camille is ready")).toBeTruthy();
+  expect(given).toEqual([]);
 });
 
 // Escouade : les treize harnais tiers n'ont plus d'image depuis #21 ; le formulaire n'en propose aucun,

@@ -54,7 +54,7 @@ import {
 /** The model and fields this touches. Named once so nothing drifts. */
 const SSO_MODEL = "ssoProvider";
 const ENCRYPTED_FIELDS = ["oidcConfig", "samlConfig"] as const;
-type EncryptedField = (typeof ENCRYPTED_FIELDS)[number];
+export type EncryptedField = (typeof ENCRYPTED_FIELDS)[number];
 
 /** Escouade (#357) : la colonne de chaque champ, telle que la base la nomme. */
 const COLUMNS: Record<EncryptedField, string> = {
@@ -168,7 +168,7 @@ function keptAsWritten(stored: Stored): boolean {
  * Escouade (#345) : pourquoi une valeur est laissée de côté. Un code, jamais le message d'une
  * erreur : celui de `JSON.parse` cite le texte déchiffré.
  */
-type Unreadable =
+export type Unreadable =
   | "decrypt-failed"
   | "not-a-config"
   | "no-place"
@@ -244,23 +244,39 @@ async function openValue(
   value: string,
   providerId: unknown,
 ): Promise<string | null> {
+  const read = await readValue(key, field, value, providerId);
+  return "clear" in read
+    ? read.clear
+    : unreadable(field, providerId, read.unreadable, read.error);
+}
+
+/**
+ * Escouade (#390) : la lecture d'`openValue`, sans sa ligne de journal. Ce qui ne se lit pas rend
+ * son code, et l'erreur seulement pour son nom.
+ */
+async function readValue(
+  key: string,
+  field: EncryptedField,
+  value: string,
+  providerId: unknown,
+): Promise<{ clear: string } | { unreadable: Unreadable; error?: unknown }> {
   const stored = classify(value);
-  if (stored.kind === "plain") return value;
+  if (stored.kind === "plain") return { clear: value };
   if (stored.kind === "overwritten-bound") {
-    return unreadable(field, providerId, "overwritten-bound");
+    return { unreadable: "overwritten-bound" };
   }
   if (stored.kind === "overwritten") {
     if (field !== "oidcConfig") {
-      return unreadable(field, providerId, "overwritten-saml");
+      return { unreadable: "overwritten-saml" };
     }
     const ownSecret = stored.written.clientSecret;
     if (typeof ownSecret !== "string" || !ownSecret) {
-      return unreadable(field, providerId, "overwritten-without-own-secret");
+      return { unreadable: "overwritten-without-own-secret" };
     }
   }
   // Escouade (#357) : sans fournisseur, pas de place, et rien ne se déchiffre hors de sa place.
   if (typeof providerId !== "string" || !providerId) {
-    return unreadable(field, providerId, "no-place");
+    return { unreadable: "no-place" };
   }
   let clear: string;
   try {
@@ -270,7 +286,7 @@ async function openValue(
       ssoConfigPlace(field, providerId),
     );
   } catch (error) {
-    return unreadable(field, providerId, "decrypt-failed", error);
+    return { unreadable: "decrypt-failed", error };
   }
   /*
    * Escouade (#357) : ce qui se déchiffre n'arrive au plugin que s'il a la forme d'une configuration
@@ -284,7 +300,7 @@ async function openValue(
   try {
     config = JSON.parse(clear);
   } catch (error) {
-    return unreadable(field, providerId, "not-a-config", error);
+    return { unreadable: "not-a-config", error };
   }
   if (
     !config ||
@@ -292,10 +308,54 @@ async function openValue(
     Array.isArray(config) ||
     (field === "oidcConfig" && typeof (config as Rowish).clientId !== "string")
   ) {
-    return unreadable(field, providerId, "not-a-config");
+    return { unreadable: "not-a-config" };
   }
-  if (stored.kind === "sealed") return clear;
-  return JSON.stringify({ ...(config as Rowish), ...stored.written });
+  if (stored.kind === "sealed") return { clear };
+  return {
+    clear: JSON.stringify({ ...(config as Rowish), ...stored.written }),
+  };
+}
+
+/** Escouade (#390) : ce que le rechiffrement fait d'une configuration SSO. */
+export type SsoConfigResealing =
+  | { kind: "not-version-1" }
+  | { kind: "resealed"; value: string }
+  | { kind: "unreadable"; reason: Unreadable };
+
+/**
+ * Escouade (#390) : une configuration encore en version 1, rechiffrée pour sa place
+ * (`server/scripts/rechiffrer-v1.ts`).
+ *
+ * Elle se lit comme le serveur la lit (`readValue`, la lecture d'`openValue`) : une enveloppe de
+ * version 1 scellée, ou écrasée par l'ancien `/sso/update-provider` sous la forme qu'il écrivait, et
+ * ce qu'elle contient doit avoir la forme d'une configuration. Ce que le serveur ne lirait pas reste
+ * tel quel, avec son code (`unreadable`) : rechiffré pour cette place, un jeton du coffre recopié ici
+ * y serait lié pour de bon. Rien n'est écrit au journal, et rien de déchiffré n'est rendu hors de la
+ * nouvelle enveloppe. Une valeur qui n'est pas de version 1 (déjà liée, en clair, absente) n'est pas
+ * lue : `not-version-1`.
+ */
+export async function resealSsoConfigVersion1(
+  key: string,
+  field: EncryptedField,
+  value: string,
+  providerId: string,
+): Promise<SsoConfigResealing> {
+  const stored = classify(value);
+  const version1 =
+    stored.kind === "overwritten" ||
+    (stored.kind === "sealed" && stored.version === 1);
+  if (!version1) return { kind: "not-version-1" };
+  const read = await readValue(key, field, value, providerId);
+  if (!("clear" in read))
+    return { kind: "unreadable", reason: read.unreadable };
+  return {
+    kind: "resealed",
+    value: await encryptSecret(
+      key,
+      read.clear,
+      ssoConfigPlace(field, providerId),
+    ),
+  };
 }
 
 /** Escouade (#357) : une écriture nomme-t-elle une configuration ? */

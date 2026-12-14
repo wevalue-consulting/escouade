@@ -7,7 +7,6 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   BotNeedsYou,
@@ -34,7 +33,6 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { shownSubtitle } from "@/lib/agents/subtitle";
 import {
   setBotNotifyMutationOptions,
   setBotPausedMutationOptions,
@@ -75,19 +73,21 @@ const NOTIFY_LABEL: Record<BotNotify, string> = {
  */
 export function useBotPageSettled(
   agentId: string,
-  canManage: boolean,
+  canManage: boolean | undefined,
 ): boolean {
   const lifecycle = useQuery(botLifecycleQueryOptions(agentId));
   const activity = useQuery(botActivityQueryOptions(agentId));
   const shared = useQuery({
     ...botSharedAppsQueryOptions(agentId),
-    enabled: canManage,
+    enabled: canManage === true,
   });
   const board = useNeedsYouBoardSettled(agentId);
   const settings = useBotSettingsRowsSettled();
   // Once drawn, the page stays: a failed read goes back to pending each time it is tried again.
+  // Le profil doit avoir répondu avant de mémoriser la forme de la page.
   return useSettledOnce(
-    !lifecycle.isPending &&
+    canManage !== undefined &&
+      !lifecycle.isPending &&
       !activity.isPending &&
       (!canManage || !shared.isPending) &&
       board &&
@@ -102,10 +102,12 @@ export function useBotPageSettled(
  */
 export function BotProfile({
   agent,
+  libelle = agent.name,
   settings,
   manage,
 }: {
   agent: AgentProfile;
+  libelle?: string;
   /** The "Settings for this Bot" card. */
   settings?: React.ReactNode;
   /** Pin, hide, duplicate, reset, delete. */
@@ -120,23 +122,11 @@ export function BotProfile({
 
   return (
     <>
-      <div className="mt-6 flex items-center gap-3">
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
-        <div className="min-w-0">
-          {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
-          {agent.title && (
-            <p className="line-clamp-3 text-pretty font-medium">
-              {shownSubtitle(agent.title)}
-            </p>
-          )}
-          <p className="line-clamp-2 text-muted-foreground text-sm">
-            {agent.roleDescription}
-          </p>
-        </div>
-      </div>
-      <div className="mt-4">
-        <BotPausedBanner agentId={agent.id} />
-      </div>
+      {/*
+       * Escouade (#540) : sa tête, son nom et ce qu'il fait sont en tête de la page
+       * (`BotProfilePage`), plus ici à côté d'une petite tête.
+       */}
+      <BotPausedBanner agentId={agent.id} />
 
       {/* Its questions and approvals, its tasks, and what its check-ins found, in one card. */}
       <BotNeedsYou agentId={agent.id} />
@@ -266,8 +256,14 @@ export function BotProfile({
               </>
             ) : null}
             <Separator />
+            {/* Escouade (#505) : son adresse, qui ouvre le sujet en cours, ou un nouveau sans sujet. */}
             <Item
-              render={<Link to="/channel/new" search={{ agent: agent.id }} />}
+              render={
+                <Link
+                  params={{ agentId: agent.id }}
+                  to="/bots/$agentId/conversation"
+                />
+              }
               size="sm"
             >
               <ItemMedia variant="icon">
@@ -275,10 +271,13 @@ export function BotProfile({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>
-                  {t(`Écrire à ${agent.name}`, `Message ${agent.name}`)}
+                  {t(`Écrire à ${libelle}`, `Message ${libelle}`)}
                 </ItemTitle>
                 <ItemDescription>
-                  {t("Démarrer une conversation.", "Start a conversation.")}
+                  {t(
+                    "Reprendre le sujet en cours, ou en commencer un.",
+                    "Pick up your current topic, or start one.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

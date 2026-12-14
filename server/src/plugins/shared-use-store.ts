@@ -57,6 +57,8 @@ export type SharedUseRequestRow = {
 };
 
 export type SharedUseGate = (input: {
+  /** Le contrôle d'une copie ne dépose aucune demande d'accès. */
+  checkOnly?: boolean;
   botId: string;
   serverId: string;
   title: string;
@@ -902,7 +904,7 @@ export function createSharedUseGate(
   store: SharedUseStore,
   audit: AuditStore,
 ): SharedUseGate {
-  return async ({ botId, serverId, title, actorId, initiator }) => {
+  return async ({ botId, serverId, title, actorId, initiator, checkOnly }) => {
     const message = `This Bot reaches more people than an admin approved for the shared ${title} account. An admin has been asked to approve it.`;
     const steering = await steeringOf(initiator, store.sourcesOf);
     /*
@@ -930,6 +932,11 @@ export function createSharedUseGate(
       )
         return { allowed: true };
     }
+    if (checkOnly)
+      return {
+        allowed: false,
+        message: "Accès au compte partagé non confirmé.",
+      };
     /*
      * REFUSED, AND ASKED FOR IN THE SAME BREATH. The proposal is the Bot's exposure now — what an
      * administrator would have to approve for this call, and every call like it, to go through.

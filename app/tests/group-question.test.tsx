@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { GroupChat } from "@/components/channels/group-chat";
 import type { GroupMessage } from "@/lib/groups";
+import { locale, setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -58,6 +59,11 @@ function line(
   };
 }
 
+let groupService: string | null = null;
+let readOnly = false;
+// Escouade (#701) : qui a créé le groupe, « me » ou un autre membre.
+let creator = "me";
+let budgetName: string;
 let open = true;
 let messages: GroupMessage[] = [];
 let answers: unknown[] = [];
@@ -88,7 +94,7 @@ beforeAll(() => {
       return Response.json({
         agents: [
           { id: ERRANDS, name: "Errand Helper", avatarSeed: "personal" },
-          { id: BUDGET, name: "Budget Buddy", avatarSeed: BUDGET },
+          { id: BUDGET, name: budgetName, avatarSeed: BUDGET },
         ],
       });
     if (url.pathname === `/api/groups/${CHANNEL}`) {
@@ -97,13 +103,36 @@ beforeAll(() => {
         return Response.json({ queued: true }, { status: 202 });
       }
       return Response.json({
+        service: groupService,
+        readOnly,
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
-          { id: BUDGET, name: "Budget Buddy" },
+          { id: BUDGET, name: budgetName },
         ],
-        people: [
-          { userId: "me", email: "me@example.test", name: null, creator: true },
-        ],
+        people:
+          creator === "me"
+            ? [
+                {
+                  userId: "me",
+                  email: "me@example.test",
+                  name: null,
+                  creator: true,
+                },
+              ]
+            : [
+                {
+                  userId: creator,
+                  email: "autre@example.test",
+                  name: "Autre",
+                  creator: true,
+                },
+                {
+                  userId: "me",
+                  email: "me@example.test",
+                  name: null,
+                  creator: false,
+                },
+              ],
         messages,
       });
     }
@@ -163,8 +192,12 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 beforeEach(() => {
+  budgetName = "Budget Buddy";
   queryClient.clear();
   open = true;
+  groupService = null;
+  readOnly = false;
+  creator = "me";
   answers = [];
   groupSends = [];
   messages = [
@@ -200,6 +233,7 @@ function conversation() {
 }
 
 test("a Bot's question waits in the group, and answering it there clears the badge", async () => {
+  groupService = "Finances";
   const view = conversation();
   const user = userEvent.setup({ document: view.container.ownerDocument });
 
@@ -231,6 +265,129 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   await waitFor(() =>
     expect(view.queryByRole("img", { name: /needs? you/ })).toBeNull(),
   );
-  await view.findByText(ANSWER);
-  await view.findByText(REPLY);
+  expect(
+    (await view.findByText(ANSWER)).closest(".conversation-person-message"),
+  ).toBeTruthy();
+  expect(
+    (await view.findByText(REPLY)).closest(".conversation-reply"),
+  ).toBeTruthy();
+});
+
+test.each([
+  [
+    null,
+    "me",
+    "This group has no service shared by all its members.",
+    "Nobody can write in it, leave it, take anyone out or delete it any more",
+  ],
+  [
+    "Finances",
+    "me",
+    "You no longer belong to this group's service.",
+    "You can't take anyone out or delete it, so it stays in your groups.",
+  ],
+  [
+    "Finances",
+    "autre",
+    "You no longer belong to this group's service.",
+    "You can't leave or delete it, so it stays in your groups.",
+  ],
+] as const)(
+  "#628, #701 : le groupe en lecture seule %s (créé par %s) garde son historique sans commandes, et dit pourquoi il reste",
+  async (service, createdBy, message, stays) => {
+    groupService = service;
+    readOnly = true;
+    creator = createdBy;
+    const consent = { botId: ERRANDS, serverId: "courriel" };
+    messages.push(
+      { ...line("accord", ERRANDS, "Demande sur mon compte"), consent },
+      {
+        ...line("accord-autre", ERRANDS, "Texte personnel du tiers"),
+        ownerUserId: "autre",
+        consent,
+      },
+    );
+    const view = conversation();
+    await view.findByText(/Read-only group/);
+    expect(view.getByText(/Read-only group/).textContent).toContain(message);
+    // Escouade (#701) : pourquoi il reste dans la liste, et qui ne peut plus le quitter.
+    expect(view.getByText(/Read-only group/).textContent).toContain(stays);
+    if (service) await view.findByText("Group service: Finances");
+    await view.findByText(messages[0]!.text);
+    expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+    expect(
+      view.queryByRole("region", {
+        name: "Errand Helper is waiting on your answer",
+      }),
+    ).toBeNull();
+    await view.findByText("Demande sur mon compte");
+    expect(view.queryByText("Texte personnel du tiers")).toBeNull();
+    expect(view.queryByRole("button", { name: "Allow once" })).toBeNull();
+    expect(answers).toEqual([]);
+    expect(groupSends).toEqual([]);
+  },
+);
+
+test("#557 : le groupe attribue la réponse à Anne", async () => {
+  const avant = locale();
+  setLocale("fr");
+  try {
+    budgetName = "Anne";
+    messages = [{ ...line("réponse", ERRANDS, REPLY), answeredBy: BUDGET }];
+    const view = conversation();
+    expect(
+      await view.findByText("Errand Helper · réponse d'Anne"),
+    ).toBeTruthy();
+  } finally {
+    setLocale(avant);
+  }
+});
+
+/*
+ * Escouade (#739) : ce que le guide des agents dit d'un message écrit pendant qu'une question attend
+ * (`docs/guide/agents.md`, « Qui répond »). Il répond à la question, même avec un `@Nom` tapé ; la
+ * puce d'un autre collègue IA en fait un nouveau message, pour ce seul collègue IA, et la question
+ * attend toujours.
+ */
+test("#739 : pendant une question, la puce d'un autre collègue IA envoie au groupe, un @Nom tapé répond", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const card = { name: "Errand Helper is waiting on your answer" };
+  await view.findByRole("region", card);
+  const editor = await view.findByRole("textbox", { name: "Message" });
+
+  /*
+   * Le menu de `@` s'ouvre au curseur : prompt-area mesure sa plage et ne dessine rien pour une
+   * plage sans boîte, ce que rend toute plage dans happy-dom. Une ligne de texte, le temps de choisir.
+   */
+  const rect = Range.prototype.getBoundingClientRect;
+  const caret = { x: 8, y: 8, top: 8, left: 8, width: 1, height: 16 };
+  Range.prototype.getBoundingClientRect = () =>
+    ({ ...caret, right: 9, bottom: 24, toJSON: () => caret }) as DOMRect;
+  try {
+    await user.click(editor);
+    await user.keyboard("@");
+    await view.findByRole("listbox", { name: "@ suggestions" });
+    await user.keyboard("Budget");
+    await user.click(await view.findByRole("option", { name: /Budget Buddy/ }));
+  } finally {
+    Range.prototype.getBoundingClientRect = rect;
+  }
+  await user.keyboard("what is left this month?");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() => expect(groupSends).toHaveLength(1));
+  expect(groupSends[0]).toMatchObject({
+    agentId: BUDGET,
+    text: "@Budget Buddy what is left this month?",
+  });
+  expect(answers).toEqual([]);
+  expect(view.getByRole("region", card)).toBeTruthy();
+
+  await user.type(editor, "@Budget Buddy, from home.");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(answers).toEqual([{ response: "@Budget Buddy, from home." }]),
+  );
+  expect(groupSends).toHaveLength(1);
 });

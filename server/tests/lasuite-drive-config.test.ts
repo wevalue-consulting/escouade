@@ -230,16 +230,17 @@ describe("l'entrée Fichiers du catalogue", () => {
     expect(auth.tokenUrl).toBe("");
   });
 
-  test("chaque outil du transport est rangé, et seul le dépôt écrit", async () => {
+  test("les dépôts dans Fichiers et sur le poste sont classés comme des écritures", async () => {
     const tools = (await laSuiteDrive.listTools({ url: "" })).map(
       (tool) => tool.name,
     );
     expect(new Set(tools)).toEqual(
       new Set([...(entry.readTools ?? []), ...(entry.writeTools ?? [])]),
     );
-    expect(entry.writeTools).toEqual(["upload_file"]);
+    expect(entry.writeTools).toEqual(["upload_file", "save_file_to_computer"]);
     expect(entry.alwaysAsk).toEqual(["upload_file"]);
     expect(classifyTool(entry, "upload_file", true)).toBe("write");
+    expect(classifyTool(entry, "save_file_to_computer", true)).toBe("write");
     expect(classifyTool(entry, "read_file", true)).toBe("read");
     // Un outil annoncé que la liste ne nomme pas est une écriture.
     expect(classifyTool(entry, "share_file", true)).toBe("write");
@@ -439,20 +440,20 @@ describe("déposer un fichier est soumis à la personne, à chaque fois", () => 
         inFolder("x".repeat(APPROVAL_PREVIEW_CHARS)),
       ),
     ).toBeNull();
-    expect(
-      notShownWholeRefusal(
+    for (const content of [
+      "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      "token: sk-0123456789abcdef0123456789abcdef",
+    ]) {
+      const refus = notShownWholeRefusal(
         entry,
         "upload_file",
-        inFolder("x".repeat(APPROVAL_PREVIEW_CHARS + 1)),
-      ),
-    ).not.toBeNull();
-    expect(
-      notShownWholeRefusal(
-        entry,
-        "upload_file",
-        inFolder("token: sk-0123456789abcdef0123456789abcdef"),
-      ),
-    ).not.toBeNull();
+        inFolder(content),
+      );
+      expect(refus).toContain(
+        "Ask the person how to proceed before changing the destination or content.",
+      );
+      expect(refus).not.toContain("leave folderId out");
+    }
     // À la racine, seule la personne ouvre le fichier : rien n'est refusé.
     expect(
       notShownWholeRefusal(entry, "upload_file", {

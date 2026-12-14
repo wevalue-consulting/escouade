@@ -77,7 +77,10 @@ export type CreateCoworkerRoutingServiceOptions = {
   store: AgentProfileStore;
   router: IntentRouter;
   auditStore?: AuditStore;
-  reachableSystems?: (agentId: string) => Promise<readonly string[]>;
+  reachableSystems?: (
+    agentId: string,
+    actorId: string,
+  ) => Promise<readonly string[]>;
   /**
    * The skill commands a Bot accepts for the person writing. Escouade: with the person's id, for the
    * learned skills she alone may pick on a built-in Bot (#61, `apprentissage/livraison.ts`).
@@ -469,7 +472,7 @@ export function createCoworkerRoutingService(
         ...(options.reachableSystems
           ? {
               reaches: await options
-                .reachableSystems(profile.id)
+                .reachableSystems(profile.id, input.actor.id)
                 .catch(() => [] as readonly string[]),
             }
           : {}),

@@ -3,6 +3,7 @@ import { createMemoryIngestion } from "../src/memory/ingestion";
 
 const tool = {
   ref: "gh/GITHUB_LIST_ISSUES",
+  name: "GITHUB_LIST_ISSUES",
   effect: "read",
   destructive: false,
 };
@@ -19,6 +20,11 @@ function ingestionFor(options: {
   accountMode: string | null;
   sharedConnected: boolean;
   personal: boolean;
+  decideService?: (input: {
+    actorId: string;
+    serverId: string;
+    toolName: string;
+  }) => Promise<{ allowed: boolean; reason?: string }>;
 }) {
   const plugins = {
     agentOwner: async () => "owner",
@@ -29,6 +35,8 @@ function ingestionFor(options: {
       options.personal ? [{ serverId: "gh" }] : [],
     deploymentConnectionFor: async () =>
       options.sharedConnected ? { connectedAt: "x" } : null,
+    decideSourceService:
+      options.decideService ?? (async () => ({ allowed: true, scope: null })),
     callTool: async () => ({ text: "[]", isError: false }),
   };
   return createMemoryIngestion({
@@ -67,6 +75,31 @@ describe("a memory source on a Shared app", () => {
       }),
     ).rejects.toThrow(
       /Team GitHub uses a shared account, and nobody has connected it yet/,
+    );
+  });
+
+  test("une source partagée vérifie le service de son propriétaire avant chaque lecture", async () => {
+    const source = { ownerUserId: "owner", agentId: "bot", toolRef: tool.ref };
+    let membre = true;
+    const ingestion = ingestionFor({
+      accountMode: "shared",
+      sharedConnected: true,
+      personal: false,
+      decideService: async (appel) => {
+        expect(appel).toEqual({
+          actorId: "owner",
+          serverId: "gh",
+          toolName: tool.name,
+        });
+        return membre
+          ? { allowed: true }
+          : { allowed: false, reason: "Lecture refusée pour ce service." };
+      },
+    });
+    await expect(ingestion.authorize(source)).resolves.toMatchObject(tool);
+    membre = false;
+    await expect(ingestion.authorize(source)).rejects.toThrow(
+      "Lecture refusée pour ce service.",
     );
   });
 

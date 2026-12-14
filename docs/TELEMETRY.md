@@ -37,7 +37,8 @@ variable que l'exploitant écrit lui-même, et une variable vide compte comme ab
 | Flux | Ouvert par |
 |---|---|
 | Capacités des modèles (models.dev) | `OPENBOT_MODEL_CAPABILITIES_URL=<adresse>` (`off` est écrit par `sovereign-defaults.ts`) |
-| Interfaces générées, qui peuvent charger un CDN public | `OPENBOT_GENERATIVE_UI=true`, et cette valeur seule (`false` est écrit par `sovereign-defaults.ts`) |
+| Interfaces générées (A2UI) : aucune adresse écrite par le modèle ne se charge | `OPENBOT_GENERATIVE_UI=true`, et cette valeur seule (`false` est écrit par `sovereign-defaults.ts`) |
+| Interfaces générées en HTML, qui chargent ce que le modèle écrit (CDN public, images, `fetch`, navigation du cadre) | `OPENBOT_GENERATIVE_UI_HTML=true` avec `OPENBOT_GENERATIVE_UI=true`, et ces valeurs seules (`false` est écrit par `sovereign-defaults.ts`) (#490) |
 | Dictée du navigateur (Web Speech API), sans fournisseur de transcription | `OPENBOT_BROWSER_DICTATION=true` (`false` est écrit par `sovereign-defaults.ts`) ; la voix reste alors sur l'appareil, et seul le modèle de la langue est téléchargé par le navigateur auprès de son éditeur |
 | Liste des modèles et vérification au démarrage chez OpenAI | `OPENAI_BASE_URL=https://api.openai.com/v1` ; sans elle, ni la liste ni la vérification ne partent vers `api.openai.com` (les conversations, si : voir le guide du RSSI) |
 | Voix en direct au protocole OpenAI | `VOICE_PROVIDER=openai-realtime` avec `VOICE_BASE_URL`, obligatoire |
@@ -54,9 +55,13 @@ aucune variable : chaque personne l'active pour elle-même, et il est désactiv�
 `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Voir le
 [guide du RSSI](guide/rssi.md#lapprentissage-automatique).
 
-Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
-`docker/s6/s6-rc.d/computer/run`. Aucun workflow ne publie l'image : l'exploitant la construit
-depuis ce dépôt et la pousse dans son registre.
+Les rapports de plantage de Bun (`bun.report`) sont coupés au lancement de chaque processus Bun :
+`DO_NOT_TRACK=1` est dans chaque image (`ENV`), dans chaque service Bun de la composition, dans les
+scripts de lancement de l'image tout-en-un et dans `scripts/start.sh`. Bun le lit dans
+l'environnement que le processus reçoit à son lancement, pas dans le `process.env` qu'écrit
+`sovereign-defaults.ts` (#994 ; voir le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement)).
+Aucun workflow ne publie l'image : l'exploitant la construit depuis ce dépôt et la pousse dans son
+registre.
 
 Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa
 base à côté, avec un seul serveur. Le chart Kubernetes d'OpenBot, qui installait CopilotKit

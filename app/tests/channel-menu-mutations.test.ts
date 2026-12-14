@@ -29,20 +29,22 @@ function capturingFetch(status: number, body: unknown) {
 
 function invalidationRecorder() {
   const invalidated: unknown[] = [];
+  const cancelled: unknown[] = [];
   const queryClient = {
     invalidateQueries: async (filter: unknown) => {
       invalidated.push(filter);
     },
+    cancelQueries: async (filter: unknown) => {
+      cancelled.push(filter);
+    },
   } as unknown as QueryClient;
-  return { queryClient, invalidated };
+  return { queryClient, invalidated, cancelled };
 }
 
 /*
  * The context TanStack Query hands a mutation callback alongside its variables. These tests drive
- * the callbacks directly rather than through a MutationObserver, so they have to supply it. Both
- * fields are the real thing rather than a stand-in: `meta` is undefined exactly as it is for a
- * mutation declared without one, and `mutationKey` is optional and genuinely absent, because none
- * of these options factories sets one.
+ * the callbacks directly rather than through a MutationObserver, so they have to supply it. The
+ * callbacks read neither the key nor the metadata, so this fixture only needs the client.
  */
 function mutationContext(queryClient: QueryClient) {
   return { client: queryClient, meta: undefined };
@@ -147,9 +149,13 @@ test("marking read PUTs the read route and patches lastReadAt in place", async (
   expect(patched?.pages[0]?.channels[0]?.lastReadAt).not.toBeNull();
 });
 
-test("a landed mark-read refreshes the Bots badge, and never the roster the socket patches", async () => {
+/*
+ * Escouade (#506) : et la barre de gauche, seule, sa lecture en vol annulée d'abord : partie avant
+ * le marquage, elle la laisserait dire le sujet non lu (voir `markChannelReadMutationOptions`).
+ */
+test("a landed mark-read refreshes the Bots badge and the left bar, and never the roster the socket patches", async () => {
   capturingFetch(204, undefined);
-  const { queryClient, invalidated } = invalidationRecorder();
+  const { queryClient, invalidated, cancelled } = invalidationRecorder();
   const options = markChannelReadMutationOptions(queryClient);
   await options.onSuccess?.(
     undefined,
@@ -157,7 +163,13 @@ test("a landed mark-read refreshes the Bots badge, and never the roster the sock
     undefined,
     mutationContext(queryClient),
   );
-  expect(invalidated).toEqual([{ queryKey: ["bot-lifecycle", "attention"] }]);
+  expect(cancelled).toEqual([
+    { queryKey: channelKeys.colleagues(), exact: true },
+  ]);
+  expect(invalidated).toEqual([
+    { queryKey: ["bot-lifecycle", "attention"] },
+    { queryKey: channelKeys.colleagues(), exact: true },
+  ]);
 });
 
 test("a message stamped by a clock ahead of ours still reads as seen after marking", async () => {

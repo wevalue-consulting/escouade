@@ -27,14 +27,25 @@ export const ALREADY_FETCHED =
   "Already fetched earlier in this run with these same arguments, so this is that result again rather than a new read. Use it; there is no need to ask for it again.";
 
 /** What one app call came back with, and whether it is an answer worth giving again. */
-export type AppCallAnswer = { text: string; reusable: boolean };
+export type AppCallAnswer = {
+  text: string;
+  /** Contrôle local lié à la lecture effectivement réalisée, jamais transmis au modèle. */
+  canReuse?: () => Promise<boolean>;
+};
 
 export type RunCalls = {
   /**
    * Make one app call in its turn. A read with `key` set is answered from this run's earlier answer
    * to the same key where there is one; a call without a key (a write) always goes to the app.
    */
-  call(key: string | null, make: () => Promise<AppCallAnswer>): Promise<string>;
+  call(
+    key: string | null,
+    make: () => Promise<AppCallAnswer>,
+    /** Relire les droits de cet appel avant de lui remettre un résultat déjà obtenu. */
+    refusAvantReemploi?: (
+      canReuse: () => Promise<boolean>,
+    ) => Promise<string | null>,
+  ): Promise<string>;
 };
 
 /** Arguments as one string, the same whatever order their keys were written in. */
@@ -54,11 +65,13 @@ export function runCalls(limit: number = MAX_APP_CALLS_AT_ONCE): RunCalls {
   const queue = new PQueue({ concurrency: limit });
   /** Reads asked for in this run, by key: answered, or still on their way. */
   const reads = new Map<string, Promise<AppCallAnswer>>();
-  const inTurn = (make: () => Promise<AppCallAnswer>) =>
-    queue.add(make) as Promise<AppCallAnswer>;
+  // #1189. PQueue peut démarrer le travail dans le contexte de l'appel qui libère
+  // la place. Conserver celui de la soumission, y compris le fil et la validation.
+  const inTurn = <T>(make: () => Promise<T>) =>
+    queue.add(AsyncLocalStorage.bind(make));
 
   return {
-    async call(key, make) {
+    async call(key, make, refusAvantReemploi) {
       if (key === null) return (await inTurn(make)).text;
       /*
        * The same read already asked for: its answer, once it is in. One still on its way is waited
@@ -69,13 +82,17 @@ export function runCalls(limit: number = MAX_APP_CALLS_AT_ONCE): RunCalls {
       const earlier = reads.get(key);
       if (earlier) {
         const answered = await earlier.catch(() => null);
-        if (answered?.reusable) return `${ALREADY_FETCHED}\n\n${answered.text}`;
+        const canReuse = answered?.canReuse;
+        if (answered && canReuse && refusAvantReemploi) {
+          const refus = await inTurn(() => refusAvantReemploi(canReuse));
+          return refus ?? `${ALREADY_FETCHED}\n\n${answered.text}`;
+        }
       }
       const asked = inTurn(make);
       reads.set(key, asked);
       try {
         const answered = await asked;
-        if (!answered.reusable && reads.get(key) === asked) reads.delete(key);
+        if (!answered.canReuse && reads.get(key) === asked) reads.delete(key);
         return answered.text;
       } catch (error) {
         if (reads.get(key) === asked) reads.delete(key);

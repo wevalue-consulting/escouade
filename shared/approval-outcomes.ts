@@ -1,3 +1,7 @@
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "./approval-card-limits";
 import { policyRefusalForPerson } from "./policy-refusal";
 
 /**
@@ -110,6 +114,27 @@ export function notSentAgain(text: string): boolean {
     said === PRIVATE_SHARE_ALREADY_SENT || said === PRIVATE_SHARE_MAYBE_SENT
   );
 }
+/**
+ * Escouade (#232, point 2 ; #482) : un envoi que la porte des validations reconnaît, refusé avant sa
+ * carte parce qu'elle en masquerait un secret, par application connectée
+ * (`server/src/plugins/plugin-store/calls.ts`) ou par l'ordinateur des collègues IA
+ * (`server/src/computer/gateway.ts`). La ligne de l'ordinateur la garde pour raison au registre ;
+ * la personne lit la sienne (`FOR_PERSON`), là comme dans la colonne « Décision ».
+ */
+export const SECRET_HIDDEN_ON_CARD =
+  "Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would hide part of it because it looks like a password, a key or a token (such as password=…, token: …, api_key=…, Bearer …, or a field named like a password, a secret or a token). Allow once would then send it in clear without the person having read it. Nothing was sent and no card was shown. Leave such values out and try again; if the person wants to share a secret or change it, tell them to do it themselves.";
+/**
+ * Escouade (#485, suite de #232) : un envoi que la porte des validations reconnaît, refusé avant sa
+ * carte parce qu'elle n'en montrerait pas tout. La carte d'un envoi reconnu montre ses textes en
+ * entier, mais au plus {@link APPROVAL_CARD_ENTRIES} éléments par liste et autant de champs, et
+ * {@link APPROVAL_CARD_DEPTH} niveaux d'imbrication (`./approval-card-limits.ts`) : un 21e
+ * destinataire n'y figurerait pas, et « Autoriser une fois » l'enverrait quand même. Refusé par
+ * application connectée (`server/src/plugins/plugin-store/calls.ts`) ou par l'ordinateur des
+ * collègues IA (`server/src/computer/gateway.ts`), comme {@link SECRET_HIDDEN_ON_CARD}. Les limites
+ * que dit la phrase sont celles de la carte, lues à la même source ; la personne lit la sienne
+ * (`FOR_PERSON`), là comme dans la colonne « Décision » du registre.
+ */
+export const CUT_ON_CARD = `Refused before asking the person: this sends something to other people or changes a sign-in detail, and its approval card would not show all of it. The card shows at most ${APPROVAL_CARD_ENTRIES} entries in a list (such as ${APPROVAL_CARD_ENTRIES} recipients), at most ${APPROVAL_CARD_ENTRIES} fields and at most ${APPROVAL_CARD_DEPTH} levels of nesting; anything beyond that is left out. Allow once would then send what the person could not read. Nothing was sent and no card was shown. Tell the person why. They can send it themselves, or ask you to send it in smaller parts that each fit on the card: at most ${APPROVAL_CARD_ENTRIES} entries in each list, at most ${APPROVAL_CARD_ENTRIES} fields, and nothing nested more than ${APPROVAL_CARD_DEPTH} levels deep (rich formatting written as plain text).`;
 /**
  * Escouade (#454) : la marque de toute réponse « peut-être exécuté ». NE JAMAIS LA CHANGER.
  *
@@ -248,6 +273,22 @@ export const NOT_RUN_AFTER_FAILURE =
   "Not run: an earlier browser action in this step failed. Look at the page again before trying it.";
 
 /**
+ * Escouade (#835, revue de la PR 833) : ce que l'ordinateur répond, en 409, à une touche sans ref
+ * que le serveur a jugée sur l'élément qui avait le focus au dernier instantané, quand cet élément ne
+ * l'a plus : la touche n'est pas pressée. Mot pour mot `FOCUS_MOVED`
+ * (`agent-computer/src/focused-key.ts`), que l'ordinateur écrit pour le collègue IA ; recopiée ici,
+ * car l'image de l'ordinateur n'emporte pas ce module, et `server/tests/refus-focus-835.test.ts`
+ * vérifie que les deux phrases restent les mêmes.
+ *
+ * La personne peut la lire après une carte : la carte nomme la zone « Message » qui avait le focus à
+ * l'instantané, elle l'autorise, et l'ordinateur répond que le focus a bougé depuis (un clic dans un
+ * autre champ, que l'instantané gardé ne suit pas). Elle la lit alors dans ses mots
+ * ({@link outcomeForPerson}), sur la ligne de l'étape et dans l'activité de l'ordinateur.
+ */
+export const COMPUTER_FOCUS_MOVED =
+  "The focus has moved since the last snapshot, so this key was not pressed. Take a new snapshot and press it again, or pass the ref of the element to press.";
+
+/**
  * An approved step that the check just before it ran turned away. `why` is one sentence, with its
  * full stop, written for whoever reads it ("The rule that allowed this was removed before it ran.").
  */
@@ -379,6 +420,30 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Non renvoyé : ce contenu a peut-être déjà été partagé sur votre accord, sans que l'on sache si cet envoi est arrivé. Rien n'est parti cette fois-ci : vérifiez auprès de ses destinataires.",
     },
   ],
+  // Escouade (#482) : un envoi refusé avant sa carte, qui en aurait masqué un secret.
+  [
+    SECRET_HIDDEN_ON_CARD,
+    {
+      en: "Refused without an approval card: it would have hidden something that looks like a password or a key. Nothing was sent.",
+      fr: "Refusé sans carte de validation : elle aurait masqué ce qui ressemble à un mot de passe ou à une clé. Rien n'a été envoyé.",
+    },
+  ],
+  // Escouade (#485) : un envoi refusé avant sa carte, qui n'en aurait pas tout montré.
+  [
+    CUT_ON_CARD,
+    {
+      en: `Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it. The card shows at most ${APPROVAL_CARD_ENTRIES} items per list, ${APPROVAL_CARD_ENTRIES} recipients for example. Nothing was sent. Send it yourself, or ask the Bot to send it in several parts.`,
+      fr: `Refusé sans carte de validation : l'envoi avait trop d'éléments, ou une mise en forme trop riche, pour qu'elle le montre en entier. Elle montre au plus ${APPROVAL_CARD_ENTRIES} éléments par liste, ${APPROVAL_CARD_ENTRIES} destinataires par exemple. Rien n'a été envoyé. Envoyez-le vous-même, ou demandez au collègue IA de l'envoyer en plusieurs fois.`,
+    },
+  ],
+  // Escouade (#835) : une touche jugée au focus que l'ordinateur n'a pas pressée, après sa carte ou non.
+  [
+    COMPUTER_FOCUS_MOVED,
+    {
+      en: "Not done: the element the key was meant for no longer had the focus. Nothing was pressed.",
+      fr: "Non fait : l'élément où la touche devait être pressée n'avait plus le focus. Rien n'a été pressé.",
+    },
+  ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
 ]);
 
@@ -489,15 +554,30 @@ export function outcomeForPerson(
   if (known) return known[language];
   // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.
   if (isMaybeRun(text)) return maybeRunForPerson(text.trim(), language);
-  if (language === "fr") {
-    const policy = policyRefusalForPerson(text);
-    if (policy) return policy;
-  }
+  // Escouade (#835) : en anglais aussi, pour la précision d'un refus jugé au focus.
+  const policy = policyRefusalForPerson(text, language);
+  if (policy) return policy;
   if (!text.startsWith("Not done:") && !text.startsWith("Not run:"))
     return text;
   const end = firstSentenceEnd(text);
   const first = end === -1 ? text : text.slice(0, end + 1);
   return language === "fr" ? notDoneForPerson(first) : first;
+}
+
+/**
+ * Escouade (#818) : vrai pour une phrase que le produit écrit lui-même, mot pour mot, et que la
+ * personne lit dans sa langue ({@link outcomeForPerson}), ou pour son début : la ligne d'un dossier
+ * de l'ordinateur de l'agent coupe sa raison à 240 caractères (`host-access/tools.ts`). Une telle
+ * phrase ne cite rien de l'action. Le registre la garde donc sans masque, même quand elle nomme en
+ * exemple la forme d'un secret ({@link SECRET_HIDDEN_ON_CARD} : `password=…`, `token: …`) : masquée,
+ * elle ne serait plus la phrase que l'écran traduit.
+ */
+export function isFixedOutcome(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  for (const phrase of FOR_PERSON.keys())
+    if (phrase.startsWith(trimmed)) return true;
+  return false;
 }
 
 /**
@@ -514,6 +594,30 @@ export function doneByPerson(text: string): boolean {
  */
 export function declinedByPerson(text: string): boolean {
   return text.trim() === DECLINED_BY_PERSON;
+}
+
+/**
+ * Escouade (#722) : les refus de la porte des validations, pour une action de l'ordinateur des
+ * collègues IA, qu'une personne lit dans ses mots (`FOR_PERSON`). La personne a déjà refusé une
+ * action équivalente, la même attend déjà sa réponse, ou la carte en masquerait un secret ou n'en
+ * montrerait pas tout. Rien n'a été fait. Seulement des phrases fixes : une raison qui citerait
+ * l'action ne s'y trouve jamais.
+ */
+const GATE_REFUSALS: ReadonlySet<string> = new Set([
+  DECLINED_BY_PERSON,
+  ALREADY_WAITING,
+  SECRET_HIDDEN_ON_CARD,
+  CUT_ON_CARD,
+]);
+
+/**
+ * Escouade (#722) : vrai pour la réponse d'un refus de la porte des validations
+ * ({@link GATE_REFUSALS}), reconnue à sa phrase entière. La route des validations de l'ordinateur
+ * (`/api/approvals/computer/:botId`) la rend en 400, la route directe de l'ordinateur en 403 :
+ * l'application la dessine comme un refus quel que soit le code (`failedComputerCall`).
+ */
+export function refusedByGate(text: string): boolean {
+  return GATE_REFUSALS.has(text.trim());
 }
 
 /** Where the first sentence ends: a full stop followed by a space, outside any parentheses. */

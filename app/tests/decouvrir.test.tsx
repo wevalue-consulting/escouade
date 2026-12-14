@@ -312,7 +312,7 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
     `Étape 3 : « Answer an approval request ». La bulle, au-dessus d'une carte d'exemple, explique ses quatre choix : ${ORDINARY.map((words) => `« ${words.label} »`).join(", ")}, et rappelle que « Deny » est sans conséquence.`,
   );
 
-  // Échap ferme la bulle ici, et rend le focus au choix coché de la carte.
+  // Échap rend le focus à la carte, sans cocher la première réponse.
   fireEvent.keyDown(
     within(bubble).getByRole("button", { name: "Close the explanation" }),
     { key: "Escape" },
@@ -324,6 +324,10 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   raconte("Échap ferme la bulle ; le focus revient sur « Allow once ».");
 
   // Répondre à la carte d'exemple la plie sur sa réponse, sans rien envoyer.
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  fireEvent.click(
+    view.getByRole("radio", { name: CHOICE_WORDS.allow_once.label }),
+  );
   fireEvent.click(
     view.getByRole("button", { name: CHOICE_WORDS.allow_once.label }),
   );
@@ -350,7 +354,7 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   queryClient.removeQueries({ queryKey: ["approvals"] });
   const card = render(
     <QueryClientProvider client={queryClient}>
-      <InlineApproval fallback={null} toolCallId="r0-call" />
+      <InlineApproval fallback={null} approvalId="r0" />
     </QueryClientProvider>,
   );
   expect(
@@ -364,6 +368,10 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
 test("answering the example card without closing its bubble takes the bubble away, as on a real card", async () => {
   const view = render(<ExampleApprovalCard />);
   expect(bubbleOf(view)).not.toBeNull();
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
+  fireEvent.click(
+    view.getByRole("radio", { name: CHOICE_WORDS.allow_once.label }),
+  );
   fireEvent.click(
     view.getByRole("button", { name: CHOICE_WORDS.allow_once.label }),
   );

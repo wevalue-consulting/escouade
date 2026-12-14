@@ -70,7 +70,11 @@ const PUBLISHED: TeamBot = {
 
 const writes: { url: string; method: string; body: unknown }[] = [];
 
-function serving(data: TeamBotsData, role: "admin" | "user") {
+function serving(
+  data: TeamBotsData,
+  role: "admin" | "user",
+  servicesEnabled = false,
+) {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -82,6 +86,8 @@ function serving(data: TeamBotsData, role: "admin" | "user") {
       });
       return Response.json({});
     }
+    if (url === "/api/capabilities")
+      return Response.json({ edition: "team", servicesEnabled });
     if (url.includes("/api/team-bots")) return Response.json(data);
     if (url.includes("/shared-use/bot/")) return Response.json({ apps: [] });
     if (url.includes("/shared-use")) return Response.json({ requests: [] });
@@ -271,6 +277,33 @@ test("publishing an isolated private Bot says its computer stays its owner's", a
   expect(described).toContain(
     "Its isolated computer stays yours. The people you publish it to never work on it. They can't reach the sites you signed in to on this computer.",
   );
+});
+
+test("le dialogue de publication explique le poste de chaque personne sur une instance à services", async () => {
+  serving(
+    {
+      teamBots: [],
+      publishable: [{ id: BOT.id, name: BOT.name, title: BOT.title }],
+    },
+    "user",
+    true,
+  );
+  const view = draw({ ...BOT, isolated: true, isolationActive: true });
+  expect(
+    await view.findByText(
+      /After publication, this Bot will work on each person's computer, including yours/,
+    ),
+  ).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: /Audience/ }));
+  const dialog = await view.findByRole("dialog");
+  const description = (dialog.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+  expect(description).toContain("Isolated will stay selected.");
+  expect(description).not.toContain("Its isolated computer stays yours.");
+  expect(writes).toEqual([]);
 });
 
 test("a public or not isolated Bot is not said to keep its computer", async () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { AuditEventInput } from "../src/audit";
+import type { Inscription } from "../src/trace-obligatoire";
 import type { AppVariables } from "../src/auth/guards";
 import { seal } from "../src/auth/signed-value";
 import { credentialPlace, decryptSecret } from "../src/credentials";
@@ -77,10 +78,16 @@ function build(
       },
     },
     identity: {
+      // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du lien.
       linkVerified: async (...args: unknown[]) => {
         linked.push(args);
         if (options.linkError) throw options.linkError;
-        return { id: "link-1", userId: "person" } as never;
+        const link = { id: "link-1", userId: "person" };
+        await (args[3] as Inscription<{ id: string }> | undefined)?.(
+          {} as never,
+          link,
+        );
+        return link as never;
       },
     },
     auditStore: {
@@ -185,13 +192,15 @@ describe("GitHub sign-in callback", () => {
       ).toISOString(),
     });
 
-    expect(harness.linked).toEqual([
+    expect(harness.linked.map((args) => args.slice(0, 3))).toEqual([
       [
         { provider: "github", realm: "github.com", subject: "42" },
         "person",
         { method: "oauth", handle: "dana", credentialId: "cred-new" },
       ],
     ]);
+    // Escouade (#549) : la trace part avec le lien, par l'inscription passée au magasin.
+    expect(typeof harness.linked[0]?.[3]).toBe("function");
     expect(harness.audits).toEqual([
       {
         eventType: "identity.linked",
@@ -307,7 +316,13 @@ describe("GitHub sign-in callback", () => {
     expect(harness.linked).toHaveLength(0);
   });
 
-  test("an audit write that fails after the link committed still reports linked, and logs", async () => {
+  /*
+   * Escouade (#549, décision du 10 décembre 2026) : relier un compte est un changement. Sa trace
+   * s'écrit dans la transaction du lien ; un registre qui la refuse défait le lien. Le jeton rangé
+   * pour ce lien est révoqué comme pour tout lien refusé, la redirection dit `?linked=failed`, et
+   * le journal n'en garde que le nom de l'erreur.
+   */
+  test("a trail that refuses the link undoes it: failed, the new credential revoked, logged", async () => {
     const harness = build({
       auditError: Object.assign(
         new Error(
@@ -321,17 +336,17 @@ describe("GitHub sign-in callback", () => {
     });
     expect(
       await call(harness, `code=the-code&state=${await validState()}`),
-    ).toBe(OK);
+    ).toBe(FAILED);
     expect(harness.linked).toHaveLength(1);
-    expect(harness.revoked).toHaveLength(0);
+    expect(harness.revoked).toEqual(["cred-new"]);
     const logged = errors.mock.calls.map((args: unknown[]) => String(args[0]));
-    expect(logged).toHaveLength(1);
-    expect(JSON.parse(logged[0] as string)).toEqual({
-      type: "identity-link-audit-failed",
-      provider: "github",
-      errorName: "DrizzleQueryError",
-      errorCode: "08006",
-    });
+    expect(logged.map((line: string) => JSON.parse(line))).toEqual([
+      {
+        type: "identity-github-callback-failed",
+        stage: "link",
+        reason: "TraceRefuseeError",
+      },
+    ]);
     expect(logged[0]).not.toContain("user-id-77");
     expect(logged[0]).not.toContain("link-id-88");
     expect(logged[0]).not.toContain("Failed query");

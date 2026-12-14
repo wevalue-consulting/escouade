@@ -53,7 +53,7 @@ describe("ProConnect", () => {
     const { privateKey, keySet } = await signer();
     const token = await sign(privateKey, {
       sub: "agent-1",
-      email: "Agent@Interieur.gouv.fr",
+      email: "Agent@Interieur.exemple.fr",
       given_name: "Camille",
       usual_name: "Martin",
       siret: "11000000000000",
@@ -129,7 +129,7 @@ describe("ProConnect", () => {
         return new Response(
           JSON.stringify({
             sub: "agent-2",
-            email: "Camille.Martin@finances.gouv.fr",
+            email: "Camille.Martin@finances.exemple.fr",
             given_name: "Camille",
             usual_name: "Martin",
             siret: "11000000000000",
@@ -156,7 +156,7 @@ describe("ProConnect", () => {
     // Better Auth 1.7 tient le compte par le `sub` du profil (#4).
     expect(user?.sub).toBe("agent-2");
     expect(user?.siret).toBe("11000000000000");
-    expect(user?.email).toBe("camille.martin@finances.gouv.fr");
+    expect(user?.email).toBe("camille.martin@finances.exemple.fr");
     expect(user?.name).toBe("Camille Martin");
     expect(user?.emailVerified).toBe(true);
   });

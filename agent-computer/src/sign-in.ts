@@ -22,6 +22,7 @@
  * making, and this call's arguments are a password.
  */
 import type { Locator, Page } from "playwright";
+import { presserTouche } from "./pression-touche";
 import { markElementSecret, SECRET_ATTRIBUTE } from "./secret-masking";
 
 export type SignInFillInput = {
@@ -219,7 +220,11 @@ async function submitFrom(page: Page, field: Locator) {
     await field.evaluate((element) =>
       (element as HTMLInputElement).form?.requestSubmit(),
     );
-  else await field.press("Enter", { timeout: STEP_TIMEOUT_MS });
+  // Escouade (#997) : par la seule fonction de pression de l'ordinateur, comme toute touche.
+  else
+    await presserTouche(page.keyboard, "Enter", field, {
+      timeout: STEP_TIMEOUT_MS,
+    });
 }
 
 async function settle(page: Page) {

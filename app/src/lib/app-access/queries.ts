@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -52,6 +53,8 @@ export type AppUnavailable =
 export type AppAccessRequestKind = "enable" | "grant" | "connect_shared";
 
 export type AppAccess = {
+  /** Origine de navigation de Docs, si configurée. */
+  docsOrigin?: string;
   /** The server id the app has, or the one enabling it would mint. What a request names. */
   key: string;
   /** The app's own name — "Gmail", never a humanised server id. */
@@ -201,7 +204,7 @@ export function botAppQueryOptions(agentId: string, app: string) {
         "app",
         {
           fallback: t(
-            `L'usage de ${app} pour ce collègue IA n'a pas pu être chargé.`,
+            `L'usage ${de(app)} pour ce collègue IA n'a pas pu être chargé.`,
             `What ${app} is for this Bot could not be loaded.`,
           ),
         },

@@ -56,3 +56,8 @@ export function takeFirstMessage(channelId: string): FirstMessage | null {
   firstMessages.delete(channelId);
   return message;
 }
+
+/** #1098 : les sujets créés en arrière-plan n'ont pas encore pris leur premier message. */
+export function forgetFirstMessages(): void {
+  firstMessages.clear();
+}

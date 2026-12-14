@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Documentation d'origine d'OpenBot
 
 Ce dossier conserve, **en anglais et sans modification**, la documentation d'OpenBot v1.0.3 qui ne

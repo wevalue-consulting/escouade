@@ -15,7 +15,7 @@ import { join } from "node:path";
  *
  * Chaque PR écrit son entrée dans `changelog.d/<issue>.md` au lieu de l'ajouter à `CHANGELOG.md` :
  * deux PR n'écrivent plus le même fichier, et la fusion de l'une ne force plus le rebase de l'autre.
- * Avant un tag, la session de pilotage lance ce script depuis la racine du dépôt :
+ * Avant un tag, la session qui le pose lance ce script depuis la racine du dépôt :
  *
  *   bun scripts/changelog.ts             assemble les entrées dans `CHANGELOG.md`, puis les retire
  *   bun scripts/changelog.ts --verifier  vérifie les fichiers de `changelog.d/` sans rien écrire

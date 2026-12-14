@@ -42,6 +42,7 @@ import {
 } from "../db/schema";
 import { lockDefaults, recordOptOut, sourceServerId } from "../memory/defaults";
 import { PROACTIVE_RUN_KIND } from "../proactive/engine";
+import type { Inscription } from "../trace-obligatoire";
 import type { AgentActor } from "./profile-types";
 import { WAKE_UP_KIND } from "./wake-up";
 
@@ -231,14 +232,24 @@ export function createBotReset(options: {
   return {
     plan,
 
-    /** Delete what `plan` counts, for this person only. Returns what was actually deleted. */
-    async execute(actor: AgentActor, agentId: string): Promise<ResetPlan> {
+    /**
+     * Delete what `plan` counts, for this person only. Returns what was actually deleted.
+     *
+     * Escouade (#549) : la trace (`bot.reset`) s'écrit dans la transaction des effacements ; un refus
+     * du registre les défait tous. Les conversations de la personne seule sont supprimées ensuite,
+     * une fois la trace validée : une suppression douce qui passe par le magasin des conversations
+     * (et purge leurs sous-fils), sur sa propre transaction. Avant, elles l'étaient d'abord : une
+     * trace refusée aurait laissé des conversations supprimées sans ligne au registre.
+     */
+    async execute(
+      actor: AgentActor,
+      agentId: string,
+      inscrire?: Inscription<ResetPlan>,
+    ): Promise<ResetPlan> {
       const ownerUserId = actor.id;
       const found = await conversations(ownerUserId, agentId);
-      for (const channelId of found.mine)
-        await softDeleteChannel(actor, channelId);
 
-      return database.transaction(async (transaction) => {
+      const deleted = await database.transaction(async (transaction) => {
         // The lock defaults adoption takes, so no default is adopted between these reads and the deletes.
         await lockDefaults(transaction, ownerUserId, agentId);
         const sources = await transaction
@@ -365,7 +376,7 @@ export function createBotReset(options: {
           .set({ revokedAt: sql`now()` })
           .where(standingApprovals(ownerUserId, agentId))
           .returning({ id: approvalRules.id });
-        return {
+        const plan: ResetPlan = {
           conversations: found.mine.length,
           sharedConversationsKept: found.kept,
           memorySources: sources.length,
@@ -377,7 +388,12 @@ export function createBotReset(options: {
           backgroundResearch: settings.length,
           standingApprovals: revoked.length,
         };
+        await inscrire?.(transaction, plan);
+        return plan;
       });
+      for (const channelId of found.mine)
+        await softDeleteChannel(actor, channelId);
+      return deleted;
     },
   };
 }

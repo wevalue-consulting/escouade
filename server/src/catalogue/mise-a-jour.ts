@@ -1,0 +1,1151 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#98, spec 02 §4) : la mise à jour des collègues IA installés depuis le catalogue vers une
+ * nouvelle version de leur fiche, son différentiel et ses conflits.
+ *
+ * TROIS ÉTATS DE CHAQUE PARTIE. Un collègue se découpe en parties, comparées une à une : nom, titre,
+ * ce qu'il fait, avatar, consignes de la fiche, chaque outil, chaque compétence, chaque collègue de
+ * l'équipe qu'il peut solliciter, chaque règle d'action. Pour chacune : la version installée
+ * (`catalogue_installs.shipped`), la nouvelle version de la fiche, et le collègue tel qu'il est. Une
+ * partie que la fiche ne change pas n'est pas montrée et reste telle quelle, même modifiée à la main.
+ * Une partie que la fiche change est :
+ * - **reportée** si l'administrateur ne l'a pas modifiée ;
+ * - **déjà ainsi** si le collègue a déjà la nouvelle valeur ;
+ * - **en conflit** si l'administrateur l'a modifiée autrement : il choisit, partie par partie, entre
+ *   sa version et celle de la fiche. Faute de choix, sa version reste ;
+ * - **manquante** si la fiche ajoute ce que ce déploiement ne peut pas donner (une application pas
+ *   branchée, une compétence au nom pris, un collègue qui n'est pas installé) : rien n'est accordé.
+ *
+ * UNE MISE À JOUR N'ÉLARGIT RIEN EN SILENCE. Un outil, une compétence ou un collègue à solliciter de
+ * plus, une règle retirée ou moins stricte (`hand_off` devenu `ask`) élargit ce que le collègue fait
+ * sans demander. Chacune de ces parties porte une chaîne de droit (`droit`), que l'écran montre et que
+ * la confirmation renvoie, droit par droit : une seule qui manque, et rien n'est appliqué, la version
+ * installée reste (`catalogue.update_unconfirmed`).
+ *
+ * RIEN N'EST ÉCRASÉ SANS ÊTRE MONTRÉ. L'écran reçoit une empreinte du différentiel ; l'application le
+ * recalcule dans sa transaction, sur les lignes verrouillées, et refuse s'il a changé entre-temps
+ * (`catalogue.update_changed`) : une fiche redéployée, un réglage modifié dans un autre onglet.
+ *
+ * TOUT OU RIEN. La révocation des anciennes règles (`revokeTeamRulesWithin`), l'écriture des
+ * nouvelles (`createTeamRules`, qui prend la transaction), les droits, les consignes et la nouvelle
+ * version dans `catalogue_installs` s'écrivent dans une seule transaction.
+ *
+ * CE QUE LA MISE À JOUR NE TOUCHE PAS :
+ * - les consignes ajoutées par l'administration (`configuration.addedInstructions`) ;
+ * - une règle d'équipe que l'administrateur a posée à la main sur ce collègue : seules les règles de
+ *   `rule_ids` sont révoquées, et `rule_ids` reçoit celles que la mise à jour écrit ;
+ * - un droit accordé à la main : seul un droit marqué du catalogue est retiré sans conflit ;
+ * - le contenu d'une compétence déjà écrite : la fiche ne garde pas de version d'une compétence, et
+ *   un administrateur a pu la modifier (Administration → Compétences).
+ *
+ * UNE RÈGLE SE RECONNAÎT À CE QU'ELLE VISE (outil, effet, portée) : sa valeur est son comportement.
+ * Une règle de la fiche modifiée ou révoquée à l'écran Validations est une modification locale, que
+ * l'on lit sur les règles de `rule_ids` telles qu'elles sont.
+ *
+ * UN SPÉCIALISTE RETIRÉ DE L'ÉQUIPE reste installé, sans équipe : ses droits `bot` marqués du
+ * catalogue vers les autres collègues de l'installation sont retirés, ceux des autres vers lui aussi
+ * (parties « collègue à solliciter »), et son origine reçoit un identifiant d'installation à elle.
+ * Un collègue que la nouvelle version ajoute à l'équipe n'est pas créé par la mise à jour : l'écran
+ * le dit. Créer un collègue est une installation, avec sa propre confirmation.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { HANDOFF_GRANT } from "../agents/handoff";
+import { COMPORTEMENTS_DE_FICHE } from "../approvals/regles-de-fiche";
+import { revokeTeamRulesWithin } from "../approvals/store";
+import type { ApprovalTransaction } from "../approvals/types";
+import { createAuditStore, recordAuditEvent } from "../audit";
+import type { Database } from "../db/client";
+import {
+  agentProfiles,
+  agents,
+  approvalTeamRules,
+  pluginGrants,
+  skills as skillTable,
+  skillTools,
+} from "../db/schema";
+import { type CollegueLivre, catalogueInstalls } from "../db/schema/catalogue";
+import { currentEdition } from "../edition";
+import { catalogueEntry } from "../plugins/catalogue";
+import { isAlwaysOn } from "../plugins/personal-defaults";
+import type { Fiche } from "./fiches";
+import {
+  CATALOGUE_GRANT,
+  type CatalogueDeps,
+  CatalogueRefus,
+  type CatalogueService,
+  collegueLivre,
+  createCatalogueService,
+  ficheDeLaMiseAJour,
+  type Installateur,
+  planDInstallation,
+} from "./installation";
+
+/** Ce qu'une partie décrit. */
+export type GenreDePartie =
+  | "name"
+  | "title"
+  | "roleDescription"
+  | "avatarSeed"
+  | "systemPrompt"
+  | "tool"
+  | "skill"
+  | "canAsk"
+  | "rule"
+  | "member";
+
+export type EtatDePartie = "reportee" | "deja" | "conflit" | "manquante";
+
+/**
+ * Une partie que la nouvelle version change. `avant` : la version installée ; `apres` : la nouvelle ;
+ * `local` : le collègue tel qu'il est. Pour un texte, le texte. Pour un outil, une compétence ou un
+ * collègue à solliciter : `present` ou `null` dans la fiche ; `catalogue` (accordé par le catalogue),
+ * `main` (accordé à la main) ou `null` sur le collègue. Pour une règle : `ask`, `hand_off` ou `null`.
+ */
+export type PartieDuDifferentiel = {
+  /** Stable d'un affichage à l'autre : `<place>:<genre>` ou `<place>:<genre>:<clé>`. */
+  id: string;
+  genre: GenreDePartie;
+  /** L'outil (`type/outil`), la compétence (`slug`), le collègue (sa place), la règle (sa cible). */
+  cle: string | null;
+  /** Ce que l'écran nomme : l'application d'un outil, le titre d'une compétence, le nom d'un collègue. */
+  libelle: string | null;
+  /** Ce qu'une règle vise. */
+  regle: { toolRef: string; effect: string; scope: string } | null;
+  avant: string | null;
+  apres: string | null;
+  local: string | null;
+  etat: EtatDePartie;
+  /** Pourquoi une partie ajoutée n'est pas accordée. */
+  manque: "application" | "competence" | "collegue" | null;
+  /** Prendre la version de la fiche accorde ou relâche quelque chose : à confirmer. */
+  elargit: boolean;
+  /** La chaîne que la confirmation renvoie pour une partie qui élargit, sinon `null`. */
+  droit: string | null;
+};
+
+export type MembreDuDifferentiel = {
+  /** Sa place dans la fiche. */
+  key: string;
+  /** Le collègue installé, ou `null` pour une place de la fiche qui n'est pas installée. */
+  agentId: string | null;
+  name: string;
+  avatarSeed: string;
+  /**
+   * `mis_a_jour` : ses parties suivent ; `absent` : la nouvelle version a cette place, mais aucun
+   * collègue de l'installation ne l'occupe (ajoutée, ou supprimée par l'administrateur), et la mise à
+   * jour ne le crée pas ; `retire` : la nouvelle version n'a plus sa place, il reste installé sans
+   * équipe.
+   */
+  statut: "mis_a_jour" | "absent" | "retire";
+  parties: PartieDuDifferentiel[];
+};
+
+export type Differentiel = {
+  installId: string;
+  entryId: string;
+  entryName: string;
+  /** La version installée. */
+  depuis: number;
+  /** La version que la mise à jour appliquerait. */
+  vers: number;
+  membres: MembreDuDifferentiel[];
+  /** L'empreinte de ce différentiel, que la confirmation renvoie. */
+  empreinte: string;
+};
+
+/** Ce que l'administrateur confirme. */
+export type ConfirmationDeMiseAJour = {
+  version: number;
+  empreinte: string;
+  /** Les parties en conflit qu'il tranche pour la version de la fiche ; les autres restent à lui. */
+  choix: readonly string[];
+  /** Chaque droit montré qu'il accorde, une chaîne par partie qui élargit. */
+  droits: readonly string[];
+};
+
+/** Ce qu'une mise à jour a écrit. */
+export type MiseAJourFaite = {
+  installId: string;
+  entryId: string;
+  depuis: number;
+  vers: number;
+  collegues: { agentId: string; key: string; name: string }[];
+  /** Les parties appliquées. */
+  appliquees: string[];
+  /** Les parties en conflit gardées telles que l'administrateur les avait. */
+  gardees: string[];
+};
+
+/** Lit la base : le pool, ou la transaction de la mise à jour. */
+type Lecteur = Pick<Database, "select">;
+
+type Regle = CollegueLivre["actionRules"][number];
+type Cible = { toolRef: string; effect: string; scope: string };
+
+/** La force d'une règle : ne rien demander, demander une validation, laisser la personne le faire. */
+function rang(comportement: string | null): number {
+  return comportement === "hand_off" ? 2 : comportement === "ask" ? 1 : 0;
+}
+
+function cleDeCible({ toolRef, effect, scope }: Cible): string {
+  return `${toolRef}|${effect}|${scope}`;
+}
+
+/** Les règles par ce qu'elles visent, la plus stricte quand deux visent la même chose. */
+function parCible<T extends Cible & { behaviour: string }>(
+  regles: readonly T[],
+): Map<string, T> {
+  const vues = new Map<string, T>();
+  for (const regle of regles) {
+    const cle = cleDeCible(regle);
+    const deja = vues.get(cle);
+    if (!deja || rang(regle.behaviour) > rang(deja.behaviour))
+      vues.set(cle, regle);
+  }
+  return vues;
+}
+
+function objet(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Le collègue livré tel que `catalogue_installs.shipped` le garde, lu sans lever : une partie absente
+ * ou d'une autre forme compte comme vide. Une ligne abîmée donne des conflits, jamais une erreur.
+ */
+export function lireLivre(value: unknown): CollegueLivre {
+  const livre = objet(value) ? value : {};
+  const texte = (v: unknown) => (typeof v === "string" ? v : "");
+  const liste = (v: unknown) =>
+    Array.isArray(v)
+      ? v.filter((element): element is string => typeof element === "string")
+      : [];
+  const regles: Regle[] = Array.isArray(livre.actionRules)
+    ? livre.actionRules.flatMap((regle) =>
+        objet(regle) &&
+        typeof regle.toolRef === "string" &&
+        (regle.behaviour === "ask" || regle.behaviour === "hand_off")
+          ? [
+              {
+                toolRef: regle.toolRef,
+                effect: typeof regle.effect === "string" ? regle.effect : "*",
+                scope: typeof regle.scope === "string" ? regle.scope : "*",
+                behaviour: regle.behaviour,
+              },
+            ]
+          : [],
+      )
+    : [];
+  return {
+    name: texte(livre.name),
+    title: texte(livre.title),
+    roleDescription: texte(livre.roleDescription),
+    avatarSeed: texte(livre.avatarSeed),
+    systemPrompt: texte(livre.systemPrompt),
+    skills: liste(livre.skills),
+    tools: liste(livre.tools),
+    actionRules: regles,
+    canAsk: liste(livre.canAsk),
+  };
+}
+
+/** Un collègue de l'installation, tel que la base le garde maintenant. */
+type Installe = {
+  agentId: string;
+  installId: string;
+  entryId: string;
+  memberKey: string;
+  version: number;
+  shipped: CollegueLivre;
+  ruleIds: string[];
+  name: string;
+  configuration: Record<string, unknown>;
+  title: string;
+  roleDescription: string;
+  avatarSeed: string;
+};
+
+type Droit = {
+  kind: string;
+  ref: string;
+  agentId: string;
+  grantedBy: string | null;
+};
+
+type RegleEnBase = {
+  id: string;
+  botId: string;
+  toolRef: string;
+  effect: string;
+  scope: string;
+  behaviour: string;
+  revokedAt: Date | null;
+};
+
+/** Ce que le calcul a lu, pour que l'application écrive sans relire. */
+type Lu = {
+  fiche: Fiche;
+  installes: Installe[];
+  droits: Droit[];
+  regles: RegleEnBase[];
+  /** Les compétences de la fiche que l'installation donnerait parce qu'elle les écrit. */
+  competencesAEcrire: Set<string>;
+};
+
+/** Les lignes de l'installation `installId`, sans les collègues supprimés. */
+async function lireInstallation(
+  lecteur: Lecteur,
+  installId: string,
+): Promise<Installe[]> {
+  const lignes = await lecteur
+    .select({
+      agentId: catalogueInstalls.agentId,
+      installId: catalogueInstalls.installId,
+      entryId: catalogueInstalls.entryId,
+      memberKey: catalogueInstalls.memberKey,
+      version: catalogueInstalls.version,
+      shipped: catalogueInstalls.shipped,
+      ruleIds: catalogueInstalls.ruleIds,
+      name: agents.name,
+      configuration: agents.configuration,
+      title: agentProfiles.title,
+      roleDescription: agentProfiles.roleDescription,
+      avatarSeed: agentProfiles.avatarSeed,
+    })
+    .from(catalogueInstalls)
+    .innerJoin(agents, eq(agents.id, catalogueInstalls.agentId))
+    .innerJoin(
+      agentProfiles,
+      eq(agentProfiles.agentId, catalogueInstalls.agentId),
+    )
+    .where(
+      and(
+        eq(catalogueInstalls.installId, installId),
+        isNull(agentProfiles.deletedAt),
+      ),
+    )
+    .orderBy(
+      asc(catalogueInstalls.installedAt),
+      asc(catalogueInstalls.memberKey),
+    );
+  return lignes.map((ligne) => ({
+    ...ligne,
+    shipped: lireLivre(ligne.shipped),
+    configuration: objet(ligne.configuration) ? ligne.configuration : {},
+  }));
+}
+
+function texteDe(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Le différentiel de l'installation `installId` vers la fiche que l'écran propose, ou `null` s'il n'y
+ * a pas de mise à jour : installation inconnue, fiche écartée, en attente ou absente, version plus
+ * ancienne ou égale.
+ */
+async function calculer(
+  lecteur: Lecteur,
+  installId: string,
+  proposees: readonly Fiche[],
+): Promise<{ differentiel: Differentiel; lu: Lu } | null> {
+  const installes = await lireInstallation(lecteur, installId);
+  const premier = installes[0];
+  if (!premier) return null;
+  const depuis = Math.min(...installes.map(({ version }) => version));
+  const fiche = ficheDeLaMiseAJour(
+    proposees,
+    premier.entryId,
+    depuis,
+    installes.map(({ memberKey }) => memberKey),
+  );
+  if (!fiche) return null;
+
+  const ids = installes.map(({ agentId }) => agentId);
+  const droits: Droit[] = await lecteur
+    .select({
+      kind: pluginGrants.kind,
+      ref: pluginGrants.ref,
+      agentId: pluginGrants.agentId,
+      grantedBy: pluginGrants.grantedBy,
+    })
+    .from(pluginGrants)
+    .where(inArray(pluginGrants.agentId, ids));
+  const idsDeRegles = installes.flatMap(({ ruleIds }) => ruleIds);
+  const regles: RegleEnBase[] =
+    idsDeRegles.length === 0
+      ? []
+      : await lecteur
+          .select({
+            id: approvalTeamRules.id,
+            botId: approvalTeamRules.botId,
+            toolRef: approvalTeamRules.toolRef,
+            effect: approvalTeamRules.effect,
+            scope: approvalTeamRules.scope,
+            behaviour: approvalTeamRules.behaviour,
+            revokedAt: approvalTeamRules.revokedAt,
+          })
+          .from(approvalTeamRules)
+          .where(inArray(approvalTeamRules.id, idsDeRegles));
+  // Ce que ce déploiement accorderait des outils de la nouvelle version : application branchée, outil annoncé.
+  const plan = await planDInstallation(lecteur, fiche, []);
+  const slugs = fiche.skills.map(({ slug }) => slug);
+  const existantes = new Set(
+    slugs.length === 0
+      ? []
+      : (
+          await lecteur
+            .select({ slug: skillTable.slug })
+            .from(skillTable)
+            .where(inArray(skillTable.slug, slugs))
+        ).map(({ slug }) => slug),
+  );
+
+  const parPlace = new Map(installes.map((ligne) => [ligne.memberKey, ligne]));
+  const accordeA = (agentId: string, kind: string, ref: string) =>
+    droits.find(
+      (droit) =>
+        droit.agentId === agentId && droit.kind === kind && droit.ref === ref,
+    );
+  const localDe = (agentId: string, kind: string, ref: string) => {
+    const droit = accordeA(agentId, kind, ref);
+    return droit === undefined
+      ? null
+      : droit.grantedBy === CATALOGUE_GRANT
+        ? "catalogue"
+        : "main";
+  };
+  /*
+   * Une compétence que la fiche ajoute se donne si elle n'existe pas encore (la mise à jour l'écrit),
+   * ou si un collègue de cette installation la tient déjà du catalogue : c'est celle de la fiche.
+   * Sinon une compétence au même nom, écrite par quelqu'un d'autre, serait donnée à sa place.
+   */
+  const competencesAEcrire = new Set(slugs.filter((s) => !existantes.has(s)));
+  const competenceDeLaFiche = (slug: string) =>
+    competencesAEcrire.has(slug) ||
+    droits.some(
+      (droit) =>
+        droit.kind === "skill" &&
+        droit.ref === slug &&
+        droit.grantedBy === CATALOGUE_GRANT,
+    );
+  const titreDe = new Map(fiche.skills.map((s) => [s.slug, s.title]));
+  const nomDePlace = new Map(fiche.agents.map((m) => [m.key, m.name]));
+
+  const membres: MembreDuDifferentiel[] = [];
+  for (const membre of fiche.agents) {
+    const installe = parPlace.get(membre.key);
+    if (!installe) {
+      membres.push({
+        key: membre.key,
+        agentId: null,
+        name: membre.name,
+        avatarSeed: membre.avatarSeed ?? fiche.description.avatarSeed,
+        statut: "absent",
+        parties: [],
+      });
+      continue;
+    }
+    const avant = installe.shipped;
+    const apres = collegueLivre(fiche, membre);
+    const agentId = installe.agentId;
+    const parties: PartieDuDifferentiel[] = [];
+    const partie = (
+      genre: GenreDePartie,
+      cle: string | null,
+      valeurs: Pick<
+        PartieDuDifferentiel,
+        "avant" | "apres" | "local" | "etat"
+      > &
+        Partial<
+          Pick<
+            PartieDuDifferentiel,
+            "libelle" | "regle" | "manque" | "elargit" | "droit"
+          >
+        >,
+    ) =>
+      parties.push({
+        id:
+          cle === null
+            ? `${membre.key}:${genre}`
+            : `${membre.key}:${genre}:${cle}`,
+        genre,
+        cle,
+        libelle: null,
+        regle: null,
+        manque: null,
+        elargit: false,
+        droit: null,
+        ...valeurs,
+      });
+
+    // Les textes : nom, titre, ce qu'il fait, avatar, consignes de la fiche.
+    const textes: [GenreDePartie, string, string, string][] = [
+      ["name", avant.name, apres.name, installe.name],
+      ["title", avant.title, apres.title, installe.title],
+      [
+        "roleDescription",
+        avant.roleDescription,
+        apres.roleDescription,
+        installe.roleDescription,
+      ],
+      ["avatarSeed", avant.avatarSeed, apres.avatarSeed, installe.avatarSeed],
+      [
+        "systemPrompt",
+        avant.systemPrompt,
+        apres.systemPrompt,
+        texteDe(installe.configuration.systemPrompt),
+      ],
+    ];
+    for (const [genre, a, n, l] of textes) {
+      const [av, ap, lo] = [a.trim(), n.trim(), l.trim()];
+      if (av === ap) continue;
+      partie(genre, null, {
+        avant: av,
+        apres: ap,
+        local: lo,
+        etat: lo === av ? "reportee" : lo === ap ? "deja" : "conflit",
+      });
+    }
+
+    /*
+     * Les droits : un outil, une compétence, un collègue à solliciter. Ajouté par la fiche : déjà là,
+     * accordé (élargit), ou manquant. Retiré par la fiche : retiré s'il vient du catalogue, en conflit
+     * s'il a été accordé à la main, déjà ainsi s'il n'est plus là.
+     */
+    const droitDe = (
+      genre: "tool" | "skill" | "canAsk",
+      cle: string,
+      ajoute: boolean,
+      kind: string,
+      ref: string | null,
+      chaine: string,
+      libelle: string,
+      accordable:
+        | { ok: true }
+        | { ok: false; manque: "application" | "competence" | "collegue" },
+    ) => {
+      const local = ref === null ? null : localDe(agentId, kind, ref);
+      if (ajoute) {
+        if (local !== null || (genre === "tool" && isAlwaysOn(cle)))
+          return partie(genre, cle, {
+            libelle,
+            avant: null,
+            apres: "present",
+            local,
+            etat: "deja",
+          });
+        if (!accordable.ok)
+          return partie(genre, cle, {
+            libelle,
+            avant: null,
+            apres: "present",
+            local,
+            etat: "manquante",
+            manque: accordable.manque,
+          });
+        return partie(genre, cle, {
+          libelle,
+          avant: null,
+          apres: "present",
+          local,
+          etat: "reportee",
+          elargit: true,
+          droit: chaine,
+        });
+      }
+      return partie(genre, cle, {
+        libelle,
+        avant: "present",
+        apres: null,
+        local,
+        etat:
+          local === "catalogue"
+            ? "reportee"
+            : local === "main"
+              ? "conflit"
+              : "deja",
+      });
+    };
+
+    const accordes = new Set(
+      plan.membres
+        .find(({ key }) => key === membre.key)
+        ?.applications.flatMap(({ accordes }) => accordes) ?? [],
+    );
+    for (const ref of new Set([...avant.tools, ...apres.tools])) {
+      const ajoute = apres.tools.includes(ref);
+      if (avant.tools.includes(ref) === ajoute) continue;
+      const type = ref.slice(0, ref.indexOf("/"));
+      droitDe(
+        "tool",
+        ref,
+        ajoute,
+        "mcp",
+        ref,
+        `${membre.key} mcp ${ref}`,
+        catalogueEntry(type)?.title ?? type,
+        accordes.has(ref) ? { ok: true } : { ok: false, manque: "application" },
+      );
+    }
+    for (const slug of new Set([...avant.skills, ...apres.skills])) {
+      const ajoute = apres.skills.includes(slug);
+      if (avant.skills.includes(slug) === ajoute) continue;
+      droitDe(
+        "skill",
+        slug,
+        ajoute,
+        "skill",
+        slug,
+        `${membre.key} skill ${slug}`,
+        titreDe.get(slug) ?? slug,
+        competenceDeLaFiche(slug)
+          ? { ok: true }
+          : { ok: false, manque: "competence" },
+      );
+    }
+    for (const place of new Set([...avant.canAsk, ...apres.canAsk])) {
+      const ajoute = apres.canAsk.includes(place);
+      if (avant.canAsk.includes(place) === ajoute) continue;
+      const cible = parPlace.get(place);
+      droitDe(
+        "canAsk",
+        place,
+        ajoute,
+        HANDOFF_GRANT,
+        cible?.agentId ?? null,
+        `${membre.key} bot ${place}`,
+        cible?.name ?? nomDePlace.get(place) ?? place,
+        cible ? { ok: true } : { ok: false, manque: "collegue" },
+      );
+    }
+
+    // Les règles, par ce qu'elles visent. Le collègue tel qu'il est : les règles de `rule_ids` en vigueur.
+    const reglesAvant = parCible(avant.actionRules);
+    const reglesApres = parCible(apres.actionRules);
+    const ici = new Set(installe.ruleIds);
+    const reglesLocales = parCible(
+      regles.filter(
+        (regle) =>
+          ici.has(regle.id) &&
+          regle.botId === agentId &&
+          regle.revokedAt === null,
+      ),
+    );
+    for (const cle of new Set([...reglesAvant.keys(), ...reglesApres.keys()])) {
+      const a = reglesAvant.get(cle)?.behaviour ?? null;
+      const n = reglesApres.get(cle)?.behaviour ?? null;
+      if (a === n) continue;
+      const l = reglesLocales.get(cle)?.behaviour ?? null;
+      const vise = reglesAvant.get(cle) ?? reglesApres.get(cle);
+      if (!vise) continue;
+      const etat: EtatDePartie =
+        l === a ? "reportee" : l === n ? "deja" : "conflit";
+      // Prendre la fiche relâche la règle quand elle est moins stricte que celle en vigueur.
+      const elargit = etat !== "deja" && rang(n) < rang(l);
+      partie("rule", cle, {
+        regle: {
+          toolRef: vise.toolRef,
+          effect: vise.effect,
+          scope: vise.scope,
+        },
+        avant: a,
+        apres: n,
+        local: l,
+        etat,
+        elargit,
+        droit: elargit
+          ? `${membre.key} rule ${vise.toolRef} ${vise.effect} ${vise.scope} ${l ?? "none"}>${n ?? "none"}`
+          : null,
+      });
+    }
+
+    membres.push({
+      key: membre.key,
+      agentId,
+      name: installe.name,
+      avatarSeed: installe.avatarSeed || agentId,
+      statut: "mis_a_jour",
+      parties,
+    });
+  }
+  // Les collègues de l'installation dont la nouvelle version n'a plus la place.
+  for (const installe of installes)
+    if (!fiche.agents.some(({ key }) => key === installe.memberKey))
+      membres.push({
+        key: installe.memberKey,
+        agentId: installe.agentId,
+        name: installe.name,
+        avatarSeed: installe.avatarSeed || installe.agentId,
+        statut: "retire",
+        parties: [
+          {
+            id: `${installe.memberKey}:member`,
+            genre: "member",
+            cle: installe.memberKey,
+            libelle: null,
+            regle: null,
+            avant: "present",
+            apres: null,
+            local: "present",
+            etat: "reportee",
+            manque: null,
+            elargit: false,
+            droit: null,
+          },
+        ],
+      });
+
+  const sansEmpreinte = {
+    installId,
+    entryId: fiche.id,
+    entryName: fiche.description.name,
+    depuis,
+    vers: fiche.version,
+    membres,
+  };
+  return {
+    differentiel: {
+      ...sansEmpreinte,
+      empreinte: createHash("sha256")
+        .update(JSON.stringify(sansEmpreinte))
+        .digest("hex"),
+    },
+    lu: { fiche, installes, droits, regles, competencesAEcrire },
+  };
+}
+
+export type MiseAJourService = {
+  /** Le différentiel de l'installation `installId`, ou `null` s'il n'y a pas de mise à jour. */
+  differentiel(installId: string): Promise<Differentiel | null>;
+  /**
+   * Applique la mise à jour au nom de `par`, sur la confirmation de l'administrateur. Lève
+   * {@link CatalogueRefus} sans rien écrire si elle n'existe pas, si le différentiel a changé depuis
+   * l'affichage, ou si un droit montré n'est pas confirmé.
+   */
+  mettreAJour(
+    installId: string,
+    par: Installateur,
+    confirmation: ConfirmationDeMiseAJour,
+  ): Promise<MiseAJourFaite>;
+};
+
+/** Le service de l'écran Catalogue, installation et mise à jour. */
+export type CatalogueAdmin = CatalogueService & MiseAJourService;
+
+/** L'écran Catalogue entier : l'installation (`installation.ts`) et la mise à jour. */
+export function createCatalogueAdmin(deps: CatalogueDeps): CatalogueAdmin {
+  const service = createCatalogueService(deps);
+  return { ...service, ...createMiseAJour(deps, service.proposees) };
+}
+
+/** La mise à jour seule, sur les fiches que l'écran propose (`proposees`). */
+export function createMiseAJour(
+  deps: CatalogueDeps,
+  proposees: () => Fiche[],
+): MiseAJourService {
+  const { database, reglesDEquipe } = deps;
+  return {
+    async differentiel(installId) {
+      return (
+        (await calculer(database, installId, proposees()))?.differentiel ?? null
+      );
+    },
+
+    async mettreAJour(installId, par, confirmation) {
+      if (currentEdition() === "personal")
+        throw new CatalogueRefus("catalogue.team_edition_only", 409);
+      return database.transaction(async (transaction) => {
+        /*
+         * Les collègues de l'installation sont verrouillés avant d'être relus, dans l'ordre d'une
+         * modification de profil ou d'une suppression (le collègue, son profil, puis son origine) :
+         * une modification faite à côté attend, ou se voit dans l'empreinte. Une seconde mise à jour
+         * attend la première, puis ne trouve plus rien à mettre à jour.
+         */
+        const ids = (
+          await transaction
+            .select({ agentId: catalogueInstalls.agentId })
+            .from(catalogueInstalls)
+            .where(eq(catalogueInstalls.installId, installId))
+            .orderBy(asc(catalogueInstalls.agentId))
+        ).map(({ agentId }) => agentId);
+        if (ids.length > 0) {
+          await transaction
+            .select({ id: agents.id })
+            .from(agents)
+            .where(inArray(agents.id, ids))
+            .orderBy(asc(agents.id))
+            .for("update");
+          await transaction
+            .select({ agentId: agentProfiles.agentId })
+            .from(agentProfiles)
+            .where(inArray(agentProfiles.agentId, ids))
+            .orderBy(asc(agentProfiles.agentId))
+            .for("update");
+          await transaction
+            .select({ agentId: catalogueInstalls.agentId })
+            .from(catalogueInstalls)
+            .where(eq(catalogueInstalls.installId, installId))
+            .orderBy(asc(catalogueInstalls.agentId))
+            .for("update");
+        }
+        const calcul = await calculer(transaction, installId, proposees());
+        if (!calcul) throw new CatalogueRefus("catalogue.update_unknown", 404);
+        const { differentiel, lu } = calcul;
+        if (
+          confirmation.version !== differentiel.vers ||
+          confirmation.empreinte !== differentiel.empreinte
+        )
+          throw new CatalogueRefus("catalogue.update_changed", 409);
+
+        const choisies = new Set(confirmation.choix);
+        const appliquee = (partie: PartieDuDifferentiel) =>
+          partie.etat === "reportee" ||
+          (partie.etat === "conflit" && choisies.has(partie.id));
+        const confirmes = new Set(confirmation.droits);
+        const parties = differentiel.membres.flatMap(({ parties }) => parties);
+        if (
+          parties.some(
+            (partie) =>
+              appliquee(partie) &&
+              partie.elargit &&
+              (partie.droit === null || !confirmes.has(partie.droit)),
+          )
+        )
+          throw new CatalogueRefus("catalogue.update_unconfirmed", 409);
+
+        return appliquer(transaction, differentiel, lu, par, appliquee);
+      });
+    },
+  };
+
+  async function appliquer(
+    transaction: ApprovalTransaction,
+    differentiel: Differentiel,
+    lu: Lu,
+    par: Installateur,
+    appliquee: (partie: PartieDuDifferentiel) => boolean,
+  ): Promise<MiseAJourFaite> {
+    const { fiche, installes } = lu;
+    const now = new Date();
+    const parPlace = new Map(
+      installes.map((ligne) => [ligne.memberKey, ligne]),
+    );
+    const contexte = {
+      via: "catalogue",
+      entry: fiche.id,
+      install: differentiel.installId,
+      from: differentiel.depuis,
+      to: differentiel.vers,
+    };
+    const aRevoquer: string[] = [];
+    const aEcrire: {
+      botId: string;
+      toolRef: string;
+      effect: string;
+      scope: string;
+      behaviour: "ask" | "hand_off";
+    }[] = [];
+    const journal = new Map<
+      string,
+      {
+        appliquees: string[];
+        gardees: string[];
+        accordes: string[];
+        retires: string[];
+      }
+    >();
+    const noter = (agentId: string) => {
+      const deja = journal.get(agentId);
+      if (deja) return deja;
+      const neuf = { appliquees: [], gardees: [], accordes: [], retires: [] };
+      journal.set(agentId, neuf);
+      return neuf;
+    };
+    const accorder = async (agentId: string, kind: string, ref: string) => {
+      await transaction
+        .insert(pluginGrants)
+        .values({
+          kind,
+          ref,
+          agentId,
+          grantedBy: CATALOGUE_GRANT,
+          grantedAs: "admin",
+        })
+        .onConflictDoNothing();
+      noter(agentId).accordes.push(`${kind}:${ref}`);
+    };
+    const retirer = async (agentId: string, kind: string, ref: string) => {
+      await transaction
+        .delete(pluginGrants)
+        .where(
+          and(
+            eq(pluginGrants.kind, kind),
+            eq(pluginGrants.ref, ref),
+            eq(pluginGrants.agentId, agentId),
+          ),
+        );
+      noter(agentId).retires.push(`${kind}:${ref}`);
+    };
+
+    for (const membre of differentiel.membres) {
+      if (membre.statut !== "mis_a_jour" || membre.agentId === null) continue;
+      const agentId = membre.agentId;
+      const installe = parPlace.get(membre.key);
+      const membreDeFiche = fiche.agents.find(({ key }) => key === membre.key);
+      if (!installe || !membreDeFiche) continue;
+      const note = noter(agentId);
+      const agent: { name?: string; configuration?: Record<string, unknown> } =
+        {};
+      const profil: {
+        title?: string;
+        roleDescription?: string;
+        avatarSeed?: string;
+      } = {};
+      for (const partie of membre.parties) {
+        if (!appliquee(partie)) {
+          if (partie.etat === "conflit") note.gardees.push(partie.id);
+          continue;
+        }
+        note.appliquees.push(partie.id);
+        const apres = partie.apres;
+        switch (partie.genre) {
+          case "name":
+            agent.name = apres ?? installe.name;
+            break;
+          case "systemPrompt":
+            // Les consignes ajoutées (`addedInstructions`) et le reste de la configuration restent.
+            agent.configuration = {
+              ...installe.configuration,
+              systemPrompt: apres ?? "",
+            };
+            break;
+          case "title":
+            profil.title = apres ?? "";
+            break;
+          case "roleDescription":
+            profil.roleDescription = apres ?? "";
+            break;
+          case "avatarSeed":
+            profil.avatarSeed = apres ?? "";
+            break;
+          case "tool":
+            if (partie.cle === null || isAlwaysOn(partie.cle)) break;
+            if (apres !== null) await accorder(agentId, "mcp", partie.cle);
+            else await retirer(agentId, "mcp", partie.cle);
+            break;
+          case "skill":
+            if (partie.cle === null) break;
+            if (apres !== null) {
+              await ecrireCompetence(partie.cle);
+              await accorder(agentId, "skill", partie.cle);
+            } else await retirer(agentId, "skill", partie.cle);
+            break;
+          case "canAsk": {
+            const cible =
+              partie.cle === null ? undefined : parPlace.get(partie.cle);
+            if (!cible) break;
+            if (apres !== null)
+              await accorder(agentId, HANDOFF_GRANT, cible.agentId);
+            else await retirer(agentId, HANDOFF_GRANT, cible.agentId);
+            break;
+          }
+          case "rule": {
+            if (partie.regle === null) break;
+            const cle = cleDeCible(partie.regle);
+            const ici = new Set(installe.ruleIds);
+            // Les règles de la fiche en vigueur sur cette cible, jamais une règle posée à la main.
+            aRevoquer.push(
+              ...lu.regles
+                .filter(
+                  (regle) =>
+                    ici.has(regle.id) &&
+                    regle.botId === agentId &&
+                    regle.revokedAt === null &&
+                    cleDeCible(regle) === cle,
+                )
+                .map(({ id }) => id),
+            );
+            if (apres !== null) {
+              // Revérifiée avant l'écriture : une règle de fiche ne fait que demander ou laisser faire.
+              if (
+                !(COMPORTEMENTS_DE_FICHE as readonly string[]).includes(apres)
+              )
+                throw new Error(
+                  `Refused: the rule on ${partie.regle.toolRef} would widen what people approved (${apres}). A catalogue entry may only ask or hand off.`,
+                );
+              aEcrire.push({
+                botId: agentId,
+                ...partie.regle,
+                behaviour: apres as "ask" | "hand_off",
+              });
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+      if (agent.name !== undefined || agent.configuration !== undefined)
+        await transaction
+          .update(agents)
+          .set({ ...agent, updatedAt: now })
+          .where(eq(agents.id, agentId));
+      if (Object.keys(profil).length > 0)
+        await transaction
+          .update(agentProfiles)
+          .set({ ...profil, updatedAt: now })
+          .where(eq(agentProfiles.agentId, agentId));
+    }
+
+    // Un spécialiste retiré de l'équipe reste installé, sans équipe.
+    const idsDeLInstallation = installes.map(({ agentId }) => agentId);
+    for (const membre of differentiel.membres) {
+      if (membre.statut !== "retire" || membre.agentId === null) continue;
+      const sortants = await transaction
+        .delete(pluginGrants)
+        .where(
+          and(
+            eq(pluginGrants.agentId, membre.agentId),
+            eq(pluginGrants.kind, HANDOFF_GRANT),
+            eq(pluginGrants.grantedBy, CATALOGUE_GRANT),
+            inArray(pluginGrants.ref, idsDeLInstallation),
+          ),
+        )
+        .returning({ ref: pluginGrants.ref });
+      const note = noter(membre.agentId);
+      note.appliquees.push(`${membre.key}:member`);
+      note.retires.push(
+        ...sortants.map(({ ref }) => `${HANDOFF_GRANT}:${ref}`),
+      );
+      await transaction
+        .update(catalogueInstalls)
+        .set({ installId: randomUUID(), updatedAt: now })
+        .where(eq(catalogueInstalls.agentId, membre.agentId));
+    }
+
+    // Les règles : d'abord celles que la fiche retire ou change, puis les siennes, dans cette transaction.
+    const revoquees = await revokeTeamRulesWithin(
+      transaction,
+      par.id,
+      aRevoquer,
+      contexte,
+    );
+    const ecrites =
+      aEcrire.length === 0
+        ? []
+        : await reglesDEquipe.createTeamRules(
+            par.id,
+            aEcrire,
+            undefined,
+            transaction,
+            contexte,
+          );
+
+    // La nouvelle version, le collègue tel qu'elle le livre, et ses règles.
+    const collegues: MiseAJourFaite["collegues"] = [];
+    for (const membre of differentiel.membres) {
+      if (membre.statut !== "mis_a_jour" || membre.agentId === null) continue;
+      const agentId = membre.agentId;
+      const installe = parPlace.get(membre.key);
+      const membreDeFiche = fiche.agents.find(({ key }) => key === membre.key);
+      if (!installe || !membreDeFiche) continue;
+      const revoqueesIci = new Set(revoquees);
+      await transaction
+        .update(catalogueInstalls)
+        .set({
+          version: fiche.version,
+          shipped: collegueLivre(fiche, membreDeFiche),
+          ruleIds: [
+            ...installe.ruleIds.filter((id) => !revoqueesIci.has(id)),
+            ...ecrites
+              .filter((regle) => regle.botId === agentId)
+              .map(({ id }) => id),
+          ],
+          updatedAt: now,
+        })
+        .where(eq(catalogueInstalls.agentId, agentId));
+      collegues.push({ agentId, key: membre.key, name: membre.name });
+    }
+
+    const audit = createAuditStore(transaction as unknown as Database);
+    for (const [agentId, note] of journal) {
+      const membre = differentiel.membres.find((m) => m.agentId === agentId);
+      await recordAuditEvent(audit, {
+        eventType: "bot.updated",
+        targetType: "agent",
+        targetId: agentId,
+        actorUserId: par.id,
+        payload: {
+          bot: agentId,
+          actor: par.email,
+          ...contexte,
+          member: membre?.key ?? null,
+          ...(membre?.statut === "retire" ? { change: "left_team" } : {}),
+          applied: note.appliquees,
+          kept: note.gardees,
+          grants: { added: note.accordes, removed: note.retires },
+          rules: {
+            revoked: revoquees.filter((id) =>
+              (parPlace.get(membre?.key ?? "")?.ruleIds ?? []).includes(id),
+            ),
+            created: ecrites
+              .filter((regle) => regle.botId === agentId)
+              .map(({ id }) => id),
+          },
+        },
+      });
+    }
+
+    const toutes = differentiel.membres.flatMap(({ parties }) => parties);
+    return {
+      installId: differentiel.installId,
+      entryId: fiche.id,
+      depuis: differentiel.depuis,
+      vers: differentiel.vers,
+      collegues,
+      appliquees: toutes.filter(appliquee).map(({ id }) => id),
+      gardees: toutes
+        .filter((partie) => partie.etat === "conflit" && !appliquee(partie))
+        .map(({ id }) => id),
+    };
+
+    /**
+     * Une compétence que la fiche ajoute et que ce déploiement n'a pas : écrite comme à
+     * l'installation, une compétence du déploiement (`yours`). Une compétence qui existe déjà n'est
+     * jamais réécrite : un administrateur a pu la modifier.
+     */
+    async function ecrireCompetence(slug: string) {
+      if (!lu.competencesAEcrire.has(slug)) return;
+      const competence = fiche.skills.find((s) => s.slug === slug);
+      if (!competence) return;
+      const [ecrite] = await transaction
+        .insert(skillTable)
+        .values({
+          id: competence.slug,
+          ownerUserId: null,
+          slug: competence.slug,
+          title: competence.title,
+          summary: competence.summary,
+          instructions: competence.instructions,
+          origin: "yours",
+          installedBy: par.email,
+        })
+        .onConflictDoNothing()
+        .returning({ id: skillTable.id });
+      // Écrite entre l'affichage et maintenant par quelqu'un d'autre : rien n'est donné à sa place.
+      if (!ecrite) throw new CatalogueRefus("catalogue.update_changed", 409);
+      lu.competencesAEcrire.delete(slug);
+      if (competence.tools.length > 0)
+        await transaction.insert(skillTools).values(
+          competence.tools.map((ref) => ({
+            skillId: ecrite.id,
+            ref,
+            declaredBy: null,
+          })),
+        );
+    }
+  }
+}

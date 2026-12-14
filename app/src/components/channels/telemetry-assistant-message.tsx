@@ -17,6 +17,7 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
@@ -69,7 +70,7 @@ function ResultMarkdownRenderer(
   return (
     <div ref={ref}>
       <Streamdown
-        className={props.className}
+        className={cn("conversation-reply", props.className)}
         components={markdownComponents}
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}

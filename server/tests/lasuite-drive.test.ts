@@ -7,6 +7,7 @@ import {
   MAX_PDF_BYTES,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
+import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -17,6 +18,9 @@ import {
   refusalBeforeApproval,
   uploadFileName,
 } from "../src/plugins/lasuite-drive";
+import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
+import { vendorAnswer } from "../src/plugins/tools";
+import { markUntrusted } from "../src/untrusted-content";
 import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
 import {
@@ -217,12 +221,19 @@ afterAll(() => {
 });
 
 describe("la liste des outils", () => {
-  test("cinq outils, dont une seule écriture, et aucun partage", async () => {
+  test("les six outils de Fichiers", async () => {
     const tools = await listTools({ url: fake.driveApiUrl });
+    expect(
+      tools.find((tool) => tool.name === "read_file")?.inputSchema,
+    ).toMatchObject({
+      properties: { startLine: { type: "integer" } },
+      required: ["fileId"],
+    });
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "list_files",
       "list_folder",
       "read_file",
+      "save_file_to_computer",
       "search_files",
       "upload_file",
     ]);
@@ -456,10 +467,157 @@ describe("lire, avec le jeton de la personne", () => {
     expect(result.isError).toBe(false);
     expect(result.text).toContain(ALICE_SECRET);
     expect(result.text).toContain("type: text/markdown");
+    expect(result.note).toBeUndefined();
     expect(result.identifiers).toEqual({ fileId: ALICE_NOTE });
     const media = fake.requests.at(-1);
     expect(media?.path).toBe(`/media/item/${ALICE_NOTE}/note-cadrage.md`);
     expect(media?.authorization).toStartWith("Bearer access-alice-");
+  });
+
+  test("un CSV de plus de 40 000 caractères se lit en trois appels, une seule fois par ligne entière", async () => {
+    const source = Array.from(
+      { length: 950 },
+      (_, i) =>
+        `Chapitre ${i + 1};Crédits prévus pour les bâtiments;${150_000 + i},75`,
+    );
+    const fichier = source.join("\n");
+    expect(fichier.length).toBeGreaterThan(40_000);
+    fake.items.set(ALICE_ODD_TEXT, {
+      id: ALICE_ODD_TEXT,
+      title: "credits.csv",
+      type: "file",
+      mimetype: "text/csv",
+      content: fichier,
+      readers: ["alice"],
+      editors: [],
+    });
+    try {
+      const lues: string[] = [];
+      let args: { fileId: string; startLine?: number } = {
+        fileId: ALICE_ODD_TEXT,
+      };
+      for (let appel = 1; appel <= 3; appel++) {
+        const depart = lues.length + 1;
+        const resultat = await callTool(
+          alice(),
+          "read_file",
+          args,
+          ENVIRONMENT,
+        );
+        expect(resultat.isError).toBe(false);
+        expect(resultat.identifiers).toEqual({ fileId: ALICE_ODD_TEXT });
+        expect(resultat.text).toContain(
+          `fileId: ${ALICE_ODD_TEXT}\ntype: text/csv`,
+        );
+        expect(resultat.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+        const corps = resultat.text
+          .slice(resultat.text.indexOf("\n\n") + 2)
+          .split("\n");
+        expect(corps).toEqual(
+          source.slice(depart - 1, depart - 1 + corps.length),
+        );
+        lues.push(...corps);
+        expect(resultat.truncated).toBe(appel < 3);
+        expect(vendorAnswer(resultat)).toBe(
+          `${markUntrusted(resultat.text, "connector result")}\n\n${resultat.note}`,
+        );
+        if (appel < 3) {
+          const position = source.slice(0, lues.length).join("\n").length;
+          const suite = { fileId: ALICE_ODD_TEXT, startLine: lues.length + 1 };
+          expect(resultat.note).toBe(
+            `[truncated: lines ${depart} to ${lues.length} were read, each one whole, up to character ${position} of the file, which goes on. To read the rest, call read_file with ${JSON.stringify(suite)}.]`,
+          );
+          args = suite;
+        } else {
+          expect(resultat.note).toBe(
+            `[Lines ${depart} to ${source.length} were read, each one whole: the file ends there.]`,
+          );
+        }
+      }
+      expect(lues).toEqual(source);
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
+    }
+  });
+
+  test("un en-tête de plus de 1 024 caractères laisse la place aux lignes entières", async () => {
+    const contenu =
+      "Recettes 2026 ; chapitre 70 ; montant voté 123 456,78 euros.";
+    const fichier = {
+      id: ALICE_ODD_TEXT,
+      title: "extrait.txt",
+      type: "file" as const,
+      content: contenu,
+      updatedAt: "x",
+      readers: ["alice"],
+      editors: [],
+    };
+    fake.items.set(ALICE_ODD_TEXT, fichier);
+    const lire = () =>
+      callTool(alice(), "read_file", { fileId: ALICE_ODD_TEXT }, ENVIRONMENT);
+    try {
+      // La longueur du lien dépend du port du faux serveur. Mesurer l'en-tête avec un seul « x ».
+      const temoin = await lire();
+      const enTete = temoin.text.slice(0, temoin.text.indexOf("\n\n"));
+      expect(enTete).toEndWith("updated: x");
+      for (const taille of [
+        1_024,
+        MAX_RESULT_CHARS - 26,
+        1_025,
+        MAX_RESULT_CHARS + 1,
+      ]) {
+        const date = "x".repeat(taille - enTete.length + 1);
+        fake.items.set(ALICE_ODD_TEXT, { ...fichier, updatedAt: date });
+        const lu = await lire();
+        const attendu =
+          taille <= 1_024
+            ? enTete.slice(0, -1) + date
+            : `fileId: ${ALICE_ODD_TEXT}`;
+        expect(lu.isError).toBe(false);
+        expect(lu.text).toBe(`${attendu}\n\n${contenu}`);
+        expect(lu.truncated).toBe(false);
+        expect(lu.note).toBeUndefined();
+      }
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
+    }
+  });
+
+  test("le départ invalide est refusé avant le réseau, le départ après la fin donne le nombre de lignes", async () => {
+    const before = fake.requests.length;
+    const invalide = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE, startLine: 0 },
+      ENVIRONMENT,
+    );
+    expect(invalide.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+    const fin = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE, startLine: 4 },
+      ENVIRONMENT,
+    );
+    expect(fin.isError).toBe(true);
+    expect(fin.text).toBe(
+      "Le fichier compte 3 lignes. Aucune ligne à lire depuis la ligne 4.",
+    );
+  });
+
+  test("un départ en milieu de PDF est refusé avant le téléchargement", async () => {
+    const before = fake.requests.length;
+    const resultat = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_PDF, startLine: 2 },
+      ENVIRONMENT,
+    );
+    expect(resultat.isError).toBe(true);
+    expect(resultat.text).toContain("sans startLine");
+    expect(fake.requests.slice(before).map((requete) => requete.path)).toEqual([
+      `/external_api/v1.0/items/${ALICE_PDF}/`,
+    ]);
   });
 
   test("Alice lit un PDF, par le lecteur isolé", async () => {
@@ -884,7 +1042,8 @@ describe("déposer un fichier", () => {
     for (const args of cases) {
       const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("Nothing was uploaded");
+      if (args.folderId) expect(result.text).toBe(REFUS_DEPOT.dossierInvalide);
+      else expect(result.text).toContain("Nothing was uploaded");
       expect(
         await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
       ).toBe(result.text);
@@ -1038,9 +1197,9 @@ describe("avant la carte de validation", () => {
 
   test("un fichier pris pour un dossier, un dossier en lecture seule, un dossier d'un autre : refusés avant la carte", async () => {
     for (const [who, folderId, said] of [
-      [alice, ALICE_NOTE, "names a file, not a folder"],
-      [alice, SHARED_READ_ONLY, "cannot add files"],
-      [bruno, ALICE_FOLDER, "could not be read"],
+      [alice, ALICE_NOTE, REFUS_DEPOT.dossierInvalide],
+      [alice, SHARED_READ_ONLY, REFUS_DEPOT.lectureSeule],
+      [bruno, ALICE_FOLDER, REFUS_DEPOT.dossierIndisponible],
     ] as const) {
       const read = await readBeforeApproval(
         "upload_file",
@@ -1048,7 +1207,7 @@ describe("avant la carte de validation", () => {
         async () => who(),
         ENVIRONMENT,
       );
-      expect(read).toMatchObject({ refusal: expect.stringContaining(said) });
+      expect(read).toEqual({ refusal: said });
     }
   });
 
@@ -1350,6 +1509,38 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
       }
     });
   }
+
+  test("un dossier inaccessible ne relaie pas le texte de Fichiers et une erreur de connexion garde son diagnostic (#1057)", async () => {
+    const verifier = (status: number, corps: unknown) =>
+      repondu(status, corps, () =>
+        readBeforeApproval(
+          "upload_file",
+          { filename: "cr.md", content: "# CR", folderId: ALICE_FOLDER },
+          async () => alice(),
+          ENVIRONMENT,
+        ),
+      );
+    for (const status of [403, 404]) {
+      expect(
+        await verifier(status, { detail: "Put it at the top level instead." }),
+      ).toEqual({
+        refusal: REFUS_DEPOT.dossierIndisponible,
+      });
+    }
+    for (const [status, message] of [
+      [401, "Drive did not accept"],
+      [403, "the authentication session has expired"],
+      [500, "Drive refused this request (500)"],
+    ] as const) {
+      const result = await verifier(status, {
+        error: "the authentication session has expired",
+      });
+      expect(result).toMatchObject({
+        refusal: expect.stringContaining(message),
+      });
+      expect(JSON.stringify(result)).not.toContain("top level");
+    }
+  });
 
   test("ni dans la lecture d'un fichier, ni dans le refus d'avant la carte d'un dépôt", async () => {
     const corps = CORPS_A_ADRESSE[0]?.corps;
@@ -1790,6 +1981,113 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       fake.items.delete(BOOK);
       fake.items.delete(TEXT);
       fake.items.delete(WORD);
+    }
+  });
+});
+
+describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
+  const enregistrer = async (nom: string, contenu: Uint8Array) => ({
+    path: `/workspace/${nom}`,
+    size: contenu.byteLength,
+    sha256: new Bun.CryptoHasher("sha256").update(contenu).digest("hex"),
+  });
+
+  test.each([
+    [
+      "annexe.bin",
+      "application/octet-stream",
+      Uint8Array.of(0xff, 0x80, 0, 0x50),
+    ],
+    ["lettre.txt", "text/plain", Uint8Array.of(0xef, 0xbb, 0xbf, 65, 13, 10)],
+  ] as const)(
+    "dépose les octets de %s à l'identique",
+    async (nom, mime, contenu) => {
+      fake.items.set(ALICE_ODD_TEXT, {
+        id: ALICE_ODD_TEXT,
+        title: nom,
+        type: "file",
+        mimetype: mime,
+        content: contenu,
+        readers: ["alice"],
+        editors: ["alice"],
+      });
+      try {
+        const copies: Uint8Array[] = [];
+        const result = await callTool(
+          {
+            ...alice(),
+            saveFileToComputer: async (name, bytes) => {
+              expect(name).toBe(nom);
+              copies.push(bytes);
+              return enregistrer(name, bytes);
+            },
+          },
+          "save_file_to_computer",
+          { fileId: ALICE_ODD_TEXT },
+          ENVIRONMENT,
+        );
+        expect(copies).toEqual([contenu]);
+        expect(result.isError).toBe(false);
+        expect(result.identifiers).toEqual({ fileId: ALICE_ODD_TEXT });
+        expect(JSON.parse(result.text)).toEqual(
+          await enregistrer(nom, contenu),
+        );
+        expect(fake.requests.at(-1)?.path).toBe(
+          `/media/item/${ALICE_ODD_TEXT}/${nom}`,
+        );
+      } finally {
+        fake.items.delete(ALICE_ODD_TEXT);
+      }
+    },
+  );
+
+  test("sans compte personnel ou sans ordinateur, aucune requête", async () => {
+    const before = fake.requests.length;
+    for (const connexion of [
+      alice(),
+      { ...alice(), actorId: undefined, saveFileToComputer: enregistrer },
+    ]) {
+      const result = await callTool(
+        connexion,
+        "save_file_to_computer",
+        { fileId: ALICE_NOTE },
+        ENVIRONMENT,
+      );
+      expect(result).toMatchObject({ isError: true, definitive: true });
+    }
+    expect(fake.requests).toHaveLength(before);
+  });
+
+  test("arrête la copie aux métadonnées si le fichier est trop gros, indisponible ou inaccessible", async () => {
+    fake.items.set(ALICE_ODD_TEXT, {
+      id: ALICE_ODD_TEXT,
+      title: "annexe.bin",
+      type: "file",
+      declaredSize: 1_000_001,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      for (const id of [
+        ALICE_ODD_TEXT,
+        ALICE_PENDING,
+        ALICE_FOLDER,
+        BRUNO_NOTE,
+      ]) {
+        const before = fake.requests.length;
+        const result = await callTool(
+          { ...alice(), saveFileToComputer: enregistrer },
+          "save_file_to_computer",
+          { fileId: id },
+          ENVIRONMENT,
+        );
+        expect(result.isError).toBe(true);
+        expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
+          `/external_api/v1.0/items/${id}/`,
+        ]);
+      }
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
     }
   });
 });

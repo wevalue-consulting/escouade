@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runForDuplicate } from "../src/agents/profile-store";
+import { CONSIGNES_AJOUTEES_INTRO } from "../src/catalogue/consignes";
 
 /**
  * What a duplicated coworker runs on.
@@ -29,6 +30,27 @@ describe("what a copy runs on", () => {
     ).toEqual({
       type: "built_in",
       configuration: { systemPrompt: "Never answer from memory." },
+    });
+  });
+
+  // Escouade (#98) : la copie d'un collègue du catalogue n'en a qu'une couche, et se comporte pareil.
+  test("puts the administration's added instructions after the entry's, as the original's prompt does", () => {
+    expect(
+      runForDuplicate(
+        {
+          type: "built_in",
+          configuration: {
+            systemPrompt: "Tu fais la veille.",
+            addedInstructions: "Cite la source.",
+          },
+        },
+        managed,
+      ),
+    ).toEqual({
+      type: "built_in",
+      configuration: {
+        systemPrompt: `Tu fais la veille.\n\n${CONSIGNES_AJOUTEES_INTRO}\n\nCite la source.`,
+      },
     });
   });
 

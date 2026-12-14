@@ -11,4 +11,7 @@ FROM oven/bun:1.4.3-slim@sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbb
 ARG FIXTURE_NAMESPACE
 ARG FIXTURE_VARIANT
 LABEL openbot.test-fixture=$FIXTURE_NAMESPACE openbot.test-variant=$FIXTURE_VARIANT
+# Escouade (#994) : comme toute image qui lance Bun, aucun rapport de plantage vers bun.report
+# (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
 CMD ["bun", "-e", "Bun.serve({port:4100,fetch(request){return new Response('',{status:new URL(request.url).pathname === '/health' ? 200 : 404})}})"]

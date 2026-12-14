@@ -8,7 +8,11 @@ import {
   type ReplacedGrant,
   refusedGrantIsRevoked,
 } from "../account-check";
-import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
+import {
+  catalogueAppRefusal,
+  catalogueEntry,
+  oauthEndpointsFor,
+} from "../catalogue";
 import {
   bindingCookieName,
   bindingCookiePath,
@@ -246,6 +250,9 @@ export function mountOAuthCallbackRoute({
 
       const entry = catalogueEntry(state.serverId);
       if (entry?.auth.kind !== "user-oauth") return context.redirect(failed);
+      // Escouade (#205) : l'exploitant a pu fermer l'application depuis le début du parcours. Le
+      // code n'est pas échangé : rien ne part chez le fournisseur, rien n'est rangé.
+      if (catalogueAppRefusal(entry)) return context.redirect(failed);
 
       const client = await store.oauthClientFor(state.serverId);
       if (!client) return context.redirect(failed);

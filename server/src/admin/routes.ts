@@ -5,6 +5,7 @@
  * on the audit trail with who made it. `GET /me` is the one read any signed-in person may make: the
  * capabilities that apply to them, so the app can hide what they may not use.
  */
+import { personError } from "@openbot/shared/person-messages";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { recordAuditEvent } from "../audit";
@@ -21,6 +22,7 @@ import {
 } from "../computer/policy-network";
 import { computerToolsRefusedOutright } from "../computer/policy-withheld";
 import { mcpServers } from "../db/schema";
+import { entreesHorsUe } from "../lieu-des-modeles";
 import { parsePageLimit } from "../paging";
 import { otelConfigured } from "../telemetry/otel";
 import {
@@ -296,6 +298,26 @@ export function createEnterpriseAdminRoutes(
         { error: parsed.error.issues[0]?.message ?? "Invalid value." },
         400,
       );
+    }
+    /*
+     * Escouade (#589) : avec `MODELES_EN_UE=exige`, la liste n'autorise pas un modèle servi hors de
+     * l'Union européenne, ni un modèle dont le lieu est inconnu, celui d'un collègue IA distant par
+     * exemple. Toute la liste est relue, pour qu'une entrée enregistrée avant l'exigence ne passe
+     * pas au prochain enregistrement.
+     */
+    if (key === "modelAllowlist") {
+      const refusees = entreesHorsUe(
+        (parsed.data as EnterpriseSettings["modelAllowlist"]).models,
+        controls.deps.env ?? process.env,
+      );
+      if (refusees.length > 0)
+        return context.json(
+          personError("models.outside_eu", {
+            models: refusees.join(", "),
+            count: refusees.length,
+          }),
+          409,
+        );
     }
     // Requiring SSO with nothing to sign in through leaves only the break-glass addresses able to.
     if (

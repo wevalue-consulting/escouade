@@ -7,9 +7,10 @@
  * retiré, avec son code (voir `runtimeCapabilities`).
  */
 
+import { elide } from "@openbot/shared/elision";
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
-import { DEFAULT_PRODUCT_NAME, elide } from "@openbot/shared/product-name";
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import {
   addressesBeyondThisMachine,
   deploymentAddresses,
@@ -34,9 +35,23 @@ import {
 } from "./dictation/config";
 import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
+import {
+  type CleDeFonctionNonRetenue,
+  clesRouvertes,
+} from "./fonctions-non-retenues";
 import { declareServices } from "./identity/service-declaration";
-import { modelKeyWithoutAddress } from "./model-address";
+import {
+  refusDeLaListeHorsUe,
+  refusDesModelesHorsUe,
+} from "./lieu-des-modeles";
+import {
+  lireReglagesRappelParSens,
+  type ReglagesRappelParSens,
+} from "./memory/rappel-par-sens";
+import { malformedModelAddress, modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
+import { gristSetupCause } from "./plugins/catalogue";
+import { gristRequested } from "./plugins/grist-config";
 import { searxngAddressProblem } from "./plugins/searxng-address";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
@@ -244,6 +259,12 @@ export type DeploymentConfig = {
    * Switching either off stops new defaults and leaves every existing row as it is.
    */
   memoryDefaults: { sources: boolean; research: boolean };
+  /**
+   * Escouade (#8) : le rappel par sens des mémoires (`memory/rappel-par-sens.ts`). Actif par défaut,
+   * il n'appelle que l'adresse et la clé des modèles ; `MEMOIRE_RAPPEL_PAR_SENS=coupe` le coupe, et
+   * toute autre valeur que `actif` ou `coupe` refuse le démarrage.
+   */
+  memoireRappelParSens: ReglagesRappelParSens;
   /** Audio configuration is independent of agent model providers. */
   transcription?: TranscriptionConfig;
   /**
@@ -368,6 +389,12 @@ export type DeploymentConfig = {
    * deployment does not acquire it without being asked.
    */
   agentStallTimeoutMs: number;
+  /** Silence du modèle intégré pendant une demande du navigateur, hors outils. Zéro désactive la limite. */
+  modelStallTimeoutMs: number;
+  /** Temps cumulé attendu du modèle pendant un tour du navigateur. Zéro désactive la limite. */
+  modelTurnTimeoutMs: number;
+  /** Attente cumulée des consultations nommées du tour du navigateur. Zéro désactive la limite. */
+  consultationTurnTimeoutMs: number;
   /**
    * How many days of audit trail this deployment keeps, or undefined to keep everything.
    *
@@ -387,6 +414,9 @@ export type DeploymentConfig = {
    *
    * True only when no identity provider is configured. See auth/dev-actor.ts for what stops this
    * reaching somewhere other people can get to.
+   *
+   * Escouade (#496) : ni aucune autorité d'organisation. La règle est `modeUnePersonne`, que l'image
+   * tout-en-un lit aussi pour séparer les dossiers des collègues IA.
    */
   singleUser: boolean;
   /**
@@ -431,12 +461,31 @@ export type DeploymentConfig = {
    * Escouade : fermé par défaut, ouvert par OPENBOT_GENERATIVE_UI=true seul (voir
    * `generativeUiEnabled`).
    *
-   * What it runs is sandboxed by the SDK, in an iframe with no same-origin access to this app, so a
-   * generated interface reaches this deployment's data only through what the host hands it. This
-   * deployment hands it nothing. It can load libraries from a CDN, which is the part a deployment
-   * that must not reach the public internet from a browser tab needs to weigh.
+   * Escouade (#490) : cet interrupteur n'ouvre plus que les interfaces A2UI (`render_ui`), dessinées
+   * par le catalogue d'Escouade : aucune ne charge une adresse écrite par le modèle (médias en texte,
+   * #433 ; fonds `url(…)` retirés, #463). L'interface écrite en HTML a le sien, `generativeHtml`.
    */
   generativeUi: boolean;
+  /**
+   * Escouade (#490) : si un collègue IA peut aussi répondre par une interface qu'il écrit en HTML, CSS
+   * et JavaScript (`generateSandboxedUi`, l'« Open Generative UI » du SDK).
+   *
+   * What it runs is sandboxed by the SDK, in an iframe with no same-origin access to this app, so a
+   * generated interface reaches this deployment's data only through what the host hands it. This
+   * deployment hands it nothing.
+   *
+   * SON PROPRE INTERRUPTEUR, FERMÉ. Le cadre (`sandbox="allow-scripts"`) charge ce que le HTML
+   * demande : une bibliothèque d'un CDN public, une image, une police, un `fetch`, un cadre, une
+   * navigation… vers une adresse que le modèle a écrite, chaîne de requête comprise. Une politique de
+   * sécurité du contenu posée dans le cadre arrêterait les ressources, pas la navigation du cadre
+   * lui-même, que seule la politique de la page de l'application règle (`frame-src`) ; l'application
+   * n'en impose aucune. Mesuré dans Chromium (`app/tests/images-exterieures-navigateur.test.tsx`).
+   *
+   * Ouvert seulement par OPENBOT_GENERATIVE_UI_HTML=true avec OPENBOT_GENERATIVE_UI=true (voir
+   * `generativeHtmlEnabled`). Projeté sur /api/capabilities, comme `generativeUi` : le navigateur
+   * tient la moitié de cette capacité.
+   */
+  generativeHtml: boolean;
   /**
    * Escouade (#110) : si le composeur peut dicter sans fournisseur de transcription, avec la
    * reconnaissance vocale du navigateur (Web Speech API) ou celle de la fenêtre OpenBot Desktop.
@@ -450,6 +499,12 @@ export type DeploymentConfig = {
    * l'amont, mais `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
    */
   browserDictation: boolean;
+  /**
+   * Escouade (#206) : les fonctions d'OpenBot non retenues que l'exploitant a rouvertes, par leur
+   * clé, lues de OPENBOT_UPSTREAM_FEATURES (`fonctions-non-retenues.ts`). Projeté sur
+   * /api/capabilities. Une clé inconnue refuse le démarrage.
+   */
+  upstreamFeatures: CleDeFonctionNonRetenue[];
   /**
    * Escouade (#132) : la valeur de « Vigilance renforcée » (`approval_preferences.enabled`) pour une
    * personne qui n'a pas de ligne, dans les deux éditions. Lue de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT
@@ -1738,6 +1793,21 @@ function generativeUiEnabled(environment: Environment): boolean {
 }
 
 /**
+ * Escouade (#490) : l'interface écrite en HTML par le modèle, séparée de l'interrupteur des
+ * interfaces A2UI pour ne pas s'ouvrir avec lui (DeploymentConfig.generativeHtml).
+ *
+ * Deux `true` écrits par l'exploitant : OPENBOT_GENERATIVE_UI_HTML, et OPENBOT_GENERATIVE_UI, dont
+ * elle reste une sorte. Toute autre valeur la laisse fermée, comme pour OPENBOT_GENERATIVE_UI ;
+ * `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
+ */
+function generativeHtmlEnabled(environment: Environment): boolean {
+  return (
+    generativeUiEnabled(environment) &&
+    optional(environment, "OPENBOT_GENERATIVE_UI_HTML") === "true"
+  );
+}
+
+/**
  * Escouade (#110) : la dictée du navigateur, sans fournisseur de transcription.
  *
  * Sans variable, ouverte : c'est le comportement de l'amont, que garde un `loadConfig` appelé seul.
@@ -1789,6 +1859,25 @@ function auditRetentionDays(environment: Environment): number | undefined {
     );
   }
   return days;
+}
+
+function modelTimeoutMs(
+  environment: Environment,
+  name:
+    | "MODEL_STALL_TIMEOUT_MS"
+    | "MODEL_TURN_TIMEOUT_MS"
+    | "CONSULTATION_TURN_TIMEOUT_MS",
+  fallback: number,
+): number {
+  const raw = optional(environment, name);
+  if (!raw) return fallback;
+  const ms = Number(raw);
+  // Au-delà, setTimeout ramène la durée à une milliseconde.
+  if (!Number.isInteger(ms) || ms < 0 || ms > 2_147_483_647)
+    throw new Error(
+      `${name} must be a whole number of milliseconds between 0 and 2147483647`,
+    );
+  return ms;
 }
 
 function agentStallTimeoutMs(environment: Environment): number {
@@ -1844,9 +1933,17 @@ function serverPort(environment: Environment): number {
   return port ?? serverPort ?? DEFAULT_PORT;
 }
 
-export function loadConfig(
-  environment: Environment = process.env,
-): DeploymentConfig {
+/**
+ * Escouade (#496) : qui fait se connecter les personnes. Les fournisseurs d'identité de cette instance
+ * (`auth`), et l'autorité d'organisation (`OPENBOT_ORGANIZATION_AUTH_URL`), qui confie la connexion au
+ * serveur de l'organisation. Chacun refuse ici ce qu'il refuse au démarrage. Lu par
+ * {@link loadConfig} et par {@link modeUnePersonne}, de la même façon.
+ */
+function identityFrom(environment: Environment): {
+  google: OAuthClient | undefined;
+  auth: AuthConfig | undefined;
+  organizationAuthUrl: string | undefined;
+} {
   const google = oauthClient(environment, "GOOGLE");
   const auth = authConfig(environment, google);
   const organizationAuthValue = optional(
@@ -1856,6 +1953,55 @@ export function loadConfig(
   const organizationAuthUrl = organizationAuthValue
     ? organizationAuthority(organizationAuthValue)
     : undefined;
+  return { google, auth, organizationAuthUrl };
+}
+
+/**
+ * Escouade (#496) : la règle « une personne seule, sans connexion » (`config.singleUser`). Plusieurs
+ * personnes peuvent se connecter dès qu'une autorité d'organisation ou un fournisseur d'identité est
+ * configuré.
+ *
+ * The authority short-circuits this, and that ordering is load-bearing: a white-label deployment
+ * naming an external authority lets it win, and `singleUserAllowed` is never reached and so cannot
+ * refuse a combination that already resolves.
+ */
+function singleUserFrom(
+  environment: Environment,
+  identity: Pick<
+    ReturnType<typeof identityFrom>,
+    "auth" | "organizationAuthUrl"
+  >,
+): boolean {
+  return (
+    !identity.organizationAuthUrl &&
+    singleUserAllowed(
+      environment,
+      configuredAuthProviders(identity.auth).length > 0,
+    )
+  );
+}
+
+/**
+ * Escouade (#496) : ce que {@link loadConfig} décide pour `singleUser`, sans lire le reste de la
+ * configuration : la même lecture de l'identité, la même règle. L'image tout-en-un la lit avant de
+ * démarrer l'ordinateur, pour savoir si elle sépare les dossiers des collègues IA
+ * (`server/scripts/mode-une-personne.ts`, `docker/s6/scripts/separate-workspaces.sh`).
+ *
+ * Lève quand le serveur refuserait de démarrer pour son identité : un fournisseur à moitié configuré,
+ * une autorité d'organisation illisible, aucune connexion sans `OPENBOT_SINGLE_USER=true`, une
+ * personne seule sur une adresse publique. Qui ne peut pas lire la décision compte plusieurs
+ * personnes.
+ */
+export function modeUnePersonne(
+  environment: Environment = process.env,
+): boolean {
+  return singleUserFrom(environment, identityFrom(environment));
+}
+
+export function loadConfig(
+  environment: Environment = process.env,
+): DeploymentConfig {
+  const { google, auth, organizationAuthUrl } = identityFrom(environment);
   /*
    * Escouade (#633) : une liste d'adresses que cette instance ne lit pas ne tiendrait rien en
    * paraissant tenir : refusée. Lue sur la variable elle-même, pas sur `auth`, qui n'existe pas sans
@@ -1907,6 +2053,10 @@ export function loadConfig(
    */
   const modelKeyRefusal = modelKeyWithoutAddress(environment);
   if (modelKeyRefusal) throw new Error(modelKeyRefusal);
+  // Escouade (#486) : une adresse d'Anthropic ou de Google écrite sans hôte refuse aussi le
+  // démarrage, clé ou pas clé : les harnais la reçoivent telle quelle.
+  const malformedAddress = malformedModelAddress(environment);
+  if (malformedAddress) throw new Error(malformedAddress);
   const workerSharedSecret = optional(environment, "WORKER_SHARED_SECRET");
   const deploymentKey = keyEncryptionKey(environment);
   const webBotAuth = webBotAuthFromEnv(environment, {
@@ -1952,23 +2102,31 @@ export function loadConfig(
         optional(environment, "OPENBOT_PROACTIVE_DEFAULTS") ?? "",
       ),
     },
+    memoireRappelParSens: lireReglagesRappelParSens(environment),
     agentStallTimeoutMs: agentStallTimeoutMs(environment),
+    modelStallTimeoutMs: modelTimeoutMs(
+      environment,
+      "MODEL_STALL_TIMEOUT_MS",
+      60_000,
+    ),
+    modelTurnTimeoutMs: modelTimeoutMs(environment, "MODEL_TURN_TIMEOUT_MS", 0),
+    consultationTurnTimeoutMs: modelTimeoutMs(
+      environment,
+      "CONSULTATION_TURN_TIMEOUT_MS",
+      0,
+    ),
     auditRetentionDays: auditRetentionDays(environment),
     oauth: { google },
     auth,
     ...(organizationAuthUrl ? { organizationAuthUrl } : {}),
-    /*
-     * The authority short-circuits this, and that ordering is load-bearing: a white-label
-     * deployment naming an external authority lets it win, and `singleUserAllowed` is never
-     * reached and so cannot refuse a combination that already resolves.
-     */
-    singleUser:
-      !organizationAuthUrl &&
-      singleUserAllowed(environment, configuredAuthProviders(auth).length > 0),
+    // Escouade (#496) : la règle que lit aussi l'image tout-en-un (`modeUnePersonne`).
+    singleUser: singleUserFrom(environment, { auth, organizationAuthUrl }),
     edition,
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
+    generativeHtml: generativeHtmlEnabled(environment),
     browserDictation: browserDictationEnabled(environment),
+    upstreamFeatures: clesRouvertes(environment),
     askBeforeChangesDefault: askBeforeChangesDefault(environment),
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }
@@ -1982,6 +2140,22 @@ export function loadConfig(
       : {}),
     ...(workerSharedSecret ? { workerSharedSecret } : {}),
   };
+  /*
+   * Escouade (#589) : avec `MODELES_EN_UE=exige`, une adresse de modèle écrite qui n'est servie ni
+   * dans l'Union européenne ni sur l'instance refuse le démarrage, chacune nommée avec ce qu'il faut
+   * faire. La liste fixée par `MODEL_ALLOWLIST` suit la même règle, là où elle a un effet. Lu une
+   * fois le reste lu, pour qu'une adresse mal écrite soit dite par son propre refus d'abord. Voir
+   * `lieu-des-modeles.ts`.
+   */
+  const modelesHorsUe = refusDesModelesHorsUe(environment);
+  if (modelesHorsUe) throw new Error(modelesHorsUe);
+  if (!loaded.singleUser && loaded.modelAllowlist) {
+    const listeHorsUe = refusDeLaListeHorsUe(
+      loaded.modelAllowlist,
+      environment,
+    );
+    if (listeHorsUe) throw new Error(listeHorsUe);
+  }
   // Read once the rest has been, so a deployment missing something more basic is told that first.
   const config: DeploymentConfig = {
     ...loaded,
@@ -2006,6 +2180,9 @@ export function loadConfig(
  */
 export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez ${DEFAULT_PRODUCT_NAME}.`;
 
+const SHARED_COMPUTER_SERVICES_REFUSAL =
+  "Cette instance déclare des services dans OPENBOT_SERVICES. L'ordinateur partagé est refusé, même avec OPENBOT_SHARED_COMPUTER=true. Configurez COMPUTER_SUPERVISOR_URL pour donner un ordinateur à chaque personne, ou retirez AGENT_COMPUTER_URL pour démarrer sans ordinateur.";
+
 /**
  * Escouade (#180, spec 08 §8, question 5 tranchée : (a)) : un seul ordinateur pour plusieurs
  * personnes refuse le démarrage, sauf acceptation écrite.
@@ -2016,10 +2193,9 @@ export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter
  * personnes peuvent se connecter dès que le mode mono-utilisateur est éteint, c'est-à-dire dès qu'un
  * fournisseur d'identité ou une autorité d'organisation est configuré.
  *
- * `OPENBOT_SHARED_COMPUTER=true`, et seulement cette valeur, accepte ce partage en connaissance de
- * cause. Le nom proposé par la spec est gardé : il suit le préfixe `OPENBOT_` des autres variables du
- * serveur, gardé en v1 (décision 4 de #170). Le superviseur l'emporte quand les deux adresses sont
- * posées (`computerConfig`) : ce déploiement donne un ordinateur à chaque personne, et démarre.
+ * En mode historique, `OPENBOT_SHARED_COMPUTER=true` accepte ce partage en connaissance de cause.
+ * Dès qu'un service est nommé, le partage est refusé (#627). Le superviseur l'emporte quand les
+ * deux adresses sont posées (`computerConfig`) : il donne un ordinateur à chaque personne.
  *
  * La phrase ne cite plus `COMPUTER_SANDBOX_NAMESPACE`, que l'issue nommait : les ordinateurs en
  * Sandbox sont retirés (#303) et refusent eux-mêmes le démarrage.
@@ -2028,8 +2204,15 @@ function refuseSharedComputerForSeveral(
   environment: Environment,
   config: Pick<DeploymentConfig, "singleUser" | "computer">,
 ): void {
-  if (config.singleUser) return;
   if (config.computer?.provider !== "shared") return;
+  const declaration = optional(environment, "OPENBOT_SERVICES");
+  if (
+    declaration &&
+    declareServices(declaration, config.singleUser).length > 0
+  ) {
+    throw new Error(SHARED_COMPUTER_SERVICES_REFUSAL);
+  }
+  if (config.singleUser) return;
   if (optional(environment, "OPENBOT_SHARED_COMPUTER") === "true") return;
   throw new Error(SHARED_COMPUTER_REFUSAL);
 }
@@ -2115,6 +2298,17 @@ function memorySourceDefaults(environment: Environment): boolean {
 /** Le serveur vérifie la déclaration avant toute ouverture de connexion. */
 export function loadServerConfig(environment: Environment = process.env) {
   const config = loadConfig(environment);
+  const services = declareServices(
+    environment.OPENBOT_SERVICES,
+    config.singleUser,
+  );
+  if (
+    (services.length || environment.LASUITE_GRIST_SERVICES?.trim()) &&
+    gristRequested(environment)
+  ) {
+    const cause = gristSetupCause(environment, services);
+    if (cause) throw new Error(cause);
+  }
   return {
     ...config,
     scimEnabled: Boolean(
@@ -2122,6 +2316,6 @@ export function loadServerConfig(environment: Environment = process.env) {
         config.auth &&
         environment.SCIM_BEARER_TOKEN?.trim(),
     ),
-    services: declareServices(environment.OPENBOT_SERVICES, config.singleUser),
+    services,
   };
 }

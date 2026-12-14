@@ -1,7 +1,10 @@
+import { GRIST_ADD, GRIST_UPDATE } from "@openbot/shared/grist-update";
+import { personError } from "@openbot/shared/person-messages";
 import {
   and,
   desc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -20,10 +23,14 @@ import {
   approvalTeamSettings,
 } from "../db/schema/approvals";
 import { channels, channelThreads } from "../db/schema/core";
-import { botTasks } from "../db/schema/tasks";
-import { personError } from "@openbot/shared/person-messages";
+import { routineRuns } from "../db/schema/coworker";
+import { groupMessages } from "../db/schema/group";
+import { responsibilityRuns } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
+import { inCheckInTask } from "../tasks/check-in-thread";
+import { verifiedAddScope } from "./grist-add";
+import { gristModeChanged, unverifiedGristHistory } from "./grist-update";
 import {
   type ApprovalAction,
   ApprovalNotFoundError,
@@ -31,8 +38,12 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalRuleAuthoring,
+  type ApprovalRuleInput,
   type ApprovalStore,
   type ApprovalTeamSettings,
+  type ApprovalTransaction,
+  maskSecretsInText,
   offersStandingRule,
   SERVED_LIKE_LIMIT,
   targetSubject,
@@ -84,6 +95,7 @@ export function createApprovalStore(
   options: {
     /** « Vigilance renforcée » pour qui n'a pas de ligne (`DeploymentConfig.askBeforeChangesDefault`). */
     askBeforeChangesDefault?: boolean;
+    servicesEnabled?: boolean;
   } = {},
 ): ApprovalStore {
   const askBeforeChanges = options.askBeforeChangesDefault === true;
@@ -162,18 +174,22 @@ export function createApprovalStore(
         .orderBy(desc(approvalRequests.createdAt))
         .limit(SERVED_LIKE_LIMIT);
     },
-    async open(action) {
+    async open(action, replacesGristRequestId, retrait) {
+      // Une consultation ne demande jamais de décision à la personne. Son arrêt peut
+      // précéder cette transaction, même si le retrait a déjà parcouru les demandes.
+      // Conserver la trace directement retirée, sans instant où elle serait décidable.
       return database.transaction(async (tx) => {
         // A request the policy gate opened was opened because something asked for the person; a
         // saved "always" rule was already weighed there and must not approve it behind that.
-        const [rule] = action.policy
-          ? []
-          : await tx
-              .select()
-              .from(approvalRules)
-              .where(ruleScope(action))
-              .limit(1);
-        await tx
+        const [rule] =
+          retrait || action.policy
+            ? []
+            : await tx
+                .select()
+                .from(approvalRules)
+                .where(ruleScope(action))
+                .limit(1);
+        const [opened] = await tx
           .insert(approvalRequests)
           .values({
             id: crypto.randomUUID(),
@@ -182,11 +198,32 @@ export function createApprovalStore(
             toolCallId: action.toolCallId,
             actionDigest: action.actionDigest,
             action,
-            status: rule ? "approved" : "pending",
+            status: retrait ? "denied" : rule ? "approved" : "pending",
             decision: rule ? "allow_always" : null,
-            decidedAt: rule ? sql`now()` : null,
+            decidedAt: retrait || rule ? sql`now()` : null,
+            ...(retrait
+              ? { result: { content: retrait, error: retrait } }
+              : {}),
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ id: approvalRequests.id });
+        // Une seule trace, même si deux ouvertures du même appel se chevauchent.
+        if (opened && retrait)
+          await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+            eventType: "approval.withdrawn",
+            targetType: "approval",
+            targetId: opened.id,
+            actorUserId: action.actorId,
+            initiator: action.continuation?.initiator,
+            payload: {
+              bot: action.botId,
+              tool: action.toolRef,
+              reason: retrait,
+              ...chaineDe(action),
+            },
+          });
+        if (opened && replacesGristRequestId)
+          await replaceLegacyGristUpdate(tx, action, replacesGristRequestId);
         const [row] = await tx
           .select()
           .from(approvalRequests)
@@ -199,7 +236,18 @@ export function createApprovalStore(
           )
           .limit(1);
         if (!row) throw new ApprovalNotFoundError();
-        if (row.actionDigest !== action.actionDigest)
+        if (
+          row.action.gristClosedByOperator !== undefined ||
+          row.actionDigest !== action.actionDigest ||
+          (action.toolRef === GRIST_ADD &&
+            (!verifiedAddScope(row.action) ||
+              row.action.actionDigest !== action.actionDigest ||
+              row.action.threadId !== action.threadId ||
+              row.action.sourceThreadId !== action.sourceThreadId)) ||
+          gristModeChanged(row.action, action) ||
+          (row.action.toolRef === GRIST_UPDATE &&
+            unverifiedGristHistory(row.status, row.action))
+        )
           throw new ApprovalRefusedError(
             personError("approval.action_changed"),
           );
@@ -218,6 +266,19 @@ export function createApprovalStore(
         if (request.status !== "pending")
           throw new ApprovalRefusedError(
             personError("approval.already_decided"),
+          );
+        // Un onglet resté ouvert avant la mise à jour ne peut plus décider
+        // d'une proposition dont l'organisation est invérifiable.
+        if (
+          (request.action.toolRef === GRIST_UPDATE &&
+            Boolean(options.servicesEnabled) !==
+              (request.action.gristOrganizationId !== undefined)) ||
+          (request.action.toolRef === GRIST_ADD &&
+            verifiedAddScope(request.action)?.mode !==
+              (options.servicesEnabled ? "services" : "instance"))
+        )
+          throw new ApprovalRefusedError(
+            personError("approval.no_longer_available"),
           );
         const handOff = request.action.policy?.behaviour === "hand_off";
         if (handOff && decision !== "handled" && decision !== "deny")
@@ -290,7 +351,12 @@ export function createApprovalStore(
             decision,
             bot: request.action.botId,
             tool: request.action.toolRef,
-            scope: request.action.scope,
+            /*
+             * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour
+             * un fichier, c'est le dossier de son chemin, que la carte masque dans le chemin. La règle
+             * ou l'accord enregistré plus haut garde la portée entière : c'est sa clé.
+             */
+            scope: maskSecretsInText(request.action.scope),
             ...targetSubject(request.action.target),
             // Escouade (#83) : la décision reste dans la chaîne de la demande qui l'a demandée.
             ...chaineDe(request.action),
@@ -336,7 +402,10 @@ export function createApprovalStore(
           throw new ApprovalRefusedError(
             personError("approval.action_changed"),
           );
-        if (request.status !== "approved") return false;
+        // #1095 : le refus peut déjà être enregistré alors que la reprise
+        // continue le fil. Vérifier les deux sous le verrou de la demande.
+        if (request.status !== "approved" || request.result !== null)
+          return false;
         if (request.decision === "allow_always") {
           const [rule] = await tx
             .select()
@@ -394,11 +463,19 @@ export function createApprovalStore(
         return "claimed";
       });
     },
-    async saveResult(owner, id, result) {
+    async saveResult(owner, id, result, expectedStatus) {
       const rows = await database
         .update(approvalRequests)
         .set({ result })
-        .where(and(owned(owner, id), isNull(approvalRequests.result)))
+        .where(
+          and(
+            owned(owner, id),
+            isNull(approvalRequests.result),
+            expectedStatus
+              ? eq(approvalRequests.status, expectedStatus)
+              : undefined,
+          ),
+        )
         .returning({ id: approvalRequests.id });
       if (!rows.length) await get(owner, id);
       return rows.length > 0;
@@ -431,25 +508,7 @@ export function createApprovalStore(
      * but a read of their own connected app (see `gate` in approvals/service.ts).
      */
     async asksEveryChange(owner, threadId) {
-      const [row] = await database
-        .select({ id: botTasks.id })
-        .from(botTasks)
-        .innerJoin(
-          channelThreads,
-          and(
-            eq(channelThreads.channelId, botTasks.channelId),
-            eq(channelThreads.userId, owner),
-          ),
-        )
-        .where(
-          and(
-            eq(botTasks.ownerUserId, owner),
-            eq(botTasks.origin, "check_in"),
-            eq(channelThreads.threadId, threadId),
-          ),
-        )
-        .limit(1);
-      return Boolean(row);
+      return inCheckInTask(database, owner, threadId);
     },
     async revoke(owner, id) {
       const rows = await database
@@ -466,6 +525,100 @@ export function createApprovalStore(
       if (!rows.length) throw new ApprovalNotFoundError();
     },
   };
+}
+
+/**
+ * #1095 : ouvrir la nouvelle carte et fermer son ancienne attente dans la
+ * même transaction. Une décision ou un remplacement concurrent l'emporte.
+ * Ne jamais remettre l'ancien tour en file : sa continuation contient les
+ * valeurs proposées. Comme dans resume-sweep, clore ce qui l'attendait.
+ */
+async function replaceLegacyGristUpdate(
+  tx: ApprovalTransaction,
+  action: ApprovalAction,
+  id: string,
+) {
+  if (action.toolRef !== GRIST_UPDATE || !action.equivalence)
+    throw new ApprovalRefusedError(personError("approval.action_changed"));
+  const reason =
+    "La demande de modification Grist a été remplacée avant toute décision. Aucune modification n'a été envoyée.";
+  const [closed] = await tx
+    .update(approvalRequests)
+    .set({
+      status: "completed",
+      decidedAt: sql`now()`,
+      completedAt: sql`now()`,
+      result: { content: reason, error: reason },
+    })
+    .where(
+      and(
+        eq(approvalRequests.id, id),
+        eq(approvalRequests.ownerUserId, action.actorId),
+        eq(approvalRequests.status, "pending"),
+        isNull(approvalRequests.decision),
+        isNull(approvalRequests.result),
+        isNull(approvalRequests.consumedAt),
+        sql`${approvalRequests.action}->>'toolRef' = ${GRIST_UPDATE}`,
+        action.gristOrganizationId === undefined
+          ? sql`${approvalRequests.action}->>'gristOrganizationId' IS NOT NULL`
+          : sql`${approvalRequests.action}->>'gristOrganizationId' IS NULL`,
+        sql`${approvalRequests.action}->>'threadId' = ${action.threadId}`,
+        sql`${approvalRequests.action}->>'equivalence' = ${action.equivalence}`,
+      ),
+    )
+    .returning({ action: approvalRequests.action });
+  if (!closed)
+    throw new ApprovalRefusedError(personError("approval.already_decided"));
+  const stopped = {
+    status: "skipped" as const,
+    error: reason,
+    waiting: null,
+    finishedAt: sql`now()`,
+  };
+  await tx
+    .update(routineRuns)
+    .set(stopped)
+    .where(
+      and(
+        eq(routineRuns.status, "waiting"),
+        sql`${routineRuns.waiting}->>'approvalId' = ${id}`,
+      ),
+    );
+  await tx
+    .update(responsibilityRuns)
+    .set({ ...stopped, continuation: null })
+    .where(
+      and(
+        eq(responsibilityRuns.status, "waiting"),
+        sql`${responsibilityRuns.waiting}->>'approvalId' = ${id}`,
+      ),
+    );
+  await tx
+    .update(groupMessages)
+    .set({
+      status: "failed",
+      text: "Cette demande de validation a été remplacée.",
+      details: {},
+    })
+    .where(
+      and(
+        eq(groupMessages.status, "waiting"),
+        eq(groupMessages.ownerUserId, action.actorId),
+        sql`${groupMessages.details}->>'approvalId' = ${id}`,
+      ),
+    );
+  await recordAuditEvent(createAuditStore(tx as unknown as Database), {
+    eventType: "approval.withdrawn",
+    targetType: "approval",
+    targetId: id,
+    actorUserId: action.actorId,
+    payload: {
+      bot: closed.action.botId,
+      tool: GRIST_UPDATE,
+      reason,
+      ...chaineDe(closed.action),
+    },
+  });
 }
 
 /** A team rule as the trail records it: what it matches and does, without its bookkeeping. */
@@ -489,6 +642,98 @@ async function teamRuleRows(executor: Database) {
     .where(isNull(approvalTeamRules.revokedAt))
     .orderBy(desc(approvalTeamRules.createdAt));
   return rows.map(ruleRow);
+}
+
+/**
+ * Several team rules written as one change on a transaction the caller holds, with one row on the
+ * trail: what `createTeamRules` does inside the transaction it opens, or inside the caller's.
+ */
+async function writeTeamRules(
+  tx: ApprovalTransaction,
+  by: string,
+  inputs: readonly ApprovalRuleInput[],
+  authoring?: ApprovalRuleAuthoring,
+  context: Record<string, unknown> = {},
+) {
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const rows = inputs.length
+    ? await tx
+        .insert(approvalTeamRules)
+        .values(
+          inputs.map((input) => ({
+            id: crypto.randomUUID(),
+            createdBy: by,
+            ...input,
+          })),
+        )
+        .returning()
+    : [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      // Escouade (#98) : d'où viennent ces règles, quand l'appelant le dit (une fiche du catalogue).
+      // En premier : il ne remplace aucun des champs qui suivent.
+      ...context,
+      change: "created",
+      layer: "team",
+      added: rows.map(ruleRow),
+      before,
+      after: await teamRuleRows(executor),
+      ...(authoring ? { authoring } : {}),
+    },
+  });
+  return rows;
+}
+
+/**
+ * Escouade (#97, spec 02 §2) : révoquer des règles d'équipe nommées par leur identifiant, dans la
+ * transaction de l'appelant, avec une seule ligne au registre. Celles de `catalogue_installs.rule_ids`
+ * quand on supprime le collègue qu'une fiche a installé (`catalogue/retrait.ts`, dans la transaction
+ * de `softDelete`) : `bot_id` n'est pas une clé étrangère, et sans cette révocation les règles
+ * resteraient en vigueur sur un identifiant que plus rien ne montre.
+ *
+ * Une règle déjà révoquée, à la main à l'écran Validations par exemple, n'est pas touchée et ne
+ * compte pas. Rien de révoqué, rien au registre. Rend les identifiants révoqués.
+ */
+export async function revokeTeamRulesWithin(
+  tx: ApprovalTransaction,
+  by: string,
+  ids: readonly string[],
+  context: Record<string, unknown> = {},
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const executor = tx as unknown as Database;
+  const before = await teamRuleRows(executor);
+  const revoked = await tx
+    .update(approvalTeamRules)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        inArray(approvalTeamRules.id, [...ids]),
+        isNull(approvalTeamRules.revokedAt),
+      ),
+    )
+    .returning({ id: approvalTeamRules.id });
+  if (revoked.length === 0) return [];
+  await recordAuditEvent(createAuditStore(executor), {
+    eventType: "approval.rule_changed",
+    targetType: "approval_rule",
+    targetId: TEAM,
+    actorUserId: by,
+    payload: {
+      change: "revoked",
+      layer: "team",
+      revoked: revoked.map(({ id }) => id),
+      ...context,
+      before,
+      after: await teamRuleRows(executor),
+    },
+  });
+  return revoked.map(({ id }) => id);
 }
 
 function createPolicyStore(
@@ -623,38 +868,12 @@ function createPolicyStore(
      * One save, one row on the trail: the rules a description was written into are added together or
      * not at all, and the row says who saved them, the team rules either side, and the sentence.
      */
-    async createTeamRules(by, inputs, authoring) {
-      return database.transaction(async (tx) => {
-        const executor = tx as unknown as Database;
-        const before = await teamRuleRows(executor);
-        const rows = inputs.length
-          ? await tx
-              .insert(approvalTeamRules)
-              .values(
-                inputs.map((input) => ({
-                  id: crypto.randomUUID(),
-                  createdBy: by,
-                  ...input,
-                })),
-              )
-              .returning()
-          : [];
-        await recordAuditEvent(createAuditStore(executor), {
-          eventType: "approval.rule_changed",
-          targetType: "approval_rule",
-          targetId: TEAM,
-          actorUserId: by,
-          payload: {
-            change: "created",
-            layer: "team",
-            added: rows.map(ruleRow),
-            before,
-            after: await teamRuleRows(executor),
-            ...(authoring ? { authoring } : {}),
-          },
-        });
-        return rows;
-      });
+    async createTeamRules(by, inputs, authoring, within, context) {
+      // Escouade (#97) : dans la transaction de l'appelant, qui valide ou annule tout ensemble.
+      if (within) return writeTeamRules(within, by, inputs, authoring, context);
+      return database.transaction((tx) =>
+        writeTeamRules(tx, by, inputs, authoring, context),
+      );
     },
     async recentRequests(limit) {
       return database
@@ -927,7 +1146,9 @@ function createPolicyStore(
             botId: row.botId,
             toolRef: row.toolRef,
             effect: row.effect,
-            scope: row.scope,
+            // Escouade (#818) : celle de l'action sur la carte de laquelle l'accord a été donné,
+            // masquée au registre comme sur la carte. L'accord garde la portée entière, sa clé.
+            scope: maskSecretsInText(row.scope),
             ...(row.kind ? { kind: row.kind } : {}),
           },
           threadId: row.threadId,
@@ -946,7 +1167,12 @@ function createPolicyStore(
           bot: input.botId,
           tool: input.toolRef,
           effect: input.effect,
-          scope: input.scope,
+          /*
+           * Escouade (#818) : la portée masquée comme le sujet (#803), au registre seulement. Pour un
+           * fichier, c'est le dossier de son chemin : `exports/api_key=…/rapport.csv` y laissait
+           * `exports/api_key=…` en clair. La porte, les règles et les accords la lisent entière.
+           */
+          scope: maskSecretsInText(input.scope),
           ...targetSubject(input.target),
           outcome: input.outcome,
           ...(input.call ? { call: input.call } : {}),

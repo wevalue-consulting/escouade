@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
   type ReactNode,
   useCallback,
@@ -17,6 +18,7 @@ import {
   type CommandOption,
   Composer,
   type ComposerDraft,
+  type ComposerProps,
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
@@ -30,12 +32,51 @@ import {
   outboxSession,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
+import {
+  claimedDraft,
+  type ServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { OfflineNotice } from "@/components/channels/offline-notice";
+import type { TranscriptSpeaker } from "@/components/channels/speaker";
+import type { SujetsPrecedents } from "@/components/channels/sujet-separation";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
+import { t } from "@/lib/i18n";
 import { isOnline, useOnline } from "@/lib/online";
 import { newId } from "../../lib/new-id";
+
+// #1044 : une seule lecture en cours. Arrêter coupe toute la réponse,
+// on ne le suggère pas pendant des actions parallèles.
+function aideAgenda(dernier: Message | undefined) {
+  if (dernier?.role !== "assistant" || dernier.toolCalls?.length !== 1)
+    return null;
+  const appel = dernier.toolCalls[0];
+  return typeof appel?.id === "string" &&
+    appel.function?.name === "mcp__microsoft-365__list_events" ? (
+    <AttenteAgenda key={appel.id} />
+  ) : null;
+}
+
+function AttenteAgenda() {
+  const [lent, afficher] = useState(false);
+  useEffect(() => {
+    const delai = window.setTimeout(() => afficher(true), 10_000);
+    return () => window.clearTimeout(delai);
+  }, []);
+  return (
+    <div role="status">
+      {lent && (
+        <p className="pb-2 text-sm text-muted-foreground">
+          {t(
+            "La lecture de votre agenda prend du temps. Vous pouvez patienter ou choisir « Arrêter le collègue IA » pour interrompre la réponse, puis demander une trame sans agenda.",
+            "Reading your calendar is taking a while. You can wait or choose “Stop the Bot” to interrupt the response, then ask for an outline without using your calendar.",
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function ConversationView({
   messages,
@@ -43,11 +84,18 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  questionId,
   agents = [],
   commands,
   channelId,
+  firstFile,
   disabled = false,
   onSendHeld,
+  onDraftChange,
+  restoreQuestionnaire,
+  watchAnswer,
+  preparingMessage,
+  preparingAnswer,
   pending = false,
   autoFocus = false,
   stopped,
@@ -65,6 +113,10 @@ export function ConversationView({
   routine,
   initialValue,
   botOnScreen,
+  serverQueue,
+  speaker,
+  earlier,
+  reactions,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -76,20 +128,23 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  questionId?: string | undefined;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
    */
   commands?: readonly CommandOption[];
-  /**
-   * The channel this conversation belongs to, forwarded to the composer so it can upload
-   * attachments to it. Omitted by a caller with no channel yet — `/channel/new` creates one on
-   * first send — which leaves the composer exactly as it behaved before attachments existed.
-   */
+  firstFile?: ComposerProps["firstFile"];
   channelId?: string;
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  onDraftChange?: ComposerProps["onDraftChange"];
+  restoreQuestionnaire?: ComposerProps["restoreQuestionnaire"];
+  /** Dès le clic, avant même que le serveur ne rende la prise. */
+  watchAnswer?: () => { check: () => void; unsubscribe: () => void };
+  preparingMessage?: boolean;
+  preparingAnswer?: boolean;
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -161,6 +216,24 @@ export function ConversationView({
    * rendu (`BotOnScreen`), et non après l'effet qui le déclare à toute l'app (`useActiveBot`).
    */
   botOnScreen?: string;
+  /**
+   * Escouade (#427) : la file gardée sur le serveur. Présente, un message écrit pendant un tour, en
+   * ligne, y part au lieu d'attendre dans cet onglet ; ce qui y attend est dessiné d'après le
+   * serveur, et cet onglet le prend à la fin de chaque tour. Voir `composer/server-queue.ts`.
+   */
+  serverQueue?: ServerQueue;
+  /**
+   * Escouade (#540) : le collègue IA de cette conversation en tête-à-tête, dont la tête et le nom
+   * sont devant chacune de ses réponses. Voir `ChatTranscript`.
+   */
+  speaker?: TranscriptSpeaker;
+  /** Escouade (#509) : les sujets précédents au-dessus de ce sujet. Voir `ChatTranscript`. */
+  earlier?: SujetsPrecedents | undefined;
+  /**
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne, par identifiant
+   * de message (`useMessageReactions`). Voir `ChatTranscript`.
+   */
+  reactions?: ReadonlyMap<string, ReactionDuCollegue>;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -244,6 +317,10 @@ export function ConversationView({
    */
   const [running, setRunning] = useState(false);
   const inFlight = pending || running;
+  // #1103 : les lignes prises ne sont plus retirables. Le tour garde sa place
+  // de la demande de prise jusqu'à la relecture qui suit sa fin ou sa restitution.
+  const [taking, setTaking] = useState(false);
+  const claiming = taking || serverQueue?.reconciling === true;
 
   /*
    * Escouade (#527) : HORS LIGNE, UN MESSAGE ATTEND DANS LA FILE AU LIEU DE PARTIR. Envoyé, il
@@ -275,7 +352,10 @@ export function ConversationView({
     const next = reduceQueue(queuedRef.current, action);
     queuedRef.current = next.queue;
     setQueued(next.queue);
-    if (next.queue.length === 0) waitsForNetwork.current = false;
+    if (next.queue.length === 0) {
+      waitsForNetwork.current = false;
+      heldBack.current = false;
+    }
     // Only on an actual drop, so a settle or a remove that let go of nothing does not hand the
     // composer a fresh empty array it has no reason to react to.
     if (next.droppedAttachments.length > 0) {
@@ -426,11 +506,50 @@ export function ConversationView({
     [channelId, restoreFromOutbox],
   );
 
-  const start = async (draft: ComposerDraft) => {
+  // #1125 : vérifier aussi les messages confiés à l'onglet quand la
+  // conversation a été quittée. Une ancienne réponse reste retirable.
+  const otherQuestion = (message: QueuedMessage) =>
+    message.followUpTo !== undefined
+      ? questionId !== undefined && message.followUpTo !== questionId
+      : message.questionId !== undefined &&
+        message.questionId !== questionId &&
+        !(message.questionClosed && questionId === undefined);
+  const staleAnswer = queued.some(otherQuestion);
+  // Ne pas joindre la réponse en cours à un ancien message ordinaire.
+  const separateAnswer =
+    queued.some(ordinaryMessage) &&
+    (questionId !== undefined ||
+      queued.some((message) => !ordinaryMessage(message)));
+  const start = async (
+    draft: ComposerDraft,
+    carried?: readonly QueuedMessage[],
+    explicit = false,
+  ) => {
+    if (outboxFrom !== outboxSession()) return;
+    if (carried?.some(otherQuestion)) throw new Error("Question changed");
+    if (carried?.length && carried.every(ordinaryMessage))
+      draft.ordinaryLocalMessage = true;
+    const followUpTo = carried?.find(
+      (message) => message.followUpTo,
+    )?.followUpTo;
+    if (followUpTo) draft.followUpTo = followUpTo;
+    // Les copies préparées pour une éventuelle restitution suivent la file
+    // même si la vue disparaît avant le retour de /respond.
+    const closed = carried?.some((message) => message.questionClosed);
+    const watch = closed && explicit ? watchAnswer?.() : undefined;
+    if (closed && !watch) throw new Error("Confirmation required");
+    if (watch) draft.checkConfirmedAnswer = watch.check;
+    if (carried?.some((message) => message.questionId)) {
+      draft.onQuestionClosed = (id) => {
+        for (const message of carried)
+          if (message.questionId === id) message.questionClosed = true;
+      };
+    }
     setRunning(true);
     try {
       await onSubmit(draft);
     } finally {
+      watch?.unsubscribe();
       setRunning(false);
     }
   };
@@ -438,45 +557,17 @@ export function ConversationView({
   const startRef = useRef(start);
   startRef.current = start;
 
-  /**
-   * Send now, or park it. Which one is the composer's call: it holds the only accurate view of
-   * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
-   */
-  const submit = useCallback(
-    (draft: ComposerDraft, whileBusy: boolean) => {
-      const writtenOffline = waitsForNetwork.current;
-      const next = apply({
-        busy: whileBusy,
-        draft,
-        id: newId(),
-        type: "submit",
-      });
-      if (!next.run) {
-        if (!isOnline()) waitsForNetwork.current = true;
-        return undefined;
-      }
-      const started = startRef.current(next.run);
-      /*
-       * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
-       * which is the same shape the drain effect below answers, and with the same line.
-       *
-       * The ordinary send is not this. Its run IS the draft in the box, and the composer's `catch`
-       * puts those words and those chips straight back — so `restoreIfRunFails` is empty for it and
-       * this branch never runs. It is only the join, where `reduceQueue` empties the queue into an
-       * outgoing draft, that produces a run carrying messages the composer never had.
-       *
-       * WHICH MESSAGES IS THE QUEUE'S ANSWER AND NOT ONE COMPUTED HERE. By the time this rejects,
-       * the queue that knew where each message came from is empty; `restoreIfRunFails` was decided
-       * on the transition that emptied it. Restoring the composer's own as well would queue a
-       * second copy of the words that are back in somebody's box.
-       *
-       * `started` IS WHAT GOES BACK TO THE COMPOSER, not the promise this `catch` derives from it.
-       * The composer needs the rejection to restore the words, so the failure must still be its to
-       * handle; the derived promise exists only to hang the restore off, is settled by the `catch`
-       * itself, and is deliberately dropped.
-       */
-      if (next.restoreIfRunFails.length > 0) {
-        const carried = next.restoreIfRunFails;
+  // Le champ récupère lui-même son brouillon sur un refus. La file reprend
+  // uniquement ses propres lignes, avec leurs pièces et leurs commandes.
+  const sendLocal = useCallback(
+    (
+      draft: ComposerDraft,
+      carried: readonly QueuedMessage[],
+      writtenOffline: boolean,
+      explicit: boolean,
+    ) => {
+      const started = startRef.current(draft, carried, explicit);
+      if (carried.length) {
         void started.catch(() => {
           // Escouade (#555) : écrits hors ligne, ils le restent ; voir `waitsForNetwork` et `gone`.
           if (writtenOffline && gone.current && channelId !== undefined) {
@@ -494,114 +585,216 @@ export function ConversationView({
       }
       return started;
     },
-    [apply, channelId, outboxFrom, restoreFailedRun],
+    [channelId, outboxFrom, restoreFailedRun],
   );
 
   /**
-   * The turn ended. Whatever was waiting for it goes now, as one message.
-   *
-   * KEYED ON THE TURN BEING OVER AND NOT ON HOW IT ENDED, which is what makes Stop useful rather
-   * than final: a person who parks a correction and then presses Stop has said "not that, this",
-   * and this is the line that hears the second half of it. A finished run, a failed one and a
-   * stopped one all arrive here the same way, so there is no stop path to forget.
-   *
-   * The one edge it watches is `inFlight` falling, and it does not watch the queue. Nothing can be
-   * parked while the conversation is idle: the composer only parks when it believes a turn is in
-   * flight, and it believes that from the same value this effect reads. A queue that grew here
-   * without a turn to wait for would be a queue that never drains, so if that ever becomes possible
-   * this dependency list is where it will show up.
-   *
-   * IT REFUSES WHILE THE CONVERSATION IS DISABLED, which is the one thing "however it ended" must
-   * not be read to cover. A coworker deleted mid-turn takes the channel with it: the composer stops
-   * accepting messages and the notice under it says the conversation can no longer reply, and a
-   * queue that drained anyway would post one more user turn into a channel the screen has already
-   * said is finished. The cost is that anything parked when that happens stays on screen unrun,
-   * under a notice that explains why, which is the honest half of the trade.
-   *
-   * AND IT REFUSES ONCE A DRAIN HAS FAILED, until a turn starts. See `heldBack`.
+   * Send now, or park it. Which one is the composer's call: it holds the only accurate view of
+   * whether a turn is in flight, and `reduceQueue` holds what follows from the answer.
    */
-  useEffect(() => {
-    if (inFlight) {
-      /*
-       * A TURN STARTING IS WHAT LETS A HELD-BACK QUEUE GO AGAIN, and it is the only thing that
-       * does. Every way a turn starts is somebody asking for one — a send, a parked message joined
-       * to it, a button inside a rendered card — so the retry is always something a person did,
-       * never this effect trying again on its own.
-       */
-      heldBack.current = false;
-      return;
-    }
-    // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
-    if (!online) {
-      return;
-    }
-    if (disabled || heldBack.current || queuedRef.current.length === 0) {
-      return;
-    }
-    const writtenOffline = waitsForNetwork.current;
-    const next = apply({ type: "settle" });
-    if (!next.run) {
-      return;
-    }
-    const carried = next.restoreIfRunFails;
-    void startRef.current(next.run).catch(() => {
-      /*
-       * Swallowed on purpose, and only here. A failed send from the composer throws so the composer
-       * can put the words back in the box; the box for these is the queue they came out of, and the
-       * screen already reports the failed turn through its own notice.
-       *
-       * IT USED TO DELETE THE STAGED ROWS INSTEAD, AND THAT WAS DATA LOSS. The reasoning was that
-       * the queue had emptied to build this draft and nothing retried it, so the rows behind
-       * `run.attachments` were referenced by nothing and might as well be given back rather than
-       * waiting for the sweep. The second half of that sentence was never true: `channel-chat.tsx`
-       * adds the user message to the transcript BEFORE the run and leaves it there when the run
-       * fails, so the files were referenced by a message the person is looking at. Releasing them
-       * emptied the tiles under a message that stayed on screen, with nothing said and no way back.
-       *
-       * SO THE MESSAGES GO BACK IN THE QUEUE, WHOLE. Their words, their `/` chips and the rows the
-       * run actually carried return as parked entries — visible in the transcript, carried by the
-       * next turn, and released only if somebody takes one back by hand. Deleting on an explicit
-       * removal is the one gesture that has ever justified it; a run that failed is not that.
-       *
-       * `restoreIfRunFails` RATHER THAN THE QUEUE THIS DRAINED, WHICH FOR A DRAIN IS NEARLY THE
-       * SAME LIST AND IS NOT THE SAME CLAIM. The cap may have bumped attachments off the joined
-       * draft on the way out, and `apply` released those as the run was built; restoring the
-       * original entries would re-queue messages pointing at rows that are gone. Spelling it as the
-       * queue's own answer is also what lets `submit` — where the two are further apart still — use
-       * the identical line.
-       *
-       * NOT INSIDE `start`, AND THAT IS LOAD-BEARING. `start` is also called from `submit`, where
-       * the promise goes back to the composer and the composer restores its own draft. Restoring
-       * everything a run carries from inside `start` would queue a second copy of the words that
-       * are back in the box, so the decision belongs to the call sites — this one, and the join in
-       * `submit`, which answers the same question from the same list.
-       *
-       * Escouade (#555) : CE QUI A ÉTÉ ÉCRIT HORS LIGNE LE RESTE. La file vidée pour cet envoi a remis
-       * `waitsForNetwork` à faux ; rendue, elle le reprend, et la personne qui quitte ensuite la
-       * conversation ne perd pas ces messages. Si elle l'a quittée pendant l'envoi, la vue n'est
-       * plus là pour les reprendre : ils vont à `offline-outbox.ts`, retenus.
-       */
-      if (writtenOffline && gone.current && channelId !== undefined) {
-        giveBackFailedSend(
-          channelId,
-          carried,
-          sendThrough(startRef),
-          outboxFrom,
-        );
+  const submit = useCallback(
+    (
+      draft: ComposerDraft,
+      whileBusy: boolean,
+      origin?: Pick<QueuedMessage, "questionId" | "followUpTo">,
+    ) => {
+      const writtenOffline = waitsForNetwork.current;
+      const next = apply({
+        busy: whileBusy,
+        ...origin,
+        draft,
+        id: newId(),
+        type: "submit",
+      });
+      if (!next.run) {
+        if (!isOnline()) waitsForNetwork.current = true;
+        return undefined;
+      }
+      // #1113 : la reprise volontaire reste liée à la question fermée,
+      // même si elle part directement ou rejoint une file déjà remplie.
+      if (origin?.followUpTo) next.run.followUpTo = origin.followUpTo;
+      return sendLocal(next.run, next.restoreIfRunFails, writtenOffline, true);
+    },
+    [apply, sendLocal],
+  );
+
+  // #1127 : le clic reprend exactement les lignes affichées, sans emprunter
+  // le brouillon. Une restitution ou un retrait intervenu depuis annule le clic.
+  const serverWorking = serverQueue?.working ?? false;
+  const drainLocal = useCallback(
+    (confirmed?: readonly QueuedMessage[]) => {
+      if (
+        inFlight ||
+        claiming ||
+        serverWorking ||
+        disabled ||
+        staleAnswer ||
+        !online ||
+        !isOnline() ||
+        outboxFrom !== outboxSession() ||
+        (confirmed ? confirmed !== queuedRef.current : heldBack.current)
+      )
+        return;
+      const writtenOffline = waitsForNetwork.current;
+      const next = apply({ type: "settle" });
+      if (!next.run) {
         return;
       }
-      if (writtenOffline) waitsForNetwork.current = true;
-      restoreFailedRun(carried);
-    });
+      void sendLocal(
+        next.run,
+        next.restoreIfRunFails,
+        writtenOffline,
+        !!confirmed,
+      );
+    },
+    [
+      apply,
+      claiming,
+      disabled,
+      inFlight,
+      online,
+      outboxFrom,
+      sendLocal,
+      staleAnswer,
+      serverWorking,
+    ],
+  );
+
+  useEffect(() => {
+    if (inFlight) {
+      // La jonction à la réouverture ne confirme jamais un envoi hors ligne refusé.
+      if (
+        !waitsForNetwork.current &&
+        !queuedRef.current.some((message) => message.questionId)
+      )
+        heldBack.current = false;
+      return;
+    }
+    if (queuedRef.current.length) drainLocal();
+  }, [drainLocal, inFlight]);
+
+  /*
+   * Escouade (#427) : LA FILE DU SERVEUR PART À LA FIN DU TOUR, PRISE PAR CET ONGLET.
+   *
+   * Le même moment que la file de l'onglet ci-dessus : aucun tour ici, et le serveur n'en sait
+   * aucun ailleurs (`working` : une tâche programmée, un relais, une reprise, l'onglet d'un autre
+   * appareil). L'onglet prend ce qui attend, en un seul passage conditionnel côté serveur, si bien
+   * que deux onglets ouverts ne l'envoient qu'une fois, et l'envoie comme un seul message, sous
+   * l'identifiant de la prise. Parti, la prise s'efface ; échoué, elle revient en file à sa place.
+   *
+   * La prise attend « a fini » côté serveur : un onglet qui demande avant que le serveur ait reçu la
+   * fin de son tour ne prend rien, et reprend quand l'évènement de fin lui fait relire la file.
+   *
+   * UN ENVOI RATÉ RETIENT LA FILE JUSQU'AU TOUR SUIVANT, comme `heldBack` plus haut : sans quoi
+   * l'échec la rendrait, la relecture la redonnerait à prendre, et l'onglet tournerait contre un
+   * serveur qui refuse. Le serveur ne la renvoie pas non plus de lui-même : rendue par l'onglet,
+   * elle attend la personne (`release`), et une prise dont le message est déjà entré dans le fil
+   * s'efface au lieu de revenir. C'est la personne qui relance, en écrivant : son message se met
+   * derrière ceux qui attendent (`queueBehindServer`), et tous partent ensemble, dans l'ordre.
+   *
+   * Ce qui a été écrit hors ligne, dans la file de l'onglet, part d'abord ; la file du serveur au
+   * tour suivant.
+   */
+  const serverQueueRef = useRef(serverQueue);
+  serverQueueRef.current = serverQueue;
+  const [serverHeldBack, setServerHeldBack] = useState(false);
+  // Une prise vide ne se redemande pas en boucle. Une nouvelle ligne, même
+  // avec le même texte et le même nombre de messages, change cette liste.
+  const lastClaim = useRef("");
+  const serverWaiting = serverQueue?.messages.map((m) => m.id).join(",") ?? "";
+  const serverBusy = online && serverWorking;
+  /** Le refus du serveur pour le dernier message mis en attente (dix déjà, trop long), dit sous la conversation. */
+  const [queueRefusal, setQueueRefusal] = useState<string>();
+  const queueOnServer = useCallback(
+    async (draft: ComposerDraft) => {
+      if (outboxFrom !== outboxSession()) return;
+      const queue = serverQueueRef.current;
+      if (!queue) throw new Error("No server queue.");
+      try {
+        await queue.add(draft);
+        if (outboxFrom !== outboxSession()) return;
+        setQueueRefusal(undefined);
+        // La personne a écrit : ce qui attendait après un envoi raté peut repartir, avec son message.
+        setServerHeldBack(false);
+      } catch (error) {
+        // Ne pas restituer le brouillon de l'ancienne session au champ.
+        if (outboxFrom !== outboxSession()) return;
+        setQueueRefusal(error instanceof Error ? error.message : undefined);
+        throw error;
+      }
+    },
+    [outboxFrom],
+  );
+  // Un refus dit pendant un tour ne vaut plus une fois le tour fini.
+  useEffect(() => {
+    if (!inFlight && !serverBusy) setQueueRefusal(undefined);
+  }, [inFlight, serverBusy]);
+  const confirmation = serverQueue?.confirmation;
+  const takeQueue = useCallback(
+    (queue: ServerQueue, explicit?: string) => {
+      // Une confirmation manuelle appartient elle aussi à la session qui a ouvert cette vue.
+      if (outboxFrom !== outboxSession()) return;
+      const watch = explicit ? watchAnswer?.() : undefined;
+      setTaking(true);
+      void (async () => {
+        try {
+          const claimed = await queue.claim(explicit);
+          if (!claimed || outboxFrom !== outboxSession()) return;
+          let settled = false;
+          try {
+            const draft = claimedDraft(claimed);
+            if (watch) draft.checkConfirmedAnswer = watch.check;
+            await startRef.current(draft);
+            settled = true;
+          } catch {
+            if (outboxFrom !== outboxSession()) return;
+            // Un nouvel ajout pendant la restitution doit pouvoir relancer la file.
+            setServerHeldBack(true);
+          }
+          // Une prise de la session fermée sera récupérée par le serveur.
+          if (outboxFrom !== outboxSession()) return;
+          await queue.finish(claimed, settled);
+        } catch {
+          if (outboxFrom === outboxSession()) setServerHeldBack(true);
+        } finally {
+          watch?.unsubscribe();
+          if (outboxFrom === outboxSession()) setTaking(false);
+        }
+      })();
+    },
+    [outboxFrom, watchAnswer],
+  );
+  // Le vidage local peut avoir déjà vidé la ref dans ce même commit.
+  // Attendre le rendu suivant avant toute prise, y compris après un retrait.
+  const localWaiting = queued.length > 0;
+  useEffect(() => {
+    if (claiming || confirmation || outboxFrom !== outboxSession()) return;
+    if (inFlight || serverWorking || !online || disabled || !serverWaiting) {
+      lastClaim.current = "";
+      if (inFlight) setServerHeldBack(false);
+      return;
+    }
+    const queue = serverQueueRef.current;
+    if (!queue || serverHeldBack || lastClaim.current === serverWaiting) return;
+    if (localWaiting || queuedRef.current.length > 0) return;
+    lastClaim.current = serverWaiting;
+    takeQueue(queue);
   }, [
-    apply,
-    channelId,
+    claiming,
+    confirmation,
+    localWaiting,
+    takeQueue,
     disabled,
     inFlight,
     online,
     outboxFrom,
-    restoreFailedRun,
+    serverHeldBack,
+    serverWaiting,
+    serverWorking,
   ]);
+
+  /** Ce que le transcript dessine en attente : l'ordre de départ depuis cet onglet. */
+  const onScreen = serverQueue ? [...queued, ...serverQueue.messages] : queued;
 
   /*
    * Escouade (#527) : « Réessayer », puis le curseur dans la zone de saisie. Le bouton disparaît au
@@ -613,7 +806,7 @@ export function ConversationView({
    * Pas hors ligne non plus : elle échouerait aussitôt, et le bandeau dit déjà quoi attendre.
    */
   const retry =
-    onRetry && online && queued.length === 0
+    onRetry && online && !claiming && onScreen.length === 0
       ? () => {
           onRetry();
           // The composer's editor: the last text box of its column, under any drawer above it.
@@ -646,13 +839,29 @@ export function ConversationView({
             {...(orbs && intro ? { intro } : {})}
             messages={messages}
             onRemoveQueued={(id) => {
+              if (outboxFrom !== outboxSession()) return;
+              if (serverQueue?.messages.some((message) => message.id === id)) {
+                // Parti entre-temps (409) : le refus est dit, comme celui d'une mise en attente.
+                void serverQueue.remove(id).catch((error) => {
+                  if (outboxFrom !== outboxSession()) return;
+                  setQueueRefusal(
+                    error instanceof Error ? error.message : undefined,
+                  );
+                });
+                return;
+              }
               apply({ id, type: "remove" });
             }}
-            queued={queued}
+            queued={onScreen}
+            localCount={serverWaiting ? queued.length : 0}
             restoring={restoring}
             {...(stopped ? { stopped } : {})}
             {...(retry ? { onRetry: retry } : {})}
             working={working}
+            {...(speaker ? { speaker } : {})}
+            {...(serverQueue?.read?.length ? { read: serverQueue.read } : {})}
+            {...(reactions?.size ? { reactions } : {})}
+            {...(earlier ? { earlier } : {})}
           />
         </BotOnScreen>
       </div>
@@ -675,6 +884,78 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {staleAnswer ? (
+          <p role="status" className="pb-2 text-sm">
+            {t(
+              "Une réponse en attente concerne une autre question. Retirez-la avant de poursuivre.",
+              "A waiting answer belongs to another question. Remove it before continuing.",
+            )}
+          </p>
+        ) : null}
+        {separateAnswer && !staleAnswer ? (
+          <p role="status" className="pb-2 text-sm">
+            {t(
+              "Le message en attente dans cet onglet partira séparément. Vous pourrez envoyer votre réponse ensuite.",
+              "The message queued in this tab will go separately. You can send your answer afterwards.",
+            )}
+          </p>
+        ) : null}
+        {localWaiting &&
+        heldBack.current &&
+        online &&
+        !inFlight &&
+        !staleAnswer ? (
+          <p className="pb-2 text-sm" role="status">
+            {queued[0]?.questionClosed
+              ? t(
+                  "La question est fermée. Votre réponse partira comme un message ordinaire.",
+                  "The question is closed. Your answer will be sent as a regular message.",
+                )
+              : t(
+                  "Le brouillon restera dans la zone de saisie.",
+                  "Your draft will stay in the message box.",
+                )}{" "}
+            <button
+              type="button"
+              className="underline disabled:opacity-50"
+              disabled={disabled || claiming || serverWorking}
+              onClick={() => drainLocal(queued)}
+            >
+              {t(
+                "Envoyer les messages de cet onglet",
+                "Send messages from this tab",
+              )}
+            </button>
+          </p>
+        ) : null}
+        {serverQueue && confirmation && serverWaiting ? (
+          <p className="pb-2 text-sm" role="status">
+            {t(
+              "Votre réponse reste en attente. Si vous l'envoyez ici, elle partira comme un message ordinaire.",
+              "Your answer is still waiting. Sending it here will post it as a regular message.",
+            )}{" "}
+            <button
+              type="button"
+              className="underline disabled:opacity-50"
+              disabled={
+                disabled ||
+                claiming ||
+                inFlight ||
+                serverWorking ||
+                !online ||
+                queued.length > 0
+              }
+              onClick={() => takeQueue(serverQueue, confirmation)}
+            >
+              {t("Envoyer les messages en attente", "Send waiting messages")}
+            </button>
+          </p>
+        ) : null}
+        {queueRefusal ? (
+          <p className="pb-2 text-sm text-destructive" role="alert">
+            {queueRefusal}
+          </p>
+        ) : null}
         {/* Escouade (#527) : hors ligne, dit juste au-dessus de la zone de saisie. */}
         <OfflineNotice />
         {/*
@@ -710,18 +991,25 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          questionId={questionId}
+          sendBlocked={staleAnswer || separateAnswer || !!preparingAnswer}
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
           {...(initialValue ? { initialValue } : {})}
           agents={agents}
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
+          firstFile={firstFile}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"
           compact
           voiceCall={voiceCall}
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
+          {...(onDraftChange ? { onDraftChange } : {})}
+          restoreQuestionnaire={restoreQuestionnaire}
+          preparingMessage={preparingMessage}
+          preparingAnswer={preparingAnswer}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy
@@ -730,7 +1018,24 @@ export function ConversationView({
                 }
               : undefined
           }
+          {...(queueWhileBusy && serverQueue && online
+            ? {
+                onQueueToServer: queueOnServer,
+                queueBehindServer: claiming || serverWaiting.length > 0,
+              }
+            : {})}
           onStop={onStop}
+          stopHint={busy && !restoring && aideAgenda(messages.at(-1))}
+          onAnswer={
+            questionId
+              ? async (draft) =>
+                  submit(
+                    draft,
+                    parkOffline,
+                    attached ? { questionId } : { followUpTo: questionId },
+                  )
+              : undefined
+          }
           // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.
           onSubmit={(draft) => submit(draft, parkOffline)}
           /*
@@ -740,7 +1045,7 @@ export function ConversationView({
            * as long as the drained run took to start, and the next thing typed would open a third
            * turn instead of joining the queue.
            */
-          pending={inFlight}
+          pending={inFlight || serverBusy || claiming}
           /*
            * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
            *
@@ -761,7 +1066,7 @@ export function ConversationView({
            * drawing from, and the ref exists for the callbacks that cannot wait a render. They
            * agree here anyway — `apply` writes both on the same line.
            */
-          queuedAttachmentCount={queued.reduce(
+          queuedAttachmentCount={onScreen.reduce(
             (total, message) => total + message.attachments.length,
             0,
           )}
@@ -778,13 +1083,20 @@ export function ConversationView({
   );
 }
 
+function ordinaryMessage(message: QueuedMessage) {
+  return message.questionId === undefined && message.followUpTo === undefined;
+}
+
 /**
  * Escouade (#555) : l'envoi que fera `offline-outbox.ts` pour une vue, par le chemin de cette vue
  * (`start`, donc `onSubmit`), réuni en un seul message comme le fait la file. Rend ce qu'il faut
  * remettre en attente : rien quand l'envoi a réussi, ce qu'il portait quand il a échoué.
  */
 function sendThrough(start: {
-  readonly current: (draft: ComposerDraft) => Promise<void>;
+  readonly current: (
+    draft: ComposerDraft,
+    carried: readonly QueuedMessage[],
+  ) => Promise<void>;
 }): OutboxSend {
   return async (messages) => {
     const next = reduceQueue(messages, { type: "settle" });
@@ -793,10 +1105,10 @@ function sendThrough(start: {
     }
     if (!next.run) return [];
     try {
-      await start.current(next.run);
-      return [];
+      await start.current(next.run, next.restoreIfRunFails);
+      return next.queue;
     } catch {
-      return next.restoreIfRunFails;
+      return [...next.restoreIfRunFails, ...next.queue];
     }
   };
 }

@@ -1,8 +1,13 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
+import type { Inscription } from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
-import type { ResponsibilityRunContext, ResponsibilityStore } from "./types";
+import type {
+  ResponsibilityEventResult,
+  ResponsibilityRunContext,
+  ResponsibilityStore,
+} from "./types";
 
 export const RESPONSIBILITY_RUN_KIND = "responsibility.run";
 export type RunResponsibilityTurn = (
@@ -65,7 +70,10 @@ export function createResponsibilityEngine(options: {
   const { store, queue, runTurn, onReply } = options;
   const busyRetry = options.busyRetry ?? BUSY_RETRY;
   return {
-    ingest: (event: unknown) => store.ingestEvent(event),
+    ingest: (
+      event: unknown,
+      inscrire?: Inscription<ResponsibilityEventResult>,
+    ) => store.ingestEvent(event, inscrire),
     async dispatch(input: {
       owner: string;
       limit?: number;

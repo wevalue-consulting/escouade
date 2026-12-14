@@ -328,6 +328,7 @@ test("after Allow once, the conversation shows the Bot working until the server'
   const user = userEvent.setup({ document: view.container.ownerDocument });
 
   // Waiting on the person: nothing is running, so nothing says it is.
+  await user.click(await view.findByRole("radio", { name: "Allow once" }));
   const allow = await view.findByRole("button", { name: "Allow once" });
   expect(view.container.querySelector(WORKING)).toBeNull();
 
@@ -366,6 +367,7 @@ test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const rest = { channelId: channel.id, working: false, thinking: false };
 
+  await user.click(await view.findByRole("radio", { name: "Allow once" }));
   const allow = await view.findByRole("button", { name: "Allow once" });
   expect(turns.at(-1)).toEqual(rest);
 
@@ -510,6 +512,7 @@ async function carriedOnThenEnded(
   history: Message[],
 ) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("radio", { name: "Allow once" }));
   const allow = await view.findByRole("button", { name: "Allow once" });
   /*
    * The reads opening the conversation makes are over (its restore, and the refresh that tries again
@@ -645,6 +648,8 @@ test("a second approval the server's turn stops on is asked in the conversation"
   expect(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   ).toBeTruthy();
-  expect(view.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  expect(
+    view.getByRole("radio", { name: "Allow once", checked: false }),
+  ).toBeTruthy();
   expect(view.container.querySelector(WORKING)).toBeNull();
 }, 20_000);

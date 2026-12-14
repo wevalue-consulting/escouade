@@ -21,6 +21,18 @@ describe("health endpoint", () => {
 });
 
 describe("runtime capabilities", () => {
+  test("annonce les services sans donner leurs noms", async () => {
+    const configured = createApp({
+      ...loadConfig(testEnvironment()),
+      services: ["Finances de test"],
+    });
+    const response = await configured.request("/api/capabilities");
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body).servicesEnabled).toBe(true);
+    expect(body).not.toContain("Finances de test");
+  });
+
   test("reports transcription without exposing its endpoint, model, or key", async () => {
     const configured = createApp(
       loadConfig(
@@ -43,10 +55,13 @@ describe("runtime capabilities", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       mode: "postgres",
+      servicesEnabled: false,
       durableHistory: true,
       // Opened above (Escouade: off by default). The browser reads this to decide whether to offer
       // the tool that generates an interface, so it has to be here and not only in the runtime.
       generativeUi: true,
+      // Escouade (#490) : l'interface en HTML a son propre interrupteur, que le précédent n'ouvre pas.
+      generativeHtml: false,
       // Off: this deployment has an identity provider, so it is not somebody's local trial.
       localEvaluation: false,
       // Which product this is. The app trims its screens for the personal edition.
@@ -58,6 +73,9 @@ describe("runtime capabilities", () => {
       // before the server reads it (see sovereign-defaults.test.ts).
       browserDictation: true,
       voice: false,
+      // Escouade (#206) : les fonctions non retenues rouvertes par OPENBOT_UPSTREAM_FEATURES, par
+      // leur clé ; aucune ici.
+      upstreamFeatures: [],
       // Names only. The sign-in screen reads this to know which buttons to draw.
       authProviders: ["google"],
       // A boolean, not a list: naming the registered providers would tell anybody who loads the
@@ -78,14 +96,17 @@ describe("runtime capabilities", () => {
     // The settings object itself must not be projected, whatever it happens to hold today.
     expect(Object.keys(parsed)).toEqual([
       "mode",
+      "servicesEnabled",
       "durableHistory",
       "generativeUi",
+      "generativeHtml",
       "localEvaluation",
       "edition",
       "transcription",
       "pdfOcr",
       "browserDictation",
       "voice",
+      "upstreamFeatures",
       "authProviders",
       "ssoConfigured",
       "ssoRequired",
@@ -113,6 +134,27 @@ describe("runtime capabilities", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).generativeUi).toBe(false);
+  });
+
+  // Escouade (#490) : l'interface écrite en HTML, annoncée au navigateur seulement quand l'exploitant
+  // a ouvert les deux interrupteurs.
+  test("annonce l'interface en HTML seulement avec son propre interrupteur", async () => {
+    const annonce = async (environment: Record<string, string>) =>
+      (
+        await (
+          await createApp(loadConfig(testEnvironment(environment))).request(
+            "http://openbot.local/api/capabilities",
+          )
+        ).json()
+      ).generativeHtml;
+    expect(await annonce({ OPENBOT_GENERATIVE_UI: "true" })).toBe(false);
+    expect(await annonce({ OPENBOT_GENERATIVE_UI_HTML: "true" })).toBe(false);
+    expect(
+      await annonce({
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(true);
   });
 
   // Escouade (#108) : un booléen, jamais l'adresse, le modèle ni la clé de l'OCR.

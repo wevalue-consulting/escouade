@@ -39,12 +39,14 @@ export const Channel = memo(function Channel({
   lastMessageAt,
   pinned,
   canRename,
+  readOnly = false,
   unread,
   busy,
   waiting = false,
   working = busy,
   busyFlag,
   emphasis,
+  subject = false,
 }: {
   channelId: string;
   participantIds: string[];
@@ -57,6 +59,7 @@ export const Channel = memo(function Channel({
   pinned: boolean;
   /** Whether this person started the conversation, and so may rename it. The server's answer. */
   canRename: boolean;
+  readOnly?: boolean;
   unread: boolean;
   busy: boolean;
   /** Escouade (#86) : une carte en attente arrête son collègue IA dans cette conversation. */
@@ -69,6 +72,11 @@ export const Channel = memo(function Channel({
    */
   busyFlag?: boolean;
   emphasis: MessageListEmphasis;
+  /**
+   * Escouade (#505) : une conversation avec ce collègue IA seul, hors tâche confiée. Son menu dit
+   * « Supprimer le sujet… » ; un groupe et une tâche confiée gardent « Supprimer la conversation… ».
+   */
+  subject?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -150,19 +158,23 @@ export const Channel = memo(function Channel({
               ? t("Désépingler la conversation", "Unpin conversation")
               : t("Épingler la conversation", "Pin conversation")}
           </ContextMenuItem>
-          {canRename ? (
+          {canRename && !readOnly ? (
             <ContextMenuItem onClick={() => setRenaming(true)}>
               <IconPencil />
               {t("Renommer la conversation…", "Rename conversation…")}
             </ContextMenuItem>
           ) : null}
-          <ContextMenuItem
-            variant="destructive"
-            onClick={() => setConfirming(true)}
-          >
-            <IconTrash />
-            {t("Supprimer la conversation…", "Delete conversation…")}
-          </ContextMenuItem>
+          {readOnly ? null : (
+            <ContextMenuItem
+              variant="destructive"
+              onClick={() => setConfirming(true)}
+            >
+              <IconTrash />
+              {subject
+                ? t("Supprimer le sujet…", "Delete topic…")
+                : t("Supprimer la conversation…", "Delete conversation…")}
+            </ContextMenuItem>
+          )}
         </ContextMenuContent>
       </ContextMenu>
       {pinProblem ? (
@@ -173,7 +185,7 @@ export const Channel = memo(function Channel({
       <RenameConversationDialog
         channelId={channelId}
         onOpenChange={setRenaming}
-        open={renaming}
+        open={!readOnly && renaming}
         title={summary || untitled || ""}
       />
       <DeleteConversationDialog
@@ -182,7 +194,8 @@ export const Channel = memo(function Channel({
         leave={isOpen ? () => navigate({ to: "/" }) : undefined}
         name={name}
         onOpenChange={setConfirming}
-        open={confirming}
+        open={!readOnly && confirming}
+        subject={subject}
       />
     </>
   );

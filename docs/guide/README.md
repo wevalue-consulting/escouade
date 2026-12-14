@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Guide d'Escouade
 
 Escouade donne à chaque agent public un collègue IA : il lit, cherche, rédige et remplit à sa place,
@@ -25,6 +28,32 @@ Ce guide a trois parties, une par public :
 | RSSI : vous évaluez et homologuez | [Guide du RSSI](rssi.md) |
 
 L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md).
+
+## Après une réunion, diffuser un compte rendu de Docs
+
+Avant de demander un brouillon, confirmez qui peut recevoir le compte rendu, copies comprises.
+Une présence à la réunion, un prénom ou une adresse interne ne suffisent pas. Vérifiez ensuite
+dans Docs que chaque destinataire peut ouvrir le document. Votre propre accès ne le garantit pas.
+
+En cas de doute, gardez le document privé et demandez d’attendre. Si une carte est déjà ouverte,
+refusez la proposition. Pour transmettre un extrait, faites approuver séparément le texte exact
+et la liste des destinataires avant de préparer un nouveau brouillon. N’ajoutez ni pièce jointe
+ni droit d’accès par défaut. Répondre à une question ou valider un brouillon n’autorise aucun envoi.
+
+La mention **Accès Docs non vérifié** apparaît sur les cartes de brouillon de Messagerie et
+d’Outlook et sur la carte d’envoi de Messagerie quand Escouade reconnaît dans le message un lien
+vers un document de votre instance Docs. Escouade n’ouvre pas le lien pour ce contrôle. Un lien
+indirect peut passer inaperçu et une règle peut permettre de créer un brouillon sans carte.
+
+Après l’enregistrement du brouillon, le rappel reste visible dans votre fil, même si les
+détails sont repliés, tant que la demande figure parmi vos 100 dernières demandes de validation.
+
+Avant d’envoyer le brouillon depuis votre boîte mail, relisez les adresses et vérifiez dans
+Docs que chaque destinataire peut toujours ouvrir le lien, y compris les personnes en copie.
+Les droits peuvent avoir changé depuis l’enregistrement. Faites ce contrôle même sans rappel.
+
+Pour préparer la réunion suivante, [retrouvez le compte rendu dans Docs](agents.md#préparer-la-réunion-suivante-avec-le-compte-rendu-de-docs)
+ou [travaillez sur les pièces autorisées](agents.md#préparer-une-bilatérale-sur-pièces).
 
 ## État du produit
 

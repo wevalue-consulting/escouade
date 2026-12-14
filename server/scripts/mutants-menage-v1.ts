@@ -222,16 +222,16 @@ const MUTANTS: Mutant[] = [
     name: "la création inscrit l'adresse avec ses identifiants et sa chaîne de requête",
     group: "#42",
     file: ROUTES,
-    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n          : {}),\n        hasKey:",
-    to: "? { endpoint: parsed.value.endpoint }\n          : {}),\n        hasKey:",
+    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n              : {}),\n            hasKey:",
+    to: "? { endpoint: parsed.value.endpoint }\n              : {}),\n            hasKey:",
     suites: [BOT_AUDIT],
   },
   {
     name: "la modification inscrit l'adresse avec ses identifiants et sa chaîne de requête",
     group: "#42",
     file: ROUTES,
-    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n          : {}),\n        ...(parsed.value.auth",
-    to: "? { endpoint: parsed.value.endpoint }\n          : {}),\n        ...(parsed.value.auth",
+    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n              : {}),\n            ...(parsed.value.auth",
+    to: "? { endpoint: parsed.value.endpoint }\n              : {}),\n            ...(parsed.value.auth",
     suites: [BOT_AUDIT],
   },
   {
@@ -441,8 +441,9 @@ const MUTANTS: Mutant[] = [
     name: "un refus de la politique n'est plus traduit dans l'issue d'une étape",
     group: "#37",
     file: APPROVAL_OUTCOMES,
-    from: 'if (language === "fr") {',
-    to: "if (false) {",
+    // Escouade (#835) : relu en anglais aussi, pour la précision d'un refus jugé au focus.
+    from: "const policy = policyRefusalForPerson(text, language);",
+    to: "const policy = undefined;",
     suites: [APP_FRENCH],
   },
   {

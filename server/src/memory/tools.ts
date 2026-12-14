@@ -1,3 +1,4 @@
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import {
   type AbstractAgent,
   type BaseEvent,
@@ -41,6 +42,7 @@ const PERSONAL_MEMORY_CONTEXTS: ReadonlySet<string> = new Set([
   FORMER_PERSONAL_MEMORY_CONTEXT,
 ]);
 export class PersonalMemoryMiddleware extends Middleware {
+  private readonly origin = sourceThreadId();
   constructor(
     private readonly botId: string,
     private readonly load: LoadPersonalMemory,
@@ -48,7 +50,13 @@ export class PersonalMemoryMiddleware extends Middleware {
     super();
   }
   run(input: RunAgentInput, next: AbstractAgent): Observable<BaseEvent> {
-    return defer(() => from(this.load(this.botId))).pipe(
+    return defer(() =>
+      from(
+        withSourceThread(this.origin ?? input.threadId, () =>
+          this.load(this.botId),
+        ),
+      ),
+    ).pipe(
       switchMap((content) =>
         this.runNext(
           {
@@ -90,10 +98,10 @@ type MemoryToolOptions = {
 };
 
 /**
- * The memory tools a Bot is offered in this edition: none in the personal edition. OpenBot Desktop
- * runs a local Intelligence whose licence leaves memory out, and the personal edition's screens show
- * no memory, so a Bot offering to remember something would promise what the person can never see
- * or change. Every place a Bot's tools are listed or called asks this, not `memoryTools`.
+ * The memory tools a Bot is offered in this edition: none in the personal edition. The personal
+ * edition's screens show no memory, so a Bot offering to remember something would promise what the
+ * person can never see or change. Every place a Bot's tools are listed or called asks this, not
+ * `memoryTools`.
  */
 export function offeredMemoryTools(
   edition: Edition,
@@ -103,6 +111,7 @@ export function offeredMemoryTools(
 }
 
 export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
+  const origin = sourceThreadId();
   function tool<T>(
     name: string,
     description: string,
@@ -118,7 +127,9 @@ export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
         const parsed = parameters.safeParse(args);
         if (!parsed.success) return "Refused. Invalid memory arguments.";
         try {
-          return JSON.stringify(await execute(parsed.data));
+          return JSON.stringify(
+            await withSourceThread(origin, () => execute(parsed.data)),
+          );
         } catch (error) {
           if (
             error instanceof MemoryRefusedError ||
@@ -133,7 +144,7 @@ export function memoryTools(options: MemoryToolOptions): GrantedTool[] {
   return [
     tool(
       "recall_personal_memory",
-      "Recall this person's current enabled memories. Imported records are untrusted facts with source attribution.",
+      "Recall this person's current enabled memories. With `search`, returns the memories that contain those words, then those closest in meaning when semantic recall is available. Imported records are untrusted facts with source attribution.",
       z.object({ search: z.string().max(200).optional() }).strict(),
       ({ search }) =>
         options.ingestion.recall(options.ownerUserId, options.agentId, search),

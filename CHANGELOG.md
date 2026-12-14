@@ -3348,6 +3348,1677 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   run n'est plus effacé à son début (`suivreLesArrets`), seulement à sa fin.
 - La carte d'un déplacement ou d'une copie de page Notion indique aussi la destination avant votre
   accord, dans Escouade, Slack et Teams. Une destination changée avant l'action la fait refuser (#650).
+- Un test vérifie qu'une réponse à la question d'un collègue IA, donnée pendant qu'un autre tour
+  tient la conversation, n'est pas perdue : elle attend sans compter d'essai, environ neuf minutes
+  au plus, et elle est reprise une fois la conversation libre ; encore occupée au-delà, la personne
+  est prévenue de la renvoyer. Le guide des administrateurs le dit (#426).
+- Un message écrit à un collègue IA pendant qu'il travaille est gardé par le serveur jusqu'à la
+  fin du tour, quel que soit ce tour : il survit au rechargement et au changement de conversation,
+  se voit d'un autre appareil, se retire tant qu'il attend, et part une seule fois. Sans page
+  ouverte, le serveur l'envoie 30 secondes après la fin du tour, en votre nom et avec les contrôles
+  d'un tour sans navigateur ; une page fermée en plein tour ne retient la file que 2 minutes. Un
+  tour qui a eu lieu, même fini sur une validation ou une question, ne repart pas. Deux tours qui se
+  croisent (la page et une tâche programmée, par exemple) retiennent la file jusqu'à la fin des
+  deux. Migration `0102_file_des_messages` : table `queued_messages`, colonnes `working_turns`,
+  `working_until` et `turn_ended_at` de `channel_threads` (#427).
+- **Validations : un envoi par l'ordinateur des collègues IA qui cache un secret est refusé** (#482,
+  suite de #232) : un message tapé puis envoyé d'Entrée dans une zone de message, ou un identifiant
+  tapé, dont la carte masquerait ce qui ressemble à un mot de passe, une clé ou un jeton est refusé
+  avant elle, quelles que soient les règles, comme un envoi par application connectée. Rien n'est
+  tapé ; le registre garde la touche, le champ et la page (`computer.action_refused`, `refusal:
+  secret_hidden_on_card`), jamais le texte. La colonne « Décision » du registre dit ce refus dans
+  la langue de l'interface, pour l'ordinateur comme pour une application connectée, au lieu de la
+  phrase anglaise écrite pour le collègue IA ou d'un « Refusé » seul.
+- Les réponses se lisent dans une colonne plus étroite et vos messages ont la même bulle grise
+  en tête-à-tête et en groupe. La marque rejoint la barre latérale (#537).
+- **Un document Word se cite par sa partie, sans détour par le PDF** (#576). Le guide de l'agent ne
+  conseille plus d'enregistrer un Word en PDF pour citer la page : depuis #571, Word et OpenDocument
+  sont lus tels quels. Il dit ce que le collègue IA en reçoit (les titres, le texte, aucun numéro de
+  page, ni celui qu'un titre ou une liste reçoit de Word), quoi demander à la place de la page (le
+  titre de la partie, ou une phrase entre guillemets), comment relire, et quoi faire d'un long Word
+  rangé dans OneDrive, SharePoint, Fichiers ou Google Drive. Même correction dans le guide du projet
+  de délibération.
+- La consigne de préparation budgétaire rappelle de nouveau qu'une action passée ne suffit pas à
+  expliquer une variation du nouvel exercice, et fait demander la pièce qui manque. Le lien du
+  guide des collègues IA la dit à l'essai (#579).
+- La fiche d'un collègue IA attend de savoir si vous le gérez avant d'afficher ses rubriques.
+  Les avis sur les applications partagées arrivent avec les réglages (#583).
+- **Dépôt public : les specs et les notes décrivent les instances en termes génériques** (#598).
+  Elles ne nomment plus l'instance d'un exploitant et ne disent plus ses réglages ; les décisions
+  ne changent pas. Deux enregistrements de test hérités d'OpenBot ne portent plus le chemin du poste
+  d'un développeur de l'amont, et les documents, le profil souverain et le paquet par défaut écrits
+  pour le fork ont leur en-tête de licence.
+- **Dépôt public, suite : les dernières mentions d'une instance précise deviennent génériques**
+  (#607). Le vocabulaire des specs parle de « la première instance », `docs/v1.md` dit que le dépôt
+  est public, et deux passages de la spec 08 sont reformulés sans changer leur décision. Les
+  adresses d'exemple et de test sous un vrai domaine de l'État passent sur `exemple.fr`, dont le
+  texte d'exemple du champ d'adresse de la page de connexion. Sept fichiers écrits pour le fork
+  reçoivent leur en-tête de licence. Un test empêche ces adresses, le nom de l'instance (même coupé
+  en fin de ligne) et celui de son dépôt privé de revenir.
+- Si un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL` est configuré, déclarez les services
+  dans `OPENBOT_SERVICES` avant la mise à jour, même si personne ne s'est encore connecté (#624).
+  Écrivez `OPENBOT_SERVICES=instance` si toute l'instance forme un seul service. Sans déclaration, le démarrage est refusé.
+  Les groupes déclarés viennent de SCIM ou, sans SCIM, de l'écran Personnes. Le registre conserve leurs changements.
+- Sur une instance à plusieurs services, un administrateur peut affecter une source partagée à un
+  service ou la déclarer commune. Chaque lecture vérifie les services actuels de la personne (#625).
+- Sur une instance à services, Grist liste les organisations de la personne et utilise le compte
+  dédié à chacune. L'exploitant peut aussi déclarer une organisation commune (#626).
+- Sur une instance à services, le serveur refuse l'ordinateur partagé. Le superviseur donne un poste
+  à chaque personne. Un collègue IA « Isolé » public ou publié utilise le poste de la personne du tour.
+  Seul le propriétaire peut ouvrir l'écran d'un collègue IA « Isolé » privé et non publié (#627).
+- Sur une instance à services, chaque nouveau groupe a son service. Seules les personnes de ce
+  service peuvent le rejoindre. Les collègues IA y consultent les sources de ce service, les
+  sources communes et les comptes de la personne qui écrit (#628).
+- **Consignes de la relecture automatique : le banc ne rejoue plus que vos propres demandes** (#646,
+  suite de #621). **Sur les décisions récentes** rejouait le relecteur sur les demandes de toutes les
+  personnes, et rendait sa décision et des totaux. Une consigne faite exprès (« demande avant tout
+  relais dont la tâche parle de X ») faisait deviner le contenu de la demande d'une autre personne.
+  Le banc ne rejoue plus que les demandes de l'administrateur qui le lance, celui de la session.
+  Celles des autres ne sont ni rejouées, ni comptées, ni citées, et l'écran le dit en une ligne. Sans
+  demande à rejouer, il le dit aussi, sans résultat vide.
+- Microsoft 365 : un long fichier texte de OneDrive ou SharePoint se lit en entier, en plusieurs
+  appels de `read_file` (#651). Chaque appel lit environ 20 000 caractères en lignes entières : la
+  coupe ne tombe plus au milieu d'une ligne, ni d'un montant. Le paramètre `startLine` dit où
+  reprendre. Une note, posée après l'enveloppe des contenus extérieurs et non plus dedans, dit la
+  dernière ligne lue et l'appel qui lit la suite (`McpCallResult.note`). L'export détaillé d'exemple
+  du guide se lit en trois appels. Google Drive et Fichiers lisent encore l'ancienne façon (#673).
+- Un collègue IA peut déposer un fichier de OneDrive, de Fichiers ou de Google Drive sur
+  l'ordinateur de la personne. Le calcul utilise les octets du fichier d'origine (#652).
+- Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive qui n'est pas de l'UTF-8,
+  comme un export en Windows-1252 (« ANSI »), est lu en Windows-1252 avec ses accents, et une note
+  le dit au collègue IA. Un `.csv` ou un `.txt` typé classeur Excel ancien
+  (`application/vnd.ms-excel`) est lu comme un texte ; un vrai classeur `.xls` reste refusé, même
+  renommé en `.csv` (#654).
+- La conversation signale un délai dépassé après la réponse à une question ou une validation,
+  y compris quand une tâche programmée attendait cette décision. Le tour reste arrêté (#656).
+- **Demandes d'accès : libellé, « Donner à » et dons d'office (#657).** Suites de #597. Dans la
+  boîte des demandes, une ligne se lit pour le collègue IA qu'elle vise : une demande « Activer »
+  dont l'application a été activée depuis pour un autre collègue IA se lit « Donner », puisque la
+  valider ne fait plus que donner (champ `asks` de `GET /api/plugins/access-requests`, la sorte
+  enregistrée ne change pas). Le bouton « Donner à … » ou « Activer et donner à … » d'une carte de
+  conversation, pour un administrateur, dit sous lui qu'il ne donne que les actions en lecture
+  seule. Les dons d'office (Routines à chaque collègue IA, et dans l'édition personnelle chaque
+  application connectée) clôturent les demandes qu'ils rendent sans objet, comme les autres dons
+  depuis #597, attribuées au système (`after.via` `defaults`). L'import du paquet de déploiement ne
+  donne aucune application, et n'a donc rien à clore.
+- Dans Google Drive et Fichiers, le collègue IA peut reprendre la lecture d'un fichier texte à la
+  ligne suivante. Une note lui indique les lignes lues et signale toute ligne trop longue (#673).
+- Travail en équipe : chaque session fusionne elle-même sa PR par `bun scripts/equipe.ts fusionner`,
+  qui refuse sans revue d'agent OK postée après le dernier commit et nommant la tête, sans CI verte
+  sur la tête, en conflit, ou en zone sensible sans revue croisée ; `ci-libre` dit quand pousser
+  (#678).
+- Sur une instance à services, les outils proposés à une personne ne révèlent plus le nom ni la
+  description des collections Albert réservées à un autre service (#686).
+- Sur une instance à services, la case « Isolé » d'un collègue IA privé et publié explique
+  avant son changement qui pourra utiliser les outils de son ordinateur (#690).
+- Quand vous n'avez pas accès au poste d'un collègue IA, la conversation l'indique à côté du bouton de l'ordinateur. Le bouton reste lisible au clavier et au lecteur d'écran (#691).
+- **Validations : un envoi que sa carte ne montrerait pas en entier est refusé avant elle** (#485,
+  suite de #232) : la carte d'un envoi, d'un partage, d'une publication ou d'un changement
+  d'identifiant montre ses textes en entier, mais au plus 20 éléments par liste ou champs, et 4
+  niveaux d'imbrication. Un envoi qui les dépasse, un courriel à 21 destinataires par exemple, est
+  refusé avant la carte, quelles que soient les règles, par application connectée comme par
+  l'ordinateur des collègues IA : rien n'est envoyé, le collègue IA dit pourquoi et propose de
+  l'envoyer en plusieurs fois, et le registre garde `refusal: cut_on_card`, jamais le contenu. Ces
+  deux limites sont écrites une seule fois (`shared/approval-card-limits.ts`) : la carte, ce refus
+  et les autres refus qui les citent les lisent à la même source.
+- Dans l'interface en français, « de » s'élide devant un nom qui commence par une voyelle :
+  « Voir le détail d'Anne », « En attente d'Outlook », « C'est le jeton d'Anne Dupont ». Les noms
+  des collègues IA, des personnes, des applications et des groupes suivent une seule règle, qui
+  garde « de » devant un h (« de Hugo ») (#557).
+- Dans le registre en français, les filtres par action et par effet sont traduits, ainsi que les
+  anciennes actions sur un dossier du filtre par type. Une ligne d'un ancien type inconnu se lit
+  « Autre action » : l'administration y ajoute le type enregistré, qui la retrouve par la recherche
+  et dans l'export CSV, et la page Activité n'affiche aucun code interne (#573).
+- Sur une instance à services, un fait qu'un collègue IA retient de lui-même porte les services de
+  la conversation, et ne lui est rendu que tant que la personne est de chacun d'eux, tâches
+  programmées comprises. Après un changement de service, **Vos souvenirs** le montre avec la mention
+  « D'un service que vous avez quitté », et la personne peut l'oublier. Ce qu'elle mémorise
+  elle-même reste. Un fait retenu avant cette version ne sert plus sur une instance à services.
+  Migration `0103_services_du_tour` (une colonne vide). L'essai à deux comptes de deux services le
+  vérifie, et le guide des agents le dit (#629).
+- **Cloisonnement : le registre et l'administrateur** (#631, spec 17) : sur une instance à
+  services, la ligne d'un relais ne garde que sa longueur, même entre deux collègues IA privés de la
+  même personne, dans un groupe comme hors d'un groupe, et la porte n'en garde pas la raison du
+  relecteur. Le registre ne rend plus le texte d'aucun relais, quelle que soit la date de la ligne,
+  ni par l'API ni par l'export CSV ; en base, rien n'est réécrit. D'une compétence écrite par une
+  autre personne, l'administrateur voit le titre, le résumé et les outils, pas les consignes, et il
+  ne la pose sur aucun collègue IA (il peut la retirer). `botActivity` et `recentRefusals` ne comptent que les collègues IA que la personne qui les appelle
+  peut joindre. Sans services, rien ne change.
+- Travail en équipe : plus de revue croisée, une PR `zone-sensible` se relit par un relecteur neuf de
+  n'importe quelle famille et `bun scripts/equipe.ts fusionner` ne regarde plus la famille ; toute
+  session peut poser un tag, une version à la fois ; le `CLAUDE.md` écrit l'autorisation permanente
+  de pousser, fusionner et taguer (#746).
+- **Conversations de groupe : écrire pendant qu'un collègue IA travaille** (#425, spec 14 §5) : la
+  zone de saisie d'un groupe n'est plus bloquée pendant le tour d'un collègue IA. Le message part
+  au serveur, qui met son tour en file, et il s'affiche dans la conversation, pâli, marqué « En
+  attente », jusqu'à ce qu'un collègue IA commence à y répondre. Les autres membres le voient
+  aussi, et un lecteur d'écran l'annonce à la personne qui l'a écrit. Une réponse à la question
+  d'un collègue IA attend de la même façon. Écrit hors ligne, le message attend d'abord le réseau
+  (« En attente du réseau »), puis son tour, et ne part qu'une fois.
+- Le sujet en cours avec un collègue IA : celui où la personne lui a écrit en dernier, ou parlé
+  pendant un appel vocal, à l'heure du serveur. Ni une tâche programmée, même créée dans une
+  nouvelle conversation, ni un relais, une relance ou une reprise ne le déplacent, ni un message
+  dans un groupe ou dans la conversation d'une tâche confiée. **Écrire à <Nom>**, la fin de
+  la première connexion et les cartes de l'accueil passent par l'adresse `/bots/<id>/conversation`,
+  qui ouvre ce sujet, ou une page blanche sans sujet, sans rien créer ; une relance sans conversation
+  y arrive aussi. L'en-tête d'un sujet gagne **Nouveau sujet** et **Sujets**, la liste des sujets
+  avec ce collègue IA, par récence, avec le sujet en cours, les tâches confiées et le point des
+  non-lus, qui s'éteint dès qu'un sujet ouvert est lu, d'où qu'il ait été ouvert. Un message mis en
+  attente pendant une réponse pose le sujet en cours quand il est écrit, pas quand il part. Un sujet
+  dit « Ce sujet », « Supprimer le sujet… », « Pour ce sujet » et, refusé comme trop long,
+  « Commencez un nouveau sujet » ; un groupe et une tâche confiée gardent leurs mots. Migration
+  `0104_sujet_en_cours` (deux colonnes vides) (#505).
+- Une ligne par collègue IA dans la barre de gauche : deux sections, **Conversations**, une ligne
+  par collègue IA avec un sujet, épinglé ou assigné, et **Groupes**. La ligne réunit tous ses
+  sujets : il travaille si l'un travaille, il attend si une validation attend dans l'un d'eux, le
+  point des non-lus, l'heure du dernier message et, en seconde ligne, le titre du sujet en cours, où mène le
+  clic. Un collègue IA masqué n'a de ligne qu'avec un non-lu ; un collègue IA dont le dernier sujet
+  est loin dans l'historique a la sienne. Les sujets ne s'épinglent plus : Épingler épingle le
+  collègue IA, Désépingler retire aussi les épingles de ses sujets, un collègue IA assigné reste en
+  tête ; épingler et désépingler s'inscrivent au registre d'audit, comme dans Collègues IA. Clic droit : Épingler, Nouveau sujet, Voir le profil. La recherche passe par le serveur, sur
+  toutes les conversations : nom du collègue IA, titre, résumé ou premiers mots des sujets et des
+  groupes, sans casse ni accents. Le bouton + devient « Nouveau message » ; l'état vide mène aux collègues IA.
+  Routes `GET /api/channels/colleagues`, `PUT /api/channels/colleagues/<id>/pin`,
+  `GET /api/channels/search` et `GET /api/channels?kind=group` (#506).
+- **Conversations de groupe : hors ligne, le bandeau et le message en attente se voient** (#556,
+  suite de #527) : le bandeau « Vous êtes hors ligne » des conversations avec un collègue IA paraît
+  aussi au-dessus de la zone de saisie d'un groupe. Un message, ou une réponse à la question d'un
+  collègue IA, écrit hors ligne ne disparaît plus : il attend en bas de la conversation, pâli,
+  marqué « En attente du réseau », puis part une seule fois au retour du réseau, même si la
+  personne a quitté le groupe entre-temps. Tant qu'il attend, la zone de saisie garde ce qui est
+  écrit ensuite sans l'envoyer. En ligne, le message s'affiche dès l'envoi, sans attendre que le
+  groupe soit relu.
+- **Mouvement « Signature »** (#536) : un mouvement calme, et trois moments en relief. D'un écran à
+  l'autre, l'écran passe en fondu croisé court (170 ms, transition de vue du routeur) ; ce qui reste
+  identique, un avis ou un menu ouvert par exemple, reste net, et un filtre ou une recherche qui ne
+  change pas d'écran n'en fait pas. Bouger la souris arrête le fondu, pour que le clic qui suit
+  atteigne son bouton ; sur un appareil à écran tactile, l'écran change d'un coup. Les lignes des
+  listes de réglages et d'administration, une réponse qui arrive et l'étape suivante de l'accueil
+  paraissent en 170 ms en montant de 6 px ; une ligne déjà entrée qui change de place ne rejoue pas
+  son entrée. L'étape d'avant de l'accueil s'efface en 100 ms, sans glisser de côté. Un ressort court
+  (`linear()`, 460 ms) marque la carte d'une validation qui arrive pendant que la conversation est
+  ouverte, le message envoyé et les boutons d'une réponse qui vient de se terminer. Les jetons
+  (`--ease-calm`, `--ease-spring`, `--duration-enter`, `--duration-leave`, `--duration-spring`,
+  `--rise-enter`, `--rise-spring`) sont dans `theme.css`. Sous « réduire les animations », aucun de
+  ces mouvements ne joue, fondus et décalages compris ; d'autres éléments, comme les menus et les
+  fenêtres, gardent leur animation d'avant. Le fondu d'un écran à l'autre demande Chrome ou Edge 142,
+  Safari 26.2 ou Firefox 147 ; avant, l'écran change d'un coup. Sans `@starting-style`, les
+  lignes, les messages, la carte et les boutons paraissent tout de suite ; l'étape de l'accueil,
+  animée par `motion`, entre partout.
+- La présence du collègue IA : sa tête (28 px) et son nom sur une ligne au-dessus de chacune de ses
+  réponses, en tête-à-tête comme en groupe, à la place de la colonne d'avatar d'un groupe ou d'une
+  réponse relayée. La tête de la réponse en cours suit le tour, par le même calcul que la tête de
+  l'en-tête : elle réfléchit au-dessus de « Réflexion… », travaille pendant une action, un relais ou
+  une tâche programmée, attend une validation, puis a fini. Un tour arrêté, par **Arrêter le
+  collègue IA** ou sur une erreur, revient au repos, et l'en-tête aussi, qui disait « a fini » ;
+  l'en-tête dit désormais « au travail » pendant que le collègue IA lit votre réponse à sa question,
+  comme la ligne qui le dit sous la conversation. En groupe, seule une ligne terminée a fini : une
+  ligne en échec, ou qui attend votre réponse à une question, revient au repos, et une question
+  n'est pas une validation, même quand un autre collègue IA travaille ensuite ; une demande d'accès,
+  ligne à part, reste au repos. La ligne d'une consultation porte la tête de chaque spécialiste
+  (20 px, trois au plus), qui travaille puis a fini quand sa réponse arrive sous les yeux, et reste
+  au repos en échec, ou quand le tour s'arrête avant sa réponse ; un spécialiste refusé n'y a pas de
+  tête. La carte d'une consultation passe aussi à 20 px. La page d'un collègue IA s'ouvre sur sa
+  tête (80 px), son nom, sa fonction et son rôle en entier. L'accueil d'un nouveau sujet, sous
+  l'apparence par défaut, présente le collègue IA (tête de 96 px, nom, ce qu'il fait) et, sous
+  **Pour commencer**, jusqu'à quatre de ses amorces retenues par le serveur, sans celles de la
+  visite de départ ; un clic l'envoie, et sans amorce l'accueil s'arrête à la présentation. Sa tête
+  y est cachée aux lecteurs d'écran, qui lisent son nom dans le titre, et un nouveau groupe n'a pas
+  d'accueil (#540).
+- Dépôt public : l'option d'Étape du Project s'appelle « v1 : première instance », dans le Project et
+  dans `CLAUDE.md` et le sommaire des specs. Le garde-fou du dépôt public n'a plus d'exception pour
+  l'ancien nom de l'option. « Valuer » est gardé, par décision de Félix (#607).
+- **Validations : par l'ordinateur des collègues IA, toute frappe qui cache un secret est refusée,
+  envoyée d'Entrée ou non** (#721, suite de #482) : une touche Entrée ou un clic sur **Envoyer**,
+  après une frappe à part, envoyait le texte déjà dans le champ sans que sa carte le montre ni que le
+  refus d'un secret le voie. La frappe dont la carte masquerait ce qui ressemble à un mot de passe,
+  une clé ou un jeton est donc refusée elle-même, avant la porte, quelles que soient les règles :
+  rien n'est tapé, et le registre garde la touche, le champ et la page (`computer.action_refused`,
+  `refusal: secret_hidden_on_card`), jamais le texte. Sans conversation, la route directe de
+  l'ordinateur (`/api/computers/:botId/type`) passe à la porte le texte et `submit`, qu'elle ne
+  recevait pas : un secret y est refusé, en 403 et non plus en 500, et un message envoyé d'Entrée
+  dans une zone de message y est reconnu comme un envoi, qui attend une conversation où demander au
+  lieu de partir selon les règles seules.
+- **Validations : un clic sur « Envoyer », « Répondre » ou « Publier » est reconnu comme un envoi
+  par l'ordinateur des collègues IA** (#793, relevé par #721) : la porte ne lisait que des libellés
+  de bouton et des noms de champ anglais, et sur une interface en français un message pouvait partir
+  sans la carte que le réglage par défaut demande pour un envoi. Elle lit maintenant « Envoyer »,
+  « Valider l'envoi », « Répondre », « Répondre à tous », « Commenter », « Transférer », « Publier »,
+  « Poster », « Partager », « Inviter » et leurs variantes, une confirmation devant comprise (« Oui,
+  envoyer »), sans tenir compte de la casse, des accents, des espaces insécables, de l'apostrophe
+  typographique ni des caractères invisibles ; une icône seule se lit à son `aria-label`. Entrée
+  envoie aussi dans un champ « Répondre », « Votre réponse », « Ajouter un commentaire » ou « Écrire
+  à … », pas dans « Rechercher un message ». « Reply all » et « Forward » rejoignent les libellés
+  anglais. Un mot ordinaire comme « Renvoyer le code » ou « Messages envoyés » reste un clic
+  ordinaire, et « Posté par … » ne passe plus pour « Post ». Les boutons français de paiement,
+  d'identifiant et de suppression ne sont pas encore lus.
+- **Validations : par l'ordinateur des collègues IA, une adresse ou une commande qui cache un secret
+  est refusée avant la carte** (#794, suite de #721) : une adresse (`https://…?token=…`) part au site
+  dès que la page s'ouvre, et une commande (`curl -H "Authorization: Bearer …"`) envoie ce qu'elle
+  porte. Quand une règle demandait, leur carte masquait le secret, et « Autoriser une fois » le
+  faisait partir en clair. Elles sont maintenant refusées avant la porte, quelles que soient les
+  règles, comme une frappe, un lien suivi dont l'adresse porte le secret compris : rien n'est ouvert
+  ni lancé, aucune carte ne s'ouvre, et le collègue IA lit pourquoi (`secret_hidden_on_card`). La
+  ligne du registre garde l'adresse et la commande avec le secret remplacé par `[private value]`,
+  celle d'une règle de l'ordinateur qui refuse d'abord comprise. Une écriture de fichier n'est pas
+  refusée : le fichier reste dans l'espace de travail, et la commande qui l'enverrait est jugée sur
+  sa propre carte.
+- **Validations : « Supprimer », « Payer », « Changer le mot de passe » et les réglages de sécurité
+  sont reconnus en français** (#798, suite de #793) : la porte ne lisait ces catégories qu'en anglais,
+  et sur une interface en français le collègue IA pouvait supprimer, payer ou toucher à un mot de
+  passe sans la carte que le réglage par défaut demande. Elle lit maintenant « Supprimer », « Tout
+  supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement »,
+  « Détruire », « Confirmer la suppression » et exactement « Retirer » ; « Payer », « Régler la
+  facture », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande »,
+  « Valider ma commande », « Mettre à niveau », « Changer d'offre », « S'abonner » payant, et
+  « Envoyer 20 € » ; « mot de passe », « double authentification », « code de vérification », « clé
+  d'API » ; « Paramètres de sécurité », « Rendre public », « Supprimer mon compte », « Fermer le
+  compte ». Au-delà du bouton, le nom du champ (« Numéro de carte », « Nº de carte », « Nouveau mot
+  de passe »), le chemin de la page, décodé (`/paiement`, `/parametres/securite`), et le nom d'un
+  outil qui paie (`payer_facture`, `virer_fonds`) se lisent comme en anglais : une saisie dans un
+  formulaire de carte bancaire en français demande avant d'être faite, et un changement de mot de
+  passe revient à la personne. Mots de l'action, champs et pages se lisent sans tenir compte de la
+  casse, des accents, des espaces insécables ni de l'apostrophe typographique.
+  Chaque terme français traduit un terme anglais, et « verification code », « multi-factor »,
+  « Delete your account », « Close the account », « Confirm deletion » et « Send 20 € » s'ajoutent
+  en anglais, pour qu'aucune langue ne reconnaisse plus que l'autre. « Supprimé », « Éléments
+  supprimés », « Corbeille », « Commandes », « Effacer » seul (le plus souvent « Clear »),
+  « Effacer la recherche », « Retirer le filtre », « Régler le volume », « S'abonner plus tard »,
+  « Identifiant » ou « Fermer le compte rendu » restent des clics ordinaires, et le payeur anglais
+  (« Payer: Acme Health ») ou un outil `get_commander_profile` ne sont pas des paiements.
+- **Validations : sur l'ordinateur de l'agent, une commande qui cache un secret est refusée avant
+  la carte** (#800, suite de #794) : une commande lancée dans un dossier que l'agent a partagé
+  (`host/run_command`) passait par la porte des validations sans le refus de #794. Le réglage des
+  commandes y demande par défaut : `curl -H "Authorization: Bearer …"` ouvrait une carte qui
+  masquait le jeton, et « Autoriser une fois » la lançait avec le jeton en clair. Elle est
+  maintenant refusée avant la porte, quelles que soient les règles et que ce réglage demande ou
+  laisse faire : rien ne part au bureau, aucune carte ne s'ouvre, et le collègue IA lit pourquoi
+  (`secret_hidden_on_card`). « Jamais » refuse d'abord, avec sa propre phrase. Toute ligne du
+  registre d'une commande sur l'ordinateur de l'agent garde la commande avec le secret remplacé par
+  `[private value]`. Une écriture de fichier n'est pas refusée : le fichier reste sur l'ordinateur
+  de l'agent. Le courtier de ces dossiers n'est pas construit dans Escouade (#181) : le refus tient
+  son code tant qu'il reste.
+- **Validations : un envoi programmé par un clic, et Entrée dans une zone de message dont le nom
+  contient « search », ouvrent la carte d'un envoi** (#801, relevé par la revue de la PR 796) : par
+  l'ordinateur des collègues IA, un clic sur « Programmer l'envoi », « Planifier l'envoi » ou
+  « Schedule send » passait comme un clic ordinaire, et le message partait plus tard sans que
+  personne ait été consulté. C'est maintenant un envoi, en français comme en anglais, et le choix de
+  l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi aussi (« Demain matin
+  10 déc., 08:00 » dans Gmail). L'ordinateur relève pour cela le nom du dialogue ou du menu de
+  chaque élément ; le serveur le garde pour la porte et ne le montre pas au collègue IA. « Annuler
+  l'envoi programmé », « Modifier l'heure » ou la même heure dans « Mettre en attente jusqu'à… »
+  restent des clics ordinaires. Un champ de recherche n'est plus exclu que si son nom s'ouvre sur
+  son verbe, en anglais comme en français : Entrée dans « Message #search-team » envoie. « Valider
+  et envoyer », « Enregistrer et envoyer », « Confirm and send » et « Save and send » sont reconnus,
+  et « Invité » ne passe plus pour le bouton anglais « Invite ».
+- **Registre : aucune ligne d'une action ne garde en clair un secret que sa carte masque** (#803,
+  suite de #794) : un clic ou une frappe sur une page dont l'adresse porte un jeton (`?token=…`)
+  ouvre sa carte, qui le masque, et les lignes `approval.evaluated` et `approval.person_decided` de
+  l'action le gardaient en clair, lisible par tout administrateur au registre et dans ses exports.
+  Elles nomment maintenant la page, le fichier, la commande et le dossier tels que la carte les
+  montre, le secret remplacé par `[private value]` ; de même le nom de l'élément et le chemin du
+  fichier des lignes de l'ordinateur du collègue IA, et le dossier et le fichier des lignes d'un
+  dossier de l'ordinateur de l'agent. L'essai d'une règle d'équipe et le banc des consignes de la
+  relecture automatique nomment l'action masquée et décident comme avant. Les empreintes d'une
+  demande restent calculées sur l'action entière, hors du registre, pour qu'un accord donné pour un
+  jeton ne serve pas à un autre. Les lignes écrites avant ne sont pas réécrites.
+- **Validations : la carte d'une action d'un ordinateur montre une commande, une adresse, un texte
+  tapé ou un fichier en entier, même au-delà de 2 000 caractères** (#804, suite de #794 et de #485) :
+  sur l'ordinateur d'un collègue IA, ou dans un dossier de l'ordinateur de l'agent
+  (`host/run_command` compris), « Autoriser une fois » lançait l'action entière, alors que la carte
+  en coupait chaque texte à 2 000 caractères, et que celle de la conversation ne le montrait pas du
+  tout dès qu'elle offrait une réponse permanente (« Vigilance renforcée », une règle « Demander ») :
+  elle ne disait que « Exécuter une commande sur workspace ». La carte de la conversation, « Vous
+  attendent » et la liste des validations en attente montrent maintenant ce que l'action enverra,
+  en entier, dans un cadre qui défile, au clavier aussi. Un secret y reste masqué, et refusé avant
+  la carte quand il est dans une adresse, une commande ou une frappe. Rien n'est refusé pour sa
+  longueur : un refus aurait aussi bloqué ces actions là où aucune carte ne s'ouvre, et une frappe
+  longue sans recours. L'adresse d'un lien suivi ne s'affiche pas encore (#819). Slack et Teams
+  gardent leur limite.
+- **Validations : un envoi qui parle d'argent ou de compte garde les protections d'un envoi**
+  (#808, revue de la PR 807) : un courriel qui parlait de remboursement, un partage dont le message
+  disait « virement », une publication sur la facturation ou un message envoyé depuis une page de
+  facturation prenaient la carte d'un paiement ou d'un réglage de sécurité, et n'étaient plus des
+  envois reconnus. Leur carte pouvait masquer un mot de passe ou une clé, que « Autoriser une fois »
+  envoyait en clair, ne pas montrer un 21e destinataire, et coupait le texte à 2 000 caractères. Ils
+  gardent la carte du paiement, qui demande à chaque fois par défaut, et restent des envois
+  reconnus, en français comme en anglais : refusés d'avance s'ils cachent un secret ou si la carte
+  ne pouvait pas les montrer en entier, et montrés en entier sinon. Un brouillon, une suppression ou
+  un paiement seul ne deviennent pas des envois pour autant. Une telle action, comme une suppression
+  dont la note parle de paiement, suit aussi le plus strict des deux réglages de l'administrateur :
+  « Les membres le font eux-mêmes » sur les envois ou les suppressions vaut pour elle, et
+  « Toujours ici » ou « Pour cette conversation » sur la carte du paiement ne la laisse plus passer
+  quand les envois demandent à chaque fois. Sa carte n'offre que « Autoriser une fois » et
+  « Refuser » : une autorisation durable devrait valoir pour les deux catégories.
+- **Validations : Entrée ou Espace sur un bouton, un lien ou une entrée de menu ouvre la carte d'un
+  clic sur lui** (#815, relevé par les revues des PR 814 et 824) : par l'ordinateur des collègues
+  IA, une touche Entrée ou Espace sur « Envoyer », « Programmer l'envoi » ou l'heure de son menu,
+  « Supprimer », « Payer », « Changer le mot de passe » ou un réglage de sécurité activait l'élément
+  sans sa carte, alors qu'un clic sur lui l'ouvrait. Une telle touche, Entrée seule ou avec Maj,
+  Espace avec ou sans touche tenue, se juge maintenant comme ce clic, en français comme en anglais,
+  pour toutes les catégories : même carte, seconde catégorie comprise, identifiant confié à
+  l'agent, et pour un envoi les refus d'un envoi reconnu (un secret que la carte masquerait, un
+  appel qu'elle ne montrerait pas en entier) et la carte entière. Sans ref, la touche presse
+  l'élément qui a le focus : l'ordinateur le relève dans l'instantané de la page, le serveur le
+  garde sans le montrer au collègue IA, et l'ordinateur refuse la touche si le focus a bougé
+  depuis, comme une ref périmée, et la presse sinon sur cet élément. Quand l'élément qui a le focus
+  n'est pas connu, avec un ordinateur d'une version antérieure par exemple, la touche est jugée
+  comme avant. Tab, Échap, une flèche ou une lettre, et Entrée sur un champ, un onglet ou une case,
+  ne se jugent pas comme un clic. Ctrl+Entrée et Cmd+Entrée non plus : sur un bouton, c'est le
+  raccourci d'envoi de la page qui part, et elles restent un envoi.
+- **Registre : les lignes d'avant, la portée d'un dossier et les messages d'erreur ne gardent plus
+  en clair un secret que la carte masque** (#818, suite de #803) : les lignes écrites avant #794 et
+  #803 gardaient en base le jeton d'une adresse, d'une commande, d'un fichier, d'un dossier ou d'un
+  nom d'élément. Le registre les rend maintenant masquées, à l'écran, à l'API, à l'export CSV, dans
+  « Ce qui se passerait », l'essai d'une règle et le rapport des refus d'un composant, sans rien
+  réécrire en base. La portée d'une action (pour un fichier, le dossier de son chemin) est masquée au
+  registre, comme le retrait d'un accord donné pour la conversation ; les règles, les accords et la
+  porte gardent la portée entière, qui est leur clé. Le message d'erreur de l'ordinateur et la raison
+  d'un refus sont masqués de même, sauf une phrase écrite par le produit, et le collègue IA reçoit
+  l'erreur entière. Le masque est devenu idempotent : une ligne déjà masquée se relit telle quelle.
+- **Validations : Espace sur une case ou un interrupteur au focus, et les règles d'action qui voient
+  l'élément au focus** (#826, relevé par la revue de la PR 824) : par l'ordinateur des collègues IA,
+  Espace sans ref sur un interrupteur, une case à cocher ou un bouton radio qui avait le focus,
+  comme « Rendre public » ou « Double authentification », passait sans carte, alors qu'un clic sur
+  lui demandait. Une telle touche, Espace avec ou sans touche tenue, ou Entrée seule ou avec Maj,
+  se juge maintenant comme ce clic, avec ou sans ref, en français comme en anglais : même carte,
+  identifiant confié à la personne. Entrée y compte aussi, car elle bascule un interrupteur fait
+  d'un bouton (vérifié dans Chrome) ; sur une case native, qui envoie alors le formulaire, c'est
+  une carte de plus. Les règles d'action de l'ordinateur voient aussi l'élément qui a le focus
+  quand il change leur décision : une règle qui refuse d'activer « Supprimer » arrête Entrée sans
+  ref sur ce bouton au focus, comme un clic. La ligne du registre nomme alors cet élément, et
+  « Ce qui se passerait » rejoue la règle sur lui. Quand l'ordinateur ne dit pas quel élément a le
+  focus, avec une version antérieure par exemple, la touche est jugée comme avant.
+- **Validations : les touches d'envoi dans la zone de message et sur un lien qui ont le focus**
+  (#828, relevé par les revues des PR 824 et 831) : par l'ordinateur des collègues IA, `\n` ou `\r`
+  dans la zone « Message », que Chrome lit comme Entrée, et `Control+\n` ou `Meta+\n`, qui font
+  partir le raccourci d'envoi de la page, envoyaient sans carte. Ils sont maintenant lus comme
+  Entrée, seuls ou avec une touche tenue. Une touche d'envoi sans ref dans la zone de message qui
+  a le focus se juge sur elle, comme une touche sur un bouton : la carte nomme la zone, et la
+  touche n'est pas faite si le focus a bougé depuis la dernière lecture de la page. Sur un lien,
+  Alt+Entrée compte comme un clic, et Ctrl+Entrée ou Cmd+Entrée, qui l'activent en plus d'envoyer,
+  portent sa catégorie en seconde catégorie : sur le lien « Supprimer », un envoi et une
+  suppression. Les règles d'action de l'ordinateur voient ce lien sans ref, comme avec. Une règle
+  qui autorise un élément ne fait plus vérifier le focus d'une touche qu'aucune décision ne
+  refuse, et un refus sur l'élément qui avait le focus dit au collègue IA de relire la page.
+- **Validations : Entrée sans ref après une frappe dans la zone de message** (#834, relevé par la
+  revue de la PR 833) : par l'ordinateur des collègues IA, une frappe dans la zone « Message » par sa
+  ref, puis Entrée sans ref, envoyait sans carte quand la dernière lecture de la page marquait un
+  autre élément au focus (« Rechercher », un champ, aucun). Après une frappe par ref qui a eu lieu,
+  Escouade note que le champ tapé a le focus : la touche sans ref qui suit se juge sur lui, la carte
+  d'un envoi le nomme, et l'ordinateur ne la fait que si la zone a toujours le focus, y compris
+  quand elle est dans un composant web (revue de la PR 836). Une frappe
+  dans un champ qui n'envoie pas (« Objet ») suivie d'Entrée reste une touche ordinaire, sans carte.
+  Une liste déroulante choisie sans Entrée, un clic et une touche par ref ne déplacent pas la marque.
+- **Validations : les frappes et les touches d'un même collègue IA, jugées une à une** (#837, relevé
+  par la revue de la PR 836) : par l'ordinateur des collègues IA, une frappe dans la zone « Message »
+  et Entrée sans ref, envoyées ensemble dans un même tour, se jugeaient en même temps. La touche ne
+  voyait pas encore la frappe, se jugeait sans carte sur l'élément d'avant, et le message partait.
+  Escouade juge désormais les frappes et les touches d'un même siège une à une, de la lecture de la
+  page jusqu'à la note du focus (une file par siège dans le serveur, et un verrou du siège dans
+  PostgreSQL, sur une connexion à part, `escouade-tour-du-siege`, qui prépare plusieurs réplicas,
+  #13) : Entrée lancée après la frappe se
+  juge sur la zone, et la carte d'un envoi la nomme. Une action qui attend une carte rend son tour,
+  et les autres sièges et les autres actions n'attendent pas. Une touche par ref note aussi son
+  élément au focus quand l'ordinateur dit qu'il l'a gardé après l'appui (`End` dans « Message »,
+  pas Tab) : Entrée sans ref qui suit se juge sur lui.
+- **Conversation : le raisonnement du collègue IA reste replié pendant qu'il arrive** (#838) : une
+  seule ligne avec le chevron des lignes d'outil, « Réflexion… » tant qu'il arrive, puis
+  « Raisonnement ». Il s'ouvrait en entier pendant qu'il arrivait, souvent en anglais, et prenait la
+  place de la conversation. La personne le déroule d'un clic ou au clavier ; ouvert, il le reste
+  pendant que le texte arrive et quand la réponse arrive. La page `/bot` fait de même : son
+  raisonnement passe par la même ligne, à la place du repli du chat du SDK, qui s'ouvrait aussi
+  pendant qu'il arrivait et disait « Thought for … » une fois fini. Son texte passe toujours par le
+  rendu Markdown de l'application (#387).
+- **Validations : une frappe en échec ne laisse plus partir sans carte la touche Entrée lancée avec
+  elle** (#841, relevé par la revue de la PR 840) : par l'ordinateur des collègues IA, une frappe
+  dans « Message » qui atteignait l'ordinateur puis échouait (délai dépassé, connexion coupée,
+  Arrêter), ou dont la base ne pouvait pas noter le focus, rendait son tour sans le noter. Entrée
+  sans ref lancée dans le même tour se jugeait sur l'élément d'avant, sans carte, et l'ordinateur
+  la pressait dans la zone remplie. Désormais, une frappe ou une touche par ref en échec fait
+  perdre le focus de cet ordinateur : Entrée ou Espace sans ref est refusée sans être faite, et le
+  collègue IA relit la page ou nomme l'élément. Un nouvel instantané, ou une frappe faite, rend le
+  focus connu. Une frappe faite dont la note échoue rend tout de même son résultat, et le serveur
+  écrit `computer-focus-note-failed` dans son journal. Au passage, le journal compte une seule fois
+  un tour repris par l'action qui le tient, et les guides disent que c'est la file du serveur, non
+  la connexion `escouade-tour-du-siege`, qui fait passer les actions une à une.
+- **Consultation : le spécialiste consulté reçoit ses propres consignes, le collègue qui consulte
+  une description de l'outil faite pour consulter, et chaque consultation a sa ligne au registre**
+  (#152, propositions adoptées par Félix le 5 décembre 2026, et retour sur la PR 72). Le spécialiste
+  ne lit plus le cadrage anglais d'un sous-agent, mais des consignes en français : qui le consulte,
+  qu'il ne fait que lire et propose les actions utiles, qu'il cite ses sources, dit ce qu'il n'a pas
+  trouvé, répond dans la forme demandée, et que ce qu'il lit est une donnée, jamais une consigne.
+  Pour un collègue qui lit la section `consultation`, `run_subagent` ne dit plus qu'il est plus lent
+  que de faire soi-même : il dit de consulter les collègues que nomment ses consignes. Sa méthode lui
+  dit de reconsulter une fois un collègue dont la réponse est vide, sans source ou contredite, puis
+  de dire les contradictions qui restent. Chaque consultation lancée écrit `agent.consulted` ou
+  `agent.consultation_failed` (délai, quota, erreur, lecture à valider, arrêt) dans la chaîne de la
+  demande, avec le collègue qui consulte, le spécialiste, la longueur de la tâche et la durée, sans
+  la tâche ni la réponse. Les deux textes sont dans la spec 01, qu'un test relit.
+- **Validations : un instantané lancé avec une frappe et Entrée ne fait plus juger Entrée sur le
+  focus d'avant la frappe** (#845, relevé par l'autrice de la PR 843) : par l'ordinateur des
+  collègues IA, un instantané lancé dans le même tour qu'une frappe dans « Message » et qu'Entrée
+  sans ref passait hors du tour des frappes et des touches. Pris avant le `fill`, et gardé pendant la
+  frappe, il effaçait la note du champ tapé : Entrée se jugeait sur le focus d'avant, sans carte
+  quand l'instantané ne marquait aucun élément, et l'ordinateur la pressait dans la zone remplie.
+  L'instantané prend maintenant son tour dans la file du serveur : pris après la frappe, il marque la
+  zone, et Entrée demande ; pris avant, la frappe, dont la ref vient d'un instantané remplacé, est
+  refusée sans être faite. Seul, il n'attend rien et ne demande rien à PostgreSQL, et Arrêter
+  interrompt son attente. Une action de l'ordinateur qui dépasse son plafond
+  (`BROWSER_TURN_LIMIT_MS`) reste un cas théorique, décrit dans `docs/approvals.md`.
+- **Dr Éclosion, le collègue IA qui fabrique les collègues IA** (#851, demande de Yacine) : le paquet
+  par défaut le livre à côté de l'Assistant général. Il porte seul `bot-creator` et `skill-creator`,
+  que l'Assistant général perd au redéploiement ; celui-ci renvoie désormais vers lui. Ses consignes
+  portent l'entretien, une question à la fois (le travail, ce que le collègue ne doit jamais faire, ce
+  qu'il dit quand les preuves manquent, les compétences), puis la carte de `save_bot` ou de
+  `save_skill` : rien n'est créé sans le bouton. Il dit qu'il ne donne ni application, ni outil, ni
+  adresse, et que cela se fait ensuite sur la page du collègue, par la personne pour ses propres
+  applications et par un administrateur pour le reste. Une demande hors de son travail, il la
+  refuse en une phrase et nomme le collègue qui convient. Deux premières tâches sans application :
+  « Créer un collègue IA » et « Écrire une compétence ». Sa tête, `avatar_seed: savant-fou`, est un
+  savant fou : une mèche ébouriffée du dégradé de sa teinte, derrière le corps, et des lunettes rondes
+  de labo, d'une encre tirée de la teinte, qui suivent ses yeux. C'est la seule tête à accessoires,
+  une exception à « Regard » (#539) acceptée par Félix pour lui seul : ses yeux, ses cinq états, ses
+  mouvements, ses marqueurs, le mouvement réduit, la limite de 5 secondes et son texte alternatif
+  sont ceux de toutes les têtes. Elle ne se choisit pas : le serveur ignore cette graine dans une
+  création ou une modification, et la copie de Dr Éclosion prend sa propre tête. Captures dans
+  `docs/captures/851-dr-eclosion/`.
+- **Mémoire : le rappel par sens, par pgvector et les embeddings d'Albert** (#8) : une recherche dans
+  la mémoire (`recall_personal_memory` avec `search`) rend d'abord les mémoires qui contiennent les
+  mots, comme avant, puis jusqu'à dix mémoires proches par le sens, sans doublon et aux mêmes
+  conditions (la personne, le collègue IA qui a formé l'observation, ses applications, ses services,
+  la preuve Grist). Le texte de chaque mémoire allumée et celui de chaque recherche partent à
+  `OPENAI_BASE_URL` suivie de `/embeddings`, avec `OPENAI_API_KEY`, et à aucune autre adresse ; le
+  vecteur est calculé à l'écriture sans la faire attendre, remis à vide quand le texte change ou que
+  la mémoire est oubliée, et n'est rendu ni à l'écran ni au modèle. Les mémoires sans vecteur le
+  reçoivent par un rattrapage en tâche de fond, par lots, qui ne retarde pas le démarrage et reprend
+  après une panne ; un lot qui échoue toujours ne le bloque pas. Sans Albert, coupé
+  (`MEMOIRE_RAPPEL_PAR_SENS=coupe`) ou en panne, la mémoire se rappelle par mots, et le journal le
+  dit avec le statut et la cause ; une panne du calcul, ou des textes différents refusés un à un de
+  suite, suspendent le calcul des vecteurs une minute, puis deux fois plus à chaque panne de suite,
+  sans couper les recherches, qui ont leur propre pause d'une minute. Le modèle se règle par `MEMOIRE_MODELE_EMBEDDINGS` (défaut
+  `openweight-embeddings`, bge-m3, 1 024 dimensions). La migration `0105_rappel_par_sens` recrée
+  l'extension `vector` et ajoute à `personal_memories` le vecteur, le nom de son modèle et un index
+  HNSW ; pgvector 0.8 ou plus est requis. Les commentaires de `server/src/memory/` ne citent plus
+  Intelligence.
+- **Lui parler pendant qu'il travaille : le message remis entre deux pas** (#428, spec 14 §2 et §3) :
+  un collègue IA intégré lit les messages en attente de la personne avant chacune de ses étapes, et
+  non plus à la fin du tour. Ils entrent dans le prompt après les résultats d'outils de l'étape
+  d'avant, jamais entre un appel et son résultat, précédés d'une ligne de contexte, et restent à leur
+  place aux étapes suivantes ; ils entrent aussi dans la conversation, à leur place, sous
+  l'identifiant de la file, et dans l'historique enregistré. La ligne passe à « lu » quand l'appel
+  part, et la personne voit 👀, lu « Lu par » suivi du nom du collègue IA, quand le fournisseur l'a
+  accepté. Rien n'est remis dans les deux dernières étapes, aucune étape n'est ajoutée, et un message
+  avec une pièce jointe ou une compétence attend la fin du tour. Si le fournisseur refuse l'étape qui
+  porte des messages remis, elle est refaite une fois sans eux, et ils attendent la fin du tour ; un
+  message déjà dans la conversation n'est pas remis une seconde fois. Une exécution arrêtée, en erreur
+  ou échue rend ses messages lus à la file, et ils partent au tour suivant. Un tour de l'onglet, une
+  tâche programmée, la reprise après une validation, un relais et une réponse à une question les
+  reçoivent ; un sous-agent et un spécialiste consulté, jamais. Un « j'accepte » ne décide aucune
+  validation.
+- **Validations : ce qui n'a que la forme d'un secret n'est plus refusé avant la carte, ni masqué
+  au registre** (#483, suite de #232) : depuis #721, #794 et #800, un faux positif du repérage
+  bloquait l'action sans recours. Le repérage (`approvals/repere-secret.ts`) ne prend plus un nom
+  connu qui contient un mot de secret sans en nommer un, pris en entier et jamais tout en
+  capitales (les champs `max_tokens`, `next_page_token`, `passengers`, `bypass` ; `$skiptoken=…` de
+  Microsoft Graph, `pageToken=…`), une valeur qui ne porte qu'un nom ou du code, ni le port d'une
+  adresse (`http://vault-token:8200/`). Une valeur n'est permise que si tout le reste de sa ligne
+  est une forme permise (une variable, un appel ou un membre écrit comme du code, `None`, un type
+  après `:`), suivie seulement d'espaces, de guillemets ou de signes fermants, chaque chaîne
+  fermée, sans ligne suivante qui la continue (un opérateur, `//`, `if`, `else`) :
+  `… -H "Authorization: Bearer $API_TOKEN"` en fin de ligne, `DB_PASSWORD: ${DB_PASSWORD}`,
+  `password = getpass.getpass()`, `const token = req.query.token;`, `api_key: str | None = None`.
+  Une affectation composée (`token ??= …`, `+=`, `||=`) se lit comme `=`. `bearer` dans une phrase
+  (`git commit -m "fix bearer handling"`) reste refusé, comme avant #483. Tout le reste retombe sur
+  le masque d'avant : un vrai secret masqué et refusé avant le reste, ce qu'un test différentiel
+  vérifie sur plus de huit cents vrais secrets contre une copie figée du repérage d'avant
+  (`Authorization: Bearer …`, `token=…`, une clé dans une commande `curl`, `export X_TOKEN=…`,
+  `password=Top.Secret`, `api_key: str | None = "sk-…"`, `process.env.TOKEN || "ghp_…"`,
+  `ENV.fetch("API_KEY") { "…" }`, « Use the bearer token eyJ… », `const pageToken = '…';`, le jeton
+  de session d'un lien S3 pré-signé). Une forme permise suivie d'autre chose reste refusée, même
+  sans secret : `curl -H "Authorization: Bearer $API_TOKEN" https://…` (l'adresse en premier, elle
+  passe), `grep -rn "password=" config/`, `process.env.TOKEN || ''`, une variable suivie d'une
+  ligne `if`. Le masque se repasse jusqu'à ce que le texte ne change plus : il est idempotent par
+  construction (#818), linéaire, et le refus lit le même repérage.
+- **Une conversation d'un seul tenant avec un collègue IA** (#509, spec 15 §6) : dans le sujet en
+  cours, les sujets précédents avec ce collègue IA se suivent au-dessus de lui, dans l'ordre de
+  **Sujets**, chacun sous une ligne « titre · date » qui est un titre de niveau 2. L'écran ne lit que le
+  sujet en cours à l'ouverture ; le sujet précédent n'est lu que quand la personne arrive en haut, un
+  sujet à la fois, et ses lignes sont dessinées 20 par 20 au-dessus de la première, qui reste, pour
+  que le fil garde la place de la personne. Seul le sujet en cours reçoit les messages : un sujet
+  précédent se lit sans **Copier**, sans **Réessayer**, sans carte de validation ni interface
+  dessinée, et son titre le rouvre seul. Les conversations des tâches confiées n'y sont pas. Un échec
+  de lecture se dit en haut, avec **Réessayer** ; les lignes ajoutées au-dessus sont silencieuses
+  pour les lecteurs d'écran, et une phrase polie annonce chaque sujet ajouté.
+- **Langue : suites de la PR 566** (#602). Une question laissée sans réponse le dit en français :
+  « Cette question attend une réponse. Répondez-y pour continuer. », là où la bibliothèque du
+  questionnaire écrivait « Choose an answer to continue. ». L'enveloppe `QuestionnaireError` exige
+  désormais son texte. Le test du glossaire lit aussi les tables de mots françaises, celles de
+  `shared/` (`audit-words-fr.ts`, `tool-name-fr.ts`) comme celles de `app/src/lib/i18n/` : leurs
+  valeurs, jamais leurs clés. Il lit aussi le français de chaque code du catalogue des messages,
+  refus d'un PDF ou d'un document Office compris. L'anglais des 14 exemples de la galerie est fixé
+  mot pour mot par un test.
+- **Validations : les secrets que le masque laissait lisibles au registre sont masqués et refusés
+  avant la carte** (#844, trous antérieurs à #483). Règle du pilote : dans le doute, on masque et
+  on refuse. Le masque (`approvals/repere-secret.ts`) lit le nom mot par mot
+  (`AWS_SECRET_ACCESS_KEY=…`, `DB_PASSWORD_PROD=…`, `pwd=…`, `private_key=…`, `mdp=…`, et les champs
+  ainsi nommés), d'autres séparateurs (`"password": "…"`, `os.environ["API_KEY"] = "…"`, `:=`, `=>`,
+  `var token string = "…"`, `define('DB_PASSWORD', '…')`, `os.getenv("TOKEN", "…")`), et toute la
+  valeur : une chaîne ou une parenthèse jusqu'à sa fin, sur plusieurs lignes au besoin, un bloc
+  YAML, le `=` après un type, une valeur de repli (`|| "…"`, `or "…"`, `? … : "…"`,
+  `if … else "…"`) sur la ligne ou la suivante, un commentaire en fin de ligne. Il prend aussi
+  `Bearer` après un espace échappé, deux fois, après une option ou concaténé, les en-têtes
+  `Authorization` et `Cookie`, la valeur d'une option (`docker login --password …`,
+  `sshpass -p …`, `mysql -p…`, `curl -u compte:…`, `http --auth …`), le mot de passe d'une
+  adresse (même avec un `@` non encodé), un secret dans une phrase (« mon mot de passe est … ») et
+  un jeton d'une forme connue (clé privée, GitHub, GitLab, Slack, OpenAI, Stripe, AWS, Google, JWT,
+  npm, Hugging Face, SendGrid).
+  Les faux positifs de #483 passent toujours, comme une valeur qui ne porte que des variables
+  (`curl -u $USER:$PASS`). Contreparties : des textes sans secret sont refusés
+  (`postgres://user:password@localhost`, « Le mot de passe : 12 caractères au moins »), et la
+  carte masque une expression enchaînée jusqu'au bout. Le masque reste idempotent et linéaire,
+  et le refus d'accord avec lui.
+- **Catalogue de collègues IA : le format des fiches et les premières fiches** (#96, spec 02 §1 et
+  §5) : le dossier `catalogue/`, sous EUPL, livre trois fiches, « Équipe des subventions » et
+  « Suivi des subventions » (Grist) et « Veille » (SearXNG). Une fiche reprend le format des
+  collègues du paquet et y ajoute un identifiant et une version, une description pour l'écran
+  (trois lignes, ce qu'il lit sans demander, ce qu'il ne fait qu'après validation), les applications
+  par leur type au catalogue des applications et leurs outils, et des règles d'action
+  (`action_rules` : `tool_ref`, `effect`, `scope`, `behaviour`), `ask` et `hand_off` seulement. Une
+  règle `allow` ou `pre_approved`, un champ que le format n'a pas (jusque dans une compétence ou une
+  proposition), ou une application que l'administration ou le déploiement ne font pas tourner
+  (Parallel, Exa, Firecrawl, hors de l'Union européenne ; Google Drive, Notion, Microsoft 365)
+  écarte la fiche entière au démarrage, avec sa raison (« Fiche écartée : la règle 2 autorise
+  grist/add_records sans validation… »), dite au journal (`catalogue-entry-skipped`) ; le serveur
+  démarre quand même. Une proposition de première tâche qui ne fait pas que lire, ou qui demande un
+  outil que la fiche ne donne ni à son collègue ni à un collègue qu'il peut solliciter, est écartée
+  seule. Un test charge chaque fiche livrée et échoue si l'une, ou l'une de ses propositions, est
+  écartée. Banc de mutants `mutants-catalogue.ts`. L'écran Catalogue et l'installation viennent
+  avec #97.
+- **Catalogue : l'écran et l'installation** (#97, spec 02 §2 et §3) : un écran Administration →
+  Catalogue liste les fiches proposées, les fiches écartées avec leur raison et les collègues IA
+  installés. La page d'une fiche montre sa description, ses applications branchées ou non, puis,
+  collègue par collègue, chaque outil accordé, chaque sollicitation, chaque compétence et chaque
+  règle d'action avec sa limite, avant la confirmation. Une fiche dont une règle élargirait est
+  écartée seule. L'installation crée un collègue IA neuf par collègue de la
+  fiche (`agent_…`, visible de tous, sans propriétaire), ses droits marqués `catalogue`, ses règles
+  d'équipe (`ask` ou `hand_off` seulement, revérifiées avant l'écriture) et son origine
+  (`catalogue_installs`, migration 0107), ensemble ou pas du tout, avec une seule ligne
+  `approval.rule_changed` au registre. Le serveur refait le calcul à la confirmation et refuse un
+  droit qui n'a pas été montré. Une application absente n'empêche pas l'installation : la fiche
+  s'installe sans ses outils. Supprimer un collègue installé retire son origine et révoque ses
+  règles dans la transaction de la suppression. Un redémarrage ne le touche pas. Seul un
+  administrateur installe, et l'édition personnelle refuse l'installation. Les deux fiches de Grist ne
+  sont ni montrées ni installables tant que leurs cas d'évaluation (#93) manquent : seule Veille
+  est proposée.
+- **Catalogue : la mise à jour et son écran de conflit** (#98, spec 02 §4) : quand une version plus
+  récente d'une fiche installée est livrée, l'écran Catalogue ajoute une section Mises à jour. Une
+  version égale ou plus ancienne n'est jamais proposée, ni une fiche écartée ou tue (Grist, #93). La
+  page de la mise à jour montre, collègue par collègue, chaque partie que la nouvelle version change
+  (nom, titre, ce qu'il fait, tête, consignes de la fiche, outils, compétences, sollicitations,
+  règles d'action), avec la version installée et la nouvelle. Une partie modifiée à la main depuis
+  l'installation est un conflit : l'administrateur choisit, et sans choix sa version reste. Chaque
+  droit nouveau ou plus large, règle retirée ou moins stricte comprise, a sa case requise ; il en
+  manque une, et le serveur refuse tout (`catalogue.update_unconfirmed`). Il refuse aussi un
+  différentiel qui a changé depuis l'affichage (`catalogue.update_changed`). Révocation des
+  anciennes règles, écriture des nouvelles, droits, réglages et nouvelle version dans
+  `catalogue_installs` s'écrivent dans une seule transaction, ou pas du tout. Un spécialiste retiré
+  de l'équipe reste installé, sans équipe ; un collègue que la fiche ajoute, ou que l'administrateur
+  a supprimé, n'est pas créé, et rien ne l'ajoute encore à une équipe installée. Le contenu d'une
+  compétence déjà écrite n'est jamais réécrit, et la page le dit. Deux mises à jour lancées ensemble
+  s'attendent : une seule passe. Les consignes d'un collègue du catalogue sont en deux
+  couches, chacune sa rangée sur sa page : celles de la fiche, qu'une mise à jour peut remplacer, et
+  les consignes ajoutées par l'administration, qu'elle ne touche jamais ; un collègue créé à la main
+  n'a ni l'une ni l'autre. Seul un administrateur met à jour, et l'édition personnelle ne met pas à
+  jour.
+- **Lui parler pendant qu'il travaille : les réactions du collègue IA** (#429, spec 14 §4) : un
+  collègue IA intégré peut poser une réaction sous un message de la personne, par son outil
+  `react_to_message`, dans une liste fixe : 👍 « D'accord », ✅ « Fait », 🙏 « Merci », ⏳ « Je m'en
+  occupe ». 👀 reste posé par Escouade seule. Le modèle ne choisit pas le message : la réaction vise
+  le dernier message remis pendant l'exécution, ou, dans un tour de la personne, celui qui l'a
+  lancé. Une par collègue IA et par message, la nouvelle remplace l'ancienne, gardée en base
+  (`message_reactions`, migration 0106) avec la conversation. Aucune carte ne la demande, et elle
+  n'en décide aucune. Seulement dans une conversation avec ce collègue IA seul, jamais de la part
+  d'un sous-agent ou d'un spécialiste consulté. Elle s'affiche sous la bulle, à côté de 👀, lue par
+  un lecteur d'écran « D'accord, réaction de » suivi du nom du collègue IA, et paraît sans recharger
+  la page. La ligne qui précède un message remis invite à réagir en même temps que l'action
+  suivante.
+- **Modèles : où chacun est servi, et le refus d'un modèle servi hors d'Europe** (#589) :
+  Administration > Fournisseurs a une section « Lieu de service », une ligne par adresse de modèle
+  écrite dans la configuration (conversations, dictée, PDF scannés, voix, conteneurs…), avec son
+  hôte, sa variable et son lieu : Union européenne, hors Union européenne, sur ce déploiement (une
+  adresse locale ou privée) ou lieu inconnu. Le lieu se lit de l'adresse, sans aucun appel : Albert
+  et l'adresse européenne de Mistral sont dans l'Union européenne, OpenAI, Anthropic, Google, xAI et
+  OpenRouter hors d'elle, et l'exploitant déclare les siens dans `MODELES_HOTES_UE`. Un lieu inconnu
+  ne compte jamais comme l'Union européenne. `MODELES_EN_UE=exige`, que le profil souverain pose,
+  refuse au démarrage toute adresse de modèle servie ailleurs, avec un message qui nomme chaque
+  variable et dit quoi changer, et refuse qu'une liste des modèles autorisés en nomme un, à l'écran
+  (`models.outside_eu`) comme dans `MODEL_ALLOWLIST`. Une adresse locale ou privée, qui peut relayer
+  ailleurs, n'est admise avec l'exigence que si l'exploitant la déclare dans `MODELES_HOTES_UE`.
+  Sans la variable, rien ne change.
+- **Questions de groupe : une question trop longue se repose plus courte, et le collègue IA en
+  connaît la limite** (#610, suite de #585). Une question posée dans une conversation de groupe
+  passe, avec son pourquoi et ses décisions (`parts`), par la carte du partage privé, qui en montre
+  2 000 caractères ensemble.
+  - **Un refus propre à la question** : au-delà de cette limite, le refus que lit le collègue IA
+    donne la limite et lui demande de reposer la question plus courte, en une fois. Il l'invitait
+    jusqu'ici à l'envoyer en plusieurs messages, phrase écrite pour une réponse de groupe : la
+    même question reposée dans le même run avec d'autres décisions ne les aurait pas fait partir,
+    alors que le collègue IA la croyait posée. Le contrôle, la carte et le registre ne changent
+    pas.
+  - **La limite dite au modèle** : la description de l'outil `ask_person` la donne. Le schéma des
+    décisions, lui, n'est pas borné : le contrôle ne lit pas les décisions d'arguments que le
+    schéma refuse, et ouvrirait une carte pour la question seule ; et le schéma bornerait aussi une
+    question posée à la seule personne de la conversation, qu'aucune carte ne montre.
+  - **Correction du journal de la v0.2.15** (#585) : une question posée dans un canal partagé, dont
+    tous les membres lisent déjà la conversation, ne passe par aucun contrôle ni aucune carte, et
+    c'est voulu. Un secret dans sa question, son pourquoi ou ses décisions n'y est donc pas refusé,
+    contrairement à ce que laissait croire l'entrée de #585. Le guide du RSSI le dit désormais.
+- **Masque des secrets : les formes encore lisibles après #844** (#869). Elles sont masquées au
+  registre et refusées avant la carte : une option à un seul tiret (`-password …`, `-Password …`
+  de PowerShell, `keytool -storepass …`), `curl.exe`, `ldapsearch -w`, `sqlcmd -P`, `zip -P`,
+  `twine -p`, un élément XML `<password>…</password>`, un nom en `_KEY` (`STRIPE_KEY`), une phrase
+  dont le nom a un complément (« le mot de passe de admin est … »), un repli après un commentaire
+  `/* … */`, les paramètres d'un en-tête `Digest`, un cookie nommé `cookie` et une valeur faite
+  d'une commande (`curl --user="$(op read x --password …)"`). Le masque reste idempotent et
+  linéaire ; quelques textes sans secret sont refusés en contrepartie (`S3_KEY=…`,
+  `-Password $SecurePassword`), listés dans `docs/approvals.md`. Une variable de PowerShell
+  (`$env:API_TOKEN`) passe désormais, comme `$API_TOKEN`.
+- Judilibre : un serveur MCP en lecture seule (`docker/judilibre/`) donne à un collègue IA les
+  décisions de la justice judiciaire, par PISTE. Trois outils, `rechercher_decisions` (10 décisions
+  au plus par appel), `lire_decision` (texte par tranches, avec reprise) et `lister_valeurs`. Il
+  n'appelle que les deux hôtes PISTE de l'environnement choisi. Un administrateur l'ajoute par
+  adresse, avec une clé d'accès ; guides des administrateurs (« Brancher Judilibre ») et des agents
+  (« Judilibre ») (#884).
+- **Masque des secrets : les formes encore lisibles après #869** (#891). Elles sont masquées au
+  registre et refusées avant la carte : une valeur imbriquée dans une substitution, collée à celle
+  qu'elle porte (`curl -u "$(sshpass -p "$(cat pfx)…" ssh h)"`), une seconde substitution collée
+  dans le même mot (`curl -u "$(cat f)$(mysql -p…)"`), une commande en valeur d'option
+  (`plink -pw curl -u admin:…`), et un élément XML nommé par un attribut ou par l'élément qui le
+  précède (`<property name="hibernate.connection.password">…</property>`,
+  `<add key="DbPassword" value="…"/>`, `<key>Password</key><string>…</string>` d'une plist), même
+  quand la balise va à la ligne entre ses attributs. Des substitutions imbriquées, accents graves
+  et valeurs coupées par leurs guillemets compris (`R=$(curl -u "$(curl -b session=… https://…)" …)`,
+  `Authorization: Basic $(echo -n admin:… | base64)`), restent masquées et refusées, comme un
+  élément XML écrit après une commande dont la valeur entre guillemets porte une substitution
+  (`curl -u "$(VAULT_TOKEN="$VT" vault read …)"`). Le masque reste idempotent et linéaire ; une
+  ressource Android ou .NET dont le nom est celui d'un secret et la valeur un libellé, ou un jeton
+  de remplacement (`#{DbPassword}#`), est refusé en contrepartie, listé dans `docs/approvals.md`.
+  La valeur d'un seul mot d'un nom qui est le mot-clé d'une autre règle
+  (`SEARCH_QUERY_KEY := Authorization: …`) laisse toujours lisible le secret qui la suit, refusé
+  avant la carte.
+- **Masque des secrets : linéaire sur les textes qui le rendaient quadratique** (#898). Un texte de
+  200 000 caractères écrit pour pousser une règle à bout retenait la carte jusqu'à 45 s
+  (`"password"` suivi d'espaces, `curl -u$(-u$(…x)x)` et les autres valeurs d'option imbriquées
+  dans un seul mot, `eyJ-` répété, un bloc YAML après un long retrait ou suivi de lignes vides, une
+  phrase suivie de ponctuation, `pw` répété, un texte qui ne se stabilise pas derrière l'un d'eux).
+  Chaque règle lit désormais son texte en avançant, et le masque lit 300 000 caractères au plus,
+  ses passages compris : ces textes se masquent et se refusent en moins de 40 ms. Ce que le masque
+  cache ne change pas, sauf un texte de plus de 37 500 caractères qui ne se stabilise pas dans ses
+  passages, ou de plus de 150 000 caractères qui porte un secret : il est masqué en entier, et son
+  refus ne change pas.
+- **Google Drive et Notion, ouverts par l'exploitant ; le paquet par défaut sans eux** (#205) :
+  `OPENBOT_CATALOGUE_APPS` liste les applications du catalogue que l'exploitant ouvre, par leur clé
+  (`notion`, `google-drive`). Sans elle, ni Administration → Applications, ni l'ajout, ni l'édition
+  personnelle ne les proposent. Une ligne déjà en base reste affichée, mais ses appels, la relecture
+  de ses outils, la connexion d'un compte et son retour sont refusés avant tout envoi, avec la phrase
+  « Notion est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans
+  OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » La révocation du jeton d'une personne part encore.
+  **Une instance qui se sert de Notion pose `OPENBOT_CATALOGUE_APPS=notion` avant cette version.**
+  Le paquet par défaut : « Trouver un document », « Ce qui a changé récemment » et « Vérifier une
+  affirmation dans une source » passent par Docs et Microsoft 365 ; « À qui appartient ce document »
+  est retirée, ni Docs ni Microsoft 365 ne rendant le propriétaire ; « Trouver une page Notion »
+  reste, accordée à personne ; `knowledge.yaml` est vide.
+- **Fonctions d'OpenBot non retenues : une seule porte au démarrage, `OPENBOT_UPSTREAM_FEATURES`**
+  (#206) : poser `COMPOSIO_API_KEY`, `OPENTAG_URL`, `TWILIO_*`, `VOICE_PROVIDER`, `WEB_BOT_AUTH=on`
+  ou `OPENBOT_EDITION=personal` ne rouvre plus rien. Sans la clé de la fonction dans
+  `OPENBOT_UPSTREAM_FEATURES` (`composio`, `arcade`, `opentag`, `twilio`, `inbound-email`, `voice`,
+  `web-bot-auth`, `personal-edition`), `server/src/sovereign-defaults.ts` retire ses variables de
+  l'environnement avant que tout autre module ne les lise, et le démarrage les nomme dans un
+  avertissement en français, par leur nom seul. Rouverte, une fonction n'est pas prise en charge.
+  Une clé inconnue refuse le démarrage et dit les clés admises. Les variables de l'application de
+  bureau et de l'application mobile (`CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`,
+  `OPENBOT_MODEL_OAUTH_FILE`, `OPENBOT_DESKTOP_HOST_TOKEN`, `EXPO_*`, `OPENBOT_EXPO_PUSH`) sont
+  toujours retirées : aucune clé ne les rouvre. `/api/capabilities` annonce les clés rouvertes
+  (`upstreamFeatures`). L'édition personnelle demande désormais aussi
+  `OPENBOT_UPSTREAM_FEATURES=personal-edition`. Voir `docs/configuration.md`, « Fonctions non
+  retenues ».
+- **Collections Albert : l'erreur rendue ne dépend plus de l'ordre des réponses, et les passages
+  écartés sont signalés** (#340) : quand plusieurs documents cités ne se lisent pas, l'erreur rendue
+  suit une règle fixe. C'est la première lecture passagère dans l'ordre des passages s'il y en a une
+  (429, délai, panne), sinon le premier refus (401, 403, 404), définitif. Avant, c'était la première
+  réponse arrivée, et un 404 et un 429 donnaient une erreur définitive ou non selon la course. Quand
+  une partie seulement des documents se lit, le résultat le dit au modèle en une ligne fixe, qui ne
+  nomme ni document ni passage. Le guide de l'administrateur précise qu'Escouade ne relance pas une
+  recherche après un 429 ou un délai : c'est le collègue IA qui peut la relancer. L'entrée de #330
+  (« un 429 ou un délai se relance ») voulait dire cela. Nouveau banc de mutants :
+  `server/scripts/mutants-collections-albert.ts`. Le test de l'appel d'un composant prend son nom :
+  `component-call-args-validation.test.ts`, au lieu de `plugin-call-args-validation.test.ts`.
+- **Valeurs chiffrées : un script rechiffre en version 2 ce qui reste en version 1** (#390) :
+  `server/scripts/rechiffrer-v1.ts`, lancé par l'exploitant avec `DATABASE_URL` et
+  `KEY_ENCRYPTION_KEY`, d'abord à l'essai (`--essai`, rien n'est écrit). Il relit chaque valeur
+  encore en version 1 (coffre, lignes révoquées comprises, configuration des fournisseurs SSO, mots
+  de passe enregistrés, session d'organisation du Recorder) et la réécrit en version 2, liée à sa
+  place, sans migration. Chaque valeur s'écrit seule, et seulement si sa colonne garde encore la
+  valeur lue : le serveur peut tourner pendant le passage. Il dit combien il a réécrit par table et
+  par champ, ne montre jamais une valeur, une enveloppe ni la clé, et nomme chaque valeur laissée en
+  version 1 (illisible, ou écriture refusée) par sa place et un code ; le passage continue. Une
+  seconde passe ne réécrit rien. La requête de comptage du guide du RSSI compte maintenant les
+  lignes révoquées du coffre et les codes de connexion du Recorder. Vider les lignes révoquées
+  plutôt que les rechiffrer, et retirer la lecture de la version 1, restent à faire.
+- **Registre d'audit : protégé contre le compte de l'application, et export d'une période entière
+  avec son empreinte** (#549) : deux scripts de l'exploitant (`server/sql/registre/`) donnent le
+  registre à un rôle sans connexion. Le compte de base de données de l'application ne peut plus
+  qu'y ajouter des lignes et les lire : modifier, supprimer, vider, désactiver ou retirer un
+  déclencheur lui sont refusés. La purge (`AUDIT_RETENTION_DAYS`) passe par une seule fonction du
+  rôle propriétaire (migration 0108, additive), qui garde au moins la durée écrite à la protection.
+  La protection refuse ce que le compte a pu poser avant sur la table et qui s'exécuterait sous le
+  rôle propriétaire ou emporterait une colonne (déclencheur, règle, index sur expression,
+  statistique étendue, type ou collation à lui, entre autres), ainsi qu'une table dont la définition
+  n'est plus celle d'Escouade (colonnes et leur stockage, valeurs par défaut, contraintes, index,
+  publications, table non journalisée).
+  La marche à suivre est donnée pour une base gérée, la composition Docker
+  (`DATABASE_CONTAINER_URL`) et l'image tout-en-un (`registre-proteger.sh`). Sans protection, tout
+  marche comme avant, et le serveur avertit au démarrage (`registre-non-protege`). Administration >
+  Registre a une section « Intégrité du registre » qui dit si le registre est protégé, et sinon
+  pourquoi. L'export CSV n'a plus de plafond de 5 000 lignes : il part en flux, téléchargé au fil de
+  l'eau, et le registre inscrit son début (`audit.export_started`), puis son nombre de lignes et
+  l'empreinte SHA-256 du fichier (`audit.exported`), à comparer avec `sha256sum`.
+  Un changement et sa trace s'écrivent désormais dans la même transaction (décision du 10 décembre
+  2026) : si le registre ne peut pas inscrire la ligne, le changement n'a pas lieu, et la route
+  répond 503 avec le code `audit.write_failed` (créer, modifier, reprendre ou réinitialiser un
+  collègue IA, supprimer une conversation, créer, réactiver ou lancer une routine, planifier un
+  suivi, relier un compte ou une messagerie, un évènement extérieur qui lance un collègue IA, l'accès
+  rendu par l'annuaire, le passage du travail d'un collègue IA à un autre). Les gestes d'arrêt
+  (pause, suppression, désactivation, rendre privé un collègue IA public, révocation, retrait) se
+  font même quand le registre est en panne, y compris au milieu d'une modification ; leur ligne
+  manquée part au journal du serveur. Quand un tel geste arrive avec d'autres changements, il est
+  fait, seul le reste est refusé, et la réponse dit les deux. La connexion, accès de secours compris,
+  reste au mieux. Aucune ligne d'échec d'écriture au registre ne recopie plus la requête ni ses
+  valeurs.
+- **Homologation : un dossier de sécurité type, avec la matrice des flux** (#551) :
+  `docs/securite/dossier-securite-type.md` est la trame que l'exploitant recopie dans son dépôt
+  privé et complète (champs « À remplir ») : fiche de l'instance, périmètre et architecture (formes
+  de déploiement, réseaux, ports, frontières de confiance), matrice des flux, données traitées,
+  mesures rattachées à leur section du guide du RSSI et à leurs tests, risques résiduels, maintien en
+  condition de sécurité. La matrice donne, pour chaque flux sortant possible (serveur, ordinateurs
+  des collègues IA, navigateur d'une personne, harnais, flux internes et retirés), sa destination,
+  son protocole, son état par défaut, ce qui l'ouvre (dont la clé de `OPENBOT_UPSTREAM_FEATURES`
+  d'une fonction non retenue, #206) et ce qui part, vérifiés dans le code. Elle compte aussi des
+  flux que le tableau du guide ne nomme pas, dont la passerelle OAuth vers Google et xAI, fermée par
+  #206 mais dont le code reste (#777), l'autorité de l'organisation, les paquets du terminal de
+  l'image tout-en-un, les rapports de plantage de Bun (#994), et les images d'outils que le serveur
+  va chercher chez Composio sans que Composio soit ouvert (#983). Elle dit que le navigateur d'une
+  personne sort sur tout l'internet public, avec `SORTIE_HOTES` pour seul plafond dans la
+  composition, et les limites du mandataire `sortie` : un nom absent de la liste encore résolu sur
+  le port d'une adresse ou d'une plage écrite (#999), une URL invalide qui le fait tomber (#1000).
+  `tests/dossier-securite.test.ts` échoue si une variable de la colonne « État » du
+  tableau « Ce qui sort du déploiement » manque à la matrice, si un réglage de
+  `server/src/sovereign-defaults.ts` n'y est pas avec sa valeur, ou si un lien ou un fichier cité
+  par le dossier n'existe pas. Le guide du RSSI renvoie au dossier, et son « À venir » ne l'annonce
+  plus.
+- **Retirer une personne : le nombre d'étapes que le registre a manquées n'est plus perdu quand une
+  autre partie du retrait échoue** (#559) : quand le retrait de ses connecteurs va au bout avec des
+  inscriptions manquées au registre, mais que ses comptes reliés ou ses Recorders échouent, la route
+  `POST /api/admin/people/:userId/access` répond 500 avec le code `people.retire_failed` et
+  `notRecorded` à côté. Administration > Personnes dit l'échec (« L'accès de cette personne est
+  retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée. ») et, à part, le
+  nombre d'étapes que le registre n'a pas pu inscrire. Avant, la page ne disait que « Impossible de
+  modifier cette personne », et le nombre se perdait. Le journal du serveur porte une ligne
+  `person-retire-failed`, sans requête ni valeurs ; le retrait par l'annuaire nomme aussi le nombre
+  dans sa ligne `offboard-retire-failed`.
+- **Dépôt sur l'ordinateur : un téléchargement coupé en route est dit incomplet, et la route du
+  poste est essayée à chaque passage de la CI** (#682) : quand la connexion de Microsoft 365, de
+  Fichiers ou de Google Drive tombe au milieu du fichier, `save_file_to_computer` rend « Le
+  téléchargement est incomplet. Aucun fichier n'a été déposé. » au collègue IA et au registre, au
+  lieu de l'erreur technique du flux. Le poste ne reçoit toujours aucun octet. Un arrêt du tour
+  pendant le téléchargement reste un arrêt. Les tests HTTP de l'ordinateur
+  (`agent-computer/tests/file-download-http.test.ts`), sur demande depuis OpenBot, tournent
+  désormais dans la suite principale. Ils essaient aussi un dépôt binaire coupé avant sa taille
+  annoncée, qui ne publie rien et ne laisse aucun fichier temporaire, et un dépôt sans taille,
+  refusé en 411.
+- Quand la liste des collections Albert n'a pas pu être lue, une personne qui n'administre pas le
+  voit dans le choix des outils d'une compétence, avec quand réessayer, sans le diagnostic ni le nom
+  d'une collection ; l'administrateur garde le diagnostic sur la page de l'application (#692).
+- **Grist : une écriture reprise par la personne est dite faite par elle** (#696, suite de la revue
+  croisée de #693) : sur une instance à services, une écriture Grist que la personne reprend
+  (« Vous laisser la main ») n'est plus lue comme un résultat de Grist sans organisation. Au premier
+  retour comme à la relecture de sa carte, la conversation reçoit la phrase de la reprise, hors de
+  l'enveloppe du contenu tiers, et la montre « Vous l'avez fait vous-même. » ; le registre garde la
+  décision de la personne (« Fait par l'agent »), sans refus de service (`other_service`), et rien
+  n'est écrit dans Grist. Limite : si la personne change de service avant ce retour et que le
+  document n'est plus dans son espace Grist, le précontrôle refuse l'appel (`before_approval`), sans
+  rien écrire, et sa décision reste au registre. Seule la marque du magasin dit la reprise : un
+  autre rejeu reste un résultat de l'application, et une application qui écrit la phrase reste dans
+  son enveloppe. Une écriture validée part une fois, et son résultat relu n'est rendu que si ses
+  organisations restent ouvertes à la personne. Neuf mutants au banc
+  `server/scripts/mutants-registre-services.ts`.
+- **La question d'un collègue IA appelé en relais arrive à la personne** (#698, relevé en suivant
+  #628) : quand un collègue IA passe le relais à un autre et que celui-ci pose une question
+  (`ask_person`), la route de la question reçoit le bail signé du relais et cherche la conversation
+  comme l'autorisation du run l'a trouvée. Dans un groupe, la question arrive dans le groupe, au nom
+  du collègue du groupe qui a passé le relais, pour la personne qui a écrit le message ; sa réponse
+  entre dans le groupe et ce collègue la reprend à son tour suivant, sous le service du groupe. Dans
+  une conversation à un collègue IA, elle suit le chemin d'une question ordinaire. Avant, la question
+  était refusée (« That question could not reach its source conversation. ») et la personne ne la
+  recevait pas. Le bail ne reste pas enregistré avec la question. La réponse suit les droits du
+  moment : refusée hors du service du groupe ou hors du groupe, la question restant dans **Vous
+  attendent**. Sans relais signé, avec un bail expiré ou un relais signé pour un autre fil, rien
+  n'est posé. Nouveau banc de mutants : `server/scripts/mutants-question-relais.ts`.
+- **Groupe en lecture seule : qui peut encore le quitter ou en retirer quelqu'un** (#701) : la
+  conversation et la fenêtre « Personnes dans ce groupe » disent pourquoi un groupe en lecture seule
+  reste dans la liste. Une personne sortie du service ne peut ni le quitter ni le supprimer ; la
+  personne qui l'a créé peut l'en retirer si elle fait encore partie du service. Sortie à son tour,
+  celle-ci ne retire plus personne, et les membres encore dans le service peuvent toujours le
+  quitter. Sans service commun à ses membres, personne ne peut plus y écrire, le quitter, en retirer
+  quelqu'un ni le supprimer. Le guide des agents le détaille dans « Groupe en lecture seule », et
+  précise que la personne qui a créé un groupe n'a pas **Quitter**.
+- **Case « Isolé » : l'erreur d'enregistrement reste lisible au retour au clavier** (#705). Quand
+  l'enregistrement de la case échoue sur la fiche d'un collègue IA, l'alerte annonce l'échec et
+  l'erreur s'affiche sous l'explication. La description de la case cite désormais les deux : une
+  personne qui revient sur la case au clavier entend l'explication, puis l'erreur. La tentative
+  suivante efface l'erreur, et la description ne garde que l'explication.
+- **Registre d'audit : le filtre « Lancé par » propose la consultation entre collègues IA** (#711) :
+  Administration > Registre > Ajouter un filtre > Lancé par offre désormais les sept origines que le
+  serveur enregistre. « Une consultation entre collègues IA », distincte du relais (« Un autre
+  collègue IA »), demande `initiatorKind=consultation` pour la liste comme pour l'export. Une
+  question au registre qui choisit cette origine pose la même puce, qui n'affiche plus le code
+  `consultation`. Les choix du filtre et les noms du menu Ajouter un filtre suivent la langue de
+  l'interface. Le filtre ne rend rien qu'un administrateur ne lisait déjà : sur une instance à
+  services, le texte d'un relais ou d'une question reste retiré.
+- **Connexion : le champ d'adresse a une étiquette** (#720). Sur la page de connexion, le champ du
+  compte professionnel n'avait que son texte d'exemple pour nom : un lecteur d'écran pouvait ne rien
+  annoncer, et l'exemple s'effaçait dès la première lettre. Il porte désormais l'étiquette visible
+  **Adresse de courriel professionnelle** (« Work email » en anglais), liée au champ et affichée
+  au-dessus. Le champ gagne aussi `name="email"` pour le remplissage automatique, et le navigateur
+  n'y corrige plus l'orthographe. Un test trouve le champ par son nom accessible et vérifie qu'il
+  vient de l'étiquette.
+- **Ordinateur des collègues IA : un refus de la porte des validations se dessine comme un refus,
+  avec sa raison** (#722). La route des validations le rend en 400, et la conversation ne marquait
+  refusé qu'un 403 : une frappe qui cachait un mot de passe, un clic ou une commande refusés avant
+  leur carte se lisaient « sans succès », sans la raison, ou avec la phrase écrite pour le collègue
+  IA. L'application reconnaît désormais ces refus à leur phrase, quel que soit le code : l'étape
+  est marquée **Bloqué**, avec la phrase pour la personne (« Refusé sans carte de validation… »,
+  « Vous l'avez refusé. », « Cette demande attend déjà votre réponse. »), dans la conversation
+  comme dans l'activité de l'ordinateur. Une action que vous aviez déjà refusée se dit
+  **Refusé** dans l'activité de l'ordinateur et sur le bloc d'une commande. La route et son code
+  ne changent pas, et le collègue IA lit la même phrase. Le résultat d'outil d'un refus en 400
+  porte maintenant `refused: true, rule: null`, et `declined: true` quand la personne a refusé,
+  comme le faisait déjà la route directe en 403.
+- **Guide des agents : qui répond dans une conversation de groupe** (#739). Le guide disait de
+  commencer le message par `@Nom` pour ne s'adresser qu'à un collègue IA. Il dit maintenant ce que
+  fait le serveur : un `@Nom` compte n'importe où dans le message, nom entier, en majuscules ou non ;
+  plusieurs `@Nom` font répondre ces collègues IA l'un après l'autre, dans l'ordre écrit ; une puce
+  choisie après `@` fait répondre son seul collègue IA, quels que soient les `@Nom` tapés, et le
+  message n'en garde qu'une, la dernière du texte. Il dit aussi qu'un `@Nom` qui ne désigne aucun
+  collègue IA du groupe ne compte pas, et que pendant une question, seule la puce d'un autre collègue
+  IA évite d'y répondre. Aucun comportement ne change ; trois tests tiennent le guide à ces cas.
+- **Activité d'un collègue IA : un relais s'appelle « Passage de relais »** (#740). L'activité
+  appelait « Tâche confiée » un relais entre collègues IA, le mot que **Sujets** donne à la tâche
+  démarrée depuis un point de suivi. Sa ligne dit maintenant « Passage de relais », puis « Confié
+  à » ou « Demandé par » suivi du nom, et l'échec de son arrêt « Impossible d'arrêter le passage
+  de relais ». « Tâche confiée » ne désigne plus que la tâche d'un point de suivi, comme le fixe le
+  glossaire. L'interface en anglais garde « Delegated task ».
+- **Pièce jointe : un export CSV de Windows est accepté, avec ses accents** (#742). Un `.csv` ou un
+  `.txt` que le navigateur annonce comme un classeur Excel ancien (`application/vnd.ms-excel`, ce
+  que Firefox jusqu'à sa version 152 donne à un `.csv` sous Windows quand Excel est installé) n'est
+  plus refusé à l'écran comme un `.xls`. Il part au serveur comme un fichier texte, qui le juge sur
+  ses octets : un vrai classeur `.xls` renommé en `.csv` reste refusé, avec la phrase de l'ancien
+  format. Un fichier texte joint en Windows-1252 (« ANSI »), comme le « CSV (séparateur :
+  point-virgule) » d'Excel, était refusé comme illisible. Il est maintenant accepté, rangé tel quel
+  et lu avec ses accents, par la règle des connecteurs de fichiers (#654), et une note le dit au
+  collègue IA. Seul un fichier qui se dit texte (`.txt`, `.md`, `.csv`, `.json`) et ne porte aucun
+  caractère de contrôle est lu ainsi : un fichier en UTF-16 reste refusé.
+- **Français : « que » s'élide devant un nom, et une seule règle d'élision** (#760). Devant un nom qui
+  commence par une voyelle, l'interface en français écrit « qu' » comme elle écrit « d' » depuis
+  #557 : « Cela supprime ce qu'Anne a en commun avec vous », « Décrire ce qu'Élodie peut faire »,
+  « Connecté en tant qu'anne@exemple.fr », « Ce qu'Anne a fait » sur la carte d'une consultation,
+  et dans le refus d'une consultation hors de l'équipe. « De » s'élide aussi dans le libellé d'une
+  réaction, dans les raisons d'une fiche écartée du catalogue, et sur la carte de validation de Docs
+  et de Fichiers, qui disait « Visible de des accès nommés » et dit « Visible d'accès nommés ». Le nom
+  du produit suit la règle commune partout : l'espace Grist ne l'élide plus devant un h (#719), et le
+  refus d'un hôte déclaré dans `MODELES_HOTES_UE` dit « qu'Escouade sait servi hors de l'Union
+  européenne ». Le navigateur d'une personne au nom vide, dans l'administration des ordinateurs,
+  prend son adresse.
+- **Guide de l'administrateur : la liste d'exemple du réseau suit Service Public sur
+  `service-public.gouv.fr`, et dit ce que devient une redirection** (#768) : la liste ajoute
+  `service-public.gouv.fr` et garde `service-public.fr`, par où passent les anciens liens et
+  l'adresse sans `www` du nouveau domaine. Chaque domaine de la liste a été relevé le 10 décembre
+  2026 : aucun ne redirige plus hors de la liste. Le guide dit qu'une redirection est jugée par le
+  filtre de l'ordinateur comme une adresse tapée, et qu'un site d'arrivée absent de la liste est
+  refusé sans renvoyer à l'écran Réseau. Un test dans un vrai Chromium le vérifie sous une liste de
+  domaines (`agent-computer/tests/egress-private-browser.test.ts`). L'aperçu « Sur les pages
+  récemment visitées » est décrit tel qu'il est : il ne rejoue que les adresses demandées.
+- **Cloisonnement : les questions d'un collègue IA ne gardent plus leur texte au registre** (#771,
+  suite de #631) : sur une instance à services, une question qu'un collègue IA pose à une personne
+  (`ask_person`) suit la règle des relais. Ses lignes (`agent.escalated`,
+  `agent.escalation_failed`) ne gardent que la longueur de la question, de son pourquoi et de ses
+  décisions, même quand seule la personne de la conversation la lit, et ne portent plus la marque
+  `ownerOnly`. Le lecteur du registre retire aussi le texte des questions déjà écrites, même
+  marquées, de l'API (`GET /api/admin/audit-events`), de son export CSV et de l'écran ; en base,
+  rien n'est réécrit. Sans services, rien ne change. Le guide du RSSI dit que les lignes déjà
+  envoyées aux branchements (OTel, SIEM) y gardent leur texte, et que c'est à l'exploitant de les
+  purger. Nouveau banc de mutants : `server/scripts/mutants-registre-services.ts`.
+- **Cloisonnement : la compétence d'une personne ne va plus au tour d'un autre service** (#775,
+  suite de #631) : sur une instance à services, la compétence qu'une personne a écrite n'est donnée
+  qu'aux tours des personnes de chacun de ses services, relus à chaque tour (dans un groupe, celui
+  du groupe). Un collègue IA qu'un administrateur rend public ne la fait plus passer à un autre
+  service : le tour de cette personne n'en reçoit ni le titre, ni les outils, ni les consignes, et
+  son menu `/` ne la propose pas (`GET /api/plugins/for/<collègue IA>`). L'administrateur d'un
+  autre service non plus, quand il lance ce collègue IA. L'autrice reçoit toujours la sienne, une
+  compétence de l'instance va à tout le monde, et le droit de l'administrateur sur la visibilité
+  ne change pas. Sans services, rien ne change. Nouveau banc de mutants :
+  `server/scripts/mutants-competence-service.ts`.
+- **Présence du collègue IA : une question qui attend votre réponse laisse sa tête au repos, en
+  tête-à-tête comme en groupe** (#787) : un tour qui finit sur une question n'a rien fini. En
+  tête-à-tête, la tête au-dessus de la réponse et celle de l'en-tête disaient « a fini » pendant
+  30 secondes ; elles sont maintenant au repos tant que la question attend, comme la tête d'une
+  ligne de groupe (spec 07). Une seule règle pour les deux (`attendSaReponse`,
+  `etatDevantSaQuestion`, dans `colleague-state.ts`) : elle vaut aussi pour la question d'un
+  collègue IA appelé en relais, qui arrive au nom de celui qui lui a passé le relais, y compris dans
+  un groupe après sa réponse terminée. Au travail ou devant une validation, la tête le reste.
+- **Barre de gauche : le registre ne garde que les épingles qui changent quelque chose, et la
+  recherche trouve Œ, Ÿ, le coréen, les signes japonais et les titres décomposés** (#790) : épingler
+  depuis la barre un collègue IA déjà épinglé, ou désépingler une ligne qui ne l'est pas, n'écrit
+  plus `bot.pinned` ni `bot.unpinned`, et l'heure de la première épingle reste.
+  `PUT /api/channels/colleagues/:agentId/pin` répond 404 et n'écrit rien, comme `/bots`, pour un
+  collègue IA que la personne ne peut pas utiliser ou qui n'existe pas, quand rien de ce qui est à
+  elle n'était épinglé. Un collègue IA supprimé dont un sujet était épinglé se désépingle toujours.
+  La recherche trouve « Œuvre » par « œuvre », « VITÆ » par « vitæ » et « L'HAŸ » par « hay », même
+  sur une base en `LC_CTYPE=C`. « 한글 » trouve « 한글 회의 », « が » trouve « がんばる » sans
+  trouver « か », et un titre enregistré décomposé (NFD) se trouve comme les autres. Sans migration.
+  Quatre règles de la barre ont leur test et leur mutant : l'épingle d'un groupe qu'elle ne tient
+  pas, une carte ou un geste dans Collègues IA pendant sa première lecture, le panneau d'un sujet
+  qui lit la ligne avant le profil, et l'état vide de la recherche, qui attend la réponse.
+- **Validations : « Ce qui se passerait » explique une action de deux catégories comme la porte la
+  décide, et « Commander » et « achat » ont la même portée qu'en anglais** (#811, suites de la PR
+  807) : pour une action qui est à la fois un paiement, un identifiant ou un réglage de sécurité et
+  un envoi, un partage, une publication ou une suppression, les garde-fous intégrés nomment les deux
+  catégories, et les validations ne disent décider qu'une règle ou une autorisation qui atteint les
+  deux. Paiements et envois rouverts avec « Toujours ici » posé côté paiement, l'explication ne dit
+  plus qu'une règle personnelle laisserait passer l'action, et le réglage nommé est celui que la
+  porte applique, même quand une règle « Vous laisser la main » passe avant. La documentation dit quels outils
+  perdent leur autorisation durable d'avant la PR 807 : un remboursement marqué destructif, un
+  versement adressé à une adresse de courriel, un outil de réglages de partage, une suppression de
+  compte, un clic sur « Send » sur `/settings/security`. En anglais, un bouton « Order » en verbe
+  (« Order », « Order a copy », pas « Order details » ni « Order confirmed »), un outil
+  `order_product` (pas `order_status` ni `order_find`) et les mots
+  « purchasing » et « buyback » demandent désormais comme un paiement, comme « Commander »,
+  `commander_produit`, « achats » et « rachat » ; une autorisation durable donnée pour eux comme
+  action ordinaire ne vaut plus, et un courriel anglais qui parle de « purchasing » devient un
+  paiement et un envoi, à la carte fermée.
+- **Validations : la carte d'un lien suivi montre l'adresse qu'il ouvrira** (#819) : un lien que le
+  collègue IA suit sur une page est ouvert comme une navigation, et sa carte disait seulement
+  « Ouvrir une page sur <site> ». L'adresse n'était que dans la cible de la demande, que l'interface
+  ne dessinait pas, alors que la carte d'un contenu tiers avertit qu'une adresse peut emporter vers
+  ce site ce qu'il a lu. Ses détails la montrent désormais en première ligne, sous « URL », comme
+  ceux d'une navigation demandée par le modèle : dans la conversation, sur la page du collègue IA
+  et dans « Vous attendent ». L'adresse est entière, et un secret y est masqué comme sur toute
+  carte. Slack et Teams montrent la même ligne, et la carte fermée d'un lien suivi ne s'y autorise
+  que si l'adresse y tient en entier ; sinon, la personne décide dans Escouade.
+- **Registre masqué : l'aperçu d'une liste réseau, le sujet de l'essai d'une règle et le rapport
+  des refus** (#827). L'aperçu « Sur les pages récemment visitées » d'une liste réseau saute une
+  visite dont on ne peut plus savoir à quel site elle appartient : le masque a pris son site, comme
+  pour `https://x-access-token:…@git.example.org/`, ou il est tombé dans l'identifiant, avant un
+  `@`, où il a pu prendre ce qui fermait le nom du site (`https://token=…/;@evil.example.com/` se
+  serait compté sous `evil.example.com`). Une visite comptée l'est toujours sous son propre site.
+  Retrouver le site d'une visite sautée demanderait de lire le secret, et depuis #794 une telle page
+  est refusée avant de s'ouvrir. `http://vault-token:8200/ui/`, dont le port n'est plus masqué
+  depuis #483, s'y rejoue, comme une page dont le secret est dans la requête. L'essai d'une règle
+  d'équipe masque aussi le sujet d'une ligne qu'on lui passerait telle qu'en base. La documentation
+  du rapport des refus d'un composant dit qu'il masque la raison des quatre types de refus qu'il
+  lit, quand le registre ne masque que celle des actions d'un ordinateur. Le banc des mutants
+  remplace un mutant sans effet sur le produit par un mutant qui compte, et en ajoute pour l'aperçu.
+- **Changement d'écran : le focus va au titre du nouvel écran, qu'un lecteur d'écran annonce**
+  (#832) : à la fin d'une navigation qui change de chemin (barre de gauche, lien, bouton Retour du
+  navigateur), le focus va au titre de l'écran (`h1` de `PageShell`, focalisable par script
+  seulement), ou au `<main>` du cadre pour un écran sans titre, le temps de l'avoir. Tab mène au
+  contenu de l'écran, plus au lien suivant de la barre. Le focus ne bouge pas pour un paramètre de
+  l'adresse (un filtre), des données relues ou le premier affichage, ni quand l'écran a déjà le
+  focus (un champ pris au montage, l'onglet resté) ; un onglet que chaque écran redessine
+  (Capacités) passe le focus à son jumeau ; la zone de message d'une conversation le prend après,
+  comme avant. Un menu ou la barre de gauche d'un écran étroit gardent le focus tant qu'ils sont
+  ouverts, et le titre le reçoit s'ils le perdent en se fermant. Avec le passage d'écran (#536), le
+  focus est déjà dans le nouvel écran pendant le fondu. Banc : `mutants-focus-ecran.ts`.
+- **Ordinateur des collègues IA : suites de la revue de la PR 833 sur les touches jugées au focus**
+  (#835). Le refus d'une touche sans ref par une règle d'action ne dit plus au collègue IA de
+  reprendre un instantané quand la règle refuse la touche sans lire l'élément (`tool.name ==
+  "computer_key"`, contrôles d'entreprise) : seulement quand l'élément au focus fait le refus. La
+  personne lit cette précision en deux phrases en français, et en anglais sans la consigne donnée
+  au collègue IA. Une touche autorisée sur sa carte que l'ordinateur ne presse pas, parce que le
+  focus a bougé pendant que la carte attendait, se dit dans les mots de la personne (« Non fait :
+  l'élément où la touche devait être pressée n'avait plus le focus. Rien n'a été pressé. »), sur la
+  ligne de l'étape et dans l'activité de l'ordinateur. Alt+Entrée, Ctrl+Entrée et Cmd+Entrée sur un
+  bouton se jugent comme sur un lien, car un lien peut se dire bouton (`<a href role="button">`) :
+  Alt+Entrée sur le bouton « Supprimer » demande comme un clic, Ctrl+Entrée comme un envoi et une
+  suppression, et une règle sur l'élément les arrête. Sur une liste déroulante ouverte, `\n`, `\r`
+  et `NumpadEnter` deviennent Échap comme Entrée, et gardent le choix que le collègue IA vient de
+  faire.
+- **Paquet par défaut : chaque collègue IA dit ce qu'il ne fait pas, et renvoie vers le bon
+  collègue** (#852) : les consignes de Chef d'équipe, de l'Assistant général, de Courrier,
+  Subventions, Veille, Documentation et Contrôle interne finissent par un paragraphe « Ce que tu ne
+  fais pas : ». Chaque spécialiste y dit son seul travail ; une demande qui en sort, il le dit en une
+  phrase et nomme le collègue qui convient, sans commencer le travail. Un renvoi reprend mot pour
+  mot le travail du collègue visé (« vers Courrier pour répondre à un courrier reçu »), pour qu'une
+  demande ne revienne pas d'où elle part, et chaque proposition de première tâche reste dans le
+  travail de son collègue : Courrier retrouve aussi où en est un dossier. Chef d'équipe, seul à avoir
+  des droits `bot`, consulte Courrier, Subventions, Veille et Documentation au lieu de renvoyer vers
+  eux. L'Assistant général reste le collègue des demandes générales. Pour tenir sous les 1 000
+  caractères, les consignes de l'Assistant général et de Documentation ne répètent plus les règles
+  qu'Escouade donne déjà à chaque collègue IA (`HOW_TO_WORK_GUIDANCE`, `askingGuidance`). Personne
+  ne nomme Contrôle interne, absent d'un déploiement sans `MANAGED_AGENT_AG_UI_URL`. Pour lui donner
+  ses consignes, un collègue distant du paquet (`remote-ag-ui`, `remote-mastra`) accepte un
+  `system_prompt` facultatif : il part dans son rôle permanent, après sa `role_description` ; vide,
+  il fait refuser le paquet. Rien ne change à l'écran.
+  `server/tests/tenant-package-service-public.test.ts` relit chaque section.
+- **Consultation entre collègues IA : une consultation arrêtée avant une lecture à valider garde
+  sa ligne au registre, même si le retrait de sa demande échoue** (#854). La ligne
+  `agent.consultation_failed` (`reason: approval_needed`) s'écrivait après le retrait des demandes
+  en cours : un retrait qui levait laissait une consultation lancée sans ligne. Elle s'écrit
+  maintenant avant. Deux tests et deux mutants tiennent cette règle et la garde qui fait qu'un
+  sous-agent n'écrit pas de ligne. Un test d'intégration vérifie aussi que la ligne garde la
+  chaîne de sa demande quand elle est écrite pendant une autre. Le guide de l'utilisateur
+  raccourcit une ligne trop longue.
+- **Masque des secrets : un secret entre guillemets échappés** (#907). Le corps JSON d'une commande
+  écrit dans une chaîne shell, `curl -d "{\"password\":\"hunter2\"}" https://a`, n'était ni masqué
+  ni refusé : le `\"` qui suit le nom le cachait au masque. Un nom de secret, un en-tête
+  (`\"Authorization\":\"Basic …\"`, `\"Cookie\":\"…\"`) ou un attribut XML
+  (`<add key=\"DbPassword\" value=\"…\"/>`) entre guillemets échappés se masquent désormais au
+  registre et se refusent avant la carte, dans un argument de n'importe quelle commande (`curl -d`,
+  `--data-raw`, `--json`, `wget --post-data`, `http`, `kubectl patch -p`, `Invoke-RestMethod -Body`
+  avec l'accent grave ou les guillemets doublés de PowerShell, un JSON échappé deux fois dans
+  `bash -c` ou `ssh`). La valeur va jusqu'au même guillemet, échappé de même, et la clé qui la suit
+  reste lisible. Ce masque ne lit qu'un texte que les autres laissent tel quel : ce qu'ils
+  masquaient reste masqué, et aucun refus n'est perdu. Le masque reste idempotent et linéaire.
+- **Cloisonnement des compétences : le routage de l'accueil lit pour la personne qui écrit** (#922,
+  suite de #775) : sur une instance à services, un message qui commence par `/<commande>` d'une
+  compétence d'une personne d'un autre service ne fait plus choisir le collègue IA public qui la
+  porte (`POST /api/route`). Le routage lit les compétences du collègue IA comme son tour les
+  lirait, et ne dit donc plus quel collègue IA tient la commande. Un nouvel essai montre aussi que
+  le magasin, dans un fil de groupe, lit le service du groupe. Trois mutants de plus au banc
+  `server/scripts/mutants-competence-service.ts`, dont celui qui sautait le filtre dans un fil de
+  groupe. Sans services, rien ne change.
+- **Masque des secrets : une valeur d'en-tête déjà masquée se passe sans être lue** (#924).
+  `Authorization:[private value]` répété prenait 6,7 s sur 200 000 caractères, au registre comme
+  avant la carte : chaque en-tête relisait la suite du texte jusqu'à sa fin. Il prend désormais
+  quelques millisecondes, et le masque est le même.
+- **Sortie réseau : le mandataire « sortie » juge un nom avant de le résoudre** (#982) : une
+  connexion vers un nom absent de `SORTIE_HOTES`, par `CONNECT` ou en HTTP en adresse absolue,
+  derrière le proxy de l'administration compris, est refusée sans qu'aucune requête DNS ne parte.
+  Avant, `sortie` résolvait le nom, puis le refusait : une commande du terminal qui le visait faisait
+  sortir une donnée par le DNS, quelle que soit la liste. La règle d'autorisation ne change pas, ni la
+  garde des adresses d'un nom admis. Seule exception, dite dans la configuration et le guide du
+  RSSI : une adresse ou une plage écrite admet aussi un nom qui s'y résout, sur ses ports, et un tel
+  nom y est encore résolu pour être jugé, comme tout nom sous `*`. Le filtre de l'ordinateur, en
+  direct ou derrière un proxy amont, résout comme avant. Le banc Docker donne à `sortie` un faux DNS
+  et vérifie qu'aucun nom refusé n'y arrive ; banc de mutants `server/scripts/mutants-sortie-dns.ts`.
+- **Slack et Teams : un message envoyé pendant un tour attend au lieu d'échouer** (#430, spec 14
+  §6). Un message écrit à un collègue IA sur Slack ou Teams pendant qu'il travaille butait sur le
+  verrou de la conversation et rendait « The agent turn failed… ». Il est désormais accusé tout de
+  suite, dans la conversation où il a été écrit, et attend dans la file des messages reçus
+  (`delivery_inbox`, la file des SMS) : il part dans un tour à lui quand la conversation est libre,
+  quel que soit le tour qui la tenait (onglet, tâche programmée, relais, autre message). La
+  conversation est libre quand la file des messages écrits pendant un tour la dit libre
+  (`FileDAttente.working`, l'état « travaille » de chaque tour en base) et qu'aucun message reçu
+  avant lui n'attend encore : plusieurs messages partent un par un, dans l'ordre d'arrivée, sur
+  plusieurs réplicas comme après un redémarrage. L'attente ne compte pas d'essai. Sa réponse part
+  par l'envoi après coup (`notify`), selon les préférences de la personne ; sans `OPENTAG_URL`, ou si
+  ces préférences l'envoient ailleurs, l'accusé dit de la lire dans le produit. Un tour qui échoue le
+  dit à la personne au même endroit (la phrase du plafond si le budget l'a refusé) ; un tour arrêté
+  sur une validation n'est plus compté comme un échec, pour un SMS aussi. Pas de lecture entre deux
+  étapes ni de réaction pour Slack et Teams. Un SMS ou un message de l'application sur téléphone
+  arrivé pendant un tour attend de même, sans accusé, au lieu d'échouer sans rien dire, et sa réponse
+  part comme d'habitude. Le tour d'un message reçu sort d'`index.ts`
+  (`server/src/delivery/turn.ts`) : refusé par le verrou, il n'éteint plus le point « au travail »
+  du tour qui tient la conversation. Banc `server/scripts/mutants-message-pendant-tour.ts`
+  (37 mutants, tous tués).
+- **`ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` : une adresse écrite une fois sert au
+  serveur et à `agent-langgraph`** (#486, suite de #438). Le serveur voulait l'adresse avec sa
+  version (`https://api.anthropic.com/v1`), et `@langchain/anthropic`, qui ajoute lui-même
+  `/v1/messages`, partait alors sur `…/v1/v1/messages` ; `@langchain/google-genai` ajoutait de même
+  `/v1beta` à une adresse qui le portait déjà, et une barre finale donnait `…//v1beta`. La règle
+  partagée `apiAddress` (`shared/model-address.ts`) lit maintenant l'adresse une fois, avec ou sans
+  version, avec ou sans barre finale : le serveur la garde avec sa version (`normalizeModelBaseUrls`
+  au démarrage, qui traite aussi `GOOGLE_GENERATIVE_AI_BASE_URL`, et `anthropicMessagesUrl`), et le
+  harnais donne la racine à chaque bibliothèque, avec la version à part pour Google. Une autre
+  version de Google écrite (`/v1`, `/v1alpha`) est gardée des deux côtés, et une barre de trop
+  avant la version (`…/passerelle//v1`) est retirée des deux côtés. Anthropic n'a que `/v1` : un
+  autre segment final (`/v2`), lu avant comme une version par le serveur, reste dans l'adresse et
+  `/v1` s'y ajoute, comme dans le harnais. **Une adresse écrite mais inutilisable refuse le
+  démarrage**, du serveur comme d'`agent-langgraph`, clé ou pas clé, avec un message qui nomme la
+  variable : sans `http://` ou `https://` et un hôte (`/v1beta`, ce que donne
+  `${PASSERELLE}/v1beta` avec `PASSERELLE` vide), d'un autre protocole, ou avec une requête ou un
+  fragment. Sans ce refus, la racine vide menait `@google/generative-ai` à
+  `generativelanguage.googleapis.com` (revue de la PR 1023). **Exploitants, avant la mise à
+  jour** : une telle valeur dans le `.env` empêche maintenant le serveur de démarrer ; écrire
+  l'adresse entière ou vider la variable. Une adresse entière, ou vide, n'est pas touchée. La forme
+  documentée est celle avec version (guide de l'administrateur, guide du RSSI,
+  `docs/configuration.md`, `.env.example`). Vérifié par
+  `server/tests/adresses-modeles-harnais.test.ts`, qui appelle pour chaque forme le modèle du
+  runtime du serveur et le vrai harnais contre le même faux fournisseur, par
+  `tests/harnais-sans-adresse.test.ts`, qui lance le harnais sur une adresse sans hôte derrière un
+  mandataire local qui note toute demande de sortie, et par `server/tests/config.test.ts`. Banc de
+  mutants : `server/scripts/mutants-adresses-modeles.ts`.
+- **Interfaces générées : l'interface écrite en HTML a son propre interrupteur, fermé, et les
+  surcharges d'A2UI sont confrontées au SDK** (#490). `OPENBOT_GENERATIVE_UI=true` n'ouvre plus que
+  les interfaces A2UI, qui ne chargent aucune adresse écrite par le modèle (#433, #463). L'interface
+  que le modèle écrit en HTML (`generateSandboxedUi`) s'ouvre par `OPENBOT_GENERATIVE_UI_HTML=true`,
+  avec la précédente, et `server/src/sovereign-defaults.ts` écrit `false` sans elle : mesuré dans un
+  vrai Chromium, son cadre fait partir chaque requête que le modèle écrit (CDN, image, `srcset`,
+  feuille, `@import`, police, fond, cadre, préchargement, `fetch`, `sendBeacon`,
+  `XMLHttpRequest`), chaîne de requête comprise, et une politique stricte posée dans le cadre
+  arrête ces ressources, pas la navigation du cadre (`location`, `<meta http-equiv="refresh">`).
+  Fermée, le navigateur ne la propose pas au modèle, le runtime ne l'annonce pas
+  (`/api/copilotkit/info`), `/api/capabilities` dit `generativeHtml: false`, et aucune n'est
+  dessinée. Les surcharges d'A2UI ne passent plus par `as never` : chacune est typée par le
+  contrat des propriétés qu'elle lit (`app/src/lib/copilot/a2ui-contrats.ts`), que
+  `app/tests/a2ui-surcharges.test.ts` confronte au manifeste du SDK, dont les types valent `any`
+  dans l'application (Zod 3 dans le SDK, Zod 4 ici). Le lanceur d'évaluation reprend
+  `OPENBOT_GENERATIVE_UI_HTML`. Voir `docs/configuration.md` et le guide du RSSI.
+- **Image tout-en-un : une autorité d'organisation sépare les dossiers des collègues IA, comme un
+  fournisseur d'identité** (#496) : `docker/s6/scripts/separate-workspaces.sh` ne lisait pas
+  `OPENBOT_ORGANIZATION_AUTH_URL`. Avec une autorité d'organisation, `OPENBOT_SINGLE_USER=true` et
+  aucun fournisseur, il coupait la séparation alors que le serveur se considère à plusieurs. Le
+  script ne refait plus la règle : il demande sa décision au serveur
+  (`server/scripts/mode-une-personne.ts`), qui la prend par la fonction qu'il suit lui-même au
+  démarrage (`modeUnePersonne`, `server/src/config.ts`), depuis `/app/server`, sous `apiuser`, avec
+  `DO_NOT_TRACK=1` (#994). Seule la réponse « une personne » coupe la séparation : une décision qui
+  ne se lit pas (le serveur refuserait de démarrer, la commande échoue, répond autre chose ou dépasse
+  60 s) laisse les dossiers séparés, et le journal de l'ordinateur le dit. Une grille de combinaisons
+  (`OPENBOT_SINGLE_USER`, `OPENBOT_DEV_NO_AUTH`, l'autorité d'organisation, chaque fournisseur,
+  l'édition) vérifie que le script répond comme le serveur, et la CI vérifie dans l'image démarrée
+  qu'une personne seule garde un dossier unique. Banc de mutants :
+  `server/scripts/mutants-separation-dossiers.ts`.
+- **Règle des adresses : un VT, un FF ou un autre caractère de contrôle entre un hôte et son port ou
+  son chemin ne laisse plus passer la requête, et deux messages tus à tort sont de nouveau
+  recopiés** (#558, suite de la PR 525). Un message d'erreur qui porte `minio`, un VT, puis
+  `:9000/x?X-Amz-Signature=…` arrivait tel quel au modèle et au registre (`failure` de
+  `mcp.call_failed`) : le nettoyage change ces caractères en U+FFFD, que la règle ne lisait pas
+  comme le début d'un mot. Il compte désormais comme une fin de ligne (LF, CR, CRLF, NEL, LS ou
+  PS), et le message n'est plus recopié. Sont de nouveau recopiés une position
+  `line:12/col:5` et une requête SQL `UPDATE t SET a=?,b=? WHERE id=?`, dont aucune adresse de la
+  même forme ne passe : `minio:9000/jeton:5`, `minio:9000/col5`, `minio:9000/col:5?`,
+  `?,code=?jeton`, `/x?sig=?` (sans virgule devant la clé) et `hôte.fr?,b=?` restent tus. Ces
+  deux exceptions ne valent que si rien d'autre dans le message ne peut porter une adresse ou la
+  continuer (revues de la PR 995) : `#`, `@`, `&`, `=` devant autre chose qu'un `?`, toute barre
+  sauf celle d'une colonne, barre inverse, tout `%`, leurs sosies pleine chasse et petits, `?` qui
+  ouvre une requête (`hôte.fr?` puis une fin de ligne, ou la valeur `?` d'une autre clé suivie
+  d'un mot, compris). Le registre coupe au moins là où il coupait avant elles.
+  `minio:9000/col:5`, une fin de ligne, puis `?=jeton`, `/1234` ou `minio:9000/1234` et la suite
+  du segment, ou `hôte.fr%2` et `F…` à la ligne, reste tu. À côté d'une exception, restent tus
+  comme avant : `UPDATE t SET a=?,b=? WHERE id=? AND c=?`, et une fraction (`retry:1/3`,
+  `retry:10/20`, `(1/2 done)`), recopiée sans exception. Ce que la règle taisait avant et qu'une
+  exception laisse passer, au modèle comme au registre, est nommé dans le guide du RSSI : un mot
+  autour de l'exception, la valeur de la clé `,b` continuée à la ligne, et les sosies que NFKC ne
+  ramène pas à leur forme simple (`∕`, `⁇`…), qu'aucune adresse réelle ne porte. Restent tus à
+  tort, avec leur raison dans le guide du RSSI : `page 2?x=1`,
+  `retry 10/20?x=1`, `Error 42?code=1` (un nombre au début d'un mot se lit comme le port d'un hôte
+  passé à la ligne) et `UPDATE t SET a=?,b=?,c=? WHERE id=?`. Banc de mutants :
+  `server/scripts/mutants-regle-adresses.ts`.
+- Lecture des documents joints isolée par le noyau, sous Linux (#609) : avant de lire un PDF, un
+  document Word ou OpenDocument ou un classeur, le processus qui le lit retire ses capacités, se
+  relance sous Landlock puis pose un filtre seccomp sur chacun de ses fils, qu'il vérifie
+  (`server/src/documents/kernel-sandbox.ts`). Il ne peut plus ouvrir de connexion (ni `node:net`,
+  ni `Bun.fetch`, ni une paire de sockets en datagramme), lancer un programme, lire
+  `/proc/<pid du serveur>/environ` ou un fichier hors du code et des bibliothèques, ni écrire ou
+  tronquer nulle part, ni changer les droits ou les attributs d'un fichier, ni désigner le serveur
+  pour recevoir des signaux, ni garder une capacité si le serveur tourne en root. Le filtre ferme lui-même ce que Landlock ne couvre qu'à
+  partir de ses versions 3 et 6 (troncature, `F_SETOWN`). Aucun droit n'est ajouté au conteneur (ni
+  `CAP_SYS_ADMIN`, ni `--privileged`, ni seccomp relâché). **Changement de comportement pour
+  l'exploitant** : sans Landlock (noyau antérieur à 5.13, comme RHEL 8 ou Debian 11, Landlock absent
+  de `lsm=`, profil seccomp de conteneur trop ancien), ou sur une architecture autre que x86-64 et
+  arm64, aucun document joint ne se lit plus, et aucune variable ne le rouvre. La personne lit alors
+  que ce déploiement ne peut pas lire les documents joints et qu'elle doit prévenir un
+  administrateur (`attachment.reader_unconfined`), le collègue IA que le fichier n'y est pour rien,
+  et le serveur écrit au journal une ligne `document-reader-unconfined`. La CI le prouve dans
+  l'enfant, voie par voie et règle du filtre par règle, dans l'image tout-en-un et dans celle de la
+  composition, désormais construite (`server/scripts/verifier-lecture-isolee.ts`, aussi pour
+  l'exploitant) ; hors de Linux, le test dit que rien n'est isolé. Le point quitte « À venir » du
+  guide du RSSI.
+- **Cloisonnement : l'essai à deux comptes, à rejouer sur l'instance avant son ouverture** (#632) :
+  le guide du RSSI (« L'essai à deux comptes, avant l'ouverture ») donne la procédure, rejouable sur
+  toute instance à services. A, des finances, et B, des ressources humaines, suivent depuis l'écran
+  chaque chemin de l'inventaire de la spec 17 : un fichier Drive, un tableau Grist, une collection
+  et un serveur ajouté par adresse au jeton du déploiement, l'ordinateur « Isolé », un groupe, la
+  mémoire (un souvenir et une source), une tâche programmée, une consultation et un passage de
+  relais. A lit d'abord un mot témoin tiré pour l'essai ; B ne doit jamais le lire. Suivent le
+  passage d'un administrateur qui n'est pas des finances, le changement de service de A, le
+  contrôle du registre, ce qui fait un écart, le modèle du relevé, rangé hors de ce dépôt, et le
+  ménage après l'essai. Un mutant fait à la main, sur une instance de test, vérifie que la procédure
+  signale l'écart quand le refus `other_service` est retiré ; une consultation, qui ne lit jamais
+  une collection Albert, reste muette. Un essai de plus dans
+  `server/tests/cloisonnement-deux-services.integration.test.ts` tient ces chemins : B refusée en
+  sujet, par une tâche programmée et par un passage de relais, et aucune consultation ne lit la
+  collection, même pour A. Le guide des administrateurs renvoie à la procédure avant l'ouverture à
+  plusieurs services. L'essai sur la première instance reste à jouer.
+- **Exécution du budget : le budget voté et l'export d'exécution en classeurs Excel, chaque montant
+  avec sa feuille et sa cellule** (#653, suite de #578 et #571) : le script du guide
+  « Suivre chaque mois l'exécution du budget » lit aussi un `.xlsx` déposé tel quel sur
+  l'ordinateur du collègue IA, dans la première feuille visible qui a une colonne `Chapitre`, et
+  écrit après chaque montant la cellule qui le porte, et après chaque écart ou taux les cellules dont
+  il vient (`ouverts - voté -15 000,00 (Exécution!F2 - Budget!I2)`), comme `read_file` les cite. La
+  consigne fait reprendre ces cellules dans la source de chaque chiffre. Il refuse un classeur
+  illisible, une formule sans valeur enregistrée, un montant qui n'est pas un nombre à deux décimales
+  au plus ou qui a le format d'une date, et un fichier de plus de 10 000 lignes. Un classeur piégé ne
+  le retient pas : il ne décompresse que les parties qu'il lit, 10 000 000 octets au plus, lit en
+  temps linéaire les balises non fermées, et refuse une archive de plus de 1 000 fichiers, une
+  feuille de plus de 100 000 valeurs, une cellule en double, hors d'ordre, hors de sa ligne ou
+  au-delà de XFD1048576, là où `read_file` la citerait ailleurs. Le guide dit comment préparer un
+  classeur (codes de chapitre en texte, formules enregistrées), pourquoi une formule d'écart
+  enregistrée ne remplace pas la commande, et ce que le script ne voit pas : une valeur périmée qui
+  reste cohérente, une ligne masquée. Deux classeurs d'exemple, faits par les tests à partir des CSV,
+  s'y téléchargent. Les tests, contre un faux OneDrive, vérifient que chaque montant écrit par la
+  commande est à la cellule qu'elle cite, et bornent le temps et la mémoire du script sur des
+  classeurs piégés. L'essai de bout en bout, sur une instance avec un compte Microsoft 365 et le vrai
+  modèle, reste à faire.
+- **Lecture des exports Excel** (#659). Vous pouvez joindre directement les classeurs `.xlsx`
+  qui déclarent le type du classeur par défaut pour les fichiers XML. Escouade retrouve les
+  feuilles, les adresses des cellules et les valeurs enregistrées sans devoir réenregistrer le fichier.
+- **Messagerie de l'organisation** (#737). Une tâche lancée depuis un point de suivi
+  ne peut ni lire la boîte ni envoyer de message, même à la reprise. Pour consulter
+  votre messagerie, ouvrez un sujet ordinaire.
+- **Sujet en cours : un sujet défait avant son premier message rend le sujet en cours d'avant** (#781) :
+  quand le modèle ou le niveau de réflexion choisi pour un nouveau sujet ne s'enregistre pas,
+  l'application supprime le sujet vide, et le sujet en cours redevient celui où la personne écrivait,
+  au lieu du plus récent. `POST /api/channels` rend le pointeur qu'un sujet remplace
+  (`replacedSubject`) ; `DELETE /api/channels/:id?discardFailedStart=true&replacedSubject=…` le rend,
+  s'il désigne encore un sujet de la personne avec ce collègue IA, et le vide sinon. Une suppression
+  ordinaire, un sujet qui a déjà un message ou un pointeur déplacé entre-temps n'y touchent pas. Les
+  suites de la revue de la PR 761 : le branchement de la WebSocket sur le point de **Sujets** et le
+  titre de l'en-tête a son test, comme le refus « trop long » arrivé par l'échec de la demande du tour
+  et la boîte de suppression de **Sujets** pour une tâche confiée ; les deux tests de la file à
+  l'écran attendent jusqu'à cinq secondes ; le guide dit « sujet » là où il disait encore
+  « conversation avec un seul collègue IA » ; le banc `mutants-sujet-en-cours.ts` compte
+  `channel-routes.test.ts` parmi les suites qui demandent une base.
+- **Présence du collègue IA : un groupe ne redessine plus ses en-têtes à chaque lecture de la boîte
+  des validations** (#795) : une ligne passée à `waiting` sous vos yeux suivait chaque lecture de
+  la boîte (toutes les 10 secondes) jusqu'à la fermeture du groupe, même revenue au repos ou
+  terminée, et même pendant qu'elle attendait la réponse à sa question, tête au repos. Elle ne la
+  suit plus que jusqu'à la première relecture après son passage à `waiting`, celle qui dit ce
+  qu'elle attend ; ensuite, seul un changement de ce que la boîte dit d'elle la redessine. Rien ne
+  change à ce que dit la tête. Trois tests de plus ferment des mutants que la revue de #540 avait
+  laissés : la réponse qui suit un message fait d'un fichier seul redit qui répond, et la tête d'un
+  collègue IA, en groupe comme sur une réponse relayée, est celle de sa graine, pas de son
+  identifiant.
+- **Ordinateur des collègues IA : une touche tenue se lit sous tous ses noms** (#978). La porte ne
+  lisait que le nom simple d'une touche tenue : `ControlLeft+Enter` dans la zone « Message »,
+  `AltLeft+Enter` sur le lien « Supprimer » ou `ShiftRight+Enter` sur « Envoyer » passaient sans
+  carte. La touche se lit désormais en un seul point (`shared/touches.ts`), pour la porte, la
+  passerelle et l'ordinateur : chaque côté (`AltLeft`, `AltRight`, `ControlLeft`, `ControlRight`,
+  `MetaLeft`, `MetaRight`, `ShiftLeft`, `ShiftRight`), `ControlOrMeta` et les alias `Ctrl`, `Cmd`,
+  `Command` et `Option`, en majuscules ou en minuscules, se jugent comme la touche simple. Une
+  combinaison dont une partie tenue n'est pas l'un de ces noms (`Enter+a`, `Tab+Enter`,
+  `AltGraph+Enter`), que Playwright presse touche après touche, se juge au plus strict, comme un
+  envoi et un clic sur l'élément, et demande à chaque fois sur une carte fermée.
+- **Sortie réseau : une image rendue par un outil ne fait plus appeler le stockage de Composio sans
+  courtier Composio** (#983) : le serveur téléchargeait, sur toute instance, l'image d'un résultat
+  d'outil qui porte `{ "s3url": …, "mimetype": "image/…" }`, forme que peuvent écrire un courriel,
+  une page ou une commande. Il ne la télécharge plus que si un courtier Composio est construit :
+  clé `composio` dans `OPENBOT_UPSTREAM_FEATURES`, `COMPOSIO_API_KEY` posée, et Composio comme
+  courtier actif. Sinon, le lien reste le texte du résultat et aucune requête ne part. Le guide du
+  RSSI compte ce flux dans la ligne des courtiers.
+- **Rapports de plantage de Bun : coupés au lancement de chaque processus Bun** (#994) : Bun lit
+  `DO_NOT_TRACK` dans l'environnement reçu au lancement (`getenv(3)`), pas dans le `process.env`
+  qu'écrit `sovereign-defaults.ts`, si bien qu'un serveur lancé sous macOS ou Windows envoyait encore
+  son rapport à `bun.report`. `DO_NOT_TRACK=1` est maintenant posé par `ENV` dans chaque image qui
+  lance Bun (serveur, ordinateur, superviseur, collègues IA intégrés, Judilibre, image tout-en-un),
+  écrit en dur dans chaque service Bun de la composition et de celle de Judilibre, reposé par les
+  scripts de lancement du serveur et de `migrate` de l'image tout-en-un, et exporté par
+  `scripts/start.sh`. En production, `server/src/production-entry.ts` charge `sovereign-defaults`
+  avant `eventsource`. `tests/do-not-track.test.ts` lit chaque Dockerfile, chaque composition, les
+  scripts s6 et `scripts/start.sh` ; les mutants de `server/scripts/mutants-rapports-plantage.ts`
+  sont tués. Voir `docs/guide/rssi.md`, « Ce qui sort du déploiement ».
+- **Ordinateur des collègues IA : une touche en échec ne laisse plus Control enfoncée** (#997).
+  Playwright ne relâche rien quand une pression échoue en route : `Control+NomInconnu` enfonçait
+  Control, échouait sur le nom inconnu, et l'Entrée suivante, jugée par la porte comme une Entrée
+  seule, partait en Ctrl+Entrée, le raccourci d'envoi de la page, sans carte. Toute pression de
+  l'ordinateur passe désormais par une seule fonction (`presserTouche`,
+  `agent-computer/src/pression-touche.ts`) : la touche du collègue IA, sans ref, par ref ou sur
+  l'élément au focus, Entrée d'une frappe envoyée, la touche de la personne qui a la main et
+  l'envoi d'une connexion. Une touche dont une partie n'est pas un nom que Playwright connaît est
+  refusée sans rien enfoncer (400, au collègue IA comme à la personne qui a la main,
+  `Unknown key: … Nothing was pressed.`) ; après une pression qui échoue quand même, chaque touche de
+  modification est relâchée, de la dernière à la première, chacune en une seconde au plus quand la
+  page est occupée, puis l'erreur d'origine est rendue. Vérifié dans Chromium, par Playwright seul et
+  par le vrai processus de l'ordinateur, au job « navigateur réel » ; banc
+  `server/scripts/mutants-touches-relachees.ts` (19 mutants, tous tués).
+- **Sortie réseau : aucune requête ne fait plus tomber le mandataire « sortie », et un nom mal écrit
+  n'est plus résolu** (#1000) : une seule requête à une URL invalide (`GET http://a%00b.exemple.fr/`),
+  envoyée du terminal de n'importe quel ordinateur, arrêtait `sortie`, et la sortie réseau de tous les
+  ordinateurs avec lui ; un statut `000` d'un site admis aussi, et un corps découpé qui finissait sur
+  un trailer mal formé. Une requête que le filtre ne lit pas reçoit maintenant un 400, une réponse
+  qu'il ne sait pas réécrire un 502, une réponse qu'un site rompt au milieu est coupée, pas finie, et
+  le processus reste debout ; un proxy de l'administration qui ferme sans répondre donne un 502 au
+  lieu d'un `CONNECT` sans réponse. Un nom qui ne s'écrit pas comme un nom d'hôte (octet nul, caractère de contrôle,
+  espace, étiquette vide ou de plus de 63 octets, nom de plus de 253 octets) n'est ni résolu, ni
+  joint, ni écrit au journal, sur aucune voie : `/resoudre?nom=x.attaquant.test%00.admis.exemple.fr`
+  rendait 200. Une cible `CONNECT` nomme un nom, une adresse IPv4 ou une adresse IPv6 entre crochets,
+  et un port décimal de 1 à 65535. Le filtre de chaque ordinateur, le même code, fait de même. Les
+  tests lancent `sortie` dans son propre processus ; le banc Docker le vérifie sur l'image Linux ;
+  dix-huit mutants de plus dans `server/scripts/mutants-sortie-dns.ts`. Reste, à part : un tunnel
+  sans échéance d'inactivité (#1020).
+- **Règle des adresses : une ancre ou une requête sans clé séparée de son hôte par une fin de
+  ligne, ou une fin de ligne dans le nom, ne passe plus** (#1002, revue de la PR 995). Un message
+  d'erreur qui portait `stockage.ministere.test`, une fin de ligne ou un VT, puis `#jeton`,
+  `/f/ID#clé`, `/f?jeton` ou `/x?=jeton`, ou `stockage`, une fin de ligne, puis
+  `.ministere.test/x?X-Amz-Signature=…`, ou `10.0.`, une fin de ligne, puis
+  `0.5:8443/auth?state=…`, arrivait tel quel au modèle et au registre (`failure` de
+  `mcp.call_failed`) : chaque mot se lisait seul, et aucun ne portait d'adresse. La règle lit
+  désormais une adresse coupée en deux mots, et le registre chaque mot avec celui qui le précède :
+  il garde la cause et l'hôte (`fetch failed: stockage.ministere.test (address removed)`). Sont
+  lus aussi, depuis la revue de la PR 1026 : une fin de ligne suivie d'une indentation ; la zone
+  d'une IPv6 (`[fe80::1%25eth`, une fin de ligne, puis `0]:8443/…`) ; un domaine en punycode coupé
+  après un chiffre ; un nom sans point coupé devant `_` ou `-` ; deux barres coupées, encodées
+  (`%2F%`, une fin de ligne, puis `2Fminio%2F…`) ou inverses, ou suivies, à la ligne, d'un nom sans
+  point et de sa requête (`//`, une fin de ligne, puis `minio?…`) ; un schéma coupé (`http`, une
+  fin de ligne, puis `s:minio/x?…`) ; un bloc suivi d'une ponctuation (`10.0.0.5/12.`, une fin de
+  ligne, puis `#…`). Au registre, un mot fait seulement de contrôles ou d'invisibles ne sépare plus
+  deux mots que le modèle lit ensemble, et 0,4 Mo de blancs ou de contrôles se lisent en moins de
+  50 ms. À côté d'une exception de #558, une barre au milieu d'un mot ouvre aussi devant une
+  colonne : `depot/col:5`, une fin de ligne, puis `jeton at line:12/col:5`, n'est plus recopié. Un
+  blanc ne se distingue pas d'une fin de ligne : `see README.md #installation`, `ERROR: 404?retry`,
+  `Step 1? answer=yes`, `Failed to load .github/workflows/ci.yml#L12`,
+  `error at // src/app.ts#L12` ou `unknown flag --port:3000/x` sont tus à tort, la cause gardée au
+  registre. Ce que la règle ne voit toujours pas est nommé dans le guide du RSSI : un chemin seul,
+  sans requête ni ancre, une question (`hôte.fr?`, une fin de ligne, puis un mot), un compte et son
+  secret séparés de leur hôte, deux fins de ligne ou plus dans une adresse, un nom sans point coupé
+  devant un chiffre (`minio`, une fin de ligne, puis `2:9000/x?…`), une barre encodée deux fois
+  coupée dans son `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`). Le point final
+  d'un nom est lu depuis #1031. Banc de mutants : `server/scripts/mutants-regle-adresses.ts`.
+- **Un fichier désigné par une adresse dans un message ne fait plus rien sortir** (#1008) : une
+  partie d'un message qui désigne un fichier par une adresse plutôt que par une pièce jointe du
+  déploiement (une image, un son, une vidéo ou un document à source `url`, une source `data` qui
+  porte une adresse, l'ancienne partie `binary`) est remplacée avant le modèle par une note, sans
+  l'adresse. Le téléchargeur des collègues IA intégrés refuse en plus toute adresse : un tour qui en
+  porterait une encore échoue sans rien envoyer. Avant, le téléchargeur par défaut de CopilotKit
+  allait chercher une adresse publique écrite par le client, et une image partait au fournisseur du
+  modèle avec son adresse, adresse interne comprise. Notre interface n'écrit jamais de telles
+  parties : seul un client qui écrit son propre message était concerné.
+- **Règle des adresses : un nom suivi de son point final ne fait plus sortir l'adresse** (#1031,
+  revue de la PR 1026). `stockage.ministere.test.` désigne le même hôte que
+  `stockage.ministere.test`, et `fetch` lit `minio.` comme `minio`, `10.0.0.5.` comme `10.0.0.5`.
+  Un message d'erreur qui portait `stockage.ministere.test./x?X-Amz-Signature=…`,
+  `hôte.fr.:8443/x#…`, `hôte.fr.?sig=…`, `hôte.fr.#jeton`, `10.0.0.5./x?…`, `minio.:9000/x?…` ou
+  `nom:secret@proxy.exemple.fr.:3128` arrivait entier au modèle et au registre (`failure` de
+  `mcp.call_failed`), sur `main` comme avant #1002 : le point ne passait ni pour un port ni pour un
+  chemin. Chaque forme qui lit un nom à point, une adresse IPv4 ou un nom sans point lit
+  maintenant son point final, avec ou sans port, avec ou sans fin de ligne, avant ou après le
+  point (`hôte.fr`, une fin de ligne, puis `./x#jeton` ; `minio`, une fin de ligne, puis
+  `.:9000/x#jeton`) ; le registre garde la cause, et à la fin de ligne le mot d'avant. Un point au
+  début d'une ligne n'est lu qu'après un nom à point ou une adresse IPv4 sans port, ou après un
+  segment de chiffres (revue de la PR 1036) : après un port ou une adresse IPv6, il ne peut pas
+  finir un hôte. Restent recopiés : `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
+  `Did you mean rapport.pdf?`, un nom à point final seul ou avec son port
+  (`connect ECONNREFUSED minio.:9000`), `listening on minio:9000 ./src/x.ts#L12`, et, limites
+  acceptées, plusieurs points finaux (`hôte.fr../x?sig=…`, qu'aucun hôte ne résout) et un nom sans
+  point suivi de son point sans port (`minio./x?sig=…`, comme `minio/x?sig=…`). Sont tus à tort, la
+  cause gardée au registre : chaque famille d'avant quand le nom porte son point final
+  (`Error in module.ts./x`, `Host localhost.:3000 #2`) ; un nom qui finit une phrase par son
+  point, puis une ancre ou une requête, avec ou sans chemin (`See README.md. #installation`) ; un
+  champ privé de JavaScript (`this.state.#count`) ; un nom à point, une adresse IPv4 ou une
+  version sans port, ou un segment de chiffres, puis un blanc et un chemin relatif à point qui
+  porte une ancre ou une requête (`Error at app.ts ./src/x.ts#L12`,
+  `version 4.2.1.0 ./src/x.ts#L12`, `range 10.0.0.0/8 ./src/x.ts#L12`). Vingt-deux mutants de plus
+  dans `server/scripts/mutants-regle-adresses.ts`, dont R1 à R3 du relecteur de la PR 1036.
+- Arrêter un collègue IA empêche les appels encore en file ou au choix du compte de partir.
+  Après validation, le serveur vérifie aussi l'arrêt avant de consommer l'accord et avant
+  l'envoi au connecteur. Une écriture déjà partie garde son résultat. Si votre compte
+  manque ou que son accès a été retiré, le collègue IA ne vous présente plus la même
+  carte pour une lecture identique pendant ce tour. Escouade vérifie à nouveau vos
+  droits et votre connexion avant de décider de relancer la lecture. Pour une demande
+  envoyée depuis le navigateur à un collègue IA intégré, une minute de silence du modèle
+  arrête le tour et laisse un message dans le sujet. Ce délai est réglable et ne compte
+  ni l'exécution des outils ni l'attente de votre accord (#1044).
+- **Mesurer le budget d'une demande** (#1045). Le guide de l'évaluation propose trois essais
+  reproductibles dans le navigateur. Un script local compare les relevés par réglage du modèle,
+  en distinguant réussite, temps actif, appels, jetons et coût estimé quand le tarif est connu.
+  Si le modèle ne donne que l'entrée ou la sortie, le compteur de secours conserve la
+  quantité connue et laisse l'autre vide, y compris après une interruption.
+- Après une reconnexion, la carte du sujet reconnaît le nouvel accord et cesse de proposer
+  **Reconnecter**. Si Escouade ne peut pas vérifier l'accès du collègue IA, la demande reste
+  en attente. **Vérifier à nouveau** permet de contrôler l'accès sans reconnecter son compte
+  ni accorder de droits (#1046).
+- **Joindre une transcription de réunion** (#1048). Vous pouvez joindre un export VTT ou SRT en
+  UTF-8 et demander au collègue IA de citer les intervenants et les repères temporels présents
+  dans le texte. La lecture se limite à 120 000 caractères par fichier de 1 Mo au maximum.
+  Vous choisissez vous-même le fichier. La liaison directe avec Visio et Transcript reste à faire.
+- **Titre après une interruption** (#1070). Une première demande arrêtée ou échouée sans
+  réponse garde son libellé provisoire. Escouade attend une réponse avant de demander un
+  titre et comptabilise séparément les jetons de chaque tentative.
+- **Joindre un fichier dès le premier message** (#1074). Dans **Nouveau sujet**, choisissez un
+  collègue IA et utilisez **+**. Le fichier reste dans l'onglet jusqu'à l'envoi et se retire si
+  vous changez de destinataire. Un fichier ou un modèle refusé laisse le brouillon à l'écran.
+  Réessayer le même envoi après une coupure retrouve le sujet sans doubler la demande.
+- Si le navigateur ne communique pas la version de l'enregistreur au démarrage, Escouade
+  la vérifie une seconde fois pour éviter de recharger une extension déjà à jour (#1010).
+- Les erreurs des connecteurs masquent aussi les adresses avec barre inverse ou port vide,
+  ainsi que les chemins relatifs portant une clé et une valeur, avant copie au modèle et au
+  registre (#1038).
+- Les messages d’erreur masquent aussi les adresses dont le nom contient des lettres
+  ou des chiffres pleine chasse, ainsi que les noms de domaine précédés d’un point
+  et suivis d’une requête ou d’une ancre (#1040).
+- Si Microsoft 365 refuse de lister vos rendez-vous ou si la lecture dépasse 30 secondes,
+  Escouade évite de renvoyer la même demande pendant ce tour. Une reconnexion,
+  une autre période ou un nouveau message permettent de réessayer.
+  L'administration peut limiter le temps cumulé des appels au modèle intégré pendant
+  un tour du navigateur, même si le modèle continue à réfléchir. Le temps des outils et
+  des validations est exclu. Cette limite est désactivée par défaut (#1044).
+- Sur le banc d'évaluation, un relevé regroupe les jetons d'une demande avec ceux des
+  consultations et des reprises liées. Il signale les mesures manquantes ou ambiguës
+  et garde les titres à part (#1045).
+- **Retrouver une transcription après une réunion** (#1048). Le guide explique où chercher le
+  document issu de Visio dans Docs et comment joindre un export de Transcript. Un exemple SRT
+  permet de vérifier trois citations, dont une sans rappel du nom de l'intervenant.
+- **Valider une création dans Docs ou un dépôt dans Fichiers** (#1049). La carte nomme l'action
+  et ses champs en français. Vous voyez la destination avant le contenu, avec les accès et
+  l'identifiant du document parent ou du dossier quand ils sont fournis.
+- **Retrouver un échange dans la messagerie IMAP** (#1050). Pour distinguer des messages
+  de même objet, le collègue IA peut combiner les jours d’envoi et les adresses de l’expéditeur,
+  d’un destinataire et d’une personne en copie, avec ou sans mots à chercher. Il signale les
+  résultats partiels. La recherche et la lecture laissent les messages non lus dans cet état.
+  Les cartes en français distinguent l'enregistrement d'un brouillon et l'envoi d'un courriel.
+  Les adresses et les copies précèdent l'objet et le texte du message.
+- Le guide propose une fiche à l'essai pour Nora, secrétaire de séance, et un comité fictif
+  pour vérifier les sources du compte rendu, le dépôt, la diffusion et la reprise après
+  une coupure ou un refus d'invitation (#1052).
+- Le guide propose une fiche à l'essai pour préparer une bilatérale sur pièces, ainsi
+  qu'un exercice pour repérer les confusions entre deux dossiers homonymes (#1053).
+- **Choisir son premier collègue IA** (#1055). À la première connexion, sélectionnez
+  un collègue dans la liste courte ou affichez toute l'équipe. Le bouton indique
+  à qui vous allez écrire et ouvre directement le bon sujet.
+- Le guide propose un exercice sur quatre dossiers fictifs pour comparer un classeur à Grist
+  en lecture seule, contrôler les ajouts et la correction, puis vérifier les résultats dans
+  Excel et Word (#1056).
+- Avec huit parcs fictifs, le guide explique comment préparer les relances dans Grist,
+  vérifier les dépôts de dernière minute et éviter un deuxième envoi après une
+  interruption. Il fournit un tableau à importer et la fiche de Camille (#1058).
+- Le fil et le bandeau de reprise partagent le même suivi du poste du collègue IA.
+  Quand aucun poste n’est accessible, les vérifications s’espacent. La conversation
+  vérifie à nouveau dès le retour en ligne ou dans l’onglet (#1067).
+- Fichiers signale les listes et les recherches partielles et permet d’en lire la suite. Avant un
+  dépôt dans un dossier, Escouade arrête la demande si un élément visible porte déjà le même nom.
+  Si la vérification reste partielle, la carte de validation le signale (#1081).
+- Fichiers retrouve le reçu d’un dépôt à la racine si la conversation reprend après une
+  interruption. Le même appel ne dépose pas de seconde copie (#1085).
+- **Vérifier un événement Microsoft 365** (#1087). La carte présente en français l'objet, les
+  invités et les horaires avec leur décalage par rapport à UTC. Elle précise si Outlook enverra
+  une invitation dès la création. Vous pouvez relire une proposition récente après votre décision.
+  Sur chaque carte de validation de la conversation, choisissez désormais une réponse avant
+  de la confirmer. Entrée seule ne valide plus la carte suivante.
+- Grist affiche les valeurs avant et après sur la carte de validation. Si une valeur a changé,
+  Escouade arrête la mise à jour et demande un nouvel examen. Les modifications de plusieurs
+  lignes ensemble restent à faire dans Grist (#1093).
+- Après une proposition de modification dans Grist, le fil distingue votre refus, un conflit,
+  une modification confirmée et un résultat à vérifier. Vous pouvez rouvrir l'étape pour relire
+  les valeurs proposées (#1095).
+- **Garder un message non envoyé** (#1098). Vous pouvez annuler un changement de sujet ou de page
+  pour reprendre votre saisie. Au rechargement, Escouade demande au navigateur de vous avertir.
+  Si vous quittez la page, le brouillon et les pièces jointes ne sont pas restaurés.
+- Après une déconnexion réussie, les réponses, les validations et les créations ou
+  suppressions de conversations encore en attente du réseau ne partent plus sous le
+  compte suivant. Les autres onglets ouverts sont prévenus quand le navigateur le
+  permet. Une déconnexion refusée laisse les envois en attente (#1101).
+- Quand vous ouvrez un sujet avec une pièce jointe, le premier message et son fichier
+  cessent de s’afficher en attente dès que l’onglet les prend en charge (#1103).
+- Si une conversation devient momentanément inaccessible, **Recharger le fil** permet de
+  la retrouver sans recharger la page ni perdre le brouillon. Dans un groupe, le texte
+  d'un envoi refusé pendant cette coupure revient devant la suite déjà saisie (#1106).
+- Si le fil devient inaccessible pendant que vous répondez à une question, Escouade
+  vous indique si la question est fermée et garde les mots qui n'ont pas pu partir.
+  Même depuis un autre onglet, vous choisissez quand renvoyer les messages en attente.
+  Si le formulaire reste ouvert après un échec, la réponse y reste sans être copiée
+  dans votre prochain message (#1113).
+- Dès la déconnexion, les questions et les validations encore ouvertes ne permettent
+  plus d'envoyer une réponse, d'écarter une question ou de confirmer un choix sous
+  le compte suivant, même si la liste ne se recharge pas (#1120).
+- **Vérifier les disponibilités dans Microsoft 365** (#1121). Si la liste est incomplète ou
+  qu'un horaire est illisible, le collègue IA ne reçoit plus de créneaux donnés pour libres.
+  Les personnes dont l'agenda reste à vérifier sont signalées quand Microsoft les identifie.
+- Si l’accusé de réception se perd après une réponse dans le fil, Escouade retrouve
+  la réponse déjà enregistrée au lieu de vous proposer de la renvoyer (#1124).
+- Dans un fil ou un groupe, une nouvelle question s'ouvre sans reprendre les
+  choix ni les mots de la précédente. Le champ **Message** met son brouillon
+  de côté si la question change. Un double clic ou des appuis répétés sur
+  **Entrée** n'envoient la réponse qu'une fois pendant l'envoi, y compris
+  depuis les validations (#1125).
+- Si l'accès au sujet se perd pendant la préparation de votre message, Escouade interrompt l'envoi.
+  Vous pouvez relire le brouillon au retour de l'accès et choisir de le renvoyer. Un avertissement
+  vous prévient si vous quittez le sujet pendant la préparation (#1126).
+- Après un échec au retour du réseau, **Envoyer les messages de cet onglet** permet
+  de réessayer avec les pièces jointes sans toucher au brouillon. Un message rédigé
+  hors ligne avant une question ne devient pas une réponse. Une réponse en attente
+  sur le serveur conserve sa propre confirmation (#1127).
+- La carte de validation s’affiche même si elle s’ouvre pendant que le collègue IA
+  prépare une réaction à un message (#1128).
+- En mode services, Escouade revérifie l’accès du fil à toutes les organisations
+  concernées dès la première remise d’un reçu Grist. Si un accès est retiré ou
+  ne peut pas être vérifié, Escouade conserve le reçu sans le transmettre au
+  collègue IA. Une fois les droits rétablis, la relecture du reçu ne relance pas
+  l’écriture dans Grist (#1129).
+- Après un arrêt du serveur, une réponse déjà enregistrée à la question d’une routine
+  ne repart plus comme nouveau message dans la conversation (#1131).
+- **Chercher un créneau dans Microsoft 365** (#1134). Les dates doivent exister et préciser
+  le fuseau horaire. La durée doit être un nombre entier de minutes entre 5 et 480.
+  Chaque créneau tient dans la période vérifiée pour tous les agendas demandés.
+  Les invitations exigent des secondes entières pour respecter les horaires validés.
+- **Le contrôle des accords Grist peut arrêter le démarrage**, même si le connecteur
+  est désactivé. Au premier démarrage avec des cartes en cours, l’exploitant doit
+  confirmer une fois le mode d’origine. En cas de refus (code 78), suspendez les
+  redémarrages automatiques et suivez le [guide Grist](docs/grist.md). Chaque changement
+  de mode exige ensuite un contrôle sans demande, accord ou reprise en cours (#1137).
+- En tête-à-tête, si vous quittez le sujet pendant la transmission de votre réponse à
+  une question, un avertissement vous propose de rester pour récupérer votre texte
+  en cas d'échec (#1138).
+- Si un autre serveur reprend un message en attente pendant la vérification des droits,
+  le premier serveur ne l'envoie plus une seconde fois (#1139).
+- Les migrations PostgreSQL acceptent une autorité privée avec `sslmode=verify-full` et
+  `sslrootcert`. Elles vérifient le certificat et le nom du serveur comme Escouade (#1141).
+- Si une personne perd son accès ou son dernier rôle pendant la préparation
+  d’un envoi, le serveur garde ses messages en attente. Il vérifie ses droits
+  avant de valider l’aperçu de la conversation et de lancer le tour (#1144).
+- Deux comités fictifs complètent Atlas. Une grille aide à vérifier les engagements,
+  les destinataires et les sources dans les premiers brouillons de Nora et leurs corrections
+  (#1148).
+- Quand vous autorisez ou refusez la création d'un brouillon, le bouton indique qu'Escouade
+  enregistre votre décision. Il ne laisse plus entendre que le courriel est en cours d'envoi (#1150).
+- **Vérifier l’accès au compte rendu** (#1151). Quand le message contient un lien reconnu vers un
+  document de votre instance Docs, les cartes de brouillon de Messagerie et d’Outlook et la carte
+  d’envoi de Messagerie rappellent de vérifier l’accès de chaque destinataire, copies comprises.
+  Escouade ne change aucun droit.
+- Si une validation interrompt une réponse en cours, les mots déjà affichés
+  restent visibles et la carte de validation apparaît une seule fois (#1154).
+- **Mise à jour depuis v0.2.26** (#1155). Arrêtez les traitements et sauvegardez
+  la base, les clés et la configuration avant les migrations 0109 à 0111. Les migrations
+  0109 et 0110 ne reconstituent pas les confirmations ni les liens vers les réponses
+  antérieures. Comparez les messages en attente aux réponses déjà reçues avant toute
+  reprise. Ne redémarrez pas v0.2.26 si la file contient un message ou si un fil est
+  actif. Le [contrôle à l’arrêt](docs/repli-messages.md) vérifie ces deux points
+  sans lire le contenu des messages.
+- Quand un collègue IA signale qu’il a annulé son tour, Escouade ne lance plus
+  les actions encore en attente et ne lui demande plus de poursuivre (#1157).
+- Avant de valider un ajout dans Grist, vous pouvez relire le document, la table et le nombre de
+  lignes proposés. Chaque valeur apparaît avec le nom de sa colonne, même sur un petit écran.
+  La carte distingue le texte vide, le nombre zéro et une valeur absente (#1163).
+- La base embarquée fournit pgvector 0.8.7 pour le rappel des mémoires. Sur un ancien volume,
+  le démarrage signale une version insuffisante. La mise à niveau de l'extension reste
+  à la main de l'exploitant (#1166).
+- À l’arrêt, l’exploitant peut clore une ancienne demande de modification Grist devenue
+  inaccessible en mode services, sans exécuter l’action ni décider pour la personne.
+  Chaque clôture laisse une trace et le contrôle de bascule reste obligatoire (#1167).
+- Sur l'accueil, vous pouvez joindre une transcription ou un autre fichier dès votre première
+  demande. Vérifiez le nom du collègue IA qui recevra la pièce avant de l'envoyer. Votre texte
+  reste en place pendant le choix (#1169).
+- Les anciennes modifications Grist déjà traitées dont l'origine reste incertaine
+  apparaissent sous la mention « Ancienne demande Grist, détails indisponibles ».
+  Les décisions et les reçus restent conservés, même après un changement de mode (#1175).
+- Dans **Nouveau sujet**, si vous quittez la page pendant l'envoi d'une pièce jointe, un avertissement
+  vous propose de rester pour garder le brouillon en cas d'échec. Il disparaît dès que l'envoi est
+  confirmé (#1176).
+- **Relire une transcription jointe** (#1179). Depuis une pièce SRT ou VTT envoyée dans le fil,
+  retrouvez un extrait ou un repère de début. Escouade signale les passages ambigus et les
+  repères décalés. La recherche reste dans le navigateur.
+- L'exploitant peut limiter l'attente des collègues consultés pendant un tour du navigateur
+  avec `CONSULTATION_TURN_TIMEOUT_MS`. Une fois le délai écoulé, le collègue demandeur peut
+  répondre avec les éléments déjà reçus. La limite commune est désactivée par défaut.
+  Une lecture soumise à accord pendant une consultation ne laisse plus de demande à valider
+  après un arrêt ou un dépassement de délai (#1180).
+- Une carte d'ajout Grist et son reçu restent réservés au mode et à l'organisation
+  d'origine. Le serveur vérifie de nouveau la destination avant l'écriture. Les ajouts
+  sans preuve restent privés et les anciennes attentes peuvent bloquer un changement
+  de mode (#1181).
+- Dans Fichiers, la carte de dépôt montre le chemin du dossier pour distinguer les dossiers
+  de même nom. Si le chemin a changé ou ne peut pas être vérifié, Escouade arrête le dépôt (#1182).
+- Avant la mise à jour, suivez le [diagnostic des ajouts Grist](docs/grist.md#repérer-les-ajouts-bloquants-avant-une-mise-à-jour)
+  à l’arrêt avec `bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts`.
+  Si un ajout Grist attend une décision sans preuve de destination, suspendez la
+  mise à jour. Vérifiez avec la personne habilitée si elle peut encore le traiter
+  dans le contexte d’origine. Confirmer le mode ne rétablit pas la destination.
+  Dans les deux modes, l’exploitant peut clore à l’arrêt un ancien ajout
+  abandonné sans décision, reçu ni reprise avec la commande
+  distincte `clore-ajout-grist.ts`. Cette clôture est tracée sans appel à Grist (#1183).
+- Après un arrêt pendant une consultation, Escouade garde les jetons déjà mesurés
+  et les compte une seule fois. L'écran Fournisseurs indique les mesures partielles
+  et les exécutions sans mesure. La migration `0111_mesures_interrompues` conserve
+  aussi les parts de cache et de raisonnement communiquées par le modèle (#1186).
+- Lorsqu'un appel à une application attend son tour, ses validations restent rattachées au
+  bon collègue, au bon fil et au bon outil. Un collègue consulté ne peut plus réutiliser
+  directement une lecture du demandeur soumise à d'autres règles d'accès (#1189).
+- Grist vérifie de nouveau les droits après la lecture des colonnes et avant
+  chaque ajout ou modification. Un retrait intervenu pendant ces lectures bloque
+  l'envoi, même si la personne garde accès à une autre organisation (#1191).
+- Si un collègue IA redemande une lecture pendant le même tour, Escouade vérifie
+  à nouveau ses droits, le compte et les règles de validation avant de lui remettre
+  le résultat. Un retrait d'accès bloque la copie, même si la première lecture était
+  encore en cours lors de la seconde demande (#1193).
+- Lorsqu'une personne perd son accès ou son dernier rôle pendant un tour, Escouade
+  bloque les nouveaux appels aux applications et la réutilisation des lectures du tour
+  (#1196).
+- Quand vous perdez l'accès à un collègue IA privé, ses outils déjà chargés
+  refusent les nouvelles demandes et les copies de résultats du tour en cours
+  (#1197).
+- Quand vous joignez une transcription SRT ou VTT, **Préparer le compte rendu**
+  propose une demande de brouillon à relire et modifier avant envoi (#1198).
+- La construction Docker écarte les fichiers de configuration privés et les clés locales.
+  L’image principale contient les licences et les notices dans `/app` et indique le dépôt source (#1200).
+- Maintenance des dépendances de la racine (#1202). Les tests de l’interface et
+  de l’extension utilisent Happy DOM 21.0.4. Le verrou met à jour cross-spawn et proxy-addr.
+- Après un long collage dans une conversation avec un collègue IA, un aperçu laisse voir
+  le début de sa réponse. Vous pouvez déplier votre message pour le relire en entier (#1210).
+- Avant de connecter votre compte, Escouade vous rappelle d'ouvrir Docs une première fois
+  et propose un lien vers l'instance de votre administration quand son adresse est connue (#1211).
+- Si une transcription SRT ou VTT est la seule pièce jointe, choisissez un repère
+  sous **Relire dans la transcription** pour vérifier directement le passage cité.
+  Si aucun passage ne commence à cet instant, recherchez quelques mots de la citation
+  dans la même fenêtre (#1216).
+- Dans la conversation, **Commande réussie** résume les longs résultats techniques.
+  Choisissez **Détails** pour consulter la commande et son résultat sans la relancer.
+  Si seule la fin est disponible, Escouade vous le signale (#1217).
+- Dans la conversation, les étapes de recherche et de lecture des documents de Docs,
+  des courriels et des pièces jointes de la messagerie apparaissent en français,
+  y compris quand vous rouvrez le sujet (#1220).
+- À la création d'un collègue IA, **Routines** apparaît comme toujours disponible.
+  En équipe, seules les applications facultatives ont une case à cocher. Si aucune
+  ne vous est proposée, le formulaire indique comment obtenir l'accès (#1223).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

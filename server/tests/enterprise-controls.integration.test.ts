@@ -66,11 +66,14 @@ import {
   modelUsage,
   networkPolicies,
   revokedAccess,
+  routineRuns,
+  routines,
   scimGroups,
   sessions,
   ssoProviders,
   teamBotPublications,
   users,
+  workItems,
 } from "../src/db/schema";
 import {
   createHostAccessBroker,
@@ -83,8 +86,9 @@ import {
 } from "../src/model-catalogue";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createTeamBots } from "../src/team-bots/team-bots";
-import type { WorkQueue } from "../src/work/queue";
+import { createWorkQueue, type WorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 /**
  * The enterprise controls against a real PostgreSQL, through the same seams production uses: the
@@ -1084,6 +1088,142 @@ describe("models", () => {
       for (const note of notes) expect(note).toMatch(/after it streamed/);
     });
   });
+
+  /*
+   * Escouade (#589) : avec `MODELES_EN_UE=exige`, l'écran n'enregistre pas une liste qui autorise un
+   * modèle servi hors de l'Union européenne, ou dont le lieu est inconnu. Rien n'est enregistré, et
+   * le refus porte son code du catalogue. Sans l'exigence, la même liste passe.
+   */
+  describe("Escouade : un déploiement qui exige l'Union européenne", () => {
+    const env = () => controls.deps.env as Record<string, string | undefined>;
+    const enregistree = async () =>
+      (
+        (await (await asAdmin.request("/api/admin/enterprise")).json()) as {
+          settings: { modelAllowlist: { enabled: boolean; models: string[] } };
+        }
+      ).settings.modelAllowlist;
+
+    test("refuse une liste qui autorise un modèle hors de l'Union européenne ou de lieu inconnu", async () => {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const refus = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          {
+            value: {
+              enabled: true,
+              models: [
+                "openai/gpt-test",
+                "anthropic/claude-test",
+                "gpt-distant-nu",
+              ],
+            },
+          },
+        );
+        expect(refus.status).toBe(409);
+        expect(await refus.json()).toMatchObject({
+          code: "models.outside_eu",
+          params: { models: "anthropic/claude-test, gpt-distant-nu", count: 2 },
+        });
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+
+        // Le modèle d'Albert, servi dans l'Union européenne, passe.
+        const admise = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: false, models: ["openai/gpt-test"] } },
+        );
+        expect(admise.status).toBe(200);
+        expect(await enregistree()).toEqual({
+          enabled: false,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+        delete env().ANTHROPIC_BASE_URL;
+        await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+          value: { enabled: true, models: ["openai/gpt-test"] },
+        });
+      }
+    });
+
+    test("une seule entrée refusée suffit au refus", async () => {
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const refus = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: true, models: ["anthropic/claude-test"] } },
+        );
+        expect(refus.status).toBe(409);
+        expect(await refus.json()).toMatchObject({
+          code: "models.outside_eu",
+          params: { models: "anthropic/claude-test", count: 1 },
+        });
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+        delete env().ANTHROPIC_BASE_URL;
+      }
+    });
+
+    test("seul un administrateur enregistre la liste, même admise", async () => {
+      env().MODELES_EN_UE = "exige";
+      env().OPENAI_BASE_URL = "https://albert.api.etalab.gouv.fr/v1";
+      try {
+        const refus = await put(
+          asMember,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          { value: { enabled: false, models: ["openai/gpt-test"] } },
+        );
+        expect(refus.status).toBe(403);
+        expect(await enregistree()).toEqual({
+          enabled: true,
+          models: ["openai/gpt-test"],
+        });
+      } finally {
+        delete env().MODELES_EN_UE;
+        delete env().OPENAI_BASE_URL;
+      }
+    });
+
+    test("sans l'exigence, la même liste s'enregistre", async () => {
+      env().ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+      try {
+        const response = await put(
+          asAdmin,
+          "/api/admin/enterprise/settings/modelAllowlist",
+          {
+            value: {
+              enabled: true,
+              models: ["openai/gpt-test", "anthropic/claude-test"],
+            },
+          },
+        );
+        expect(response.status).toBe(200);
+      } finally {
+        delete env().ANTHROPIC_BASE_URL;
+        await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+          value: { enabled: true, models: ["openai/gpt-test"] },
+        });
+      }
+    });
+  });
 });
 
 describe("the gate cannot be stepped around", () => {
@@ -1288,6 +1428,7 @@ describe("a model allowlist fixed by configuration", () => {
           )) as typeof fetch,
         allowlist: () =>
           enterpriseControls()?.snapshot()?.settings.modelAllowlist,
+        now: jourDuReleve,
       });
       const signedIn: MiddlewareHandler<{ Variables: AppVariables }> = async (
         context,
@@ -1502,6 +1643,7 @@ describe("headless turns obey the same switches", () => {
   test("a Bot-to-Bot hand-off meets the same switches", async () => {
     let ran = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       agentFor: async () =>
@@ -1808,6 +1950,7 @@ describe("headless turns obey the same switches", () => {
       release: async () => undefined,
     } as unknown as WorkQueue;
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       // Escouade (#645) : personne n'est écartée ici.
       ecart: async () => null,
       approvalQueue,
@@ -1881,6 +2024,240 @@ describe("headless turns obey the same switches", () => {
   });
 
   /*
+   * Escouade (#663) : le même refus, quand une tâche programmée attendait la validation, et un groupe
+   * aussi. La reprise enregistre le refus sur la demande et la clôt, sans action ni suite : le
+   * passage de la routine restait `waiting` pour toujours, et la ligne du groupe aussi. Le passage
+   * finit en échec, avec le refus pour raison, comme un tour que la même vérification refuse à son
+   * admission ; la ligne du groupe prend la phrase neutre.
+   */
+  async function refusDUneRoutineEnAttente(options: {
+    /**
+     * Un autre réplica enregistre son résultat juste avant celui-ci : le refus n'est pas le sien.
+     * `clot` : il a aussi clos la demande.
+     */
+    autreReplica?: "enregistre" | "clot";
+    interruption?: "résultat" | "clôture";
+  }) {
+    const cas = options.autreReplica ?? options.interruption ?? "seul";
+    const approvalId = `ent-approval-routine-${cas}-${suite}`;
+    const runId = `r-approval-routine-${suite}`;
+    const threadId = `thread-approval-routine-${suite}`;
+    const toolCallId = `call-approval-routine-${suite}`;
+    const routineId = `ent-routine-${cas}-${suite}`;
+    const routineRunId = `${routineId}-run`;
+    await database.insert(routines).values({
+      id: routineId,
+      ownerUserId: member.id,
+      agentId: bot,
+      channelId: `ent-channel-${suite}`,
+      instruction: "Envoyer le point du matin.",
+      cron: "0 8 * * *",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+    await database.insert(routineRuns).values({
+      id: routineRunId,
+      routineId,
+      status: "waiting",
+      waiting: { kind: "approval", approvalId },
+      finishedAt: new Date(),
+    });
+    await database.insert(approvalRequests).values({
+      id: approvalId,
+      ownerUserId: member.id,
+      runId,
+      toolCallId,
+      actionDigest: "d",
+      status: "approved",
+      decision: "allow_once",
+      action: {
+        actorId: member.id,
+        botId: bot,
+        toolRef: "mail/send",
+        effect: "send",
+        scope: "once",
+        args: {},
+        runId,
+        threadId,
+        toolCallId,
+        actionDigest: "d",
+        continuation: {
+          runId,
+          threadId,
+          toolCallId,
+          toolName: "mail_send",
+          args: {},
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: {},
+          initiator: { kind: "routine", id: routineId },
+        },
+      },
+    });
+    const closed: { approvalId: string; text: string }[] = [];
+    const queue = createWorkQueue(database);
+    const kind = "approval.resume";
+    const key = and(eq(workItems.kind, kind), eq(workItems.key, approvalId));
+    await queue.offer({
+      kind,
+      key: approvalId,
+      payload: { ownerUserId: member.id, approvalId },
+    });
+    const store = createApprovalStore(database);
+    const effets: string[] = [];
+    const passer = (premier: boolean) =>
+      createApprovalResumeTick({
+        recordDeadlineLine: async () => {},
+        approvalQueue: {
+          ...queue,
+          // Seule la demande du test peut être prise. En cas d'interruption,
+          // le processus ne peut rendre le bail, le suivant le retrouve échu.
+          claim: (input) =>
+            queue.claim({ ...input, only: and(input.only, key) }),
+          release: async () => false,
+        },
+        approvalOwner: `ent-approval-routine-owner-${premier}-${suite}`,
+        approvalService: createApprovalService({
+          ...store,
+          saveResult: async (owner, id, result, status) => {
+            if (options.autreReplica) {
+              await store.saveResult(owner, id, { content: "Envoyé." });
+              if (options.autreReplica === "clot")
+                await store.finish(owner, id);
+            }
+            const saved = await store.saveResult(owner, id, result, status);
+            if (premier && options.interruption === "résultat")
+              throw new Error("Interruption après le résultat.");
+            return saved;
+          },
+          finish: async (owner, id) => {
+            await store.finish(owner, id);
+            if (premier && options.interruption === "clôture")
+              throw new Error("Interruption après la clôture.");
+          },
+        }),
+        executeApprovedAction: async () => {
+          effets.push("action");
+          throw new Error("A refused approval is never carried out.");
+        },
+        database,
+        auditStore,
+        responsibilityStore: {} as ResponsibilityStore,
+        groupConversations: {
+          continueWaiting: (_approvalId, run) => run(),
+          closeWaiting: async (id, text) => {
+            closed.push({ approvalId: id, text });
+            return true;
+          },
+        },
+        approvalContinuationRunner: async () => {
+          effets.push("tour");
+          throw new Error("A refused approval is never carried on.");
+        },
+        channelStore: {} as ChannelStore,
+        actorFor: async () => {
+          throw new Error("A refused approval tells no channel.");
+        },
+        sourceForCoordinationRun: async () => null,
+        notify: async () => {
+          effets.push("remise");
+        },
+        // Escouade (#645) : personne n'est écartée ici.
+        ecart: async () => null,
+      })();
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      await passer(true);
+      if (options.interruption) {
+        const saved = await store.get(member.id, approvalId);
+        expect(saved.status).toBe(
+          options.interruption === "clôture" ? "completed" : "approved",
+        );
+        expect(saved.result?.error).toMatch(/isn't an allowed model/);
+        const [prise] = await database
+          .update(workItems)
+          .set({ leaseUntil: new Date(0) })
+          .where(key)
+          .returning();
+        expect(prise?.finishedAt).toBeNull();
+        expect(prise?.claimedBy).toBeTruthy();
+        // L'administrateur a réautorisé le modèle. Le refus reste définitif.
+        await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+          value: { enabled: false, models: [] },
+        });
+        await passer(false);
+      }
+      const [item] = await database.select().from(workItems).where(key);
+      expect(item?.finishedAt).toBeTruthy();
+      expect(item?.attempts).toBe(options.interruption ? 2 : 1);
+      expect(effets).toEqual([]);
+      const final = await store.get(member.id, approvalId);
+      expect(final.status).toBe(
+        options.autreReplica === "enregistre" ? "approved" : "completed",
+      );
+      if (options.autreReplica)
+        expect(final.result).toEqual({ content: "Envoyé." });
+      else expect(final.result?.error).toMatch(/isn't an allowed model/);
+      const [passage] = await database
+        .select()
+        .from(routineRuns)
+        .where(eq(routineRuns.id, routineRunId));
+      return { passage, closed, approvalId };
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+      await database.delete(workItems).where(key);
+      await database
+        .delete(approvalRequests)
+        .where(eq(approvalRequests.id, approvalId));
+      await database.delete(routines).where(eq(routines.id, routineId));
+    }
+  }
+
+  for (const interruption of [undefined, "résultat", "clôture"] as const) {
+    test(`le refus du déploiement clôt la routine et la ligne de groupe, ${interruption ? `coupure après ${interruption}` : "sans coupure"}`, async () => {
+      const { passage, closed, approvalId } = await refusDUneRoutineEnAttente({
+        interruption,
+      });
+      expect(passage).toMatchObject({ status: "failed", waiting: null });
+      expect(passage?.error).toMatch(/isn't an allowed model/);
+      expect(closed).toEqual([
+        {
+          approvalId,
+          text: "I could not carry on after the decision on my request.",
+        },
+      ]);
+    });
+  }
+
+  /*
+   * Escouade (#663) : la reprise ne clôt la demande que si elle a pu enregistrer son refus. Un autre
+   * réplica a enregistré autre chose avant elle : c'est lui qui poursuit, et rien n'est clos ici.
+   */
+  test("a refusal another replica beat to the request closes nothing that waited on it", async () => {
+    const { passage, closed } = await refusDUneRoutineEnAttente({
+      autreReplica: "enregistre",
+    });
+    expect(passage).toMatchObject({ status: "waiting" });
+    expect(closed).toEqual([]);
+  });
+
+  /*
+   * Escouade (#663, revue de la PR 676) : l'autre réplica a aussi clos la demande. Elle est
+   * `completed`, mais son résultat n'est pas le refus : rien n'est clos ici non plus.
+   */
+  test("a request another replica completed with its own result closes nothing that waited on it", async () => {
+    const { passage, closed } = await refusDUneRoutineEnAttente({
+      autreReplica: "clot",
+    });
+    expect(passage).toMatchObject({ status: "waiting" });
+    expect(closed).toEqual([]);
+  });
+
+  /*
    * Escouade (#308) : un relais. Le pas vers l'avant, qui fait répondre un autre collègue IA, et
    * l'avis d'échec, que le collègue IA qui a demandé formule, appellent un modèle : une ligne chacun,
    * sous le run du pas. La réponse qui revient est redite sans modèle : aucune ligne.
@@ -1889,6 +2266,7 @@ describe("headless turns obey the same switches", () => {
     const runs = [`hop-1-${suite}`, `hop-2-${suite}`, `hop-3-${suite}`];
     let minted = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       agentFor: async () =>
@@ -2269,6 +2647,29 @@ describe("offboarding", () => {
 });
 
 describe("action recording", () => {
+  /*
+   * Escouade (#594) : un enregistrement s'écrit sans que personne l'attende (`void
+   * store.recordAction`, dans le crochet du registre de `installEnterpriseControls` comme dans
+   * `guardHostAccess`). Les tests gardent la promesse de chaque écriture et l'attendent avant de
+   * lire, au lieu d'un délai fixe. L'un et l'autre appellent `controls.store.recordAction` au
+   * moment d'écrire : l'enveloppe les voit tous les deux.
+   */
+  const keepRecordWrites = () => {
+    const recordAction = controls.store.recordAction;
+    const writes: Promise<void>[] = [];
+    controls.store.recordAction = (input) => {
+      const written = recordAction(input);
+      writes.push(written);
+      return written;
+    };
+    return {
+      writes,
+      restore: () => {
+        controls.store.recordAction = recordAction;
+      },
+    };
+  };
+
   test("off records nothing; on records the command scrubbed", async () => {
     const write = (command: string) =>
       recordAuditEvent(auditStore, {
@@ -2278,12 +2679,24 @@ describe("action recording", () => {
         actorUserId: member.id,
         payload: { bot, action: "computer_run_command", command },
       });
-    await write("echo off");
-    await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
-      value: true,
-    });
-    await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
-    await Bun.sleep(100);
+    /*
+     * Le crochet décide pendant l'écriture de la ligne du registre, avant que `recordAuditEvent`
+     * rende la main : une fois `write` revenu, ce qu'il aurait écrit est déjà dans `writes`.
+     * « Coupé » se lit sur cette décision prise, et l'écriture « allumé » qui suit en est le témoin.
+     */
+    const { writes, restore } = keepRecordWrites();
+    try {
+      await write("echo off");
+      expect(writes).toEqual([]);
+      await put(asAdmin, "/api/admin/enterprise/settings/actionRecording", {
+        value: true,
+      });
+      await write("curl -H 'Authorization: Bearer s3cr3t' https://x.test");
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+    } finally {
+      restore();
+    }
     const rows = await database
       .select()
       .from(actionRecords)
@@ -2318,21 +2731,34 @@ describe("action recording", () => {
       actorId: admin.id,
       auditStore,
     }).find((candidate) => candidate.name === "host_run_command");
-    const answer = tool?.execute({ grantId, command: "ls -la" });
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const operation = broker.nextDesktopOperation()?.operations[0];
-      if (operation) {
-        broker.resolveDesktopOperation({
-          operationId: operation.operationId,
-          ok: true,
-          result: { stdout: "" },
-        });
-        break;
+    /*
+     * Escouade (#594) : la porte attend la ligne d'Activité avec la réponse du bureau
+     * (`Promise.all([queued, dispatched])` dans `callHost`), et la garde enregistre dès que la
+     * porte a répondu. Une fois `answer` revenu, le crochet du registre a donc décidé, et la garde
+     * a lancé son écriture. Celle-ci est le témoin : l'enveloppe la voit, elle verrait de même
+     * celle du crochet. Une seule écriture : le crochet n'en a lancé aucune.
+     */
+    const { writes, restore } = keepRecordWrites();
+    try {
+      const answer = tool?.execute({ grantId, command: "ls -la" });
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const operation = broker.nextDesktopOperation()?.operations[0];
+        if (operation) {
+          broker.resolveDesktopOperation({
+            operationId: operation.operationId,
+            ok: true,
+            result: { stdout: "" },
+          });
+          break;
+        }
+        await Bun.sleep(5);
       }
-      await Bun.sleep(5);
+      await answer;
+      expect(writes).toHaveLength(1);
+      await Promise.all(writes);
+    } finally {
+      restore();
     }
-    await answer;
-    await Bun.sleep(100);
     const rows = await database
       .select()
       .from(actionRecords)

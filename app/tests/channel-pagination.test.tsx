@@ -21,7 +21,6 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
@@ -145,11 +144,12 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
+/** Escouade (#506) : un groupe, ce que la section **Groupes** de la barre tient par pages. */
 function channel(id: string): ChannelSummary {
   return {
     id,
     name: id,
-    agentIds: [],
+    agentIds: ["a", "b"],
     threadId: id,
     active: true,
     lastMessageAt: null,
@@ -162,7 +162,7 @@ function channel(id: string): ChannelSummary {
   };
 }
 
-function renderSidebar() {
+function renderSidebar(first = channel("Recent conversation")) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -209,10 +209,10 @@ function renderSidebar() {
     requests: [],
     questions: [],
   } as unknown as ApprovalInboxData);
-  queryClient.setQueryData(channelKeys.list(), {
-    pages: [
-      { channels: [channel("Recent conversation")], nextCursor: "older/page" },
-    ],
+  // Escouade (#506) : la barre lit ses lignes par collègue IA d'un coup, et ses groupes par pages.
+  queryClient.setQueryData(channelKeys.colleagues(), []);
+  queryClient.setQueryData(channelKeys.groups(), {
+    pages: [{ channels: [first], nextCursor: "older/page" }],
     pageParams: [""],
   });
   const routeTree = createRootRoute({
@@ -277,7 +277,7 @@ test("scrolling requests the cursor once, appends older rows, and stops at the f
     observer.intersect();
   });
   await view.findByRole("button", { name: "Loading older conversations…" });
-  expect(requests).toEqual(["/api/channels?cursor=older%2Fpage"]);
+  expect(requests).toEqual(["/api/channels?kind=group&cursor=older%2Fpage"]);
   pending.resolve(
     Response.json({
       channels: [channel("Older conversation")],
@@ -314,8 +314,8 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   fireEvent.click(view.getByRole("button", { name: "Try again" }));
   expect(await view.findByText("Recovered conversation")).toBeTruthy();
   expect(requests).toEqual([
-    "/api/channels?cursor=older%2Fpage",
-    "/api/channels?cursor=older%2Fpage",
+    "/api/channels?kind=group&cursor=older%2Fpage",
+    "/api/channels?kind=group&cursor=older%2Fpage",
   ]);
   await waitFor(() => expect(ScrollObserver.active.size).toBe(1));
   respond = async () =>
@@ -325,34 +325,42 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
     });
   act(() => activeObserver().intersect());
   expect(await view.findByText("Oldest conversation")).toBeTruthy();
-  expect(requests.at(-1)).toBe("/api/channels?cursor=last-page");
+  expect(requests.at(-1)).toBe("/api/channels?kind=group&cursor=last-page");
 });
 
-test("search loads older history explicitly and includes new matches", async () => {
-  const view = renderSidebar();
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await view.findByText("Recent conversation");
-  const search = view.getByRole("textbox", { name: "Search conversations" });
-  await user.type(search, "Archived");
-  expect(
-    await view.findByText("No loaded conversations match your search"),
-  ).toBeTruthy();
-  expect(ScrollObserver.active.size).toBe(0);
-  expect(requests).toEqual([]);
-  respond = async () =>
-    Response.json({
-      channels: [channel("Archived conversation")],
-      nextCursor: null,
+test.each([true, false])(
+  "#628 : le menu du groupe respecte la lecture seule (%s)",
+  async (readOnly) => {
+    const view = renderSidebar({
+      ...channel("Groupe finances"),
+      agentIds: ["a", "b"],
+      readOnly,
+      canRename: !readOnly,
     });
-  fireEvent.click(
-    view.getByRole("button", { name: "Load older conversations" }),
-  );
-  expect(await view.findByText("Archived conversation")).toBeTruthy();
+    const link = (await view.findByText("Groupe finances")).closest("a")!;
+    fireEvent.contextMenu(link, { button: 2 });
+    await view.findByRole("menuitem", { name: "Pin conversation" });
+    expect(
+      !!view.queryByRole("menuitem", { name: "Rename conversation…" }),
+    ).toBe(!readOnly);
+    expect(
+      !!view.queryByRole("menuitem", { name: "Delete conversation…" }),
+    ).toBe(!readOnly);
+  },
+);
+
+/*
+ * Escouade (#505, #506) : la barre n'a plus de ligne par sujet, une ligne par collègue IA
+ * (`ligne-par-collegue.test.tsx`). Un groupe garde « Supprimer la conversation… ».
+ */
+test("#506 : la ligne d'un groupe propose « Supprimer la conversation… »", async () => {
+  const view = renderSidebar(channel("Courrier"));
+  const link = (await view.findByText("Courrier")).closest("a")!;
+  expect(link.getAttribute("href")).toBe("/group/Courrier");
+  fireEvent.contextMenu(link, { button: 2 });
+  await view.findByRole("menuitem", { name: "Pin conversation" });
   expect(
-    view.queryByText("No loaded conversations match your search"),
-  ).toBeNull();
-  await user.click(search);
-  await user.keyboard("{Control>}a{/Control}{Backspace}");
-  expect(await view.findByText("Recent conversation")).toBeTruthy();
-  expect(view.getByText("Archived conversation")).toBeTruthy();
+    view.getByRole("menuitem", { name: "Delete conversation…" }),
+  ).toBeTruthy();
+  expect(view.queryByRole("menuitem", { name: "Delete topic…" })).toBeNull();
 });

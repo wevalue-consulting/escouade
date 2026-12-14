@@ -639,7 +639,7 @@ const MUTANTS: Mutant[] = [
     name: "Fichiers télécharge un fichier qui ne se dit pas classeur malgré startSheet",
     group: "suite",
     file: LASUITE_DRIVE,
-    from: "    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(mimeType, name))\n    )\n      return { ...sheetStartRefusal(inline), identifiers };\n",
+    from: "      if (\n        asked.start !== undefined &&\n        !(office && claimsToBeSpreadsheet(mimeType, name))\n      )\n        return { ...sheetStartRefusal(inline), identifiers };\n",
     to: "",
     suites: [LASUITE_DRIVE_SUITE],
   },

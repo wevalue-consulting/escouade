@@ -672,8 +672,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "une parenthèse coupe l'adresse",
     file: RULE,
-    from: String.raw`  for (const word of text.split(/[ \t\n\r\f\v]+/)) {`,
-    to: String.raw`  for (const word of text.split(/[ \t\n\r\f\v)]+/)) {`,
+    from: String.raw`/[ \t\n\r\f\v]+/`,
+    to: String.raw`/[ \t\n\r\f\v)]+/`,
   },
   {
     name: "une adresse donnée en entier n'est lue en entier que si elle contient une tabulation",

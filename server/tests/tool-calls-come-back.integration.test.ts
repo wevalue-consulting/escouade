@@ -15,6 +15,8 @@ import { agents, mcpServers, mcpTools, pluginGrants } from "../src/db/schema";
 import {
   ALREADY_FETCHED,
   MAX_APP_CALLS_AT_ONCE,
+  runCalls,
+  withAppCallsOf,
 } from "../src/plugins/run-calls";
 import { createPluginStore } from "../src/plugins/store";
 import { grantedTools } from "../src/plugins/tools";
@@ -419,3 +421,54 @@ test("a subagent's lookups share the run's few-at-a-time, so two of them never d
   expect(searched).toHaveLength(20);
   expect(peak).toBeLessThanOrEqual(MAX_APP_CALLS_AT_ONCE);
 }, 30_000);
+
+test("#1044 : arrêt pendant le choix du compte et dans la file, aucune écriture ni consommation de l'accord", async () => {
+  const stop = new AbortController();
+  const file = runCalls(1);
+  const entrer = Promise.withResolvers<void>();
+  const sortir = Promise.withResolvers<void>();
+  let identites = 0;
+  let appels = 0;
+  let accords = 0;
+  const outils = await withAppCallsOf(file, () =>
+    grantedTools({
+      botId,
+      actorId: ACTOR,
+      store: {
+        listForAgent: store.listForAgent.bind(store),
+        accountChoicesForServers: store.accountChoicesForServers.bind(store),
+        callTool: async (appel) => {
+          appels++;
+          return store.callTool(appel);
+        },
+      },
+      credentialActorFor: async () => {
+        identites++;
+        entrer.resolve();
+        await sortir.promise;
+        return ACTOR;
+      },
+      spendOneTimeConsent: async () => {
+        accords++;
+      },
+    }),
+  );
+  const ecrire = outils.find((outil) => outil.name.endsWith("post_comment"));
+  if (!ecrire) throw new Error("Écriture absente");
+  const envoyer = (text: string) =>
+    ecrire.execute({ issue: "EGG-3", text }, { signal: stop.signal });
+  commented.length = 0;
+  const premier = envoyer("au choix du compte");
+  await entrer.promise;
+  const second = envoyer("encore dans la file");
+  stop.abort();
+  sortir.resolve();
+  const reponses = await Promise.all([premier, second]);
+  expect({ identites, appels, accords, ecritures: commented.length }).toEqual({
+    identites: 1,
+    appels: 0,
+    accords: 0,
+    ecritures: 0,
+  });
+  for (const reponse of reponses) expect(reponse).toContain("arrêté");
+});

@@ -1,3 +1,4 @@
+import { sourceThreadId } from "./source-thread";
 /**
  * One Bot handing work to another.
  *
@@ -21,11 +22,12 @@ import {
   type AuditStore,
   recordAuditEvent,
 } from "../audit";
+import { inscription } from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
 import { chaineCourante } from "./chaine";
 import { isBotPaused } from "./lifecycle";
-import { botOfTheSamePerson } from "./meme-personne";
+import { botOfTheSamePerson, texteDuRelaisAuRegistre } from "./meme-personne";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor, AgentProfile } from "./profile-types";
 
@@ -170,6 +172,9 @@ export type HandoffDesk = {
    * validations, pour que la ligne `approval.evaluated` d'un relais vers une autre personne ne garde
    * aucune phrase libre (`contenuPourAutrui`). Faux dans le doute : un nom qui ne désigne personne ou
    * plusieurs collègues IA, une lecture qui échoue. Absent, l'outil de relais compte le doute.
+   *
+   * Escouade (#631) : faux aussi sur une instance à services, où le registre ne garde le texte
+   * d'aucun relais (`texteDuRelaisAuRegistre`) : la raison du relecteur, qui peut le citer, non plus.
    */
   memePersonne?: (from: RunAssertion, target: string) => Promise<boolean>;
 };
@@ -256,6 +261,12 @@ export function createHandoffDesk(options: {
   auditStore: AuditStore;
   caps: HandoffCaps;
   /**
+   * Escouade (#631) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). La ligne
+   * `agent.handoff_offered` n'y garde alors jamais la tâche, même vers un collègue IA privé de la
+   * personne du tour (`texteDuRelaisAuRegistre`). Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
+  /**
    * A hop was queued from this thread. Lets the conversation that asked say what it is waiting on
    * before the hop is picked up, which on a busy replica can be minutes. Not awaited: the Bot that
    * asked is mid-turn, and a conversation told late is worth less than a tool call kept waiting.
@@ -272,6 +283,7 @@ export function createHandoffDesk(options: {
     caps,
     onOffered,
   } = options;
+  const servicesEnabled = options.servicesEnabled === true;
 
   /*
    * The Bots this one may ask, by the names the person knows them by. The same list whatever was
@@ -342,9 +354,10 @@ export function createHandoffDesk(options: {
           await profiles.list(actor),
           target,
         );
+        // Escouade (#631) : jamais sur une instance à services, comme la tâche (`send`).
         return (
           resolved.kind === "found" &&
-          botOfTheSamePerson(resolved.bot, from.actorId)
+          texteDuRelaisAuRegistre(resolved.bot, from.actorId, servicesEnabled)
         );
       } catch {
         return false;
@@ -519,10 +532,55 @@ export function createHandoffDesk(options: {
         .digest("hex")
         .slice(0, 32)}`;
 
+      const origin = sourceThreadId() ?? from.sourceThreadId;
       const chaine = from.chaine ?? chaineCourante();
+      /*
+       * Escouade (#549, question 6 tranchée par Yacine le 10 décembre 2026) : le relais et sa ligne
+       * `agent.handoff_offered` s'écrivent dans la même transaction. Si le registre refuse la ligne,
+       * le relais n'est pas mis en file, et l'outil dit au collègue IA que rien n'est parti.
+       */
+      const offeredRow = (): AuditEventInput => ({
+        eventType: "agent.handoff_offered",
+        targetType: "agent",
+        targetId: found.id,
+        ...(from.actorId ? { actorUserId: from.actorId } : {}),
+        ...(from.initiator ? { initiator: from.initiator } : {}),
+        payload: {
+          // The Bot that did this, under the key the Audit screen reads for its Bot column. `from`
+          // below says the same thing and is what the payload is read by, but the screen renders
+          // `payload.bot` and nothing else, so without this the two handoff rows are the only Bot
+          // actions on a screen headed "Every action a Bot took" that name no Bot.
+          bot: from.botId,
+          from: from.botId,
+          to: found.id,
+          run: from.runId,
+          depth: depth + 1,
+          /*
+           * Escouade (#560) : ce qui a été demandé, seulement entre deux collègues IA de la même
+           * personne, pour que le registre dise ce qu'un collègue IA a confié à l'autre. Vers une
+           * autre personne, ou dans le doute (`botOfTheSamePerson`), la tâche résume ce que la
+           * première personne a confié à son collègue IA : un extrait de courrier, de dossier, de
+           * négociation. Le registre, lu par les administrateurs, n'en garde alors que la longueur
+           * en caractères du texte parti (tâche, limites et attendu, assemblés comme sur la carte du
+           * partage privé), et l'accord pris, comme les lignes d'échec du même relais.
+           *
+           * Escouade (#631) : sur une instance à services, la longueur seule, même entre deux
+           * collègues IA de la même personne (`texteDuRelaisAuRegistre`).
+           */
+          ...(texteDuRelaisAuRegistre(found, from.actorId, servicesEnabled)
+            ? { task: task.slice(0, 500) }
+            : {
+                characters: [task, envelope.constraints, envelope.expecting]
+                  .filter(Boolean)
+                  .join("\n\n").length,
+              }),
+          ...(privateShareApproval ? { approval: privateShareApproval } : {}),
+        },
+      });
       const offered = await queue.offer({
         kind: HANDOFF_KIND,
         key,
+        inscrire: inscription(auditStore, offeredRow),
         /*
          * Counted from the rows rather than from a variable, because a run whose hops land on
          * several pods is exactly what this exists to bound: every hop this run has offered is a row
@@ -534,6 +592,7 @@ export function createHandoffDesk(options: {
           toBotId: found.id,
           actorId: from.actorId,
           threadId: from.threadId,
+          ...(origin ? { sourceThreadId: origin } : {}),
           runId: from.runId,
           /*
            * One deeper than the run that asked. The receiving Bot's own assertion is minted from
@@ -600,42 +659,6 @@ export function createHandoffDesk(options: {
           `You have already asked ${found.name} exactly this. Wait for that answer rather than asking again.`,
         );
       }
-
-      await recordAuditEvent(auditStore, {
-        eventType: "agent.handoff_offered",
-        targetType: "agent",
-        targetId: found.id,
-        ...(from.actorId ? { actorUserId: from.actorId } : {}),
-        ...(from.initiator ? { initiator: from.initiator } : {}),
-        payload: {
-          // The Bot that did this, under the key the Audit screen reads for its Bot column. `from`
-          // below says the same thing and is what the payload is read by, but the screen renders
-          // `payload.bot` and nothing else, so without this the two handoff rows are the only Bot
-          // actions on a screen headed "Every action a Bot took" that name no Bot.
-          bot: from.botId,
-          from: from.botId,
-          to: found.id,
-          run: from.runId,
-          depth: depth + 1,
-          /*
-           * Escouade (#560) : ce qui a été demandé, seulement entre deux collègues IA de la même
-           * personne, pour que le registre dise ce qu'un collègue IA a confié à l'autre. Vers une
-           * autre personne, ou dans le doute (`botOfTheSamePerson`), la tâche résume ce que la
-           * première personne a confié à son collègue IA : un extrait de courrier, de dossier, de
-           * négociation. Le registre, lu par les administrateurs, n'en garde alors que la longueur
-           * en caractères du texte parti (tâche, limites et attendu, assemblés comme sur la carte du
-           * partage privé), et l'accord pris, comme les lignes d'échec du même relais.
-           */
-          ...(botOfTheSamePerson(found, from.actorId)
-            ? { task: task.slice(0, 500) }
-            : {
-                characters: [task, envelope.constraints, envelope.expecting]
-                  .filter(Boolean)
-                  .join("\n\n").length,
-              }),
-          ...(privateShareApproval ? { approval: privateShareApproval } : {}),
-        },
-      });
 
       try {
         void onOffered?.(from.threadId).catch(() => {});

@@ -82,11 +82,15 @@ test("an empty conversation shows neither placeholder nor rows once restored", (
 
 /**
  * Only what arrives while the conversation is open animates in. History is already there when it
- * opens; fading it in row by row read as the conversation still loading. motion renders `initial`
- * as inline style on the first paint, so a row that animates starts at `opacity: 0`.
+ * opens; fading it in row by row read as the conversation still loading. Escouade (#536) : une
+ * ligne qui entre porte la classe de son entrée (`@starting-style`, styles.css), posée dès son
+ * insertion : l'entrée calme, ou le ressort pour le message envoyé.
  */
 function startsHidden(element: Element): boolean {
-  return /opacity:\s*0(?![.\d])/.test(element.getAttribute("style") ?? "");
+  return (
+    element.classList.contains("signature-enter") ||
+    element.classList.contains("signature-spring")
+  );
 }
 
 function arriving(container: HTMLElement): Element[] {

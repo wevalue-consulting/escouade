@@ -2,6 +2,9 @@ import { z } from "zod";
 import { t } from "@/lib/i18n";
 import type { AgentProfile } from "./queries";
 
+/** Escouade (#98) : la longueur d'une couche de consignes, celle du serveur (`CONSIGNES_MAX`). */
+const CONSIGNES_MAX = 20_000;
+
 /**
  * Browser-side coworker form contract. Limits match the server parser so validation errors can be
  * shown next to fields before submit.
@@ -88,6 +91,40 @@ export const agentFormSchema = z.object({
     .optional(),
   /** La tête choisie (`tete-NN`). Absente, la tête ne change pas. */
   avatarSeed: z.string().optional(),
+  /**
+   * Escouade (#98) : les consignes de la fiche d'un collègue installé depuis le catalogue. Seule sa
+   * page les envoie ; absentes, elles ne changent pas. Elles ne peuvent pas être vides.
+   */
+  ficheInstructions: z
+    .string()
+    .trim()
+    .min(
+      1,
+      t(
+        "Les consignes de la fiche sont obligatoires.",
+        "The entry's instructions are required.",
+      ),
+    )
+    .max(
+      CONSIGNES_MAX,
+      t(
+        `Les consignes doivent faire ${CONSIGNES_MAX} caractères au plus.`,
+        `Instructions must be ${CONSIGNES_MAX} characters or fewer.`,
+      ),
+    )
+    .optional(),
+  /** Escouade (#98) : les consignes que l'administration ajoute à celles de la fiche. Vides, retirées. */
+  addedInstructions: z
+    .string()
+    .trim()
+    .max(
+      CONSIGNES_MAX,
+      t(
+        `Les consignes doivent faire ${CONSIGNES_MAX} caractères au plus.`,
+        `Instructions must be ${CONSIGNES_MAX} characters or fewer.`,
+      ),
+    )
+    .optional(),
 });
 
 export type AgentFormValues = z.infer<typeof agentFormSchema>;
@@ -117,6 +154,12 @@ export function agentInputFrom(values: AgentFormValues) {
       ? {}
       : { instructions: values.instructions }),
     ...(values.avatarSeed ? { avatarSeed: values.avatarSeed } : {}),
+    ...(values.ficheInstructions === undefined
+      ? {}
+      : { ficheInstructions: values.ficheInstructions }),
+    ...(values.addedInstructions === undefined
+      ? {}
+      : { addedInstructions: values.addedInstructions }),
   };
 }
 

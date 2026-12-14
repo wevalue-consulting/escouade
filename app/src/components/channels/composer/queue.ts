@@ -60,6 +60,12 @@ import type { ComposerDraft } from "./draft";
 
 /** One message waiting for the Bot to finish, in the words the person typed. */
 export type QueuedMessage = {
+  /** Question affichée lors de la mise en attente hors ligne (#1125). */
+  questionId?: string;
+  /** Suite saisie sous une question déjà fermée dans cet onglet. */
+  followUpTo?: string;
+  /** #1113 : /respond a fermé la question. Seule la personne peut reprendre. */
+  questionClosed?: boolean;
   /**
    * Minted by the caller, because taking one back needs a handle that survives the list changing
    * around it and the text will not do: two identical corrections are two entries.
@@ -88,7 +94,14 @@ export type QueueAction =
    * a send starting and the agent reporting itself as running, which is precisely when somebody
    * typing fast needs the answer to be right.
    */
-  | { type: "submit"; id: string; draft: ComposerDraft; busy: boolean }
+  | {
+      type: "submit";
+      id: string;
+      draft: ComposerDraft;
+      busy: boolean;
+      questionId?: string;
+      followUpTo?: string;
+    }
   /** The turn is over, however it ended: finished, failed, or stopped. */
   | { type: "settle" }
   /**
@@ -285,6 +298,8 @@ export function reduceQueue(
           ...queue,
           {
             id: action.id,
+            ...(action.questionId && { questionId: action.questionId }),
+            ...(action.followUpTo && { followUpTo: action.followUpTo }),
             text: action.draft.text,
             commandIds: [...action.draft.commandIds],
             attachments: [...action.draft.attachments],
@@ -329,18 +344,22 @@ export function reduceQueue(
        * minutes ago into a conversation already pinned to one coworker — so there is no mention
        * here to honour and none is invented.
        */
-      const joined = joinQueued(queue, null);
+      // #1127 : une restitution tardive peut précéder une réponse écrite
+      // depuis. Ne réunir que le premier groupe de même destination.
+      const first = queue[0];
+      const boundary = queue.findIndex(
+        (message) =>
+          message.questionId !== first?.questionId ||
+          message.followUpTo !== first?.followUpTo ||
+          message.questionClosed !== first?.questionClosed,
+      );
+      const batch = boundary < 0 ? queue : queue.slice(0, boundary);
+      const joined = joinQueued(batch, null);
       return {
-        queue: [],
+        queue: boundary < 0 ? [] : queue.slice(boundary),
         run: joined.draft,
         droppedAttachments: joined.dropped,
-        /*
-         * ALL OF THEM. Every message in this drain was parked, which means the composer let go of
-         * its words and its attachments at the time, and the queue has just emptied itself to build
-         * this. There is no box for a failed drain to put anything back into — so the queue is the
-         * box, and a failure puts them back in it.
-         */
-        restoreIfRunFails: carrying(queue, joined.draft.attachments),
+        restoreIfRunFails: carrying(batch, joined.draft.attachments),
       };
     }
 

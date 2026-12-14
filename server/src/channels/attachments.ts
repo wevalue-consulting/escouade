@@ -8,9 +8,19 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
+  ODS_MIME,
+  SRT_MIME,
+  textFileUnderExcelType,
+  transcriptMimeType,
+  VTT_MIME,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import {
+  readSpreadsheetCut,
+  SPREADSHEET_CUT_HEADER,
+} from "@openbot/shared/spreadsheet-cut";
 import {
   and,
   eq,
@@ -28,28 +38,36 @@ import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
   attachments,
+  channelAgents,
   channelMemberships,
   channels,
   channelThreads,
+  localThreadRuns,
 } from "../db/schema";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  extractOfficeText,
+  isSpreadsheet,
+  OFFICE_FORMAT_MIME,
+  type OfficeRefusal,
+  type OfficeText,
+  officeRefusalError,
+} from "../documents/office-text";
 import {
   extractPdfText,
   type PdfRefusal,
   type PdfText,
   pdfRefusalError,
 } from "../documents/pdf-text";
-import {
-  claimsToBeLegacyOffice,
-  claimsToBeOffice,
-  extractOfficeText,
-  OFFICE_FORMAT_MIME,
-  type OfficeRefusal,
-  type OfficeText,
-  officeRefusalError,
-} from "../documents/office-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
-import { sniffMimeType, untypedOfficeUpload } from "./attachment-mime";
+import {
+  sniffMimeType,
+  untypedOfficeUpload,
+  uploadClaim,
+} from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
@@ -57,7 +75,8 @@ import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
  * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : le code HTTP de chaque refus d'un
  * PDF. 413 et 415 comme pour les autres fichiers ; 422 pour un vrai PDF qu'on ne peut pas lire ; 503
  * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit ; 502 quand c'est le
- * service d'OCR qui n'a pas répondu comme il faut (#108).
+ * service d'OCR qui n'a pas répondu comme il faut (#108). 503 aussi quand le lecteur n'a pas pu
+ * s'isoler par le noyau (#609) : c'est le service qui manque, pas le fichier.
  */
 const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   "too-large": 413,
@@ -70,6 +89,7 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   memory: 422,
   failed: 422,
   busy: 503,
+  unconfined: 503,
   "ocr-failed": 502,
   "ocr-empty": 422,
 };
@@ -77,7 +97,8 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
 /*
  * Escouade (#571) : le code HTTP de chaque refus d'un document Word ou OpenDocument, sur le modèle
  * de ceux du PDF : 413 et 415 comme pour les autres fichiers, 422 pour un document qu'on ne peut pas
- * lire, 503 quand c'est la file d'attente qui est pleine.
+ * lire, 503 quand c'est la file d'attente qui est pleine ou que le lecteur n'a pas pu s'isoler
+ * (#609).
  */
 const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
   "too-large": 413,
@@ -90,6 +111,7 @@ const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
   memory: 422,
   failed: 422,
   busy: 503,
+  unconfined: 503,
 };
 
 /** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
@@ -110,6 +132,66 @@ const UUID_SHAPE =
  */
 function isUuidShaped(value: string): boolean {
   return UUID_SHAPE.test(value);
+}
+
+/** Un seul lecteur pour la qualification de la demande et la lecture effective. */
+export function loadActorAttachment(database: Database, actorId: string) {
+  return Object.assign(
+    (id: string, threadId: string) =>
+      loadAttachmentForTurn(database, { actorId, threadId }, id),
+    {
+      // Les PDF de cette personne restent dans sa voie de lecture.
+      reader: actorId,
+      firstTranscript: (threadId: string, agentId: string, id: string) =>
+        firstTranscript(database, actorId, threadId, agentId, id).catch(() => {
+          // La requête et ses paramètres ne doivent pas arriver dans la conversation.
+          throw new Error(
+            "Impossible de vérifier la transcription dans ce sujet. Réessayez.",
+          );
+        }),
+    },
+  );
+}
+
+/**
+ * #1303. La personne écrit seule à ce collègue dans un fil neuf. Le type vient
+ * de la vérification à l'envoi du fichier. Aucun octet n'est lu ici. Les droits
+ * et la pièce restent vérifiés par loadAttachmentForTurn au moment de la lecture.
+ */
+async function firstTranscript(
+  database: Database,
+  actorId: string,
+  threadId: string,
+  agentId: string,
+  id: string,
+): Promise<boolean> {
+  if (!isUuidShaped(id)) return false;
+  const [match] = await database
+    .select({ id: attachments.id })
+    .from(attachments)
+    .innerJoin(channels, eq(channels.id, attachments.channelId))
+    .innerJoin(channelThreads, eq(channelThreads.channelId, channels.id))
+    .where(
+      and(
+        eq(attachments.id, id),
+        eq(attachments.uploadedBy, actorId),
+        inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
+        isNull(channels.deletedAt),
+        eq(channelThreads.userId, actorId),
+        eq(channelThreads.threadId, threadId),
+        sql`(select array_agg(${channelMemberships.userId}) from ${channelMemberships}
+           where ${channelMemberships.channelId} = ${channels.id}) = array[${actorId}]::text[]`,
+        sql`(select array_agg(${channelAgents.agentId}) from ${channelAgents}
+           where ${channelAgents.channelId} = ${channels.id}) = array[${agentId}]::text[]`,
+        notExists(
+          database
+            .select({ id: localThreadRuns.runId })
+            .from(localThreadRuns)
+            .where(eq(localThreadRuns.threadId, threadId)),
+        ),
+      ),
+    );
+  return !!match;
 }
 
 /**
@@ -795,8 +877,19 @@ function describeType(mimeType: string): string {
 export function createChannelAttachmentRoutes(
   database: Database,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  first?: FirstMessageDeps,
 ): Hono<{ Variables: AppVariables }> {
   const routes = new Hono<{ Variables: AppVariables }>();
+
+  if (first)
+    routes.post("/first-message", requireUser, async (context) => {
+      const form = await context.req.formData().catch(() => null);
+      if (!form)
+        return context.json(invalidRequest("Send multipart form data."), 400);
+      return sendFirstMessage(context, database, first, form, (bytes) =>
+        readUpload(context, form, bytes),
+      );
+    });
 
   routes.post("/:channelId/attachments", requireUser, async (context) => {
     const actor = context.var.actor;
@@ -859,6 +952,25 @@ export function createChannelAttachmentRoutes(
         400,
       );
     }
+    const upload = await readUpload(context, formData);
+    if (upload instanceof Response) return upload;
+    const saved = await upload.save(
+      database,
+      channelId,
+      uploadGroupOf(formData),
+    );
+    if (saved instanceof Response) return saved;
+    saved.remember();
+    return context.json(saved.inserted, 201);
+  });
+
+  // #1074 : une seule lecture et les mêmes refus pour un sujet neuf ou déjà ouvert.
+  async function readUpload(
+    context: Context<{ Variables: AppVariables }>,
+    formData: FormData,
+    received?: Uint8Array,
+  ) {
+    const actor = context.var.actor;
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return context.json(
@@ -867,12 +979,37 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const mimeType = sniffMimeType(bytes, file.type);
+    const bytes = received ?? new Uint8Array(await file.arrayBuffer());
 
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
+
+    // Vérifier la taille avant de chercher un passage horodaté dans une transcription (#1048).
+    const transcript = transcriptMimeType(file.type, file.name);
+    if (transcript && bytes.byteLength > MAX_FILE_BYTES) {
+      return context.json(
+        personError("attachment.file_too_large", {
+          name,
+          limitBytes: MAX_FILE_BYTES,
+        }),
+        413,
+      );
+    }
+    // Escouade (#742) : un `.csv` ou un `.txt` qu'un poste Windows a typé classeur Excel ancien est
+    // jugé comme un texte annoncé, sur ses octets (voir `uploadClaim`).
+    const mimeType = sniffMimeType(
+      bytes,
+      transcript ?? uploadClaim(file.type, name),
+    );
+    // Une image ou un PDF renommé garde sa signature. Ne pas le joindre à la
+    // place de la transcription attendue, ni lui accorder la limite de 8 Mo.
+    if (transcript && mimeType !== transcript) {
+      return context.json(
+        personError("attachment.transcript_unreadable", { name }),
+        415,
+      );
+    }
 
     // Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas typé est lu quand même,
     // d'après son contenu (voir `untypedOfficeUpload`).
@@ -902,9 +1039,12 @@ export function createChannelAttachmentRoutes(
       // Escouade (#571) : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), reconnu à son
       // type, à son nom ou à ses octets (un document Office chiffré a les mêmes), et un fichier qui se
       // dit Word ou OpenDocument sans être une archive ZIP : refusés avec une phrase qui dit pourquoi.
+      // Escouade (#742) : un `.csv` typé classeur Excel ancien qui n'est pas du texte ne se dit pas
+      // `.xls` pour autant. Seuls ses octets le font refuser comme l'ancien format.
       const legacy =
         hasCompoundFileSignature(bytes) ||
-        claimsToBeLegacyOffice(file.type, name);
+        (!textFileUnderExcelType(file.type, name) &&
+          claimsToBeLegacyOffice(file.type, name));
       if (legacy || claimsToBeOffice(file.type, name)) {
         return context.json(
           officeRefusalError(legacy ? "legacy" : "not-office", name),
@@ -993,7 +1133,45 @@ export function createChannelAttachmentRoutes(
       storedType = OFFICE_FORMAT_MIME[read.value.format];
     }
 
-    const uploadGroup = uploadGroupOf(formData);
+    return {
+      bytes,
+      name,
+      storedType,
+      save: (
+        connection: Pick<Database, "transaction">,
+        channelId: string,
+        group: string,
+      ) =>
+        writeUpload(context, connection, channelId, group, {
+          bytes,
+          name,
+          storedType,
+          pdfText,
+          officeText,
+        }),
+    };
+  }
+
+  async function writeUpload(
+    context: Context<{ Variables: AppVariables }>,
+    database: Pick<Database, "transaction">,
+    channelId: string,
+    uploadGroup: string,
+    {
+      bytes,
+      name,
+      storedType,
+      pdfText,
+      officeText,
+    }: {
+      bytes: Uint8Array;
+      name: string;
+      storedType: string;
+      pdfText: PdfText | null;
+      officeText: OfficeText | null;
+    },
+  ) {
+    const actor = context.var.actor;
 
     /*
      * THE COUNT AND THE INSERT ARE ONE STATEMENT, UNDER ONE LOCK.
@@ -1098,7 +1276,7 @@ export function createChannelAttachmentRoutes(
             and attachments.attached_at is null
         ),
         written as (
-          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes)
+          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes, spreadsheet_cut)
           select
             membership.id,
             ${actor.id}::text,
@@ -1106,7 +1284,8 @@ export function createChannelAttachmentRoutes(
             ${name}::text,
             ${storedType}::text,
             ${bytes.byteLength}::integer,
-            ${Buffer.from(bytes)}::bytea
+            ${Buffer.from(bytes)}::bytea,
+            ${spreadsheetCut(officeText)}::text
           from membership, staged, held
           where staged.waiting < ${MAX_ATTACHMENTS_PER_MESSAGE}::integer
             and held.waiting < ${MAX_STAGED_ATTACHMENTS_PER_UPLOADER}::integer
@@ -1175,7 +1354,7 @@ export function createChannelAttachmentRoutes(
       .catch((error: unknown) => {
         console.error(
           `Could not store an attachment for ${actor.id} in ${channelId} (${storedType}, ${bytes.byteLength} bytes).`,
-          error,
+          error instanceof Error ? error.name : "unknown",
         );
         return { unavailable: true } as const;
       });
@@ -1248,10 +1427,14 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
-    if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
-    return context.json(outcome.inserted, 201);
-  });
+    return {
+      inserted: outcome.inserted,
+      remember() {
+        if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
+        if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
+      },
+    };
+  }
 
   return routes;
 }
@@ -1398,17 +1581,33 @@ function ifNoneMatchHolds(header: string | undefined, etag: string): boolean {
     );
 }
 
+/** La cellule indiquée peut être incomplète. À 100 %, seules les annexes manquent. */
+function spreadsheetCut(read: OfficeText | null): string | null {
+  if (!read || !isSpreadsheet(read.format) || !read.truncated) return null;
+  const { readPercent, sheet } = read.truncated;
+  if (readPercent === 100) return "notes";
+  if (!sheet) return "values";
+  const position = `${sheet.index}/${sheet.count}:${sheet.cell}`;
+  return readSpreadsheetCut(position) ? position : "values";
+}
+
 /**
  * The headers a stored attachment is served under — by `GET` and by `HEAD` alike, from one place,
  * because a probe that disagreed with the fetch about the type or the disposition would be worse
  * than no probe at all.
  */
 function attachmentHeaders(
-  row: { name: string; mimeType: string },
+  row: { name: string; mimeType: string; spreadsheetCut: string | null },
   etag: string,
 ): Record<string, string> {
   const kind = classifyAttachment(row.mimeType);
+  const cut = row.spreadsheetCut;
   return {
+    ...((row.mimeType === XLSX_MIME || row.mimeType === ODS_MIME) &&
+    cut &&
+    readSpreadsheetCut(cut)
+      ? { [SPREADSHEET_CUT_HEADER]: cut }
+      : {}),
     // The type this server sniffed from the bytes at upload time, never the client's original
     // claim — that claim is exactly what this header exists to override, so trusting it here
     // would undo the sniff.
@@ -1681,6 +1880,7 @@ export function createAttachmentRoutes(
             name: attachments.name,
             mimeType: attachments.mimeType,
             sizeBytes: attachments.sizeBytes,
+            spreadsheetCut: attachments.spreadsheetCut,
           })
           .from(attachments)
           .where(visibleToActor(database, actor.id, id)),
@@ -1713,6 +1913,7 @@ export function createAttachmentRoutes(
         .select({
           name: attachments.name,
           mimeType: attachments.mimeType,
+          spreadsheetCut: attachments.spreadsheetCut,
           bytes: attachments.bytes,
         })
         .from(attachments)

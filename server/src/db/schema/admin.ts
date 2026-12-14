@@ -62,6 +62,9 @@ export const capabilitySettings = pgTable(
  * `personal_default_apps` is the personal edition's, not a switch: the default apps it has turned
  * on once, so one the person turned off stays off (see `plugins/personal-defaults.ts`).
  *
+ * Escouade (#1137) : `grist_approval_mode` garde le dernier mode accepté au démarrage.
+ * Cette clé interne ne fait pas partie des réglages modifiables depuis l’administration.
+ *
  * Escouade (#121) : `product_names` n'est pas un réglage non plus. Ce sont les noms de produit sous
  * lesquels le déploiement a démarré, pour renommer les sous-titres écrits sous un ancien nom
  * (`PRODUCT_NAMES_SETTING`, `tenant-package.ts`).

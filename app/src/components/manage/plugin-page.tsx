@@ -1,3 +1,4 @@
+import { elide } from "@openbot/shared/elision";
 import {
   IconArrowUpRight,
   IconChevronRight,
@@ -24,7 +25,12 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
+import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
+import {
+  SourceServices,
+  useSourceServiceChanges,
+} from "@/components/plugins/source-services";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -257,8 +263,10 @@ function ConnectionStateUnreadable() {
 export function PluginPage({
   pluginKey: key,
   startConnect = false,
+  administration = false,
 }: {
   pluginKey: string;
+  administration?: boolean;
   /** Open the key form on arrival, for an app Browse apps just added that takes a key. */
   startConnect?: boolean;
 }) {
@@ -268,6 +276,7 @@ export function PluginPage({
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   // Routines is on for every Bot in every edition and has no off switch. See personal-defaults.ts.
   const alwaysOn = key === ALWAYS_ON_APP;
+  const sourceChanges = useSourceServiceChanges();
   const queryClient = useQueryClient();
   const plugins = useQuery(pluginsPageQueryOptions());
   const provider = pluginsProvider(plugins.data);
@@ -443,6 +452,7 @@ export function PluginPage({
     },
   });
   const entry = plugins.data?.catalogue.find((item) => item.key === key);
+  const firstDocsConnection = !youConnected && entry?.key === "lasuite-docs";
   const server = plugins.data?.servers.find((item) => item.id === key);
   /*
    * Everybody on the roster, and anybody hidden from it who holds one of this app's grants,
@@ -494,6 +504,11 @@ export function PluginPage({
    * per the rules of hooks; what changes is which row feeds it.
    */
   const shared = server?.accountMode === "shared";
+  const sourceDeLInstance =
+    auth === "deployment-bearer" ||
+    auth === "deployment-config" ||
+    (auth === "brokered" && shared && server?.authScheme !== "NO_AUTH");
+
   const sharedConnection = (connections.data?.connections ?? []).find(
     (row) => row.serverId === key && row.holder === "deployment",
   );
@@ -755,6 +770,10 @@ export function PluginPage({
        * No section heading. This is one decision, and a heading over a single row that repeats the
        * row's own title tells a reader nothing they cannot already see.
        */}
+      {administration && server && sourceDeLInstance ? (
+        <SourceServices serverId={server.id} toolNames={[null]} />
+      ) : null}
+
       <PageSection>
         <PageRows className="mt-0">
           {/*
@@ -1277,7 +1296,7 @@ export function PluginPage({
                     account={brokeredAccount}
                     edition={paths.edition}
                     connectedDescription={t(
-                      `Connecté${sharedConnection?.displayName ? ` en tant que ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` par ${sharedConnection.connectedBy}` : ""}. Chaque collègue IA qui a ces outils agit avec ce compte.`,
+                      `Connecté${sharedConnection?.displayName ? ` en tant ${elide("que", sharedConnection.displayName)}` : ""}${sharedConnection?.connectedBy ? ` par ${sharedConnection.connectedBy}` : ""}. Chaque collègue IA qui a ces outils agit avec ce compte.`,
                       `Connected${sharedConnection?.displayName ? ` as ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` by ${sharedConnection.connectedBy}` : ""}. Every Bot with these tools acts as this account.`,
                     )}
                     disconnectedDescription={t(
@@ -1346,31 +1365,39 @@ export function PluginPage({
                   <ConnectionStateUnreadable />
                 ) : (
                   <Item size="sm">
-                    <ItemContent>
+                    <ItemContent
+                      className={firstDocsConnection ? "basis-60" : undefined}
+                    >
                       <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-                      <ItemDescription>
-                        {personal
-                          ? youConnected
-                            ? t(
-                                `Connecté. Vos collègues IA utilisent votre ${title} en votre nom.`,
-                                `Connected. Your Bots use your ${title} as you.`,
-                              )
-                            : t(
-                                `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
-                                `Connect your ${title} account so your Bots can use it.`,
-                              )
-                          : youConnected
-                            ? t(
-                                `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. Chaque autre personne connecte le sien.`,
-                                `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
-                              )
-                            : t(
-                                `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
-                                `Connect your own account to try this connector. ${reassurance}`,
-                              )}
-                      </ItemDescription>
+                      {firstDocsConnection ? (
+                        <DocsFirstConnection origin={entry.docsOrigin} />
+                      ) : (
+                        <ItemDescription>
+                          {personal
+                            ? youConnected
+                              ? t(
+                                  `Connecté. Vos collègues IA utilisent votre ${title} en votre nom.`,
+                                  `Connected. Your Bots use your ${title} as you.`,
+                                )
+                              : t(
+                                  `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
+                                  `Connect your ${title} account so your Bots can use it.`,
+                                )
+                            : youConnected
+                              ? t(
+                                  `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. Chaque autre personne connecte le sien.`,
+                                  `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
+                                )
+                              : t(
+                                  `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
+                                  `Connect your own account to try this connector. ${reassurance}`,
+                                )}
+                        </ItemDescription>
+                      )}
                     </ItemContent>
-                    <ItemActions>
+                    <ItemActions
+                      className={firstDocsConnection ? "ml-auto" : undefined}
+                    >
                       {youConnected ? (
                         <>
                           {/* Decorative: the word beside it already says which. */}
@@ -1613,7 +1640,11 @@ export function PluginPage({
               icon={IconTool}
               title={t("Aucun outil listé", "No tools listed")}
             >
-              {toolsListError(server.lastError, { title, personal }) ??
+              {toolsListError(
+                server.lastError,
+                { title, personal },
+                server.lastErrorCode,
+              ) ??
                 t(
                   "Actualisez les outils pour vérifier à nouveau.",
                   "Refresh tools to check again.",
@@ -1976,6 +2007,15 @@ export function PluginPage({
                   ))}
                 </div>
               </fieldset>
+              {administration && server && selectedRefs.size > 0 ? (
+                <SourceServices
+                  changed={sourceChanges.changed}
+                  serverId={server.id}
+                  toolNames={server.tools
+                    .filter((one) => selectedRefs.has(one.ref))
+                    .map((one) => one.name)}
+                />
+              ) : null}
               <div className="max-h-64 space-y-5 overflow-y-auto">
                 {reads.length > 0 ? (
                   <fieldset
@@ -2108,7 +2148,8 @@ export function PluginPage({
                 disabled={
                   granting !== null ||
                   selectedBots.size === 0 ||
-                  selectedRefs.size === 0
+                  selectedRefs.size === 0 ||
+                  sourceChanges.pending.size > 0
                 }
                 onClick={() => void grantSelected()}
                 size="sm"

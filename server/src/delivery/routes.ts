@@ -3,6 +3,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppVariables } from "../auth/guards";
+import { refusSansTrace } from "../trace-obligatoire";
 import { createOpenTagTransport, type OpenTagTransport } from "./opentag";
 import {
   handleOpenTagRun,
@@ -51,6 +52,9 @@ async function ownedScope(
 }
 function errorRoutes<E extends { Variables: AppVariables }>(routes: Hono<E>) {
   routes.onError((error, context) => {
+    // Escouade (#549) : le registre a refusé la trace du lien, qui n'a pas été fait (503).
+    const sansTrace = refusSansTrace(context, error);
+    if (sansTrace) return sansTrace;
     if (error instanceof DeliveryNotFoundError)
       return context.json({ error: error.message }, 404);
     if (

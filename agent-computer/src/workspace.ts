@@ -21,14 +21,18 @@
  * A factory taking its root as an argument rather than reading the environment, so the confinement
  * can be tested against a temporary directory instead of being taken on trust.
  */
+import { createHash, randomUUID } from "node:crypto";
 import {
+  link,
   lstat,
   mkdir,
+  open,
   readdir,
   readFile,
   readlink,
   realpath,
   stat,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import {
@@ -40,6 +44,8 @@ import {
   resolve,
   sep,
 } from "node:path";
+
+import { MAX_COMPUTER_FILE_BYTES } from "../../shared/file-download";
 
 export class WorkspacePathError extends Error {
   constructor(message: string) {
@@ -92,7 +98,7 @@ export type WorkspaceEntry = {
 
 export const DEFAULT_WORKSPACE_LIMITS: WorkspaceLimits = {
   readBytes: 64_000,
-  writeBytes: 1_000_000,
+  writeBytes: MAX_COMPUTER_FILE_BYTES,
   listEntries: 500,
   downloadBytes: 100 * 1024 * 1024,
 };
@@ -324,6 +330,38 @@ export function createWorkspace(
         // Bun serves this file without reading it into memory, and preserves the byte length a
         // ReadableStream response loses. The caller still receives the raw bytes unchanged.
         body: Bun.file(full),
+      };
+    },
+
+    /** Publie un fichier importé seulement après l'écriture complète, sans remplacer un nom existant. */
+    async writeImport(requested: string, bytes: Uint8Array) {
+      if (!/^import-[a-f0-9-]{36}(?:\.[a-z0-9]{1,10})?$/.test(requested))
+        throw new WorkspacePathError("Nom de fichier importé invalide.");
+      if (bytes.byteLength > limits.writeBytes)
+        throw new WorkspaceFileTooLargeError(
+          "Le fichier dépasse la limite du poste.",
+        );
+      const destination = await resolvePath(requested, true);
+      const root = await realpath(rootPath);
+      if (destination !== join(root, requested))
+        throw new WorkspacePathError("Le nom du fichier est déjà utilisé.");
+
+      const temp = join(root, `.import-${randomUUID()}`);
+      const file = await open(temp, "wx", 0o600);
+      try {
+        try {
+          await file.writeFile(bytes);
+        } finally {
+          await file.close();
+        }
+        // Un lien dur publie les octets d'un coup et refuse même un lien symbolique pendant.
+        await link(temp, destination);
+      } finally {
+        await unlink(temp);
+      }
+      return {
+        size: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
       };
     },
 

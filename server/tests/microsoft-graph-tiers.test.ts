@@ -49,6 +49,8 @@ const LIEU_PIEGE = `[Salle 4](${PIEGE}/lieu) &#x202E; \`code`;
 const WEBURL_PIEGE = `https://sharepoint.example.test/Docs/Budget)%20[x](${PIEGE}/adresse).md`;
 
 const fake = startFakeMicrosoft({
+  eventWebLink: (id) =>
+    `https://outlook.office365.com/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`,
   mailboxes: {
     eve: {
       messages: [
@@ -401,6 +403,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
    */
   const commeLeMagasin = async (args: Record<string, unknown>) => {
     const avantLaCarte = await readBeforeApproval("create_draft", args);
+    if (avantLaCarte && "refusal" in avantLaCarte)
+      throw new Error(avantLaCarte.refusal);
     return callTool(eve, "create_draft", avantLaCarte?.args ?? args);
   };
 
@@ -514,6 +518,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
         body: `Reprise de > Comité (${LIEU_PIEGE}), voir \\\\serveur\\partage.`,
       },
     });
+    if (carte && "refusal" in carte) throw new Error(carte.refusal);
     const cree = await callTool(eve, "create_event", carte?.args ?? args);
     expect(cree.isError).toBe(false);
     // Graph reçoit ce que la carte montre : rien ne change plus après elle.
@@ -525,6 +530,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     // Rien à retirer : aucun argument rendu, la carte montre ceux du modèle.
     expect(
       await readBeforeApproval("create_event", {
+        start: args.start,
+        end: args.end,
         subject: "Point budget",
         location: "Salle 4",
         body: "Voir \\\\serveur\\partage.",
@@ -541,7 +548,9 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     expect(cree.isError).toBe(false);
     const lien =
       cree.text.match(/^Event created: <([^>]+)> \(id: /)?.[1] ?? "(absent)";
-    expect(lien).toStartWith("https://outlook.example.test/calendar/");
+    expect(lien).toBe(
+      `https://outlook.office365.com/calendar/item/${fake.createdEvents.at(-1)?.id}`,
+    );
     expect(liensDe(cree.text)).toEqual([{ url: lien, texte: lien }]);
   });
 

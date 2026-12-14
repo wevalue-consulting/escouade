@@ -12,16 +12,25 @@ import type { AgentActor } from "../agents/profile-types";
 import { inscrireLArret } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { DeliveryScope } from "../delivery/types";
+import {
+  type EcartDeLaPersonne,
+  REPONSE_NON_VERIFIEE,
+  reponseNonRepriseParce,
+} from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { ThreadNotFoundError } from "../runtime/local-thread-platform";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { failureReason, plainFailure } from "../tasks/state";
 import type { WorkItem, WorkQueue } from "../work/queue";
+import { runInSourceThread } from "../plugins/group-source";
 import { PERSON_QUESTION_RETENTION_MS } from "./purge";
 import { resumePersonQuestion } from "./question-resume";
 import {
-  type PersonQuestion,
   PERSON_RESPONSE_ATTEMPTS,
+  type PersonQuestion,
   personQuestionSchema,
   questionConversationBot,
 } from "./questions";
@@ -91,7 +100,7 @@ export function lanceurDesReprises(
     "turnTimeoutMs" | "abortGraceMs"
   >,
 ): LanceurDesReprises {
-  return createTurnRunner(options) as LanceurDesReprises;
+  return runInSourceThread(createTurnRunner(options)) as LanceurDesReprises;
 }
 
 /**
@@ -105,8 +114,14 @@ export function lanceurDesReprises(
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${PERSON_RESPONSE_ATTEMPTS}
   or (
-    "work_items"."claimed_by" is not null
+    "work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+    and "work_items"."claimed_by" is not null
     and "work_items"."updated_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+  )
+  or (
+    "work_items"."payload"->>'deadlineNotice' = 'true'
+    and ("work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+      or "work_items"."created_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000}))
   )
 )`;
 
@@ -114,7 +129,7 @@ const logged = (type: string) => (error: unknown) =>
   console.error(
     JSON.stringify({
       type,
-      error: error instanceof Error ? error.message : String(error),
+      error: reasonWithoutStatement(error),
       timestamp: new Date().toISOString(),
     }),
   );
@@ -144,6 +159,7 @@ const logged = (type: string) => (error: unknown) =>
  * après la fin de son bail (`cutOff`). Avant, elle restait prise, et personne n'était prévenu.
  */
 export function createPersonResponseTick(deps: {
+  recordDeadlineLine: (line: DeadlineLine) => Promise<void>;
   approvalQueue: WorkQueue;
   personResponseOwner: string;
   authoriseQuestion: (question: PersonQuestion) => Promise<unknown>;
@@ -173,6 +189,11 @@ export function createPersonResponseTick(deps: {
   busyRetry?: BusyRetry;
   /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
   auditStore: AuditStore;
+  /**
+   * Escouade (#663) : la personne qui a répondu est-elle écartée, lu en base avant chaque reprise
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -226,6 +247,48 @@ export function createPersonResponseTick(deps: {
       );
   };
 
+  // L'unique tour a atteint son délai. La file ne porte plus que cet avis, avec le même
+  // identifiant si l'écriture a abouti juste avant une coupure.
+  const announceDeadline = async (item: WorkItem) => {
+    const payload = responsePayloadSchema.parse(item.payload);
+    const line = {
+      id: `person-response:${item.key}:deadline`,
+      text: "J'ai reçu votre réponse. Le délai a expiré avant que je termine. Certaines actions ont pu aboutir.",
+    };
+    try {
+      await deps.recordDeadlineLine({
+        ownerUserId: payload.ownerUserId,
+        threadId: payload.question.threadId,
+        agentId: questionConversationBot(payload.question),
+        ...line,
+      });
+    } catch (error) {
+      if (error instanceof ThreadNotFoundError) {
+        if (
+          await approvalQueue.finish({
+            ...ours(item),
+            reason:
+              "La conversation est introuvable. L'avis de délai est abandonné.",
+          })
+        ) {
+          console.warn(
+            JSON.stringify({
+              type: "person-response-deadline-thread-gone",
+              timestamp: new Date().toISOString(),
+            }),
+          );
+        }
+        return;
+      }
+      await approvalQueue.release({ ...ours(item), delayMs: 60_000 });
+      throw error;
+    }
+    if (await approvalQueue.finish(ours(item)))
+      await say(payload, line, false).catch(
+        logged("person-response-notice-error"),
+      );
+  };
+
   /** The answer, resumed as the same kind of turn that asked. */
   const carryOn = async (item: WorkItem) => {
     const payload = responsePayloadSchema.parse(item.payload);
@@ -272,14 +335,17 @@ export function createPersonResponseTick(deps: {
         );
       return;
     }
-    /*
-     * Escouade (#603) : ARRÊTÉ N'EST PAS ÉCHOUÉ. Une personne (son Stop) ou le délai a arrêté le tour
-     * repris : la réponse est reprise, finie, sans relance et sans avis d'échec, ni dans la
-     * conversation ni ailleurs. Prise pour un échec, elle disait à la personne que sa réponse n'avait
-     * pas été prise en compte, alors que c'est elle qui avait arrêté. Le registre dit l'arrêt.
-     */
+    // Un tour arrêté ne repart pas. La personne connaît son propre Stop, le délai est annoncé.
     if (isTurnStopped(error) && payload) {
-      if (!(await approvalQueue.finish(ours(item))))
+      const closed =
+        error.stoppedBy === "deadline"
+          ? await approvalQueue.release({
+              ...ours(item),
+              delayMs: 0,
+              payload: { deadlineNotice: true },
+            })
+          : await approvalQueue.finish(ours(item));
+      if (!closed)
         throw new Error(
           "The question response lease was lost before completion.",
         );
@@ -369,12 +435,76 @@ export function createPersonResponseTick(deps: {
       }),
     );
     const parsed = responsePayloadSchema.safeParse(item.payload);
-    if (parsed.success)
-      await say(
-        parsed.data,
-        { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
-        true,
-      ).catch(logged("person-response-notice-error"));
+    if (!parsed.success) return;
+    /*
+     * Escouade (#663, revue de la PR 676) : RIEN N'EST DIT AU NOM D'UNE PERSONNE ÉCARTÉE. L'avis
+     * s'écrit dans la conversation de la question, en son nom ; dans un groupe, dans l'aperçu que
+     * tous les membres lisent. Retirée, ou sans rôle : la réponse est rendue comme pour tout le
+     * monde, avec sa raison sur la ligne de la file, et rien n'est dit, comme pour la reprise coupée
+     * d'une validation (`resume-sweep.ts`). Une vérification qui n'a pas pu lire n'est pas une
+     * réponse. Sans vérification, aucun avis ne part.
+     */
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>> = null;
+    try {
+      ecartee = await deps.ecart(parsed.data.ownerUserId);
+    } catch (error) {
+      logged("person-response-owner-unchecked")(error);
+      return;
+    }
+    if (ecartee) return;
+    await say(
+      parsed.data,
+      { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
+      true,
+    ).catch(logged("person-response-notice-error"));
+  };
+
+  /*
+   * Escouade (#663) : LA RÉPONSE D'UNE PERSONNE ÉCARTÉE N'EST PAS REPRISE. Elle a répondu, puis son
+   * accès a été retiré, ou elle n'a plus de rôle, avant que la boucle passe. Le tour repris agirait
+   * en son nom : il ne part pas. La réponse est finie, sans essai compté, avec sa raison sur la
+   * ligne de la file, et rien n'est dit : ni dans la conversation, ni hors de l'écran, où les canaux
+   * de remise la refusent. Lu avant `authoriseQuestion`, qui lit le rôle par `actorFor` et lève sans
+   * rôle : la réponse aurait été lue en échec, et la personne prévenue.
+   *
+   * Une panne n'est pas une réponse : la réponse est rendue sans essai compté, sans rien dire, et
+   * la boucle la reprend plus tard, où la vérification relit.
+   *
+   * Vrai quand la réponse a été prise en charge : rien d'autre n'est à faire.
+   */
+  const ecarteeSansReprise = async (item: WorkItem): Promise<boolean> => {
+    const parsed = responsePayloadSchema.safeParse(item.payload);
+    // Illisible, la réponse prend le chemin d'avant, qui la refuse (`carryOn`).
+    if (!parsed.success) return false;
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+    try {
+      ecartee = await deps.ecart(parsed.data.ownerUserId);
+    } catch (error) {
+      logged("person-response-owner-unchecked")(error);
+      if (
+        !(await approvalQueue.release({
+          ...ours(item),
+          delayMs: 60_000,
+          reason: REPONSE_NON_VERIFIEE,
+          uncounted: true,
+        }))
+      )
+        throw new Error(
+          "The question response lease was lost before it could wait.",
+        );
+      return true;
+    }
+    if (!ecartee) return false;
+    if (
+      !(await approvalQueue.finish({
+        ...ours(item),
+        reason: reponseNonRepriseParce(ecartee),
+      }))
+    )
+      throw new Error(
+        "The question response lease was lost before completion.",
+      );
+    return true;
   };
 
   return async () => {
@@ -384,16 +514,22 @@ export function createPersonResponseTick(deps: {
         owner: personResponseOwner,
         leaseMs: PERSON_RESPONSE_LEASE_MS,
         limit: 1,
-        // Escouade (#435) : un de plus, que seules les reprises coupées atteignent (`TO_CARRY_ON`).
-        maxAttempts: PERSON_RESPONSE_ATTEMPTS + 1,
+        // TO_CARRY_ON limite les tours et les reprises coupées. Un avis seul peut être repris.
+        maxAttempts: Number.POSITIVE_INFINITY,
         only: TO_CARRY_ON,
       });
       if (!item) return;
+      if (item.payload.deadlineNotice === true) {
+        await announceDeadline(item);
+        return;
+      }
       // Prise une fois de plus que son nombre d'essais : c'est une reprise coupée, jamais refaite.
       if (item.attempts > PERSON_RESPONSE_ATTEMPTS) {
         await cutOff(item);
         return;
       }
+      // Escouade (#663) : une personne écartée, aucun tour en son nom.
+      if (await ecarteeSansReprise(item)) return;
       let carried: Awaited<ReturnType<typeof carryOn>>;
       try {
         carried = await carryOn(item);

@@ -1,5 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>CopilotKit/renovate"],
-  "dependencyDashboard": false
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": { "enabled": false },
+  "automerge": false,
+  "prConcurrentLimit": 3
 }

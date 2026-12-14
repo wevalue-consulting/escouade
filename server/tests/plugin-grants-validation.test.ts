@@ -32,6 +32,8 @@ function appWith(
     },
     // Aucune compétence apprise ici : la règle de l'apprentissage ne refuse rien.
     learnedSkillOwner: async () => null,
+    // Escouade (#631) : pas d'instance à services ici, aucune consigne retenue.
+    skillsWithheldFrom: async () => new Set<string>(),
     agentIsRegistered: async (agentId: string) => bots.includes(agentId),
     grant: async (kind: unknown, ref: unknown, agentId: unknown) => {
       calls.grants.push({ kind, ref, agentId });

@@ -2,9 +2,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
-import { refusPlafond } from "../src/consommation/budget";
 import type { AgentActor } from "../src/agents/profile-types";
 import type { AuditEventInput } from "../src/audit";
 import {
@@ -17,10 +16,13 @@ import {
   GROUP_TURN_KIND,
   GroupNotFoundError,
   GroupRefusedError,
+  groupRelayNotSent,
   groupSourceForRun,
 } from "../src/channels/group";
+import { initializeGroupServices } from "../src/channels/group-service";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
+import { refusPlafond } from "../src/consommation/budget";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -96,6 +98,7 @@ function service(options: {
     string,
     (input: Parameters<TurnRunner>[0]) => string | Promise<string>
   >;
+  declaredServices?: string[];
   maxDepth?: number;
   granted?: boolean;
   auditFails?: boolean;
@@ -107,8 +110,18 @@ function service(options: {
 }) {
   const calls: Parameters<TurnRunner>[0][] = [];
   const audit: AuditEventInput[] = [];
+  const scopedChannelStore = createChannelStore(
+    database,
+    profileStore,
+    threadIdentity,
+    options.declaredServices,
+  );
   const conversations = createGroupConversations({
-    store: createGroupStore(database, () => threadIdentity.mint()),
+    store: createGroupStore(
+      database,
+      () => threadIdentity.mint(),
+      options.declaredServices,
+    ),
     queue: createWorkQueue(database),
     owner: `${prefix}-replica`,
     // The production wiring's roster, against the real channel and profile stores.
@@ -143,10 +156,12 @@ function service(options: {
         audit.push(event);
       },
     },
-    createChannel: async (ownerUserId, agentIds) => {
-      const channel = await channelStore.create(
+    createChannel: async (ownerUserId, agentIds, selectedService) => {
+      const channel = await scopedChannelStore.create(
         { id: ownerUserId, role: "user" },
         agentIds,
+        undefined,
+        selectedService,
       );
       createdChannels.push(channel.id);
       return channel;
@@ -157,6 +172,8 @@ function service(options: {
       ? { listenForConsent: options.listenForConsent }
       : {}),
     ...(options.activity ? { activity: options.activity } : {}),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return { conversations, calls, audit };
 }
@@ -187,6 +204,174 @@ async function readUntil(
 }
 
 describe("group conversations in PostgreSQL", () => {
+  test("le groupe ancien garde le premier service commun dans l'ordre déclaré et reste en lecture seule sans service commun", async () => {
+    const a = await person();
+    const b = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    const ancien = service({ replies: {} }).conversations;
+    const actuel = service({
+      replies: {},
+      declaredServices: ["Finances", "Archives"],
+    }).conversations;
+    const groupe = await ancien.create(a.id, { agentIds });
+    const autre = await ancien.create(a.id, { agentIds });
+    for (const { id } of [groupe, autre])
+      await ancien.addMember(a.id, id, { email: `${b.id}@example.test` });
+    await database
+      .update(users)
+      .set({ groups: ["Archives", "Finances"] })
+      .where(inArray(users.id, [a.id, b.id]));
+    // Exercer le démarrage sans conserver d'affectation sur les groupes d'autres suites de la base.
+    const annuler = new Error("essai de démarrage terminé");
+    await expect(
+      database.transaction(async (tx) => {
+        await initializeGroupServices(tx, ["Finances", "Archives"]);
+        expect(
+          await tx
+            .select({ service: channels.service })
+            .from(channels)
+            .where(eq(channels.id, groupe.id)),
+        ).toEqual([{ service: "Finances" }]);
+        throw annuler;
+      }),
+    ).rejects.toBe(annuler);
+    expect(await actuel.list(a.id, groupe.id)).toMatchObject({
+      service: "Finances",
+      readOnly: false,
+    });
+    await database.update(users).set({ groups: [] }).where(eq(users.id, b.id));
+    expect(await actuel.list(b.id, groupe.id)).toMatchObject({
+      service: "Finances",
+      readOnly: true,
+    });
+    expect(await actuel.list(a.id, autre.id)).toMatchObject({
+      service: null,
+      readOnly: true,
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, b.id));
+    expect(await actuel.list(b.id, autre.id)).toMatchObject({
+      service: null,
+      readOnly: true,
+    });
+    expect(await actuel.list(b.id, groupe.id)).toMatchObject({
+      service: "Finances",
+      readOnly: false,
+    });
+  });
+
+  test("le changement de service pendant la réponse arrête sa publication et le tour du collègue suivant", async () => {
+    const a = await person();
+    const premier = await bot(a, "Ada");
+    const second = await bot(a, "Grace");
+    const services = ["Finances", "Archives"];
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, a.id));
+    const { conversations, calls } = service({
+      declaredServices: services,
+      replies: {
+        [premier]: async () => {
+          await database
+            .update(users)
+            .set({ groups: ["Archives"] })
+            .where(eq(users.id, a.id));
+          return "Réponse préparée avant le changement.";
+        },
+        [second]: () => "Suite.",
+      },
+    });
+    const agentIds = [premier, second];
+    await expect(
+      conversations.create(a.id, { agentIds, service: "Archives" }),
+    ).rejects.toBeInstanceOf(GroupRefusedError);
+    const groupe = await conversations.create(a.id, {
+      agentIds,
+      service: "Finances",
+    });
+    const membre = await person();
+    const email = `${membre.id}@example.test`;
+    await expect(
+      conversations.addMember(a.id, groupe.id, { email }),
+    ).rejects.toMatchObject({
+      body: {
+        code: "group.outside_service",
+        error: `${email} ne fait pas partie du service Finances : elle ne peut pas rejoindre ce groupe.`,
+      },
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, membre.id));
+    expect(await conversations.addMember(a.id, groupe.id, { email })).toEqual({
+      userId: membre.id,
+    });
+    await conversations.send(a.id, groupe.id, {
+      id: `${prefix}-changement`,
+      text: "Relire la note.",
+    });
+    await drain(conversations);
+    expect(calls.map((c) => c.agentId)).toEqual([premier]);
+    const lu = await conversations.list(a.id, groupe.id);
+    expect(lu).toMatchObject({ service: "Finances", readOnly: true });
+    expect(lu.messages.map((m) => m.text)).toEqual([
+      "Relire la note.",
+      "Ce groupe est en lecture seule.",
+    ]);
+    await expect(
+      conversations.send(a.id, groupe.id, {
+        id: `${prefix}-apres`,
+        text: "Suite.",
+      }),
+    ).rejects.toBeInstanceOf(GroupRefusedError);
+  });
+
+  test("une validation en attente ne reprend pas le tour d'une personne qui a quitté le service", async () => {
+    const a = await person();
+    const premier = await bot(a, "Ada");
+    const agentIds = [premier, await bot(a, "Grace")];
+    const { conversations } = service({
+      declaredServices: ["Finances"],
+      replies: {},
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, a.id));
+    const groupe = await conversations.create(a.id, {
+      agentIds,
+      service: "Finances",
+    });
+    const approvalId = `${prefix}-validation-service`;
+    const tour = {
+      ownerUserId: a.id,
+      channelId: groupe.id,
+      agentIds: [premier],
+      messageId: `${prefix}-attente`,
+      text: "Valider.",
+    };
+    await conversations.store.start(tour, premier, null);
+    await conversations.store.finish(
+      `${tour.messageId}:${premier}`,
+      "",
+      "waiting",
+      { approvalId },
+    );
+    await database.update(users).set({ groups: [] }).where(eq(users.id, a.id));
+    let reprises = 0;
+    await conversations.continueWaiting(approvalId, async () => {
+      reprises++;
+      return { replyText: "Suite." };
+    });
+    expect(reprises).toBe(0);
+    expect((await conversations.list(a.id, groupe.id)).messages).toMatchObject([
+      { status: "failed", text: "Ce groupe est en lecture seule." },
+    ]);
+  });
+
   test("two Bots answer one person, see each other, and answer each other within the depth cap", async () => {
     const owner = await person();
     const named = new Map([
@@ -646,6 +831,54 @@ describe("group conversations in PostgreSQL", () => {
       text: "@Grace over to you",
     });
   });
+  test("un relais que le registre refuse n'est pas mis en file, et l'autre collègue IA ne répond pas (#549)", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const channel = await channelStore.create(owner, [ada, grace]);
+    createdChannels.push(channel.id);
+    const { conversations, calls } = service({
+      auditFails: true,
+      replies: { [ada]: () => "@Grace over to you", [grace]: () => "ok" },
+    });
+    const lignes: string[] = [];
+    const avant = console.error;
+    console.error = (...args: unknown[]) =>
+      void lignes.push(args.map(String).join(" "));
+    try {
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-relay-refused`,
+        text: "go",
+        agentId: ada,
+      });
+      await drain(conversations);
+    } finally {
+      console.error = avant;
+    }
+    expect(calls.map((call) => call.agentId)).toEqual([ada]);
+    const relais = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, GROUP_TURN_KIND),
+          sql`${workItems.payload}->>'channelId' = ${channel.id}`,
+          sql`${workItems.payload}->>'fromAgentId' = ${ada}`,
+        ),
+      );
+    expect(relais).toEqual([]);
+    expect(lignes.join("\n")).toContain("changement-refuse-sans-trace");
+    // Une ligne de la conversation le dit : les membres la lisent, et Ada la relit à son tour suivant.
+    const { messages } = await conversations.list(owner.id, channel.id);
+    expect(
+      messages
+        .filter((row) => row.agentId === ada)
+        .map((row) => [row.status, row.text]),
+    ).toEqual([
+      ["completed", "@Grace over to you"],
+      ["failed", groupRelayNotSent("Grace")],
+    ]);
+  });
   test("Bots answer in the order chosen, or in the order a message names them", async () => {
     const owner = await person();
     const ada = await bot(owner, "Ada");
@@ -673,6 +906,54 @@ describe("group conversations in PostgreSQL", () => {
     });
     await drain(conversations);
     expect(calls.map((call) => call.agentId)).toEqual([grace, ada]);
+  });
+
+  /*
+   * Escouade (#739) : ce que le guide des agents dit de `@Nom`, de plusieurs `@Nom` et d'une puce,
+   * dans une conversation de groupe (`docs/guide/agents.md`, « Qui répond »).
+   */
+  test("Escouade (#739) : un @Nom compte n'importe où, plusieurs @Nom répondent dans l'ordre écrit, une puce l'emporte", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const linus = await bot(owner, "Linus");
+    const { conversations, calls } = service({
+      replies: { [ada]: () => "a", [grace]: () => "g", [linus]: () => "l" },
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [linus, ada, grace],
+    });
+    const answering = async (
+      id: string,
+      text: string,
+      agentId?: string,
+    ): Promise<string[]> => {
+      calls.length = 0;
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-739-${id}`,
+        text,
+        ...(agentId ? { agentId } : {}),
+      });
+      await drain(conversations);
+      return calls.map((call) => call.agentId);
+    };
+
+    // `@Nom` au milieu du message, en minuscules : ce seul collègue IA répond.
+    expect(await answering("milieu", "Merci. @grace, tu relis ?")).toEqual([
+      grace,
+    ]);
+    // Plusieurs `@Nom` : dans l'ordre écrit, et un nom écrit deux fois ne répond qu'une fois.
+    expect(
+      await answering("plusieurs", "@Ada d'abord, puis @Linus, et @Ada encore"),
+    ).toEqual([ada, linus]);
+    // `@` collé à un mot, ou un nom qu'aucun collègue IA du groupe ne porte : tous répondent.
+    expect(
+      await answering("adresse", "Écrivez à jo@grace.fr ou à @Personne"),
+    ).toEqual([linus, ada, grace]);
+    // Une puce : son seul collègue IA répond, même si le texte en nomme d'autres.
+    expect(
+      await answering("puce", "@Linus regarde, pas @Ada ni @Grace", linus),
+    ).toEqual([linus]);
   });
 
   test("partial text is visible while a Bot runs, an approval resumes into the row, and a relayed answer is attributed", async () => {
@@ -1427,5 +1708,115 @@ describe("group conversations in PostgreSQL", () => {
       await expect(conversations.list(gone.id, channel.id)).rejects.toThrow(
         GroupNotFoundError,
       );
+  });
+
+  /*
+   * Escouade (#701) : ce que dit le guide des agents (« Groupe en lecture seule »). Une personne
+   * sortie du service ne quitte plus le groupe ; la personne qui l'a créé, encore dans le service,
+   * peut l'en retirer. Sortie du service à son tour, elle ne retire plus personne, et les membres
+   * encore dans le service peuvent toujours le quitter.
+   */
+  test("#701 : sortie du service, une personne ne quitte plus le groupe, et la personne qui l'a créé l'en retire", async () => {
+    const a = await person();
+    const b = await person();
+    const c = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(inArray(users.id, [a.id, b.id, c.id]));
+    const { conversations } = service({
+      replies: {},
+      declaredServices: ["Finances"],
+    });
+    const groupe = await conversations.create(a.id, {
+      agentIds,
+      service: "Finances",
+    });
+    for (const membre of [b, c])
+      await conversations.addMember(a.id, groupe.id, {
+        email: `${membre.id}@example.test`,
+      });
+    const lectureSeule = { body: { code: "group.read_only" } };
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, b.id));
+    expect(await conversations.list(b.id, groupe.id)).toMatchObject({
+      readOnly: true,
+    });
+    await expect(
+      conversations.removeMember(b.id, groupe.id, b.id),
+    ).rejects.toMatchObject(lectureSeule);
+    await conversations.removeMember(a.id, groupe.id, b.id);
+    await expect(conversations.list(b.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+
+    await database.update(users).set({ groups: [] }).where(eq(users.id, a.id));
+    await expect(
+      conversations.removeMember(a.id, groupe.id, c.id),
+    ).rejects.toMatchObject(lectureSeule);
+    expect(await conversations.list(c.id, groupe.id)).toMatchObject({
+      readOnly: false,
+    });
+    await conversations.removeMember(c.id, groupe.id, c.id);
+    await expect(conversations.list(c.id, groupe.id)).rejects.toThrow(
+      GroupNotFoundError,
+    );
+  });
+
+  test("#701 : sans service commun, personne ne quitte le groupe, n'en retire quelqu'un ni ne le supprime, même avec un service partagé plus tard", async () => {
+    const a = await person();
+    const b = await person();
+    const agentIds = [await bot(a, "Ada"), await bot(a, "Grace")];
+    const ancien = service({ replies: {} }).conversations;
+    const groupe = await ancien.create(a.id, { agentIds });
+    await ancien.addMember(a.id, groupe.id, {
+      email: `${b.id}@example.test`,
+    });
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, a.id));
+    await database
+      .update(users)
+      .set({ groups: ["Archives"] })
+      .where(eq(users.id, b.id));
+    const declared = ["Finances", "Archives"];
+    const { conversations } = service({
+      replies: {},
+      declaredServices: declared,
+    });
+    const canaux = createChannelStore(
+      database,
+      profileStore,
+      threadIdentity,
+      declared,
+    );
+    const lectureSeule = { body: { code: "group.read_only" } };
+    for (const partage of [false, true]) {
+      if (partage)
+        await database
+          .update(users)
+          .set({ groups: ["Finances"] })
+          .where(eq(users.id, b.id));
+      for (const qui of [a, b])
+        expect(await conversations.list(qui.id, groupe.id)).toMatchObject({
+          service: null,
+          readOnly: true,
+        });
+      await expect(
+        conversations.removeMember(a.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      await expect(
+        conversations.removeMember(b.id, groupe.id, b.id),
+      ).rejects.toMatchObject(lectureSeule);
+      for (const qui of [a, b])
+        await expect(
+          canaux.softDelete({ id: qui.id, role: "user" }, groupe.id),
+        ).rejects.toMatchObject(lectureSeule);
+    }
+    expect(
+      (await conversations.list(b.id, groupe.id)).people.map((p) => p.userId),
+    ).toEqual([a.id, b.id]);
   });
 });

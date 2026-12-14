@@ -1,3 +1,4 @@
+import { de, elide } from "@openbot/shared/elision";
 import {
   IconBolt,
   IconListDetails,
@@ -20,6 +21,10 @@ import {
   sharedSectionSentence,
 } from "@/components/plugins/shared-approval-fields";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
+import {
+  SourceServices,
+  useSourceServiceChanges,
+} from "@/components/plugins/source-services";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -104,6 +109,7 @@ export function PluginBotPage({
 }) {
   // Routines is every Bot's, in every edition: there is no switch to take it from one.
   const alwaysOn = key === ALWAYS_ON_APP;
+  const sourceChanges = useSourceServiceChanges();
   const paths = useManagePaths();
   const queryClient = useQueryClient();
   const plugins = useQuery(pluginsPageQueryOptions());
@@ -414,6 +420,7 @@ export function PluginBotPage({
                   checked={held(tool)}
                   disabled={
                     granting !== null ||
+                    (!held(tool) && sourceChanges.pending.has(tool.name)) ||
                     pendingGrant?.ref === tool.ref ||
                     (setGrant.isPending && setGrant.variables?.ref === tool.ref)
                   }
@@ -460,7 +467,7 @@ export function PluginBotPage({
     <PageShell
       backButton={back}
       description={t(
-        `Les actions de ${appTitle} que ${botName} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
+        `Les actions ${de(appTitle)} ${elide("que", botName)} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
         `Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`,
       )}
       title={t(`${botName} et ${appTitle}`, `${botName} and ${appTitle}`)}
@@ -478,10 +485,14 @@ export function PluginBotPage({
           icon={IconTool}
           title={t("Aucune action listée", "No actions listed")}
         >
-          {toolsListError(server.lastError, {
-            title: server.title,
-            personal: false,
-          }) ??
+          {toolsListError(
+            server.lastError,
+            {
+              title: server.title,
+              personal: false,
+            },
+            server.lastErrorCode,
+          ) ??
             t(
               "Actualisez ses outils pour vérifier à nouveau.",
               "Refresh its tools to check again.",
@@ -513,7 +524,7 @@ export function PluginBotPage({
 
           <Input
             aria-label={t(
-              `Rechercher dans les actions de ${appTitle}`,
+              `Rechercher dans les actions ${de(appTitle)}`,
               `Search ${appTitle} actions`,
             )}
             className="mt-6"
@@ -544,7 +555,7 @@ export function PluginBotPage({
                 )}
               </p>
               <Button
-                disabled={granting !== null}
+                disabled={sourceChanges.pending.size > 0 || granting !== null}
                 onClick={() => void grantEveryRead(ungranted)}
                 size="sm"
                 type="button"
@@ -564,6 +575,11 @@ export function PluginBotPage({
             </div>
           ) : null}
 
+          <SourceServices
+            changed={sourceChanges.changed}
+            serverId={key}
+            toolNames={server.tools.map((one) => one.name)}
+          />
           <PageSection
             description={
               sharedSectionSentence("read", shared) ??

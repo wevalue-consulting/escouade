@@ -1,4 +1,5 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { de, elide } from "@openbot/shared/elision";
 import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -31,6 +32,9 @@ import {
 } from "./tool-activity";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
+
+/** Escouade (#540) : la taille de la tête d'un spécialiste consulté, sur ses lignes. */
+export const CONSULTED_FACE = 20;
 
 /**
  * A piece of work a Bot gave to a subagent, as one step of the line its turn's work folds into.
@@ -176,7 +180,7 @@ export function SubtaskStep({
               aria-label={
                 consultation
                   ? t(
-                      `Ce que ${consultation.nom ?? consultation.id} a fait`,
+                      `Ce ${elide("que", consultation.nom ?? consultation.id)} a fait`,
                       `What ${consultation.nom ?? consultation.id} did`,
                     )
                   : undefined
@@ -207,7 +211,7 @@ export type EtatDeConsultation =
   | "en-echec"
   | "refusee";
 
-function etatDeLaConsultation(
+export function etatDeLaConsultation(
   step: StepDetails,
   running: boolean,
 ): EtatDeConsultation {
@@ -251,7 +255,10 @@ function useCollegueConsulte(id: string, acces: boolean) {
   return { profil, accessible };
 }
 
-/** Escouade (#127) : la tête du collègue consulté. Son nom est écrit à côté : la tête ne le redit pas. */
+/**
+ * Escouade (#127) : la tête du collègue consulté. Son nom est écrit à côté : la tête ne le redit pas.
+ * Escouade (#540) : 20 px, comme sur la ligne repliée de la consultation (`TeteConsultee`).
+ */
 function TeteDuConsulte({
   id,
   nom,
@@ -266,8 +273,8 @@ function TeteDuConsulte({
     <span aria-hidden="true" className="contents">
       <BotOrb
         name={nom}
-        seed={profil?.avatarSeed ?? id}
-        size={18}
+        seed={profil?.avatarSeed || id}
+        size={CONSULTED_FACE}
         state={running ? "working" : "idle"}
       />
     </span>
@@ -417,7 +424,7 @@ function CorpsDeConsultation({
         <div className="space-y-0.5">
           {etat === "rendue" ? (
             <p className="text-xs font-medium text-muted-foreground">
-              {t(`Réponse de ${nom}`, `${nom}'s answer`)}
+              {t(`Réponse ${de(nom)}`, `${nom}'s answer`)}
             </p>
           ) : null}
           <StepOutput output={step.output} />

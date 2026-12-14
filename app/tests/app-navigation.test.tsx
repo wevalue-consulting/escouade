@@ -11,20 +11,26 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { appConfig } from "@/lib/generated/application-config";
+import { type GroupConversation, groupKeys } from "@/lib/groups";
 import { NAVIGATION, navigationFor } from "@/lib/navigation";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { Route as AppFrame } from "@/routes/_authed/_app";
+import { Route as GroupPage } from "@/routes/_authed/_app/group/$channelId";
+import { Route as AdminFrame } from "@/routes/_authed/admin/route";
+import { Route as SettingsFrame } from "@/routes/_authed/settings/route";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -79,6 +85,7 @@ function renderSidebar(
   edition: "team" | "personal" = "team",
   /** Serve `/api/me` with this body instead of seeding the person, so the real read runs. */
   me?: Record<string, unknown>,
+  path = "/",
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -141,23 +148,308 @@ function renderSidebar(
     pages: [{ channels: [], nextCursor: null }],
     pageParams: [""],
   });
+  // Une seconde tentative comme dans l’application, sans attente dans le test.
+  for (const key of [channelKeys.detail("guide"), groupKeys.detail("guide")])
+    queryClient.setQueryDefaults(key, { retry: 1, retryDelay: 0 });
+  queryClient.setQueryData(channelKeys.detail("guide"), {
+    id: "guide",
+    name: "Groupe du guide",
+    agentIds: [],
+  });
+  queryClient.setQueryData(groupKeys.detail("guide"), {
+    bots: [],
+    people: [],
+    messages: [],
+  });
+  const root = createRootRoute({ component: Outlet });
+  const authed = createRoute({
+    id: "_authed",
+    getParentRoute: () => root,
+    component: Outlet,
+  });
+  const app = createRoute({
+    id: "_app",
+    getParentRoute: () => authed,
+    component: AppFrame.options.component,
+  });
+  const home = createRoute({
+    path: "/",
+    getParentRoute: () => app,
+    component: () => null,
+  });
+  const group = createRoute({
+    path: "group/$channelId",
+    getParentRoute: () => app,
+    component: GroupPage.options.component,
+  });
+  const admin = createRoute({
+    path: "admin",
+    getParentRoute: () => authed,
+    component: AdminFrame.options.component,
+  });
+  const settings = createRoute({
+    path: "settings",
+    getParentRoute: () => authed,
+    component: SettingsFrame.options.component,
+  });
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <SidebarProvider>
-          <AppSidebar />
-        </SidebarProvider>
-      ),
-    }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([
+      authed.addChildren([app.addChildren([home, group]), admin, settings]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [path] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { view, user: userEvent.setup({ document }) };
+  return { view, user: userEvent.setup({ document }), queryClient };
 }
+
+test("le groupe garde une seule barre au-dessus du fil et la marque dans le lien d'accueil", async () => {
+  const { view } = renderSidebar("user", "team", undefined, "/group/guide");
+  const title = await view.findByText("Groupe du guide");
+  const panel = title.closest("[data-slot=sidebar-inset]");
+  expect(
+    panel?.querySelectorAll("[data-slot=conversation-header]").length,
+  ).toBe(1);
+  expect(title.closest("[data-slot=conversation-header]")).toBeTruthy();
+  expect(view.container.querySelector("[data-slot=escouade-band]")).toBeNull();
+  expect(
+    view.container.querySelector("[data-slot=sidebar-wrapper] > header"),
+  ).toBeNull();
+  const brand = view.getByRole("link", { name: appConfig.brand.productName });
+  expect(brand.closest("[data-sidebar=header]")).toBeTruthy();
+  expect(brand.getAttribute("href")).toBe("/");
+  expect(brand.querySelector("[data-logo=escouade]")).toBeTruthy();
+  expect(brand.classList.contains("ring-sidebar-ring")).toBe(true);
+  expect(brand.className).toContain("focus-visible:ring-");
+  expect(view.getByRole("button", { name: /Maya Chen/ })).toBeTruthy();
+});
+
+// #1276. À la reconnexion, une seule des deux lectures est refusée.
+// Le titre et la liste des membres proviennent de caches distincts.
+async function openGroup() {
+  const { queryClient, view, user } = renderSidebar(
+    "user",
+    "team",
+    undefined,
+    "/group/guide",
+  );
+  const queryKey = groupKeys.detail("guide");
+  const channel = queryClient.getQueryData(channelKeys.detail("guide"));
+  const group: GroupConversation = {
+    bots: [{ id: "courrier", name: "Courrier" }],
+    people: [
+      { userId: "ada", name: "Ada", email: "ada@example.test", creator: true },
+      {
+        userId: "maya",
+        name: "Maya Chen",
+        email: "maya@example.com",
+        creator: false,
+      },
+    ],
+    messages: [
+      {
+        id: "m1",
+        channelId: "guide",
+        ownerUserId: "ada",
+        agentId: null,
+        createdAt: "2026-12-11T09:00:00Z",
+        status: "completed",
+        text: "Décision du comité",
+      },
+    ],
+  };
+  queryClient.setQueryData(queryKey, group);
+  await view.findByText("Décision du comité");
+  expect(view.getByText("Groupe du guide")).toBeTruthy();
+
+  async function refresh(
+    status: number,
+    source: "groups" | "channels" = "groups",
+  ) {
+    let reads = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        if (String(input) !== `/api/${source}/guide`)
+          return Response.json({}, { status: 404 });
+        reads++;
+        if (status !== 200)
+          return Response.json({ error: "Incident" }, { status });
+        return Response.json(
+          source === "groups" ? { ...group, readOnly: true } : { channel },
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: source === "groups" ? queryKey : channelKeys.detail("guide"),
+      });
+    });
+    return reads;
+  }
+  return { view, user, refresh, queryClient };
+}
+
+test.each([
+  [404, "groups"],
+  [403, "groups"],
+  [404, "channels"],
+  [403, "channels"],
+] as const)(
+  "#1276 : un refus %i sur %s ferme la liste ouverte et retire le titre du seul groupe concerné",
+  async (status, source) => {
+    const { view, user, refresh } = await openGroup();
+    await user.click(view.getByRole("button", { name: "2 people" }));
+    await view.findByText("Ada");
+    expect(view.getByRole("button", { name: "Leave this group" })).toBeTruthy();
+    const reads = await refresh(status, source);
+    await waitFor(() => expect(view.queryByText("Ada")).toBeNull());
+    expect(reads).toBe(1);
+    expect(view.queryByText("2 people")).toBeNull();
+    expect(view.queryByText("Groupe du guide")).toBeNull();
+    expect(view.queryByText("Décision du comité")).toBeNull();
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(
+      view.getByText("This group is unavailable.").closest('[role="alert"]'),
+    ).toBeTruthy();
+    expect(view.getByRole("button", { name: /Maya Chen/ })).toBeTruthy();
+    // Une lecture de nouveau autorisée ne doit pas rouvrir la liste des membres.
+    if (source === "channels") {
+      await refresh(200, "channels");
+      expect(view.queryByText("Décision du comité")).toBeNull();
+    }
+    await refresh(200, "groups");
+    await view.findByText("Décision du comité");
+    expect(view.getByText("Groupe du guide")).toBeTruthy();
+    expect(await view.findByRole("button", { name: "2 people" })).toBeTruthy();
+    expect(view.queryByRole("dialog")).toBeNull();
+  },
+);
+
+test.each(["channels", "groups"] as const)(
+  "#1276 : sans titre en cache, Recharger attend les deux lectures (%s en premier)",
+  async (first) => {
+    const { queryClient, view, user } = await openGroup();
+    const key = channelKeys.detail("guide");
+    const channel = queryClient.getQueryData(key);
+    const groupKey = groupKeys.detail("guide");
+    const group = queryClient.getQueryData(groupKey);
+    // Le fil était chargé. Le canal, lui, repart sans données et reçoit 404.
+    await act(async () => {
+      await queryClient.resetQueries({ queryKey: key });
+    });
+    await view.findByText("This group is unavailable.");
+    expect(queryClient.getQueryData(key)).toBeUndefined();
+
+    const title = Promise.withResolvers<Response>();
+    const conversation = Promise.withResolvers<Response>();
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/channels/guide") return title.promise;
+        if (String(input) === "/api/groups/guide") return conversation.promise;
+        return Response.json({}, { status: 404 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    function hidden() {
+      expect(view.queryByText("Décision du comité")).toBeNull();
+      expect(view.queryByText("2 people")).toBeNull();
+      expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+    }
+    await user.click(view.getByRole("button", { name: "Reload conversation" }));
+    expect(queryClient.isFetching({ queryKey: key })).toBe(1);
+    hidden();
+    const titleFirst = first === "channels";
+    if (titleFirst) title.resolve(Response.json({ channel }));
+    else conversation.resolve(Response.json(group));
+    const pending = (queryKey: readonly string[]) =>
+      queryClient.isFetching({ queryKey });
+    await waitFor(() => expect(pending(titleFirst ? key : groupKey)).toBe(0));
+    expect(pending(titleFirst ? groupKey : key)).toBe(1);
+    hidden();
+    if (titleFirst) {
+      conversation.resolve(Response.json({}, { status: 403 }));
+      await waitFor(() => expect(pending(groupKey)).toBe(0));
+      await view.findByText("This group is unavailable.");
+      hidden();
+    } else {
+      // Le dernier message est arrivé pendant que le fil était masqué.
+      // Happy DOM ne calcule pas la hauteur du fil qui revient à l’écran.
+      const proto = HTMLDivElement.prototype;
+      const before = Object.getOwnPropertyDescriptor(proto, "scrollHeight");
+      Object.defineProperty(proto, "scrollHeight", {
+        configurable: true,
+        get(this: HTMLDivElement) {
+          return this.firstElementChild?.hasAttribute("data-transcript-column")
+            ? 900
+            : Reflect.get(HTMLElement.prototype, "scrollHeight", this);
+        },
+      });
+      try {
+        title.resolve(Response.json({ channel }));
+        await view.findByText("Décision du comité");
+        expect(await view.findByText("2 people")).toBeTruthy();
+        const column = view.container.querySelector("[data-transcript-column]");
+        expect(column?.parentElement?.scrollTop).toBe(900);
+      } finally {
+        if (before) Object.defineProperty(proto, "scrollHeight", before);
+        else Reflect.deleteProperty(proto, "scrollHeight");
+      }
+    }
+  },
+);
+
+test("#1276 : une panne puis la lecture seule conservent le brouillon et les membres autorisés", async () => {
+  const { view, user, refresh } = await openGroup();
+  const field = view.getByRole("textbox", { name: "Message" });
+  await user.type(field, "Brouillon");
+  expect(await refresh(503)).toBe(2);
+  await view.findByRole("button", { name: "Reload conversation" });
+  expect(field.isConnected).toBe(true);
+  expect(field.textContent).toBe("Brouillon");
+  await refresh(200);
+  await view.findByText(/Read-only group/);
+  expect(field.textContent).toBe("Brouillon");
+  expect(view.getByText("Décision du comité")).toBeTruthy();
+  expect(view.getByText("Groupe du guide")).toBeTruthy();
+  await user.click(view.getByRole("button", { name: "2 people" }));
+  await view.findByText("Ada");
+  expect(view.queryByRole("button", { name: "Leave this group" })).toBeNull();
+});
+
+test.each(["/admin", "/settings"])(
+  "%s conserve le retour à l'accueil et l'identité de la personne",
+  async (path) => {
+    const { view } = renderSidebar(
+      "admin",
+      "team",
+      {
+        user: {
+          id: "maya",
+          name: "",
+          email: "maya@example.com",
+          role: "admin",
+          onboarding: null,
+        },
+      },
+      path,
+    );
+    const identity = await view.findByText("maya@example.com");
+    expect(identity.closest("[data-sidebar=footer]")).toBeTruthy();
+    const back = view.getByRole("link", {
+      name: `Back to app · ${appConfig.brand.productName}`,
+    });
+    expect(back.getAttribute("href")).toBe("/");
+    expect(back.closest("[data-sidebar=header]")).toBeTruthy();
+    expect(back.querySelector("[data-logo=escouade]")).toBeTruthy();
+    expect(
+      view.container.querySelector("[data-slot=escouade-band]"),
+    ).toBeNull();
+  },
+);
 
 /** Label and address of every link in `root`, in document order. */
 function links(root: HTMLElement) {

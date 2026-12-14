@@ -83,6 +83,7 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
 
   return (
     <DecisionCard
+      pickFirst={false}
       answer={
         decided
           ? decided.decision === "approved"

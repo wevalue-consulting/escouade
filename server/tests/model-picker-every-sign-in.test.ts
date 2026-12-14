@@ -26,6 +26,7 @@ import {
   mountProviderOAuthProxy,
 } from "../src/provider-oauth";
 import { planDeTest } from "./support/plan";
+import { jourDuReleve } from "./support/releves-de-modeles";
 
 const LISTINGS = `${import.meta.dir}/fixtures/model-listings/`;
 const listing = (name: string) => Bun.file(LISTINGS + name).json();
@@ -249,6 +250,7 @@ async function catalogueFor(
         return proxy.app.request(new URL(url).pathname, init);
       return web.answer(input, init);
     }) as typeof fetch,
+    now: jourDuReleve,
   });
   const read = await catalogue.read();
   const failure = proxy

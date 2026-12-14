@@ -37,6 +37,7 @@ import {
   type ApprovalRecord,
   type ApprovalRuleInput,
   type ApprovalTeamRule,
+  maskSecretsInText,
   targetSubject,
 } from "./types";
 
@@ -77,8 +78,24 @@ export type BacktestChange = {
   bot: string;
   toolRef: string;
   effect: string;
+  /**
+   * Where the action would have acted.
+   *
+   * Escouade (#818) : un secret y est masqué comme sur la carte (`maskSecretsInText`), de la ligne
+   * comme de la demande. Pour un fichier, c'est le dossier de son chemin. Le rejeu décide sur cette
+   * portée masquée, la seule que le registre garde : voir {@link backtestApprovalRules}.
+   */
   scope: string;
-  /** The file, page, command or folder it was aimed at, as its audit row names it. */
+  /**
+   * The file, page, command or folder it was aimed at, as its audit row names it.
+   *
+   * Escouade (#803) : un secret y est masqué comme sur la carte (`targetSubject`), de la ligne comme
+   * de la demande. Le rejeu ne le lit pas : une règle d'équipe se décide sur le collègue IA, l'outil,
+   * l'effet, la portée et le compte ({@link backtestApprovalRules}), jamais sur ce sujet. Depuis
+   * #818, une ligne écrite avant #803 arrive masquée de même par le lecteur du registre
+   * (`audit-secrets-masques.ts`). Depuis #827, le rejeu masque aussi le sujet d'une ligne qu'on
+   * lui passerait telle qu'en base, sans le lecteur.
+   */
   subject: ReturnType<typeof targetSubject>;
   was: Behaviour;
   /** Which layer decided what happened: `safety`, `team_rule`, `personal_rule`, `default`… */
@@ -128,7 +145,10 @@ type Recorded = {
   scope: string;
   account?: string;
   subject: ReturnType<typeof targetSubject>;
-  outcome: Pick<ApprovalPolicyOutcome, "behaviour" | "source" | "review">;
+  outcome: Pick<
+    ApprovalPolicyOutcome,
+    "behaviour" | "source" | "review" | "closed"
+  >;
   person: PersonAnswer | null;
 };
 
@@ -137,7 +157,10 @@ const text = (value: unknown): string =>
 
 function outcomeOf(value: unknown): Recorded["outcome"] | null {
   if (!value || typeof value !== "object") return null;
-  const { behaviour, source, review } = value as Record<string, unknown>;
+  const { behaviour, source, review, closed } = value as Record<
+    string,
+    unknown
+  >;
   if (
     behaviour !== "allow" &&
     behaviour !== "ask" &&
@@ -149,6 +172,7 @@ function outcomeOf(value: unknown): Recorded["outcome"] | null {
   return {
     behaviour,
     source: source as ApprovalPolicyOutcome["source"],
+    ...(closed === true ? { closed: true } : {}),
     ...(review && typeof review === "object"
       ? { review: review as ApprovalPolicyOutcome["review"] }
       : {}),
@@ -162,16 +186,29 @@ function personOf(request: ApprovalRecord): PersonAnswer | null {
   return null;
 }
 
-/** The subject an audit row names, as `targetSubject` wrote it into the payload. */
+/**
+ * The subject an audit row names, as `targetSubject` wrote it into the payload.
+ *
+ * Escouade (#827, revue de la PR 825) : chaque champ masqué comme sur la carte
+ * (`maskSecretsInText`), comme la portée dans {@link fromEvaluated}. Le lecteur du registre rend
+ * déjà ces champs masqués (#818), et le masque est idempotent : sans effet sur une ligne qu'il a
+ * lue, il garde masqué le sujet d'une ligne d'avant #803 qu'un appel passerait telle qu'en base.
+ */
 function subjectOfPayload(
   payload: Record<string, unknown>,
 ): ReturnType<typeof targetSubject> {
-  return {
+  const subject: Record<string, string> = {
     ...(text(payload.file) ? { file: text(payload.file) } : {}),
     ...(text(payload.page) ? { page: text(payload.page) } : {}),
     ...(text(payload.command) ? { command: text(payload.command) } : {}),
     ...(text(payload.folder) ? { folder: text(payload.folder) } : {}),
   };
+  return Object.fromEntries(
+    Object.entries(subject).map(([field, value]) => [
+      field,
+      maskSecretsInText(value),
+    ]),
+  ) as ReturnType<typeof targetSubject>;
 }
 
 function fromEvaluated(event: AuditEvent): Recorded | null {
@@ -192,7 +229,10 @@ function fromEvaluated(event: AuditEvent): Recorded | null {
     bot,
     toolRef,
     effect,
-    scope,
+    // Escouade (#818) : masquée à l'écriture, et à la lecture pour une ligne d'avant ; de nouveau
+    // ici, sans effet sur une portée déjà masquée, pour un appel qui passerait la ligne en base. Le
+    // sujet de même, depuis #827 (`subjectOfPayload`).
+    scope: maskSecretsInText(scope),
     subject: subjectOfPayload(payload),
     outcome,
     person: null,
@@ -215,17 +255,12 @@ function fromRequest(request: ApprovalRecord): Recorded {
     bot: action.botId,
     toolRef: action.toolRef,
     effect: action.effect,
-    scope: action.scope,
+    // Escouade (#818) : comme la ligne de la porte la garde, la demande gardant la portée entière.
+    scope: maskSecretsInText(action.scope),
     ...(action.account ? { account: action.account } : {}),
     subject: targetSubject(action.target),
     // A request opened by older code carries no verdict: it asked because the person's switch did.
-    outcome: action.policy
-      ? {
-          behaviour: action.policy.behaviour,
-          source: action.policy.source,
-          ...(action.policy.review ? { review: action.policy.review } : {}),
-        }
-      : { behaviour: "ask", source: "default" },
+    outcome: action.policy ?? { behaviour: "ask", source: "default" },
     person: personOf(request),
   };
 }
@@ -283,7 +318,8 @@ export function recordedActions(
                 verdict.ownerUserId === request.ownerUserId &&
                 verdict.bot === request.action.botId &&
                 verdict.toolRef === request.action.toolRef &&
-                verdict.scope === request.action.scope &&
+                // Escouade (#818) : la ligne garde la portée masquée, la demande entière.
+                verdict.scope === maskSecretsInText(request.action.scope) &&
                 // A task's ask is the gate's own, laid over whatever the verdict row said.
                 (!policy ||
                   policy.source === "task" ||
@@ -302,12 +338,7 @@ export function recordedActions(
       paired.add(match.id);
       match.person = personOf(request);
       // What the gate did, which a task's ask overrides the verdict row on (approvals/service.ts).
-      if (policy)
-        match.outcome = {
-          behaviour: policy.behaviour,
-          source: policy.source,
-          ...(policy.review ? { review: policy.review } : {}),
-        };
+      if (policy) match.outcome = policy;
       if (request.action.account) match.account = request.action.account;
       // The request names the action's target in full; the row only what the trail keeps.
       match.subject = {
@@ -334,6 +365,12 @@ const BEHAVIOUR_WORDS: Record<string, string> = {
 /**
  * Replay candidate team rules over recorded actions. Pure: the rows, the trail's verdicts and the
  * requests in; the counts and the actions that would change out.
+ *
+ * Escouade (#818) : sur la portée telle que le registre la garde, un secret masqué
+ * (`[private value]`). Pour une action qui n'a rien demandé, c'est la seule que le registre ait ;
+ * celle d'une demande est masquée de même, pour que les deux se lisent pareil. Une règle dont la
+ * portée nomme ce qui suit `api_key=` ou `token=` dans un nom de dossier ne s'y rejoue donc pas
+ * comme à la porte, qui lit la portée entière ; une règle sur le dossier d'au-dessus, ou `*`, si.
  */
 export function backtestApprovalRules(
   rules: readonly ApprovalRuleInput[],
@@ -402,7 +439,16 @@ export function backtestApprovalRules(
       reason,
     });
 
-    const fixedBecause = FIXED_SOURCES[action.outcome.source];
+    // #810 : une autorisation n'aurait pas supprimé une demande de vigilance.
+    // Une reprise en main plus stricte reste possible.
+    const fixedBecause =
+      was === "ask" &&
+      action.outcome.source === "default" &&
+      action.outcome.closed &&
+      (match.rule.behaviour === "allow" ||
+        match.rule.behaviour === "pre_approved")
+        ? "La vigilance renforcée exige un accord avant chaque modification."
+        : FIXED_SOURCES[action.outcome.source];
     if (fixedBecause) {
       report.fixed += 1;
       fixed.push(row("fixed", was, fixedBecause));

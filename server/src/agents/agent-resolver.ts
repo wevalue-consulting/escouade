@@ -1,5 +1,6 @@
 import type { AbstractAgent, MiddlewareFunction } from "@ag-ui/client";
 import type { ComputerGuidance } from "@openbot/shared/bot-prompt";
+import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import { estUnRunDeLaPersonne } from "../apprentissage/livraison";
 import type { AuditInitiator } from "../audit";
 import type { AgentFetch, StallGuard } from "../channels/stall-guard";
@@ -7,14 +8,15 @@ import {
   type HandoffForRun,
   type HoldsTools,
   type LoadAgentsForActor,
+  type LoadAppsForBot,
   type LoadAttachment,
   type LoadInstructions,
-  type LoadAppsForBot,
   type LoadPersonalSkills,
   type LoadToolsForBot,
   type MarkAttachmentsSent,
   onOpenBotRunner,
   type PickedModel,
+  type ReactionsPourLesCollegues,
   type RecordToolLimitRefusal,
   type RuntimeModel,
   resolveRuntimeAgents,
@@ -25,6 +27,7 @@ import type { LoadPersonalMemory } from "../memory/tools";
 import { NameContextMiddleware } from "../people/name-context";
 import { isProactiveInitiator } from "../proactive/initiator";
 import type { ProductTelemetry } from "../telemetry/product";
+import { isConsultationInitiator } from "./consultation";
 import type { AgentActor } from "./profile-types";
 
 export type AgentResolutionContext = {
@@ -82,7 +85,7 @@ export type ActorAgentResolverDependencies = {
     depth?: number,
   ) => SignRun;
   computerGuidance?: ComputerGuidance;
-  loadVendors?: () => Promise<readonly string[]>;
+  loadVendors?: (actorId: string) => Promise<readonly string[]>;
   selectionForActor?: (actorId: string) => ToolSelection;
   agentFetch?: AgentFetch;
   /**
@@ -97,6 +100,7 @@ export type ActorAgentResolverDependencies = {
     depth?: number,
     /** Escouade (#82) : l'échéance du tour, quand il en a une. */
     echeance?: number,
+    holdsTools?: HoldsTools,
   ) => HandoffForRun;
   loadInstructionsForActor?: (actorId: string) => LoadInstructions;
   loadAttachmentForActor?: (actorId: string) => LoadAttachment;
@@ -121,7 +125,39 @@ export type ActorAgentResolverDependencies = {
    * sous-agent ni un run du serveur.
    */
   loadPersonalSkillsForActor?: (actorId: string) => LoadPersonalSkills;
+  /**
+   * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas
+   * (`channels/file-d-attente.ts`). Demandé pour tout run sauf un sous-agent et une consultation
+   * ({@link recoitLesMessagesDuTour}) : la file ne rend que les messages de cette personne, dans le
+   * fil de l'exécution.
+   */
+  remiseForActor?: (actorId: string) => RemiseEntreDeuxPas;
+  /**
+   * Escouade (#429) : où les collègues IA intégrés posent leurs réactions sur les messages de la
+   * personne (`channels/reactions.ts`). Demandé pour les mêmes runs que {@link remiseForActor}
+   * ({@link recoitLesMessagesDuTour}) : un sous-agent et un spécialiste consulté n'ont pas l'outil.
+   * `surLeLanceur` : le run est celui de la personne ({@link estUnRunDeLaPersonne}), et une réaction
+   * peut viser le message qui l'a lancé ; sinon, seulement un message remis pendant le tour.
+   */
+  reactionsForActor?: (
+    actorId: string,
+    options: { surLeLanceur: boolean },
+  ) => ReactionsPourLesCollegues;
 };
+
+/**
+ * Escouade (#428, spec 14 §2) : un run qui reçoit, entre deux pas, ce que la personne écrit pendant
+ * le tour. Tout run du collègue IA de la conversation : un tour de l'onglet, une tâche programmée, la
+ * reprise après une validation, un relais qui revient, une réponse à une question. Jamais un
+ * sous-agent ni un spécialiste consulté : le message va au collègue IA de la conversation, qui a
+ * lancé l'un ou l'autre et le lira à son pas suivant.
+ */
+export function recoitLesMessagesDuTour(
+  context?: AgentResolutionContext,
+): boolean {
+  if (context?.subagent) return false;
+  return !isConsultationInitiator(context?.initiator);
+}
 
 /**
  * Resolves the coworkers available to one OpenBot actor.
@@ -154,8 +190,19 @@ export function createActorAgentResolver(
      * message, which for a check-in is OpenBot's own instruction, and its reads are already only what
      * the person connected (`proactive/scope.ts`), so a narrowing could only drop an app.
      */
+    const { loadVendors } = deps;
     const checkIn = isProactiveInitiator(context?.initiator);
     const runnable = checkIn ? registered.map(onOpenBotRunner) : registered;
+    const loadAttachment = deps.loadAttachmentForActor?.(actor.id);
+    // #1303. Un sous-agent peut hériter de l'initiateur « personne ».
+    // Il garde la lecture des pièces, sans qualifier une demande de sa propre initiative.
+    const reader =
+      context?.subagent && loadAttachment?.firstTranscript
+        ? Object.assign(
+            (id: string, threadId: string) => loadAttachment(id, threadId),
+            { reader: loadAttachment.reader },
+          )
+        : loadAttachment;
     return resolveRuntimeAgents(
       () => Promise.resolve(runnable),
       deps.model,
@@ -164,7 +211,7 @@ export function createActorAgentResolver(
       deps.loadToolsForActor?.(actor.id, context?.initiator),
       deps.signRunForActor?.(actor.id, context?.initiator, context?.depth),
       deps.computerGuidance,
-      deps.loadVendors,
+      loadVendors ? () => loadVendors(actor.id) : undefined,
       checkIn ? undefined : deps.selectionForActor?.(actor.id),
       deps.agentFetch,
       context?.subagent
@@ -174,11 +221,12 @@ export function createActorAgentResolver(
             context?.initiator,
             context?.depth,
             context?.echeance,
+            context?.holdsTools,
           ),
       onlyAgentId,
       deps.loadInstructionsForActor?.(actor.id),
       context?.initiator,
-      deps.loadAttachmentForActor?.(actor.id),
+      reader,
       deps.markAttachmentsSentForActor?.(actor.id),
       deps.loadPersonalMemoryForActor?.(actor.id),
       deps.recordToolLimitRefusalForActor?.(actor.id, context?.initiator),
@@ -187,6 +235,14 @@ export function createActorAgentResolver(
       deps.loadAppsForActor?.(actor.id),
       estUnRunDeLaPersonne(context)
         ? deps.loadPersonalSkillsForActor?.(actor.id)
+        : undefined,
+      recoitLesMessagesDuTour(context)
+        ? deps.remiseForActor?.(actor.id)
+        : undefined,
+      recoitLesMessagesDuTour(context)
+        ? deps.reactionsForActor?.(actor.id, {
+            surLeLanceur: estUnRunDeLaPersonne(context),
+          })
         : undefined,
     ).then((agents) => {
       const loadName = deps.loadNameForActor;

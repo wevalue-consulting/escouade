@@ -1,6 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -15,11 +15,14 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { waitingForNetwork } from "@/components/channels/offline-notice";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { AmorcesDuCollegue } from "@/components/starter-tour/amorces";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
   Combobox,
@@ -32,18 +35,25 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from "@/components/ui/combobox";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import {
   type AgentProfile,
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useConfirmedSession } from "@/lib/auth/session-watch";
+import { type FirstFile, sendFirstFile } from "@/lib/channels/first-message";
+import { channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { useOnline } from "@/lib/online";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { settingsKeys } from "@/lib/settings/queries";
 import { lireLeTexte, oublierLeTexte } from "@/lib/subagents/demander-a";
 import { newId } from "../../../../lib/new-id";
 
@@ -114,15 +124,31 @@ function ownedBy(composition: string) {
 
 function RouteComponent() {
   const { composition } = Route.useRouteContext();
-  return <NewConversation composition={composition} key={composition} />;
+  const session = useConfirmedSession();
+  if (session === null) return null;
+  return (
+    <NewConversation
+      composition={composition}
+      session={session}
+      key={JSON.stringify([composition, session])}
+    />
+  );
 }
 
-function NewConversation({ composition }: { composition: string }) {
+function NewConversation({
+  composition,
+  session,
+}: {
+  composition: string;
+  session: number;
+}) {
   const { agent } = Route.useSearch();
   const queryClient = useQueryClient();
+  const [hasDraft, setHasDraft] = useState(false);
   const [creatingBot, setCreatingBot] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<boolean | undefined>(undefined);
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const { startChosen, startGroup, pending } = useStartChannel();
   /*
    * Escouade (#527) : hors ligne, la création de la conversation attend le réseau (TanStack Query met
@@ -204,13 +230,80 @@ function NewConversation({ composition }: { composition: string }) {
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
-  const selected = picked ?? (chosen ? [chosen] : []);
+  // #1055. Une installation peut renuméroter les homonymes pendant la saisie.
+  // Conserver les destinataires dans l'ordre choisi, jamais un rang devenu caduc.
+  const selected =
+    picked?.map((profile) => {
+      const actuel = profiles?.find((p) => p.id === profile.id);
+      return {
+        ...profile,
+        name: actuel?.name ?? profile.name,
+        rangCatalogue: actuel?.rangCatalogue,
+      };
+    }) ?? (chosen ? [chosen] : []);
   const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
     name: profile.name,
   }));
   const group = startsGroup(recipients);
+  /** Le collègue IA seul de cette conversation neuve, que présente son accueil ; pas un groupe. */
+  const solo = group ? undefined : selected[0];
+  const me = useQuery({ ...currentUserQueryOptions(), enabled: group });
+  // La garde de connexion a déjà chargé ce compte, y compris pour un collègue seul.
+  const owner = me.data?.id;
+  const [first, setFirst] = useState<FirstFile>();
+  const [startingSuggestion, setStartingSuggestion] = useState(false);
+  const [sendingFile, setSendingFile] = useState(false);
+  const [delivered, setDelivered] = useState<{
+    channelId: string;
+    owner: string;
+  }>();
+  // #1176 : attendre que le champ ait levé sa protection après confirmation.
+  // Une analyse longue peut se terminer après un changement de page ou de compte.
+  useEffect(() => {
+    if (
+      !delivered ||
+      router.state.location.state.newConversation !== composition ||
+      session !== outboxSession() ||
+      queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id !==
+        delivered.owner
+    )
+      return;
+    void navigate({
+      to: "/channel/$channelId",
+      params: { channelId: delivered.channelId },
+      replace: true,
+    });
+  }, [delivered, router, composition, session, queryClient, navigate]);
+  // Un changement de compte, de destinataire ou le passage en groupe retire la pièce.
+  const changed = Boolean(
+    first && (first.owner !== owner || first.agentId !== solo?.id),
+  );
+  useEffect(() => {
+    if (!changed) return;
+    setFirst(undefined);
+    setError(
+      t(
+        "Le destinataire ou le compte a changé. La pièce a été retirée. Joignez-la de nouveau si nécessaire.",
+        "Recipient or account changed. The file was removed. Attach it again if needed.",
+      ),
+    );
+  }, [changed]);
+  // #1098 : la suite arrive dans le groupe effectivement créé. Figé jusqu’au
+  // retour de son premier message, même si les services sont actualisés.
+  const [creatingGroup, setCreatingGroup] = useState<{
+    services: readonly string[] | undefined;
+  }>();
+  const destinationLocked = Boolean(sent || sendingFile || creatingGroup);
+  const services = creatingGroup ? creatingGroup.services : me.data?.services;
+  const [pickedService, setPickedService] = useState("");
+  const service =
+    services?.length === 1
+      ? services[0]
+      : services?.find((name) => name === pickedService);
+  const groupUnavailable =
+    group && (!me.data || me.isError || (services !== undefined && !service));
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -221,6 +314,7 @@ function NewConversation({ composition }: { composition: string }) {
     ...modelCatalogueQueryOptions(),
     enabled: pickable,
   });
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const draftModel = useDraftModel(pickable ? models.data : undefined);
   // A group's first message goes to all of its Bots, so no one Bot's commands are offered.
   const skillCommands = useSkillCommands(
@@ -233,8 +327,53 @@ function NewConversation({ composition }: { composition: string }) {
    */
   const submit = async (draft: ComposerDraft, to?: string) => {
     const recipient = recipients[0];
+    if (first) {
+      const current = () =>
+        session === outboxSession() &&
+        queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id ===
+          first.owner;
+      if (!current()) return;
+      setError(null);
+      setSendingFile(true);
+      try {
+        if (changed || to || (draft.agentId && draft.agentId !== first.agentId))
+          throw new Error(
+            t(
+              "Vérifiez le destinataire avant l'envoi.",
+              "Check the recipient before sending.",
+            ),
+          );
+        const channelId = await sendFirstFile(
+          first,
+          draft.text,
+          draftModel.requested,
+          composition,
+        );
+        if (!current()) return;
+        setFirst(undefined);
+        setDelivered({ channelId, owner: first.owner });
+        void queryClient.invalidateQueries({ queryKey: channelKeys.all });
+        void queryClient.invalidateQueries({
+          queryKey: [...settingsKeys.all, "preferences"],
+        });
+      } catch (caught) {
+        // Un rejet remet les mots dans le champ. Jamais sur le compte suivant.
+        if (!current()) return;
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : t("Envoi non confirmé.", "Send not confirmed."),
+        );
+        throw caught;
+      } finally {
+        setSendingFile(false);
+      }
+      return;
+    }
     if (!recipient || !canSend(recipients, draft.text)) return;
     if (group) {
+      if (groupUnavailable) return;
+      setCreatingGroup({ services });
       setError(null);
       try {
         // An `@` addresses one Bot, as it does in every later message of the group.
@@ -242,6 +381,7 @@ function NewConversation({ composition }: { composition: string }) {
           recipients.map((entry) => entry.id),
           draft.text,
           draft.agentId,
+          service,
         );
       } catch (caught) {
         setError(
@@ -253,6 +393,8 @@ function NewConversation({ composition }: { composition: string }) {
               ),
         );
         throw caught;
+      } finally {
+        setCreatingGroup(undefined);
       }
       return;
     }
@@ -287,6 +429,15 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
+  const suggest = async (draft: ComposerDraft, to?: string) => {
+    if (hasDraft || destinationLocked || startingSuggestion) return;
+    setStartingSuggestion(true);
+    try {
+      await submit(draft, to);
+    } finally {
+      setStartingSuggestion(false);
+    }
+  };
   if (profiles === undefined && !rosterError) return null;
 
   return (
@@ -298,6 +449,7 @@ function NewConversation({ composition }: { composition: string }) {
         <SidebarToggle className="mr-1" />
         <span className="text-sm text-muted-foreground">{t("À :", "To:")}</span>
         <Combobox
+          disabled={destinationLocked}
           // Do not auto-open when a recipient is already chosen; the field is already answered.
           open={pickerOpen ?? (!chosen && !loadError && !waitingForUrlAgent)}
           onOpenChange={setPickerOpen}
@@ -307,9 +459,10 @@ function NewConversation({ composition }: { composition: string }) {
           isItemEqualToValue={(item: AgentProfile, value: AgentProfile) =>
             item.id === value.id
           }
-          itemToStringLabel={(item: AgentProfile) => item.name}
+          itemToStringLabel={nomCollegue}
           itemToStringValue={(item: AgentProfile) => item.id}
           onValueChange={(next: AgentProfile[], details) => {
+            if (destinationLocked) return;
             const kept = toFieldChange(selected, next, details.reason);
             setPicked(kept);
             setAskedForBot(false);
@@ -332,12 +485,12 @@ function NewConversation({ composition }: { composition: string }) {
                 className="gap-1.5 pl-1"
                 key={profile.id}
                 removeLabel={t(
-                  `Retirer ${profile.name}`,
-                  `Remove ${profile.name}`,
+                  `Retirer ${nomCollegue(profile)}`,
+                  `Remove ${nomCollegue(profile)}`,
                 )}
               >
                 <ChannelAvatar participantIds={[profile.id]} size={16} />
-                {profile.name}
+                {nomCollegue(profile)}
               </ComboboxChip>
             ))}
             <ComboboxChipsInput
@@ -388,7 +541,7 @@ function NewConversation({ composition }: { composition: string }) {
               {(item: AgentProfile) => (
                 <ComboboxItem key={item.id} value={item} className="h-10">
                   <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
+                  {nomCollegue(item)}
                   <span className="truncate text-muted-foreground ml-1">
                     {item.title}
                   </span>
@@ -398,6 +551,55 @@ function NewConversation({ composition }: { composition: string }) {
           </ComboboxContent>
         </Combobox>
       </div>
+      {group && (me.isError || !me.data || services !== undefined) ? (
+        <div className="border-b border-border px-4 py-2 text-sm">
+          {me.isError || (!me.data && !me.isPending) ? (
+            <p role="alert">
+              {t(
+                "Impossible de charger vos services. Rechargez la page.",
+                "Your services could not be loaded. Reload the page.",
+              )}
+            </p>
+          ) : !me.data ? (
+            <p role="status">
+              {t("Chargement de vos services…", "Loading your services…")}
+            </p>
+          ) : services?.length === 0 ? (
+            <p>
+              {t(
+                "Vous devez appartenir à un service pour créer un groupe.",
+                "You must belong to a service to create a group.",
+              )}
+            </p>
+          ) : services?.length === 1 ? (
+            <p>
+              {t(`Service du groupe : ${service}`, `Group service: ${service}`)}
+            </p>
+          ) : (
+            <label className="flex flex-wrap items-center gap-2">
+              {t("Service du groupe (obligatoire)", "Group service (required)")}
+              <select
+                className="rounded-md border border-input bg-background px-2 py-1"
+                required
+                disabled={destinationLocked}
+                value={service ?? ""}
+                onChange={(event) => {
+                  if (!destinationLocked) setPickedService(event.target.value);
+                }}
+              >
+                <option value="" disabled>
+                  {t("Choisir un service", "Choose a service")}
+                </option>
+                {services?.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      ) : null}
       <NewBotSheet
         open={creatingBot}
         onClose={() => setCreatingBot(false)}
@@ -444,12 +646,32 @@ function NewConversation({ composition }: { composition: string }) {
         commands={skillCommands}
         modelPicker={
           <ModelPicker
-            catalogue={pickable ? models.data : undefined}
+            catalogue={pickable && !destinationLocked ? models.data : undefined}
             onChange={draftModel.choose}
             value={draftModel.value}
           />
         }
-        disabled={Boolean(loadError) || waitingForUrlAgent}
+        firstFile={
+          solo && owner && !changed && !sent && !sendingFile
+            ? {
+                destination: JSON.stringify([owner, solo.id]),
+                file: first?.file,
+                change: (file) => {
+                  setError(null);
+                  setFirst(
+                    file ? { file, owner, agentId: solo.id } : undefined,
+                  );
+                },
+              }
+            : undefined
+        }
+        disabled={
+          sendingFile ||
+          startingSuggestion ||
+          Boolean(loadError) ||
+          waitingForUrlAgent ||
+          groupUnavailable
+        }
         {...(confie ? { initialValue: confie } : {})}
         /*
          * WRITING FIRST IS FINE; SENDING WAITS FOR A BOT. The composer used to be disabled until To:
@@ -467,6 +689,37 @@ function NewConversation({ composition }: { composition: string }) {
               },
             }
           : {})}
+        /*
+         * Escouade (#540, F3) : l'accueil d'une conversation neuve avec un collègue IA seul, sa tête,
+         * son nom, ce qu'il fait, et ses amorces tant que rien n'est parti. La présentation reste
+         * après l'envoi : la conversation qui arrive la dessine au même endroit (`ChannelChat`).
+         */
+        {...(solo
+          ? {
+              intro: (
+                <ConversationIntro agent={solo}>
+                  {/*
+                   * Rien à désactiver : les amorces ne sont là qu'avant l'envoi (`sent`, posé avant
+                   * que l'envoi ne parte), et seulement pour un collègue IA chargé (`solo`).
+                   */}
+                  {sent || first || hasDraft ? null : (
+                    <AmorcesDuCollegue
+                      agentId={solo.id}
+                      onSelect={(text) =>
+                        suggest({
+                          text,
+                          commandIds: [],
+                          attachments: [],
+                          agentId: solo.id,
+                          isEmpty: false,
+                        })
+                      }
+                    />
+                  )}
+                </ConversationIntro>
+              ),
+            }
+          : {})}
         messages={sent ? [sent] : []}
         working={
           sent && pending && !online ? (
@@ -476,17 +729,19 @@ function NewConversation({ composition }: { composition: string }) {
           ) : undefined
         }
         starterSuggestions={
-          !group && !sent ? (
+          !group && !sent && !first ? (
             <StarterSuggestions
               agentId={recipients[0]?.id}
-              disabled={pending || Boolean(loadError) || waitingForUrlAgent}
+              disabled={
+                hasDraft || pending || Boolean(loadError) || waitingForUrlAgent
+              }
               onSelect={(text, agentId) => {
                 const porteur = profiles?.find(
                   (profile) => profile.id === agentId,
                 );
                 if (porteur && agentId !== recipients[0]?.id)
                   setPicked([porteur]);
-                return submit(
+                return suggest(
                   {
                     text,
                     commandIds: [],
@@ -501,7 +756,25 @@ function NewConversation({ composition }: { composition: string }) {
           ) : undefined
         }
         notice={
-          loadError || error ? (
+          sendingFile ? (
+            <p
+              className="px-3.5 pb-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              {first &&
+              capabilities?.pdfOcr &&
+              (first.file.type === "application/pdf" ||
+                /\.pdf$/i.test(first.file.name))
+                ? t(
+                    `Lecture de « ${first.file.name} » en cours. Si le PDF est scanné, cela peut prendre une minute.`,
+                    `Reading “${first.file.name}”. A scanned PDF can take up to a minute.`,
+                  )
+                : t(
+                    "Vérification et envoi de la pièce jointe…",
+                    "Checking and sending your file…",
+                  )}
+            </p>
+          ) : loadError || error ? (
             <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
               {loadError ?? error}
             </p>
@@ -514,8 +787,10 @@ function NewConversation({ composition }: { composition: string }) {
             </p>
           ) : null
         }
+        onDraftChange={setHasDraft}
         onSubmit={submit}
-        pending={pending}
+        pending={pending || sendingFile}
+        preparingMessage={sendingFile}
       />
     </div>
   );

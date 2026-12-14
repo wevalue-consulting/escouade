@@ -80,6 +80,7 @@ const runner: TurnRunner = async (input) => {
 
 const passage = () =>
   createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     approvalQueue: queue,
     approvalOwner: prefixe,
     approvalService: service,

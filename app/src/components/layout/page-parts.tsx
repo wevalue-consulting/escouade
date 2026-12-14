@@ -78,22 +78,41 @@ export function PageColumn({
   );
 }
 
-/** The page's title, its one primary action and its description. */
+/**
+ * The page's title, its one primary action and its description.
+ *
+ * Escouade (#540) : `media`, au-dessus du titre, pour une page qui s'ouvre sur ce qu'elle présente :
+ * la tête d'un collègue IA sur sa page.
+ */
 export function PageHeader({
   action,
   description,
+  media,
   title,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
+  media?: React.ReactNode;
   title: string;
 }) {
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
+      {media ? (
+        <div className="mb-2 flex" data-slot="page-media">
+          {media}
+        </div>
+      ) : null}
       <div className="flex flex-row items-center justify-between gap-4">
+        {/*
+         * Escouade (#832) : le focus vient ici à chaque changement d'écran (`lib/screen-focus.ts`),
+         * et un lecteur d'écran annonce le titre. Focalisable par script seulement, ce n'est pas un
+         * arrêt de la touche Tab ; sans anneau, comme le titre d'une étape de l'accueil : ce n'est
+         * pas un contrôle.
+         */}
         <h1
-          className="font-semibold text-2xl tracking-tight"
+          className="font-semibold text-2xl tracking-tight focus:outline-none"
           data-slot="page-title"
+          tabIndex={-1}
         >
           {title}
         </h1>

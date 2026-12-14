@@ -11,13 +11,17 @@ import {
 } from "../agents/chaine";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import { directNavigationNeedsConversation } from "../approvals/outside-content";
-import { ApprovalNeedsConversationError } from "../approvals/types";
+import {
+  ApprovalNeedsConversationError,
+  ApprovalRefusedError,
+} from "../approvals/types";
 import { type AuditReader, type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
 import type { BotBrowser } from "../browser/bot-browser";
 import { ownsPersonBrowser } from "../browser/person";
 import { stampNarrationArrival } from "../browser/routes";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   type ComputerSeat,
   parseComputerKey,
@@ -101,6 +105,7 @@ export function createComputerRoutes(
    * is: a deployment wired without a trail still saves its boundary, and has nowhere to record it.
    */
   auditStore?: AuditStore,
+  servicesEnabled = false,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -420,7 +425,10 @@ export function createComputerRoutes(
 
   routes.post("/:botId/snapshot", async (context) => {
     try {
-      return context.json(await gateway.snapshot(await seatOf(context)));
+      // Escouade (#845) : le client qui coupe interrompt l'attente de son tour, comme pour une action.
+      return context.json(
+        await gateway.snapshot(await seatOf(context), context.req.raw.signal),
+      );
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));
     }
@@ -802,20 +810,15 @@ export function createComputerRoutes(
     if (botId.length > 200 || toolCallId.length > 200) {
       return context.json({ error: "A Bot and a turn are required." }, 400);
     }
-    /*
-     * The asker's own seat first, and then the two places a frame of theirs can have been filed
-     * before it: their seat on their own computer, when the Bot has since become isolated, and the
-     * Bot alone, which is where every frame went before computers were per person. Never another
-     * person's seat, so naming a turn cannot read somebody else's screen.
-     */
+    // Le poste actuel, puis le poste personnel où la capture a pu être prise avant l'isolation.
     const seat = await seatOf(context);
-    const candidates = [
-      ...new Set([
-        seatText(seat),
-        seatText(personSeat(context.var.actor.id, botId)),
-        botId,
-      ]),
-    ];
+    const candidates = new Set([
+      seatText(seat),
+      seatText(personSeat(context.var.actor.id, botId)),
+    ]);
+    // L'ancien format nomme seulement le collègue IA. Il ne permet pas d'attribuer la capture
+    // à une personne lorsque l'instance sépare les services.
+    if (!servicesEnabled) candidates.add(botId);
     for (const computerId of candidates) {
       const stored = await pageFrames.load(computerId, toolCallId);
       if (stored) return context.json({ frame: stored });
@@ -1008,7 +1011,7 @@ export function createComputerRoutes(
         console.error(
           JSON.stringify({
             type: "policy-change-unrecorded",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return context.json(
@@ -1339,6 +1342,13 @@ function statusFor(error: unknown): 400 | 403 | 404 | 409 | 413 | 500 | 503 {
   if (error instanceof ActionUnfinishedError) return 409;
   // Nothing is broken here either: the call has to come again with its conversation first.
   if (error instanceof ApprovalNeedsConversationError) return 409;
+  /*
+   * Escouade (#721) : la porte des validations a refusé l'action avant elle, par exemple une frappe
+   * qui cache un secret (`SECRET_HIDDEN_ON_CARD`). Un refus, comme celui d'une règle : rien n'a été
+   * fait, et la phrase dit pourquoi au collègue IA. Pas une panne (500), qui enverrait chercher un
+   * ordinateur en panne.
+   */
+  if (error instanceof ApprovalRefusedError) return 403;
   // A person holding the wheel, or a person driving before taking it. Nothing is broken; the caller
   // has to wait or take control first, and 409 is how both of those are already reported.
   if (

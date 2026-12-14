@@ -196,6 +196,21 @@ export const mcpServers = pgTable(
   ],
 );
 
+/** Le périmètre survit au remplacement des outils lors de leur redécouverte. */
+export const sourceServiceScopes = pgTable(
+  "source_service_scopes",
+  {
+    serverId: text("server_id")
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: "cascade" }),
+    /** Vide pour l'application entière. Pour Albert, le nom stable de l'outil de la collection. */
+    toolName: text("tool_name").notNull(),
+    /** Une ligne sans nom de service désigne une source commune. Sans ligne, elle est non classée. */
+    serviceName: text("service_name"),
+  },
+  (table) => [primaryKey({ columns: [table.serverId, table.toolName] })],
+);
+
 /**
  * A tool one server says it offers, as of the last listing.
  *

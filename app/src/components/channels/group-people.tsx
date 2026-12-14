@@ -27,6 +27,7 @@ import {
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
 import { plural, t } from "@/lib/i18n";
+import { readOnlyGroupNotice } from "./group-read-only";
 
 /**
  * Who is in a group, from its top bar: how many people, and a dialog listing them where the creator
@@ -35,7 +36,13 @@ import { plural, t } from "@/lib/i18n";
  */
 export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId));
+  // #1276. Le bouton apparaît quand la lecture du fil a réussi. Le monter
+  // ne doit pas relancer cette même lecture de tout le groupe.
+  const group = useQuery({
+    ...groupQueryOptions(channelId),
+    refetchOnMount: false,
+    refetchInterval: false,
+  });
   const me = useQuery(currentUserQueryOptions()).data;
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
@@ -46,7 +53,8 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const people = group.data?.people ?? [];
-  if (!group.data) return null;
+  if (!group.data || group.isError) return null;
+  const readOnly = group.data.readOnly === true;
   const iCreated = people.some(
     (person) => person.creator && person.userId === me?.id,
   );
@@ -70,10 +78,16 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
               {t("Personnes dans ce groupe", "People in this group")}
             </DialogTitle>
             <DialogDescription>
-              {t(
-                "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
-                "Everyone here sees the whole conversation. Every Bot in it answers them.",
-              )}
+              {/* Escouade (#701) : en lecture seule, pourquoi Quitter et Retirer manquent, comme dans la conversation. */}
+              {readOnly
+                ? `${t(
+                    "Ce groupe est en lecture seule. Vous pouvez consulter la liste des membres.",
+                    "This group is read-only. You can view the membership list.",
+                  )} ${readOnlyGroupNotice(group.data, me?.id)}`
+                : t(
+                    "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
+                    "Everyone here sees the whole conversation. Every Bot in it answers them.",
+                  )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -100,7 +114,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                             : person.email}
                         </ItemDescription>
                       </ItemContent>
-                      {removable ? (
+                      {removable && !readOnly ? (
                         <ItemActions>
                           <Button
                             aria-label={
@@ -127,31 +141,33 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                 );
               })}
             </div>
-            <form
-              className="flex items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                add.mutate(email.trim(), { onSuccess: () => setEmail("") });
-              }}
-            >
-              <Input
-                aria-label={t("Son adresse électronique", "Their email")}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={t(
-                  "Ajouter une personne par son adresse électronique",
-                  "Add someone by email",
-                )}
-                type="email"
-                value={email}
-              />
-              <Button
-                disabled={!email.trim() || add.isPending}
-                size="sm"
-                type="submit"
+            {readOnly ? null : (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  add.mutate(email.trim(), { onSuccess: () => setEmail("") });
+                }}
               >
-                {t("Ajouter", "Add")}
-              </Button>
-            </form>
+                <Input
+                  aria-label={t("Son adresse électronique", "Their email")}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder={t(
+                    "Ajouter une personne par son adresse électronique",
+                    "Add someone by email",
+                  )}
+                  type="email"
+                  value={email}
+                />
+                <Button
+                  disabled={!email.trim() || add.isPending}
+                  size="sm"
+                  type="submit"
+                >
+                  {t("Ajouter", "Add")}
+                </Button>
+              </form>
+            )}
             {add.error || remove.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {(add.error ?? remove.error)?.message}

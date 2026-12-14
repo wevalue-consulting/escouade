@@ -1,13 +1,22 @@
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GRIST_ADD, GRIST_UPDATE } from "./grist-update";
+import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
+import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
+  MAIL_FIELDS_FR,
+  MAIL_WRITES_FR,
+  OUTLOOK_REPLY_FIELDS_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
+  READ_STEPS_FR,
   ROUTINES_APP_FR,
   ROUTINES_TOOLS_FR,
+  SUITE_WRITES_FR,
   type ToolLanguage,
 } from "./tool-name-fr";
 import { lowerFirst, nameInWords } from "./tool-name-words";
@@ -37,8 +46,8 @@ export type ToolName = {
 
 /**
  * Escouade (#24) : `language` dit les étapes propres d'un collègue IA en français pour l'interface
- * (`app/src/lib/i18n/tool-words.ts`). Le nom d'un outil d'application reste celui que l'application
- * lui donne. Anglais par défaut, mot pour mot : le serveur ne change pas.
+ * (`app/src/lib/i18n/tool-words.ts`). Les outils propres au produit peuvent aussi avoir un
+ * libellé français. Anglais par défaut, mot pour mot : le serveur ne change pas.
  */
 export function readToolName(
   name: string,
@@ -57,6 +66,10 @@ export function readToolName(
     };
 
   const [, rawServer, ...rest] = parts;
+  // Les lectures du fil ont leur propre libellé, sans toucher aux cartes de validation.
+  const read = language === "fr" && READ_STEPS_FR.get(name);
+  if (read && rawServer)
+    return { label: read, detail: connectorName(rawServer, language) };
   /*
    * OpenBot's own Routines app also carries a goal's tools for a conversation. They are the tools a
    * goal's run holds, so they read in its words, "Created a goal", and not "Create goal" beside
@@ -105,10 +118,30 @@ export function appToolName(
 ): ToolName {
   /*
    * Escouade (#196) : les actions de l'application du produit, Tâches programmées, dans la langue de
-   * l'interface (`ROUTINES_TOOLS_FR`). Le nom de l'action d'une autre application reste le sien.
+   * l'interface (`ROUTINES_TOOLS_FR`). De même pour les écritures de Docs et Fichiers (#1049).
    */
   const routines = routinesActionFr(server, tool, language);
   if (routines) return { label: routines };
+  if (`${server}/${tool}` === GRIST_ADD)
+    return {
+      label: language === "fr" ? "Ajouter des lignes" : "Add rows",
+      detail: connectorName(server),
+    };
+  if (`${server}/${tool}` === GRIST_UPDATE)
+    return {
+      label: language === "fr" ? "Modifier une ligne" : "Update a row",
+      detail: connectorName(server),
+    };
+  if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
+    return { label: "Créer un événement", detail: connectorName(server) };
+  const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
+  if (mail) return { label: mail, detail: connectorName(server) };
+  const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
+  if (suite)
+    return {
+      label: suite.action.charAt(0).toUpperCase() + suite.action.slice(1),
+      detail: suite.place,
+    };
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -186,7 +219,11 @@ export function appToolName(
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
  * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
  */
-export function connectorName(server: string): string {
+export function connectorName(
+  server: string,
+  language: ToolLanguage = "en",
+): string {
+  if (language === "fr" && server === "lasuite-docs") return "Docs";
   return wordsOf(brokeredApp(server) ?? server)
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join(" ");
@@ -277,8 +314,10 @@ function approvalParts(
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
     const tool = action.toolRef.slice(slash + 1);
-    const { label } = appToolName(app, tool, language);
-    const words = lowerFirst(label);
+    const suite =
+      language === "fr" ? SUITE_WRITES_FR.get(action.toolRef) : undefined;
+    const words =
+      suite?.action ?? lowerFirst(appToolName(app, tool, language).label);
     /*
      * Escouade (#196) : « créer une tâche programmée », et non « Create routine sur Routines ».
      * L'action nomme déjà l'application du produit : la phrase ne la répète pas, et la ligne qui
@@ -296,8 +335,11 @@ function approvalParts(
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: appNameIn(app, language),
-      joiner: "on",
+      place: suite?.place ?? appNameIn(app, language),
+      joiner:
+        suite || action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE
+          ? "in"
+          : "on",
     };
   }
   /*
@@ -340,6 +382,69 @@ function approvalParts(
   return { action: words, place: action.scope, joiner: "on" };
 }
 
+/**
+ * #1093 : une ligne par colonne, avec le texte entre guillemets (y compris
+ * la chaîne vide). Une ancienne carte ou une forme incohérente garde tous
+ * ses arguments dans la présentation habituelle.
+ */
+function gristUpdateDetails(args: Record<string, unknown>, fr: boolean) {
+  const { docId, tableId, columns, updates, verification } = args;
+  const cells = (verification as { cellules?: unknown } | null)?.cellules;
+  if (
+    typeof docId !== "string" ||
+    typeof tableId !== "string" ||
+    !Array.isArray(updates) ||
+    updates.length !== 1 ||
+    !Number.isSafeInteger(updates[0]?.id) ||
+    !Array.isArray(columns) ||
+    !columns.length ||
+    !Array.isArray(cells) ||
+    cells.length !== columns.length ||
+    !Array.isArray(updates[0].values) ||
+    updates[0].values.length !== columns.length ||
+    Object.keys(args).length !== 5 ||
+    Object.keys(updates[0]).length !== 2
+  )
+    return;
+  const details = [
+    { label: "Document", value: docId },
+    { label: "Table", value: tableId },
+    { label: fr ? "Ligne" : "Row", value: String(updates[0].id) },
+  ];
+  const formatCell = (value: string | number) =>
+    fr && typeof value === "number"
+      ? String(value).replace(".", ",")
+      : JSON.stringify(value);
+  for (const [index, cell] of cells.entries()) {
+    if (
+      typeof cell?.colonne !== "string" ||
+      cell.colonne !== columns[index] ||
+      typeof cell.type !== "string" ||
+      cell.apres !== updates[0].values[index] ||
+      !["string", "number"].includes(typeof cell.avant) ||
+      typeof cell.avant !== typeof cell.apres
+    )
+      return;
+    const before = formatCell(cell.avant);
+    const after = formatCell(cell.apres);
+    details.push({
+      label: `${cell.colonne} (${cell.type})`,
+      value: fr
+        ? `Avant  ${before}\nAprès  ${after}`
+        : `Before  ${before}\nAfter  ${after}`,
+    });
+  }
+  return details;
+}
+
+/** Un brouillon à vérifier avant l’envoi depuis la boîte de la personne. */
+export function isMailDraft(toolRef: string) {
+  return (
+    toolRef === "messagerie/create_draft" ||
+    toolRef === "microsoft-365/create_draft"
+  );
+}
+
 /** Handles the model cites and the run carries, which name nothing a person could check. */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
@@ -353,6 +458,10 @@ const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
  * des outils du produit (`DETAIL_LABELS_FR`), reconnus par `toolRef` et non par le seul nom de
  * l'argument : le `key` d'une application n'est pas une touche. Le serveur l'appelle sans langue,
  * en anglais, pour les cartes Slack et Teams (`server/src/delivery/opentag.ts`), qui ne changent pas.
+ *
+ * Escouade (#819) : un lien suivi montre en première ligne l'adresse qu'il ouvrira, tirée de sa
+ * cible (`target`, voir {@link followedAddress}), sous l'intitulé d'une navigation demandée par le
+ * modèle, « URL ».
  */
 export function approvalDetails(
   args: unknown,
@@ -360,14 +469,87 @@ export function approvalDetails(
   /** L'outil dont viennent les arguments : seuls ceux du produit ont un intitulé français. */
   toolRef?: string,
   destination?: unknown,
+  /** Ce que vise l'action, tel que la carte le reçoit (`target`) : l'adresse d'un lien suivi. */
+  target?: unknown,
 ): { label: string; value: string }[] {
+  if (language === "fr" && toolRef === MICROSOFT_EVENT)
+    return eventDetailsFr(args);
   // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
-  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
+  const address = followedAddress(args, toolRef, target);
+  const opens = address === undefined ? [] : [{ label: "URL", value: address }];
+  if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
+  if (toolRef === GRIST_UPDATE) {
+    const changes = gristUpdateDetails(
+      args as Record<string, unknown>,
+      language === "fr",
+    );
+    if (changes) return changes;
+  }
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
-  return Object.entries(args).flatMap(([key, value]) => {
+  const suite =
+    language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
+  const mail =
+    language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
+  let entries = Object.entries(args);
+  let labels = suite?.labels;
+  if (mail) {
+    const fields = new Map(entries);
+    // Dans une réponse Outlook, les destinataires viennent du message d'origine.
+    // Ne jamais les déduire de son identifiant ou des champs absents.
+    const reply =
+      toolRef === "microsoft-365/create_draft" &&
+      fields.get("replyToMessageId") != null;
+    labels = reply ? OUTLOOK_REPLY_FIELDS_FR : MAIL_FIELDS_FR;
+    const cc = fields.get("cc");
+    // Au plafond de l'aperçu, une ligne absente peut avoir été coupée.
+    if (
+      isMailDraft(toolRef) &&
+      (fields.size >= APPROVAL_CARD_ENTRIES ||
+        [fields.get("to"), cc].some(
+          (v) => Array.isArray(v) && v.length >= APPROVAL_CARD_ENTRIES,
+        ))
+    )
+      opens.push({
+        label: "Aperçu",
+        value:
+          "Des adresses ou des champs peuvent manquer. Vérifiez le brouillon dans votre messagerie avant l'envoi.",
+      });
+    else if (
+      !reply &&
+      Array.isArray(fields.get("to")) &&
+      (cc === undefined || (Array.isArray(cc) && cc.length === 0))
+    )
+      fields.set("cc", "Aucune adresse indiquée");
+    const keys = new Set([...MAIL_FIELDS_FR.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
+  if (suite) {
+    const fields = new Map(entries);
+    // Comme les deux connecteurs, seul un identifiant absent, nul ou vide désigne la racine.
+    // Ne rien déduire des accès, ni annoncer la racine sur une carte incomplète ou contradictoire.
+    const id = `${suite.container}Id`;
+    const name = fields.get(suite.nameKey);
+    if (
+      typeof name === "string" &&
+      name.trim() &&
+      (fields.get(id) ?? "") === "" &&
+      !fields.has(`${suite.container}Title`) &&
+      !fields.has(`${suite.container}Access`)
+    ) {
+      opens.push({
+        label: "Destination",
+        value: `À la racine de ${suite.place}`,
+      });
+      fields.delete(id);
+    }
+    // Les éventuels champs supplémentaires restent visibles après les champs connus.
+    const keys = new Set([...suite.labels.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
+  const lines = entries.flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
     const text =
@@ -381,6 +563,17 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    // Un champ ajouté par le modèle, par exemple « destinataires », ne doit
+    // pas emprunter le libellé d'une adresse effectivement prise en compte.
+    if (
+      mail &&
+      (!labels?.has(key) ||
+        (key === "replyToMessageId" &&
+          toolRef !== "microsoft-365/create_draft"))
+    )
+      return [{ label: `Autre champ « ${key} »`, value: text }];
+    const fieldLabel = labels?.get(key);
+    if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour
@@ -391,6 +584,43 @@ export function approvalDetails(
     const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
     return [{ label, value: text }];
   });
+  return [...opens, ...lines];
+}
+
+/**
+ * Escouade (#819) : l'adresse qu'ouvrira une navigation dont l'appel ne la porte pas, ou undefined.
+ *
+ * Un lien suivi (`computer_click` sur un lien vers une autre page) s'ouvre comme une navigation
+ * (`click`, `server/src/computer/gateway.ts`) : la porte des validations le juge comme
+ * `computer_navigate`, mais l'appel du modèle ne porte que `ref` et `snapshotId`, deux poignées que
+ * la carte cache (`INTERNAL_ARGS`). L'adresse, que la page a écrite, n'est que dans la cible
+ * (`target.pageUrl`). La carte disait « Ouvrir une page sur <site> » sans montrer l'adresse
+ * qu'« Autoriser une fois » ouvrirait, celle dont la carte d'un contenu tiers avertit qu'elle « peut
+ * emporter vers ce site ce qu'il a lu » (`outsideContentAsks`).
+ *
+ * L'adresse arrive telle que la carte reçoit sa cible : entière pour une action d'un ordinateur
+ * (`cardLimitsOf`, #804), secret masqué comme toute adresse montrée sur une carte
+ * (`approvalPreview` puis `maskSecretsInText`, `server/src/approvals/types.ts`). Une navigation dont
+ * l'adresse cache un secret est d'ailleurs refusée avant la carte (#794, `govern` dans `gateway.ts`).
+ *
+ * Rien quand un argument montre déjà cette adresse : l'`url` d'une navigation demandée par le modèle,
+ * ou le `targetUrl` d'une action sans conversation. Rien pour une autre action : un clic qui reste
+ * un clic agit sur la page déjà ouverte, que la carte nomme par son site.
+ */
+export function followedAddress(
+  args: unknown,
+  toolRef: string | undefined,
+  target: unknown,
+): string | undefined {
+  if (toolRef !== "computer_navigate") return undefined;
+  const page =
+    target && typeof target === "object"
+      ? (target as { pageUrl?: unknown }).pageUrl
+      : undefined;
+  if (typeof page !== "string" || !page.trim()) return undefined;
+  if (args && typeof args === "object" && Object.values(args).includes(page))
+    return undefined;
+  return page;
 }
 
 /** Argument words a person reads in capitals. */
@@ -428,8 +658,13 @@ const DETAIL_LABELS_FR: Record<string, string> = {
  * Escouade (#470) : un outil du produit qui demande une validation, tel que la porte le nomme :
  * l'ordinateur d'un collègue IA (`computer_type`, `server/src/computer/gateway.ts`) ou un dossier
  * partagé (`host/write_file`, `server/src/host-access/broker.ts`).
+ *
+ * Escouade (#804) : le même prédicat dit quelle carte montre ses textes en entier
+ * (`cardLimitsOf`, `server/src/approvals/types.ts`) et quelle carte de la conversation montre ce
+ * qui partira même quand elle offre une réponse permanente (`InlineApproval`,
+ * `app/src/components/approvals/inline-approval.tsx`) : les deux ne divergent pas.
  */
-function ownApprovalTool(toolRef: string): boolean {
+export function ownApprovalTool(toolRef: string): boolean {
   return toolRef.startsWith("computer_") || toolRef.startsWith("host/");
 }
 
@@ -758,6 +993,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
 
   // Bringing someone else in.
   ask_person: { running: "Asking you", done: "Asked you" },
+  // Escouade (#429) : une réaction sur le message de la personne (`reactions.ts`).
+  [REACT_TO_MESSAGE_TOOL]: {
+    running: "Reacting to your message",
+    done: "Reacted to your message",
+  },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
   // A voice conversation handing what was said to the Bot behind it.

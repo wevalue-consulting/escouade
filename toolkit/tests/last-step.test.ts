@@ -5,8 +5,8 @@ import {
   type BuiltInAgentConfiguration,
 } from "@copilotkit/runtime/v2";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
+import { answerOnly, answersOnLastStep } from "../src/copilotkit/last-step";
 import { parametersFor } from "../src/granted-tool";
-import { answersOnLastStep } from "../src/copilotkit/last-step";
 
 /**
  * A run stops after `maxSteps` model steps. A Bot that searched once per step spent all of them on
@@ -24,7 +24,7 @@ const usage = {
   outputTokens: { total: 1, text: 1, reasoning: undefined },
 };
 
-type Call = { toolChoice?: { type: string }; turns: number };
+type Call = { toolChoice?: { type: string }; turns: number; tools?: unknown };
 
 /** A model that searches on every step it is allowed to, and answers only when it may not. */
 function searchingForever(calls: Call[]) {
@@ -38,9 +38,11 @@ function searchingForever(calls: Call[]) {
     },
     doStream: async (options: {
       toolChoice?: { type: string };
+      tools?: unknown;
       prompt: { role: string }[];
     }) => {
       calls.push({
+        tools: options.tools,
         ...(options.toolChoice ? { toolChoice: options.toolChoice } : {}),
         turns: options.prompt.filter((message) => message.role === "assistant")
           .length,
@@ -119,6 +121,53 @@ async function said(agent: BuiltInAgent): Promise<string> {
   );
   return text;
 }
+
+describe("#1303. Rédaction sans outil", () => {
+  test("une fabrique personnalisée ne peut contourner le filtre", () => {
+    expect(() =>
+      answerOnly({
+        type: "custom",
+        factory: async function* () {
+          yield* [];
+        },
+      }),
+    ).toThrow("rédaction sans outil");
+  });
+  test("aucun schéma, même ceux du runtime, et le tour suivant conserve ses outils", async () => {
+    const calls: Call[] = [];
+    const config = configuration(calls);
+    const agent = new BuiltInAgentWithSaneHistory(config, {
+      observe: (run) => run,
+      admitTools: (names) => {
+        expect(names).toEqual([]);
+        return undefined;
+      },
+      answerOnly: true,
+    });
+    expect(await said(agent)).toBe("Here is what I found.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tools).toBeUndefined();
+    expect(calls[0]?.toolChoice?.type).toBe("none");
+    await said(
+      new BuiltInAgentWithSaneHistory(config, { observe: (run) => run }),
+    );
+    expect(calls[1]?.tools).toContainEqual(
+      expect.objectContaining({ name: "search" }),
+    );
+  });
+  test("un appel inventé ne parvient pas au runtime", async () => {
+    const fake = searchingForever([]);
+    const model = { ...fake, doStream: () => fake.doStream({ prompt: [] }) };
+    const wrapped = answerOnly({ model: model as never });
+    if ("factory" in wrapped) throw Error("Expected a model.");
+    const { stream } = await (wrapped.model as typeof fake).doStream({
+      prompt: [],
+    });
+    const reader = stream.getReader();
+    expect((await reader.read()).value.type).toBe("stream-start");
+    await expect(reader.read()).rejects.toThrow("bloquée");
+  });
+});
 
 describe("a run's last step", () => {
   test("a Bot that would search forever answers on the last step it is allowed", async () => {

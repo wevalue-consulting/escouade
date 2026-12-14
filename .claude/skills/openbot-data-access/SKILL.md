@@ -61,10 +61,9 @@ Not everything crossing the wire is cached state, and the shape follows from whi
 
 The third kind still lives under `lib/`. It is not licence to call the server from a component.
 
-There are thirteen of these today — `agents`, `audit`, `auth`, `channels`, `components`, `computers`,
-`connectors`, `credentials`, `package`, `plugins`, `sandboxed`, `skills`, `copilot`. They all look the
-same on purpose. `lib/agents/queries.ts` and `lib/agents/mutations.ts` are the reference pair; read them
-before writing a new one.
+The entity directories under `app/src/lib/` (`agents`, `channels`, `plugins` and the others) look
+the same on purpose. `lib/agents/queries.ts` and `lib/agents/mutations.ts` are the reference pair;
+read them before writing a new one.
 
 **The one rule that matters:** a React component never calls `fetch`. If a component file contains
 `fetch`, the change is wrong regardless of whether it works.
@@ -200,8 +199,14 @@ before writing a new one.
        )}
      </p>
    ) : credentials.data?.length === 0 ? (
-     <PageEmpty title={t("Aucun identifiant pour l'instant", "No credentials yet")}>
-       {t("Ajoutez-en un avec Ajouter un identifiant.", "Add one with Add credential.")}
+     <PageEmpty
+       action={addCredentialButton}
+       title={t("Aucun identifiant pour l'instant", "No credentials yet")}
+     >
+       {t(
+         "Les clés et les jetons des modèles et des applications sont conservés ici.",
+         "Keys and tokens for models and connectors are kept here.",
+       )}
      </PageEmpty>
    ) : (
      <PageRows>{/* rows */}</PageRows>
@@ -211,9 +216,8 @@ before writing a new one.
 5. **The pending branch renders nothing.** OpenBot has no loading placeholder — no "Loading…"
    text, no spinner, no skeleton, no shimmer. The section's heading is already on screen; what
    arrives underneath it is the answer, and a placeholder that appears and vanishes inside a
-   local round-trip is a flicker rather than information. A few screens still carry
-   `<PageEmpty>Loading …</PageEmpty>` and one carries a `Skeleton` block, both from before this
-   decision. They are not the pattern to copy.
+   local round-trip is a flicker rather than information. Some files still carry a `Skeleton`
+   block; it is not the pattern to copy.
 6. `isPending` is still branched on, and branched on **first**. Deleting the branch instead of
    returning `null` from it would show the empty state — "Aucun identifiant pour l'instant" —
    for the whole duration of the fetch, which states something false.
@@ -222,10 +226,9 @@ before writing a new one.
    data they are waiting on. Derive it from the mutation, not from `useState`:
    `disabled={... || createCredential.isPending}`.
 8. Read `app/src/components/manage/credentials-page.tsx`, which `routes/_authed/admin/credentials.tsx`
-   renders, for the whole pattern end to end. The example above is shortened and adapted: the
-   `PageEmpty` body is rewritten to follow `openbot-copy` (an empty state says what will appear and
-   how), whereas the file's body says what is kept there, with an **Ajouter un identifiant** button
-   beside it.
+   renders, for the whole pattern end to end; the example above is shortened from it. Its empty
+   state says what is kept there and leaves the "how" to its **Ajouter un identifiant** action, as
+   `openbot-screen-layout` asks when the action is right there.
 
 ### Procedure 4: Preload in a route
 

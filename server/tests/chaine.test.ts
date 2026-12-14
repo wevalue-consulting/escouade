@@ -259,6 +259,8 @@ describe("une consultation porte la chaîne de la demande qui la lance", () => {
       },
       buildAgentFor: async () => new Silencieux(),
       withdrawApprovals: async () => undefined,
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const outil = subagents.toolForRun({
       actorId: "personne-1",
@@ -298,6 +300,7 @@ describe("un relais garde la chaîne de la demande", () => {
   test("posée sur le tour qu'il lance, par la porte d'admission", async () => {
     const inputs: Record<string, unknown>[] = [];
     const delivery = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => {
         const agent = {

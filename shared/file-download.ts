@@ -7,6 +7,41 @@
  * the two sides cannot drift on whether inline rendering is allowed.
  */
 
+export const MAX_COMPUTER_FILE_BYTES = 1_000_000;
+
+/**
+ * Les octets d'un téléchargement, ou `null` dès qu'ils dépassent `maxBytes` : la suite n'est pas
+ * téléchargée. La taille annoncée par le service a pu être vérifiée avant ; c'est le corps reçu qui
+ * compte.
+ */
+export async function readBytesAtMost(
+  source: { body: ReadableStream<Uint8Array> | null },
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  if (!source.body) return new Uint8Array(0);
+  const reader = source.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) return null;
+      if (value.byteLength > 0) chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 export const DOWNLOAD_CONTENT_TYPE = "application/octet-stream";
 
 function headerSafeFilename(name: string): string {

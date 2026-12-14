@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import { CHAINE_PROP, chaineDesProps } from "@openbot/shared/chaine";
@@ -33,6 +33,7 @@ import {
   type Coequipier,
   echecs,
   type Equipes,
+  messageDeConsultation,
   refus,
 } from "../src/agents/equipe";
 import { refusalSentence } from "../src/agents/provider-refusal";
@@ -42,7 +43,7 @@ import {
   type SubagentParent,
 } from "../src/agents/subagent";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
-import type { AuditInitiator } from "../src/audit";
+import type { AuditEventInput, AuditInitiator } from "../src/audit";
 import { type CatalogueEntry, catalogueEntry } from "../src/plugins/catalogue";
 import { steeringOf } from "../src/plugins/shared-use";
 import { REFUSAL_MARKER } from "../src/plugins/tools";
@@ -174,10 +175,14 @@ const intelligence = {
   ɵcleanupThreadLock: async () => undefined,
 };
 
-/** Le coureur : chaque tour lancé fait ce que sa conduite dit, et on garde ce qu'il a reçu. */
+/**
+ * Le coureur : chaque tour lancé fait ce que sa conduite dit, et on garde ce qu'il a reçu. Escouade
+ * (#152) : `messages`, le texte du message de la personne que chaque tour lancé lit.
+ */
 function runnerQui(
   conduite: (agentId: string) => Conduite,
   entrees: { forwardedProps?: unknown }[] = [],
+  messages: string[] = [],
 ) {
   return {
     run: (request: {
@@ -187,6 +192,10 @@ function runnerQui(
       subscribe(observer: Observer) {
         entrees.push(request.input);
         const agent = request.agent as FakeAgent;
+        const lu = agent.messages.findLast(
+          (message) => message.role === "user",
+        );
+        messages.push(typeof lu?.content === "string" ? lu.content : "");
         conduite(agent.agentId ?? "")(agent, observer);
         return { unsubscribe: () => undefined };
       },
@@ -203,10 +212,18 @@ function banc(
     asksEveryStep?: boolean;
     deleted?: boolean;
     maintenant?: () => number;
+    monotone?: () => number;
     limites?: { consultationTimeoutMs: number; consultationMarginMs: number };
+    /** Escouade (#152) : un registre qui refuse d'écrire. */
+    registreEnPanne?: boolean;
+    /** Escouade (#854) : un retrait des demandes en cours qui lève. */
+    retraitEnPanne?: boolean;
   } = {},
 ) {
   const construits: Construit[] = [];
+  // Escouade (#152) : les lignes que les consultations écrivent au registre, et ce que lit chaque tour.
+  const lignes: AuditEventInput[] = [];
+  const messages: string[] = [];
   // Escouade (#562) : ce que chaque tour lancé dit à la porte d'admission.
   const admissions: Parameters<typeof serverTurnAdmission>[0][] = [];
   /** Ce que chaque tour lancé a reçu, ses `forwardedProps` compris. */
@@ -218,6 +235,7 @@ function banc(
   const runner = runnerQui(
     (agentId) => options.conduite?.(agentId) ?? repond,
     entrees,
+    messages,
   );
   const equipe =
     options.equipe === undefined ? equipeFactice() : options.equipe;
@@ -245,6 +263,7 @@ function banc(
     withdrawApprovals: async (_owner, runId, reason) => {
       retires.push(runId);
       raisons.push(reason);
+      if (options.retraitEnPanne) throw new Error("retrait impossible");
     },
     ...(options.asksEveryStep ? { asksEveryStep: async () => true } : {}),
     ...(options.deleted
@@ -259,11 +278,21 @@ function banc(
       ? {
           consultation: {
             equipes: equipe.equipes,
+            monotone: options.monotone,
             ...(options.maintenant ? { maintenant: options.maintenant } : {}),
             ...(options.limites ? { limites: options.limites } : {}),
+            registre: {
+              record: async (ligne: AuditEventInput) => {
+                if (options.registreEnPanne)
+                  throw new Error("registre indisponible");
+                lignes.push(ligne);
+              },
+            },
           },
         }
       : {}),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return {
     subagents,
@@ -274,6 +303,8 @@ function banc(
     retires,
     raisons,
     equipe,
+    lignes,
+    messages,
   };
 }
 
@@ -599,6 +630,219 @@ describe("le tour du collègue consulté", () => {
   });
 });
 
+const NAVIGATEUR: SubagentParent = {
+  ...PARENT,
+  initiator: { kind: "person" },
+  consultationTurnTimeoutMs: 10_000,
+};
+
+describe("l'attente des consultations du navigateur (#1180)", () => {
+  const reponse = (texte: string) => {
+    const resultat = lu(texte);
+    if (!("answer" in resultat)) throw new Error(texte);
+    return resultat.answer;
+  };
+
+  test("additionne les consultations successives, exclut les pauses, les refus et les copies du demandeur", async () => {
+    let horloge = 0;
+    const { subagents, construits, lignes } = banc({
+      monotone: () => horloge,
+      conduite: (id) => (agent, observer) => {
+        horloge += id === CHEF ? 120_000 : 5_000;
+        repond(agent, observer);
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    await execute(outil, appel("inconnu"));
+    expect(reponse(await execute(outil, appel()))).toContain(CHEF);
+    const premiere = reponse(await execute(outil, appel("veille")));
+    expect(premiere).toContain("Réponse de veille.");
+    horloge += 200_000;
+    expect(reponse(await execute(outil, appel(CHEF)))).toContain(CHEF);
+    const seconde = lu(await execute(outil, appel("subventions")));
+    // Réponse arrivée pile à la limite, avant le réveil du minuteur.
+    expect(seconde).toMatchObject({
+      error: echecs.attenteEpuisee("Subventions").modele,
+    });
+    expect(seconde).not.toHaveProperty("answer");
+    expect(seconde.personne).not.toContain("minutes");
+    expect(await execute(outil, appel("veille"))).toBe(
+      refusEcrit(echecs.attenteEpuisee("Veille")),
+    );
+    expect(construits).toHaveLength(4);
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual([
+      undefined,
+      "timeout",
+    ]);
+    // Un nouveau tour du même fil et un autre compte ont chacun leur compteur.
+    for (const parent of [
+      { ...NAVIGATEUR, runId: "reprise" },
+      { ...NAVIGATEUR, actorId: "autre" },
+      PARENT,
+    ]) {
+      const reprise = subagents.toolForRun(parent);
+      expect(reponse(await execute(reprise, appel("veille")))).toContain(
+        "Réponse de veille.",
+      );
+    }
+  });
+
+  test("deux consultations qui se chevauchent ne comptent qu'une fois, le registre conserve leurs durées", async () => {
+    let horloge = 0;
+    const enCours = Promise.withResolvers<() => void>();
+    const { subagents, lignes } = banc({
+      monotone: () => horloge,
+      maintenant: () => horloge,
+      conduite: (id) => (agent, observer) => {
+        if (id === "veille") enCours.resolve(() => repond(agent, observer));
+        else {
+          horloge += 5_000;
+          repond(agent, observer);
+        }
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    const premiere = execute(outil, appel("veille"));
+    const terminer = await enCours.promise;
+    horloge = 2_000;
+    expect(reponse(await execute(outil, appel("subventions")))).toContain(
+      "subventions",
+    );
+    horloge = 8_000;
+    terminer();
+    expect(reponse(await premiere)).toContain("veille");
+    expect(lignes.map((ligne) => ligne.payload.durationMs)).toEqual([
+      5_000, 8_000,
+    ]);
+    // Il reste deux secondes, bien que chaque consultation ait sa propre consommation.
+    expect(lu(await execute(outil, appel("subventions")))).toMatchObject({
+      error: echecs.attenteEpuisee("Subventions").modele,
+    });
+    expect(lignes).toHaveLength(3);
+  });
+
+  test("coupe ensemble les consultations en vol et refuse la suivante avant admission, même si les fournisseurs ignorent l'arrêt", async () => {
+    let horloge = 0;
+    const pretes = Promise.withResolvers<void>();
+    const terminaisons: (() => void)[] = [];
+    let arrets = 0;
+    const { subagents, admissions, lignes, retires } = banc({
+      monotone: () => horloge,
+      conduite: () => (agent, observer) => {
+        agent.onAbort = () => {
+          arrets += 1;
+        };
+        terminaisons.push(() => repond(agent, observer));
+        if (terminaisons.length === 2) pretes.resolve();
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    const resultats = Promise.all(
+      ["veille", "subventions"].map((id) => execute(outil, appel(id))),
+    );
+    await pretes.promise;
+    horloge = 10_001;
+    expect(await execute(outil, appel("veille"))).toBe(
+      refusEcrit(echecs.attenteEpuisee("Veille")),
+    );
+    expect(admissions).toHaveLength(2);
+    for (const resultat of await resultats) {
+      expect(lu(resultat)).toMatchObject({
+        error: expect.stringContaining("délai commun"),
+      });
+      expect(resultat).not.toContain("Réponse de");
+    }
+    expect(arrets).toBe(2);
+    expect(retires).toHaveLength(2);
+    for (const terminer of terminaisons) terminer();
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual([
+      "timeout",
+      "timeout",
+    ]);
+  });
+
+  test("l'expiration pendant la préparation empêche le départ du modèle", async () => {
+    let horloge = 0;
+    const { subagents, entrees } = banc({
+      monotone: () => horloge,
+      construction: async () => {
+        horloge += 10_000;
+      },
+    });
+    const resultat = lu(
+      await execute(subagents.toolForRun(NAVIGATEUR), appel("veille")),
+    );
+    expect(resultat).toMatchObject({
+      error: echecs.attenteEpuisee("Veille").modele,
+    });
+    expect(entrees).toHaveLength(0);
+  });
+
+  test("l'arrêt de la personne garde la priorité à la limite de durée", async () => {
+    let horloge = 0;
+    const arret = new AbortController();
+    const { subagents, lignes } = banc({
+      monotone: () => horloge,
+      conduite: () => (agent, observer) => {
+        sArreteQuandOnLArrete(agent, observer);
+        horloge = 10_000;
+        arret.abort();
+      },
+    });
+    await expect(
+      Promise.resolve(
+        subagents.toolForRun(NAVIGATEUR).execute(appel("veille"), {
+          toolCallId: "appel-arrete",
+          signal: arret.signal,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(lignes.map((ligne) => ligne.payload.reason)).toEqual(["stopped"]);
+  });
+
+  test("une réponse après le délai individuel plus court est écartée, sans fermer les consultations", async () => {
+    let horloge = 0;
+    const { subagents } = banc({
+      monotone: () => horloge,
+      limites: { consultationTimeoutMs: 2_000, consultationMarginMs: 1_000 },
+      conduite: (id) => (agent, observer) => {
+        if (id === "veille") horloge += 3_000;
+        repond(agent, observer);
+      },
+    });
+    const outil = subagents.toolForRun(NAVIGATEUR);
+    expect(lu(await execute(outil, appel("veille")))).toMatchObject({
+      error: echecs.delai("Veille", false).modele,
+    });
+    expect(reponse(await execute(outil, appel("subventions")))).toContain(
+      "subventions",
+    );
+  });
+
+  test("le délai individuel reste applicable et le réveil commun suffit à stopper un flux silencieux", async () => {
+    for (const commun of [true, false]) {
+      const { subagents, lignes } = banc({
+        conduite: () => sArreteQuandOnLArrete,
+        limites: {
+          consultationTimeoutMs: commun ? 60_000 : 80,
+          consultationMarginMs: 1_000,
+        },
+      });
+      const outil = subagents.toolForRun({
+        ...NAVIGATEUR,
+        consultationTurnTimeoutMs: commun ? 80 : 60_000,
+      });
+      const resultat = lu(await execute(outil, appel("veille")));
+      expect(resultat).toMatchObject({
+        error: commun
+          ? echecs.attenteEpuisee("Veille").modele
+          : echecs.delai("Veille", false).modele,
+      });
+      expect(lignes[0]?.payload.reason).toBe("timeout");
+    }
+  });
+});
+
 describe("le délai d'une consultation", () => {
   test("moins de 60 s avant l'échéance du chef, la consultation est refusée et rien n'est lancé", async () => {
     const maintenant = 1_000_000;
@@ -803,6 +1047,336 @@ describe("une consultation qui n'aboutit pas", () => {
     expect(raisons).toEqual([echecs.demandeRetiree("Subventions")]);
     expect(raisons[0]).toContain("« Demander à Subventions »");
     expect(raisons).not.toContain(SUBAGENT_HANDED_BACK);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#152) : ce que lit le collègue consulté, et la ligne que chaque consultation lancée
+ * écrit au registre quand elle finit (spec 01, §2 et §5).
+ * ---------------------------------------------------------------------------------------------- */
+
+describe("ce que lit le collègue consulté", () => {
+  test("ses consignes en français, avec le nom du collègue qui consulte, à la place du cadrage d'un sous-agent", async () => {
+    const { subagents, messages } = banc();
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    // Lancé hors d'une conversation, il hérite du contenu tiers, comme un sous-agent.
+    expect(messages).toEqual([
+      messageDeConsultation({
+        chef: "Chef d'équipe",
+        tache: "Quels dispositifs ?",
+        reponse: "Une liste avec les sources.",
+        herite: true,
+      }),
+    ]);
+    expect(messages[0]).toStartWith(
+      "Chef d'équipe, un collègue IA, te consulte.",
+    );
+    expect(messages[0]).not.toContain("You are a subagent");
+  });
+
+  test("sans la phrase de l'héritage quand la conversation qui consulte n'a rien lu de tiers", async () => {
+    const { subagents, messages } = banc();
+    await withApprovalContext(
+      {
+        runId: "run-du-chef",
+        threadId: PARENT_THREAD,
+        toolCallId: "appel-1",
+        toolName: SUBAGENT_TOOL,
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: {},
+      },
+      () => execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(messages).toEqual([
+      messageDeConsultation({
+        chef: "Chef d'équipe",
+        tache: "Quels dispositifs ?",
+        reponse: "Une liste avec les sources.",
+        herite: false,
+      }),
+    ]);
+  });
+
+  test("un sous-agent garde son cadrage", async () => {
+    const { subagents, messages } = banc();
+    await execute(subagents.toolForRun(PARENT), appel());
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toStartWith("You are a subagent");
+    expect(messages[0]).not.toContain("te consulte");
+  });
+});
+
+describe("la consultation au registre", () => {
+  const TACHE =
+    "Quels dispositifs ? Le dossier de Mme Durand, 12 rue des Lilas.";
+
+  test("rendue : agent.consulted, sur le spécialiste, avec le collègue qui consulte et la longueur de la tâche seule", async () => {
+    let horloge = 1_000;
+    const { subagents, lignes } = banc({
+      maintenant: () => horloge,
+      conduite: () => (agent, observer) => {
+        horloge += 2_500;
+        repond(agent, observer);
+      },
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions", TACHE));
+    expect(lignes).toEqual([
+      {
+        eventType: "agent.consulted",
+        targetType: "agent",
+        targetId: "subventions",
+        actorUserId: PERSONNE,
+        initiator: PARENT.initiator,
+        payload: {
+          bot: CHEF,
+          from: CHEF,
+          to: "subventions",
+          run: "run-du-chef",
+          characters: `${TACHE}\n\nUne liste avec les sources.`.length,
+          durationMs: 2_500,
+          steps: 0,
+        },
+      },
+    ]);
+    // Ni la tâche, ni la réponse (#560, #631).
+    expect(JSON.stringify(lignes)).not.toContain("Durand");
+    expect(JSON.stringify(lignes)).not.toContain("Réponse de");
+  });
+
+  test("porte la chaîne de la demande qui la lance", async () => {
+    const { subagents, lignes } = banc();
+    const chaine = crypto.randomUUID();
+    await withApprovalContext(
+      {
+        runId: "run-du-chef",
+        threadId: PARENT_THREAD,
+        toolCallId: "appel-1",
+        toolName: SUBAGENT_TOOL,
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: { [CHAINE_PROP]: chaine },
+      },
+      () => execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]?.payload.chaine).toBe(chaine);
+  });
+
+  test("délai dépassé : agent.consultation_failed, raison timeout", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => sArreteQuandOnLArrete,
+      limites: { consultationTimeoutMs: 80, consultationMarginMs: 1_000 },
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      eventType: "agent.consultation_failed",
+      targetId: "subventions",
+      payload: { from: CHEF, to: "subventions", reason: "timeout" },
+    });
+  });
+
+  test("refus du fournisseur pour quota : raison quota", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => (_agent, observer) =>
+        observer.error(
+          Object.assign(new Error("Rate limit reached for gpt-5.5"), {
+            name: "AI_APICallError",
+            statusCode: 429,
+          }),
+        ),
+    });
+    await execute(subagents.toolForRun(PARENT), appel("veille"));
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "quota"]]);
+  });
+
+  test("toute autre erreur : raison error, sans son message", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => (_agent, observer) =>
+        observer.error(new Error("socket hang up chez Mme Durand")),
+    });
+    await execute(subagents.toolForRun(PARENT), appel("veille"));
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "error"]]);
+    expect(JSON.stringify(lignes)).not.toContain("socket");
+  });
+
+  /** Le tour lancé s'arrête avant une lecture à valider, qui attend la personne. */
+  const arreteAvantUneLecture: Conduite = (agent, observer) => {
+    agent.pendingInterrupts = [
+      {
+        id: "interrupt-1",
+        metadata: {
+          [OPENBOT_WAITING_METADATA]: {
+            kind: "approval",
+            requestId: "demande-1",
+            message: "This action is waiting for your approval.",
+            continuation: {
+              toolName: "mcp__notion__notion-fetch",
+              args: { id: "page-de-mme-durand" },
+            },
+          },
+        },
+        // biome-ignore lint/suspicious/noExplicitAny: seule la métadonnée compte ici.
+      } as any,
+    ];
+    observer.complete();
+  };
+
+  test("la validation est retirée sans reprise, même quand l'expiration masque la suspension", async () => {
+    for (const expiration of [false, true]) {
+      let horloge = 0;
+      const { subagents, lignes, retires } = banc({
+        monotone: () => horloge,
+        conduite: () => (agent, observer) => {
+          if (expiration) horloge = 10_000;
+          arreteAvantUneLecture(agent, observer);
+        },
+      });
+      const outil = subagents.toolForRun(NAVIGATEUR);
+      const resultat = lu(await execute(outil, appel("veille")));
+      expect(lignes[0]?.payload.reason).toBe(
+        expiration ? "timeout" : "approval_needed",
+      );
+      expect(retires).toHaveLength(1);
+      if (expiration) {
+        expect(resultat).not.toHaveProperty("handedBack");
+        expect(JSON.stringify(resultat)).not.toContain("durand");
+      } else
+        expect(resultat).toMatchObject({
+          handedBack: { tool: "mcp__notion__notion-fetch" },
+        });
+    }
+  });
+
+  test("arrêtée avant une lecture à valider : raison approval_needed, avec l'outil", async () => {
+    const { subagents, lignes } = banc({
+      conduite: () => arreteAvantUneLecture,
+    });
+    await execute(subagents.toolForRun(PARENT), appel("subventions"));
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      eventType: "agent.consultation_failed",
+      payload: {
+        to: "subventions",
+        reason: "approval_needed",
+        tool: "mcp__notion__notion-fetch",
+      },
+    });
+    // Les arguments de la lecture restent hors du registre.
+    expect(JSON.stringify(lignes)).not.toContain("durand");
+  });
+
+  // Escouade (#854) : la ligne s'écrit avant le retrait des demandes en cours.
+  test("arrêtée avant une lecture à valider : un retrait qui lève ne lui retire pas sa ligne", async () => {
+    const { subagents, lignes, retires } = banc({
+      conduite: () => arreteAvantUneLecture,
+      retraitEnPanne: true,
+    });
+    await expect(
+      execute(subagents.toolForRun(PARENT), appel("subventions")),
+    ).rejects.toThrow("retrait impossible");
+    expect(retires).toHaveLength(1);
+    expect(
+      lignes.map((ligne) => [
+        ligne.eventType,
+        ligne.payload.reason,
+        ligne.payload.tool,
+      ]),
+    ).toEqual([
+      [
+        "agent.consultation_failed",
+        "approval_needed",
+        "mcp__notion__notion-fetch",
+      ],
+    ]);
+  });
+
+  test("arrêtée avec le tour qui consulte : raison stopped", async () => {
+    const { subagents, lignes, entrees } = banc({
+      conduite: () => sArreteQuandOnLArrete,
+    });
+    const arret = new AbortController();
+    const appelEnCours = Promise.resolve(
+      subagents.toolForRun(PARENT).execute(appel("subventions"), {
+        toolCallId: "appel-arrete",
+        signal: arret.signal,
+      }),
+    ).then(
+      () => "rendu",
+      () => "arrêté",
+    );
+    while (entrees.length === 0) await Bun.sleep(5);
+    arret.abort();
+    expect(await appelEnCours).toBe("arrêté");
+    expect(
+      lignes.map((ligne) => [ligne.eventType, ligne.payload.reason]),
+    ).toEqual([["agent.consultation_failed", "stopped"]]);
+  });
+
+  test("une consultation refusée avant de partir n'écrit rien", async () => {
+    const equipe = equipeFactice({
+      membres: [SUBVENTIONS, { ...VEILLE, distant: true }],
+    });
+    const { subagents, lignes } = banc({ equipe });
+    const outil = subagents.toolForRun(PARENT);
+    // Distant, puis hors de l'équipe.
+    await execute(outil, appel("veille"));
+    await execute(outil, appel("inconnu"));
+    expect(lignes).toEqual([]);
+  });
+
+  /*
+   * Escouade (#854) : la garde `!collegue` de la ligne, tenue seule. Le registre est câblé : sans
+   * elle, un sous-agent écrirait une ligne, ou échouerait, ou journaliserait une écriture manquée.
+   */
+  test("un sous-agent n'écrit rien, rend sa réponse et ne journalise aucune écriture manquée", async () => {
+    const journal = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { subagents, lignes } = banc();
+      const outil = subagents.toolForRun(PARENT);
+      expect(lu(await execute(outil, appel()))).toEqual({
+        answer: "Réponse de chef-equipe.",
+        threadId: expect.any(String),
+        steps: 0,
+      } as unknown as SubagentResult);
+      // Arrêté avant une lecture à valider, il rend l'action à faire, sans ligne non plus.
+      const arrete = banc({ conduite: () => arreteAvantUneLecture });
+      expect(
+        lu(await execute(arrete.subagents.toolForRun(PARENT), appel())),
+      ).toMatchObject({
+        handedBack: { tool: "mcp__notion__notion-fetch" },
+        next: expect.stringContaining("call that tool yourself"),
+      });
+      expect([...lignes, ...arrete.lignes]).toEqual([]);
+      expect(
+        journal.mock.calls.filter((appelDuJournal) =>
+          String(appelDuJournal[0]).includes("consultation-audit-error"),
+        ),
+      ).toEqual([]);
+    } finally {
+      journal.mockRestore();
+    }
+  });
+
+  test("un registre qui n'écrit pas ne change pas ce que reçoit le collègue qui consulte", async () => {
+    const attendu = lu(
+      await execute(banc().subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    const { subagents, lignes } = banc({ registreEnPanne: true });
+    const recu = lu(
+      await execute(subagents.toolForRun(PARENT), appel("subventions")),
+    );
+    expect(lignes).toEqual([]);
+    expect({ ...recu, threadId: "" }).toEqual({ ...attendu, threadId: "" });
   });
 });
 

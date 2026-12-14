@@ -482,8 +482,10 @@ beforeEach(() => {
   sessionStorage.clear();
   queryClient.clear();
   // This deployment draws interfaces its Bots write, so the browser offers them the tool.
+  // Escouade (#490) : en HTML aussi (`generateSandboxedUi`), sous son propre interrupteur.
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
+    generativeHtml: true,
     localEvaluation: false,
     edition: "team",
     transcription: false,

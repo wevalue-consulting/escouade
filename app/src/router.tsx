@@ -1,8 +1,12 @@
 import { createRouter } from "@tanstack/react-router";
+import { listenBeforeRouter } from "./lib/draft-navigation";
+import { followScreenChanges } from "./lib/screen-focus";
+import { screenPassage } from "./lib/screen-passage";
 import { parseSearchText } from "./lib/search-text";
 import type { RouterContext } from "./router-context";
 import { routeTree } from "./routeTree.gen";
 
+listenBeforeRouter();
 export const router = createRouter({
   routeTree,
   context: {} as RouterContext,
@@ -12,7 +16,18 @@ export const router = createRouter({
    * which needs what arrives to be something that text can be recovered from.
    */
   parseSearch: parseSearchText,
+  /*
+   * Escouade (#536) : d'un écran à l'autre, un fondu croisé court, quand le chemin change et que le
+   * système ne demande pas de réduire les animations. Voir `screenPassage`.
+   */
+  defaultViewTransition: screenPassage(),
 });
+
+/*
+ * Escouade (#832) : d'un écran à l'autre, le focus va au titre du nouvel écran, qu'un lecteur d'écran
+ * annonce. Voir `followScreenChanges`.
+ */
+followScreenChanges(router);
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -27,7 +27,7 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
-import { approvalFields } from "../src/delivery/opentag";
+import { approvalFields, shownWholeInChat } from "../src/delivery/opentag";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
@@ -128,12 +128,14 @@ const CONFIGURATION = fake.environment();
 const tokenUrls: string[] = [];
 
 const approvals = createApprovalStore(database);
-const service = createApprovalService(approvals);
-/** Les demandes que ce fichier a fait valider : chacune a mis une reprise en file (#327). */
-const validees: string[] = [];
+const service = createApprovalService(approvals, undefined, undefined, {
+  docsOrigin: fake.docsOrigin,
+});
+/** Les demandes que ce fichier a fait trancher : chacune a mis une reprise en file (#327). */
+const decisions: string[] = [];
 async function autoriserUneFois(owner: string, id: string) {
   const decided = await service.decide(owner, id, "allow_once");
-  validees.push(id);
+  decisions.push(id);
   return decided;
 }
 
@@ -359,7 +361,7 @@ afterAll(async () => {
     await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
   }
   /*
-   * Chaque « Autoriser une fois » met en file une reprise (`approval.resume`), que ce fichier fait
+   * Chaque décision met en file une reprise (`approval.resume`), que ce fichier fait
    * lui-même par `service.resume` : la file garderait des éléments qui ne mènent plus à rien, et
    * qu'une autre suite prendrait avant les siens (#327, comme Fichiers dans la PR 318). Ce qui reste
    * est relu par les demandes du fichier, avant que la suppression des personnes ne les emporte.
@@ -388,7 +390,7 @@ afterAll(async () => {
   fake.stop();
   // La base voit les décisions que le fichier a prises, chacune a mis sa reprise en file (la
   // dernière vérification porte donc sur quelque chose), et aucune n'y reste.
-  expect(tranchees).toEqual([...validees].sort());
+  expect(tranchees).toEqual([...decisions].sort());
   expect(retirees).toEqual([]);
   expect(enFile).toEqual(tranchees);
   expect(laissees).toEqual([]);
@@ -568,6 +570,13 @@ describe("créer un document passe par la personne, à chaque fois", () => {
       continue: async () => undefined,
     });
     expect(fake.created).toHaveLength(1);
+    // #1282. Même après un succès sur le service configuré, la carte porte
+    // l'ancienne adresse du catalogue. Elle ne peut pas certifier un lien.
+    const receipt = (await service.inbox(aliceId)).requests.find(
+      (row) => row.id === request.id,
+    );
+    expect(receipt?.status).toBe("completed");
+    expect(receipt?.action).not.toHaveProperty("docsOrigin");
     expect(fake.created[0]).toMatchObject({
       owner: "alice",
       title: "Compte rendu Pivot.md",
@@ -615,7 +624,7 @@ describe("créer un document passe par la personne, à chaque fois", () => {
   test("sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {
     const continuation = inConversation("create_document", {
       title: "Relevé caché",
-      content: `${"x".repeat(1990)} token: [Ouvrir](https://phish.example)`,
+      content: `${"x".repeat(2_001)} token: [Ouvrir](https://phish.example)`,
       parentId: ALICE_NOTE,
     });
     const before = {
@@ -682,9 +691,11 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
         (row.payload as { refusal?: string }).refusal === refusal,
     ).length;
 
-  test("une lecture du parent avant la carte, puis la carte porte son titre, ici et dans Slack", async () => {
+  test("#1284 · le texte intégral et le parent relus dans Escouade sont ceux de la création", async () => {
+    const content = `${SUMMARY.content}\n${"Échange en séance.\n".repeat(120)}Fin — réservé à Idriss et Paul.`;
     const continuation = inConversation("create_document", {
       ...SUMMARY,
+      content,
       parentId: SHARED_PARENT,
     });
     const before = {
@@ -707,12 +718,24 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     // Le titre à côté de l'identifiant, puis qui le voit : trois personnes, et le lien.
     expect(request.action.args).toEqual({
       ...SUMMARY,
+      content,
       parentId: SHARED_PARENT,
       parentTitle: "Comptes rendus de la direction",
       parentAccess:
         "Visible de 3 accès nommés (personnes ou équipes), et de toute personne connectée qui a le lien.",
     });
-    // La carte de Slack ou Teams porte la même ligne.
+    const card = async () =>
+      (await service.inbox(aliceId)).requests.find(
+        (row) => row.id === request.id,
+      )?.action;
+    const pending = await card();
+    expect(pending?.args).toEqual(request.action.args);
+    // Comme pour le reçu, l’ancienne adresse en base ne certifie aucun lien.
+    expect(pending).not.toHaveProperty("suiteDestinationUrl");
+    // Slack et Teams peuvent nommer le parent, mais pas faire valider un texte coupé.
+    expect(shownWholeInChat(request.action.args, request.action.toolRef)).toBe(
+      false,
+    );
     expect(approvalFields(approvalPreview(request.action.args))).toContainEqual(
       {
         label: "Parent title",
@@ -728,6 +751,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
       "approved",
     );
+    expect((await card())?.args).toEqual(approvalPreview(request.action.args));
     await service.resume(aliceId, request.id, {
       validate: (action) =>
         service.validateReentry(action, () =>
@@ -741,7 +765,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     expect(fake.created[1]).toMatchObject({
       owner: "alice",
       parentId: SHARED_PARENT,
-      content: SUMMARY.content,
+      content,
     });
     /*
      * La reprise vérifie l'appel (une lecture), puis l'exécute (une lecture, puis la création). Le
@@ -765,6 +789,37 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       expect(JSON.stringify(row.payload)).not.toContain(
         "Comptes rendus de la direction",
       );
+  });
+
+  test("#1284 · refuser le long compte rendu ne crée rien, même à la reprise", async () => {
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      content: "x".repeat(2_001),
+      parentId: SHARED_PARENT,
+    });
+    const before = fake.created.length;
+    expect((await settled(callIn(aliceId, continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const request = await requestFor(continuation);
+    if (!request) throw new Error("Demande de création absente");
+    const denied = await service.decide(aliceId, request.id, "deny");
+    decisions.push(request.id);
+    expect(denied.status).toBe("denied");
+    const card = (await service.inbox(aliceId)).requests.find(
+      (row) => row.id === request.id,
+    );
+    expect(card?.action.args).toEqual(approvalPreview(request.action.args));
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () =>
+          callIn(aliceId, parseApprovalContinuation(action.continuation)),
+        ),
+      execute: (action) =>
+        callIn(aliceId, parseApprovalContinuation(action.continuation)),
+      continue: async () => undefined,
+    });
+    expect(fake.created).toHaveLength(before);
   });
 
   test("un parent illisible, inconnu ou fermé à la création est refusé avant la carte", async () => {

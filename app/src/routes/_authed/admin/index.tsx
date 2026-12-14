@@ -1,4 +1,5 @@
 import {
+  IconBooks,
   IconBrain,
   IconBuildingBank,
   IconChecks,
@@ -113,6 +114,16 @@ const SECTIONS: {
       "Configure the models, apps, skills, and UI components available to Bots.",
     ),
     items: [
+      // Escouade (#97) : le catalogue de collègues IA (spec 02 §2).
+      {
+        title: t("Catalogue", "Catalogue"),
+        description: t(
+          "Installez des collègues IA préparés pour l'administration, avec les droits et les règles d'action de leur fiche.",
+          "Install Bots prepared for public administration, with the grants and approval rules of their entry.",
+        ),
+        icon: IconBooks,
+        linkOptions: { to: "/admin/catalogue" },
+      },
       {
         title: t("Applications", "Plugins"),
         description: t(

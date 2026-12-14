@@ -217,8 +217,9 @@ test("a write the person denies is on the trail as refused, never as allowed or 
   const { approvalId } = (await pending.json()) as { approvalId: string };
 
   // Asked, and nothing attempted yet: no row may say the write was sent.
-  expect(typesAbout(await trailFor(bot), "refused.txt")).toEqual([
-    "approval.evaluated",
+  const beforeDecision = await trailFor(bot);
+  expect(beforeDecision).toMatchObject([
+    { eventType: "approval.evaluated", payload: { file: "refused.txt" } },
   ]);
 
   await post(`/${approvalId}/decision`, { decision: "deny" });
@@ -228,7 +229,13 @@ test("a write the person denies is on the trail as refused, never as allowed or 
   expect(written).toEqual([]);
 
   const rows = await trailFor(bot);
-  expect(typesAbout(rows, "refused.txt")).toEqual([
+  // La décision et le refus sont enregistrés dans la même transaction. Seule leur
+  // relation avec l'évaluation déjà observée a un sens dans le journal.
+  expect(rows).toContainEqual(beforeDecision[0]);
+  expect(
+    rows.every((row) => row.createdAt >= beforeDecision[0]!.createdAt),
+  ).toBe(true);
+  expect(typesAbout(rows, "refused.txt").sort()).toEqual([
     "approval.evaluated",
     "approval.person_decided",
     "computer.action_refused",

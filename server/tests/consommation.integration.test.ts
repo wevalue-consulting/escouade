@@ -30,10 +30,13 @@ import {
   REFUS_NON_MESURE,
   refusPlafond,
 } from "../src/consommation/budget";
-import { middlewareConsommation } from "../src/consommation/enregistrement";
+import {
+  lignesDeLExecution,
+  middlewareConsommation,
+} from "../src/consommation/enregistrement";
 import type { ReglesConsommation } from "../src/consommation/regles";
 import { routesConsommation } from "../src/consommation/routes";
-import { enregistrerExecution } from "../src/consommation/store";
+import { enregistrerExecution, jetonsDepuis } from "../src/consommation/store";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
@@ -506,6 +509,141 @@ describe("la règle de l'usage inconnu", () => {
 });
 
 describe("l'écran d'administration", () => {
+  test.each([
+    [100, 10, "après"],
+    [100, 10, "avant"],
+    [0, 0, "après"],
+    [0, 0, "avant"],
+  ] as const)(
+    "reprise sous le même identifiant (%i/%i, mesure %s la tentative inconnue) : minimum et plafond visibles",
+    async (inputTokens, outputTokens, ordre) => {
+      regles({ plafondJournalier: 100, usageInconnu: "autoriser" });
+      const lire = async () =>
+        (await commeAdmin.request("/api/admin/consommation")).json();
+      const avant = await lire();
+      const base = {
+        userId: agente.id,
+        agentId: integre,
+        runId: randomUUID(),
+        threadId: randomUUID(),
+      };
+      const tentatives = [
+        lignesDeLExecution(base, []),
+        lignesDeLExecution(base, [{ inputTokens, outputTokens }]),
+      ];
+      if (ordre === "avant") tentatives.reverse();
+      for (const lignes of tentatives)
+        await enregistrerExecution(database, lignes);
+      const apres = await lire();
+      for (const periode of ["jour", "mois"]) {
+        expect(apres[periode].executions - avant[periode].executions).toBe(1);
+        expect(apres[periode].partielles - avant[periode].partielles).toBe(1);
+        expect(apres[periode].inconnues - avant[periode].inconnues).toBe(0);
+        expect(apres[periode].jetonsEntree - avant[periode].jetonsEntree).toBe(
+          inputTokens,
+        );
+        expect(apres[periode].jetonsSortie - avant[periode].jetonsSortie).toBe(
+          outputTokens,
+        );
+      }
+      expect(apres.jour.auPlafond - avant.jour.auPlafond).toBe(
+        inputTokens + outputTokens >= 100 ? 1 : 0,
+      );
+    },
+  );
+
+  test("plusieurs modèles : chaque exécution est soit partiellement mesurée, soit sans mesure", async () => {
+    regles({ plafondJournalier: 100, usageInconnu: "autoriser" });
+    const lire = async () =>
+      (await (await commeAdmin.request("/api/admin/consommation")).json()).jour;
+    const avant = await lire();
+    const base = {
+      userId: agente.id,
+      agentId: distant,
+      runId: randomUUID(),
+      threadId: randomUUID(),
+    };
+    const detail = {
+      provider: "a",
+      model: "m2",
+      cachedInputTokens: 15,
+      reasoningTokens: 4,
+    };
+    const mixte = lignesDeLExecution(base, [
+      { provider: "a", model: "m1", inputTokens: 10, outputTokens: 20 },
+      detail,
+    ]);
+    const sansTotal = lignesDeLExecution({ ...base, runId: randomUUID() }, [
+      detail,
+      { provider: "a", model: "m3", cacheWriteInputTokens: 0 },
+    ]);
+    expect(mixte[1]).toMatchObject({
+      modele: "m2",
+      mesure: "inconnu",
+      jetonsCacheLu: 15,
+      jetonsRaisonnement: 4,
+      jetonsEntree: null,
+      jetonsSortie: null,
+    });
+    expect(
+      sansTotal.map((l) => [l.modele, l.jetonsCacheLu ?? l.jetonsCacheEcrit]),
+    ).toEqual([
+      ["m2", 15],
+      ["m3", 0],
+    ]);
+    await enregistrerExecution(database, [...mixte, ...sansTotal]);
+    const apres = await lire();
+    expect(apres.executions - avant.executions).toBe(2);
+    expect(apres.partielles - avant.partielles).toBe(1);
+    expect(apres.inconnues - avant.inconnues).toBe(1);
+    expect(await jetonsDepuis(database, agente.id, new Date(0))).toBe(30);
+  });
+
+  test("un arrêt pendant une consultation compte le demandeur une seule fois et distingue la part inconnue", async () => {
+    regles({ plafondJournalier: 110, usageInconnu: "autoriser" });
+    const lire = async () =>
+      (await (await commeAdmin.request("/api/admin/consommation")).json()).jour;
+    const avant = await lire();
+    const base = {
+      userId: agente.id,
+      runId: randomUUID(),
+      threadId: randomUUID(),
+    };
+    await enregistrerExecution(database, [
+      {
+        ...base,
+        agentId: integre,
+        mesure: "mesure",
+        fournisseur: "simule",
+        modele: "m",
+        jetonsEntree: 100,
+        jetonsSortie: 10,
+        mesurePartielle: true,
+        jetonsCacheLu: 20,
+        jetonsCacheEcrit: 3,
+        jetonsRaisonnement: 4,
+      },
+      {
+        ...base,
+        threadId: randomUUID(),
+        agentId: distant,
+        mesure: "inconnu",
+        fournisseur: null,
+        modele: null,
+        jetonsEntree: null,
+        jetonsSortie: null,
+      },
+    ]);
+    const apres = await lire();
+    expect(apres.executions - avant.executions).toBe(2);
+    expect(apres.partielles - avant.partielles).toBe(1);
+    expect(apres.inconnues - avant.inconnues).toBe(1);
+    expect(apres.jetonsEntree - avant.jetonsEntree).toBe(100);
+    expect(apres.jetonsSortie - avant.jetonsSortie).toBe(10);
+    expect(await jetonsDepuis(database, agente.id, new Date(0))).toBe(110);
+    expect((await tour(commeAgente, integre)).status).toBe(403);
+  });
+
   test("des totaux et le plafond, rien par personne, pour un administrateur seulement", async () => {
     regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
     await consommer(agente.id, 900, 100);

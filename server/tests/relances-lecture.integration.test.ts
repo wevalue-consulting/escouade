@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import type { ApprovalGate } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -33,23 +34,28 @@ const APP = `${prefix}-app`;
 const BOT = `${prefix}-bot`;
 const ACTOR = `${prefix}-person`;
 const TOOL = "lire_document";
+const ECRIRE = "ajouter_note";
 
-/** Ce que le fournisseur fait pendant chaque appel, avant de répondre : rien, ou l'arrêter. */
-let pendantLaLecture: () => void = () => {};
+/** Ce que le fournisseur fait pendant l'appel, avant de répondre. */
+let chezLeFournisseur: () => void = () => {};
 let appelsAuFournisseur = 0;
-const plugins = createPluginStore({
-  brokerProvider: "composio",
-  database,
-  auditStore: createAuditStore(database),
-  credentials: createCredentialStore(database),
-  encryptionKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-  callVendor: async () => {
-    appelsAuFournisseur++;
-    pendantLaLecture();
-    return { text: "The request timed out.", isError: true };
-  },
-});
+const magasin = (approvalGate?: ApprovalGate) =>
+  createPluginStore({
+    approvalGate,
+    brokerProvider: "composio",
+    database,
+    auditStore: createAuditStore(database),
+    credentials: createCredentialStore(database),
+    encryptionKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    callVendor: async () => {
+      appelsAuFournisseur++;
+      chezLeFournisseur();
+      return { text: "The request timed out.", isError: true };
+    },
+  });
+
+const plugins = magasin();
 
 beforeAll(async () => {
   await database.insert(mcpServers).values({
@@ -66,9 +72,19 @@ beforeAll(async () => {
     inputSchema: {},
     effect: "read",
   });
+  await database.insert(mcpTools).values({
+    serverId: APP,
+    name: ECRIRE,
+    vendorName: ECRIRE,
+    inputSchema: {},
+    effect: "write",
+  });
   await database
     .insert(agents)
     .values({ id: BOT, name: BOT, type: "built_in", configuration: {} });
+  await database
+    .insert(pluginGrants)
+    .values({ kind: "mcp", ref: `${APP}/${ECRIRE}`, agentId: BOT });
   await database
     .insert(pluginGrants)
     .values({ kind: "mcp", ref: `${APP}/${TOOL}`, agentId: BOT });
@@ -106,7 +122,7 @@ const echecsAuRegistre = async () =>
 describe("les relances d'une lecture, par le magasin (#350)", () => {
   test("sans arrêt : une panne passagère est relancée, trois essais en tout", async () => {
     appelsAuFournisseur = 0;
-    pendantLaLecture = () => {};
+    chezLeFournisseur = () => {};
     const avant = await echecsAuRegistre();
     const lu = await lire(new AbortController().signal);
     expect(lu.isError).toBe(true);
@@ -117,7 +133,7 @@ describe("les relances d'une lecture, par le magasin (#350)", () => {
   test("l'appel arrêté pendant la lecture : le magasin ne la relance pas, et le registre garde l'échec", async () => {
     appelsAuFournisseur = 0;
     const stop = new AbortController();
-    pendantLaLecture = () => stop.abort();
+    chezLeFournisseur = () => stop.abort();
     const avant = await echecsAuRegistre();
     const lu = await lire(stop.signal);
     expect(lu).toEqual({ text: "The request timed out.", isError: true });
@@ -125,4 +141,67 @@ describe("les relances d'une lecture, par le magasin (#350)", () => {
     expect(appelsAuFournisseur).toBe(1);
     expect(await echecsAuRegistre()).toBe(avant + 1);
   });
+});
+
+describe("#1044 : arrêt avant l'envoi au connecteur", () => {
+  for (const moment of [
+    "avant l'accord",
+    "pendant l'accord",
+    "chez le fournisseur",
+  ]) {
+    test(moment, async () => {
+      appelsAuFournisseur = 0;
+      const stop = new AbortController();
+      let accords = 0;
+      const avant = await echecsAuRegistre();
+      chezLeFournisseur = () => stop.abort();
+      const clotures: unknown[] = [];
+      const avecValidation = magasin(async () => {
+        if (moment === "avant l'accord") stop.abort();
+        return {
+          complete: async (reponse) => {
+            clotures.push(reponse);
+          },
+        };
+      });
+      const resultat = await avecValidation.callTool({
+        ref: `${APP}/${ECRIRE}`,
+        args: {},
+        botId: BOT,
+        actorId: ACTOR,
+        signal: stop.signal,
+        beforeVendorCall: async () => {
+          accords++;
+          if (moment === "pendant l'accord") stop.abort();
+        },
+      });
+      const partie = moment === "chez le fournisseur";
+      expect(appelsAuFournisseur).toBe(partie ? 1 : 0);
+      expect(accords).toBe(moment === "avant l'accord" ? 0 : 1);
+      expect(clotures).toEqual([resultat]);
+      expect(resultat.isError).toBe(true);
+      expect(resultat.text).toContain(partie ? "timed out" : "arrêté");
+      expect(await echecsAuRegistre()).toBe(avant + 1);
+    });
+  }
+});
+
+test("#1044 : une écriture déjà faite et relue après arrêt garde sa réponse", async () => {
+  appelsAuFournisseur = 0;
+  const dejaFait = { text: "Note ajoutée.", isError: false };
+  const avecRelecture = magasin(async () => ({
+    replay: dejaFait,
+    complete: async () => {
+      throw new Error("validation déjà close");
+    },
+  }));
+  const resultat = await avecRelecture.callTool({
+    ref: `${APP}/${ECRIRE}`,
+    args: {},
+    botId: BOT,
+    actorId: ACTOR,
+    signal: AbortSignal.abort(),
+  });
+  expect(resultat).toEqual(dejaFait);
+  expect(appelsAuFournisseur).toBe(0);
 });

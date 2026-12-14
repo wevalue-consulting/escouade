@@ -15,6 +15,7 @@ import {
   workingGuidance,
 } from "@openbot/shared/bot-prompt";
 import { chaineDesProps } from "@openbot/shared/chaine";
+import { apiAddress } from "@openbot/shared/model-address";
 import {
   defaultModelFor,
   requiresResponsesApi,
@@ -36,6 +37,8 @@ import {
 } from "@openbot/toolkit/copilotkit/agents";
 import { firingChecklist } from "@openbot/toolkit/copilotkit/firing-checklist";
 import { UNATTENDED_STEPS } from "@openbot/toolkit/copilotkit/last-step";
+import type { ReactionsDuCollegue } from "@openbot/toolkit/copilotkit/reactions";
+import type { RemiseEntreDeuxPas } from "@openbot/toolkit/copilotkit/remise";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
@@ -57,6 +60,7 @@ import { attributeBotAnswers } from "./agents/bot-answers";
 import { withChatReasoning } from "./agents/chat-reasoning";
 import { isConsultationInitiator } from "./agents/consultation";
 import {
+  avecLaDescriptionPourConsulter,
   type Coequipier,
   consignesDuChef,
   equipeDuChef,
@@ -96,12 +100,15 @@ import {
   watchDecisionWaits,
 } from "./approvals/decision-waits";
 import type { AuditInitiator } from "./audit";
+import { consignesAjoutees } from "./catalogue/consignes";
 import {
   attachmentIdsIn,
+  aucunTelechargement,
   newInlineBudget,
   resolveAttachmentParts,
   type StoredAttachment,
 } from "./channels/attachment-parts";
+import { minutesAttachment } from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import type { DeploymentConfig } from "./config";
@@ -177,7 +184,30 @@ type RegisteredBuiltInAgent = {
   title?: string;
   /** What runs it, which for a Bot here is OpenBot (`frameworkOf`). Told with its name too. */
   framework?: string;
+  /**
+   * Escouade (#98, spec 02 §4) : la seconde couche des consignes d'un collègue installé depuis le
+   * catalogue, celle de l'administration (`configuration.addedInstructions`). La première est
+   * `systemPrompt`, la couche de la fiche. Absente pour tout autre collègue.
+   */
+  addedInstructions?: string;
 };
+
+/**
+ * Escouade (#98, spec 02 §4) : la section « rôle » d'un collègue qui tourne ici. Ses consignes (pour
+ * un collègue installé depuis le catalogue, celles de la fiche), puis, s'il y en a, les consignes
+ * ajoutées par l'administration avec leur phrase d'introduction (`catalogue/consignes.ts`), puis la
+ * portée du rôle. Un collègue sans seconde couche garde exactement la section d'avant.
+ */
+export function roleSection(
+  systemPrompt: string,
+  addedInstructions?: string,
+): string {
+  return [
+    systemPrompt,
+    ...(addedInstructions ? [consignesAjoutees(addedInstructions)] : []),
+    ROLE_SCOPE_GUIDANCE,
+  ].join("\n\n");
+}
 
 type RegisteredRemoteAgentFacts = {
   id: string;
@@ -428,6 +458,10 @@ function answersOwnRunsHere(
 }
 
 export type RuntimeModel = {
+  /** Silence du modèle intégré pendant les demandes explicites du navigateur (#1044). */
+  modelStallTimeoutMs?: number;
+  /** Temps cumulé des appels au modèle intégré dans un tour du navigateur (#1044). */
+  modelTurnTimeoutMs?: number;
   provider: "openai" | "anthropic";
   defaultModel: string;
   plan?: PlanModelConfig;
@@ -454,18 +488,30 @@ export type RuntimeModel = {
   keyRefusal?: string;
 };
 
-/** Optional desktop environment values may be present but blank; SDKs treat them as URLs. */
+/**
+ * Optional desktop environment values may be present but blank; SDKs treat them as URLs.
+ *
+ * Escouade (#486) : `ANTHROPIC_BASE_URL` et `GOOGLE_GENERATIVE_AI_BASE_URL` sont ramenées à
+ * l'adresse avec sa version par la règle partagée avec les harnais (`apiAddress`,
+ * `shared/model-address.ts`) : le SDK d'IA du runtime n'y ajoute que `/messages` ou `/models/…`.
+ * Écrite avec ou sans `/v1` (`/v1beta` pour Google), avec ou sans barre finale, la même valeur sert
+ * au serveur et à `agent-langgraph`.
+ */
 export function normalizeModelBaseUrls(
   environment: Record<string, string | undefined> = process.env,
 ): void {
-  for (const key of ["OPENAI_BASE_URL", "ANTHROPIC_BASE_URL"]) {
+  for (const key of [
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_BASE_URL",
+    "GOOGLE_GENERATIVE_AI_BASE_URL",
+  ]) {
     const value = environment[key]?.trim();
     if (!value) {
       delete environment[key];
     } else if (key === "ANTHROPIC_BASE_URL") {
-      // The SDK appends only /messages; match the selector's versioned-base contract.
-      const base = value.replace(/\/+$/, "");
-      environment[key] = /\/v\d+$/.test(base) ? base : `${base}/v1`;
+      environment[key] = apiAddress("anthropic", value).versioned;
+    } else if (key === "GOOGLE_GENERATIVE_AI_BASE_URL") {
+      environment[key] = apiAddress("google", value).versioned;
     } else {
       environment[key] = value;
     }
@@ -568,12 +614,16 @@ export function registeredAgentFromRow(
     const systemPrompt = configuration?.systemPrompt;
     const trimmedSystemPrompt =
       typeof systemPrompt === "string" ? systemPrompt.trim() : "";
+    // Escouade (#98) : la couche de l'administration, pour un collègue installé depuis le catalogue.
+    const added = configuration?.addedInstructions;
+    const addedInstructions = typeof added === "string" ? added.trim() : "";
     return trimmedSystemPrompt.length > 0
       ? {
           id: row.id,
           name: row.name,
           type: "built_in",
           systemPrompt: trimmedSystemPrompt,
+          ...(addedInstructions ? { addedInstructions } : {}),
           ...(row.title.trim() ? { title: row.title.trim() } : {}),
           framework: frameworkOf(row),
         }
@@ -892,7 +942,7 @@ export function builtInAgentConfiguration(
                 )),
             ...promptSection(
               "role",
-              `${agent.systemPrompt}\n\n${ROLE_SCOPE_GUIDANCE}`,
+              roleSection(agent.systemPrompt, agent.addedInstructions),
             ),
           ]),
       /*
@@ -950,6 +1000,12 @@ export function builtInAgentConfiguration(
       ...promptSection("picked_skill", pickedSkill),
     ].join("\n\n"),
     ...(planModel ? {} : { apiKey: apiKey ?? undefined }),
+    /*
+     * Escouade (#1008) : aucun fichier désigné par une adresse n'est téléchargé, ni confié au
+     * fournisseur. Le téléchargeur par défaut du runtime téléchargeait toute adresse publique. Le
+     * deuxième verrou, derrière `resolveAttachmentParts` : voir `aucunTelechargement`.
+     */
+    urlDownload: aucunTelechargement,
     // The run's thinking effort, when the person picked one the model takes. A plan's harness is
     // told through its own run instead (`planChoice`).
     ...(!planModel && effortProviderOptions(model)
@@ -1099,6 +1155,20 @@ export async function buildAgents(
    * tout run qui n'est pas celui de la personne (`estUnRunDeLaPersonne`, `agent-resolver.ts`).
    */
   loadPersonalSkills?: LoadPersonalSkills,
+  /**
+   * Escouade (#428) : les messages que la personne écrit pendant le tour, remis entre deux pas aux
+   * collègues IA intégrés (`toolkit/src/copilotkit/remise.ts`). Dernier, pour la raison positionnelle
+   * que donne `loadInstructions`. Absent : rien n'est remis, et un message attend la fin du tour, ce
+   * qui est la réponse pour un sous-agent et une consultation (`agent-resolver.ts`).
+   */
+  remise?: RemiseEntreDeuxPas,
+  /**
+   * Escouade (#429) : où chaque collègue IA intégré pose ses réactions sur les messages de la
+   * personne (`toolkit/src/copilotkit/reactions.ts`), par son identifiant. Dernier, pour la raison
+   * positionnelle que donne `loadInstructions`. Absent : l'outil des réactions n'est pas offert, ce
+   * qui est la réponse pour un sous-agent et une consultation (`agent-resolver.ts`).
+   */
+  reactions?: ReactionsPourLesCollegues,
 ): Promise<Record<string, AbstractAgent>> {
   let vendors: readonly string[] = [];
   try {
@@ -1183,6 +1253,8 @@ export async function buildAgents(
           botNames,
           loadApps,
           agent.type === "built_in" ? apprises : [],
+          remise,
+          reactions?.(agent.id),
         );
         if (loadPersonalMemory)
           built.use(new PersonalMemoryMiddleware(agent.id, loadPersonalMemory));
@@ -1240,7 +1312,14 @@ export type LoadPersonalSkills = () => Promise<readonly SelectableSkill[]>;
 export type LoadAttachment = ((
   id: string,
   threadId: string,
-) => Promise<StoredAttachment | null>) & { readonly reader: string };
+) => Promise<StoredAttachment | null>) & {
+  readonly reader: string;
+  firstTranscript?: (
+    threadId: string,
+    agentId: string,
+    id: string,
+  ) => Promise<boolean>;
+};
 
 /**
  * Records that these attachments went out in a message somebody sent.
@@ -1480,6 +1559,10 @@ async function buildAgent(
   loadApps?: LoadAppsForBot,
   /** Escouade : les compétences apprises de la personne, déjà lues. See {@link buildAgents}. */
   apprises: readonly SelectableSkill[] = [],
+  /** Escouade (#428) : les messages remis entre deux pas. See {@link buildAgents}. */
+  remise?: RemiseEntreDeuxPas,
+  /** Escouade (#429) : où ce collègue IA pose ses réactions. See {@link buildAgents}. */
+  reactions?: ReactionsDuCollegue,
 ): Promise<AbstractAgent> {
   if (agent.type === "unavailable") {
     return new UnavailableAgent(agent);
@@ -1750,8 +1833,8 @@ async function buildAgent(
    * what keeps a narrowed run from being told it holds something it was not offered.
    */
   const withTools = (
-    tools: GrantedTool[],
-    input?: RunAgentInput,
+    offered: GrantedTool[] | "minutes",
+    request?: RunAgentInput,
     signal?: AbortSignal,
     pinned?: ReadonlySet<string>,
     /** The model this run asked for and was allowed, or the deployment's. */
@@ -1763,14 +1846,24 @@ async function buildAgent(
     /** Escouade (#82) : les collègues qu'il peut consulter, pour la section `consultation`. */
     equipe?: readonly Coequipier[] | null,
   ) => {
+    const minutes = offered === "minutes";
+    const tools = minutes ? [] : offered;
+    const input = minutes && request ? { ...request, tools: [] } : request;
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
      * this configuration does not list but the provider is sent anyway: the client's tools when the
      * request is known, and the runtime's two.
+     *
+     * Escouade (#429) : et l'outil des réactions, que l'agent ajoute à sa configuration quand il a
+     * où les poser (`avecLaReaction`). Compté comme le compte `admitTools`, pour qu'un collègue IA
+     * juste à la limite passe par la recherche au lieu d'être refusé.
      */
     const waiting = planToolSearch(tools, {
       ...(pinned ? { pinned } : {}),
-      alsoSent: (input?.tools.length ?? 0) + RUNTIME_STATE_TOOLS.length,
+      alsoSent:
+        (input?.tools.length ?? 0) +
+        RUNTIME_STATE_TOOLS.length +
+        (reactions && !minutes ? 1 : 0),
     });
     const configuration = builtInAgentConfiguration(
       agent,
@@ -1778,7 +1871,7 @@ async function buildAgent(
       apiKey,
       tools,
       computerGuidance,
-      connectedVendors,
+      minutes ? [] : connectedVendors,
       standingInstructions,
       model.plan && input
         ? new PlanModel(
@@ -1794,7 +1887,7 @@ async function buildAgent(
       undefined,
       timeZone,
       pickedSkill,
-      apps,
+      minutes ? undefined : apps,
       {
         mode,
         /*
@@ -1816,6 +1909,18 @@ async function buildAgent(
       : new Set<string>();
     const admit = admitTools(held, runModel);
     return new BuiltInAgentWithSaneHistory(configuration, {
+      // Seul le navigateur passe holdsTools. Sa demande est marquée par le serveur,
+      // à la différence du titre du sujet et des suggestions que le runtime lance aussi.
+      ...(input &&
+      holdsTools?.(input) &&
+      (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ? {
+            silence: {
+              ms: runModel.modelStallTimeoutMs ?? 0,
+              totalMs: runModel.modelTurnTimeoutMs,
+            },
+          }
+        : {}),
       ...(unattended ? { unattended } : {}),
       /*
        * A provider's refusal is told in words, naming the provider, rather than as the SDK's text, a
@@ -1832,6 +1937,10 @@ async function buildAgent(
         ),
       ...(admit ? { admitTools: admit } : {}),
       ...(held.size > 0 ? { waiting: held } : {}),
+      // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
+      ...(remise ? { remise } : {}),
+      // Escouade (#429) : ses réactions sur les messages de la personne.
+      ...(minutes ? { answerOnly: true } : reactions ? { reactions } : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -1854,8 +1963,16 @@ async function buildAgent(
   };
 
   const whole = withTools(granted);
+  // #1303. L'onglet et la file du serveur peuvent lancer le même premier
+  // message. La file passe par l'admission des tours sans navigateur.
+  const checkDraft =
+    (apiKey || model.plan) &&
+    (holdsTools ? !initiator : initiator?.kind === "person")
+      ? loadAttachment?.firstTranscript
+      : undefined;
   // Even a small app grant may need search once the client's tools arrive with the run.
   if (
+    !checkDraft &&
     !pickedModel &&
     !narrowing &&
     !handoff &&
@@ -1888,6 +2005,21 @@ async function buildAgent(
        */
       if (holdsTools && !holdsTools(input))
         return withTools([], input, signal, undefined, runModel, timeZone);
+      // Ni sélection ni délégation. Une panne de la vérification interrompt le tour.
+      if (checkDraft) {
+        const id = minutesAttachment(input);
+        if (id && (await checkDraft(input.threadId, agent.id, id))) {
+          signal.throwIfAborted();
+          return withTools(
+            "minutes",
+            input,
+            signal,
+            undefined,
+            runModel,
+            timeZone,
+          );
+        }
+      }
       const pickedSkill = pickedSkillFor(input);
       const { offered, pinned } = narrowing
         ? await selectionFor(input, signal)
@@ -1914,10 +2046,19 @@ async function buildAgent(
       // Escouade (#82) : les collègues qu'il peut consulter, relus à chaque tour avec `run_subagent`.
       const equipe = await equipeDuChef(passing);
       signal.throwIfAborted();
-      const tools = passing.length > 0 ? [...offered, ...passing] : offered;
+      // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
+      const tools =
+        passing.length > 0
+          ? [...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]
+          : offered;
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
+        // Le délai appartient à ce tour. Ne pas le partager avec les autres clones de whole.
+        !(
+          holdsTools &&
+          (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ) &&
         runModel === model &&
         tools.length === granted.length &&
         passing.length === 0 &&
@@ -2888,6 +3029,10 @@ export async function resolveRuntimeAgents(
   loadApps?: LoadAppsForBot,
   /** Escouade : après `loadApps`, pour la même raison. See {@link buildAgents}. */
   loadPersonalSkills?: LoadPersonalSkills,
+  /** Escouade (#428) : après `loadPersonalSkills`, pour la même raison. See {@link buildAgents}. */
+  remise?: RemiseEntreDeuxPas,
+  /** Escouade (#429) : après `remise`, pour la même raison. See {@link buildAgents}. */
+  reactions?: ReactionsPourLesCollegues,
 ): Promise<Record<string, AbstractAgent>> {
   const all = await loadAgents();
   if (all.length === 0) {
@@ -2948,8 +3093,18 @@ export async function resolveRuntimeAgents(
     new Map(all.map((agent) => [agent.id, agent.name])),
     loadApps,
     loadPersonalSkills,
+    remise,
+    reactions,
   );
 }
+
+/**
+ * Escouade (#429) : où un collègue IA intégré pose ses réactions sur les messages de la personne, par
+ * l'identifiant du collègue IA (`toolkit/src/copilotkit/reactions.ts`, `channels/reactions.ts`).
+ */
+export type ReactionsPourLesCollegues = (
+  agentId: string,
+) => ReactionsDuCollegue;
 
 /**
  * The model the person picked for the conversation this run answers in, already checked against
@@ -3187,9 +3342,21 @@ export function createRequestAgents(
  *
  * The older A2UI middleware stays off either way: it streams A2UI 0.9 surfaces, and the browser no
  * longer registers the catalog that drew them.
+ *
+ * Escouade (#490) : l'interface écrite en HTML (`openGenerativeUI`, plus bas) suit son propre
+ * interrupteur, `generativeHtml`, et non celui des interfaces A2UI. Absente, le runtime n'annonce
+ * pas `openGenerativeUIEnabled` au navigateur (`/api/copilotkit/info`), qui ne dessine alors aucune
+ * interface en HTML.
  */
-export function generativeUiMiddlewares(enabled: boolean) {
-  return { generativeUI: enabled, a2ui: { enabled: false } } as const;
+export function generativeUiMiddlewares(config: {
+  generativeUi: boolean;
+  generativeHtml: boolean;
+}) {
+  return {
+    generativeUI: config.generativeUi,
+    a2ui: { enabled: false },
+    ...(config.generativeHtml ? { openGenerativeUI: true } : {}),
+  } as const;
 }
 
 /**
@@ -3214,7 +3381,11 @@ export function mountCopilotRuntime(
     basePath?: string;
     /** Le runner durable : les conversations dans la base du déploiement. */
     runner: PostgresAgentRunner;
-    onRunBusy?: (input: { threadId: string; busy: boolean }) => void;
+    onRunBusy?: (input: {
+      threadId: string;
+      busy: boolean;
+      runId: string;
+    }) => void;
   },
 ) {
   /*
@@ -3296,10 +3467,10 @@ export function mountCopilotRuntime(
      * `true` rather than a list of Bots. The list narrows only the event transform, and the tool
      * stays offered to every Bot regardless, so naming some Bots here would leave the others able to
      * call it and draw nothing. Whether the capability exists at all is the switch this deployment
-     * has; see DeploymentConfig.generativeUi.
+     * has; see DeploymentConfig.generativeHtml (Escouade, #490 : son propre interrupteur, et non
+     * plus celui des interfaces A2UI). `openGenerativeUI` is set by `generativeUiMiddlewares`.
      */
-    ...(config.generativeUi ? { openGenerativeUI: true } : {}),
-    ...generativeUiMiddlewares(config.generativeUi),
+    ...generativeUiMiddlewares(config),
     /*
      * Nothing the person's request carried is passed on to a Bot.
      *

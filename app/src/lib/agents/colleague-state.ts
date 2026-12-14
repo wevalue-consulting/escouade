@@ -17,6 +17,10 @@
  * Ordre quand plusieurs valent : attend une validation, puis au travail, puis a fini. « A fini » se
  * calcule ici et ne se garde pas : après un rechargement, le collègue est au repos.
  *
+ * Escouade (#787) : une question qui attend la réponse de la personne n'est ni une validation ni une
+ * fin. Dans la conversation, en tête-à-tête comme en groupe, la tête de son collègue est alors au
+ * repos plutôt que « a fini » (`attendSaReponse`, `etatDevantSaQuestion`).
+ *
  * « Sans carte en attente » se vérifie : la fin du travail arrive par le socket ou par le tour, la
  * carte qui l'a peut-être arrêté par la boîte des validations, qui est relue juste après
  * (`use-channel-events.ts`, et la fin d'un tour dans `channel-chat.tsx`). Entre les deux, le collègue
@@ -26,12 +30,13 @@
  * minuteurs.
  */
 import type { Message } from "@ag-ui/core";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
 import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import type { ChannelWork } from "@/lib/channels/queries";
 import { unansweredToolCalls } from "@/lib/copilot/repair-history";
+import { queryClient } from "@/query-client";
 
 /** Combien de temps « a fini » s'affiche avant le retour au repos (spec 07, question 2). */
 export const DONE_MS = 30_000;
@@ -172,23 +177,37 @@ function sameMemory(a: ColleagueMemory, b: ColleagueMemory): boolean {
  * c'est l'annonce qui la relit, et la fin d'un travail qui la fait relire. La tête n'en suit les
  * relectures que pendant qu'elle les attend : une barre latérale de lignes au repos ne se redessine
  * pas à chaque lecture de la boîte.
+ *
+ * Escouade (#540) : `inbox: false` pour un collègue IA dont l'attente d'une validation se lit
+ * ailleurs que dans la boîte (la ligne d'un groupe porte son statut `waiting`), ou qui n'en attend
+ * jamais (un spécialiste consulté rend la main au lieu de demander) : « a fini » vient alors dès la
+ * fin du travail, sans attendre une relecture de la boîte que rien ne déclencherait. La boîte est
+ * lue par le client du contexte, ou celui de l'app : une ligne d'outil dessinée sans fournisseur de
+ * requêtes, comme dans des tests, ne casse pas pour autant.
  */
 export function useColleagueState(
   signals: ColleagueSignals,
-  { doneMs = DONE_MS, settleMs = SETTLE_MS } = {},
+  { doneMs = DONE_MS, settleMs = SETTLE_MS, inbox = true } = {},
 ): ColleagueState {
   const [memory, setMemory] = useState(() => freshMemory(signals));
   // Seulement pour redessiner la tête à l'échéance : la mémoire se recalcule alors au rendu.
   const [, setWakes] = useState(0);
   const settling =
-    memory.stoppedAt !== null ||
-    (memory.working && !signals.working && !signals.waiting);
-  const readAt = useQuery({
-    ...approvalInboxOptions(),
-    enabled: false,
-    notifyOnChangeProps: settling ? ["dataUpdatedAt"] : [],
-  }).dataUpdatedAt;
-  const read = { ...signals, checkedAt: signals.checkedAt ?? readAt };
+    inbox &&
+    (memory.stoppedAt !== null ||
+      (memory.working && !signals.working && !signals.waiting));
+  const readAt = useQuery(
+    {
+      ...approvalInboxOptions(),
+      enabled: false,
+      notifyOnChangeProps: settling ? ["dataUpdatedAt"] : [],
+    },
+    useContext(QueryClientContext) ?? queryClient,
+  ).dataUpdatedAt;
+  const read = {
+    ...signals,
+    checkedAt: inbox ? (signals.checkedAt ?? readAt) : signals.checkedAt,
+  };
   const now = Date.now();
   let current = memory;
   const next = nextMemory(memory, read, now, doneMs, settleMs);
@@ -264,6 +283,37 @@ export function waitingIn(
 }
 
 /**
+ * Escouade (#787) : l'un de ces collègues attend la réponse de la personne à une question, dans
+ * cette conversation. Une question ouverte de la boîte, posée ici (`channelId`), par lui ou par un
+ * collègue IA à qui il a passé le relais (`conversationBotId`, #698) : celle que la conversation
+ * montre au-dessus de la saisie. Une conversation qui n'existe pas encore n'en a pas.
+ */
+export function attendSaReponse(
+  inbox: ApprovalInboxData | undefined,
+  channelId: string | undefined,
+  botIds: readonly string[],
+): boolean {
+  if (channelId === undefined) return false;
+  return (inbox?.questions ?? []).some(
+    (question) =>
+      question.channelId === channelId &&
+      botIds.includes(question.conversationBotId ?? question.botId),
+  );
+}
+
+/**
+ * Escouade (#787, spec 07 §2) : un collègue qui attend votre réponse à sa question n'a rien fini, et
+ * il n'attend pas une validation : sa tête est au repos, en tête-à-tête comme en groupe. Seul « a
+ * fini » cède ; au travail, ou devant une validation, il le reste.
+ */
+export function etatDevantSaQuestion(
+  state: ColleagueState,
+  attend: boolean,
+): ColleagueState {
+  return attend && state === "done" ? "idle" : state;
+}
+
+/**
  * Au travail, vu de la barre latérale : le drapeau `busy` de la conversation, tel que la liste le
  * rend. Le serveur le dit vrai dès que la conversation a du `work` (relais, routine), et le socket
  * le donne à part : les deux comptent, comme pour « En cours » à côté. Un relais nomme le collègue
@@ -297,6 +347,12 @@ export type ConversationTurn = {
   channelId: string;
   working: boolean;
   thinking: boolean;
+  /**
+   * Escouade (#540) : le dernier tour s'est arrêté sans réponse, sur une erreur (une panne, un refus)
+   * ou par la personne (« Arrêter le collègue IA ») : il n'a rien fini, sa tête revient au repos au
+   * lieu de dire « a fini ». Pour la fin de ce tour seulement (`suiteDeLArret`).
+   */
+  stopped?: boolean;
 };
 
 /**

@@ -23,15 +23,17 @@ import type { Message } from "@ag-ui/client";
 import {
   failedRequest,
   invalidRequest,
-  type PersonError,
   personError,
+  personMessageText,
 } from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { botOfTheSamePerson, type HandoffCaps } from "../agents/handoff";
+import type { HandoffCaps } from "../agents/handoff";
+import { texteDuRelaisAuRegistre } from "../agents/meme-personne";
+import { runInSourceThread } from "../agents/source-thread";
 import { GROUP_TRANSCRIPT } from "../approvals/outside-content";
 import type { ApprovalContinuation } from "../approvals/types";
 import {
@@ -42,6 +44,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type { Database } from "../db/client";
 import {
   channelMemberships,
@@ -51,9 +54,27 @@ import {
 } from "../db/schema/core";
 import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
+import {
+  type EcartDeLaPersonne,
+  tourDeGroupeSauteParce,
+} from "../people/ecart";
 import { leadingSkillCommand } from "../plugins/picked-skill";
 import type { CheckPrivateShare } from "../proactive/private-share";
+import {
+  inscription,
+  journaliserLeRefus,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
 import type { WorkQueue } from "../work/queue";
+
+import {
+  GroupRefusedError,
+  type GroupScope,
+  groupServiceScope,
+  requireWritableGroup,
+} from "./group-service";
+
+export { GroupRefusedError } from "./group-service";
 
 export const GROUP_TURN_KIND = "group.turn";
 
@@ -136,6 +157,15 @@ function memberLine(gate: {
   return GROUP_REPLY_NOT_ALLOWED;
 }
 
+/**
+ * Escouade (#549) : ce que lisent les membres d'un groupe, et le collègue IA qui a parlé, quand le
+ * registre n'a pas pu inscrire le relais de sa réponse vers un autre collègue IA : le relais n'est
+ * pas parti. En français pour les membres, comme les autres lignes du groupe.
+ */
+export function groupRelayNotSent(peer: string): string {
+  return `${peer} n'a pas reçu ce message : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant.`;
+}
+
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = {
   id: string;
@@ -189,18 +219,8 @@ export class GroupNotFoundError extends Error {
     this.name = "GroupNotFoundError";
   }
 }
-/**
- * A request that can never succeed as sent. Escouade (#196) : it carries the answer the route gives,
- * a code of the catalogue (`shared/person-messages.ts`), and its message is that answer's `error`.
- */
-export class GroupRefusedError extends Error {
-  constructor(readonly body: PersonError) {
-    super(body.error);
-    this.name = "GroupRefusedError";
-  }
-}
-
 export type GroupStore = {
+  scope(channelId: string, owner: string): Promise<GroupScope>;
   list(channelId: string): Promise<GroupMessage[]>;
   thread(
     ownerUserId: string,
@@ -218,7 +238,7 @@ export type GroupStore = {
     text: string,
     status: GroupMessage["status"],
     details?: Record<string, unknown>,
-  ): Promise<void>;
+  ): Promise<boolean>;
   /** The reply so far, while the Bot is still running. A finished row is never overwritten. */
   progress(id: string, text: string): Promise<void>;
   /** Remember the order the person chose, by minting each Bot's thread in that order. */
@@ -249,7 +269,11 @@ export type GroupStore = {
     details: Record<string, unknown>;
   }): Promise<boolean>;
   /** Add a person who has signed in here to the group, as the channel's own membership. */
-  addMember(channelId: string, email: string): Promise<{ userId: string }>;
+  addMember(
+    channelId: string,
+    email: string,
+    owner: string,
+  ): Promise<{ userId: string }>;
   /** Everyone who can read this group's transcript. */
   members(channelId: string): Promise<string[]>;
   /** The people in the group, first member (who made it) first. */
@@ -257,14 +281,36 @@ export type GroupStore = {
     channelId: string,
   ): Promise<{ userId: string; email: string; name: string | null }[]>;
   /** Take a person out of the group: their membership and their mapping to it. */
-  removeMember(channelId: string, userId: string): Promise<void>;
+  removeMember(channelId: string, userId: string, owner: string): Promise<void>;
 };
 
 export function createGroupStore(
   database: Database,
   mintThread: () => string,
+  declaredServices: readonly string[] = [],
 ): GroupStore {
+  async function writableLine(tx: Transaction, id: string) {
+    if (!declaredServices.length) return true;
+    const [row] = await tx
+      .select({
+        channel: groupMessages.channelId,
+        owner: groupMessages.ownerUserId,
+      })
+      .from(groupMessages)
+      .where(eq(groupMessages.id, id));
+    return (
+      row &&
+      !(await groupServiceScope(tx, declaredServices, row.channel, row.owner))
+        .readOnly
+    );
+  }
   return {
+    scope: (channel, owner) =>
+      declaredServices.length
+        ? database.transaction((tx) =>
+            groupServiceScope(tx, declaredServices, channel, owner),
+          )
+        : Promise.resolve({ service: null, readOnly: false }),
     async list(channelId) {
       const rows = await database
         .select()
@@ -294,44 +340,77 @@ export function createGroupStore(
       return row.threadId;
     },
     async submit(turn) {
-      await database.transaction((tx) => submitGroupTurn(tx, turn));
+      await database.transaction((tx) =>
+        submitGroupTurn(tx, turn, declaredServices),
+      );
     },
     async start(turn, agentId, threadId) {
       const id = `${turn.messageId}:${agentId}`;
-      const [created] = await database
-        .insert(groupMessages)
-        .values({
-          id,
-          channelId: turn.channelId,
-          ownerUserId: turn.ownerUserId,
-          agentId,
-          threadId,
-          text: "",
-          status: "running",
-        })
-        .onConflictDoNothing()
-        .returning({ id: groupMessages.id });
-      if (created) return "run";
-      const [row] = await database
-        .select()
-        .from(groupMessages)
-        .where(eq(groupMessages.id, id))
-        .limit(1);
-      return row?.status === "running" ? "unknown" : "done";
+      return database.transaction(async (tx) => {
+        if (
+          (
+            await groupServiceScope(
+              tx,
+              declaredServices,
+              turn.channelId,
+              turn.ownerUserId,
+            )
+          ).readOnly
+        )
+          return "done";
+        const [created] = await tx
+          .insert(groupMessages)
+          .values({
+            id,
+            channelId: turn.channelId,
+            ownerUserId: turn.ownerUserId,
+            agentId,
+            threadId,
+            text: "",
+            status: "running",
+          })
+          .onConflictDoNothing()
+          .returning({ id: groupMessages.id });
+        if (created) return "run";
+        const [row] = await tx
+          .select()
+          .from(groupMessages)
+          .where(eq(groupMessages.id, id))
+          .limit(1);
+        return row?.status === "running" ? "unknown" : "done";
+      });
     },
     async finish(id, text, status, details = {}) {
-      await database
-        .update(groupMessages)
-        .set({ text, status, details })
-        .where(eq(groupMessages.id, id));
+      return database.transaction(async (tx) => {
+        const writable = !!(await writableLine(tx, id));
+        await tx
+          .update(groupMessages)
+          .set(
+            writable
+              ? { text, status, details }
+              : {
+                  text: personMessageText("group.read_only", {}, "fr"),
+                  status: "failed",
+                  details: {},
+                },
+          )
+          .where(eq(groupMessages.id, id));
+        return writable;
+      });
     },
     async progress(id, text) {
-      await database
-        .update(groupMessages)
-        .set({ text })
-        .where(
-          and(eq(groupMessages.id, id), eq(groupMessages.status, "running")),
-        );
+      await database.transaction(async (tx) => {
+        if (await writableLine(tx, id))
+          await tx
+            .update(groupMessages)
+            .set({ text })
+            .where(
+              and(
+                eq(groupMessages.id, id),
+                eq(groupMessages.status, "running"),
+              ),
+            );
+      });
     },
     async seedOrder(ownerUserId, channelId, agentIds) {
       // Explicit timestamps a millisecond apart, so the order survives rows written in one instant.
@@ -389,12 +468,25 @@ export function createGroupStore(
       return row ?? null;
     },
     async append(row) {
-      const created = await database
-        .insert(groupMessages)
-        .values({ status: "completed", ...row })
-        .onConflictDoNothing()
-        .returning({ id: groupMessages.id });
-      return created.length > 0;
+      return database.transaction(async (tx) => {
+        if (
+          (
+            await groupServiceScope(
+              tx,
+              declaredServices,
+              row.channelId,
+              row.ownerUserId,
+            )
+          ).readOnly
+        )
+          return false;
+        const created = await tx
+          .insert(groupMessages)
+          .values({ status: "completed", ...row })
+          .onConflictDoNothing()
+          .returning({ id: groupMessages.id });
+        return created.length > 0;
+      });
     },
     async members(channelId) {
       const rows = await database
@@ -415,8 +507,9 @@ export function createGroupStore(
         .where(eq(channelMemberships.channelId, channelId))
         .orderBy(asc(channelMemberships.createdAt), asc(users.email));
     },
-    async removeMember(channelId, userId) {
+    async removeMember(channelId, userId, owner) {
       await database.transaction(async (tx) => {
+        await requireWritableGroup(tx, declaredServices, channelId, owner);
         await tx
           .delete(channelMemberships)
           .where(
@@ -435,15 +528,32 @@ export function createGroupStore(
           );
       });
     },
-    async addMember(channelId, email) {
-      const [person] = await database
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(sql`lower(${users.email})`, email.trim().toLowerCase()))
-        .limit(1);
-      if (!person)
-        throw new GroupRefusedError(personError("group.person_unknown"));
-      await database.transaction(async (tx) => {
+    async addMember(channelId, email, owner) {
+      return database.transaction(async (tx) => {
+        const service = await requireWritableGroup(
+          tx,
+          declaredServices,
+          channelId,
+          owner,
+        );
+        const [person] = await tx
+          .select({ id: users.id, groups: users.groups })
+          .from(users)
+          .where(eq(sql`lower(${users.email})`, email.trim().toLowerCase()))
+          .limit(1)
+          .for("share");
+        if (!person)
+          throw new GroupRefusedError(personError("group.person_unknown"));
+        if (service && !person.groups.includes(service)) {
+          const refusal = personError("group.outside_service", {
+            email,
+            service,
+          });
+          throw new GroupRefusedError({
+            ...refusal,
+            error: personMessageText(refusal.code, refusal.params, "fr"),
+          });
+        }
         await tx
           .insert(channelMemberships)
           .values({ channelId, userId: person.id })
@@ -453,8 +563,8 @@ export function createGroupStore(
           .insert(channelThreads)
           .values({ userId: person.id, channelId, threadId: mintThread() })
           .onConflictDoNothing();
+        return { userId: person.id };
       });
-      return { userId: person.id };
     },
   };
 }
@@ -469,7 +579,17 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
  * group (`approvals/questions.ts`), in the transaction that closes the question, so a question is
  * never closed without its answer being posted.
  */
-export async function submitGroupTurn(tx: Transaction, turn: GroupTurn) {
+export async function submitGroupTurn(
+  tx: Transaction,
+  turn: GroupTurn,
+  declaredServices: readonly string[] = [],
+) {
+  await requireWritableGroup(
+    tx,
+    declaredServices,
+    turn.channelId,
+    turn.ownerUserId,
+  );
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`group:${turn.messageId}`}))`,
   );
@@ -671,6 +791,12 @@ export function createGroupConversations(deps: {
   caps: HandoffCaps;
   mayAddress(fromBotId: string, toBotId: string): Promise<boolean>;
   auditStore: AuditStore;
+  /**
+   * Escouade (#631) : une instance à services. La ligne d'un relais par `@Nom` n'y garde jamais la
+   * réponse relayée, même seul dans le groupe avec ses collègues IA (`texteDuRelaisAuRegistre`).
+   * Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
   activity?: (
     turn: GroupTurn,
     agentId: string | null,
@@ -682,6 +808,7 @@ export function createGroupConversations(deps: {
   createChannel?: (
     ownerUserId: string,
     agentIds: string[],
+    service?: string,
   ) => Promise<{ id: string }>;
   /** How often a running reply's partial text is written for the transcript to show. */
   progressEveryMs?: number;
@@ -699,7 +826,13 @@ export function createGroupConversations(deps: {
     ownerUserId: string,
     agentId: string,
   ) => () => { botId: string; serverId: string; message: string }[];
+  /**
+   * Escouade (#663) : la personne du tour est-elle écartée, lu en base avant chaque tour de groupe
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
+  const runTurn = runInSourceThread(deps.runTurn);
   /**
    * Whether a Bot's line may be shown to this group now. `allowed`, or held behind the owner's
    * decision (`pending`, with what to store on the waiting row), or refused.
@@ -719,6 +852,11 @@ export function createGroupConversations(deps: {
     | { status: "pending"; details: Record<string, unknown> }
   > {
     if (!deps.privateShare || !input.text) return { status: "allowed" };
+    if ((await deps.store.scope(input.channelId, input.ownerUserId)).readOnly)
+      return {
+        status: "denied",
+        message: personMessageText("group.read_only", {}, "fr"),
+      };
     const recipients = await deps.store.members(input.channelId);
     const continuation: ApprovalContinuation = input.continuation ?? {
       runId: input.runId,
@@ -797,6 +935,8 @@ export function createGroupConversations(deps: {
     bots: readonly GroupBot[],
     runId: string,
   ) {
+    if ((await deps.store.scope(turn.channelId, turn.ownerUserId)).readOnly)
+      return;
     const depth = turn.depth ?? 0;
     const initiator: AuditInitiator =
       turn.fromAgentId !== undefined
@@ -861,41 +1001,77 @@ export function createGroupConversations(deps: {
         depth: depth + 1,
         fromAgentId: speaker.id,
       };
-      await deps.queue.offer({
-        kind: GROUP_TURN_KIND,
-        key: next.messageId,
-        payload: { ...next },
-      });
-      await recordAuditEvent(deps.auditStore, {
-        eventType: "agent.handoff_offered",
-        targetType: "agent",
-        targetId: peer.id,
-        actorUserId: turn.ownerUserId,
-        initiator,
-        payload: {
-          bot: speaker.id,
-          from: speaker.id,
-          to: peer.id,
-          run: runId,
-          depth: depth + 1,
-          /*
-           * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
-           * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
-           * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
-           * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
-           * (`agents/handoff.ts`).
-           *
-           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
-           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
-           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
-           */
-          ...(botOfTheSamePerson(peer, turn.ownerUserId) &&
-          (await aloneInGroup())
-            ? { task: reply.slice(0, 500), ownerOnly: true }
-            : { characters: reply.length }),
-          group: turn.channelId,
-        },
-      });
+      /*
+       * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
+       * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
+       * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
+       * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
+       * (`agents/handoff.ts`).
+       *
+       * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+       * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+       * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
+       *
+       * Escouade (#631) : sur une instance à services, la longueur seule, même seul dans le
+       * groupe avec son propre collègue IA (`texteDuRelaisAuRegistre`).
+       */
+      const relayed =
+        texteDuRelaisAuRegistre(
+          peer,
+          turn.ownerUserId,
+          deps.servicesEnabled === true,
+        ) && (await aloneInGroup())
+          ? { task: reply.slice(0, 500), ownerOnly: true }
+          : { characters: reply.length };
+      /*
+       * Escouade (#549, question 6 tranchée par Yacine le 10 décembre 2026) : le relais et sa ligne
+       * `agent.handoff_offered` s'écrivent dans la même transaction. Si le registre refuse la ligne,
+       * ce relais n'est pas mis en file, le refus part au journal, et les autres relais de la réponse
+       * suivent leur cours. Une ligne de la conversation le dit : les membres la lisent, et le
+       * collègue IA qui a parlé la relit à son tour suivant, comme un résultat d'outil.
+       */
+      try {
+        await deps.queue.offer({
+          kind: GROUP_TURN_KIND,
+          key: next.messageId,
+          payload: { ...next },
+          inscrire: inscription(deps.auditStore, () => ({
+            eventType: "agent.handoff_offered",
+            targetType: "agent",
+            targetId: peer.id,
+            actorUserId: turn.ownerUserId,
+            initiator,
+            payload: {
+              bot: speaker.id,
+              from: speaker.id,
+              to: peer.id,
+              run: runId,
+              depth: depth + 1,
+              ...relayed,
+              group: turn.channelId,
+            },
+          })),
+        });
+      } catch (error) {
+        if (!(error instanceof TraceRefuseeError)) throw error;
+        journaliserLeRefus(error);
+        const threadId = await deps.store
+          .thread(turn.ownerUserId, turn.channelId, speaker.id)
+          .catch(() => null);
+        if (threadId)
+          await deps.store
+            .append({
+              id: `${next.messageId}:non-transmis`,
+              ownerUserId: turn.ownerUserId,
+              channelId: turn.channelId,
+              agentId: speaker.id,
+              threadId,
+              text: groupRelayNotSent(peer.name),
+              status: "failed",
+              details: { relayNotSent: { to: peer.id } },
+            })
+            .catch(() => false);
+      }
     }
   }
 
@@ -926,6 +1102,8 @@ export function createGroupConversations(deps: {
 
   async function runBot(turn: GroupTurn, agentId: string) {
     const id = `${turn.messageId}:${agentId}`;
+    if ((await deps.store.scope(turn.channelId, turn.ownerUserId)).readOnly)
+      return;
     const bots = await orderedRoster(turn.ownerUserId, turn.channelId);
     const bot = bots?.find((candidate) => candidate.id === agentId);
     const threadId = bot
@@ -1007,7 +1185,7 @@ export function createGroupConversations(deps: {
         });
     };
     try {
-      const result = await deps.runTurn({
+      const result = await runTurn({
         ...(turn.depth ? { depth: turn.depth } : {}),
         onText: (text) => {
           latest = text;
@@ -1073,7 +1251,7 @@ export function createGroupConversations(deps: {
         await deps.store.finish(id, memberLine(gate), "failed");
         return;
       }
-      await deps.store.finish(id, result.replyText, "completed");
+      if (!(await deps.store.finish(id, result.replyText, "completed"))) return;
       saved = true;
       savedReply = result.replyText;
       await deps.activity?.(turn, agentId, result.replyText, `group:${id}`);
@@ -1145,6 +1323,7 @@ export function createGroupConversations(deps: {
       const body = z
         .strictObject({
           agentIds: z.array(z.string().min(1)).min(2).max(20),
+          service: z.string().min(1).optional(),
         })
         .parse(input);
       if (new Set(body.agentIds).size !== body.agentIds.length)
@@ -1153,7 +1332,11 @@ export function createGroupConversations(deps: {
         );
       if (!deps.createChannel)
         throw new GroupRefusedError(personError("group.unavailable"));
-      const channel = await deps.createChannel(owner, body.agentIds);
+      const channel = await deps.createChannel(
+        owner,
+        body.agentIds,
+        body.service,
+      );
       await deps.store.seedOrder(owner, channel.id, body.agentIds);
       return channel;
     },
@@ -1163,7 +1346,7 @@ export function createGroupConversations(deps: {
         .strictObject({ email: z.string().trim().email().max(320) })
         .parse(input);
       await roster(owner, channel);
-      return deps.store.addMember(channel, body.email);
+      return deps.store.addMember(channel, body.email, owner);
     },
     /** Leave a group, or (the person who made it) take someone else out of it. */
     async removeMember(owner: string, channel: string, userId: string) {
@@ -1176,7 +1359,7 @@ export function createGroupConversations(deps: {
         throw new GroupRefusedError(personError("group.owner_cannot_leave"));
       if (!people.some((person) => person.userId === userId))
         throw new GroupNotFoundError();
-      await deps.store.removeMember(channel, userId);
+      await deps.store.removeMember(channel, userId, owner);
     },
     /**
      * Escouade (#457) : la reprise d'une validation qui avait arrêté le tour d'un groupe a été coupée
@@ -1197,9 +1380,18 @@ export function createGroupConversations(deps: {
     async continueWaiting(
       approvalId: string,
       run: () => Promise<{ replyText: string }>,
+      onDeadline?: (rowId: string) => void,
     ): Promise<{ replyText: string }> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return run();
+      if ((await deps.store.scope(row.channelId, row.ownerUserId)).readOnly) {
+        await deps.store.finish(
+          row.id,
+          personMessageText("group.read_only", {}, "fr"),
+          "failed",
+        );
+        return { replyText: "" };
+      }
       const agentId = row.agentId;
       const held = row.details.privateShare as
         | { text?: unknown; continuation?: ApprovalContinuation }
@@ -1229,7 +1421,8 @@ export function createGroupConversations(deps: {
           return { replyText: "" };
         }
         const { privateShare: _held, ...kept } = row.details;
-        await deps.store.finish(row.id, held.text, "completed", kept);
+        if (!(await deps.store.finish(row.id, held.text, "completed", kept)))
+          return { replyText: "" };
         const shown: GroupTurn = {
           ownerUserId: row.ownerUserId,
           channelId: row.channelId,
@@ -1249,7 +1442,8 @@ export function createGroupConversations(deps: {
       }
       try {
         const outcome = await run();
-        await deps.store.finish(row.id, outcome.replyText, "completed");
+        if (!(await deps.store.finish(row.id, outcome.replyText, "completed")))
+          return { replyText: "" };
         const turn: GroupTurn = {
           ownerUserId: row.ownerUserId,
           channelId: row.channelId,
@@ -1277,7 +1471,14 @@ export function createGroupConversations(deps: {
           );
         return outcome;
       } catch (error) {
-        if (error instanceof HeadlessToolSuspension)
+        if (
+          isTurnStopped(error) &&
+          error.stoppedBy === "deadline" &&
+          onDeadline
+        )
+          // La reprise clôt cette ligne avec la demande et la tâche programmée.
+          onDeadline(row.id);
+        else if (error instanceof HeadlessToolSuspension)
           await deps.store.finish(row.id, "", "waiting", {
             ...error.waiting,
             message: error.message,
@@ -1305,6 +1506,10 @@ export function createGroupConversations(deps: {
     }): Promise<boolean> {
       const thread = await deps.store.threadRow(input.threadId);
       if (!thread || thread.ownerUserId !== input.actorId) return false;
+      if (
+        (await deps.store.scope(thread.channelId, thread.ownerUserId)).readOnly
+      )
+        return true;
       const bots = await orderedRoster(thread.ownerUserId, thread.channelId);
       if (!bots?.some((bot) => bot.id === thread.agentId)) return true;
       const id = `handoff:${createHash("sha256")
@@ -1367,7 +1572,9 @@ export function createGroupConversations(deps: {
       const bots = await roster(owner, channel);
       const messages = await deps.store.list(channel);
       const people = await deps.store.people(channel);
+      const scope = await deps.store.scope(channel, owner);
       return {
+        ...scope,
         // Escouade (#560) : le nom et l'identifiant, comme avant ; à qui il est reste au serveur.
         bots: bots.map(({ id, name }) => ({ id, name })),
         people: people.map((person, index) => ({
@@ -1442,8 +1649,8 @@ export function createGroupConversations(deps: {
       });
       if (!item) return false;
       const turn = turnSchema.parse(item.payload);
+      let busy = false;
       try {
-        await deps.busy?.(turn, true).catch(() => {});
         // One Bot after another, so each later Bot reads what the earlier ones said.
         for (const agentId of turn.agentIds) {
           if (
@@ -1455,6 +1662,29 @@ export function createGroupConversations(deps: {
             }))
           )
             throw new Error("The group turn lease was lost.");
+          /*
+           * #663 : le premier collègue peut avoir répondu pendant que la personne a perdu
+           * son accès. Relire avant CHAQUE collègue, y compris lors d'une reprise, avant de
+           * signaler l'activité ou de lire le rôle pour la liste du groupe. Seule la file
+           * garde la raison de l'arrêt. En cas de panne, le catch rend le tour à la file.
+           */
+          const ecartee = await deps.ecart(turn.ownerUserId);
+          if (ecartee) {
+            if (
+              !(await deps.queue.finish({
+                kind: item.kind,
+                key: item.key,
+                owner: deps.owner,
+                reason: tourDeGroupeSauteParce(ecartee),
+              }))
+            )
+              throw new Error("The group turn lease was lost.");
+            return true;
+          }
+          if (!busy) {
+            busy = true;
+            await deps.busy?.(turn, true).catch(() => {});
+          }
           await runBot(turn, agentId);
         }
         await deps.queue.finish({
@@ -1468,11 +1698,11 @@ export function createGroupConversations(deps: {
           key: item.key,
           owner: deps.owner,
           delayMs: 10_000,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: reasonWithoutStatement(error),
         });
         throw error;
       } finally {
-        await deps.busy?.(turn, false).catch(() => {});
+        if (busy) await deps.busy?.(turn, false).catch(() => {});
       }
       return true;
     },

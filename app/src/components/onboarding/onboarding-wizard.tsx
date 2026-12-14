@@ -1,6 +1,17 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import {
+  EASE_OUT,
+  ENTRANCE_RISE_PX,
+  ENTRANCE_SECONDS,
+  LEAVE_SECONDS,
+} from "@/lib/motion";
 import { OnboardingFrame, StepTitle } from "./onboarding-frame";
 
 /**
@@ -56,37 +67,56 @@ export type OnboardingStep = {
 };
 
 /**
- * A step crossfades with a short travel toward the way the journey is going: the chrome around it
- * stays still, so only the content moves, and never by more than 24 px.
+ * Escouade (#536) : une étape entre comme tout ce qui entre (mouvement « Signature ») : en fondu, en
+ * montant de quelques pixels, sur la courbe calme. Le cadre autour reste immobile : seul le contenu
+ * bouge.
+ *
+ * L'étape qui part s'efface plus vite qu'arrive la nouvelle, sans bouger. Quand le texte de la
+ * nouvelle devient lisible, celui de l'ancienne est déjà presque transparent : on ne lit pas les deux
+ * ensemble. Avant, deux fondus de 300 ms se croisaient, et l'ancien titre se lisait encore sous le
+ * nouveau à mi-chemin.
+ *
+ * `transform` en entier plutôt que le raccourci `y` de `motion`, qui n'est pas accéléré.
  */
 const variants = {
-  initial: (direction: number) => ({ x: 24 * direction, opacity: 0 }),
-  active: { x: 0, opacity: 1 },
-  exit: (direction: number) => ({ x: -24 * direction, opacity: 0 }),
+  initial: { opacity: 0, transform: `translateY(${ENTRANCE_RISE_PX}px)` },
+  active: {
+    opacity: 1,
+    transform: "translateY(0px)",
+    transition: { duration: ENTRANCE_SECONDS, ease: EASE_OUT },
+  },
+  exit: {
+    opacity: 0,
+    transition: { duration: LEAVE_SECONDS, ease: EASE_OUT },
+  },
 };
 
-/** A pane that crossfades as the step changes, keyed on the step so the old one can leave. */
+/** Sous mouvement réduit, rien ne bouge, pas même un fondu : l'étape change d'un coup. */
+const still = {
+  active: { opacity: 1 },
+  exit: { opacity: 0, transition: { duration: 0 } },
+};
+
+/** A pane that changes with the step, keyed on the step so the old one can leave. */
 function Pane({
   stepId,
-  direction,
   children,
   attribute,
 }: {
   stepId: string | undefined;
-  direction: number;
   children: ReactNode;
   attribute: "data-step" | "data-step-demo";
 }) {
+  const reduce = useReducedMotion() === true;
   return (
-    <AnimatePresence custom={direction} initial={false} mode="popLayout">
+    <AnimatePresence initial={false} mode="popLayout">
       <motion.div
         animate="active"
         className="w-full min-w-0"
-        custom={direction}
         exit="exit"
-        initial="initial"
+        initial={reduce ? false : "initial"}
         key={stepId}
-        variants={variants}
+        variants={reduce ? still : variants}
         {...{ [attribute]: stepId }}
       >
         {children}
@@ -113,7 +143,7 @@ function Pane({
  * FOCUS FOLLOWS THE STEP. A change of step replaces the heading, the picture and the buttons, so
  * the element that had focus either vanished or now means something else. Focus moves to the new
  * step's heading, which a screen reader then reads, and the first draw leaves focus alone. Motion
- * respects the reader's reduced-motion setting: the movement becomes a fade.
+ * respects the reader's reduced-motion setting: nothing moves, and the step changes at once.
  */
 export function OnboardingWizard({
   steps,
@@ -151,15 +181,6 @@ export function OnboardingWizard({
       visited.current.has(candidate.id) ? Math.max(furthest, at) : furthest,
     index,
   );
-
-  // The way the journey is going, for the motion: toward a later step, or back to an earlier one.
-  const shown = useRef(index);
-  const way = useRef(1);
-  if (index !== shown.current) {
-    way.current = index > shown.current ? 1 : -1;
-    shown.current = index;
-  }
-  const direction = way.current;
 
   const go = (to: number) => {
     const target = steps[to];
@@ -215,11 +236,7 @@ export function OnboardingWizard({
         <OnboardingFrame
           demo={
             step?.demo ? (
-              <Pane
-                attribute="data-step-demo"
-                direction={direction}
-                stepId={step.id}
-              >
+              <Pane attribute="data-step-demo" stepId={step.id}>
                 {step.demo()}
               </Pane>
             ) : null
@@ -228,7 +245,7 @@ export function OnboardingWizard({
           demoFromLg={step?.demoFromLg === true}
           index={index}
           intro={
-            <Pane attribute="data-step" direction={direction} stepId={step?.id}>
+            <Pane attribute="data-step" stepId={step?.id}>
               <StepTitle.Provider value={step?.title}>
                 {step?.intro()}
               </StepTitle.Provider>

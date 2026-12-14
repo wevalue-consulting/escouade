@@ -38,6 +38,8 @@ export type AgentProfile = {
    * switch back restores it. `agents/isolation.ts` decides whether it is in effect now.
    */
   isolated: boolean;
+  /** Une publication existe, quelle que soit son audience. */
+  published?: boolean;
   /**
    * What the personal starter is told, kept apart from `roleDescription`, which says what it does.
    *
@@ -53,6 +55,21 @@ export type AgentProfile = {
    * what runs it, never its subtitle (`frameworkOf`).
    */
   framework?: string;
+  /** #1055. Installation homonyme visible. 0 si elle est seule, 1, 2… si plusieurs. */
+  rangCatalogue?: number;
+  /**
+   * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue, sa fiche, la version
+   * appliquée et ses deux couches de consignes. Absent pour tout autre collègue. La route ne le
+   * renvoie qu'à qui peut gérer le collègue : seuls les administrateurs.
+   */
+  catalogue?: {
+    entryId: string;
+    version: number;
+    /** La couche de la fiche (`configuration.systemPrompt`), qu'une mise à jour remplace. */
+    ficheInstructions: string;
+    /** La couche de l'administration (`configuration.addedInstructions`), qu'une mise à jour garde. */
+    addedInstructions: string;
+  };
 };
 
 export type CreateAgentInput = Pick<
@@ -98,4 +115,15 @@ export type CreateAgentInput = Pick<
    * création, la graine est l'identifiant ; absente à la modification, la tête ne change pas.
    */
   avatarSeed?: string;
+  /**
+   * Escouade (#98, spec 02 §4) : les consignes de la fiche d'un collègue installé depuis le
+   * catalogue. Absentes, elles ne changent pas ; tout autre collègue les ignore. Les modifier en fait
+   * une modification locale, qu'une mise à jour de la fiche montre en conflit.
+   */
+  ficheInstructions?: string;
+  /**
+   * Escouade (#98) : les consignes ajoutées par l'administration à un collègue installé depuis le
+   * catalogue. Absentes, elles ne changent pas ; vides, elles sont retirées. Une mise à jour les garde.
+   */
+  addedInstructions?: string;
 };

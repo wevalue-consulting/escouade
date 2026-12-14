@@ -10,14 +10,16 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { ActivityStore } from "../activity/activity";
-import type { AuditEventType, AuditStore } from "../audit";
+import type { AuditEventInput, AuditEventType, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
 import type {
   AttentionResponse,
   BotAttentionPayload,
   TaskService,
 } from "../proactive/contracts";
+import { inscription, refusSansTrace } from "../trace-obligatoire";
 import {
   type BotLifecycleStore,
   type BotNotify,
@@ -26,7 +28,7 @@ import {
   type UpdateKind,
   type UpdateTransport,
 } from "./lifecycle";
-import type { BotReset } from "./lifecycle-reset";
+import type { BotReset, ResetPlan } from "./lifecycle-reset";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import type { WakeUpStore } from "./wake-up";
 
@@ -57,6 +59,59 @@ export function createBotLifecycleRoutes(
   const routes = new Hono<{ Variables: AppVariables }>();
   type C = Context<{ Variables: AppVariables }>;
 
+  const ligne = (
+    context: C,
+    eventType: Extract<AuditEventType, `bot.${string}`>,
+    agentId: string,
+    payload: Record<string, unknown> = {},
+  ): AuditEventInput => {
+    const actor = context.var.actor;
+    return {
+      eventType,
+      targetType: "agent",
+      targetId: agentId,
+      ...(actor?.id && actor.email !== DEV_ACTOR_EMAIL
+        ? { actorUserId: actor.id }
+        : {}),
+      payload: { bot: agentId, actor: actor?.email ?? "unknown", ...payload },
+    };
+  };
+
+  /**
+   * Escouade (#549) : un changement (reprendre, choisir ses notifications, réinitialiser) écrit sa
+   * ligne dans sa propre transaction. Si le registre la refuse, le changement est défait et la route
+   * répond 503 `audit.write_failed` ({@link sansTrace}).
+   */
+  const inscrire = <T = void>(
+    context: C,
+    eventType: Extract<AuditEventType, `bot.${string}`>,
+    agentId: string,
+    payload: (resultat: T) => Record<string, unknown> = () => ({}),
+  ) =>
+    inscription<T>(auditStore, (resultat) =>
+      ligne(context, eventType, agentId, payload(resultat)),
+    );
+
+  /** La réponse d'un changement que le registre a refusé ; toute autre erreur suit son cours. */
+  const sansTrace = async (
+    context: C,
+    changement: () => Promise<Response>,
+  ): Promise<Response> => {
+    try {
+      return await changement();
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
+  };
+
+  /**
+   * Escouade (#549) : un geste d'arrêt (mettre en pause, arrêter une tâche confiée) se fait même
+   * quand le registre est en panne. Sa ligne s'écrit après lui, au mieux, et une ligne manquée part
+   * au journal du serveur (`bot-audit-write-failed`). Un registre en panne n'empêche jamais d'arrêter
+   * un collègue IA.
+   */
   const record = async (
     context: C,
     eventType: Extract<AuditEventType, `bot.${string}`>,
@@ -64,24 +119,18 @@ export function createBotLifecycleRoutes(
     payload: Record<string, unknown> = {},
   ) => {
     if (!auditStore) return;
-    const actor = context.var.actor;
     try {
-      await recordAuditEvent(auditStore, {
-        eventType,
-        targetType: "agent",
-        targetId: agentId,
-        ...(actor?.id && actor.email !== DEV_ACTOR_EMAIL
-          ? { actorUserId: actor.id }
-          : {}),
-        payload: { bot: agentId, actor: actor?.email ?? "unknown", ...payload },
-      });
+      await recordAuditEvent(
+        auditStore,
+        ligne(context, eventType, agentId, payload),
+      );
     } catch (error) {
       console.error(
         JSON.stringify({
           type: "bot-audit-write-failed",
           eventType,
           agentId,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -214,10 +263,15 @@ export function createBotLifecycleRoutes(
   routes.post("/:agentId/resume", requireUser, async (context) => {
     const agent = await reachable(context);
     if (agent instanceof Response) return agent;
-    await lifecycle.resume(context.var.actor.id, agent.id);
-    await record(context, "bot.resumed", agent.id);
-    return context.json({
-      lifecycle: await lifecycle.get(context.var.actor.id, agent.id),
+    return sansTrace(context, async () => {
+      await lifecycle.resume(
+        context.var.actor.id,
+        agent.id,
+        inscrire(context, "bot.resumed", agent.id),
+      );
+      return context.json({
+        lifecycle: await lifecycle.get(context.var.actor.id, agent.id),
+      });
     });
   });
 
@@ -227,14 +281,18 @@ export function createBotLifecycleRoutes(
     const { notify } = await body(context);
     if (!NOTIFY_VALUES.includes(notify as BotNotify))
       return context.json({ error: "Choose all, needs_input or none." }, 400);
-    await lifecycle.setNotify(
-      context.var.actor.id,
-      agent.id,
-      notify as BotNotify,
-    );
-    await record(context, "bot.notifications_changed", agent.id, { notify });
-    return context.json({
-      lifecycle: await lifecycle.get(context.var.actor.id, agent.id),
+    return sansTrace(context, async () => {
+      await lifecycle.setNotify(
+        context.var.actor.id,
+        agent.id,
+        notify as BotNotify,
+        inscrire(context, "bot.notifications_changed", agent.id, () => ({
+          notify,
+        })),
+      );
+      return context.json({
+        lifecycle: await lifecycle.get(context.var.actor.id, agent.id),
+      });
     });
   });
 
@@ -256,9 +314,21 @@ export function createBotLifecycleRoutes(
         { error: "A reset deletes data. Confirm it explicitly." },
         400,
       );
-    const deleted = await reset.execute(context.var.actor, agent.id);
-    await record(context, "bot.reset", agent.id, { deleted });
-    return context.json({ deleted });
+    /*
+     * Escouade (#549) : réinitialiser efface sans retour ce que le collègue IA savait de la personne.
+     * Ce n'est pas un geste d'arrêt (la pause suffit à l'arrêter) : sa trace s'écrit dans la
+     * transaction des effacements.
+     */
+    return sansTrace(context, async () => {
+      const deleted = await reset.execute(
+        context.var.actor,
+        agent.id,
+        inscrire<ResetPlan>(context, "bot.reset", agent.id, (plan) => ({
+          deleted: plan,
+        })),
+      );
+      return context.json({ deleted });
+    });
   });
 
   routes.get("/:agentId/activity", requireUser, async (context) => {

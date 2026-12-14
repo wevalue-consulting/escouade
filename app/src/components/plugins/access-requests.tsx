@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { IconInbox } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -214,7 +215,7 @@ function GrantNote({ request }: { request: AppAccessRequest }) {
   return (
     <>
       {t(
-        `Valider ne donne à ${bot} que les actions en lecture seule de ${request.appTitle}. Choisissez les autres sur `,
+        `Valider ne donne à ${bot} que les actions en lecture seule ${de(request.appTitle)}. Choisissez les autres sur `,
         `Approving gives ${bot} only ${request.appTitle}'s read-only actions. Choose any others on `,
       )}
       {page}.

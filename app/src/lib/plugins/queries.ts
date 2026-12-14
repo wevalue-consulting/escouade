@@ -76,6 +76,12 @@ export type PluginServer = {
   toolsRefreshedAt: string | null;
   lastError: string | null;
   /**
+   * Escouade (#692) : le code du catalogue des messages qui remplace le diagnostic de `lastError`
+   * pour une personne qui n'administre pas. Lu par `unreadableToolsNotice`
+   * (`lib/plugins/tools-error.ts`), jamais affiché seul. Absent pour un administrateur.
+   */
+  lastErrorCode?: string;
+  /**
    * What the last refresh left out for its names. A warning: the rest were stored. Optional because
    * a server replica older than this field does not send it, mid-rollout.
    */
@@ -152,6 +158,11 @@ export type PluginSkill = {
   title: string;
   summary: string;
   instructions: string;
+  /**
+   * Escouade (#631) : sur une instance à services, la compétence est à une autre personne et ses
+   * consignes ne sont pas rendues (`instructions` est vide). Le titre, le résumé et les outils restent.
+   */
+  instructionsWithheld?: true;
   origin: string;
   installedBy: string | null;
   grantedTo: string[];
@@ -180,6 +191,8 @@ export type DisconnectRevocation =
   | "expires";
 
 export type CatalogueItem = {
+  /** Origine de navigation de Docs, si configurée. */
+  docsOrigin?: string;
   key: string;
   title: string;
   vendor: string;
@@ -350,6 +363,8 @@ export type GrantedPlugins = {
     title: string;
     summary: string;
     instructions: string;
+    /** Escouade (#631) : comme `PluginSkill.instructionsWithheld`. */
+    instructionsWithheld?: true;
   }[];
   /**
    * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` avec ce collègue IA

@@ -1,0 +1,6 @@
+# Seuls les manifestes, les sources et l’exemple public entrent dans ce contexte.
+**
+!package.json
+!bun.lock
+!src/*.ts
+!.env.example

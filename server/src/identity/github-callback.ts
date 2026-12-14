@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { type CredentialStore, sealCredential } from "../credentials";
-import { logLinkAuditFailure } from "./audit-failure";
 import {
   exchangeGithubCode,
   fetchGithubUser,
@@ -12,6 +11,7 @@ import {
   openGithubState,
 } from "./github-oauth";
 import { GITHUB_DOTCOM_REALM } from "./providers";
+import { inscription } from "../trace-obligatoire";
 import type { IdentityStore } from "./store";
 import { IdentityConflictError } from "./types";
 
@@ -131,9 +131,13 @@ export function githubCallbackRoutes(
       });
 
       stage = "link";
-      let link: Awaited<ReturnType<IdentityStore["linkVerified"]>>;
       try {
-        link = await deps.identity.linkVerified(
+        /*
+         * Escouade (#549) : relier un compte est un changement, et sa trace s'écrit dans la
+         * transaction du lien. Un refus du registre défait le lien : le jeton rangé plus haut est
+         * révoqué ci-dessous comme pour tout lien refusé, et la redirection dit `?linked=failed`.
+         */
+        await deps.identity.linkVerified(
           {
             provider: "github",
             realm: GITHUB_DOTCOM_REALM,
@@ -141,6 +145,13 @@ export function githubCallbackRoutes(
           },
           state.userId,
           { method: "oauth", handle: user.login, credentialId: stored.id },
+          inscription<{ id: string }>(deps.auditStore, (linked) => ({
+            eventType: "identity.linked",
+            targetType: "identity_link",
+            targetId: linked.id,
+            actorUserId: state.userId,
+            payload: { actor: state.userId, provider: "github" },
+          })),
         );
       } catch (error) {
         // Only the token this attempt stored; the existing link's token was never touched.
@@ -159,17 +170,7 @@ export function githubCallbackRoutes(
         throw error;
       }
 
-      // The link and its token are live from here on. A failed audit write is logged and does not
-      // turn the redirect into `?linked=failed`, whose notice says nothing was saved.
-      if (deps.auditStore) {
-        await recordAuditEvent(deps.auditStore, {
-          eventType: "identity.linked",
-          targetType: "identity_link",
-          targetId: link.id,
-          actorUserId: state.userId,
-          payload: { actor: state.userId, provider: "github" },
-        }).catch((error) => logLinkAuditFailure("github", error));
-      }
+      // The link, its token and its row on the trail are live from here on.
       return context.redirect(`${base}github`, 302);
     } catch (error) {
       logFailed(stage, error);

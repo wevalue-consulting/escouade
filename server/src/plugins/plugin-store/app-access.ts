@@ -54,10 +54,12 @@ import {
   catalogueOffered,
   classifyTool,
   closedEntryRefusal,
+  laSuiteFor,
   offeredCatalogue,
 } from "../catalogue";
 import type { StoreContext } from "./context";
 import { DEPLOYMENT_ACTOR, iso } from "./model";
+import { hiddenSourceServers } from "./source-scopes";
 
 /**
  * One app as this module resolves it before anybody's connection is asked about: which rows are
@@ -895,6 +897,10 @@ export function appAccessMethods(context: StoreContext) {
         return {
           access: {
             key: app.key,
+            ...(state === "not_connected" &&
+            app.entry?.transport === "lasuite-docs"
+              ? { docsOrigin: laSuiteFor()?.docsOrigin }
+              : {}),
             displayName: app.title,
             logo: app.logo,
             provider: app.provider,
@@ -1037,6 +1043,8 @@ export function appAccessMethods(context: StoreContext) {
       ownerGrantsAllowed?: boolean;
     }): Promise<AppAccess[]> {
       const granted = await grantedServerIds(input.agentId);
+      const hidden = await hiddenSourceServers(context, input.userId, granted);
+      for (const id of hidden) granted.delete(id);
       if (granted.size === 0) return [];
       const byRow = await appsByRow(await allRows());
       const apps = new Map<string, AppCandidate>();
@@ -1085,6 +1093,14 @@ export function appAccessMethods(context: StoreContext) {
         await grantedServerIds(input.agentId),
       );
       if (!candidate) return null;
+      if (input.userId && candidate.rowIds.length) {
+        const hidden = await hiddenSourceServers(
+          context,
+          input.userId,
+          candidate.rowIds,
+        );
+        if (candidate.rowIds.every((id) => hidden.has(id))) return null;
+      }
       const [described] = await describe([candidate], input);
       return described ?? null;
     },

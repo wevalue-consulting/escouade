@@ -1,0 +1,1 @@
+ALTER TABLE "queued_messages" ADD COLUMN "requires_confirmation" boolean DEFAULT false NOT NULL;

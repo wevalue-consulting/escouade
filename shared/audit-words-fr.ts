@@ -24,6 +24,27 @@
  * aucune autre.
  */
 
+import type { AuditEffect, AuditIntent } from "./audit-filters";
+
+export const AUDIT_INTENT_WORDS_FR: Readonly<Record<AuditIntent, string>> = {
+  activate: "Activer un bouton ou un lien",
+  type: "Saisir du texte ou appuyer sur une touche",
+  navigate: "Ouvrir une page",
+  read: "Faire défiler ou lire une page",
+  read_file: "Lire un fichier",
+  download_file: "Télécharger un fichier",
+  write_file: "Enregistrer un fichier",
+  list_files: "Lister les fichiers",
+  run_command: "Exécuter une commande",
+  read_tool: "Consulter des données dans une application",
+  write_tool: "Apporter une modification dans une application",
+};
+
+export const AUDIT_EFFECT_WORDS_FR: Readonly<Record<AuditEffect, string>> = {
+  read: "Lecture",
+  write: "Modification",
+};
+
 /** Les actions d'un ordinateur, par l'outil qu'une ligne enregistre. Voir `ACTIONS`. */
 export const AUDIT_ACTION_WORDS_FR: Readonly<Record<string, string>> = {
   computer_navigate: "Ouvrir une page",
@@ -77,6 +98,8 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "agent.handoff_delivered": "Passer le relais à un autre collègue IA",
   "agent.handoff_failed": "Passer le relais à un autre collègue IA",
   "agent.handoff_retried": "Passer le relais à un autre collègue IA",
+  "agent.consulted": "Consulter un autre collègue IA",
+  "agent.consultation_failed": "Consulter un autre collègue IA",
   "agent.escalated": "Confier le travail à un agent",
   "agent.escalation_failed": "Confier le travail à un agent",
   "agent.escalation_refused": "Confier le travail à un agent",
@@ -205,6 +228,7 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "person.provisioned": "Ajouter une personne",
   "person.deprovisioned": "Retirer une personne",
   "person.reprovisioned": "Réintégrer une personne",
+  "audit.export_started": "Commencer un export d'événements",
   "audit.exported": "Exporter des événements",
   "audit.asked": "Interroger le registre",
   "what_if.asked": "Demander ce qui se passerait",
@@ -297,6 +321,11 @@ export const AUDIT_TYPE_WORDS_FR: Readonly<Record<string, string>> = {
     "Déconnecter un compte, non révoqué chez le fournisseur",
   "credential.revoked:revocation_failed":
     "Retirer un identifiant, non révoqué chez le fournisseur",
+  "configuration.changed:host_access": "Anciennes actions sur un dossier",
+  "configuration.changed:host_access_refused":
+    "Anciennes actions sur un dossier, bloquées",
+  "configuration.changed:host_access_did_not_happen":
+    "Anciennes actions sur un dossier, en échec ou arrêtées",
 };
 
 /**

@@ -36,8 +36,12 @@ import {
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore, type PluginStore } from "../src/plugins/store";
+import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
+
+// Escouade (#205) : Google Drive et Notion ne sont offerts que nommés dans OPENBOT_CATALOGUE_APPS.
+ouvrirGoogleDriveEtNotion();
 
 /**
  * #464 : les suites de la PR 455 (#75, #341), relevées par sa revue d'agent.

@@ -1,8 +1,3 @@
-import {
-  botChatAgent,
-  provideBotChatAgent,
-} from "./bot-route-default-agent.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,9 +16,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { frontendApprovalSnapshot } from "@/lib/copilot/approval-context";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
+import {
+  botChatAgent,
+  provideBotChatAgent,
+} from "./bot-route-default-agent.fixture";
 
 let originalRect: typeof HTMLElement.prototype.getBoundingClientRect;
 beforeAll(() => {
@@ -417,6 +417,43 @@ test("/bot opens a live Computer sidebar with ownership controls and preserves t
   );
 });
 
+test("un refus explicite laisse la conversation accessible et garde son écran fermé", async () => {
+  const appelsPoste: string[] = [];
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes("/computers/")) appelsPoste.push(path);
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const bot = {
+    ...GENERAL_ASSISTANT,
+    visibility: "private" as const,
+    canManage: true,
+    canUseComputer: false,
+  };
+  const view = renderBot(
+    queryClientWithAgents([bot]),
+    "/bot?agent=general-assistant&watch=true",
+  );
+  expect(
+    await view.findByRole("heading", { name: "General Assistant" }),
+  ).toBeTruthy();
+  const reason = view.getByRole("button", {
+    name: "Computer unavailable",
+    description: "You don't have access to this Bot's computer.",
+  });
+  const user = userEvent.setup({ document });
+  view.getByRole("button", { name: "New chat" }).focus();
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(reason);
+  await user.keyboard("{Enter}[Space]");
+  await user.click(reason);
+  expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
+  expect(appelsPoste).toEqual([]);
+});
+
 test("/bot?watch=true restores the live Computer panel on reload", async () => {
   HTMLElement.prototype.getBoundingClientRect = () =>
     new DOMRect(0, 0, 1200, 800);
@@ -433,7 +470,14 @@ test("/bot?watch=true restores the live Computer panel on reload", async () => {
     { preconnect: originalFetch.preconnect },
   );
   const view = renderBot(
-    queryClientWithAgents([GENERAL_ASSISTANT]),
+    queryClientWithAgents([
+      {
+        ...GENERAL_ASSISTANT,
+        mine: false,
+        canManage: false,
+        canUseComputer: true,
+      },
+    ]),
     "/bot?agent=general-assistant&watch=true",
   );
   const sidebar = within(

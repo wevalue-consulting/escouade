@@ -4,6 +4,7 @@ import type { Message } from "@ag-ui/client";
 import { MAX_IMAGE_BYTES } from "@openbot/shared/attachments";
 import {
   inlineToolImages,
+  safeDownload,
   type ToolImageDownload,
   toolImageLinks,
 } from "../src/tool-images";
@@ -157,7 +158,7 @@ test("a name that resolves to a non-public address is refused before any connect
       history(
         attachmentResult(`https://localhost:${port}/rebind.png`, "image/png"),
       ),
-      { allowedHosts: ["localhost"] },
+      { allowedHosts: ["localhost"], download: safeDownload(["localhost"]) },
     );
     const parts = out[3]?.content as Part[];
     expect(parts).toHaveLength(1);

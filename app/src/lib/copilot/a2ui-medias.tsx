@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import {
-  type GenerativeUIComponentName,
-  type GenerativeUIComponentProps,
-  standardUI,
-} from "@copilotkit/react-core/v2/generative-ui";
+import { standardUI } from "@copilotkit/react-core/v2/generative-ui";
 import { t } from "@/lib/i18n";
+import type { NomSousContrat, ProprietesSousContrat } from "./a2ui-contrats";
 
 /**
  * Escouade (#433) : les composants d'une interface générée (A2UI) qui chargeraient une adresse donnée
@@ -41,8 +38,11 @@ import { t } from "@/lib/i18n";
  * (#463).
  */
 
-type Props<Name extends GenerativeUIComponentName<typeof standardUI>> =
-  GenerativeUIComponentProps<typeof standardUI, Name>;
+/**
+ * Escouade (#490) : les propriétés que chacun lit, d'après son contrat (`a2ui-contrats.ts`), confronté
+ * au manifeste du SDK par `app/tests/a2ui-surcharges.test.ts`.
+ */
+type Props<Name extends NomSousContrat> = ProprietesSousContrat<Name>;
 
 /** Le texte qui remplace un média : ce qu'il est, ce qu'il montre, et son adresse en clair. */
 function MediaEnTexte({
@@ -82,16 +82,9 @@ export function A2UIImage(props: Props<"Image">) {
   );
 }
 
-/** Une image de `ImageGrid`, telle que le SDK la déclare (`gridImage`). */
-type ImageDeGrille = {
-  url: string;
-  description?: string | undefined;
-  caption?: string | undefined;
-};
-
 /** `ImageGrid` : chaque image de la grille, en texte, l'une sous l'autre. */
 export function A2UIImageGrid(props: Props<"ImageGrid">) {
-  const images: ImageDeGrille[] = props.images ?? [];
+  const images = props.images ?? [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       {images.map((image, index) => (

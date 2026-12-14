@@ -1,23 +1,42 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
-import { z } from "zod";
-import type { NotionDestination } from "@openbot/shared/notion-approval";
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
+import { isFixedOutcome } from "@openbot/shared/approval-outcomes";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type {
+  GristAddOutcome,
+  GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
+import type { EventReceipt } from "@openbot/shared/microsoft-event";
+import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
   invalidRequest,
   type PersonError,
   personError,
 } from "@openbot/shared/person-messages";
+import { ownApprovalTool } from "@openbot/shared/tool-name";
 import {
   type ApprovalContinuation,
   currentApprovalContext,
   withApprovalContext,
 } from "@openbot/toolkit/continuation";
+import { z } from "zod";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
+import { sourceThreadId } from "../agents/source-thread";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
+import type { Database } from "../db/client";
+import type { MailReceipt } from "./mail";
+import {
+  masquerLesSecrets,
+  nommeUnSecret,
+  SECRET_DANS_UN_NOM,
+} from "./repere-secret";
 
 /**
  * `handled` answers a hand-off: the person did it themselves, so it is never executed for them.
@@ -161,8 +180,27 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** #1286. Adresse de départ de la carte privée, hors arguments, cible et règles de compte. */
+  mailSender?: string;
+  /** #1286. Ce même appel de brouillon a déjà une demande, même si la règle a changé. */
+  existingMailDraft?: true;
+  /** Dépôt depuis un connecteur personnel. La même carte couvre l'écriture à la racine du poste. */
+  writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
+  /** #1182 : le chemin des identifiants Fichiers reste hors des arguments publics. */
+  driveFolderDigest?: string;
+  /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */
+  gristOrganizationId?: string;
+  /** #1175 : preuve explicite du mode instance fournie par le connecteur.
+   * L'absence d'organisation ne permet pas de reconnaître une ancienne carte. */
+  gristInstance?: true;
+  /** #1181 : origine et document canonique déterminés par le serveur avant l'accord. */
+  gristAddScope?: {
+    mode: "instance" | "services";
+    organizationId: string;
+    destinationId: string;
+  };
   actorId: string;
   botId: string;
   toolRef: string;
@@ -219,6 +257,13 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
+  /** #1167, #1183. Seule la clôture à l'arrêt marque une demande historique
+   * de modification ou d'ajout. Elle reste masquée après un changement de mode. */
+  gristClosedByOperator?: true;
+  /** Fil d'origine retenu par le serveur pour un relais ou un sous-agent. */
+  sourceThreadId?: string;
+  /** Une autorisation du seul connecteur ne retire pas la demande que le poste exige encore. */
+  demandeDuPoste?: true;
   runId: string;
   threadId: string;
   toolCallId: string;
@@ -256,13 +301,24 @@ export type ApprovalAction = ApprovalCandidate & {
    */
   accordUtilisePar?: { runId: string; toolCallId: string };
 };
+export type ApprovalResult = {
+  /** #663 : refus du déploiement, définitif même si la clôture a été interrompue. */
+  deploymentRefusal?: true;
+  mail?: MailReceipt;
+  event?: EventReceipt;
+  content: string;
+  error?: string;
+  gristUpdate?: GristUpdateOutcome;
+  gristAdd?: GristAddOutcome;
+  gristAddedIds?: number[];
+};
 export type ApprovalRecord = {
   id: string;
   ownerUserId: string;
   action: ApprovalAction;
   status: "pending" | "approved" | "denied" | "consumed" | "completed";
   decision: ApprovalDecision | null;
-  result: { content: string; error?: string } | null;
+  result: ApprovalResult | null;
   createdAt: Date;
   decidedAt: Date | null;
   consumedAt: Date | null;
@@ -325,6 +381,10 @@ export type ApprovalRuleInput = {
  * (`PolicyAuthoring` in computer/policy-store.ts).
  */
 export type ApprovalRuleAuthoring = { source: "english"; text: string };
+/** Escouade (#97) : une transaction ouverte par un appelant du magasin des validations. */
+export type ApprovalTransaction = Parameters<
+  Parameters<Database["transaction"]>[0]
+>[0];
 export type ApprovalPreferences = {
   enabled: boolean;
   autoReview: boolean;
@@ -384,11 +444,22 @@ export type ApprovalPolicyStore = {
    * Several team rules saved as one change, as a description in English writes them: all or none,
    * with one row on the trail naming who saved them, the team rules before and after, and the
    * sentence they were written from. Optional so older fakes keep working.
+   *
+   * Escouade (#97, spec 02 §2) : `within`, la transaction d'un appelant qui écrit autre chose avec
+   * ces règles. L'installation d'une fiche du catalogue écrit le collègue, son origine et ses règles
+   * ensemble ou pas du tout : les règles s'écrivent alors dans sa transaction, avec la même ligne
+   * unique au registre, au lieu d'en ouvrir une à part qui validerait seule.
+   *
+   * Escouade (#98) : `context`, ce que la ligne du registre dit en plus de d'où viennent ces règles
+   * (`via: "catalogue"`, la fiche, sa version, l'installation), comme le fait déjà la révocation
+   * (`revokeTeamRulesWithin`). Il ne change rien à ce qui est écrit dans les règles.
    */
   createTeamRules?(
     by: string,
     input: readonly ApprovalRuleInput[],
     authoring?: ApprovalRuleAuthoring,
+    within?: ApprovalTransaction,
+    context?: Record<string, unknown>,
   ): Promise<ApprovalTeamRule[]>;
   /**
    * The newest requests across every person, for replaying candidate rules over what people were
@@ -488,7 +559,12 @@ export type ApprovalGate = (
 export type ApprovalStore = {
   enabled(ownerUserId: string): Promise<boolean>;
   setEnabled(ownerUserId: string, enabled: boolean): Promise<void>;
-  open(action: ApprovalAction): Promise<ApprovalRecord>;
+  open(
+    action: ApprovalAction,
+    replacesGristRequestId?: string,
+    /** Réservé au serveur. Consigner une consultation sans jamais offrir de décision. */
+    retraitConsultation?: string,
+  ): Promise<ApprovalRecord>;
   get(ownerUserId: string, id: string): Promise<ApprovalRecord>;
   list(ownerUserId: string): Promise<ApprovalRecord[]>;
   decide(
@@ -496,11 +572,15 @@ export type ApprovalStore = {
     id: string,
     decision: ApprovalDecision,
   ): Promise<ApprovalRecord>;
+  /** Seul un accord encore approuvé et sans résultat peut être consommé. */
   consume(ownerUserId: string, id: string, digest: string): Promise<boolean>;
+  /** Le premier résultat gagne. Si un statut est requis, il est vérifié
+   * dans la même écriture, notamment face à une consommation concurrente. */
   saveResult(
     ownerUserId: string,
     id: string,
-    result: { content: string; error?: string },
+    result: ApprovalResult,
+    expectedStatus?: ApprovalRecord["status"],
   ): Promise<boolean>;
   finish(ownerUserId: string, id: string): Promise<void>;
   rules(ownerUserId: string): Promise<ApprovalRule[]>;
@@ -564,7 +644,10 @@ export class ApprovalRefusedError extends Error {
    * l'interface n'envoie pas.
    */
   readonly body: PersonError;
-  constructor(refusal: string | PersonError) {
+  constructor(
+    refusal: string | PersonError,
+    readonly gristWrite?: "conflict" | "unmatched" | "blocked",
+  ) {
     const body =
       typeof refusal === "string" ? invalidRequest(refusal) : refusal;
     super(body.error);
@@ -631,16 +714,30 @@ export function relayedRefusal(
 ): PersonError {
   return known.find((body) => body.error === message) ?? failedRequest(message);
 }
-/**
- * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
- * names a tool and a folder, and nobody can tell which of the actions beside it it was about.
- */
-export function targetSubject(target: unknown): {
+/** What an action's approval rows name it by: the file, the page, the command, the folder. */
+export type TargetSubject = {
   file?: string;
   page?: string;
   command?: string;
   folder?: string;
-} {
+};
+/**
+ * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
+ * names a tool and a folder, and nobody can tell which of the actions beside it it was about.
+ *
+ * Escouade (#803, suite de #794) : chaque champ tel qu'une carte de validation le montrerait,
+ * secret masqué (`maskSecretsInText`, `[private value]`), comme la carte masque toute la cible
+ * (`approvalPreview(action.target, 0, cardLimitsOf(action))`, `publicApproval` dans service.ts). Le
+ * texte reste entier, comme sur la carte d'une action d'un ordinateur depuis #804. Sans cela, la
+ * ligne `approval.evaluated` ou `approval.person_decided` d'un clic sur une page dont l'adresse
+ * porte un jeton (`?token=…`) le gardait en clair, lisible par tout administrateur au registre et
+ * dans ses exports, quand la ligne `computer.*` de la même action le masquait depuis #794. Sans
+ * secret, le texte est le même. Les écrans qui rejouent les règles ou les consignes du relecteur
+ * nomment l'action par ce même sujet, masqué de même ; ce qu'ils décident ne le lit pas (voir
+ * `rule-backtest.ts` et `reviewer-guidance.ts`). Les empreintes d'une demande (`actionDigest`,
+ * `equivalenceOf`) restent calculées sur l'action entière : voir `approvalAction`.
+ */
+export function targetSubject(target: unknown): TargetSubject {
   if (!target || typeof target !== "object") return {};
   const { filePath, pageUrl, grantId, displayName, relativePath, command } =
     target as {
@@ -657,7 +754,7 @@ export function targetSubject(target: unknown): {
    * read "Save a file  host-grant-15407-1794112361547002000".
    */
   const folder = typeof grantId === "string";
-  return {
+  const subject: Record<string, string> = {
     ...(typeof filePath === "string" && filePath ? { file: filePath } : {}),
     ...(folder &&
     typeof relativePath === "string" &&
@@ -671,6 +768,13 @@ export function targetSubject(target: unknown): {
       ? { folder: displayName }
       : {}),
   };
+  // Escouade (#803) : tout champ, et tout champ ajouté plus tard, masqué comme sur la carte.
+  return Object.fromEntries(
+    Object.entries(subject).map(([field, text]) => [
+      field,
+      maskSecretsInText(text),
+    ]),
+  ) as TargetSubject;
 }
 export function parseApprovalResult(value: unknown): {
   content: string;
@@ -758,6 +862,13 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     ].every((value) => typeof value === "string" && value.trim())
   )
     throw new ApprovalRefusedError("The action identity is incomplete.");
+  /*
+   * Escouade (#803) : sur l'action entière, jamais sur le texte masqué que gardent le registre et la
+   * carte. Cette empreinte vérifie que l'action lancée est celle que la personne a autorisée
+   * (`consume`) : calculée sur `?token=[private value]`, un accord donné pour un jeton aurait servi à
+   * l'action portant un autre jeton. Elle reste dans la demande (`approval_requests`), jamais au
+   * registre. De même pour l'empreinte des actions équivalentes (`equivalenceOf`, service.ts).
+   */
   const actionDigest = createHash("sha256")
     .update(
       canonical({
@@ -768,6 +879,13 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.mailSender ? { mailSender: candidate.mailSender } : {}),
+        ...(candidate.driveFolderDigest
+          ? { driveFolderDigest: candidate.driveFolderDigest }
+          : {}),
+        ...(candidate.gristAddScope
+          ? { gristAddScope: candidate.gristAddScope }
+          : {}),
         ...(candidate.notionDestination
           ? { notionDestination: candidate.notionDestination }
           : {}),
@@ -778,8 +896,12 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     .digest("hex");
   const chaine =
     chaineDesProps(continuation.forwardedProps) ?? chaineCourante();
+  const origin = sourceThreadId();
   return {
     ...candidate,
+    ...(origin && origin !== continuation.threadId
+      ? { sourceThreadId: origin }
+      : {}),
     continuation,
     runId: continuation.runId,
     threadId: continuation.threadId,
@@ -807,15 +929,21 @@ export function shownWhole(args: unknown): boolean {
 
 /**
  * Escouade (#232) : ce que l'aperçu des validations coupe. Sur une carte ordinaire, tout
- * ({@link CARD_LIMITS}) : un texte au-delà de {@link APPROVAL_PREVIEW_CHARS}, plus de vingt champs ou
- * éléments, plus de quatre niveaux d'imbrication. La carte d'un envoi reconnu montre ses textes en
- * entier dans Escouade ({@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts). Le masquage des
- * secrets, lui, vaut toujours.
+ * ({@link CARD_LIMITS}) : un texte au-delà de {@link APPROVAL_PREVIEW_CHARS}, plus de
+ * `APPROVAL_CARD_ENTRIES` champs ou éléments, plus de `APPROVAL_CARD_DEPTH` niveaux d'imbrication
+ * (`shared/approval-card-limits.ts`). La carte d'un envoi reconnu montre ses textes en entier dans
+ * Escouade ({@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts), et ne s'ouvre pas quand
+ * elle couperait autre chose ({@link shownWholeOnSendCard}, #485). La carte d'une action d'un
+ * ordinateur les montre aussi en entier ({@link cardLimitsOf}, #804). Le masquage des secrets, lui,
+ * vaut toujours.
  */
 export type ApprovalPreviewLimits = {
   /** Coupe un texte plus long que {@link APPROVAL_PREVIEW_CHARS}. */
   cutText: boolean;
-  /** Vingt champs ou éléments au plus, quatre niveaux d'imbrication au plus. */
+  /**
+   * `APPROVAL_CARD_ENTRIES` champs ou éléments au plus, `APPROVAL_CARD_DEPTH` niveaux d'imbrication
+   * au plus.
+   */
   bounded: boolean;
 };
 export const CARD_LIMITS: ApprovalPreviewLimits = {
@@ -826,6 +954,38 @@ export const WHOLE_TEXT_LIMITS: ApprovalPreviewLimits = {
   cutText: false,
   bounded: true,
 };
+/**
+ * Escouade (#804, suite de #232) : les limites de l'aperçu que reçoit la carte d'une action, pour sa
+ * cible, et pour ses arguments hors envoi reconnu (ceux d'un envoi reconnu reçoivent toujours
+ * {@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts).
+ *
+ * Une action de l'ordinateur d'un collègue IA (`computer_*`, `govern` dans `computer/gateway.ts`) ou
+ * d'un dossier que l'agent a partagé depuis son ordinateur (`host/*`, `callHost` dans
+ * `host-access/broker.ts`) arrive à l'interface avec ses textes en entier, arguments et cible, comme
+ * un envoi reconnu : la commande, l'adresse (lien suivi compris, dans `target.pageUrl`), le texte
+ * tapé, le contenu et le chemin d'un fichier. Au-delà de {@link APPROVAL_PREVIEW_CHARS} caractères,
+ * la carte les coupait, et « Autoriser une fois » lançait l'action entière, fin comprise, que la
+ * personne n'avait pas lue. La carte dessine les arguments (`ApprovalDetails`, dans la conversation
+ * pour toute action d'un ordinateur, même prédicat `ownApprovalTool`) ; de la cible, elle dessine
+ * l'adresse qu'ouvrira un lien suivi (`followedAddress`, `shared/tool-name.ts`, #819).
+ *
+ * Montrer plutôt que refuser avant la carte, comme #485 : une action de l'ordinateur ne porte que des
+ * textes, dans un appel aux champs fixes, que la carte peut montrer en entier ; ses listes et son
+ * imbrication restent bornées comme ailleurs. Un refus aurait aussi valu là où aucune carte ne
+ * s'ouvre : une navigation, qui est une lecture, une règle « Agir sans demander », ou une commande
+ * et une frappe quand « Vigilance renforcée » est désactivée. Il aurait bloqué sans recours une
+ * frappe longue, car une frappe remplace le contenu du champ. Et il aurait reporté une commande
+ * longue sur l'écriture du fichier qu'elle lance, dont la carte devait de toute façon montrer le
+ * contenu en entier.
+ *
+ * Les autres cartes gardent {@link CARD_LIMITS}. Slack et Teams gardent leur limite
+ * (`shownWholeInChat`, delivery/opentag.ts). Le masquage d'un secret vaut toujours.
+ */
+export function cardLimitsOf(action: {
+  toolRef: string;
+}): ApprovalPreviewLimits {
+  return ownApprovalTool(action.toolRef) ? WHOLE_TEXT_LIMITS : CARD_LIMITS;
+}
 const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: false };
 /** Même sans limite, l'aperçu s'arrête là : ce qui est plus profond compte comme caché. */
 const DEEPEST = 64;
@@ -835,20 +995,24 @@ export function approvalPreview(
   depth = 0,
   limits: ApprovalPreviewLimits = CARD_LIMITS,
 ): unknown {
-  if ((limits.bounded && depth > 4) || depth > DEEPEST) return "…";
+  if ((limits.bounded && depth > APPROVAL_CARD_DEPTH) || depth > DEEPEST)
+    return "…";
+  // Escouade (#485) : les éléments d'une liste, ou les champs, que la carte montre au plus.
+  const most = limits.bounded ? APPROVAL_CARD_ENTRIES : undefined;
   if (Array.isArray(args))
-    return (limits.bounded ? args.slice(0, 20) : args).map((value) =>
-      approvalPreview(value, depth + 1, limits),
-    );
+    return args
+      .slice(0, most)
+      .map((value) => approvalPreview(value, depth + 1, limits));
   if (args && typeof args === "object") {
     const entries = Object.entries(args);
     return Object.fromEntries(
-      (limits.bounded ? entries.slice(0, 20) : entries).map(([key, value]) => [
+      entries.slice(0, most).map(([key, value]) => [
         key,
         // Secrets by name. Not `text` or `content`: what is typed, written or sent is exactly
         // what the person is approving, and hiding it let a Bot get "Allow once" on a payload
         // nobody could see. Secret-looking values inside it are still masked below.
-        /pass|secret|token|authorization|cookie|credential/i.test(key)
+        // Escouade (#483) : sauf un nom connu qui n'en nomme pas (`max_tokens`, `passengers`).
+        nommeUnSecret(key, SECRET_DANS_UN_NOM)
           ? "[private value]"
           : approvalPreview(value, depth + 1, limits),
       ]),
@@ -863,14 +1027,41 @@ export function approvalPreview(
   return args;
 }
 
-/** Ce que l'aperçu masque dans un texte : `password=…`, `token: …`, `api_key=…`, `Bearer …`. */
+/**
+ * Ce que l'aperçu masque dans un texte : `password=…`, `token: …`, `api_key=…`, `Bearer …`.
+ *
+ * Escouade (#818) : idempotent. Appliqué à un texte qu'il a déjà masqué, il le rend tel quel. Le
+ * lecteur du registre masque à la lecture les lignes écrites avant #794 et #803
+ * (`audit-secrets-masques.ts`), et lit aussi celles d'après, déjà masquées à l'écriture. Sans cela,
+ * `token=[private value]` y devenait `token=[private value] value]` : le masque prend tout jusqu'à
+ * un espace ou un `;`, et `[private value]` en contient un. Un masque déjà posé est `[private value]`
+ * juste après le nom du secret (ou après `Bearer`), suivi d'un espace, d'un `;` ou de la fin du
+ * texte, comme le laisse un premier passage. Tout autre texte à cette place, même s'il commence par
+ * `[private value]`, est masqué comme avant.
+ *
+ * Escouade (#483) : rien de ce qui ne peut pas porter de secret. Ni un nom connu qui n'en nomme pas
+ * (`pageToken=…` dans une adresse, `$skiptoken=…`, `next_page_token=…`), ni une valeur qui ne porte
+ * qu'un nom, du code ou rien (`Bearer $API_TOKEN`, `password = getpass.getpass()`,
+ * `grep "password="`), ni le port d'une adresse (`http://vault-token:8200/`). `X-Amz-Security-Token=…`
+ * reste masqué (décision du pilote sur la PR 842), comme `bearer` dans une phrase. Le masque se
+ * repasse jusqu'à ce que le texte ne change plus : il est idempotent par construction, quelle que
+ * soit la forme permise qu'un premier masque rend illisible. Voir `repere-secret.ts`.
+ */
 export function maskSecretsInText(text: string): string {
-  return text
-    .replace(
-      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s;]+/gi,
-      "$1[private value]",
-    )
-    .replace(/Bearer\s+\S+/gi, "Bearer [private value]");
+  return masquerLesSecrets(text);
+}
+
+/**
+ * Escouade (#818) : le message d'erreur d'une action ou la raison de son refus, tels que le registre
+ * les garde (`failure`, `reason`). Ils peuvent citer l'adresse, la commande ou le chemin de l'action,
+ * et sont masqués comme la carte les masquerait ({@link maskSecretsInText}). Sauf une phrase que le
+ * produit écrit lui-même, ou son début (`isFixedOutcome`) : elle ne cite rien de l'action, et l'écran
+ * la traduit mot pour mot. `SECRET_HIDDEN_ON_CARD`, la raison du refus de #721, #794 et #800, nomme
+ * en exemple `password=…` et `token: …` : masquée, elle ne se lirait plus dans les mots de la
+ * personne.
+ */
+export function messageAuRegistre(text: string): string {
+  return isFixedOutcome(text) ? text : maskSecretsInText(text);
 }
 
 /**
@@ -879,7 +1070,34 @@ export function maskSecretsInText(text: string): string {
  * comme tel. Ni la longueur, ni le nombre de champs, ni l'imbrication ne comptent ici : seul le
  * masquage. Une carte qui masquerait ne s'ouvre pas, car « Autoriser une fois » enverrait en clair
  * ce qu'elle cachait.
+ *
+ * Escouade (#483) : il lit le même repérage que le masque (`repere-secret.ts`). Un nom connu qui ne
+ * nomme pas de secret (`max_tokens`, `next_page_token`, `passengers`, `bypass`) et une valeur qui
+ * n'en porte pas (`Bearer $API_TOKEN`, `password = getpass.getpass()`) ne le rendent plus vrai.
  */
 export function hidesSecret(args: unknown): boolean {
   return !isDeepStrictEqual(approvalPreview(args, 0, MASK_ONLY), args);
+}
+
+/**
+ * Escouade (#485, suite de #232) : vrai quand la carte d'un envoi reconnu montre ces arguments tels
+ * quels. C'est l'aperçu que `publicApproval` (service.ts) lui donne, {@link WHOLE_TEXT_LIMITS} : ses
+ * textes y sont entiers, mais une liste ou un objet n'y montre que ses `APPROVAL_CARD_ENTRIES`
+ * premiers éléments, et ce qui est imbriqué au-delà de `APPROVAL_CARD_DEPTH` niveaux y devient
+ * « … » (`shared/approval-card-limits.ts`). Faux, la carte ne montrerait pas tout ce qui partirait
+ * (un 21e destinataire, une mise en forme riche) : l'envoi est refusé avant elle (`CUT_ON_CARD`,
+ * dans `plugins/plugin-store/calls.ts` et `computer/gateway.ts`), car « Autoriser une fois »
+ * enverrait aussi ce qu'elle ne montrait pas.
+ *
+ * Un secret masqué rend aussi faux, mais il est refusé avant, sous son propre code
+ * ({@link hidesSecret}, `SECRET_HIDDEN_ON_CARD`).
+ *
+ * Tous les champs comptent, l'étiquette de version d'une action Composio comprise (`VERSION_ARG`,
+ * que le serveur ajoute) : la carte la montre comme les autres. Et la carte ne suit pas l'ordre de
+ * l'appel : elle relit l'action en base, où `jsonb` range les clés par longueur. Une étiquette mise
+ * à part ici pourrait y passer devant un champ du modèle, et le pousser hors de la carte (revue de
+ * la PR 748).
+ */
+export function shownWholeOnSendCard(args: unknown): boolean {
+  return isDeepStrictEqual(approvalPreview(args, 0, WHOLE_TEXT_LIMITS), args);
 }

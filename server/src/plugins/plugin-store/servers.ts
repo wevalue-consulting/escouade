@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
@@ -51,7 +52,6 @@ import {
 import { transportFor } from "../transport";
 import type { StoreContext } from "./context";
 import { withdrawalRevocationAsSaid } from "./grant-client";
-import { recordWithoutStopping } from "./record-without-stopping";
 import {
   BROKERED_ID_PREFIXES,
   BROKERED_SCREEN_NAMES,
@@ -73,6 +73,8 @@ import {
   storableTools,
   unlistedAdvertisedTools,
 } from "./model";
+import { recordWithoutStopping } from "./record-without-stopping";
+import { hiddenAlbertRefs, hiddenSourceServers } from "./source-scopes";
 
 /** Adding, removing, refreshing and listing MCP servers and brokered apps, and an app's account mode. */
 export function serverMethods(context: StoreContext) {
@@ -2213,7 +2215,7 @@ export function serverMethods(context: StoreContext) {
       return this.refreshTools(serverId, userId);
     },
 
-    async listServers(): Promise<ServerRecord[]> {
+    async listServers(actorId?: string): Promise<ServerRecord[]> {
       const rows = await database
         .select()
         .from(mcpServers)
@@ -2283,7 +2285,7 @@ export function serverMethods(context: StoreContext) {
         ).map((held) => held.app),
       );
 
-      return rows.map((row) => {
+      const servers: ServerRecord[] = rows.map((row) => {
         const entry = catalogueEntry(row.id);
         const toolkit = toolkitOfFor(brokerProvider, row.url);
         /*
@@ -2391,6 +2393,49 @@ export function serverMethods(context: StoreContext) {
             })),
         };
       });
+      if (actorId === undefined) return servers;
+      const albert = servers.find((server) => server.id === "albert");
+      /*
+       * Escouade (#692) : une panne de la dernière lecture des collections, dite à la personne sans
+       * son diagnostic.
+       *
+       * CRITÈRE. Une personne qui n'administre pas distingue une liste qui n'a pas pu être lue d'une
+       * liste vide, et ne reçoit ni le diagnostic ni un nom de collection. L'administrateur
+       * (`actorId` absent) garde le diagnostic tel quel.
+       *
+       * RAISON. Le diagnostic est écrit pour l'exploitation, en anglais, et une partie vient de
+       * l'extérieur : un refus d'Albert, ou une action que la liste n'a pas pu ranger, dont le texte
+       * peut reprendre la description d'une collection d'un autre service. Le remettre à `null`
+       * (#689) cachait aussi la panne : la personne voyait une liste vide sans savoir pourquoi. La
+       * règle vaut aussi sur une instance sans services : le diagnostic reste écrit pour
+       * l'administrateur.
+       */
+      if (albert?.lastError) {
+        const indisponible = personError("albert.inventory_unavailable");
+        albert.lastError = indisponible.error;
+        albert.lastErrorCode = indisponible.code;
+      }
+      if (!options.declaredSourceServices?.length) return servers;
+      if (albert) {
+        const hidden = await hiddenAlbertRefs(context, actorId, [
+          ...albert.tools.map((tool) => tool.ref),
+          ...albert.withdrawn.map((tool) => tool.ref),
+          ...albert.skippedTools.map((name) => `albert/${name}`),
+        ]);
+        albert.tools = albert.tools.filter((tool) => !hidden.has(tool.ref));
+        albert.withdrawn = albert.withdrawn.filter(
+          (tool) => !hidden.has(tool.ref),
+        );
+        albert.skippedTools = albert.skippedTools.filter(
+          (name) => !hidden.has(`albert/${name}`),
+        );
+      }
+      const hiddenServers = await hiddenSourceServers(
+        context,
+        actorId,
+        servers.map((server) => server.id),
+      );
+      return servers.filter((server) => !hiddenServers.has(server.id));
     },
 
     /**

@@ -550,6 +550,8 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       buildAgentFor: async () => new GatedAgent(subGate.promise),
       withdrawApprovals: async () => undefined,
       deletedConversations: subagentGuard({ database, memory: durable }),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const tool = subagents.toolForRun({
       actorId: owner.id,
@@ -709,6 +711,8 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       buildAgentFor: async () => new GatedAgent(subGate.promise),
       withdrawApprovals: async () => undefined,
       deletedConversations: subagentGuard({ database, memory: durable }),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const tool = subagents.toolForRun({
       actorId: owner.id,
@@ -852,6 +856,8 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       buildAgentFor: async () => new GatedAgent(Promise.resolve()),
       withdrawApprovals: async () => undefined,
       deletedConversations: subagentGuard({ database, memory: durable }),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const toolCallId = `call-${randomUUID()}`;
     const sub = await subagentThreadId(parent, toolCallId);

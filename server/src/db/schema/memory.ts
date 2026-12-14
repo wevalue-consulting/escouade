@@ -6,7 +6,9 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  vector,
 } from "drizzle-orm/pg-core";
+import { EMBEDDING_DIMENSIONS } from "../../memory/dimension";
 import type { MemoryRecord, MemorySource } from "../../memory/types";
 import { agents, users } from "./core";
 import { jsonb } from "./json";
@@ -58,6 +60,8 @@ export const personalMemories = pgTable(
     }),
     externalId: text("external_id"),
     importDigest: text("import_digest"),
+    /** Organisations Grist qui ont fourni le texte importé. Une ancienne ligne peut être sans preuve. */
+    gristOrganizations: text("grist_organizations").array(),
     content: text("content").notNull(),
     provenance: text("provenance").notNull(),
     enabled: boolean("enabled").notNull().default(true),
@@ -81,6 +85,22 @@ export const personalMemories = pgTable(
     sourceApp: text("source_app"),
     sourceRef: text("source_ref"),
     sourceLink: text("source_link"),
+    /**
+     * Escouade (#629) : les services du tour où un collègue IA a observé ce fait. Le fait n'est
+     * rendu que tant que la personne est de chacun d'eux. Une liste vide : un tour sans service.
+     * NULL : un fait formé sans services déclarés, ou avant cette colonne ; une instance à services
+     * ne le rend pas.
+     */
+    turnServices: text("turn_services").array(),
+    /**
+     * Escouade (#8) : le vecteur du texte de la mémoire, calculé par le modèle d'embeddings du
+     * fournisseur des modèles (Albert), et le nom de ce modèle. NULL tant qu'il n'est pas calculé,
+     * et remis à NULL quand le texte change ou que la mémoire est oubliée : le rattrapage
+     * (`memory/rappel-par-sens.ts`) le calcule de nouveau. Le rappel par sens ne compare que des vecteurs
+     * du modèle configuré ; un vecteur d'un autre modèle est recalculé.
+     */
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+    embeddingModel: text("embedding_model"),
     observedAt: timestamp("observed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -105,5 +125,11 @@ export const personalMemories = pgTable(
     uniqueIndex("personal_memories_formed_digest_per_bot_idx")
       .on(table.ownerUserId, table.formedByAgentId, table.importDigest)
       .where(sql`${table.formedBy} = 'bot'`),
+    // Escouade (#8) : le rappel par sens, à la distance cosinus. HNSW plutôt qu'ivfflat : il n'a
+    // pas d'apprentissage, se remplit ligne à ligne et sert dès la première mémoire.
+    index("personal_memories_embedding_idx").using(
+      "hnsw",
+      table.embedding.op("vector_cosine_ops"),
+    ),
   ],
 );

@@ -227,3 +227,83 @@ describe("a computer that has been replaced", () => {
     expect((await store.load("bot"))?.url).toBe("https://example.com/new");
   });
 });
+
+/**
+ * Escouade (#834) : après une frappe par ref, le champ tapé a le focus. La passerelle le note dans
+ * l'instantané gardé (`moveFocus`), à la place de la marque que l'ordinateur y avait relevée, et
+ * seulement sur l'instantané d'où vient la ref.
+ */
+describe("noter le focus d'une frappe dans l'instantané en mémoire (#834)", () => {
+  const ELEMENTS: SnapshotElement[] = [
+    { ref: "e1", role: "textbox", name: "Message" },
+    { ref: "e7", role: "textbox", name: "Rechercher", focused: true },
+    { ref: "e9", role: "button", name: "Envoyer" },
+  ];
+  const marques = (stored: StoredSnapshot | undefined) =>
+    [...(stored?.elements.values() ?? [])]
+      .filter((element) => element.focused)
+      .map((element) => element.ref);
+
+  test("la marque passe au champ tapé, et à lui seul ; le reste de l'instantané ne change pas", async () => {
+    const store = createInMemorySnapshotStore();
+    await store.save("bot", snapshot(7, ELEMENTS));
+    await store.moveFocus("bot", { snapshotId: 7, ref: "e1" });
+
+    const loaded = await store.load("bot");
+    expect(marques(loaded)).toEqual(["e1"]);
+    expect(loaded?.snapshotId).toBe(7);
+    expect(loaded?.url).toBe("https://example.com/order");
+    expect(loaded?.elements.get("e7")).toEqual({
+      ref: "e7",
+      role: "textbox",
+      name: "Rechercher",
+    });
+    expect(loaded?.elements.get("e1")).toEqual({
+      ref: "e1",
+      role: "textbox",
+      name: "Message",
+      focused: true,
+    });
+  });
+
+  test("un instantané déjà chargé reste tel qu'il a été lu", async () => {
+    const store = createInMemorySnapshotStore();
+    await store.save("bot", snapshot(7, ELEMENTS));
+    const before = await store.load("bot");
+    await store.moveFocus("bot", { snapshotId: 7, ref: "e1" });
+    expect(marques(before)).toEqual(["e7"]);
+    expect(marques(await store.load("bot"))).toEqual(["e1"]);
+  });
+
+  test("un instantané plus récent, ou d'une autre exécution de l'ordinateur, garde ses marques", async () => {
+    const store = createInMemorySnapshotStore();
+    await store.save("bot", snapshot(8, ELEMENTS));
+    await store.moveFocus("bot", { snapshotId: 7, ref: "e1" });
+    expect(marques(await store.load("bot"))).toEqual(["e7"]);
+
+    await store.save("run", { ...snapshot(7, ELEMENTS), session: "run-2" });
+    await store.moveFocus("run", {
+      snapshotId: 7,
+      session: "run-1",
+      ref: "e1",
+    });
+    await store.moveFocus("run", { snapshotId: 7, ref: "e1" });
+    expect(marques(await store.load("run"))).toEqual(["e7"]);
+    await store.moveFocus("run", {
+      snapshotId: 7,
+      session: "run-2",
+      ref: "e1",
+    });
+    expect(marques(await store.load("run"))).toEqual(["e1"]);
+  });
+
+  test("une ref que l'instantané ne liste pas, ou un ordinateur sans instantané : rien ne change", async () => {
+    const store = createInMemorySnapshotStore();
+    await store.save("bot", snapshot(7, ELEMENTS));
+    await store.moveFocus("bot", { snapshotId: 7, ref: "e404" });
+    expect(marques(await store.load("bot"))).toEqual(["e7"]);
+
+    await store.moveFocus("jamais", { snapshotId: 7, ref: "e1" });
+    expect(await store.load("jamais")).toBeUndefined();
+  });
+});

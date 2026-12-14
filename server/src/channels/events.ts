@@ -71,6 +71,19 @@ export type ChannelActivityEvent = {
    * can arrive out of order across replicas, so a browser keeps the list with the latest stamp.
    */
   workAt?: string;
+  /**
+   * Escouade (#427) : la file des messages en attente de ce membre a changé (un ajout, un retrait,
+   * une prise). Absent d'un évènement ordinaire. Un signal sans contenu : l'application relit la
+   * file, une notification Postgres ne portant pas dix messages. `memberIds` ne nomme que le
+   * propriétaire du fil. Voir `file-d-attente.ts`.
+   */
+  queue?: true;
+  /**
+   * Escouade (#429) : un collègue IA a posé une réaction sur un message de ce membre. Absent d'un
+   * évènement ordinaire. Un signal sans contenu, comme `queue` : l'application relit les réactions
+   * de la conversation. `memberIds` ne nomme que le propriétaire du fil. Voir `reactions.ts`.
+   */
+  reactions?: true;
 };
 
 /** "The roster you hold may be wrong." Carries no delta, because what was lost is not recoverable. */

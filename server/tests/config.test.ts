@@ -229,6 +229,55 @@ describe("deployment configuration", () => {
     ).not.toThrow();
   });
 
+  // Escouade (#486) : une adresse d'Anthropic ou de Google sans hôte, que Compose passerait telle
+  // quelle aux harnais, refuse de démarrer, clé ou pas clé.
+  test("une adresse d'Anthropic ou de Google sans hôte refuse de démarrer et dit quoi écrire", () => {
+    for (const [variable, cle, exemple] of [
+      [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "Anthropic : https://api.anthropic.com/v1",
+      ],
+      [
+        "GOOGLE_GENERATIVE_AI_BASE_URL",
+        "GOOGLE_API_KEY",
+        "Google : https://generativelanguage.googleapis.com/v1beta",
+      ],
+    ] as const) {
+      for (const valeur of ["/v1beta", "/v1", "/", "//", "modele.test/v1"]) {
+        for (const avecCle of [{}, { [cle]: "cle" }]) {
+          expect(() =>
+            loadConfig({ ...baseEnvironment, ...avecCle, [variable]: valeur }),
+          ).toThrow(
+            `${variable} ne peut pas servir : ce n'est pas une adresse entière, avec http:// ou https:// et un hôte. Escouade n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez dans ${variable} l'adresse entière du fournisseur (${exemple}), puis redémarrez Escouade.`,
+          );
+        }
+      }
+      for (const valeur of [
+        "https://modele.test/v1?cle=1",
+        "https://modele.test/#x",
+      ])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [variable]: valeur }),
+        ).toThrow(
+          `${variable} ne peut pas servir : elle porte une requête ou un fragment (? ou #).`,
+        );
+      for (const valeur of [
+        "https://modele.test",
+        "https://modele.test/passerelle/",
+        "http://127.0.0.1:9000/v1",
+      ])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [cle]: "cle", [variable]: valeur }),
+        ).not.toThrow();
+      // Vide, l'adresse est absente : sans clé, rien ne refuse.
+      for (const valeur of ["", "  "])
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [variable]: valeur }),
+        ).not.toThrow();
+    }
+  });
+
   test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
     expect(() =>
       loadConfig({
@@ -1061,6 +1110,51 @@ describe("deployment configuration", () => {
     expect(loadConfig(baseEnvironment).agentStallTimeoutMs).toBe(0);
   });
 
+  test("le silence du modèle intégré a sa propre limite, désactivable", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        AGENT_STALL_TIMEOUT_MS: "5678",
+        MODEL_STALL_TIMEOUT_MS: valeur,
+      }).modelStallTimeoutMs;
+    expect(lire()).toBe(60_000);
+    expect(lire(" ")).toBe(60_000);
+    expect(lire("1200")).toBe(1200);
+    expect(lire("0")).toBe(0);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("MODEL_STALL_TIMEOUT_MS");
+  });
+
+  test("la durée cumulée reste facultative et indépendante du silence", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        MODEL_STALL_TIMEOUT_MS: "0",
+        MODEL_TURN_TIMEOUT_MS: valeur,
+      }).modelTurnTimeoutMs;
+    expect(lire()).toBe(0);
+    expect(lire(" ")).toBe(0);
+    expect(lire("90000")).toBe(90_000);
+    expect(lire("0")).toBe(0);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("MODEL_TURN_TIMEOUT_MS");
+  });
+
+  test("le délai des consultations est facultatif et indépendant du modèle", () => {
+    const lire = (valeur?: string) =>
+      loadConfig({
+        ...baseEnvironment,
+        MODEL_TURN_TIMEOUT_MS: "456",
+        CONSULTATION_TURN_TIMEOUT_MS: valeur,
+      }).consultationTurnTimeoutMs;
+    expect(lire()).toBe(0);
+    expect(lire(" ")).toBe(0);
+    expect(lire("0")).toBe(0);
+    expect(lire("123")).toBe(123);
+    for (const valeur of ["-1", "1.5", "non", "2147483648"])
+      expect(() => lire(valeur)).toThrow("CONSULTATION_TURN_TIMEOUT_MS");
+  });
+
   test("takes a timeout in milliseconds, and zero as switching it off", () => {
     expect(
       loadConfig({ ...baseEnvironment, AGENT_STALL_TIMEOUT_MS: "120000" })
@@ -1422,6 +1516,62 @@ describe("generated interfaces", () => {
       }).generativeUi,
     ).toBe(true);
   });
+});
+
+/*
+ * Escouade (#490) : l'interface écrite en HTML a son propre interrupteur. Son cadre charge ce que le
+ * modèle a écrit (CDN, images, `fetch`, navigation) : elle ne s'ouvre pas avec les interfaces A2UI,
+ * et seulement par deux `true`.
+ */
+describe("interfaces générées en HTML (#490)", () => {
+  const html = (environment: Record<string, string>) =>
+    loadConfig({ ...baseEnvironment, ...environment }).generativeHtml;
+
+  test("fermées quand rien n'est écrit", () => {
+    expect(loadConfig(baseEnvironment).generativeHtml).toBe(false);
+  });
+
+  test("ne s'ouvrent pas avec les interfaces A2UI", () => {
+    expect(html({ OPENBOT_GENERATIVE_UI: "true" })).toBe(false);
+    expect(
+      loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: "true" })
+        .generativeUi,
+    ).toBe(true);
+  });
+
+  test("ne s'ouvrent pas sans les interfaces A2UI", () => {
+    expect(html({ OPENBOT_GENERATIVE_UI_HTML: "true" })).toBe(false);
+    expect(
+      html({
+        OPENBOT_GENERATIVE_UI: "false",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(false);
+  });
+
+  test.each(["true", " true "])(
+    "s'ouvrent par OPENBOT_GENERATIVE_UI_HTML=%p avec OPENBOT_GENERATIVE_UI=true",
+    (value) => {
+      expect(
+        html({
+          OPENBOT_GENERATIVE_UI: "true",
+          OPENBOT_GENERATIVE_UI_HTML: value,
+        }),
+      ).toBe(true);
+    },
+  );
+
+  test.each(["false", "0", "", "off", "yes", "TRUE", "True", "on", "1"])(
+    "restent fermées pour OPENBOT_GENERATIVE_UI_HTML=%p",
+    (value) => {
+      expect(
+        html({
+          OPENBOT_GENERATIVE_UI: "true",
+          OPENBOT_GENERATIVE_UI_HTML: value,
+        }),
+      ).toBe(false);
+    },
+  );
 });
 
 describe("memory sources and background research", () => {

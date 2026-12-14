@@ -27,7 +27,7 @@
  * Without a database it stays in memory. Tests that only exercise decision logic do not need
  * Postgres, exactly as the policy store does not.
  */
-import { eq, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { computerSnapshot } from "../db/schema";
 import type { SnapshotElement } from "./schema";
@@ -64,6 +64,16 @@ export type SnapshotStore = {
   save: (computerId: string, snapshot: StoredSnapshot) => Promise<void>;
   /** The live snapshot for a computer, or undefined when none has been taken. */
   load: (computerId: string) => Promise<StoredSnapshot | undefined>;
+  /**
+   * Escouade (#834) : noter que l'élément `ref` a désormais le focus, et lui seul (`focused`), après
+   * une frappe par sa ref (`govern`, ./gateway.ts). Seulement sur l'instantané d'où vient la ref :
+   * même génération, même exécution de l'ordinateur, et l'élément y figure. Un instantané plus récent
+   * garde les marques que l'ordinateur y a relevées, et rien ne change.
+   */
+  moveFocus: (
+    computerId: string,
+    focus: { snapshotId: number; session?: string; ref: string },
+  ) => Promise<void>;
   /**
    * Forget a computer's snapshot, because the page it described is gone.
    *
@@ -144,6 +154,29 @@ export function createSnapshotStore(database?: Database): SnapshotStore {
         });
     },
 
+    /*
+     * Escouade (#834) : en une seule requête, et seulement sur la ligne de cet instantané. Si un autre
+     * réplica en a gardé un plus récent entre-temps, la condition ne la trouve pas, et les marques
+     * relevées par l'ordinateur sur la nouvelle page restent.
+     */
+    moveFocus: async (computerId, { snapshotId, session, ref }) => {
+      await database
+        .update(computerSnapshot)
+        .set({
+          elements: sql`(select jsonb_object_agg(entry.key, case when entry.key = ${ref} then entry.value || '{"focused": true}'::jsonb else entry.value - 'focused' end) from jsonb_each(${computerSnapshot.elements}) as entry)`,
+        })
+        .where(
+          and(
+            eq(computerSnapshot.computerId, computerId),
+            eq(computerSnapshot.snapshotId, snapshotId),
+            session === undefined
+              ? isNull(computerSnapshot.session)
+              : eq(computerSnapshot.session, session),
+            sql`(${computerSnapshot.elements} -> ${ref}) is not null`,
+          ),
+        );
+    },
+
     clear: async (computerId) => {
       await database
         .delete(computerSnapshot)
@@ -199,6 +232,20 @@ export function createInMemorySnapshotStore(): SnapshotStore {
       snapshots.set(computerId, snapshot);
     },
     load: async (computerId) => snapshots.get(computerId),
+    // Escouade (#834) : les mêmes conditions que la table. Un nouvel objet, et non l'ancien modifié :
+    // un appel qui l'a déjà chargé le garde tel qu'il l'a lu.
+    moveFocus: async (computerId, { snapshotId, session, ref }) => {
+      const held = snapshots.get(computerId);
+      if (!held || held.snapshotId !== snapshotId) return;
+      if (held.session !== session || !held.elements.has(ref)) return;
+      const elements = new Map<string, SnapshotElement>();
+      for (const [each, { focused: _focused, ...element }] of held.elements)
+        elements.set(
+          each,
+          each === ref ? { ...element, focused: true } : element,
+        );
+      snapshots.set(computerId, { ...held, elements });
+    },
     clear: async (computerId) => {
       for (const held of [...snapshots.keys()]) {
         if (held === computerId || held.startsWith(`${computerId}/`))

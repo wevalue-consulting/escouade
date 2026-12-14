@@ -48,6 +48,7 @@ export function createServerResponsibilityEngine(deps: {
   buildAgentFor: Parameters<typeof createTurnRunner>[0]["buildAgentFor"];
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
   computerGateway: ComputerGateway | undefined;
+  servicesEnabled?: boolean;
   agentProfileStore: AgentProfileStore;
   bootAuditStore: AuditStore;
   signInService: Parameters<typeof createHeadlessComputerTools>[0]["signIn"];
@@ -106,7 +107,7 @@ export function createServerResponsibilityEngine(deps: {
           buildAgentFor: (input) => buildAgentFor({ ...input, initiator }),
           toolsForTurn: async () => {
             const actor = await actorFor(context.ownerUserId);
-            // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
+            // L'objectif utilise le poste autorisé pour son propriétaire.
             const computer =
               computerGateway &&
               canUseComputer(
@@ -114,6 +115,7 @@ export function createServerResponsibilityEngine(deps: {
                   .get(actor, context.agentId)
                   .catch(() => null),
                 actor,
+                deps.servicesEnabled,
               )
                 ? createHeadlessComputerTools({
                     gateway: computerGateway,

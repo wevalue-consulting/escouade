@@ -10,7 +10,7 @@ pilotage, les questions 7 à 13 ; le pilotage et Yacine, la question 14, le 7 d�
 `main` au commit `6569e85`.
 
 Étape : v1, l'accord compris (question 6), sauf le chemin de la conversation ouverte (issue 4c, plus
-tard). Selon la question 14, l'instance WeValue n'en profite pas tant qu'elle reste sur l'ordinateur partagé. Lot : hors lot.
+tard). Selon la question 14, une instance sur l'ordinateur partagé n'en profite pas tant qu'elle y reste. Lot : hors lot.
 
 « Mots de passe » désigne ici l'écran de Paramètres et ce qu'il garde. Le mot « coffre » est laissé
 aux clés et jetons du déploiement, comme dans `docs/guide/rssi.md` et la [spec 08](08-defauts-fermes.md).
@@ -219,7 +219,7 @@ Dans les deux cas :
   computer cannot », `computer-key.ts:137-140`). Les sessions sont sur le disque, dans les profils
   (`profiles.ts:4-17`). Le guide de l'administrateur le dit (`docs/guide/administrateurs.md:941-949`).
   Un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`) ou le bac à sable.
-  L'instance WeValue tourne sur l'ordinateur partagé (spec 08, question 5).
+  Une instance à plusieurs personnes peut tourner sur l'ordinateur partagé (spec 08, question 5).
 - **Rien n'efface la session d'un seul site.** On peut vider le navigateur d'un collègue IA ou
   remettre à zéro un siège (`server/src/computer/gateway.ts:359-376`), pas déconnecter un site.
 
@@ -528,9 +528,9 @@ code (CLAUDE.md).
   - le registre note quand l'accord n'a pas servi, et pourquoi.
 
   Écartée : l'accord sert toujours, et seules les règles d'action protègent la suite.
-- **6. L'étape.** **Tranché le 5 décembre 2026 par Yacine** : tout en v1, pour que l'instance WeValue
+- **6. L'étape.** **Tranché le 5 décembre 2026 par Yacine** : tout en v1, pour que la première instance
   s'en serve dès maintenant. Les issues 1 à 3 d'abord, puis 4a, 4b et 4d, en fin de v1. L'issue 4c
-  est pour plus tard. La question 14, tranchée, prive l'instance WeValue de l'accord tant qu'elle reste sur l'ordinateur partagé.
+  est pour plus tard. La question 14, tranchée, prive de l'accord une instance qui reste sur l'ordinateur partagé.
 - **7. La durée d'un accord.** **Tranché par le pilotage le 5 décembre 2026** : il tombe après 90 jours
   sans usage ni confirmation. Il est alors suspendu, et reprend comme une suspension.
 - **8. Le retrait déconnecte-t-il ?** **Tranché par le pilotage le 5 décembre 2026** : pas en v1. On le
@@ -569,7 +569,7 @@ code (CLAUDE.md).
   avec un test, en renvoyant à la décision de la spec 08 sur `OPENBOT_SHARED_COMPUTER`. Sur ce
   fournisseur, toutes les personnes partagent un ordinateur, et les sessions sont sur son disque ;
   l'accord multiplierait ces sessions et les tiendrait fraîches, sans que personne regarde.
-  Conséquence : l'instance WeValue, qui tourne sur l'ordinateur partagé, n'a pas d'accord tant
+  Conséquence : une instance qui tourne sur l'ordinateur partagé n'a pas d'accord tant
   qu'elle ne passe pas au superviseur, qui donne un ordinateur à chaque personne. Écartée : permettre
   l'accord sur ce fournisseur, et le dire à l'administrateur et dans le guide du RSSI.
 

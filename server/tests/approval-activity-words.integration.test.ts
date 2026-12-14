@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  INVITATION_REASON,
+  MICROSOFT_EVENT,
+} from "@openbot/shared/microsoft-event";
 import { eq, inArray } from "drizzle-orm";
 import { createActivityStore } from "../src/activity/activity";
 import { createDatabase } from "../src/db/client";
@@ -59,6 +63,24 @@ beforeAll(async () => {
     .insert(users)
     .values({ id: owner, email: `${owner}@example.test` });
   await database.insert(approvalRequests).values([
+    ...[[], ["invite@example.test"]].map((attendees) => {
+      const row = pending(`agenda-${attendees.length}`, MICROSOFT_EVENT, {
+        subject: "Objet réservé",
+        attendees,
+      });
+      return {
+        ...row,
+        action: {
+          ...row.action,
+          scope: "microsoft-365",
+          policy: {
+            behaviour: "ask" as const,
+            source: "safety" as const,
+            reason: `${INVITATION_REASON} Avertissement complémentaire.`,
+          },
+        },
+      };
+    }),
     pending(
       "click",
       "computer_click",
@@ -104,5 +126,24 @@ test("a pending computer approval's Activity row is said in words, with no tool 
   for (const row of rows) {
     expect(row.title).not.toMatch(/computer_|Approve /);
     expect(row.detail).not.toBe("write");
+  }
+});
+
+test("l'activité indique si l'invitation part, sans exposer l'objet ni les adresses", async () => {
+  const rows = (await activity.forBot(owner, bot)).inProgress;
+  for (const count of [0, 1]) {
+    const row = rows.find(
+      (item) => item.id === `approval:${suite}-agenda-${count}`,
+    );
+    expect(row?.approval?.action).not.toHaveProperty("args");
+    expect(JSON.stringify(row)).not.toMatch(
+      /Objet réservé|invite@example.test/,
+    );
+    const reason = row?.approval?.policy?.reason;
+    expect(reason).toContain(
+      count ? INVITATION_REASON : "Outlook n'enverra aucune invitation.",
+    );
+    expect(reason).toContain("Avertissement complémentaire.");
+    expect(row?.detail).toBe(reason);
   }
 });

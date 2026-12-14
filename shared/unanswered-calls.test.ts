@@ -36,6 +36,8 @@ const WRITES = [
   "message_bot",
   "run_subagent",
   "ask_person",
+  // La réaction sur le message de la personne (#429).
+  "react_to_message",
   // La mémoire.
   "remember_personal_fact",
   "save_observed_memory",

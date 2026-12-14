@@ -6,7 +6,13 @@ import {
   useAgent,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { RefusalPlace } from "@openbot/shared/provider-refusal";
+import {
+  hashKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
@@ -14,6 +20,7 @@ import {
   answerMessage,
   askedSinceLastMessage,
   conversationQuestion,
+  partsAnswer,
   QuestionNotice,
   shownAnswer,
   stillReadingAnswer,
@@ -23,10 +30,18 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import {
+  tabTurnSignals,
+  useServerQueue,
+} from "@/components/channels/composer/server-queue";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
+import { useConversationColleague } from "@/components/channels/conversation-avatar";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useMessageReactions } from "@/components/channels/message-reactions";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useSujetsPrecedents } from "@/components/channels/sujets-precedents";
 import {
   seedMessage,
   takeFirstMessage,
@@ -39,14 +54,17 @@ import {
   type ConversationTurn,
   conversationTurn,
 } from "@/lib/agents/colleague-state";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
   approvalInboxOptions,
   carryingOnAfterApproval,
 } from "@/lib/approvals";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
+  keepTurnAlive,
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -56,6 +74,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { runReply } from "@/lib/channels/run-reply";
+import { isSubject } from "@/lib/channels/sujet";
 import {
   onTurnFinishedAway,
   turnFinishedAway,
@@ -550,11 +569,17 @@ function authoredComponents(): ReadonlySet<string> {
  */
 export function ChannelChat({
   channel,
+  computerId,
   runtimeAgentId,
+  unavailable: readFailed = false,
   onTurn,
 }: {
   channel: AgentChannel;
+  /** Poste que la personne a le droit de consulter dans cette conversation. */
+  computerId?: string;
   runtimeAgentId: string;
+  /** #1106 : la relecture du sujet a échoué. */
+  unavailable?: boolean;
   /**
    * Escouade (#86) : au travail et réfléchit, à chaque changement, pour la tête du collègue IA dans
    * l'en-tête de la conversation, qui est hors de ce composant. Au repos quand il se démonte.
@@ -563,11 +588,20 @@ export function ChannelChat({
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
+  const unavailable = !useSessionView() || readFailed;
+  const writable = !unavailable && channel.active;
   // Mentions are scoped to the channel's permitted agents.
   const { data: agentProfiles } = useQuery(agentListQueryOptions());
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
+  /*
+   * Escouade (#505) : une conversation avec ce collègue IA seul est un sujet, sauf celle d'une tâche
+   * confiée. Un refus « trop long » ou « trop volumineux » y parle de nouveau sujet. Une référence,
+   * lue par les abonnements du tour sans les refaire.
+   */
+  const refusalPlace = useRef<RefusalPlace>("subject");
+  refusalPlace.current = channel.task ? "conversation" : "subject";
   const localAgentId = channelAgentId(channel.id);
   const { agent, isReady } = useAgent({
     agentId: localAgentId,
@@ -598,6 +632,7 @@ export function ChannelChat({
    * First-message seed from the compose screen. It is taken once per mount and retained until the
    * agent has its own messages because joining a fresh thread can temporarily empty the agent.
    */
+  const [session] = useState(outboxSession);
   const [first] = useState(() => {
     const pending = takeFirstMessage(channel.id);
     return pending ? { seed: seedMessage(pending.text, newId()) } : null;
@@ -687,6 +722,12 @@ export function ChannelChat({
    * the next turn.
    */
   const [runError, setRunError] = useState<TurnFailure | null>(null);
+  /*
+   * Escouade (#540) : la personne a arrêté le tour (« Arrêter le collègue IA »). Ce n'est pas un
+   * échec (rien sous le fil), mais le collègue IA n'a rien fini : sa tête revient au repos. Remis à
+   * faux par le tour suivant, comme `runError`.
+   */
+  const [stoppedByPerson, setStoppedByPerson] = useState(false);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -699,7 +740,7 @@ export function ChannelChat({
     let current = true;
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
-    const lastRun = followLastRun(agent);
+    const lastRun = followLastRun(agent, refusalPlace.current);
 
     void (async () => {
       let joined: "connected" | "deadline" = "deadline";
@@ -945,7 +986,7 @@ export function ChannelChat({
   ]);
 
   // Tool calls from this conversation act on this coworker's own computer.
-  useActiveBot(runtimeAgentId);
+  useActiveBot(unavailable ? undefined : runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
   useConversationActivity(runtimeAgentId, agent.messages);
 
@@ -1053,6 +1094,18 @@ export function ChannelChat({
   const [turnsInFlight, setTurnsInFlight] = useState(0);
   /* Authoritative once this screen unmounts, where `setTurnsInFlight` becomes a no-op. */
   const turnsRef = useRef(0);
+  /**
+   * Escouade (#427) : les signaux du tour en cours, « travaille », battement et « a fini », sous
+   * l'identifiant du tour et dans l'ordre (`tabTurnSignals`). Le serveur tient le fil « au travail »
+   * tant qu'il entend le battement, et non jusqu'à un « a fini » qu'un onglet fermé ne dit jamais.
+   */
+  const [turnSignals] = useState(() =>
+    tabTurnSignals({
+      busy: (channelId, busy, turn) =>
+        setChannelBusy({ channelId, busy, turn }),
+      alive: keepTurnAlive,
+    }),
+  );
   /** Whether this chat is still on screen, for a turn that finishes after it closed. */
   const onScreen = useRef(true);
   useEffect(() => {
@@ -1109,15 +1162,6 @@ export function ChannelChat({
     joinCarries,
     messages: agent.messages,
   });
-  useEffect(() => {
-    onTurn?.({
-      channelId: channel.id,
-      working: turn.working,
-      thinking: turn.thinking,
-    });
-    return () =>
-      onTurn?.({ channelId: channel.id, working: false, thinking: false });
-  }, [onTurn, channel.id, turn.working, turn.thinking]);
   /*
    * Le tour vient de s'arrêter : une validation l'a peut-être arrêté. La boîte est relue tout de
    * suite, et la tête attend cette relecture pour dire « a fini » ou « attend votre validation »
@@ -1136,7 +1180,10 @@ export function ChannelChat({
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
-  const report = (text: string, agentId: string | null) => {
+  const report = (text: string, agentId: string | null, queued = false) => {
+    // #1101 : un dernier fragment peut rafraîchir la mutation après reconnexion.
+    // Les mots du tour restent ceux de la session qui a ouvert cette vue.
+    if (session !== outboxSession()) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -1148,6 +1195,7 @@ export function ChannelChat({
       at,
       channelId: channel.id,
       text: trimmed,
+      ...(queued ? { queued } : {}),
     });
   };
   const reportRef = useRef(report);
@@ -1166,7 +1214,9 @@ export function ChannelChat({
   ): Promise<boolean> => {
     for (const delayMs of READ_BACK_DELAYS_MS) {
       await afterMs(delayMs);
+      if (session !== outboxSession()) return false;
       const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      if (session !== outboxSession()) return false;
       if (stored.availability !== "ready") continue;
       const merged = mergeStoredMessages(target.messages, stored.messages, {
         readBack: true,
@@ -1207,6 +1257,12 @@ export function ChannelChat({
      * Tout le reste du chemin est le même que pour un message envoyé.
      */
     again = false,
+    /**
+     * Escouade (#505) : pris dans la file du serveur. Sa mise en attente a fait de ce sujet le sujet
+     * en cours, quand la personne l'a écrit ; son envoi, plus tard, ne le refait pas (`report`).
+     */
+    queued = false,
+    checkAnswer?: () => void,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1312,11 +1368,17 @@ export function ChannelChat({
         if (answered !== target.messages) target.setMessages(answered);
       }
     }
+    // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
+    // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
+    if (session !== outboxSession()) return "";
+    // La lecture a pu être refusée pendant la jonction ou la reprise du contexte.
+    checkAnswer?.();
     const existingMessageIds = new Set(
       target.messages.map((message) => message.id),
     );
 
     setRunError(null);
+    setStoppedByPerson(false);
     turnFailure.current = null;
     reportedReply.current = null;
     assistantMessagesBeforeRun.current = new Set(
@@ -1355,7 +1417,7 @@ export function ChannelChat({
           role: "user",
         },
       );
-      report(trimmed || describeAttachments(attachments), null);
+      report(trimmed || describeAttachments(attachments), null, queued);
     }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
@@ -1416,6 +1478,7 @@ export function ChannelChat({
         streamBroke.current = false;
         awaitingReply.current = false;
         const whole = await readBackFromThread(target, existingMessageIds);
+        if (session !== outboxSession()) return "";
         if (whole) reportReadBack(target);
         const unrun = unansweredToolCalls(target.messages).size > 0;
         if (whole && !unrun) break;
@@ -1438,7 +1501,7 @@ export function ChannelChat({
      * coupé : ce que montre le fil enregistré revient à l'écran, par la même fusion qu'à l'ouverture,
      * et la raison le dit. Un fil illisible garde la phrase du serveur, qui ne parle pas de l'écran.
      */
-    if (redoRefused.current) {
+    if (redoRefused.current && session === outboxSession()) {
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
@@ -1490,6 +1553,9 @@ export function ChannelChat({
     if (turnFailure.current !== null) {
       throw new Error(turnFailure.current);
     }
+    // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.
+    // Ne jamais rendre le contenu du tour à une autre session.
+    if (session !== outboxSession()) return "";
     return target.messages
       .filter(
         (message) =>
@@ -1513,13 +1579,18 @@ export function ChannelChat({
     attachments: Attachment[] = [],
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
+    /** Escouade (#505) : pris dans la file du serveur (`deliver`). */
+    queued = false,
+    checkAnswer?: () => void,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
-    return takeTurn(() => deliver(trimmed, attachments, sent));
+    return takeTurn(() =>
+      deliver(trimmed, attachments, sent, false, queued, checkAnswer),
+    );
   };
 
   /**
@@ -1529,6 +1600,7 @@ export function ChannelChat({
    * way of sending.
    */
   const takeTurn = async (work: () => Promise<string>) => {
+    if (session !== outboxSession()) return "";
     // Voice and typed requests share this turn boundary, including gaps between frontend tools.
     if (turnsRef.current > 0 || agentRef.current.isRunning) {
       throw new Error(
@@ -1541,9 +1613,7 @@ export function ChannelChat({
 
     turnsRef.current += 1;
     setTurnsInFlight(turnsRef.current);
-    if (turnsRef.current === 1) {
-      void setChannelBusy({ channelId: channel.id, busy: true });
-    }
+    if (turnsRef.current === 1) turnSignals.start(channel.id);
     try {
       const reply = await work();
       /*
@@ -1566,11 +1636,10 @@ export function ChannelChat({
       setTurnsInFlight(turnsRef.current);
       // Sent from here rather than from an effect on `turnsInFlight`: this runs after unmount, that
       // does not, and the last turn out is what takes the roster's working indicator down.
-      if (turnsRef.current === 0) {
-        void setChannelBusy({ channelId: channel.id, busy: false });
-      }
+      if (turnsRef.current === 0) turnSignals.end();
       // And the conversation open now, if the person came back, reads what this turn stored.
-      if (!onScreen.current) turnFinishedAway(channel.id);
+      if (!onScreen.current && session === outboxSession())
+        turnFinishedAway(channel.id);
     }
   };
 
@@ -1599,7 +1668,7 @@ export function ChannelChat({
         // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
         const redo = refusedAsRedo(event);
         if (redo) redoRefused.current = true;
-        fail(runErrorReason(event), true, !redo);
+        fail(runErrorReason(event, refusalPlace.current), true, !redo);
       },
       onRunFailed: ({ error }) => {
         /*
@@ -1615,7 +1684,7 @@ export function ChannelChat({
           streamBroke.current = true;
           return;
         }
-        fail(stoppedReason(error));
+        fail(stoppedReason(error, refusalPlace.current));
       },
       onRunFinishedEvent: ({ event }) => {
         /*
@@ -1673,18 +1742,76 @@ export function ChannelChat({
    */
   const question = useConversationQuestion(channel.id, channel.threadId);
   /*
+   * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur. Une
+   * conversation de groupe a la sienne (`group-chat.tsx`).
+   */
+  const serverQueue = useServerQueue(
+    channel.id,
+    channel.threadId,
+    !unavailable && channel.agentIds.length === 1,
+  );
+  /*
+   * Escouade (#429) : les réactions du collègue IA sur les messages de la personne. Seulement avec un
+   * collègue IA seul : il n'en pose pas en conversation de groupe.
+   */
+  const reactions = useMessageReactions(
+    channel.id,
+    channel.agentIds.length === 1,
+  );
+  /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
    * open, and its card and badge came back after the turn it should have closed. So when the
    * transcript shows the Bot asked since the person last spoke, the inbox is read again first.
    */
-  const waitingQuestion = async () => {
-    if (question || !askedSinceLastMessage(agentRef.current.messages))
+  const waitingQuestion = async (followUpTo?: string) => {
+    // Une suite hors ligne peut avoir été écrite après la fermeture locale :
+    // l’historique ne montre alors plus la question, même si une autre arrive.
+    if (
+      question ||
+      (!followUpTo && !askedSinceLastMessage(agentRef.current.messages))
+    )
       return question;
     const inbox = await queryClient
       .fetchQuery({ ...approvalInboxOptions(), staleTime: 0 })
-      .catch(() => undefined);
+      .catch((error) => {
+        if (followUpTo) throw error;
+        return undefined;
+      });
     return conversationQuestion(inbox, channel.id, channel.threadId);
+  };
+  // Le cache est mis à jour avant le rendu et reste disponible après une
+  // navigation. Pendant une nouvelle tentative, la première erreur compte déjà.
+  const closedAnswerReason = () => {
+    const detail = queries.getQueryState<AgentChannel>(
+      channelKeys.detail(channel.id),
+    );
+    const latest = detail?.data;
+    if (
+      detail?.status === "success" &&
+      !detail.fetchFailureReason &&
+      latest?.active &&
+      latest.id === channel.id &&
+      latest.threadId === channel.threadId &&
+      latest.agentIds.length === 1 &&
+      latest.agentIds[0] === runtimeAgentId
+    )
+      return;
+    const error = detail?.error ?? detail?.fetchFailureReason;
+    return error && "status" in error && error.status === 403
+      ? t(
+          "La question est fermée. L'accès au fil a été refusé avant l'envoi de votre réponse au collègue IA.",
+          "The question is closed. Conversation access was denied before your answer could be sent to the Bot.",
+        )
+      : error
+        ? t(
+            "La question est fermée. Le fil n'a pas pu être chargé et votre réponse n'a pas été envoyée au collègue IA.",
+            "The question is closed. The conversation couldn't be loaded and your answer wasn't sent to the Bot.",
+          )
+        : t(
+            "La question est fermée. Ce fil ne pouvait plus recevoir votre réponse.",
+            "The question is closed. This conversation could no longer receive your answer.",
+          );
   };
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   /** The answer sent for the server to carry on, and how many of the Bot's lines were heard then. */
@@ -1692,23 +1819,150 @@ export function ChannelChat({
     id: string;
     heard: number;
   } | null>(null);
-  const answerTo = async (text: string, asked = question) => {
-    if (!asked) return;
+  const [closedAnswer, setClosedAnswer] = useState<string>();
+  const [preparingMessage, setPreparingMessage] = useState(false);
+  const [preparingAnswers, setPreparingAnswers] = useState(0);
+  // #1125 : la fermeture locale met aussi la saisie de Message de côté,
+  // avant toute bifurcation vers la file du serveur ou celle de l'onglet.
+  // Seule la restitution de #1113 garde le champ de départ après fermeture.
+  const [interruptedQuestion, setInterruptedQuestion] = useState<string>();
+  const [lastQuestion, setLastQuestion] = useState(question?.id);
+  if (question && lastQuestion !== question.id) {
+    setLastQuestion(question.id);
+    setInterruptedQuestion(undefined);
+  }
+  const keepDraft =
+    lastQuestion === interruptedQuestion ||
+    (preparingAnswers > 0 && answer.variables?.id === lastQuestion);
+  const draftQuestion = question?.id ?? (keepDraft ? lastQuestion : undefined);
+  const restoreQuestionnaire =
+    useRef<(words: string, id: string) => void>(null);
+  // Après un échec, garder le formulaire comme seule source tant qu'il
+  // reste affiché. La tentative de lecture en cours peut encore le retirer.
+  const failedQuestionnaire = useRef<{
+    id: string;
+    form: HTMLFormElement;
+  } | null>(null);
+  useEffect(() => {
+    const failed = failedQuestionnaire.current;
+    if (!failed) return;
+    if (session !== outboxSession() || failed.id !== question?.id) {
+      failedQuestionnaire.current = null;
+      return;
+    }
+    if (writable || !question.parts) return;
+    failedQuestionnaire.current = null;
+    restoreQuestionnaire.current?.(
+      partsAnswer(question.parts, new FormData(failed.form)),
+      failed.id,
+    );
+  }, [question, session, writable]);
+  const watchDelivery = (
+    kind: "message" | "answer",
+    onBlocked?: () => void,
+  ) => {
+    // #1113 : une nouvelle invalidation efface fetchFailureReason dès le
+    // départ du GET, même avant sa réussite. Garder le premier refus pour
+    // cet envoi seul, de sa mise en pause jusqu'à sa remise au collègue.
+    const cache = queries.getQueryCache();
+    const key = channelKeys.detail(channel.id);
+    // #1126 : la création d'un sujet peut précéder sa première lecture.
+    // Une fois le sujet chargé, une perte d'accès bloque cet envoi même
+    // si un autre GET réussit avant la fin du chargement du contexte vocal.
+    const detail = cache.find({ queryKey: key });
+    const hash = detail?.queryHash ?? hashKey(key);
+    let refusal =
+      kind === "message" && !detail ? undefined : closedAnswerReason();
+    const unsubscribe = cache.subscribe(({ query }) => {
+      if (query.queryHash === hash) refusal ??= closedAnswerReason();
+    });
+    return {
+      unsubscribe,
+      refused: () => Boolean(refusal),
+      check: () => {
+        if (!refusal) return;
+        const reason = kind === "message" ? NOT_SENT : refusal;
+        setClosedAnswer(reason);
+        onBlocked?.();
+        throw new Error(reason);
+      },
+    };
+  };
+  const watchAnswer = (onBlocked?: () => void) =>
+    watchDelivery("answer", onBlocked);
+  const answerTo = async (
+    text: string,
+    asked = question,
+    /** Escouade (#505) : une réponse prise dans la file du serveur (`deliver`). */
+    queueMessageId?: string,
+    form?: HTMLFormElement,
+    onQuestionClosed?: (id: string) => void,
+  ) => {
+    if (!asked || session !== outboxSession()) return;
+    const queued = queueMessageId !== undefined;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     // Counted before it goes: a line the server writes once it has the answer comes after this.
     const heard = botLinesHeard;
-    const continueHere = await answer.mutateAsync({
-      id: asked.id,
-      response: text,
-      inConversation: idle,
+    const {
+      refused,
+      check: verifyAnswer,
+      unsubscribe,
+    } = watchAnswer(() => {
+      if (!queued) setInterruptedQuestion(asked.id);
+      if (form) restoreQuestionnaire.current?.(text, asked.id);
     });
-    if (continueHere) {
-      await say(text, [], sent);
-      return;
+    failedQuestionnaire.current = null;
+    // #1138 : tant que /respond ou la préparation du tour peut échouer,
+    // seule cette vue sait rendre la réponse à la personne. Une prise du
+    // serveur, elle, est déjà conservée en file.
+    let protectedAnswer = !queued;
+    if (protectedAnswer) setPreparingAnswers((count) => count + 1);
+    const release = () => {
+      if (!protectedAnswer) return;
+      protectedAnswer = false;
+      setPreparingAnswers((count) => count - 1);
+    };
+    const checkAnswer = () => {
+      verifyAnswer();
+      release();
+    };
+    try {
+      const continueHere = await answer
+        .mutateAsync({
+          id: asked.id,
+          response: text,
+          inConversation: idle,
+          ...(queueMessageId && { queueMessageId }),
+          beforeRespond: () => {
+            if (refused()) throw new Error(NOT_SENT);
+          },
+        })
+        .catch((error) => {
+          // #1101 : ne pas rendre la réponse au champ après la déconnexion.
+          if (session !== outboxSession()) return;
+          // Un refus transitoire peut laisser le formulaire et les mots intacts.
+          if (form?.isConnected)
+            failedQuestionnaire.current = { id: asked.id, form };
+          else if (form && refused())
+            restoreQuestionnaire.current?.(text, asked.id);
+          throw error;
+        });
+      if (session !== outboxSession()) return;
+      if (!continueHere) {
+        setAnswered({ id: sent.id, heard });
+        agent.setMessages([...agent.messages, sent]);
+        return;
+      }
+      onQuestionClosed?.(asked.id);
+      // /respond a fermé la question sans enregistrer le texte. Vérifier
+      // le droit de poursuivre avant de signaler le tour, puis avant l'envoi.
+      verifyAnswer();
+      await say(text, [], sent, queued, checkAnswer);
+    } finally {
+      release();
+      unsubscribe();
     }
-    setAnswered({ id: sent.id, heard });
-    agent.setMessages([...agent.messages, sent]);
   };
   // Until the Bot says something after the answer, here or as the conversation's last line.
   const readingAnswer = stillReadingAnswer({
@@ -1716,8 +1970,64 @@ export function ChannelChat({
     answerId: answered?.id ?? null,
     botSpokeSince: answered !== null && botLinesHeard > answered.heard,
   });
-  const botName = botProfile?.name ?? channel.name;
+  /*
+   * Escouade (#540) : ce que la conversation dit de son tour, à l'en-tête (`onTurn`) et à la tête de
+   * la réponse en cours, par le même calcul (`useConversationColleague`). Il lit la réponse de la
+   * personne à sa question : il est au travail, comme le dit la ligne sous le fil. Un tour arrêté
+   * sans réponse, sur une erreur (`runError`) ou par la personne (`stoppedByPerson`), n'a rien fini.
+   */
+  const colleagueWorking = turn.working || readingAnswer;
+  const colleagueThinking = turn.thinking && !readingAnswer;
+  const colleagueStopped = runError !== null || stoppedByPerson;
+  useEffect(() => {
+    onTurn?.({
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      // Dit seulement quand il s'est arrêté : un tour ordinaire garde la forme qu'il a toujours eue.
+      ...(colleagueStopped ? { stopped: true } : {}),
+    });
+    return () =>
+      onTurn?.({ channelId: channel.id, working: false, thinking: false });
+  }, [
+    onTurn,
+    channel.id,
+    colleagueWorking,
+    colleagueThinking,
+    colleagueStopped,
+  ]);
+  const colleagueState = useConversationColleague({
+    channelId: channel.id,
+    agentIds: channel.agentIds,
+    threadId: channel.threadId,
+    work: channel.work,
+    turn: {
+      channelId: channel.id,
+      working: colleagueWorking,
+      thinking: colleagueThinking,
+      stopped: colleagueStopped,
+    },
+  });
+  const botName = botProfile ? nomCollegue(botProfile) : channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  // Escouade (#540) : le même nom et la même tête que « lit votre réponse », dès le premier rendu,
+  // et le même état que la tête de l'en-tête.
+  const speaker = {
+    id: runtimeAgentId,
+    name: botName,
+    avatarSeed: botSeed,
+    state: colleagueState,
+  };
+  /*
+   * Escouade (#509, spec 15 §6) : sous le sujet en cours avec ce collègue IA, ses sujets précédents,
+   * lus en remontant. Rien pour un groupe, une tâche confiée, ou un sujet plus ancien rouvert.
+   */
+  const earlier = useSujetsPrecedents({
+    channelId: channel.id,
+    agentId: runtimeAgentId,
+    enabled: isSubject(channel) && channel.agentIds[0] === runtimeAgentId,
+    fallbackTitle: channel.title ?? null,
+  });
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -1725,7 +2035,7 @@ export function ChannelChat({
 
   const call = useVoiceCall({
     channelId: channel.id,
-    disabled: !channel.active,
+    disabled: !writable,
     context: async () =>
       [
         voiceArchiveContext(await loadVoiceArchive(channel.id)).slice(-6000),
@@ -1746,6 +2056,7 @@ export function ChannelChat({
     },
   });
   const stopTask = () => {
+    setStoppedByPerson(true);
     awaitingReply.current = false;
     stopEpoch.current++;
     copilotkit.stopAgent({ agent });
@@ -1799,8 +2110,9 @@ export function ChannelChat({
    */
   const retryOffered =
     (runError === null || runError.retryable === true) &&
-    channel.active &&
+    writable &&
     !question &&
+    !closedAnswer &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
     lastRequestIndex(agent.messages) !== -1 &&
     !actedSinceLastRequest(agent.messages);
@@ -1836,17 +2148,19 @@ export function ChannelChat({
       labels={chatLabels()}
     >
       <ConversationProvider ask={askFromComponent} retry={retryLastRequest}>
-        <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          hidden={unavailable}
+          inert={unavailable}
+          className={
+            unavailable
+              ? "hidden"
+              : "relative isolate flex min-h-0 min-w-0 flex-1 flex-col"
+          }
+        >
           <VoiceCallWidget
             call={call}
-            name={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.name ?? channel.name
-            }
-            avatarSeed={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.avatarSeed ?? runtimeAgentId
-            }
+            name={botName}
+            avatarSeed={botProfile?.avatarSeed ?? runtimeAgentId}
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
           {/* Le nom de ce collègue, que la carte d'une consultation donne à « Demander à » (spec 16). */}
@@ -1857,9 +2171,12 @@ export function ChannelChat({
               threadId={channel.threadId}
               // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
               botOnScreen={runtimeAgentId}
+              // Escouade (#540) : sa tête et son nom devant chacune de ses réponses.
+              speaker={speaker}
+              earlier={earlier}
               // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
               routine={
-                channel.active
+                writable
                   ? { agentId: runtimeAgentId, channelId: channel.id }
                   : undefined
               }
@@ -1875,12 +2192,12 @@ export function ChannelChat({
               agents={toAgentOptions(agentProfiles, channel.agentIds)}
               channelId={channel.id}
               starterSuggestions={
-                channel.agentIds.length === 1 ? (
+                !unavailable && channel.agentIds.length === 1 ? (
                   <StarterSuggestions
                     agentId={runtimeAgentId}
                     channelId={channel.id}
                     disabled={
-                      !channel.active ||
+                      !writable ||
                       historyLoading ||
                       agent.isRunning ||
                       turnsInFlight > 0 ||
@@ -1912,28 +2229,36 @@ export function ChannelChat({
               // The `/` menu exposes only skills granted to this Bot.
               commands={skillCommands}
               modelPicker={
-                <ModelPicker
-                  catalogue={
-                    botProfile?.runsOnOpenBotModel ? models.data : undefined
-                  }
-                  disabled={!channel.active}
-                  onChange={runModel.choose}
-                  saving={runModel.saving}
-                  value={runModel.value}
-                />
+                unavailable ? null : (
+                  <ModelPicker
+                    catalogue={
+                      botProfile?.runsOnOpenBotModel ? models.data : undefined
+                    }
+                    disabled={!writable}
+                    onChange={runModel.choose}
+                    saving={runModel.saving}
+                    value={runModel.value}
+                  />
+                )
               }
-              // Readiness is handled by `say`; deletion is the only disabled-chat state.
-              disabled={!channel.active}
+              disabled={!writable}
+              restoreQuestionnaire={restoreQuestionnaire}
+              watchAnswer={watchAnswer}
+              preparingMessage={preparingMessage}
+              preparingAnswer={preparingAnswers > 0}
               messages={withVoiceChats(
                 transcriptMessages(agent.messages, seed).map(shownAnswer),
                 voiceArchive.entries,
               )}
+              questionId={draftQuestion}
               attached={
-                question && channel.active ? (
+                question && writable ? (
                   <QuestionNotice
                     avatarSeed={botSeed}
                     botName={botName}
-                    onAnswered={answerTo}
+                    onAnswered={(text, form) =>
+                      answerTo(text, question, undefined, form)
+                    }
                     question={question}
                   />
                 ) : undefined
@@ -1945,24 +2270,27 @@ export function ChannelChat({
                  */
                 <>
                   {/* What the person allowed for this conversation, each with Turn off. */}
-                  {channel.active ? (
+                  {writable ? (
                     <ConversationAllowances threadId={channel.threadId} />
                   ) : null}
-                  <HandoffResumeNotice
-                    botId={runtimeAgentId}
-                    agent={agent}
-                    ready={isReady && !restoring && channel.active}
-                    run={async () => {
-                      setRunsInFlight((count) => count + 1);
-                      try {
-                        await whileObserved(agent, () =>
-                          copilotkit.runAgent({ agent }),
-                        );
-                      } finally {
-                        setRunsInFlight((count) => count - 1);
-                      }
-                    }}
-                  />
+                  {computerId && !unavailable ? (
+                    <HandoffResumeNotice
+                      botId={computerId}
+                      agent={agent}
+                      ready={isReady && !restoring && writable}
+                      run={async () => {
+                        if (session !== outboxSession()) return;
+                        setRunsInFlight((count) => count + 1);
+                        try {
+                          await whileObserved(agent, () =>
+                            copilotkit.runAgent({ agent }),
+                          );
+                        } finally {
+                          setRunsInFlight((count) => count - 1);
+                        }
+                      }}
+                    />
+                  ) : null}
                   {voiceArchive.error && (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {t(
@@ -1987,7 +2315,12 @@ export function ChannelChat({
                       {historyNotice}
                     </p>
                   ) : null}
-                  {answer.error ? (
+                  {closedAnswer ? (
+                    <p className="pb-2 text-sm text-destructive" role="alert">
+                      {closedAnswer}
+                    </p>
+                  ) : null}
+                  {answer.error && answer.variables?.id === question?.id ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {answer.error.message}
                     </p>
@@ -2006,24 +2339,98 @@ export function ChannelChat({
                 </>
               }
               onSubmit={async (draft) => {
-                await runModel.beforeSend();
-                // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
-                // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
-                // per-message mention is a change to that binding, not to the composer.
-                //
-                // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
-                // skill stays at the start of the words as `/<command>`, where the server finds it and
-                // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
-                const asked =
-                  draft.attachments.length === 0 &&
-                  draft.commandIds.length === 0
-                    ? await waitingQuestion()
-                    : undefined;
-                if (asked) {
-                  await answerTo(draft.text, asked);
-                  return;
+                // Une prise de file déjà partie peut revenir pendant l'erreur.
+                if (!writable) throw new Error(NOT_SENT);
+                setClosedAnswer(undefined);
+                const watch = draft.checkConfirmedAnswer
+                  ? undefined
+                  : watchDelivery("message");
+                const check = draft.checkConfirmedAnswer ?? watch?.check;
+                // #1126 : le champ paraît vide, mais détient encore les mots
+                // à restituer si une lecture échoue avant le départ du tour.
+                // Une question affichée n'est pas forcément la destination
+                // du message. Seule la branche answerTo ci-dessous le sait.
+                const protect = draft.messageId === undefined;
+                if (protect) setPreparingMessage(true);
+                try {
+                  check?.();
+                  await runModel.beforeSend();
+                  if (session !== outboxSession()) return;
+                  // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
+                  // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
+                  // per-message mention is a change to that binding, not to the composer.
+                  //
+                  // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
+                  // skill stays at the start of the words as `/<command>`, where the server finds it and
+                  // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+                  // #1113 : un autre onglet peut encore afficher la question que la
+                  // prise a déjà fermée. La relire sans jamais y répondre deux fois.
+                  check?.();
+                  if (draft.checkConfirmedAnswer && question)
+                    void queries.invalidateQueries({
+                      queryKey: approvalInboxOptions().queryKey,
+                    });
+                  // #1127 : la question peut être apparue après la mise en
+                  // attente, même si seule la relecture la découvre.
+                  const asked =
+                    !draft.ordinaryLocalMessage &&
+                    !draft.checkConfirmedAnswer &&
+                    draft.attachments.length === 0 &&
+                    draft.commandIds.length === 0
+                      ? await waitingQuestion(draft.followUpTo)
+                      : undefined;
+                  /*
+                   * Escouade (#505) : seul un message pris dans la file du serveur porte `messageId`. Sa
+                   * mise en attente a posé le sujet en cours quand la personne l'a écrit : son envoi ne
+                   * le reprend pas, même si elle a écrit ailleurs depuis, dans un autre onglet.
+                   */
+                  const queued = draft.messageId !== undefined;
+                  check?.();
+                  if (asked) {
+                    // La relecture peut découvrir une question avant son affichage.
+                    if (draft.followUpTo) throw new Error(NOT_SENT);
+                    if (protect) setPreparingMessage(false);
+                    await answerTo(
+                      draft.text,
+                      asked,
+                      draft.messageId,
+                      undefined,
+                      draft.onQuestionClosed,
+                    );
+                    return;
+                  }
+                  /*
+                   * Escouade (#427) : un message pris dans la file du serveur part sous l'identifiant
+                   * de la prise, que le serveur retrouve dans le fil enregistré si cet onglet se ferme
+                   * avant d'avoir dit qu'il est parti.
+                   */
+                  await say(
+                    draft.text,
+                    draft.attachments,
+                    draft.messageId
+                      ? {
+                          id: draft.messageId,
+                          role: "user",
+                          content: toMessageContent(
+                            draft.text.trim(),
+                            draft.attachments,
+                          ),
+                        }
+                      : undefined,
+                    queued,
+                    () => {
+                      check?.();
+                      if (draft.followUpTo)
+                        setInterruptedQuestion((id) =>
+                          id === draft.followUpTo ? undefined : id,
+                        );
+                      if (protect) setPreparingMessage(false);
+                    },
+                  );
+                } finally {
+                  watch?.unsubscribe();
+                  if (protect) setPreparingMessage(false);
                 }
-                await say(draft.text, draft.attachments);
               }}
               /**
                * Stop through the core so the abort signal reaches frontend tools; `say` repairs any
@@ -2044,7 +2451,11 @@ export function ChannelChat({
                * above.
                */
               queueWhileBusy
-              restoring={historyLoading}
+              {...(serverQueue ? { serverQueue } : {})}
+              reactions={reactions}
+              // #1106 : retirer les cartes et leurs raccourcis globaux. Le champ et
+              // sa garde restent montés, sans rejouer la jonction ni vider les files.
+              restoring={readFailed || historyLoading}
               /*
                * The run, not the turn. Stop reaches a run through the core's abort controller, and that
                * controller does not exist until `say` has finished waiting for the runtime agent — so

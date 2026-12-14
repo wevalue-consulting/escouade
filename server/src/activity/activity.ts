@@ -9,6 +9,7 @@
  * EVERY QUERY IS NARROWED TO THE PERSON FIRST. A public Bot works for many people; this screen shows
  * the work done in the caller's name and nothing of anybody else's.
  */
+import { eventReason, MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import {
   and,
@@ -31,6 +32,7 @@ import {
 import {
   type ApprovalPolicyOutcome,
   approvalPreview,
+  cardLimitsOf,
 } from "../approvals/types";
 import { plainLine } from "../channels/text";
 import type { Database } from "../db/client";
@@ -501,11 +503,16 @@ export function createActivityStore(database: Database) {
         // tool's id and its effect ("Approve computer_click", "write").
         const phrase = approvalPhrase(approval.action);
         const { action } = approval;
+        // #1087 : le profil reçoit la même phrase que la carte, sans les arguments de l'événement.
+        const reason =
+          action.toolRef === MICROSOFT_EVENT && action.policy
+            ? eventReason(action.policy.reason, action.args)
+            : action.policy?.reason;
         activity.inProgress.push({
           id: `approval:${approval.id}`,
           kind: "approval",
           title: phrase.charAt(0).toUpperCase() + phrase.slice(1),
-          detail: action.policy?.reason ?? null,
+          detail: reason ?? null,
           status: "waiting for you",
           at: iso(approval.createdAt),
           channelId: approvalChannels.get(action.threadId) ?? null,
@@ -513,18 +520,19 @@ export function createActivityStore(database: Database) {
           stoppable: false,
           cancellable: false,
           // Escouade (#470) : ce que la carte reçoit pour s'écrire en français, cible comprise
-          // passée par le même aperçu (`publicApproval`, `approvals/service.ts`).
+          // passée par le même aperçu (`publicApproval`, `approvals/service.ts`), aux mêmes limites
+          // (#804 : entière pour une action d'un ordinateur, `cardLimitsOf`).
           approval: {
             action: {
               toolRef: action.toolRef,
               scope: action.scope,
-              target: approvalPreview(action.target),
+              target: approvalPreview(action.target, 0, cardLimitsOf(action)),
               ...(action.account ? { account: action.account } : {}),
             },
             ...(action.policy
               ? {
                   policy: {
-                    reason: action.policy.reason,
+                    reason: reason ?? action.policy.reason,
                     ...(action.policy.reasonId
                       ? { reasonId: action.policy.reasonId }
                       : {}),

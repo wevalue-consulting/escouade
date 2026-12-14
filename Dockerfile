@@ -111,7 +111,34 @@ ARG TENANT_PACKAGE_DIR=../examples/service-public
 RUN TENANT_PACKAGE_DIR="$TENANT_PACKAGE_DIR" bun run --cwd app build
 
 
+# Escouade (#1166) : Ubuntu 24.04 fournit pgvector 0.6. Compiler pour son PostgreSQL 16
+# et son LLVM, sans imposer les paquets du serveur PGDG ni livrer le compilateur.
+# Source v0.8.7, champ Checksums-Sha256 de noble-pgdg-archive/main/source/Sources
+# après vérification de la signature InRelease. OPTFLAGS vide comme dans le Dockerfile
+# de pgvector, pour ne pas dépendre du processeur de la machine de construction.
+FROM base AS pgvector
+RUN set -eu; \
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/vector.tar.gz \
+      https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgvector/pgvector_0.8.7.orig.tar.gz; \
+    echo "b028949dce65a39818cf2bccd64c0a2abc68262a2079f598b161de9c82c9510e  /tmp/vector.tar.gz" | sha256sum -c -; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends build-essential postgresql-server-dev-16; \
+    mkdir /tmp/vector; \
+    cd /tmp/vector; \
+    tar -xzf /tmp/vector.tar.gz --strip-components=1; \
+    make OPTFLAGS="" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config; \
+    make OPTFLAGS="" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config DESTDIR=/extension install; \
+    install -Dm644 LICENSE /extension/usr/share/doc/pgvector/LICENSE
+
+
 FROM base AS runtime
+LABEL org.opencontainers.image.source="https://github.com/wevalue-consulting/escouade"
+
+# Escouade (#994) : aucun rapport de plantage de Bun vers bun.report. Bun lit `DO_NOT_TRACK` dans
+# l'environnement reçu au lancement, pas dans `process.env`. s6 le passe au serveur et à `migrate`
+# (`with-contenv`), qui le reposent aussi avant de lancer Bun, comme l'ordinateur, lancé sous
+# `env -i` ; et il vaut pour le contrôle de santé (`tests/do-not-track.test.ts`).
+ENV DO_NOT_TRACK=1
 
 # s6 rather than supervisord. The deciding difference is that s6 brings the container down when a
 # supervised process exits, which is what makes the platform restart it. supervisord stays alive and
@@ -164,6 +191,8 @@ RUN install -d -m 1777 /tmp/.X11-unix
 COPY docker/x11/XKeysymDB /usr/share/X11/XKeysymDB
 
 WORKDIR /app
+COPY LICENSE NOTICE LICENCE.md ./
+COPY LICENSES/ ./LICENSES/
 
 # BOTH HALVES OF THE TREE COME FROM /prod. A workspace install is two directories, not one: the
 # packages it could hoist go to the root `node_modules`, and a per-workspace `node_modules` sits
@@ -189,6 +218,9 @@ COPY server server
 COPY shared shared
 COPY toolkit toolkit
 COPY examples examples
+# Escouade (#96) : le catalogue de collègues IA, que le serveur lit au démarrage
+# (`server/src/catalogue/fiches.ts`). Absent, le catalogue serait vide, sans rien dire.
+COPY catalogue catalogue
 COPY agent-computer/src agent-computer/src
 COPY agent-computer/package.json agent-computer/package.json
 
@@ -219,10 +251,11 @@ COPY docker/s6 /etc/s6-overlay
 # a container lives and dies with that container unless /var/lib/postgresql is a mounted volume, and
 # the audit trail is the thing you would be losing.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      postgresql-16 postgresql-16-pgvector \
+      postgresql-16 \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /var/lib/postgresql/data /var/run/postgresql \
   && chown -R postgres:postgres /var/lib/postgresql /var/run/postgresql
+COPY --from=pgvector /extension/ /
 
 # A Bot can install what a task needs, and nothing else as root.
 #

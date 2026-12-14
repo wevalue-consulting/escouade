@@ -40,6 +40,19 @@ test("shows the Bot's name, what it does, and that it is private", () => {
   expect(view.queryByText("Public")).toBeNull();
 });
 
+test("#1055 : le titre indique l'installation sans toucher au nom du profil", () => {
+  const agent = Object.freeze({
+    ...expenseReview,
+    name: "Veille",
+    rangCatalogue: 2,
+  });
+  const view = draw(<ConversationIntro agent={agent} />);
+  expect(
+    view.getByRole("heading", { name: "Veille (catalogue 2)" }),
+  ).toBeTruthy();
+  expect(agent.name).toBe("Veille");
+});
+
 test("a public Bot says so", () => {
   const view = draw(
     <ConversationIntro agent={{ ...expenseReview, visibility: "public" }} />,
@@ -80,8 +93,15 @@ test("the Personal Assistant's stored subtitle shows the new wording, and no Lan
 
 test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
-  const orb = view.getByRole("img");
+  // Escouade (#540) : named once, by the heading beside it; the face itself is hidden from screen
+  // readers, as everywhere its name is written next to it.
+  expect(
+    view.getByRole("heading", { name: "Expense Review", level: 1 }),
+  ).toBeTruthy();
+  expect(view.queryByRole("img")).toBeNull();
+  const orb = view.getByRole("img", { hidden: true });
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
+  expect(orb.closest('[aria-hidden="true"]')).not.toBeNull();
   expect(orb.querySelector("svg.colleague-face")).not.toBeNull();
 });
 

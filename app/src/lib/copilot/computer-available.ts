@@ -15,8 +15,8 @@ export type ComputerToolsOffered = {
  * Whether this chat may use the Bot's computer, and which parts of it.
  *
  * TWO QUESTIONS, NOT ONE. The first is whose computer it is: the computer carries its owner's
- * signed-in browser, and these tools run from this browser on the person's own session, so the
- * server refuses every computer route (and every sign-in into it) to a Team Bot's teammates. The
+ * signed-in browser, so the server decides whether this person can use the computer for this Bot.
+ * A published Bot can use its guest's own computer on a deployment with services. The
  * second is what the deployment allows anybody at all — the capability switches an administrator
  * set, which the computer boundary enforces on every `computer_*` call in `decideFromSnapshot`.
  *
@@ -35,7 +35,7 @@ export function computerToolsOffered({
   capabilities,
 }: {
   /** Undefined when it could not be read, or the run names no Bot: then nothing is offered. */
-  profile: { visibility: string; canManage: boolean } | undefined;
+  profile: BotFacts["profile"];
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;
 }): ComputerToolsOffered {
   const mine = computerDrivable(profile);
@@ -58,16 +58,18 @@ export function computerToolsOffered({
  * Bot declined something is audit bookkeeping rather than a computer action, so it stays offered
  * wherever the Bot is this person's to drive, whatever the computer switches say.
  */
-export function computerDrivable(
-  profile: { visibility: string; canManage: boolean } | undefined,
-): boolean {
+export function computerDrivable(profile: BotFacts["profile"]): boolean {
   /*
    * UNKNOWN IS NO. A computer belongs to a Bot, and a Bot nobody could read may be a Team Bot whose
    * computer this person may not drive; a run that names no Bot at all has no computer, and its call
    * would fall back to whichever Bot is on screen. Both used to be offered every computer tool.
    */
   if (!profile) return false;
-  return profile.visibility === "public" || profile.canManage;
+  // Les anciennes réponses précèdent le droit explicite calculé pour la personne.
+  return (
+    profile.canUseComputer ??
+    (profile.visibility === "public" || profile.canManage)
+  );
 }
 
 /**

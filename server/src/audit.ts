@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import {
@@ -29,7 +30,9 @@ import {
   toolCondition,
 } from "./audit-filters";
 import { withoutPrivateShareText } from "./audit-partage-prive";
+import { sansSecretEnClair } from "./audit-secrets-masques";
 import type { Database } from "./db/client";
+import { reasonWithoutStatement } from "./db/query-failure";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
 
@@ -656,8 +659,22 @@ export const auditEventTypes = [
   "person.access_revoked",
   "person.access_restored",
   /*
+   * Escouade (#549) : un administrateur commence à sortir le registre dans un fichier. Écrite avant
+   * le premier octet, comme l'était `audit.exported` avant que l'export parte en flux : un export
+   * dont aucune trace ne peut être écrite ne commence pas. Target `audit_trail` ; payload `format`
+   * et `filters`.
+   */
+  "audit.export_started",
+  /*
    * An administrator took the trail out as a file. The trail is evidence, so who copied how much of
    * it, under which filter, belongs on it too.
+   *
+   * Escouade (#549) : écrite à la fin du flux, avec ce qui permet de vérifier le fichier reçu :
+   * `rows` (lignes du fichier, en-tête non comprise), `bytes`, `sha256` (l'empreinte du fichier
+   * entier, en hexadécimal, comme l'écrit `sha256sum`) et `complete`. Un export interrompu (la
+   * personne ferme la page, la base répond une erreur) s'écrit `complete: false`, sans empreinte,
+   * avec les lignes envoyées jusque-là. Ses `rows` et `bytes` comptent ce que le serveur a mis en
+   * file pour le client, pas ce que le client a reçu : le réseau en garde une part en route.
    */
   "audit.exported",
   /**
@@ -796,6 +813,20 @@ export const auditEventTypes = [
   "agent.handoff_delivered",
   "agent.handoff_failed",
   "agent.handoff_retried",
+  /*
+   * Escouade (#152, spec 01 §5) : une consultation lancée par un collègue IA (`run_subagent` avec
+   * `colleague`), écrite quand elle finit, dans la chaîne de la demande, sur la personne et avec
+   * l'initiateur du tour qui consulte. Les lectures du spécialiste ont leurs propres lignes
+   * (`mcp.call_succeeded`, initiateur `consultation`) ; celle-ci dit la consultation elle-même.
+   * `agent.consulted` : le spécialiste a rendu sa réponse. `agent.consultation_failed` : il ne l'a pas
+   * rendue, et `payload.reason` dit pourquoi (`timeout`, `quota`, `error`, `approval_needed` avec
+   * `tool`, `stopped`). Cible `agent` (le spécialiste) ; `payload` : `bot` et `from` (le collègue qui
+   * consulte), `to`, `run` (le tour qui consulte), `characters` (la longueur de la tâche et de la forme
+   * de réponse), `durationMs`, `steps`. Ni la tâche, ni la réponse, ni un message d'erreur. Une
+   * consultation refusée avant de partir n'écrit pas de ligne (spec 01, question ouverte 5).
+   */
+  "agent.consulted",
+  "agent.consultation_failed",
   /*
    * A Bot asking a person instead.
    *
@@ -1070,8 +1101,20 @@ export type AuditEventInput = {
   payload: Record<string, unknown>;
 };
 
+/** Escouade (#549) : la transaction d'un changement, où sa trace s'écrit avec lui. */
+export type AuditTransaction = Parameters<
+  Parameters<Database["transaction"]>[0]
+>[0];
+
 export type AuditStore = {
   insert: (event: AuditEventInput) => Promise<void>;
+  /**
+   * Escouade (#549) : le même registre, sur la transaction d'un changement. Une ligne écrite ici
+   * n'existe que si le changement est validé, et un refus du registre défait le changement
+   * (`server/src/trace-obligatoire.ts`). Toujours là sur le registre de la base
+   * ({@link createAuditStore}) ; absent d'un registre de test.
+   */
+  dans?: (transaction: AuditTransaction) => AuditStore;
 };
 
 export type AuditEvent = {
@@ -1282,7 +1325,7 @@ export function notifyAuditTaps(row: AuditTapEvent) {
         JSON.stringify({
           type: "audit-tap-failed",
           eventType: row.eventType,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -1306,6 +1349,7 @@ export function createAuditStore(database: Database): AuditStore {
         .returning({ id: auditEvents.id, createdAt: auditEvents.createdAt });
       notifyAuditTaps({ ...row, ...persisted });
     },
+    dans: (transaction) => createAuditStore(transaction as unknown as Database),
   };
 }
 
@@ -1462,7 +1506,15 @@ function botCondition(bots: string[] | undefined) {
   );
 }
 
-export function createAuditReader(database: Database): AuditReader {
+export function createAuditReader(
+  database: Database,
+  /**
+   * Escouade (#631) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). Le texte
+   * d'un relais n'y est rendu par aucune ligne, quelle que soit sa date (`audit-partage-prive.ts`),
+   * ni celui d'une question (#771). Absent : l'instance n'a pas de services.
+   */
+  options: { servicesEnabled?: boolean } = {},
+): AuditReader {
   return {
     list: async (query) => {
       const conditions = [
@@ -1532,13 +1584,20 @@ export function createAuditReader(database: Database): AuditReader {
 
       return {
         // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
+        // Escouade (#631) : sur une instance à services, celui de tout relais ; (#771) et de toute
+        // question.
+        // Escouade (#818) : ce que la carte d'une action masque, masqué aussi dans les lignes écrites
+        // avant #794 et #803, et dans la portée et les messages d'erreur (audit-secrets-masques.ts).
         events: await withoutPrivateShareText(
           database,
-          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
-            ...event,
-            createdAt: event.createdAt.toISOString(),
-            payload: event.payload as Record<string, unknown>,
-          })),
+          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) =>
+            sansSecretEnClair({
+              ...event,
+              createdAt: event.createdAt.toISOString(),
+              payload: event.payload as Record<string, unknown>,
+            }),
+          ),
+          { servicesEnabled: options.servicesEnabled === true },
         ),
         nextCursor:
           hasNextPage && last
@@ -1614,12 +1673,15 @@ export function auditQueryFromUrl(url: URL): AuditEventQuery {
  * The table at Admin > Audit is the only read surface, so a review that needs evidence —
  * a compliance pull, an incident timeline, a count of what policy refused — has nowhere to
  * take it. `GET /api/admin/audit-events?format=csv` answers the same filtered query as the
- * JSON list and returns it as RFC 4180 CSV, capped so an unbounded trail cannot become an
- * unbounded response. Payloads arrive here already redacted (see `redactAuditPayload`), and
- * the export carries them as one JSON column rather than spreading unknown keys across
- * columns a spreadsheet would then misread.
+ * JSON list and returns it as RFC 4180 CSV. Payloads arrive here already redacted (see
+ * `redactAuditPayload`), and the export carries them as one JSON column rather than spreading
+ * unknown keys across columns a spreadsheet would then misread.
+ *
+ * Escouade (#549) : sans plafond. L'export s'arrêtait à 5 000 lignes, et un mois d'activité ne
+ * sortait pas d'un seul tenant. Il part désormais en flux, page après page, tiré par le client
+ * (`auditExportStream`) : le serveur ne tient jamais plus d'une page ou deux en mémoire, quelle que
+ * soit la période.
  */
-export const AUDIT_EXPORT_MAX_ROWS = 5_000;
 export const AUDIT_EXPORT_PAGE_SIZE = 500;
 
 export const AUDIT_EXPORT_COLUMNS = [
@@ -1689,35 +1751,136 @@ export function auditEventsToCsv(events: AuditEvent[]): string {
 }
 
 /**
- * The rows behind an export, walked page by page through the same reader the JSON list
- * uses, so the CSV and the table never disagree about what a filter matches.
+ * Escouade (#549) : ce qu'un export a envoyé, pour la ligne `audit.exported` qui le clôt.
  *
- * `cursor` and `limit` are the JSON list's paging, not the export's, and are ignored here:
- * the export takes everything the filters match up to `maxRows` and says whether it
- * stopped early, so the caller can narrow the range instead of silently receiving a
- * partial trail.
+ * `sha256` est l'empreinte des octets envoyés, en hexadécimal minuscule, celle que `sha256sum`
+ * calcule sur le fichier reçu ; elle n'est donnée que pour un export allé au bout. `rows` compte les
+ * lignes d'événements, sans l'en-tête.
  */
-export async function readAuditExportRows(
+export type AuditExportSummary =
+  | { complete: true; rows: number; bytes: number; sha256: string }
+  | { complete: false; rows: number; bytes: number };
+
+/**
+ * Escouade (#549) : l'export CSV d'une période entière, en flux, sans plafond.
+ *
+ * Les lignes viennent page par page du même lecteur que la liste JSON, si bien que le fichier et le
+ * tableau ne disent jamais autre chose pour un même filtre. `cursor` et `limit` sont la pagination
+ * de la liste, pas celle de l'export, et sont ignorés : l'export prend tout ce que les filtres
+ * trouvent.
+ *
+ * TIRÉ PAR LE CLIENT. Une page n'est lue que quand le client a pris la précédente (`pull`), et rien
+ * n'est gardé une fois envoyé : le serveur tient au plus une page ou deux, quelle que soit la
+ * période. L'empreinte se calcule au fil des octets envoyés.
+ *
+ * `onEnd` reçoit ce qui a été envoyé, une fois et une seule : à la fin du fichier, avant que le flux
+ * se ferme, ou à l'interruption (le client part, la base répond une erreur). Si `onEnd` échoue à la
+ * fin, le flux finit en erreur : le client reçoit un fichier en échec, pas un fichier qui aurait
+ * l'air complet sans que le registre le porte.
+ */
+export function auditExportStream(
   reader: AuditReader,
   baseQuery: AuditEventQuery,
-  options?: { maxRows?: number; pageSize?: number },
-): Promise<{ events: AuditEvent[]; truncated: boolean }> {
-  const maxRows = options?.maxRows ?? AUDIT_EXPORT_MAX_ROWS;
-  const pageSize = options?.pageSize ?? AUDIT_EXPORT_PAGE_SIZE;
+  options: {
+    onEnd: (summary: AuditExportSummary) => Promise<void>;
+    pageSize?: number;
+  },
+): ReadableStream<Uint8Array> {
+  const pageSize = options.pageSize ?? AUDIT_EXPORT_PAGE_SIZE;
   const { cursor: _paging, limit: _limit, ...filters } = baseQuery;
-  const events: AuditEvent[] = [];
+  const encoder = new TextEncoder();
+  const empreinte = createHash("sha256");
+  let rows = 0;
+  let bytes = 0;
   let cursor: string | undefined;
-  let truncated = false;
-  for (;;) {
-    const page = await reader.list({ ...filters, limit: pageSize, cursor });
-    for (const event of page.events) {
-      if (events.length >= maxRows) {
-        truncated = true;
-        return { events, truncated };
-      }
-      events.push(event);
-    }
-    if (!page.nextCursor) return { events, truncated };
-    cursor = page.nextCursor;
-  }
+  let headerSent = false;
+  let ended = false;
+
+  const send = (
+    controller: ReadableStreamDefaultController<Uint8Array>,
+    text: string,
+  ) => {
+    const chunk = encoder.encode(text);
+    empreinte.update(chunk);
+    bytes += chunk.byteLength;
+    controller.enqueue(chunk);
+  };
+
+  /** L'interruption, dite une fois ; son échec ne cache pas celui qui l'a causée. */
+  const interrupted = async () => {
+    if (ended) return;
+    ended = true;
+    await options
+      .onEnd({ complete: false, rows, bytes })
+      .catch((error: unknown) => {
+        console.error(
+          JSON.stringify({
+            type: "audit-export-interruption-non-inscrite",
+            note: "Un export du registre s'est interrompu, et sa fin n'a pas pu être inscrite au registre. Sa ligne audit.export_started y est.",
+            rows,
+            bytes,
+            error: reasonWithoutStatement(error),
+          }),
+        );
+      });
+  };
+
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        if (ended) return;
+        if (!headerSent) {
+          headerSent = true;
+          send(controller, `${AUDIT_EXPORT_COLUMNS.join(",")}\n`);
+          return;
+        }
+        let page: Awaited<ReturnType<AuditReader["list"]>>;
+        try {
+          page = await reader.list({ ...filters, limit: pageSize, cursor });
+        } catch (error) {
+          await interrupted();
+          controller.error(error);
+          return;
+        }
+        if (page.events.length > 0) {
+          send(
+            controller,
+            `${page.events.map(auditEventToCsvRow).join("\n")}\n`,
+          );
+          rows += page.events.length;
+        }
+        if (page.nextCursor) {
+          cursor = page.nextCursor;
+          return;
+        }
+        ended = true;
+        const summary: AuditExportSummary = {
+          complete: true,
+          rows,
+          bytes,
+          sha256: empreinte.digest("hex"),
+        };
+        try {
+          await options.onEnd(summary);
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: "audit-export-non-inscrit",
+              note: "Un export du registre est allé au bout, mais sa fin n'a pas pu être inscrite au registre : le fichier est rendu en échec. Sa ligne audit.export_started y est.",
+              ...summary,
+              error: reasonWithoutStatement(error),
+            }),
+          );
+          controller.error(error);
+          return;
+        }
+        controller.close();
+      },
+      async cancel() {
+        await interrupted();
+      },
+    },
+    // Une page d'avance au plus : la suivante n'est lue que quand le client a pris celle-ci.
+    { highWaterMark: 1 },
+  );
 }

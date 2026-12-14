@@ -23,10 +23,27 @@ export function createQuestionAuthority(deps: {
   sourceForCoordinationRun: (
     run: RunAssertion,
   ) => Promise<{ channelId: string } | null>;
+  /** Quand un relais vient d'un autre fil, le groupe d'origine décide encore des droits du tour. */
+  groupScopeOfThread?: (
+    threadId: string,
+    actorId: string,
+  ) => Promise<{ readOnly: boolean } | null>;
   /** Whether this Bot is still available to this person. */
   botAvailable: (actorId: string, botId: string) => Promise<boolean>;
 }) {
   return async (question: PersonQuestion) => {
+    if (
+      question.sourceThreadId &&
+      question.sourceThreadId !== question.threadId &&
+      (
+        await deps.groupScopeOfThread?.(
+          question.sourceThreadId,
+          question.actorId,
+        )
+      )?.readOnly
+    ) {
+      throw new ApprovalRefusedError(personError("group.read_only"));
+    }
     const source = await deps.sourceForCoordinationRun({
       ...question,
       botId: questionConversationBot(question),

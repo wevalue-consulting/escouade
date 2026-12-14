@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { client, tryClient } from "@/lib/client";
+import { client, isSessionRefusal, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
 /**
@@ -104,16 +104,16 @@ export function authProvidersQueryOptions() {
   });
 }
 
-async function currentUser(): Promise<AuthenticatedUser | null> {
+export async function currentUser(): Promise<AuthenticatedUser | null> {
   /*
    * `tryClient` rather than `client`: not being signed in is an answer here, not a failure, and it
    * arrives as a 401 that has to be read before anything decides the request went wrong.
    */
   const response = await tryClient("/api/me");
-  if (response.status === 401) {
-    return null;
-  }
   if (!response.ok) {
+    // #1265. Une session encore valide peut avoir perdu son dernier rôle.
+    if (response.status === 401 || (await isSessionRefusal(response)))
+      return null;
     throw new Error(
       t(
         `Impossible de charger la personne connectée (${response.status})`,

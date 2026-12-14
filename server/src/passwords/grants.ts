@@ -8,6 +8,7 @@ import {
   type CapabilityRow,
   resolveCapability,
 } from "../admin/capabilities";
+import { hasTeamBotPublication } from "../team-bots/access";
 import { canUseComputer } from "../agents/computer-access";
 import type { AgentActor } from "../agents/profile-types";
 import { type AuditStore, recordAuditEvent } from "../audit";
@@ -246,6 +247,7 @@ export function createGrantBotCheck(deps: {
   database: Database;
   /** `computerProvider.isolation === "per-person"` : le superviseur, ou le bac à sable. */
   perPersonComputer: boolean;
+  servicesEnabled?: boolean;
   seatFor(botId: string, personId: string): Promise<ComputerSeat>;
   actorFor(personId: string): Promise<AgentActor>;
   canUseBot(actor: AgentActor, botId: string): Promise<boolean>;
@@ -262,6 +264,7 @@ export function createGrantBotCheck(deps: {
         roleDescription: agentProfiles.roleDescription,
         visibility: agentProfiles.visibility,
         isolated: agentProfiles.isolated,
+        published: hasTeamBotPublication(agentProfiles.agentId),
         ownerUserId: agentProfiles.ownerUserId,
         deletedAt: agentProfiles.deletedAt,
       })
@@ -293,10 +296,7 @@ export function createGrantBotCheck(deps: {
     }
     if (
       !(await deps.canUseBot(actor, botId).catch(() => false)) ||
-      !canUseComputer(
-        { visibility: bot.visibility, ownerUserId: bot.ownerUserId },
-        actor,
-      )
+      !canUseComputer(bot, actor, deps.servicesEnabled)
     )
       return { ok: false, reason: "no_access", botName };
     if (!deps.perPersonComputer)

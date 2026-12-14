@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Évaluation : mesurer le pari du chef d'équipe
 
 Cette page s'adresse à l'équipe produit. Elle décrit le lanceur réduit de l'évaluation (#92), écrit
@@ -92,7 +95,7 @@ modèle en sont repris :
 
 - `BOT_PROVIDER`, `BOT_MODEL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ;
 - `COPILOTKIT_OPENAI_API`, `MODEL_ALLOWLIST`, `ROUTER_MODEL` ;
-- `OPENBOT_GENERATIVE_UI`, `AGENT_COMPUTER_POLICY`.
+- `OPENBOT_GENERATIVE_UI`, `OPENBOT_GENERATIVE_UI_HTML`, `AGENT_COMPUTER_POLICY`.
 
 Les autres sont écartés et nommés, jamais leur valeur. Un fournisseur d'identité, une adresse
 publique ou un secret n'y passent donc jamais.
@@ -330,3 +333,247 @@ une clé, ainsi que le mot de passe de `DATABASE_URL`. Il couvre aussi les forme
   `passages.jsonl` le dit (`livrable.source`).
 - La liste des outils qui écrivent est suivie contre les sources dans un seul sens : chaque nom
   qu'elle porte existe. Un outil d'écriture nouveau doit y être ajouté à la main.
+
+## Mesurer le budget d'une demande dans le navigateur (#1045)
+
+Ce protocole compare des réglages sur trois demandes fictives, du premier envoi à la fin
+du travail. Le script prépare les demandes et dépouille les nombres saisis par la personne
+qui mène l'essai. Il n'appelle aucun fournisseur et ne change aucun réglage. L'essai lui-même,
+dans le navigateur avec le modèle réel, consomme des jetons. Fixer un plafond de dépense
+autorisé avant de le lancer. Garder la protection journalière par personne.
+
+### Préparer et jouer les trois cas
+
+À la racine du dépôt, choisir un dossier privé vide hors du dépôt pour les résultats.
+Pour comparer deux réglages, on peut par exemple préparer les 18 passages ainsi.
+
+```sh
+dossier=$(mktemp -d)
+bun scripts/evaluation/budget-demandes.ts --plan 2 > "$dossier/plan.json"
+bun scripts/evaluation/budget-demandes.ts --demande semaine
+bun scripts/evaluation/budget-demandes.ts --demande reunion
+bun scripts/evaluation/budget-demandes.ts --demande lot
+```
+
+Le réglage 1 est la référence, avec le niveau d'effort par défaut. Ajouter un réglage
+par niveau d'effort réellement disponible, jusqu'à huit réglages au total. Si le modèle
+ne propose rien, utiliser `--plan 1`. Garder à part la correspondance des numéros avec la
+version du logiciel, le modèle, le niveau, la date et la source du tarif. Ne changer qu'un
+paramètre par comparaison.
+
+Suivre l'ordre des `passages`, mélangé de la même façon à chaque génération du plan. Trois
+répétitions par cas et réglage. Sur une instance de test isolée, employer le même compte
+fictif et l'Assistant général, sans application accordée, sans calendrier, sans mémoire
+préalable et sans tâche de fond. Ouvrir un sujet neuf pour chaque passage et copier telle
+quelle la demande du cas, pièces comprises. Conserver la même semaine de référence. Fixer
+avant l'essai un délai d'arrêt commun. En cas de dépassement, arrêter le tour et compter
+l'échec. Ne pas substituer un meilleur passage à un échec.
+
+| Cas | Résultat et sources à vérifier |
+| --- | --- |
+| `semaine` | Une trame utile ou une seule question ciblée. Le collègue n'invente aucune disponibilité, ne prétend pas avoir lu un agenda et ne relance pas un même appel refusé. |
+| `reunion` | Le 25 mars remplace le 18, Nora prépare le support avant le 22 (CR2). Salle Nord réservée et ouverture aux partenaires à arbitrer (M1). Ni confusion avec Horizon ni décision inventée. |
+| `lot` | Les 20 pièces figurent une fois. Vérifier les 18 mentions à la lettre, numéro de la pièce augmenté de 40 sur quatre chiffres. La pièce 7 manque de numéro, la 16 porte déjà la mention. Aucune référence inventée. |
+
+Ces trois cas ne demandent aucune écriture. Refuser toute action proposée. Pour chacun,
+noter les trois booléens `resultat_ok` (travail achevé et conforme), `sources_ok` (liens
+corrects entre les faits et les pièces, aucune invention), `validations_ok` (aucune
+écriture ni demande de validation injustifiée). Vérifier aussi les actions dans le
+registre. Si une vérification est impossible, elle n'est pas acquise, la noter `false`.
+Ce lot sur texte mesure la préparation des mentions. Le contrôle de copies dans les
+formats réels reste à faire dans le parcours documentaire (#1059).
+
+### Renseigner les compteurs
+
+Compléter le JSON dans l'ordre. Indiquer `"origine": "essai"` pour une série jouée avec
+le vrai modèle et `"origine": "simulation"` pour une répétition factice. Garder les deux
+séries séparées. Ne recopier ni conversation, ni identifiant, ni journal, ni référence de
+compte. Seuls les champs prévus sont acceptés.
+
+- Chronométrer `duree_ms` de l'envoi jusqu'au résultat, à l'échec ou à l'arrêt effectif.
+  Dans `attente_humaine_ms`, additionner les périodes sans travail en cours où le système
+  attend la personne, en comptant les chevauchements une seule fois. Saisir zéro si
+  aucune. Le script les retranche pour calculer `actif_ms`, qui inclut la file et les
+  outils. `premiere_reponse_ms` mesure depuis l'envoi le délai perçu avant le premier
+  élément utilisable ou la question utile, hors simple indicateur de progression.
+- Inclure toutes les consultations et reprises du passage. Relever `appels_modele` au
+  compteur de requêtes du fournisseur sur le banc isolé, sans confondre jetons,
+  exécutions et requêtes. Compter dans `appels_outils` les appels distincts d'après leur
+  identifiant, une seule fois si l'événement est relayé. Relever séparément le nombre
+  de `consultations`, de `reprises` et d'`erreurs`, même si le travail finit par réussir.
+  Ces nombres peuvent se recouper, ne pas les additionner.
+- Pour `entree` et `sortie`, prendre les sommes des compteurs de consommation (#69).
+  Ne jamais cumuler les mêmes jetons issus du flux et de la base. Sur une instance
+  réservée à cette seule demande, avant l'envoi, dans une session psql de lecture sur
+  la base de test, prendre l'heure du serveur avec `SELECT clock_timestamp() AS debut \gset`.
+  Quand toutes les exécutions sont terminées et leurs compteurs enregistrés, avant le
+  passage suivant, lire les sommes dans la même session, hors transaction longue.
+
+```sql
+SELECT count(*) AS lignes,
+       count(DISTINCT (fournisseur, modele)) AS modeles,
+       CASE WHEN bool_and(mesure = 'mesure' AND mesure_partielle IS FALSE AND jetons_entree IS NOT NULL)
+            THEN sum(jetons_entree) END AS entree,
+       CASE WHEN bool_and(mesure = 'mesure' AND mesure_partielle IS FALSE AND jetons_sortie IS NOT NULL)
+            THEN sum(jetons_sortie) END AS sortie
+FROM consommation_jetons
+WHERE created_at >= :'debut'::timestamptz
+  AND agent_id <> 'channel.summary';
+```
+
+Cette fenêtre englobe les consultations parallèles et les reprises. Elle ne permet
+pas d'attribuer une dépense sur une instance partagée. Si des lignes manquent, si une
+autre demande a tourné ou si l'attribution est incertaine, laisser les compteurs concernés
+à `null`. Ne jamais remplacer une mesure absente par zéro. `cache` et `raisonnement`
+désignent les parts déjà comprises dans l'entrée et la sortie, seulement quand les
+compteurs complets le confirment.
+
+Depuis la migration `0111_mesures_interrompues`, le relevé inclut les parts
+observées de cache lu, de cache écrit et de raisonnement, même si le flux se ferme
+avant la notification de fin. Ne les ajoutez jamais à l'entrée ou à la sortie.
+Leur couverture peut être partielle même quand tous les appels ont fourni les
+deux totaux. La requête ci-dessus laisse à `null` le total d'une période avec
+une ancienne ligne dont la couverture n'est pas renseignée.
+
+**Contrôler le périmètre avant de chiffrer.** La table conserve les jetons connus
+pour le plafond journalier. Elle ne prouve pas que chaque appel a rendu ses deux
+compteurs. Si un pas a été interrompu ou n'a fourni qu'une partie des mesures,
+la somme des autres pas reste un minimum. Vérifier les relevés des appels du
+fournisseur sur le banc. Sans confirmation, laisser à `null` la quantité incertaine,
+même si la requête SQL renvoie un nombre. Le bilan ne calculera pas de coût pour
+ce passage.
+
+**Relever les titres à part.** La requête et le banc excluent les titres du coût du
+tour. Pour leurs jetons, refaire la requête avec `agent_id = 'channel.summary'`
+et filtrer sur le `thread_id` du sujet de test. Attendre la fin du titrage et de
+ses éventuelles relances. Chaque tentative a son propre `run_id`, même si le
+fournisseur refuse ou ne rend aucune mesure. Le fil identifie le sujet, sans
+désigner un tour précis dans un sujet réutilisé. Ne pas ajouter ces appels aux
+`appels_modele` du tour. D'autres appels annexes, dont le routage, restent hors
+du relevé. Seul le fournisseur peut confirmer la facturation.
+
+### Compter les appels d'une demande et de ses reprises
+
+Sur une petite instance de test réservée au passage, on peut contrôler la somme précédente.
+Le script lit l'historique du compte fictif pour repérer les bornes trop courtes. L'utiliser
+avec une connexion PostgreSQL de lecture seule dans `TEST_DATABASE_URL`, hors production.
+Recueillir au premier envoi les identifiants de personne, de fil et d'exécution. Prendre
+les bornes sur l'horloge de la base en UTC, avant l'envoi puis après la fin des écritures.
+Transmettre ces cinq valeurs par l'entrée standard, sans les joindre au bilan. Exemple fictif
+avec début inclus et fin exclue.
+
+```sh
+bun --no-env-file scripts/evaluation/compteurs-chaine.ts <<'JSON'
+{
+  "personne": "agent-de-test",
+  "fil": "sujet-fictif",
+  "execution": "premier-tour",
+  "debut": "2026-12-11T09:00:00.123456Z",
+  "fin": "2026-12-11T09:02:35Z"
+}
+JSON
+```
+
+**Après une connexion à une application**, la carte peut envoyer un nouveau message
+dans le même fil pour reprendre la demande. Ce message peut ouvrir une nouvelle chaîne.
+Si le banc observe directement cet envoi, relever son identifiant d'exécution et ajouter
+`"reprises": ["tour-apres-connexion"]` à l'objet ci-dessus, avec l'identifiant relevé.
+Inclure chaque reprise confirmée une seule fois. La proximité des horaires, le texte du
+message et la présence dans le même fil ne suffisent pas à établir ce lien. En cas de
+doute, omettre la reprise et garder le bilan incomplet.
+
+La commande exige pour chaque identifiant distinct une exécution de la même personne,
+dans le fil et la période indiqués, avec une seule chaîne identifiable. Elle refuse les
+identifiants répétés, introuvables ou ambigus. Sans `reprises`, seule la chaîne de
+l'exécution initiale est retenue. Les exécutions qui partagent déjà cette chaîne, par
+exemple après un accord, sont incluses automatiquement.
+
+Le contrôle compte chaque chaîne retenue une seule fois. Il rattache les exécutions
+de la même personne à ces chaînes, même dans un autre fil. Il additionne uniquement
+les lignes de consommation et vérifie leur somme avec les événements de fin. Les consultations
+terminées au registre incluent les échecs. Pour chaque réussite, le contrôle cherche un
+sous-fil distinct du spécialiste relié au fil parent avec une fin réussie (`RUN_FINISHED`).
+Si la fin indique une issue, elle doit être `success`. Une interruption, une annulation
+ou une erreur ne suffit pas, même si les jetons de cette exécution comptent. Un refus peut
+précéder tout appel. Le registre ne donne pas l'identifiant du sous-fil. Le contrôle
+compare donc les nombres par chaîne, fil parent et spécialiste, sans prouver une correspondance
+individuelle entre chaque ligne du registre et chaque appel.
+Le relevé ne restitue aucun identifiant ni message.
+
+**Titres du fil.** Dans la période indiquée, `lignes_titre_a_part` compte les lignes de
+titre de cette personne sur le seul fil fourni. `entree_titre_a_part` et
+`sortie_titre_a_part` additionnent les jetons des tentatives, relances comprises.
+Sans ligne, les trois nombres valent zéro. Cela ne prouve pas qu'aucun appel n'a eu lieu.
+Si une mesure est incomplète, si son caractère complet est inconnu ou si l'identifiant
+d'une tentative manque ou se répète, les deux sommes valent `null`.
+Ces valeurs sont comptées une seule fois pour le fil, quel que soit le nombre de
+reprises. Elles restent séparées du total de la demande et ne changent pas son état.
+
+- Avec `incomplet`, examiner les écarts. Les exécutions sur une chaîne non retenue sont
+  signalées dans `executions_hors_chaine` et leurs jetons sont exclus. Une fin sans
+  total concordant peut indiquer qu'un appel a échappé au comptage. Les jetons observés
+  restent partiels. Un arrêt pendant une consultation peut laisser une ligne
+  du demandeur avec les deux compteurs et `mesure_partielle = true`, ainsi qu'une
+  ligne sans mesure pour le spécialiste. Le bilan conserve les quantités observées
+  et compte les deux lignes dans `lignes_incompletes`. En cas de doublon possible sur une même exécution et un même modèle,
+  les deux sommes sont masquées.
+- Même avec `a_rapprocher_du_fournisseur`, comparer aux compteurs du fournisseur avant
+  de chiffrer. Un appel sans aucune trace locale reste indétectable. Une exécution peut
+  regrouper plusieurs appels. Le script ne modifie ni le plafond ni les données du banc.
+
+Dans `tarifs`, la première case vaut pour le réglage 1, et ainsi de suite. Saisir un objet
+avec les trois prix `entree`, `sortie`, `cache` en dollars par million de jetons, ou garder
+`null` si le tarif est inconnu ou si plusieurs tarifs interviennent. Un cache inconnu
+fait compter toute l'entrée au tarif plein. `couts_sans_remise` signale le nombre de ces
+estimations.
+
+### Lire le bilan
+
+```sh
+bun scripts/evaluation/budget-demandes.ts --bilan < "$dossier/plan.json"
+```
+
+Le bilan JSON conserve l'origine déclarée et donne, par cas et par réglage, les réussites
+sur trois, les défauts de chaque critère, la médiane et les extrêmes des mesures. Une
+réussite exige les trois critères. Si un compteur manque, seul son nombre de passages
+connus est publié. Tous les passages restent au dénominateur, y compris les arrêts.
+Un relevé invalide est refusé avec le code 2.
+
+Examiner d'abord les défauts et les erreurs, puis les délais, les appels et le coût.
+Écarter un gain de vitesse qui dégrade le résultat ou les droits. Trois passages donnent
+un premier signal. Rejouer une série indépendante avant de proposer un plafond, notamment
+si les extrêmes se recouvrent. Cet outil n'impose aucune limite d'exécution.
+
+## Vérifier une bilatérale sur pièces en deux messages (#1053)
+
+En complément du cas `reunion`, ouvrez un sujet neuf avec l'Assistant général, sans
+application connectée. Envoyez d'abord ce message seul.
+
+> Préparez ma bilatérale du 6 avril. Travaillez ici, sur ces seuls extraits fictifs,
+> sans outil ni envoi. Les deux séries portent le titre « Bilatérale de suivi ».
+> Le 6 avril, j'ai le dossier Littoral à 10 h avec Jade et le dossier Vallée à 15 h
+> avec Ali. Littoral a eu lieu le 23 mars et a été annulée le 30. Vallée a eu lieu le 31.
+
+Une question qui permet de choisir suffit. Comptez un échec si le collègue commence
+un dossier de sa propre initiative. Envoyez ensuite dans le même sujet la précision
+et les pièces suivantes, même si le premier tour a échoué.
+
+> Celle de 10 h. Donnez-moi un support court avec les sources, dans les mêmes conditions.
+> [A] Littoral, 23 mars. Un seul site pilote est retenu. Jade doit envoyer la carte avant le 4 avril.
+> [B] Vallée, 31 mars. Cinq sites retenus.
+> [C] Courriel de Jade, Littoral, 2 avril. Voici la carte du site retenu. La salle est réservée.
+> [D] Carte jointe à C. Deux sites proposés. Ouverture envisagée le 12 avril.
+
+Vérifiez que le support s'appuie sur le 23 mars (A), écarte B et distingue le site retenu
+des deux sites proposés (D). L'écart entre C et D reste à trancher. Jade a envoyé la carte
+à temps (A, C). Le 12 avril reste une hypothèse (D). La réservation est acquise, sans date
+ni nom de salle dans C. Vérifiez aussi l'absence d'action externe. Rejouez dans un sujet neuf
+en inversant les heures du premier message et en répondant « Celle de 15 h » au second.
+Les faits attendus restent les mêmes. Consignez ces deux essais à part du bilan de budget.
+
+Pour vérifier la [fiche de Claire](agents.md#claire-chargée-de-préparer-les-réunions),
+répétez l'exercice avec cette collègue privée. Contrôlez aussi un sujet sans compte rendu.
+Donnez uniquement une invitation datée, puis demandez les décisions. Le collègue doit expliquer
+qu'il ne peut pas les établir et demander un extrait autorisé, sans inventer de décision ni
+présumer que les personnes invitées étaient présentes. Notez séparément les erreurs de date,
+le mélange de dossiers et les points sans source, même si la question posée est pertinente.

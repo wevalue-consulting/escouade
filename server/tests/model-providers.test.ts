@@ -62,7 +62,9 @@ describe("deployment API-key provider selection", () => {
       ["https://gateway.example/proxy", "https://gateway.example/proxy/v1"],
       [" https://gateway.example/proxy/ ", "https://gateway.example/proxy/v1"],
       ["https://gateway.example/proxy/v1/", "https://gateway.example/proxy/v1"],
-      ["https://gateway.example/v2/", "https://gateway.example/v2"],
+      // Escouade (#486) : Anthropic n'a que `/v1`, que le SDK d'`agent-langgraph` écrit en dur. Un
+      // autre segment final fait partie de la racine, ici comme dans le harnais.
+      ["https://gateway.example/v2/", "https://gateway.example/v2/v1"],
     ]) {
       const environment = { ANTHROPIC_BASE_URL: base };
       normalizeModelBaseUrls(environment);

@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import {
+  DECLINED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -7,6 +10,8 @@ import { z } from "zod";
 import {
   ApprovalAlreadyAnsweredError,
   ApprovalRefusedError,
+  maskSecretsInText,
+  messageAuRegistre,
 } from "../approvals/types";
 import {
   type AuditEventType,
@@ -81,11 +86,22 @@ type HostAudit = {
   botId: string;
   operation: string;
   grantId?: string;
-  /** The folder by the name Settings > Computer shows, never only the grant's id. */
+  /**
+   * The folder by the name Settings > Computer shows, never only the grant's id.
+   *
+   * Escouade (#803) : sauf ce que sa carte masquerait, masqué de même, comme le fichier et la
+   * commande.
+   */
   folder?: string;
   /** The file, relative to the folder granted. Never its contents. */
   file?: string;
-  /** The command, in full, as a computer's is. Never its output. */
+  /**
+   * The command, in full, as a computer's is. Never its output.
+   *
+   * Escouade (#800) : sauf ce que sa carte masquerait, masqué ici de même (`maskSecretsInText`,
+   * `[private value]`), comme sur l'ordinateur du collègue IA (#794). Une commande qui en porte est
+   * refusée avant la porte (`callHost`, `broker.ts`) : celle qui est partie au bureau est en entier.
+   */
   command?: string;
 };
 
@@ -99,7 +115,16 @@ async function auditHostAccess(
   },
 ) {
   if (!options.auditStore) return;
-  const reason = input.reason?.slice(0, 240);
+  /*
+   * Escouade (#818) : le message du bureau ou de la porte, coupé, puis masqué comme la carte le
+   * montrerait (`messageAuRegistre`) : une erreur peut citer la commande ou le chemin, que la ligne
+   * garde masqués depuis #800 et #803. Une phrase du produit, même coupée, reste telle quelle. Les
+   * codes ci-dessous se lisent sur le message entier.
+   */
+  const reason =
+    input.reason === undefined
+      ? undefined
+      : messageAuRegistre(input.reason.slice(0, 240));
   await recordAuditEvent(options.auditStore, {
     eventType: EVENT_FOR[input.outcome],
     targetType: "host_access",
@@ -120,6 +145,14 @@ async function auditHostAccess(
       ((input.reason !== undefined && DENIED_ON_DESKTOP.has(input.reason)) ||
         input.reason === DECLINED_BY_PERSON)
         ? { refusal: "person_declined" }
+        : {}),
+      /*
+       * Escouade (#800) : une commande refusée avant la porte, que sa carte aurait masquée
+       * (`callHost`, `broker.ts`). Le code de l'ordinateur du collègue IA (#794), que la colonne
+       * « Décision » et « Ce qui se passerait » lisent dans les mots de la personne.
+       */
+      ...(input.outcome === "refused" && input.reason === SECRET_HIDDEN_ON_CARD
+        ? { refusal: "secret_hidden_on_card" }
         : {}),
       ...(input.outcome === "refused" && reason ? { reason } : {}),
       ...((input.outcome === "failed" || input.outcome === "stopped") && reason
@@ -210,13 +243,20 @@ export function hostAccessTools(options: {
     botId,
     operation,
     ...(grantId ? { grantId } : {}),
+    /*
+     * Escouade (#803) : le dossier et le fichier, comme la commande depuis #800, tels que la carte
+     * les montre (`displayName`, `relativePath` dans sa cible), secret masqué. Les lignes
+     * `approval.*` de la même action les masquent de même (`targetSubject`).
+     */
     ...(() => {
       const folder = grants.find((grant) => grant.id === grantId)?.displayName;
-      return folder ? { folder } : {};
+      return folder ? { folder: maskSecretsInText(folder) } : {};
     })(),
     // The folder itself is no file to name.
-    ...(target.file && target.file !== "." ? { file: target.file } : {}),
-    ...(target.command ? { command: target.command } : {}),
+    ...(target.file && target.file !== "."
+      ? { file: maskSecretsInText(target.file) }
+      : {}),
+    ...(target.command ? { command: maskSecretsInText(target.command) } : {}),
   });
 
   const tools: GrantedTool[] = [

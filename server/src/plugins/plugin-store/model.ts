@@ -1,12 +1,18 @@
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
+import type { PersonMessageCode } from "@openbot/shared/person-messages";
 import { and, eq, sql } from "drizzle-orm";
-import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
+import {
+  type ApprovalCandidate,
+  type ApprovalGate,
+  ApprovalRefusedError,
+} from "../../approvals/types";
 import {
   type AuditInitiator,
   type AuditStore,
   DEPLOYMENT_INITIATOR,
 } from "../../audit";
 import type { EntraTokens } from "../../auth/entra-refusal";
+import { cutAtCodeUnits } from "../../channels/text";
 import type { ActionPolicy } from "../../computer/policy";
 import type {
   CredentialSecretReader,
@@ -19,7 +25,6 @@ import {
   withoutStatement,
 } from "../../db/query-failure";
 import { pendingAuthorizations } from "../../db/schema";
-import { cutAtCodeUnits } from "../../channels/text";
 import type {
   CheckPrivateShare,
   PrivateShareSentPhrase,
@@ -37,11 +42,17 @@ import type {
   RecordedScheme,
 } from "../broker";
 import { type CatalogueEntry, resolveServerUrl } from "../catalogue";
+import type {
+  PrepareComputerFile,
+  SaveFileToComputer,
+} from "../fichier-ordinateur";
+import type { SourceGroupReader } from "../group-source";
 import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
 import type { TransportKind } from "../transport";
+import type { SourceServiceScope } from "./source-scopes";
 
 /**
  * The plugin store's model: its record types, errors, how a tool schema is stored, the token
@@ -153,6 +164,13 @@ export type ServerRecord = {
   hasCredential: boolean;
   toolsRefreshedAt: string | null;
   lastError: string | null;
+  /**
+   * Escouade (#692) : là où le diagnostic de `lastError` n'est pas destiné à la personne qui lit,
+   * le code du catalogue des messages (`shared/person-messages.ts`) que l'interface montre à sa
+   * place, dans sa langue. `lastError` porte alors la phrase anglaise de ce code, en repli pour un
+   * script. Absent pour un administrateur, qui lit le diagnostic tel quel.
+   */
+  lastErrorCode?: PersonMessageCode;
   /** What the last stored listing left out for its names; a warning, never a failure. */
   skippedTools: string[];
   addedBy: string | null;
@@ -278,7 +296,13 @@ export type SkillRecord = {
   ownerUserId: string | null;
   title: string;
   summary: string;
+  /** Vide quand `instructionsWithheld` le dit. */
   instructions: string;
+  /**
+   * Escouade (#631) : les consignes ne sont pas rendues à qui lit : la compétence est à une autre
+   * personne, sur une instance à services. Absent : elles le sont.
+   */
+  instructionsWithheld?: true;
   origin: string;
   installedBy: string | null;
   grantedTo: string[];
@@ -320,6 +344,11 @@ export type GrantedPlugins = {
     title: string;
     summary: string;
     instructions: string;
+    /**
+     * Escouade (#631) : seulement dans la réponse de `GET /api/plugins/for/:agentId`, quand les
+     * consignes ne sont pas rendues à qui la lit (`skillsWithheldFrom`). Le tour, lui, les a toutes.
+     */
+    instructionsWithheld?: true;
     /**
      * What this skill says it needs, as refs. Never a superset of `tools` above in effect: selection
      * intersects the two, because a skill naming a tool the Bot lacks must load nothing rather than
@@ -490,9 +519,21 @@ export class PluginRefusedError extends Error {
   constructor(
     message: string,
     readonly rule: string | null,
+    /** #1044 : seul le magasin connaît ce motif. Jamais déduit d'un texte du fournisseur. */
+    readonly refusOAuth?: "absente" | "revoquee",
   ) {
     super(message);
     this.name = "PluginRefusedError";
+  }
+}
+
+/** #1095 et #1191 : ajout ou modification bloqués avant envoi, comparaison atomique ou refus du PUT. */
+export class GristWriteRefusal extends PluginRefusedError {
+  constructor(
+    message: string,
+    readonly outcome: "conflict" | "unmatched" | "blocked",
+  ) {
+    super(message, null);
   }
 }
 
@@ -1536,7 +1577,15 @@ export type AccessToken = {
 };
 
 export type PluginStoreOptions = {
+  /** #1196. Installé par le serveur pour les outils d'un tour déjà admis. */
+  actorAccess?: (actorId: string) => Promise<boolean>;
+  sourceServicesOf?: (actorId: string) => Promise<string[]>;
+  sourceGroupOfThread?: SourceGroupReader;
+  declaredSourceServices?: readonly string[];
+  prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
+  mayReuseRead?: (candidate: ApprovalCandidate) => Promise<boolean>;
+  mayReadForApproval?: (candidate: ApprovalCandidate) => Promise<boolean>;
   /**
    * The owner's permission before a connector call sends content to other people.
    * See plugins/share-target.ts and proactive/private-share.ts. Absent asks nothing.
@@ -1572,6 +1621,10 @@ export type PluginStoreOptions = {
    */
   callVendor?: (
     connection: {
+      sourceService?: SourceServiceScope;
+      gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
+      saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
       actorId?: string;
@@ -1589,10 +1642,13 @@ export type PluginStoreOptions = {
      * account this call ran in, or refused it this action.
      */
   ) => Promise<{
+    gristOrganizations?: readonly string[];
     text: string;
     isError: boolean;
     accountGone?: true;
     actionNotAllowed?: true;
+    calendarAccessDenied?: true;
+    calendarTimedOut?: true;
     /** Les identifiants touchés, gardés par l'audit ; voir `McpCallResult.identifiers`. */
     identifiers?: Readonly<Record<string, string | readonly string[]>>;
     /** La note du connecteur, hors de l'enveloppe ; voir `McpCallResult.note`. */

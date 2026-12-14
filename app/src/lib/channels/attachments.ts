@@ -26,4 +26,6 @@ export {
   mediaTypeOf,
   namesNoFormat,
   shouldClaimPaste,
+  textFileUnderExcelType,
+  transcriptMimeType,
 } from "@openbot/shared/attachments";

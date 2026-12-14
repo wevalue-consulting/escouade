@@ -9,9 +9,10 @@
 import { randomUUID } from "node:crypto";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import { approvalPhrase, followedAddress } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
+import { usesMailSender } from "../approvals/mail";
 import {
   type ApprovalDecision,
   type ApprovalPolicyOutcome,
@@ -20,11 +21,13 @@ import {
   approvalPreview,
   offersStandingRule,
 } from "../approvals/types";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { withUsedBeforeWarning } from "../proactive/private-share";
 import {
   ingestSlackEvent,
   type SlackTriggerEvent,
 } from "../responsibilities/slack";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import {
   agUiStream,
   approvalFields,
@@ -364,6 +367,19 @@ async function answer(
   if (result.kind === "duplicate")
     return { text: "I already passed that message to your Bot." };
   if (result.kind === "failed") return { text: `${result.message}` };
+  if (result.kind === "queued") {
+    const bot = await deps.store.botIdentity(result.binding.agentId);
+    return {
+      text: waitingAck(
+        bot?.name ?? "Votre collègue IA",
+        !result.replyHere || !deps.opentag.config.url
+          ? "elsewhere"
+          : sender.private
+            ? "here"
+            : "direct",
+      ),
+    };
+  }
 
   if (!sender.private) return answerPrivately(deps, result);
 
@@ -397,6 +413,32 @@ async function answer(
     text: parts.join("\n\n") || "Done.",
     ...(result.components ? { components: result.components } : {}),
   };
+}
+
+/**
+ * Escouade (#430, spec 14 §6) : l'accusé d'un message arrivé pendant que le collègue IA travaille.
+ * Le message attend la fin du tour, puis part dans un tour à lui ; la phrase dit où arrivera la
+ * réponse :
+ *
+ * - `here` : dans cette conversation, par l'envoi après coup ;
+ * - `direct` : en message direct, car d'autres personnes peuvent lire cette conversation
+ *   ({@link answerPrivately}) ;
+ * - `elsewhere` : nulle part ici. Le déploiement n'a pas d'envoi après coup (`OPENTAG_URL`), ou les
+ *   préférences de la personne ne font pas revenir les réponses de ce collègue IA sur cette
+ *   messagerie : elle la lit dans le produit.
+ *
+ * En français, la langue du déploiement par défaut (#196) ; le reste de cette couche est encore en
+ * anglais.
+ */
+export function waitingAck(
+  name: string,
+  reply: "here" | "direct" | "elsewhere",
+): string {
+  const waits = `${name} travaille encore sur autre chose. Votre message attend qu'il ait fini`;
+  if (reply === "here") return `${waits}, et sa réponse arrivera ici.`;
+  if (reply === "direct")
+    return `${waits}, et sa réponse vous arrivera en message direct.`;
+  return `${waits}. Sa réponse ne pourra pas vous être envoyée ici : lisez-la dans ${productName()}.`;
 }
 
 /**
@@ -494,10 +536,22 @@ async function link(
         text: `That link code expired, was already used, or is for another app. Create a new one in ${productName()}.`,
       };
     }
-    const outcome = await deps.identity.redeem(code, {
-      teamId: sender.realm,
-      userId: sender.identity,
-    });
+    let outcome: Awaited<ReturnType<typeof deps.identity.redeem>>;
+    try {
+      outcome = await deps.identity.redeem(code, {
+        teamId: sender.realm,
+        userId: sender.identity,
+      });
+    } catch (error) {
+      // Escouade (#549) : le registre a refusé la trace du lien ; rien n'est relié, le code reste.
+      if (error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        return {
+          text: `Nothing was linked, because the audit trail couldn't record it. Send the same code again in a moment.`,
+        };
+      }
+      throw error;
+    }
     if (outcome === "linked")
       return {
         text: `Linked your Slack account to ${productName()}. You can see it under Connections.`,
@@ -535,6 +589,13 @@ async function link(
     });
   } catch (error) {
     if (error instanceof DeliveryRefusedError) return { text: error.message };
+    // Escouade (#549) : le registre a refusé la trace du lien, qui n'a pas été fait.
+    if (error instanceof TraceRefuseeError) {
+      journaliserLeRefus(error);
+      return {
+        text: `Nothing was linked, because the audit trail couldn't record it. Create a new link code in ${productName()} and try again later.`,
+      };
+    }
     throw error;
   }
   const bot = await deps.store.botIdentity(scope.agentId);
@@ -565,18 +626,32 @@ async function link(
  * décider (`readReasonFirst`), car la carte de la messagerie ne montre pas la raison. Aujourd'hui, la
  * carte d'un partage privé dont un même contenu a peut-être déjà été envoyé : l'autoriser d'ici
  * pourrait le faire partir une seconde fois sans que la personne en soit prévenue.
+ *
+ * Escouade (#819) : l'adresse qu'ouvrira un lien suivi compte aussi, car la carte la montre
+ * (`followedAddress`). La carte fermée d'un lien suivi après un contenu tiers, vers un site pas encore
+ * ouvert, ne s'autorise d'ici que si son adresse y tient en entier.
  */
 function notDecidedInChat(action: {
   args: unknown;
   notionDestination?: unknown;
   toolRef: string;
+  target?: unknown;
   policy?: ApprovalPolicyOutcome;
 }): boolean {
+  // #1286. Ni l'adresse d'expédition ni l'autorisation sans elle ne sortent
+  // de la carte privée. La garde vaut aussi pour les anciennes cartes.
+  if (usesMailSender(action.toolRef)) return true;
   if (action.policy?.readReasonFirst === true) return true;
   if (
     placesNotionPage(action.toolRef) &&
     action.policy?.closed === true &&
     !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
+  )
+    return true;
+  if (
+    followedAddress(action.args, action.toolRef, action.target) !== undefined &&
+    action.policy?.closed === true &&
+    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)
   )
     return true;
   return action.policy?.closed === true && !shownWholeInChat(action.args);
@@ -645,10 +720,12 @@ async function approvalCard(
     approver: `${binding.transport}:${binding.identity}`,
     effect: record.action.effect,
     // The approvals preview already redacts secrets and private content.
+    // Escouade (#819) : la cible aussi, d'où vient l'adresse d'un lien suivi, masquée de même.
     fields: approvalFields(
       approvalPreview(record.action.args),
       record.action.toolRef,
       approvalPreview(record.action.notionDestination),
+      approvalPreview(record.action.target),
     ),
     allowAlways: offersStandingRule(record.action),
   });
@@ -778,12 +855,20 @@ async function feedSlackTriggers(
         : {}),
     });
   } catch (error) {
+    /*
+     * Escouade (#549) : un évènement que le registre n'a pas pu inscrire n'est pas rangé, et il est
+     * perdu. Il arrive par OpenTag, qui a déjà répondu à Slack : rien ne le renvoie. Le refus part au
+     * journal (`changement-refuse-sans-trace`). Et ni l'un ni l'autre ne recopie une requête.
+     */
+    if (error instanceof TraceRefuseeError) journaliserLeRefus(error);
     console.error(
       JSON.stringify({
         type: "opentag-slack-trigger-error",
         errorType: error instanceof Error ? error.name : "UnknownError",
         message:
-          error instanceof Error ? error.message.slice(0, 200) : undefined,
+          error instanceof Error
+            ? reasonWithoutStatement(error).slice(0, 200)
+            : undefined,
       }),
     );
   }

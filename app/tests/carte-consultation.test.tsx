@@ -321,6 +321,8 @@ describe("la carte d'une consultation", () => {
         colleagueLabel(nom, { state: "working" }),
       );
       expect(tete.getAttribute("data-colleague-state")).toBe("working");
+      // 20 px, comme sur la ligne repliée (#540).
+      expect(tete.style.width).toBe("20px");
       // Spécialiste consulté au travail : le marqueur des trois points (#86, spec 07).
       expect(tete.querySelector("[data-marker='working']")).not.toBeNull();
       expect(tete.closest('[aria-hidden="true"]')).not.toBeNull();

@@ -5,6 +5,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { t } from "@/lib/i18n";
@@ -61,6 +62,7 @@ export function AgentProfile({
   const navigate = useNavigate();
   const agent = useQuery(agentQueryOptions(agentId));
 
+  const libelle = useNomCollegue(agentId, agent.data?.name ?? "");
   if (agent.isPending) {
     return <ProfileSkeleton />;
   }
@@ -77,14 +79,10 @@ export function AgentProfile({
   return (
     <div className="flex w-full flex-col gap-6 p-8">
       <header className="flex flex-col items-center gap-3 text-center">
-        <AbstractAvatar
-          name={profile.name}
-          seed={profile.avatarSeed}
-          size={80}
-        />
+        <AbstractAvatar name={libelle} seed={profile.avatarSeed} size={80} />
         <div className="flex w-full flex-col items-center gap-0.5">
           <h1 className="w-full text-balance text-2xl font-semibold leading-tight tracking-tight">
-            {profile.name}
+            {libelle}
           </h1>
           {profile.title && (
             <p className="w-full text-balance text-sm text-muted-foreground">
@@ -115,13 +113,14 @@ export function AgentProfile({
       </section>
 
       <div className="flex flex-col gap-2">
+        {/* Escouade (#505, #540) : l'accueil d'un nouveau sujet ; le premier envoi le crée. */}
         <Button
           className="w-full text-sm!"
           onClick={() =>
             void navigate({ search: { agent: agentId }, to: "/channel/new" })
           }
         >
-          {t("Nouvelle conversation", "New conversation")}
+          {t("Nouveau sujet", "New topic")}
         </Button>
         <Button
           className="w-full text-sm!"
@@ -130,7 +129,7 @@ export function AgentProfile({
           )}
           variant="outline"
         >
-          {t(`Ouvrir ${profile.name}`, `Open ${profile.name}`)}
+          {t(`Ouvrir ${libelle}`, `Open ${libelle}`)}
         </Button>
       </div>
       {footer ? (

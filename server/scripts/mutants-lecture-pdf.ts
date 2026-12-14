@@ -111,16 +111,17 @@ const MUTANTS: Mutant[] = [
     name: "le texte d'un fichier texte joint arrive au modèle sans nettoyage",
     group: "fichier-texte",
     file: PARTS,
-    from: '  const full = cleanText(bytes.toString("utf8"));',
-    to: '  const full = bytes.toString("utf8");',
+    // Escouade (#742) : le texte vient du décodage commun (`decodeTextFile`), puis passe au nettoyage.
+    from: "  const { text, note } = cutForModel(cleanText(raw));",
+    to: "  const { text, note } = cutForModel(raw);",
     suites: [PARTS_SUITE],
   },
   {
     name: "le texte d'un fichier texte joint est nettoyé après la coupe : ce qui part compte dans le plafond",
     group: "fichier-texte",
     file: PARTS,
-    from: '  const full = cleanText(bytes.toString("utf8"));\n  if (full.length <= MAX_EXTRACTED_CHARACTERS) return { text: full };\n  const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);',
-    to: '  const brut = bytes.toString("utf8");\n  if (brut.length <= MAX_EXTRACTED_CHARACTERS) return { text: cleanText(brut) };\n  const sliced = cleanText(brut.slice(0, MAX_EXTRACTED_CHARACTERS));',
+    from: "  const { text, note } = cutForModel(cleanText(raw));",
+    to: "  const cut = cutForModel(raw);\n  const text = cleanText(cut.text);\n  const note = cut.note;",
     suites: [PARTS_SUITE],
   },
   {

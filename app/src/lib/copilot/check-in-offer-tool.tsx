@@ -1,5 +1,6 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
+import { de } from "@openbot/shared/elision";
 import { IconRadar } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
@@ -119,6 +120,7 @@ export function CheckInOfferCard({
         : (setting.subject ?? "").toLowerCase() === subject.toLowerCase()),
   );
   const who = bot ?? t("Ce collègue IA", "This Bot");
+  const deQui = bot ? de(bot) : "de ce collègue IA";
 
   if (watching) {
     const often =
@@ -129,7 +131,7 @@ export function CheckInOfferCard({
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
         {t(
-          `${who} surveille ${subject} ${often}. Modifiez-le dans les points de suivi de ${who}.`,
+          `${who} surveille ${subject} ${often}. Modifiez-le dans les points de suivi ${deQui}.`,
           `${who} checks ${subject} ${often}. Change it on ${who}'s check-ins.`,
         )}
       </p>
@@ -140,7 +142,7 @@ export function CheckInOfferCard({
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
         {t(
-          `Aucun point de suivi sur ${subject}. Vous pouvez en ajouter un depuis les points de suivi de ${who}.`,
+          `Aucun point de suivi sur ${subject}. Vous pouvez en ajouter un depuis les points de suivi ${deQui}.`,
           `No check-in on ${subject}. You can add one from ${who}'s check-ins.`,
         )}
       </p>

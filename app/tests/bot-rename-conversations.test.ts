@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { updateAgentMutationOptions } from "../src/lib/agents/mutations";
+import { agentKeys } from "../src/lib/agents/queries";
 import { channelKeys } from "../src/lib/channels/queries";
 
 /**
@@ -55,4 +56,39 @@ test("renaming a Bot refetches the conversations, so the sidebar and header show
   expect(
     queryClient.getQueryState(channelKeys.detail("channel-1"))?.isInvalidated,
   ).toBe(true);
+});
+
+test("Escouade (#549) : un refus partiel (rendu privé, le reste refusé) relit le collègue IA, pour que l'écran montre qu'il est privé", async () => {
+  globalThis.fetch = (async () =>
+    Response.json(
+      {
+        error:
+          "The Bot is now private. The rest of the change wasn't made because the audit trail couldn't record it. Try again in a moment, or tell an administrator if it happens again.",
+        code: "audit.private_rest_refused",
+        params: {},
+      },
+      { status: 503 },
+    )) as unknown as typeof fetch;
+  const queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  queryClient.setQueryData(agentKeys.all, []);
+
+  const failure = await new MutationObserver(
+    queryClient,
+    updateAgentMutationOptions(queryClient),
+  )
+    .mutate({
+      agentId: "ouvert",
+      input: {
+        name: "Ouvert",
+        title: "Autre titre",
+        roleDescription: "Répond aux questions.",
+        visibility: "private",
+      },
+    })
+    .catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(Error);
+  expect(queryClient.getQueryState(agentKeys.all)?.isInvalidated).toBe(true);
 });

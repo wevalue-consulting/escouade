@@ -266,7 +266,7 @@ const MUTANTS: Mutant[] = [
   },
   {
     name: "un identifiant venu du modèle n'est plus vérifié comme UUID",
-    file: DOCS,
+    file: "src/plugins/lasuite-docs-card.ts",
     from: "return UUID.test(trimmed) ? trimmed.toLowerCase() : null;",
     to: "return trimmed;",
     suite: TRANSPORT_SUITE,
@@ -282,7 +282,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "sous un parent, ce que la carte ne montre pas en entier est envoyé",
     file: DOCS,
-    from: "if (parentId && !shownWhole(args)) {",
+    from: "if (parentId && !shownWhole(args) && !longDocsPreview(args)) {",
     to: "if (false) {",
     suite: TRANSPORT_SUITE,
   },

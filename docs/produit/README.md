@@ -27,6 +27,14 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
+| [18](18-documents-de-l-administration.md) | Produire les documents de l'administration | v1 (« Copier » et les CSV neutralisés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [19](19-reagir-a-ce-qui-arrive.md) | Réagir à ce qui arrive : courrier, dépôts, tableaux | v1 (décrire les déclencheurs livrés, proposé), pilote administration (le reste, proposé), accord de Félix le 8 décembre 2026 | briques publiques (Grist, Fichiers), hors lot (le reste) |
+| [20](20-un-travail-de-fond.md) | Un travail de fond qui dure | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [21](21-prevenu-hors-de-l-onglet.md) | Être prévenu hors de l'onglet : courriel, puis Tchap | v1 (le courriel, proposé), pilote administration (Tchap, proposé), accord de Félix le 8 décembre 2026 | hors lot (courriel), briques publiques (Tchap) |
+| [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
+| [28](28-des-collegues-vivants.md) | Des collègues IA vivants dans la barre de gauche | v1 (parties 1 et 2, proposées ; au repos, rien ne bouge) | hors lot |
+| [29](29-donnees-ouvertes-de-l-etat.md) | Toutes les données ouvertes de l'État, lues à la source | v1 (proposée ; tête du Project demandée par Yacine, à confirmer par Félix) | briques publiques |
 
 Prérequis communs :
 
@@ -132,11 +140,11 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   enjeu de sécurité vont à une issue à part. Leurs questions portent des propositions, à valider
   par Félix et Yacine. Yacine, mainteneur, propose que l'orbe d'OpenBot soit remplacée par le
   logo d'Escouade (spec 10) ; la règle est de décider à deux. Relecture du pilotage
-  sur la PR #173, le même jour : l'instance WeValue est installée, donc le jalon n'est plus
+  sur la PR #173, le même jour : la première instance est installée, donc le jalon n'est plus
   l'installation mais l'ouverture aux Valuers ; faits corrigés dans les cinq specs. Félix et Yacine
   tranchent le même jour cinq choix, chacun selon la recommandation du pilotage : avant l'ouverture
   aux Valuers, #182, #184, #186 et #188, et deux réglages à l'écran de l'instance (Félix revoit
-  ensuite le second : l'instance garde « tout autoriser » sur le réseau, et #112 passe avant
+  ensuite le second : la première instance garde « tout autoriser » sur le réseau, et #112 passe avant
   l'ouverture aux Valuers) ; un ordinateur
   partagé par plusieurs personnes refuse de démarrer sans variable explicite ; les catégories
   sensibles passent à « Demander à chaque fois », mais une règle « L'agent le fait lui-même » garde
@@ -181,6 +189,50 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'instance du premier client.
 - 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
   comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
+- 8 décembre 2026 : Yacine, mainteneur, fait analyser Grok Bot et Dots, les deux produits dont
+  OpenBot reprenait les fonctions, et retient cinq specs pour les égaler : 18 à 22. Spec 22 écrite le
+  même jour ([#728](https://github.com/wevalue-consulting/escouade/issues/728)) : des référents
+  tiennent un collègue IA publié à leur service, les suggestions des membres passent par eux, et le
+  collègue IA survit au départ de son propriétaire. Relue par un agent qui ne l'avait pas écrite
+  (3 bloquants, dont deux textes qui passaient d'un service à l'autre, et 15 corrections), puis
+  corrigée. À confirmer par Félix.
+- 8 décembre 2026 : spec 20 écrite
+  ([#726](https://github.com/wevalue-consulting/escouade/issues/726)) : un collègue IA mène un
+  travail confié au-delà d'une exécution, tour après tour, avec un point de reprise, des plafonds et
+  un arrêt. Relue par un agent qui ne l'avait pas écrite (3 bloquants, dont le contenu extérieur
+  porté d'un tour à l'autre et la reprise après un redémarrage, et 24 corrections), puis corrigée. À
+  confirmer par Félix.
+- 8 décembre 2026 : spec 21 écrite
+  ([#727](https://github.com/wevalue-consulting/escouade/issues/727)) : un avis par courriel, qui ne
+  porte qu'un lien, part par le relais SMTP de l'instance quand un collègue IA attend la personne ;
+  puis Tchap, où l'on reçoit ces avis, écrit à un collègue IA et décide une carte. Elle passe avant
+  les specs 19 et 20. Relue par un agent qui ne l'avait pas écrite (1 bloquant, la liaison d'un
+  compte Tchap, et 19 corrections), puis corrigée. À confirmer par Félix.
+- 8 décembre 2026 : spec 19 écrite
+  ([#725](https://github.com/wevalue-consulting/escouade/issues/725)) : un courriel reçu, un fichier
+  déposé dans Fichiers ou une ligne Grist lance l'objectif d'un collègue IA, par une relève faite
+  par Escouade ; le contenu arrivé n'accorde rien. Relue par un agent qui ne l'avait pas écrite (2
+  bloquants : Fichiers hors session avec ProConnect, et la boîte ouverte sans la personne ; 14
+  corrections), puis corrigée. Sa question 3 se tranche entre Félix et Yacine.
+- 8 décembre 2026 : spec 18 écrite
+  ([#724](https://github.com/wevalue-consulting/escouade/issues/724)) : un collègue IA rend un texte
+  en `.odt` ou `.docx`, un tableau en `.ods`, `.xlsx` ou `.csv`, et un PDF, au modèle de document de
+  l'instance, sans service en ligne. Relue par un agent qui ne l'avait pas écrite (4 bloquants, dont
+  un fichier rendu dans un groupe hors du contrôle du partage privé et l'absence de Chromium dans le
+  serveur de la composition ; 15 corrections), puis corrigée. À confirmer par Félix.
+- 8 décembre 2026 : Yacine, mainteneur, décide que dans un groupe seuls les collègues IA légitimes
+  répondent à un message, qu'il y ait une personne ou plusieurs, ou bien ceux qu'on nomme. Spec 23
+  écrite le même jour ([#734](https://github.com/wevalue-consulting/escouade/issues/734)) : le
+  routeur de l'accueil choisit aussi qui répond dans un groupe, un message entre personnes ne fait
+  répondre aucun collègue IA, et l'on nomme un, plusieurs ou tous les collègues IA. Relue par un
+  agent qui ne l'avait pas écrite (4 bloquants, dont une personne qui pouvait passer pour un
+  collègue IA et un texte du modèle montré à l'écran, et 19 corrections), puis corrigée. Relue une
+  seconde fois (1 bloquant, deux personnes de même nom que rien ne distinguait, et 7 corrections),
+  puis corrigée : un repère par personne, posé par le serveur, et l'issue 1 coupée en deux. À
+  confirmer par Félix.
+- 8 décembre 2026, le soir : Félix donne son accord aux specs 18 à 23, transmis par Yacine ; elles
+  sont fusionnées le même soir (PR 729 à 733, et 735). Les questions ouvertes de chaque
+  spec restent ouvertes.
 
 ## Gabarit
 
@@ -248,11 +300,11 @@ Les mots de l'interface suivent le
 | Ordinateur du collègue IA | L'environnement isolé où un collègue IA lance un navigateur ou un shell. | `computer`, `agent-computer` |
 | Bac à sable public | L'instance de démonstration ouverte aux visiteurs du site (spec 04). Le mode bac à sable est le réglage qui la restreint. Jamais « bac à sable » seul, pour ne pas confondre avec l'ordinateur du collègue IA. | à créer |
 | Escouade | Ce fork. OpenBot est le projet d'origine (MIT). | `openbot` dans les noms |
-| Instance WeValue | Le déploiement d'Escouade utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans le dépôt privé `escouade-wevalue`, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles est choisi dans ce dépôt privé. | |
+| Première instance | Le premier déploiement d'Escouade, utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans son dépôt privé, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles est choisi dans ce dépôt privé. | |
 | Albert | Le service de modèles de l'État, opéré par la DINUM (direction interministérielle du numérique). | |
 | La Suite numérique | Les outils collaboratifs de l'État : Docs, Fichiers, Tchap, Visio, Grist. | |
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
-| Valuer | Un consultant de WeValue Consulting, utilisateur de l'instance WeValue. | |
-| Étape | Le jalon dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
+| Valuer | Un consultant de WeValue Consulting, utilisateur de la première instance. | |
+| Étape | Le jalon dans le Project : v1 (première instance, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |

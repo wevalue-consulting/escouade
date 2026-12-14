@@ -35,6 +35,7 @@ import {
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import { withSourceThread } from "./agents/source-thread";
 import type { ApprentissageConfig } from "./apprentissage/config";
 import {
   type CompetenceDuMenu,
@@ -54,10 +55,9 @@ import {
   AuditQueryError,
   type AuditReader,
   type AuditStore,
-  auditEventsToCsv,
+  auditExportStream,
   auditQueryFromUrl,
   DEPLOYMENT_INITIATOR,
-  readAuditExportRows,
   recordAuditEvent,
 } from "./audit";
 import { type AuditVocabulary, createAuditAskRoutes } from "./audit-ask";
@@ -68,6 +68,7 @@ import {
   createRequireUser,
   type RoleRepository,
   requireAdmin,
+  sessionRole,
 } from "./auth/guards";
 import type { IdentityProviderStore } from "./auth/identity-provider-store";
 import {
@@ -79,20 +80,32 @@ import {
   browserConnectionRevoked,
   createBrowserRoutes,
 } from "./browser/routes";
+import type { CatalogueAdmin } from "./catalogue/mise-a-jour";
+import { catalogueRoutes } from "./catalogue/routes";
 import {
   createAttachmentRoutes,
   createChannelAttachmentRoutes,
 } from "./channels/attachments";
 import type { ChannelEventHub } from "./channels/events";
+import {
+  createFileDAttenteRoutes,
+  type FileDAttente,
+} from "./channels/file-d-attente";
 import { createGroupRoutes, type GroupConversations } from "./channels/group";
 import {
   createModelChoiceRoutes,
   type ModelChoices,
 } from "./channels/model-choice";
-import { type ChannelStore, createChannelRoutes } from "./channels/routes";
+import { createReactionRoutes, type Reactions } from "./channels/reactions";
+import {
+  type ChannelStore,
+  claimStarter,
+  createChannelRoutes,
+} from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
 import { createThreadReader } from "./channels/thread-status";
+import { botsJoignables } from "./components/joignables";
 import { createComponentRoutes } from "./components/routes";
 import type { SandboxedStore } from "./components/sandboxed";
 import { createSandboxedRoutes } from "./components/sandboxed-routes";
@@ -110,7 +123,7 @@ import {
   CredentialRefusedError,
 } from "./credentials";
 import type { Database } from "./db/client";
-import { withoutStatement } from "./db/query-failure";
+import { reasonWithoutStatement, withoutStatement } from "./db/query-failure";
 import {
   createDeliveryRoutes,
   createDeliveryWebhookRoutes,
@@ -121,6 +134,7 @@ import { createDictationRoutes } from "./dictation/routes";
 import { createEditionGate } from "./edition-routes";
 import type { HostAccessBroker } from "./host-access/broker";
 import { createHostAccessRoutes } from "./host-access/routes";
+import { RetirementNotRecordedError } from "./identity/retire";
 import { identityRoutes } from "./identity/routes";
 import type { IdentityStore } from "./identity/store";
 import type { MemoryIngestion } from "./memory/ingestion";
@@ -165,6 +179,7 @@ import {
 } from "./recorder/guard";
 import { createRecorderRoutes } from "./recorder/routes";
 import type { RecorderExtensionDeps } from "./recorder/wiring";
+import type { ProtectionDuRegistre } from "./registre-protection";
 import { createReleaseStatusRoutes } from "./release-status";
 import { createOriginGuard, createSingleUserGate } from "./request-trust";
 import type { ResponsibilityBindingStore } from "./responsibilities/bindings";
@@ -178,7 +193,11 @@ import type { RoutineRunner } from "./routines/runner";
 import type { IntentRouter } from "./routing/classify";
 import type { ModelCompleter } from "./routing/model";
 import { createRoutingRoutes } from "./routing/routes";
-import { createCoworkerRoutingService } from "./routing/service";
+import {
+  createCoworkerRoutingService,
+  type HttpCoworkerRoutingService,
+  MAX_ROUTING_TEXT_LENGTH,
+} from "./routing/service";
 import { getLocalThread } from "./runtime/local-thread-platform";
 import { createSetupRoutes, type SetupSources } from "./setup/checklist";
 import { createTaskRoutes } from "./tasks/routes";
@@ -551,6 +570,11 @@ export function createApp(
         role: "admin" | "user";
       }) => Promise<readonly string[]>;
     };
+    /**
+     * Escouade (#97) : l'écran Catalogue d'Administration (`GET /api/admin/catalogue`) et
+     * l'installation d'une fiche. Absent, rien n'est monté.
+     */
+    catalogue?: CatalogueAdmin;
     /** The Recorder extension's routes and guards (recorder/wiring.ts). Absent, nothing about it is mounted. */
     recorder?: RecorderExtensionDeps;
     /** A person's own OpenBot browser, with the Recorder in it already connected (browser/routes.ts). Absent, nothing
@@ -612,6 +636,16 @@ export function createApp(
     /** Each person's pick per conversation. Absent, `/api/channels/:id/model` is not mounted. */
     modelChoices?: ModelChoices;
     /**
+     * Escouade (#427) : la file des messages écrits pendant un tour, gardée sur le serveur. Absente,
+     * `/api/channels/:id/queue` n'est pas montée. Voir channels/file-d-attente.ts.
+     */
+    fileDAttente?: FileDAttente;
+    /**
+     * Escouade (#429) : les réactions des collègues IA sur les messages de la personne. Absentes,
+     * `/api/channels/:id/reactions` n'est pas montée. Voir channels/reactions.ts.
+     */
+    reactions?: Reactions;
+    /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
      * Bot's actions in one app from one (plugins/grant-translate.ts), the network allowlist from
@@ -627,6 +661,12 @@ export function createApp(
      * are not mounted.
      */
     approvalRules?: { vocabulary: () => Promise<RuleVocabulary> };
+    /**
+     * Escouade (#549) : le registre d'audit tient-il contre le compte de base de données de
+     * l'application (registre-protection.ts) ? Absent, `/api/admin/registre/protection` n'est pas
+     * montée.
+     */
+    registre?: { protection: () => Promise<ProtectionDuRegistre> };
     /**
      * Questions about the audit trail in plain English (audit-ask.ts): the deployment's own model,
      * and what a filter may name. Absent, `/api/admin/audit-events/ask` is not mounted.
@@ -677,6 +717,7 @@ export function createApp(
   app.get("/api/capabilities", async (context) =>
     context.json({
       mode: config.runtime.mode,
+      servicesEnabled: Boolean(config.services?.length),
       durableHistory: config.runtime.durableHistory,
       /*
        * Whether a Bot may answer with an interface it wrote itself.
@@ -688,6 +729,12 @@ export function createApp(
        * both halves, so off means off.
        */
       generativeUi: config.generativeUi,
+      /*
+       * Escouade (#490) : l'interface écrite en HTML, sous son propre interrupteur
+       * (`OPENBOT_GENERATIVE_UI_HTML`, fermé). Le navigateur ne passe le réglage du SDK qui l'ouvre
+       * que sur ce champ (`app/src/lib/copilot/generative-ui.ts`). Un booléen.
+       */
+      generativeHtml: config.generativeHtml,
       /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist
@@ -714,6 +761,12 @@ export function createApp(
        */
       browserDictation: config.browserDictation,
       voice: Boolean(config.voice),
+      /*
+       * Escouade (#206) : les fonctions d'OpenBot non retenues que l'exploitant a rouvertes, par leur
+       * clé (OPENBOT_UPSTREAM_FEATURES). Des clés seulement, jamais leurs variables. L'app ne montre
+       * un écran d'une fonction non retenue que si sa clé y figure (#182).
+       */
+      upstreamFeatures: config.upstreamFeatures,
       /*
        * Which identity providers this deployment can sign somebody in with.
        *
@@ -891,6 +944,12 @@ export function createApp(
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
   app.route("/api/admin/proactive", createProactiveAdminRoutes(requireUser));
   app.route("/api/admin/consommation", routesConsommation(requireUser));
+  // Escouade (#97) : l'écran Catalogue et l'installation d'une fiche, administrateurs seulement.
+  if (coworker?.catalogue)
+    app.route(
+      "/api/admin/catalogue",
+      catalogueRoutes(requireUser, coworker.catalogue),
+    );
   // Escouade (#84) : l'accueil de la personne qui le demande.
   if (coworker?.accueil)
     app.route(
@@ -1156,35 +1215,44 @@ export function createApp(
        * The export answers the same filtered query as the list — `eventType`,
        * `actorUserId`, `initiatorKind`, `targetType`, `targetId`, `bot`, `app`, `tool`, `effect`,
        * `intent`, `rule`, `chaine` (Escouade, #83), `from`, `to` — so the downloaded file and the table agree. Paging (`cursor`, `limit`) belongs to the
-       * JSON list and is ignored here; the export walks every matching page up to the
-       * cap in `readAuditExportRows` and names the file after the day it was pulled.
+       * JSON list and is ignored here; the export walks every matching page
+       * (`auditExportStream`) and names the file after the day it was pulled.
+       *
+       * Escouade (#549) : sans plafond, en flux. Deux lignes au registre : `audit.export_started`
+       * avant le premier octet, et un export dont elle ne peut pas être écrite ne commence pas
+       * (comme avant) ; `audit.exported` à la fin, avec le nombre de lignes et l'empreinte SHA-256
+       * du fichier, pour qu'un RSSI vérifie un fichier reçu (`sha256sum`).
        */
       if (format === "csv") {
         const query = auditQueryFromUrl(url);
-        const { events, truncated } = await readAuditExportRows(
-          auditReader,
-          query,
-        );
+        const { cursor: _cursor, limit: _limit, ...filters } = query;
+        const actorUserId = context.var.actor.id;
         if (auditStore) {
-          const { cursor: _cursor, limit: _limit, ...filters } = query;
           await recordAuditEvent(auditStore, {
-            eventType: "audit.exported",
+            eventType: "audit.export_started",
             targetType: "audit_trail",
-            actorUserId: context.var.actor.id,
-            payload: { format: "csv", rows: events.length, truncated, filters },
+            actorUserId,
+            payload: { format: "csv", filters },
           });
         }
+        const body = auditExportStream(auditReader, query, {
+          onEnd: async (summary) => {
+            if (!auditStore) return;
+            await recordAuditEvent(auditStore, {
+              eventType: "audit.exported",
+              targetType: "audit_trail",
+              actorUserId,
+              payload: { format: "csv", ...summary, filters },
+            });
+          },
+        });
         const day = new Date().toISOString().slice(0, 10);
         context.header("Content-Type", "text/csv; charset=utf-8");
         context.header(
           "Content-Disposition",
           `attachment; filename="audit-events-${day}.csv"`,
         );
-        // The row count it stopped at, so the page can say how much the file holds.
-        if (truncated) {
-          context.header("X-Audit-Export-Truncated", String(events.length));
-        }
-        return context.body(auditEventsToCsv(events));
+        return context.body(body);
       }
       return context.json(await auditReader.list(auditQueryFromUrl(url)));
     } catch (error) {
@@ -1194,6 +1262,23 @@ export function createApp(
       throw error;
     }
   });
+  const registre = coworker?.registre;
+  if (registre)
+    app.get("/api/admin/registre/protection", requireUser, async (context) => {
+      const denied = requireAdmin(context);
+      if (denied) return denied;
+      try {
+        return context.json(await registre.protection());
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "registre-protection-illisible",
+            error: reasonWithoutStatement(error),
+          }),
+        );
+        return context.json(personError("audit.protection_unreadable"), 503);
+      }
+    });
   if (coworker?.auditQuestions)
     app.route(
       "/api/admin/audit-events",
@@ -1446,9 +1531,40 @@ export function createApp(
      * aussi, et l'administrateur sait que le registre en a manqué. Le journal du serveur garde
      * chacun (`connector-retire-not-recorded`).
      */
-    const retirement = revoked
-      ? await peopleStore.retireOwned(userId, context.var.actor.id)
-      : undefined;
+    let retirement: { notRecorded?: number } | undefined;
+    if (revoked) {
+      try {
+        retirement = await peopleStore.retireOwned(
+          userId,
+          context.var.actor.id,
+        );
+      } catch (error) {
+        /*
+         * Escouade (#559) : une partie du retrait a échoué. L'accès est retiré (plus haut), mais pas
+         * tout ce que la personne avait connecté : la réponse dit l'échec (500), et compte à part
+         * ce que le registre n'a pas pu inscrire du retrait de ses connecteurs, allé au bout
+         * (`RetirementNotRecordedError`). Avant, ce nombre se perdait. Le journal du serveur garde
+         * l'échec, sans la requête ni ses valeurs.
+         */
+        const missed =
+          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;
+        console.error(
+          JSON.stringify({
+            type: "person-retire-failed",
+            userId,
+            error: reasonWithoutStatement(error),
+            ...(missed ? { notRecorded: missed } : {}),
+          }),
+        );
+        return context.json(
+          {
+            ...personError("people.retire_failed"),
+            ...(missed ? { notRecorded: missed } : {}),
+          },
+          500,
+        );
+      }
+    }
     const notRecorded = retirement?.notRecorded;
 
     return context.json({
@@ -1743,7 +1859,7 @@ export function createApp(
             console.error(
               JSON.stringify({
                 type: "routine-dispatch-audit-write-failed",
-                error: String(error),
+                error: reasonWithoutStatement(error),
               }),
             );
           }
@@ -1822,8 +1938,13 @@ export function createApp(
         computerGateway,
         computerPolicy,
         requireUser,
-        // Not `canUseBot`: a Team Bot's teammates use the Bot, not its owner's signed-in computer.
-        agentProfileStore ? computerAccessCheck(agentProfileStore) : canUseBot,
+        // Voir le collègue et pouvoir utiliser son poste sont deux droits distincts.
+        agentProfileStore
+          ? computerAccessCheck(
+              agentProfileStore,
+              Boolean(config.services?.length),
+            )
+          : canUseBot,
         pageFrames,
         auditReader,
         coworker?.botBrowser
@@ -1840,6 +1961,7 @@ export function createApp(
             })
           : undefined,
         auditStore,
+        Boolean(config.services?.length),
       ),
     );
     // Beside `/policy` and named in DEPLOYMENT_ROUTES with it: the computer router's Bot guard
@@ -1872,6 +1994,7 @@ export function createApp(
     );
   }
 
+  let routing: HttpCoworkerRoutingService | undefined;
   if (agentProfileStore) {
     app.route(
       "/api/agents",
@@ -1930,7 +2053,10 @@ export function createApp(
             }
           : undefined,
         // Whether a Bot can have a computer of its own here: only where the provider makes computers.
-        { available: deploymentCanIsolate(config.computer) },
+        {
+          available: deploymentCanIsolate(config.computer),
+          servicesEnabled: Boolean(config.services?.length),
+        },
         // An agent on the person's own loopback, dialled from this server's container.
         config.thisMachineHost
           ? { thisMachineHost: config.thisMachineHost }
@@ -1941,46 +2067,44 @@ export function createApp(
     // agents routes read, so it is mounted here where that store is in scope. Only when a router was
     // configured; without one the composer keeps sending untagged messages to the default.
     if (intentRouter) {
-      app.route(
-        "/api/route",
-        createRoutingRoutes(
-          createCoworkerRoutingService({
-            store: agentProfileStore,
-            router: intentRouter,
-            auditStore,
-            // Escouade : et les compétences apprises de la personne qui écrit (#61).
-            skillsFor: pluginStore
-              ? commandesPourLeRoutage(
-                  async (agentId) =>
-                    (await pluginStore.listForAgent(agentId)).skills.map(
-                      (skill) => skill.slug,
-                    ),
-                  coworker?.apprentissage?.menu,
-                )
-              : undefined,
-            /*
-             * Which vendors each coworker holds tools for, so the router weighs what a coworker can
-             * reach and not only what somebody wrote it was for. Only when there is a plugin store to
-             * ask: a deployment with no connectors routes exactly as it did.
-             */
-            reachableSystems: pluginStore
-              ? async (agentId) => {
-                  const granted = await pluginStore.listForAgent(agentId);
-                  return [
-                    ...new Set(
-                      granted.tools.map(
-                        (tool) =>
-                          tool.toolName.replace(/^mcp__/, "").split("__")[0] ??
-                          tool.toolName,
-                      ),
-                    ),
-                  ];
-                }
-              : undefined,
-          }),
-          requireUser,
-        ),
-      );
+      routing = createCoworkerRoutingService({
+        store: agentProfileStore,
+        router: intentRouter,
+        auditStore,
+        /*
+         * Escouade : et les compétences apprises de la personne qui écrit (#61). Celles que le
+         * collègue IA tient sont lues pour elle, comme son tour (#922, suite de #775).
+         */
+        skillsFor: pluginStore
+          ? commandesPourLeRoutage(
+              async (agentId, qui) =>
+                (await pluginStore.listForAgent(agentId, qui)).skills.map(
+                  (skill) => skill.slug,
+                ),
+              coworker?.apprentissage?.menu,
+            )
+          : undefined,
+        /*
+         * Which vendors each coworker holds tools for, so the router weighs what a coworker can
+         * reach and not only what somebody wrote it was for. Only when there is a plugin store to
+         * ask: a deployment with no connectors routes exactly as it did.
+         */
+        reachableSystems: pluginStore
+          ? async (agentId, actorId) => {
+              const granted = await pluginStore.listForAgent(agentId, actorId);
+              return [
+                ...new Set(
+                  granted.tools.map(
+                    (tool) =>
+                      tool.toolName.replace(/^mcp__/, "").split("__")[0] ??
+                      tool.toolName,
+                  ),
+                ),
+              ];
+            }
+          : undefined,
+      });
+      app.route("/api/route", createRoutingRoutes(routing, requireUser));
     }
   }
 
@@ -1990,7 +2114,23 @@ export function createApp(
       createChannelRoutes(
         channelStore,
         requireUser,
-        channelEvents,
+        channelEvents && {
+          hub: channelEvents,
+          async maySend(headers, userId) {
+            // #1265 : le rétablissement du compte ne rétablit pas la session
+            // qui a ouvert cette connexion. La réception ne prolonge pas son bail.
+            if (config.singleUser) return true;
+            if (!auth || !roleRepository || !peopleStore) return false;
+            const session = await auth.api.getSession({
+              headers,
+              query: { disableCookieCache: true, disableRefresh: true },
+            });
+            if (!session || session.user.id !== userId) return false;
+            if (!(await sessionRole(session.user, roleRepository)))
+              return false;
+            return !(await peopleStore.isRevoked(session.user.email));
+          },
+        },
         auditStore,
         userPreferences,
         coworker?.accueil?.depart,
@@ -2051,7 +2191,38 @@ export function createApp(
     );
     channelAttachments.route(
       "/",
-      createChannelAttachmentRoutes(attachmentDatabase, requireUser),
+      createChannelAttachmentRoutes(
+        attachmentDatabase,
+        requireUser,
+        channelStore && agentProfileStore && coworker?.fileDAttente
+          ? {
+              channels: channelStore,
+              profiles: agentProfileStore,
+              models: coworker.modelChoices,
+              onCreated: async (actor, channel, text) => {
+                // Le choix est explicite. Le registre ne reçoit ni les mots ni la pièce.
+                const agentId = channel.agentIds[0];
+                if (agentId)
+                  void routing
+                    ?.route({
+                      actor,
+                      agentId,
+                      text: (text.trim() || channel.name).slice(
+                        0,
+                        MAX_ROUTING_TEXT_LENGTH,
+                      ),
+                    })
+                    .catch(() => undefined);
+                await claimStarter(
+                  actor,
+                  channel,
+                  userPreferences,
+                  coworker.accueil?.depart,
+                );
+              },
+            }
+          : undefined,
+      ),
     );
     app.route("/api/channels", channelAttachments);
 
@@ -2123,6 +2294,24 @@ export function createApp(
       "/api/channels",
       createModelChoiceRoutes(coworker.modelChoices, requireUser),
     );
+  if (coworker?.fileDAttente)
+    app.route(
+      "/api/channels",
+      createFileDAttenteRoutes(
+        coworker.fileDAttente,
+        requireUser,
+        // Escouade (#505) : un message mis en attente fait de son sujet le sujet en cours.
+        channelStore
+          ? (actor, channelId) =>
+              channelStore.markCurrentSubject(actor, channelId)
+          : undefined,
+      ),
+    );
+  if (coworker?.reactions)
+    app.route(
+      "/api/channels",
+      createReactionRoutes(coworker.reactions, requireUser),
+    );
   if (coworker?.groups)
     app.route("/api/groups", createGroupRoutes(coworker.groups, requireUser));
   if (coworker?.teamBots)
@@ -2179,7 +2368,12 @@ export function createApp(
         coworker.passwords,
         requireUser,
         // A sign-in is typed into the Bot's computer, so it answers to the same rule.
-        agentProfileStore ? computerAccessCheck(agentProfileStore) : canUseBot,
+        agentProfileStore
+          ? computerAccessCheck(
+              agentProfileStore,
+              Boolean(config.services?.length),
+            )
+          : canUseBot,
       ),
     );
     app.route(
@@ -2256,6 +2450,11 @@ export function createApp(
         auditStore,
         canUseBot,
         sandboxedStore,
+        // Escouade (#631) : sur une instance à services, les fonctions de données ne comptent que
+        // les lignes des collègues IA que la personne peut joindre.
+        config.services?.length && agentProfileStore
+          ? botsJoignables(agentProfileStore)
+          : undefined,
       ),
     );
   }
@@ -2395,7 +2594,7 @@ export function createApp(
       }
 
       // Escouade (#83) : les entrées que cet appel écrit portent la chaîne signée dans l'assertion.
-      return avecChaine(verdict.run.chaine, async () => {
+      const call = async () => {
         try {
           const deploymentResult = await deploymentToolCaller?.({
             name: parsedCall.value.ref,
@@ -2500,7 +2699,11 @@ export function createApp(
             isError: true,
           });
         }
-      });
+      };
+      return withSourceThread(
+        verdict.run.sourceThreadId ?? verdict.run.threadId,
+        () => avecChaine(verdict.run.chaine, call),
+      );
     });
   }
 

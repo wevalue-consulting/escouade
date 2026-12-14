@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import {
   IconLock,
   IconSearch,
@@ -32,6 +33,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { terminateMemberComputersMutationOptions } from "@/lib/enterprise/mutations";
 import { intlLocale, plural, t } from "@/lib/i18n";
 import {
+  notRecordedOf,
   setPersonAccessMutationOptions,
   setPersonRoleMutationOptions,
   setPersonServicesMutationOptions,
@@ -110,6 +112,8 @@ function PeoplePage() {
   // knows will be refused, not so the rule is enforced in the browser.
   const failure =
     setServices.error ?? setRole.error ?? setAccess.error ?? terminate.error;
+  // Escouade (#559) : que le retrait ait réussi ou échoué.
+  const accessNotRecorded = notRecordedOf(setAccess);
 
   return (
     <PageShell
@@ -135,10 +139,13 @@ function PeoplePage() {
          * Escouade (#522) : le retrait est allé au bout, mais le registre n'a pas pu en inscrire une
          * partie. Dit à part, comme une alerte : l'administrateur doit le savoir, et c'est un échec
          * même si l'accès est bien retiré.
+         *
+         * Escouade (#559) : de même quand une autre partie du retrait a échoué. L'échec est dit
+         * au-dessus, et ce nombre à côté.
          */}
-        {setAccess.data?.notRecorded ? (
+        {accessNotRecorded ? (
           <p className="mt-4 text-sm" role="alert">
-            {stepsNotRecorded(setAccess.data.notRecorded)}
+            {stepsNotRecorded(accessNotRecorded)}
           </p>
         ) : null}
         {terminate.data ? (
@@ -252,7 +259,7 @@ function PeoplePage() {
                               <form
                                 key={JSON.stringify(person.services)}
                                 aria-label={t(
-                                  `Services de ${person.email}`,
+                                  `Services ${de(person.email)}`,
                                   `Services for ${person.email}`,
                                 )}
                                 onSubmit={(event) => {

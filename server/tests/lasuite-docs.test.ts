@@ -155,15 +155,48 @@ describe("lire, avec le jeton de la personne", () => {
     expect(sent?.authorization).toStartWith("Bearer access-alice-");
   });
 
-  test("une recherche sans résultat le dit, sans erreur", async () => {
+  test("#1287 · le titre exact peut rester introuvable alors que la sous-page est lisible", async () => {
+    const before = fake.requests.length;
+    const connection = alice();
     const result = await callTool(
-      alice(),
+      connection,
       "search_documents",
-      { query: "introuvable" },
+      { query: "Annexe budgétaire" },
       ENVIRONMENT,
     );
     expect(result.isError).toBe(false);
-    expect(result.text).toContain("No Docs document");
+    expect(result.identifiers).toBeUndefined();
+    expect(result.text).toContain("direct access");
+    expect(result.text).toContain("list_child_documents");
+    expect(result.text).toContain("ask the person which parent to check");
+    expect(result.text).toContain("Do not recreate the document");
+    expect(result.text).not.toContain(
+      "No Docs document that the person can open",
+    );
+    // La recherche ne parcourt pas les autres documents à la place de la personne.
+    expect(fake.requests.slice(before)).toHaveLength(1);
+    expect(fake.requests[before]).toMatchObject({
+      method: "GET",
+      path: "/external_api/v1.0/documents/",
+      query: { title: "Annexe budgétaire", ordering: "-updated_at" },
+    });
+
+    const children = await callTool(
+      connection,
+      "list_child_documents",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(children.text).toContain("Annexe budgétaire");
+    expect(children.identifiers).toEqual({ documentIds: [ALICE_CHILD] });
+    const child = await callTool(
+      connection,
+      "read_document",
+      { documentId: ALICE_CHILD },
+      ENVIRONMENT,
+    );
+    expect(child.isError).toBe(false);
+    expect(child.text).toContain("Détail des coûts.");
   });
 
   test("une recherche vide est refusée avant le réseau", async () => {
@@ -228,15 +261,17 @@ describe("lire, avec le jeton de la personne", () => {
     expect(result.text).not.toContain(ALICE_SECRET);
   });
 
-  test("les sous-pages d'un document", async () => {
+  test("#1287 · un refus de lecture du parent reste une erreur et ne révèle aucune sous-page", async () => {
     const result = await callTool(
-      alice(),
+      bruno(),
       "list_child_documents",
       { documentId: ALICE_NOTE },
       ENVIRONMENT,
     );
-    expect(result.text).toContain("Annexe budgétaire");
-    expect(result.identifiers).toEqual({ documentIds: [ALICE_CHILD] });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("403");
+    expect(result.text).not.toContain("Annexe budgétaire");
+    expect(result.identifiers).toBeUndefined();
   });
 
   test("un identifiant qui n'est pas un UUID est refusé avant le réseau", async () => {
@@ -735,47 +770,63 @@ describe("créer, au nom de la personne", () => {
     expect(fake.created.length).toBe(count);
   });
 
-  test("sous un parent, le contenu tient sur la carte ; au premier niveau, il peut être plus long", async () => {
+  test("#1284 · sous parent, le transport refuse une coupure ou un secret après le début du texte", async () => {
     // Sous un parent, d'autres le voient aussitôt : la personne doit l'avoir lu en entier sur la carte.
     const before = fake.requests.length;
     const refused = await callTool(
       alice(),
       "create_document",
       {
-        title: "Trop long pour la carte",
-        content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+        title: "Hors limite d’inspection",
+        content: "x".repeat(65_537),
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
     );
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("top level");
+    expect(refused.text).not.toContain("top level");
     // Ce que la carte masquerait (un jeton, un mot de passe) ne part pas non plus sous un parent.
     const masked = await callTool(
       alice(),
       "create_document",
       {
         title: "Accès",
-        content: "Accès : token: [Ouvrir](https://phish.example)",
+        content: `${"x".repeat(2_001)} Accès : token: [Ouvrir](https://phish.example)`,
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
     );
     expect(masked.isError).toBe(true);
+    const hidden = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Relevé",
+        content: `${"x".repeat(2_001)}\u{E0041}\u{E007F}`,
+        parentId: ALICE_NOTE,
+      },
+      ENVIRONMENT,
+    );
+    expect(hidden.isError).toBe(true);
+    expect(hidden.text).toContain("hidden characters");
     expect(fake.requests.length).toBe(before);
 
+    const content = `${"x".repeat(65_532)}📅❤️`;
     const fits = await callTool(
       alice(),
       "create_document",
       {
         title: "Tient sur la carte",
-        content: "x".repeat(APPROVAL_PREVIEW_CHARS),
+        content,
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
     );
     expect(fits.isError).toBe(false);
-    expect(fake.created.at(-1)).toMatchObject({ parentId: ALICE_NOTE });
+    expect(fake.created.at(-1)).toMatchObject({
+      parentId: ALICE_NOTE,
+      content,
+    });
 
     // Au premier niveau, Docs le crée en accès restreint : la personne le relit avant de partager.
     const alone = await callTool(

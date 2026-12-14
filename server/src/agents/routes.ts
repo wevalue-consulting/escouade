@@ -1,12 +1,22 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import type { AuditEventType, AuditStore } from "../audit";
+import type { AuditEventInput, AuditEventType, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { afterExposureChange } from "../plugins/exposure-change";
 import type { SharedUseStore } from "../plugins/shared-use-store";
+import {
+  inscription,
+  journaliserLeRefus,
+  refusSansTrace,
+  TraceRefuseeError,
+} from "../trace-obligatoire";
+import { canUseComputer } from "./computer-access";
 import { testAgentConnection } from "./connection-test";
 import { checkAgentEndpoint } from "./endpoint";
 import {
@@ -64,6 +74,8 @@ type AgentInputObject = {
   instructions?: unknown;
   harness?: unknown;
   avatarSeed?: unknown;
+  ficheInstructions?: unknown;
+  addedInstructions?: unknown;
 };
 
 /**
@@ -205,7 +217,41 @@ export function parseAgentInput(
         error: "Avatar must be a short name of letters, digits and dashes.",
       };
     }
-    avatarSeed = input.avatarSeed;
+    /*
+     * Escouade (#851) : la tête de Dr Éclosion, la seule à porter des accessoires, ne se choisit pas.
+     * Demandée, elle est ignorée comme une graine absente : rien ne change.
+     */
+    avatarSeed =
+      input.avatarSeed === TETE_SAVANT_FOU ? undefined : input.avatarSeed;
+  }
+
+  /*
+   * Escouade (#98, spec 02 §4) : les deux couches des consignes d'un collègue installé depuis le
+   * catalogue. Absentes, rien ne change ; tout autre collègue les ignore. La couche de la fiche ne
+   * peut pas être vide (un collègue sans consignes ne tourne pas) ; vide, celle de l'administration
+   * est retirée.
+   */
+  let ficheInstructions: string | undefined;
+  if (input.ficheInstructions !== undefined) {
+    const bounded = boundedText(
+      input.ficheInstructions,
+      CONSIGNES_MAX,
+      `The entry's instructions must be text between 1 and ${CONSIGNES_MAX} characters.`,
+    );
+    if (typeof bounded !== "string") return bounded;
+    ficheInstructions = bounded;
+  }
+  let addedInstructions: string | undefined;
+  if (input.addedInstructions !== undefined) {
+    if (
+      typeof input.addedInstructions !== "string" ||
+      input.addedInstructions.trim().length > CONSIGNES_MAX
+    )
+      return {
+        ok: false,
+        error: `Added instructions must be text of ${CONSIGNES_MAX} characters or fewer.`,
+      };
+    addedInstructions = input.addedInstructions.trim();
   }
 
   return {
@@ -221,9 +267,14 @@ export function parseAgentInput(
       ...(instructions === undefined ? {} : { instructions }),
       ...(harness === undefined ? {} : { harness }),
       ...(avatarSeed === undefined ? {} : { avatarSeed }),
+      ...(ficheInstructions === undefined ? {} : { ficheInstructions }),
+      ...(addedInstructions === undefined ? {} : { addedInstructions }),
     },
   };
 }
+
+/** Escouade (#98) : la longueur d'une couche de consignes d'un collègue installé depuis le catalogue. */
+export const CONSIGNES_MAX = 20_000;
 
 function isAgentInputObject(input: unknown): input is AgentInputObject {
   return typeof input === "object" && input !== null && !Array.isArray(input);
@@ -324,6 +375,33 @@ export function parseConnectionHeaders(
 }
 
 /**
+ * Escouade (#549) : une modification qui ne fait que rendre privé un collègue IA public, une fois
+ * ce geste d'arrêt fait. Tout autre champ envoyé, sauf s'il redit ce qui est déjà enregistré, est un
+ * changement qui suit en strict.
+ */
+function seulementRenduPrive(
+  input: CreateAgentInput,
+  before: AgentProfile,
+): boolean {
+  return (
+    input.name === before.name &&
+    input.title === before.title &&
+    input.roleDescription === before.roleDescription &&
+    (input.endpoint === undefined ||
+      input.endpoint === "" ||
+      sameAddress(input.endpoint, before.endpoint)) &&
+    input.auth === undefined &&
+    (input.isolated === undefined || input.isolated === before.isolated) &&
+    (input.avatarSeed === undefined ||
+      input.avatarSeed === before.avatarSeed) &&
+    input.instructions === undefined &&
+    input.harness === undefined &&
+    input.ficheInstructions === undefined &&
+    input.addedInstructions === undefined
+  );
+}
+
+/**
  * The local development actor, which is not a row in `users`.
  *
  * The audit table has a foreign key to that table, so writing this id would fail the constraint and
@@ -418,7 +496,7 @@ export function createAgentRoutes(
    *
    * Absent is no: a deployment that never said it can make a second computer is not trusted to.
    */
-  isolation?: { available: boolean },
+  isolation?: { available: boolean; servicesEnabled?: boolean },
   /**
    * The name this server's container reaches the person's machine by (`OPENBOT_THIS_MACHINE_HOST`),
    * so a connection test dials an agent on their loopback where a run will. See onThisMachine.
@@ -426,9 +504,10 @@ export function createAgentRoutes(
   dial?: { thisMachineHost?: string },
 ) {
   const isolationAvailable = isolation?.available ?? false;
-  /** The dto with the one fact only this closure knows: whether the coworker runs on our own Bot. */
+  /** Capacités du collègue dans ce déploiement, pour la personne qui consulte son profil. */
   const dto = (actor: AgentActor, agent: AgentProfile) => ({
     ...agentDto(actor, agent),
+    canUseComputer: canUseComputer(agent, actor, isolation?.servicesEnabled),
     // A string comparison on purpose: two absent values must not read as "runs on our Bot".
     builtIn:
       typeof agent.endpoint === "string" && agent.endpoint === managedEndpoint,
@@ -470,6 +549,7 @@ export function createAgentRoutes(
         agent,
         isolationAvailable,
         agent.ownerUserId ? (owners.get(agent.ownerUserId) ?? false) : false,
+        isolation?.servicesEnabled,
       ),
     }));
   };
@@ -664,13 +744,55 @@ export function createAgentRoutes(
   });
 
   /**
-   * Record something that changed a Bot.
+   * The row for something done to a Bot.
    *
-   * One helper rather than eight copies, because the eight routes below all answer the same question
-   * and the payload has to be the same shape for a reader filtering the trail.
+   * One shape rather than twelve copies, because the routes below all answer the same question and
+   * the payload has to be the same shape for a reader filtering the trail.
+   */
+  const ligne = (
+    context: Context<{ Variables: AppVariables }>,
+    eventType: Extract<AuditEventType, `bot.${string}`>,
+    /** Undefined only for a Bot that was refused before it existed. */
+    agentId: string | undefined,
+    payload: Record<string, unknown> = {},
+  ): AuditEventInput => {
+    const actor = context.var.actor;
+    return {
+      eventType,
+      targetType: "agent",
+      ...(agentId ? { targetId: agentId } : {}),
+      ...(actor?.id && actor.email !== DEV_ACTOR_EMAIL
+        ? { actorUserId: actor.id }
+        : {}),
+      payload: {
+        bot: agentId ?? null,
+        actor: actor?.email ?? "unknown",
+        ...payload,
+      },
+    };
+  };
+
+  /**
+   * Escouade (#549) : un changement (créer, modifier, copier, masquer, épingler, donner un jeton de
+   * rappel) écrit sa ligne dans sa propre transaction. Si le registre la refuse, le changement est
+   * défait et la route répond 503 `audit.write_failed` (`mapStoreError`).
+   */
+  const inscrire = <T = void>(
+    context: Context<{ Variables: AppVariables }>,
+    eventType: Extract<AuditEventType, `bot.${string}`>,
+    agentId: (resultat: T) => string,
+    payload: (resultat: T) => Record<string, unknown> = () => ({}),
+  ) =>
+    inscription<T>(auditStore, (resultat) =>
+      ligne(context, eventType, agentId(resultat), payload(resultat)),
+    );
+
+  /**
+   * Record a refusal or a stop, after it, at best.
    *
-   * Never fatal. The change is already made and the caller has been told so; a trail that is briefly
-   * unavailable is not a reason to report a failure that did not happen.
+   * Escouade (#549) : seulement les refus (rien n'a changé) et les gestes d'arrêt (retirer le jeton
+   * de rappel, supprimer le collègue IA), qui se font même quand le registre est en panne : la ligne
+   * manquée part au journal du serveur. Un changement passe par `inscrire`.
    */
   const record = async (
     context: Context<{ Variables: AppVariables }>,
@@ -680,28 +802,18 @@ export function createAgentRoutes(
     payload: Record<string, unknown> = {},
   ): Promise<void> => {
     if (!auditStore) return;
-    const actor = context.var.actor;
     try {
-      await recordAuditEvent(auditStore, {
-        eventType,
-        targetType: "agent",
-        ...(agentId ? { targetId: agentId } : {}),
-        ...(actor?.id && actor.email !== DEV_ACTOR_EMAIL
-          ? { actorUserId: actor.id }
-          : {}),
-        payload: {
-          bot: agentId ?? null,
-          actor: actor?.email ?? "unknown",
-          ...payload,
-        },
-      });
+      await recordAuditEvent(
+        auditStore,
+        ligne(context, eventType, agentId, payload),
+      );
     } catch (error) {
       console.error(
         JSON.stringify({
           type: "bot-audit-write-failed",
           eventType,
           agentId,
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     }
@@ -825,12 +937,6 @@ export function createAgentRoutes(
        * package carries, for the same purpose — and passing it only when no endpoint was given keeps
        * every other path exactly as it was: give an address and it is a remote Bot, as before.
        */
-      const agent = await store.create(context.var.actor, {
-        ...parsed.value,
-        ...(parsed.value.endpoint
-          ? {}
-          : { systemPrompt: parsed.value.roleDescription }),
-      });
       /*
        * The endpoint, because that is where conversation content will be sent, and whether a key was
        * attached, because "this Bot authenticates" is a fact and the key itself never is.
@@ -839,18 +945,34 @@ export function createAgentRoutes(
        * `public` coworker to every signed-in person, and `canRunAgent` is `canAccessAgent`, so public
        * means everybody in the deployment may act as this Bot and spend the grants it holds. A row
        * that cannot say which it was cannot reconstruct who could use this coworker at the time.
+       *
+       * Escouade (#549) : écrite dans la transaction de la création.
        */
-      await record(context, "bot.created", agent.id, {
-        name: parsed.value.name,
-        visibility: parsed.value.visibility,
-        // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
-        ...(parsed.value.endpoint
-          ? { endpoint: endpointForRecord(parsed.value.endpoint) }
-          : {}),
-        hasKey: Boolean(parsed.value.auth),
-        // Which computer it runs on is who it can reach, so a computer of its own is worth naming.
-        ...(parsed.value.isolated ? { isolated: true } : {}),
-      });
+      const agent = await store.create(
+        context.var.actor,
+        {
+          ...parsed.value,
+          ...(parsed.value.endpoint
+            ? {}
+            : { systemPrompt: parsed.value.roleDescription }),
+        },
+        inscrire<AgentProfile>(
+          context,
+          "bot.created",
+          (created) => created.id,
+          () => ({
+            name: parsed.value.name,
+            visibility: parsed.value.visibility,
+            // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
+            ...(parsed.value.endpoint
+              ? { endpoint: endpointForRecord(parsed.value.endpoint) }
+              : {}),
+            hasKey: Boolean(parsed.value.auth),
+            // Which computer it runs on is who it can reach, so a computer of its own is worth naming.
+            ...(parsed.value.isolated ? { isolated: true } : {}),
+          }),
+        ),
+      );
       return context.json(
         { agent: await dtoOf(context.var.actor, agent) },
         201,
@@ -888,6 +1010,8 @@ export function createAgentRoutes(
       );
     }
 
+    // Escouade (#549) : le collègue IA public a été rendu privé avant le reste de la modification.
+    let renduPrive = false;
     try {
       /*
        * Repointer vers une adresse externe, et seulement repointer. Le formulaire renvoie l'adresse
@@ -921,11 +1045,33 @@ export function createAgentRoutes(
           }
         }
       }
-      const agent = await store.update(
-        context.var.actor,
-        context.req.param("agentId"),
-        parsed.value,
-      );
+      /*
+       * Escouade (#549) : rendre privé un collègue IA public retire à toutes les autres personnes le
+       * droit de l'utiliser. C'est un geste d'arrêt (une révocation d'accès) : il se fait d'abord, même
+       * quand le registre est en panne, sa ligne écrite après lui au mieux. Le reste de la
+       * modification est un changement, qui suit en strict ; s'il est refusé faute de trace, le
+       * collègue IA reste privé.
+       */
+      if (parsed.value.visibility === "private") {
+        const before = await store.get(context.var.actor, agentId);
+        if (before?.visibility === "public") {
+          const narrowed = await store.update(context.var.actor, agentId, {
+            name: before.name,
+            title: before.title,
+            roleDescription: before.roleDescription,
+            visibility: "private",
+          });
+          renduPrive = true;
+          await record(context, "bot.updated", agentId, {
+            name: before.name,
+            visibility: "private",
+          });
+          if (seulementRenduPrive(parsed.value, before))
+            return context.json({
+              agent: await dtoOf(context.var.actor, narrowed),
+            });
+        }
+      }
       /*
        * What changed, not the new values. Repointing the endpoint is the dangerous edit and is worth
        * naming; a replaced key is worth knowing about and is never worth recording.
@@ -938,20 +1084,47 @@ export function createAgentRoutes(
        * that corrected its title, and the trail cannot say when it was opened or by whom. Recorded on
        * every row rather than only on the row that changed it, so reading the trail forward tells you
        * what was reachable at any point, which is what an incident asks.
+       *
+       * Escouade (#549) : écrite dans la transaction de la modification.
        */
-      await record(context, "bot.updated", agent.id, {
-        name: parsed.value.name,
-        visibility: parsed.value.visibility,
-        // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
-        ...(parsed.value.endpoint
-          ? { endpoint: endpointForRecord(parsed.value.endpoint) }
-          : {}),
-        ...(parsed.value.auth ? { keyReplaced: true } : {}),
-        // Only when the edit said, since absent leaves it as it was and the route has no before.
-        ...(parsed.value.isolated === undefined
-          ? {}
-          : { isolated: parsed.value.isolated }),
-      });
+      const agent = await store.update(
+        context.var.actor,
+        context.req.param("agentId"),
+        parsed.value,
+        inscrire<AgentProfile>(
+          context,
+          "bot.updated",
+          (updated) => updated.id,
+          (updated) => ({
+            name: parsed.value.name,
+            visibility: parsed.value.visibility,
+            // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
+            ...(parsed.value.endpoint
+              ? { endpoint: endpointForRecord(parsed.value.endpoint) }
+              : {}),
+            ...(parsed.value.auth ? { keyReplaced: true } : {}),
+            // Only when the edit said, since absent leaves it as it was and the route has no before.
+            ...(parsed.value.isolated === undefined
+              ? {}
+              : { isolated: parsed.value.isolated }),
+            // Escouade (#98) : quelle couche des consignes d'un collègue du catalogue a été envoyée.
+            ...(updated.catalogue &&
+            (parsed.value.ficheInstructions !== undefined ||
+              parsed.value.addedInstructions !== undefined)
+              ? {
+                  instructions: [
+                    ...(parsed.value.ficheInstructions === undefined
+                      ? []
+                      : ["entry"]),
+                    ...(parsed.value.addedInstructions === undefined
+                      ? []
+                      : ["added"]),
+                  ],
+                }
+              : {}),
+          }),
+        ),
+      );
       /*
        * Publishing is the owner's call, and a wider audience can outrun what an administrator
        * approved for a shared account this Bot holds. Reported only on the edit that opens a Bot to
@@ -979,6 +1152,14 @@ export function createAgentRoutes(
           context.req.param("agentId"),
           parsed.value.name,
         );
+      }
+      /*
+       * Escouade (#549) : le collègue IA est devenu privé, seul le reste a été refusé faute de
+       * trace. La réponse le dit, pour que personne ne le croie encore public.
+       */
+      if (renduPrive && error instanceof TraceRefuseeError) {
+        journaliserLeRefus(error);
+        return context.json(personError("audit.private_rest_refused"), 503);
       }
       return mapStoreError(context, error);
     }
@@ -1008,17 +1189,22 @@ export function createAgentRoutes(
           );
         }
       }
+      // Recorded against the copy, naming the original: a duplicate inherits an endpoint, so the
+      // reader needs to know a second Bot now points at it. Escouade (#549) : dans sa transaction.
       const agent = await store.duplicate(
         context.var.actor,
         context.req.param("agentId"),
+        inscrire<AgentProfile>(
+          context,
+          "bot.duplicated",
+          (copy) => copy.id,
+          (copy) => ({
+            copiedFrom: context.req.param("agentId"),
+            // Kept only when the person duplicating may give it a computer of its own.
+            ...(copy.isolated ? { isolated: true } : {}),
+          }),
+        ),
       );
-      // Recorded against the copy, naming the original: a duplicate inherits an endpoint, so the
-      // reader needs to know a second Bot now points at it.
-      await record(context, "bot.duplicated", agent.id, {
-        copiedFrom: context.req.param("agentId"),
-        // Kept only when the person duplicating may give it a computer of its own.
-        ...(agent.isolated ? { isolated: true } : {}),
-      });
       return context.json(
         { agent: await dtoOf(context.var.actor, agent) },
         201,
@@ -1034,8 +1220,8 @@ export function createAgentRoutes(
         context.var.actor,
         context.req.param("agentId"),
         true,
+        inscrire(context, "bot.hidden", () => context.req.param("agentId")),
       );
-      await record(context, "bot.hidden", context.req.param("agentId"));
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
@@ -1048,8 +1234,8 @@ export function createAgentRoutes(
         context.var.actor,
         context.req.param("agentId"),
         false,
+        inscrire(context, "bot.unhidden", () => context.req.param("agentId")),
       );
-      await record(context, "bot.unhidden", context.req.param("agentId"));
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
@@ -1062,8 +1248,8 @@ export function createAgentRoutes(
         context.var.actor,
         context.req.param("agentId"),
         true,
+        inscrire(context, "bot.pinned", () => context.req.param("agentId")),
       );
-      await record(context, "bot.pinned", context.req.param("agentId"));
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
@@ -1076,8 +1262,8 @@ export function createAgentRoutes(
         context.var.actor,
         context.req.param("agentId"),
         false,
+        inscrire(context, "bot.unpinned", () => context.req.param("agentId")),
       );
-      await record(context, "bot.unpinned", context.req.param("agentId"));
       return context.body(null, 204);
     } catch (error) {
       return mapStoreError(context, error);
@@ -1094,16 +1280,14 @@ export function createAgentRoutes(
    */
   routes.post("/:agentId/callback-token", requireUser, async (context) => {
     try {
+      // That one was issued, never what it is. A trail that records credentials is a credential
+      // store with worse access control. Escouade (#549) : dans la transaction qui le donne.
       const token = await store.issueCallbackToken(
         context.var.actor,
         context.req.param("agentId"),
-      );
-      // That one was issued, never what it is. A trail that records credentials is a credential
-      // store with worse access control.
-      await record(
-        context,
-        "bot.callback_token_issued",
-        context.req.param("agentId"),
+        inscrire(context, "bot.callback_token_issued", () =>
+          context.req.param("agentId"),
+        ),
       );
       return context.json({ token }, 201);
     } catch (error) {
@@ -1220,10 +1404,20 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
     hasCallbackToken: agent.hasCallbackToken,
     // What the owner asked for. Whether it is in effect is `isolationActive`, added by the route.
     isolated: agent.isolated,
+    ...(agent.rangCatalogue !== undefined
+      ? { rangCatalogue: agent.rangCatalogue }
+      : {}),
     // The personal starter's, for its Setup page. No other Bot's DTO carries any.
     ...(agent.instructions ? { instructions: agent.instructions } : {}),
     // What runs it, by name, so a page can say that where it would otherwise show an address.
     ...(agent.framework ? { framework: agent.framework } : {}),
+    /*
+     * Escouade (#98) : la fiche d'un collègue installé depuis le catalogue et ses deux couches de
+     * consignes, pour les deux champs de sa page. Seulement à qui peut le gérer : un administrateur.
+     */
+    ...(agent.catalogue && canManageAgent(actor, agent)
+      ? { catalogue: agent.catalogue }
+      : {}),
     canManage: canManageAgent(actor, agent),
     // Ownership, kept separate from permission. `canManage` is also true for an administrator on
     // another user's coworker, so a roster that split "mine" on it would file other people's work
@@ -1234,6 +1428,9 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
 }
 
 function mapStoreError(context: Context, error: unknown): Response {
+  // Escouade (#549) : le registre a refusé la trace, le changement est défait.
+  const sansTrace = refusSansTrace(context, error);
+  if (sansTrace) return sansTrace;
   if (error instanceof AgentNotFoundError) {
     return context.json({ error: "Couldn't find that Bot." }, 404);
   }

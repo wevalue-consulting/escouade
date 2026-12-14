@@ -1,3 +1,4 @@
+import { sourceThreadId } from "../agents/source-thread";
 import { createHash } from "node:crypto";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { accessFor } from "../plugins/access";
@@ -198,7 +199,7 @@ export function createMemoryIngestion(options: {
     if (!(await mayUse(source.ownerUserId, source.agentId)))
       throw new MemoryRefusedError("Choose one of your Bots for this source.");
     const [grants, servers] = await Promise.all([
-      plugins.listForAgent(source.agentId),
+      plugins.listForAgent(source.agentId, { checkToolGrant: source.toolRef }),
       plugins.listServers(),
     ]);
     if (!grants.tools.some((tool) => tool.ref === source.toolRef))
@@ -213,6 +214,12 @@ export function createMemoryIngestion(options: {
       throw new MemoryRefusedError(
         "Memory sources must use a read-only connected app action.",
       );
+    const service = await plugins.decideSourceService({
+      serverId: server.id,
+      toolName: tool.name,
+      actorId: source.ownerUserId,
+    });
+    if (!service.allowed) throw new MemoryRefusedError(service.reason);
     const access = accessFor(server, catalogueEntry(server.id));
     if (
       access.credential === "person-oauth" &&
@@ -274,7 +281,12 @@ export function createMemoryIngestion(options: {
           "The connected app could not be read. Check its connection and source settings.",
         );
       const records = normalizeConnectorRecords(result.text);
-      await store.completeSync(ownerUserId, id, records);
+      await store.completeSync(
+        ownerUserId,
+        id,
+        records,
+        result.gristOrganizations,
+      );
       return {
         imported: records.length,
         source: await store.getSource(ownerUserId, id),
@@ -312,7 +324,11 @@ export function createMemoryIngestion(options: {
     }
   }
 
-  async function eligibleSources(ownerUserId: string, botId: string) {
+  async function eligibleSources(
+    ownerUserId: string,
+    botId: string,
+    inGroup: boolean,
+  ) {
     const sources = (await store.sources(ownerUserId)).filter(
       (source) =>
         source.enabled &&
@@ -326,23 +342,35 @@ export function createMemoryIngestion(options: {
             !source.syncError)),
     );
     const eligible: string[] = [];
+    const gristSourceIds: string[] = [];
     for (const source of sources) {
       try {
         await authorize(source);
         eligible.push(source.id);
+        if (source.toolRef.startsWith("grist/")) gristSourceIds.push(source.id);
       } catch (error) {
         if (
           !(error instanceof MemoryRefusedError) &&
           !(error instanceof PluginRefusedError)
         )
           throw error;
-        await store.failSync(ownerUserId, source.id, error.message);
+        if (!inGroup)
+          await store.failSync(ownerUserId, source.id, error.message);
       }
     }
-    return eligible;
+    const organizations = gristSourceIds.length
+      ? await plugins.gristOrganizationsOf(ownerUserId)
+      : null;
+    return {
+      ids: eligible,
+      grist:
+        organizations === null
+          ? undefined
+          : { sourceIds: gristSourceIds, organizations },
+    };
   }
-  async function formedFor(botId: string) {
-    const grants = await plugins.listForAgent(botId);
+  async function formedFor(botId: string, ownerUserId: string) {
+    const grants = await plugins.listForAgent(botId, ownerUserId);
     return {
       botId,
       heldServerIds: new Set(
@@ -350,7 +378,21 @@ export function createMemoryIngestion(options: {
       ),
     };
   }
+  const groupOf = (ownerUserId: string) =>
+    sourceThreadId() ? plugins.sourceGroupOf(ownerUserId) : null;
+  async function recall(ownerUserId: string, botId: string, search = "") {
+    const group = await groupOf(ownerUserId);
+    const sources = await eligibleSources(ownerUserId, botId, Boolean(group));
+    return store.retrieve(
+      ownerUserId,
+      sources.ids,
+      search.slice(0, 200),
+      group ? undefined : await formedFor(botId, ownerUserId),
+      sources.grist,
+    );
+  }
   return {
+    groupOf,
     authorize,
     async createSource(ownerUserId: string, input: unknown) {
       const parsed = parseMemorySourceInput(input);
@@ -375,23 +417,9 @@ export function createMemoryIngestion(options: {
         }
       }
     },
-    async recall(ownerUserId: string, botId: string, search = "") {
-      return store.retrieve(
-        ownerUserId,
-        await eligibleSources(ownerUserId, botId),
-        search.slice(0, 200),
-        await formedFor(botId),
-      );
-    },
+    recall,
     async contextFor(ownerUserId: string, botId: string) {
-      return quoteMemoryContext(
-        await store.retrieve(
-          ownerUserId,
-          await eligibleSources(ownerUserId, botId),
-          "",
-          await formedFor(botId),
-        ),
-      );
+      return quoteMemoryContext(await recall(ownerUserId, botId));
     },
     /**
      * The memory source OpenBot would switch on by itself for each app this person connected that the
@@ -408,7 +436,7 @@ export function createMemoryIngestion(options: {
     ): Promise<DefaultSourceCandidate[]> {
       if (!(await mayUse(ownerUserId, botId))) return [];
       // One after another: background work, and four reads at once on a small pool interleave.
-      const grants = await plugins.listForAgent(botId);
+      const grants = await plugins.listForAgent(botId, ownerUserId);
       const servers = await plugins.listServers();
       const personal = await plugins.connectionsFor(ownerUserId);
       const brokered = await plugins.brokeredConnectionsFor(ownerUserId);
@@ -452,7 +480,7 @@ export function createMemoryIngestion(options: {
       if (!(await mayUse(ownerUserId, botId)))
         throw new MemoryRefusedError("Choose one of your Bots.");
       const [grants, servers] = await Promise.all([
-        plugins.listForAgent(botId),
+        plugins.listForAgent(botId, ownerUserId),
         plugins.listServers(),
       ]);
       const allowed = new Set(grants.tools.map((tool) => tool.ref));

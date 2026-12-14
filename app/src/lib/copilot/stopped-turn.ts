@@ -1,4 +1,5 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import type { RefusalPlace } from "@openbot/shared/provider-refusal";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 import { personMessage } from "@/lib/i18n/person-messages";
@@ -26,8 +27,14 @@ import { PRODUCT } from "@/lib/product-name";
  * Falls back only when there is genuinely nothing to pass on. Saying "the Bot stopped without saying
  * why" is honest about that; inventing a cause would not be, and this is the one moment a person has
  * no other way to find out what went wrong.
+ *
+ * Escouade (#505) : `place` dit où la personne lit la raison. Dans un sujet, le refus « trop long » ou
+ * « trop volumineux » du fournisseur parle de nouveau sujet (`shared/provider-refusal.ts`).
  */
-export function stoppedReason(reported: unknown): string {
+export function stoppedReason(
+  reported: unknown,
+  place: RefusalPlace = "conversation",
+): string {
   const said =
     reported instanceof Error
       ? reported.message
@@ -37,7 +44,7 @@ export function stoppedReason(reported: unknown): string {
   const refused = serverRefusal(reported, said);
   if (refused) return refused;
   // Escouade (#322) : le refus du fournisseur du modèle, écrit en anglais par le serveur.
-  const provider = providerRefusalForPerson(said);
+  const provider = providerRefusalForPerson(said, place);
   if (provider) return provider;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
@@ -57,10 +64,13 @@ export function stoppedReason(reported: unknown): string {
  * dit dans la langue de l'interface, comme une réponse d'erreur d'une route. Sinon, la phrase de
  * l'évènement, comme avant (`stoppedReason`).
  */
-export function runErrorReason(event: unknown): string {
+export function runErrorReason(
+  event: unknown,
+  place: RefusalPlace = "conversation",
+): string {
   return (
     personMessage(event) ??
-    stoppedReason((event as { message?: unknown } | undefined)?.message)
+    stoppedReason((event as { message?: unknown } | undefined)?.message, place)
   );
 }
 
@@ -166,7 +176,11 @@ function lostOffline(said: string): string | null {
  *
  * Subscribe before the connect starts: the agent hands a connect the subscribers it has then.
  */
-export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
+export function followLastRun(
+  agent: Pick<AbstractAgent, "subscribe">,
+  /** Escouade (#505) : où la personne lit l'échec, comme pour `stoppedReason`. */
+  place: RefusalPlace = "conversation",
+): {
   /** The last run's failure, in its own words, or null when it did not fail. */
   failure: () => string | null;
   /** Whether the last run the join has heard of started and has not ended yet. */
@@ -186,7 +200,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       running = false;
     },
     onRunErrorEvent: ({ event }) => {
-      failure = stoppedReason(event?.message);
+      failure = stoppedReason(event?.message, place);
       running = false;
     },
     onRunFailed: () => {

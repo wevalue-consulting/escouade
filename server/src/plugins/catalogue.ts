@@ -18,6 +18,7 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import type { GuideRef } from "@openbot/shared/guide";
 import { productName } from "@openbot/shared/product-name";
 import {
@@ -37,6 +38,7 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+import { declareServices } from "../identity/service-declaration";
 // Escouade (#11) : l'adresse et la clé d'Albert, celles des modèles. `albert-config.ts` n'importe pas
 // le catalogue.
 import {
@@ -48,9 +50,10 @@ import {
 // Escouade : la configuration Grist du déploiement. `grist-config.ts` n'importe pas le catalogue.
 import {
   type GristConfiguration,
+  type GristDeployment,
   gristClosedForAdmin,
   gristClosedForModel,
-  gristConfiguration,
+  gristDeploymentConfiguration,
 } from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
 import {
@@ -505,31 +508,50 @@ function laSuiteOriginOf(
   return null;
 }
 
-/**
- * Escouade : la configuration Grist de ce déploiement, ou null quand elle manque ou ne vaut rien.
- * Le seul chemin du catalogue vers `LASUITE_GRIST_*` ; `MCP_ALLOWED_HOSTS` y décide du http.
- */
+function readGristDeployment(
+  environment: Record<string, string | undefined>,
+  declared?: readonly string[],
+) {
+  // Les lectures hors démarrage gardent le mode historique si aucune déclaration n'est présente.
+  // Une déclaration incorrecte ne doit jamais rouvrir l'ancienne clé.
+  let services: readonly string[];
+  try {
+    services = declared ?? declareServices(environment.OPENBOT_SERVICES, true);
+  } catch {
+    return {
+      ok: false as const,
+      cause:
+        "OPENBOT_SERVICES doit contenir une liste de services valide pour Grist.",
+    };
+  }
+  return gristDeploymentConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+    services,
+  );
+}
+
+/** Les organisations configurées sur l'origine de ce déploiement, sans mise en cache. */
+export function gristDeploymentFor(
+  environment: Record<string, string | undefined> = process.env,
+): GristDeployment | null {
+  const read = readGristDeployment(environment);
+  return read.ok ? read.deployment : null;
+}
+
+/** L'unique organisation du mode historique. Une instance à services n'a pas de clé par défaut. */
 export function gristFor(
   environment: Record<string, string | undefined> = process.env,
 ): GristConfiguration | null {
-  const read = gristConfiguration(
-    environment,
-    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
-  );
-  return read.ok ? read.configuration : null;
+  const deployment = gristDeploymentFor(environment);
+  return deployment?.mode === "instance" ? deployment.configuration : null;
 }
 
-/**
- * Escouade : ce qui manque à la configuration Grist, en une phrase qui nomme la variable, ou null
- * quand Grist peut servir.
- */
 export function gristSetupCause(
   environment: Record<string, string | undefined> = process.env,
+  declared?: readonly string[],
 ): string | null {
-  const read = gristConfiguration(
-    environment,
-    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
-  );
+  const read = readGristDeployment(environment, declared);
   return read.ok ? null : read.cause;
 }
 
@@ -601,8 +623,7 @@ export function researchRoleFor(ref: string): ResearchRole | null {
 }
 
 /** Escouade : la phrase de la carte d'une écriture Grist (spec 05). */
-export const GRIST_WRITE_REASON =
-  "L'enregistrement est écrit dans Grist et aussitôt visible de toutes les personnes qui ont accès au document. Chaque écriture vous est soumise.";
+export { GRIST_WRITE_REASON };
 
 /** Exa's research and multi-step agent tools spend credits, so only the three that read are reads. */
 const EXA_READ_TOOLS = Object.freeze([
@@ -814,7 +835,11 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
      * written about writes covering them, so widening the scope later cannot quietly turn a write
      * into something the policy engine has never heard of.
      */
-    writeTools: Object.freeze(["create_file", "copy_file"]),
+    writeTools: Object.freeze([
+      "create_file",
+      "copy_file",
+      "save_file_to_computer",
+    ]),
     /*
      * Escouade (#601) : le Drive de la personne qui demande, jamais celui d'un autre. Ce que l'amont
      * laissait faire à un collègue IA d'équipe publié, qui lisait le Drive de son propriétaire pour
@@ -1007,7 +1032,11 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
         "Files.Read.All",
       ]),
     },
-    writeTools: Object.freeze(["create_draft", "create_event"]),
+    writeTools: Object.freeze([
+      "create_draft",
+      "create_event",
+      "save_file_to_computer",
+    ]),
     readTools: Object.freeze([
       "list_recent_mail",
       "search_mail",
@@ -1122,7 +1151,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       // Remplacés par ceux de la configuration (`LASUITE_OIDC_SCOPES`, `openid offline_access` sinon).
       scopes: Object.freeze(["openid"]),
     },
-    writeTools: Object.freeze(["upload_file"]),
+    writeTools: Object.freeze(["upload_file", "save_file_to_computer"]),
     /*
      * Tous les outils de `lasuite-drive.ts` qui ne font que lire. Un outil ajouté plus tard au
      * transport est une écriture tant qu'il n'est pas nommé ici.
@@ -1152,10 +1181,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
    * revue, ses outils étaient tous des écritures (`classifyTool`), qui passaient sans carte quand la
    * Vigilance renforcée est désactivée, et qu'un spécialiste consulté ne voyait pas (`reviewedRead`).
    *
-   * L'hôte, la clé du compte de service et l'organisation sont ceux de la configuration
-   * (`grist-config.ts`), relue à chaque usage : fermé tant qu'elle manque. La clé est celle d'un
-   * compte de service, la même pour tout le monde (`deployment-config`) : un collègue IA ne voit que
-   * l'organisation réservée, vérifiée à chaque appel auprès de Grist. Lecture libre ; les deux
+   * L'hôte et les comptes de service viennent de la configuration, relue à chaque usage
+   * (`grist-config.ts`). Le transport vérifie les organisations permises à la personne.
+   * Les lectures sont libres dans ces organisations ; les deux
    * écritures sont soumises à la personne à chaque fois (`alwaysAsk`). Ni suppression, ni schéma, ni
    * formule : ces outils n'existent pas.
    */
@@ -1164,9 +1192,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Grist",
     vendor: "La Suite numérique",
     summary:
-      "Tableaux Grist de l'espace réservé à ce déploiement : lire, ajouter et mettre à jour des enregistrements. Chaque écriture est soumise à la personne qui la demande.",
+      "Tableaux Grist des organisations accessibles à la personne. Elle peut lire, ajouter et mettre à jour des enregistrements. Chaque écriture lui est soumise.",
     personalSummary:
-      "Vos tableaux Grist de l'espace réservé : lire, ajouter et mettre à jour des enregistrements. Chaque écriture vous est soumise.",
+      "Vos tableaux Grist. Vous pouvez lire, ajouter et mettre à jour des enregistrements dans les organisations auxquelles vous avez accès. Chaque écriture vous est soumise.",
     host: null,
     configuredBy: "grist",
     path: "/api",
@@ -1372,6 +1400,31 @@ export const WEB_RESEARCH_VENDORS: readonly string[] = Object.freeze([
  */
 export const SEARXNG_VENDOR = "searxng";
 
+/**
+ * Escouade (#205, spec 08 §4) : la variable où l'exploitant nomme, par leur clé, les applications du
+ * catalogue qu'il ouvre (`notion`, `google-drive`, séparées par des virgules).
+ */
+export const CATALOGUE_APPS_VARIABLE = "OPENBOT_CATALOGUE_APPS";
+
+/**
+ * Escouade (#205) : les entrées du catalogue que seul l'exploitant ouvre, par leur clé dans
+ * `OPENBOT_CATALOGUE_APPS`. Sans elle, ni l'écran des applications, ni l'ajout, ni l'édition
+ * personnelle ne les proposent, et une ligne déjà en base n'appelle plus son fournisseur
+ * ({@link catalogueAppRefusal}). Après l'exploitant, c'est encore un administrateur qui les ajoute.
+ */
+export const OPERATOR_OPENED_APPS: readonly string[] = Object.freeze([
+  "google-drive",
+  "notion",
+]);
+
+/** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */
+function namedIn(list: string | undefined, name: string): boolean {
+  return (list ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .includes(name);
+}
+
 /** Si cette entrée est offerte par ce déploiement. Lu à chaque appel, jamais mis en cache. */
 export function catalogueOffered(
   entry: CatalogueEntry,
@@ -1381,6 +1434,9 @@ export function catalogueOffered(
   // nom du produit, que le paquet choisit : il ne doit jamais la fermer en tombant sur un fournisseur
   // de recherche (« Exa », « SearXNG »…).
   if (entry.auth.kind === "builtin") return true;
+  // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
+  if (OPERATOR_OPENED_APPS.includes(entry.key))
+    return namedIn(environment[CATALOGUE_APPS_VARIABLE], entry.key);
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
@@ -1391,10 +1447,23 @@ export function catalogueOffered(
   const vendor = entry.vendor.toLowerCase();
   if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
-  return (environment.OPENBOT_WEB_RESEARCH_VENDORS ?? "")
-    .split(",")
-    .map((name) => name.trim().toLowerCase())
-    .includes(vendor);
+  return namedIn(environment.OPENBOT_WEB_RESEARCH_VENDORS, vendor);
+}
+
+/**
+ * Escouade (#205) : la raison de ne rien envoyer au fournisseur d'une application que l'exploitant
+ * n'a pas ouverte ({@link OPERATOR_OPENED_APPS}), ou null si elle l'est ou n'en est pas une. Lue par
+ * l'appel d'un outil et la relecture des outils (par {@link closedEntryRefusal}), et par la connexion
+ * d'un compte et son retour, qui ne passent pas par là : ni enregistrement du client, ni page de
+ * consentement, ni échange du code. Le modèle et l'administrateur lisent la même phrase.
+ */
+export function catalogueAppRefusal(
+  entry: CatalogueEntry | null | undefined,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  if (!entry || !OPERATOR_OPENED_APPS.includes(entry.key)) return null;
+  if (catalogueOffered(entry, environment)) return null;
+  return `${entry.title} est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans ${CATALOGUE_APPS_VARIABLE}. Rien n'a été envoyé.`;
 }
 
 /** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
@@ -1426,7 +1495,7 @@ export function closedEntryRefusal(
     const cause = gristSetupCause(environment);
     if (cause)
       return reader === "admin"
-        ? gristClosedForAdmin(cause)
+        ? gristClosedForAdmin(cause, environment)
         : gristClosedForModel(cause);
   }
   // Escouade : La Suite est fermée tant que sa configuration manque ou ne vaut rien.
@@ -1458,6 +1527,9 @@ export function closedEntryRefusal(
       : albertClosedForModel(cause);
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
+  // Escouade (#205) : Google Drive et Notion, que l'exploitant n'a pas nommés.
+  const app = catalogueAppRefusal(entry, environment);
+  if (app) return app;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
@@ -1507,7 +1579,7 @@ export function hostAdmissible(
   if (entry.host !== null) return entry.host === host;
   // Escouade : l'origine écrite par l'exploitant, et elle seule ; rien sans configuration.
   if (entry.configuredBy === "grist") {
-    return gristFor(environment)?.origin === host;
+    return gristDeploymentFor(environment)?.origin === host;
   }
   if (
     entry.configuredBy === "lasuite" ||
@@ -1538,7 +1610,7 @@ export function resolveServerUrl(
 
   // Escouade : pour Grist, l'origine de sa configuration ; celle d'un appelant n'est jamais lue.
   if (entry.configuredBy === "grist") {
-    const origin = gristFor(environment)?.origin ?? null;
+    const origin = gristDeploymentFor(environment)?.origin ?? null;
     if (origin === null || !hostAdmissible(entry, origin, environment))
       return null;
     return { url: `${origin}${entry.path}`, entry };

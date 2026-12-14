@@ -23,7 +23,7 @@ Un exploitant installe Escouade d'après le dépôt et sa documentation. Trois c
   depuis le retrait de CopilotKit Intelligence ;
 - le chart Helm est celui d'OpenBot : il ne s'installe pas sans Intelligence et sa licence.
 
-La première touche l'instance WeValue dès la v1. Les deux autres touchent la première
+La première touche dès la v1 l'instance déjà installée. Les deux autres touchent la première
 administration.
 
 ## Objectifs et non-objectifs
@@ -42,7 +42,7 @@ Non-objectifs :
 
 - Plusieurs réplicas du serveur : c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13),
   que Félix a renvoyée à plus tard.
-- La façon d'installer l'instance WeValue : tranchée dans
+- La façon d'installer la première instance : tranchée dans
   [#19](https://github.com/wevalue-consulting/escouade/issues/19).
 - Les noms `openbot` hors du chart (variables, paquets) : spec 10.
 - Un fichier Compose de production publié dans ce dépôt pour une administration : il dépend de son
@@ -137,8 +137,8 @@ Non-objectifs :
    disent le sous-chart « à retirer (#105) », sans dire que l'installation échoue sans licence. Le
    guide annonce un chart « À venir » (`docs/guide/administrateurs.md:192-193`), et
    `docs/README.md:24` renvoie au README d'origine.
-6. **L'instance WeValue n'utilise pas le chart.** Elle tourne sous Docker Compose, sans Kubernetes,
-   avec un seul serveur Escouade (#19 ; sa configuration vit dans `escouade-wevalue`). La v1 n'a donc
+6. **Le déploiement de la v1 n'utilise pas le chart.** Il tourne sous Docker Compose, sans Kubernetes,
+   avec un seul serveur Escouade (#19 ; la configuration d'une instance vit dans son dépôt privé). La v1 n'a donc
    pas besoin du chart.
    - Un seul serveur y tourne par base, y compris pendant un déploiement (Compose arrête l'ancien
      conteneur avant de lancer le nouveau), une migration, une routine ou une vérification des
@@ -155,7 +155,7 @@ Non-objectifs :
      entre réplicas : store partagé ou affinité, flux d'un run, verrou en base, mémoire bornée avec
      chargement à la demande. Félix l'a renvoyée à plus tard, sans code. Elle note qu'il faut d'ici
      là un seul réplica et corriger `docs/deployment.md`, sans le faire.
-   - [#19](https://github.com/wevalue-consulting/escouade/issues/19) installe l'instance WeValue.
+   - [#19](https://github.com/wevalue-consulting/escouade/issues/19) installe la première instance.
 
 ## Ce qu'on ajoute
 
@@ -180,7 +180,7 @@ Non-objectifs :
      jour.
    - En deux temps (question 2). D'abord un test d'intégration prouve, ou non, qu'un nouveau message
      sur une conversation évincée raccourcit son historique en base (taille S) ; en même temps, le
-     pilotage suit le nombre de conversations de l'instance (`select count(*) from local_threads`).
+     pilotage suit le nombre de conversations d'une instance en service (`select count(*) from local_threads`).
      Ensuite la correction : tout de suite si le test prouve la perte, sinon avant 700
      conversations, sous la borne de 1 000.
    - Une conversation de plus de 100 tours : la borne de 100 runs par conversation retire de la
@@ -265,7 +265,7 @@ Non-objectifs :
 | Sur Kubernetes, la mise à jour progressive lance le nouveau pod avant d'arrêter l'ancien, qui tient le verrou. | Stratégie `Recreate` dans le chart (issue 4). |
 | Des tests lancent deux serveurs en même temps sur la même base. | L'issue 2 les recense. Aucun n'est mis de côté : ils prennent une base chacun ou se suivent. `server-sans-intelligence.integration.test.ts` arrête déjà le premier avant le second. |
 | Le chart est retiré alors que la première administration veut Kubernetes, ou un poste isolé par agent (mode `sandbox` du chart). | Le chart reste dans l'historique ; l'issue 4 en repartirait si une administration le demande (question 1). |
-| L'instance WeValue atteint la borne plus tôt que prévu : consultations de la spec 01, canaux de groupe. | Issue 1 en v1, en deux temps (question 2) : le test d'abord ; la correction tout de suite si le test prouve la perte, sinon avant 700 conversations, compte suivi par le pilotage. Ensuite, l'éviction journalisée. |
+| Une instance en service atteint la borne plus tôt que prévu : consultations de la spec 01, canaux de groupe. | Issue 1 en v1, en deux temps (question 2) : le test d'abord ; la correction tout de suite si le test prouve la perte, sinon avant 700 conversations, compte suivi par le pilotage. Ensuite, l'éviction journalisée. |
 | Postgres redémarre et le verrou d'instance tombe avec sa connexion. | Le serveur reprend son verrou ou s'arrête, test à l'appui. |
 
 ## Questions ouvertes
@@ -279,7 +279,7 @@ Non-objectifs :
    Écartées : le chart gardé, réparé par #105 et dit non pris en charge (B) ; Kubernetes pris en
    charge au pilote, #105 puis l'issue 4 (C).
 
-   Ce qu'on savait : l'instance WeValue tourne sous Docker Compose ; aucune administration pilote
+   Ce qu'on savait : le déploiement de la v1 tourne sous Docker Compose ; aucune administration pilote
    n'a dit son hébergement ; le plan vise « un serveur Kubernetes en hébergement qualifié »
    (`plan-retrait-intelligence.md:165`) et le guide l'annonce « À venir »
    (`administrateurs.md:192-193`) ; Kubernetes est la seule forme documentée qui donne un poste
@@ -295,8 +295,8 @@ Non-objectifs :
    §1), pendant les premières semaines des Valuers : d'abord le test qui prouve, ou non, qu'un
    nouveau message raccourcit l'historique en base ; ensuite la correction, tout de suite si le test
    prouve la perte, sinon avant 700 conversations. Le risque est une perte de données, mais
-   seulement au-delà de la borne. L'instance WeValue a un seul serveur, et c'est là que le défaut se
-   produit : la borne de 1 000 conversations vaut pour tout le processus, tous les Valuers, fils de
+   seulement au-delà de la borne. Une instance à un seul serveur est celle où le défaut se
+   produit : la borne de 1 000 conversations vaut pour tout le processus, toutes les personnes, fils de
    sous-agents et de consultations compris, et chaque déploiement redémarre le serveur, qui ne relit
    que les 1 000 plus récentes. Le pilotage suit le compte par `select count(*) from local_threads`.
    Écartées : la correction d'un seul coup en v1 (taille M à L), et tout au pilote.

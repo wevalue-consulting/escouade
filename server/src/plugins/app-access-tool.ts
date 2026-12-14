@@ -1,3 +1,4 @@
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import {
   connectAppRefusal,
   SHOW_APP_ACCESS_TOOL,
@@ -44,6 +45,7 @@ export function appAccessTools(options: {
   /** The shared-use gate's answer for this person, so a Shared app it would refuse says so. */
   sharedAudience?: SharedAudienceCheck;
 }): GrantedTool[] {
+  const origin = sourceThreadId();
   const parameters = z
     .object({
       app: z
@@ -70,19 +72,21 @@ export function appAccessTools(options: {
         const parsed = parameters.safeParse(args);
         if (!parsed.success) return "Name the app to show.";
         const { app } = parsed.data;
-        const inspected = await options.store.inspectApp({
-          app,
-          agentId: options.botId,
-          userId: options.actorId || null,
-          composioConfigured: options.composioConfigured,
-          ...(options.directory ? { directory: options.directory } : {}),
-          ...(options.sharedAudience
-            ? { sharedAudience: options.sharedAudience }
-            : {}),
-          ownerGrantsAllowed: options.actorId
-            ? await ownerAppsAllowed(options.actorId)
-            : false,
-        });
+        const inspected = await withSourceThread(origin, async () =>
+          options.store.inspectApp({
+            app,
+            agentId: options.botId,
+            userId: options.actorId || null,
+            composioConfigured: options.composioConfigured,
+            ...(options.directory ? { directory: options.directory } : {}),
+            ...(options.sharedAudience
+              ? { sharedAudience: options.sharedAudience }
+              : {}),
+            ownerGrantsAllowed: options.actorId
+              ? await ownerAppsAllowed(options.actorId)
+              : false,
+          }),
+        );
         /*
          * No card for an app nobody can name. A card about it would have nothing to ask the server
          * and nothing to offer, and the model is better told plainly so it can say so.

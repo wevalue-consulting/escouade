@@ -7,6 +7,7 @@ import { pingText } from "../src/proactive/ping";
 import {
   createPrivateShareCheck,
   PRIVATE_SHARE_NOT_SHOWN_REASONS,
+  QUESTION_TOO_LONG,
 } from "../src/proactive/private-share";
 import {
   guardProactiveCallback,
@@ -758,6 +759,51 @@ describe("private information sharing check", () => {
     if (verdict.status !== "denied") return;
     expect(verdict.message).toContain("write a version");
     expect(verdict.message).not.toContain("several shorter messages");
+  });
+  /*
+   * Escouade (#610) : une question (`ask_person`) trop longue ne se découpe pas, même dans un groupe :
+   * le refus donne la limite et demande de la reposer plus courte, en une fois. Un secret dans une
+   * question garde le conseil de l'écarter.
+   */
+  test("Escouade (#610) : dans un groupe, une question trop longue reçoit un refus qui lui est propre, sans invitation à la découper", async () => {
+    const { store, opened, decisions } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      audience: group,
+      content: `${"a".repeat(2000)}la fin`,
+      question: true,
+    });
+    expect(verdict).toMatchObject({
+      status: "denied",
+      refusal: "not_shown_whole",
+    });
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(1);
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("this group conversation");
+    expect(verdict.message).toContain("longer than the 2000 characters");
+    expect(verdict.message).toEndWith(QUESTION_TOO_LONG);
+    expect(QUESTION_TOO_LONG).toContain(
+      "the question, its why and its decisions together come to 2000 characters or fewer",
+    );
+    expect(verdict.message).not.toContain("several");
+    expect(verdict.message).not.toContain("messages");
+    expect(verdict.message).not.toContain("write a version");
+    expect(verdict.message).not.toContain("la fin");
+  });
+  test("Escouade (#610) : une question qui cache un secret garde le conseil de l'écarter", async () => {
+    const { store, opened } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      audience: group,
+      content: "Accès au tableau de bord : password=hunter2",
+      question: true,
+    });
+    expect(verdict.status).toBe("denied");
+    expect(opened).toHaveLength(0);
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("write a version");
+    expect(verdict.message).not.toContain(QUESTION_TOO_LONG);
   });
   test("Escouade : hors d'un groupe, une réponse trop longue garde le conseil d'une version courte", async () => {
     const { store } = recorded();

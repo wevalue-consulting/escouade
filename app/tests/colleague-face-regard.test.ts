@@ -288,3 +288,43 @@ test("les huit teintes et leurs accents sont des jetons de la tête", () => {
     );
   }
 });
+
+/*
+ * Escouade (#851) : les lunettes de Dr Éclosion suivent son regard, comme une tête qui tourne. Elles
+ * prennent la pose et le mouvement de ses yeux, sous les mêmes conditions, mais ne clignent pas et ne
+ * disparaissent pas quand ses yeux sourient. Sa mèche est dans le corps : aucune règle à elle.
+ */
+test("les lunettes de Dr Éclosion prennent la pose et le mouvement de ses yeux, sans cligner", () => {
+  const poses = (part: string) =>
+    faceRules
+      .filter((rule) => /^\s*translate\s*:/m.test(rule.body))
+      .flatMap((rule) =>
+        heads(rule.selector)
+          .filter((head) => head.endsWith(` ${part}`))
+          .map((head) => ({
+            on: head.slice(0, -part.length).trim(),
+            translate: rule.body.match(/translate\s*:\s*([^;]+);/)?.[1],
+            at: rule.at,
+          })),
+      );
+  // Au repos, réfléchit, au travail : trois poses, les mêmes pour les yeux et les lunettes.
+  expect(poses(".cf-glasses").length).toBe(3);
+  expect(poses(".cf-glasses")).toEqual(poses(".cf-eyes"));
+  for (const state of ["thinking", "working", "waiting", "done"]) {
+    expect(moves(state, "\\.cf-glasses")).toEqual(moves(state, "\\.cf-eyes"));
+  }
+  expect(moves("thinking", "\\.cf-glasses")).toEqual(["colleague-ponder"]);
+  expect(moves("working", "\\.cf-glasses")).toEqual(["colleague-scan"]);
+  // Ni clin d'œil, ni effacement : aucune règle des lunettes ne touche l'échelle ni l'opacité.
+  const glasses = faceRules.filter((rule) =>
+    rule.selector.includes(".cf-glasses"),
+  );
+  expect(glasses.length).toBeGreaterThan(3);
+  for (const rule of glasses) {
+    expect({ selector: rule.selector, body: rule.body }).not.toEqual({
+      selector: rule.selector,
+      body: expect.stringMatching(/\b(scale|opacity)\b|colleague-blink/),
+    });
+  }
+  expect(css).not.toMatch(/\.cf-hair/);
+});

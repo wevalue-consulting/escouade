@@ -8,6 +8,10 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import {
+  SourceServices,
+  useSourceServiceChanges,
+} from "@/components/plugins/source-services";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -45,6 +49,7 @@ export function PluginToolPage({
 }) {
   // Routines is every Bot's, in every edition: there is no switch to take it from one.
   const alwaysOn = key === ALWAYS_ON_APP;
+  const sourceChanges = useSourceServiceChanges();
   const paths = useManagePaths();
   const queryClient = useQueryClient();
   const plugins = useQuery(pluginsPageQueryOptions());
@@ -170,6 +175,11 @@ export function PluginToolPage({
         </p>
       ) : null}
 
+      <SourceServices
+        changed={sourceChanges.changed}
+        serverId={key}
+        toolNames={[toolName]}
+      />
       <PageSection
         description={
           tool.effect === "write"
@@ -285,8 +295,9 @@ export function PluginToolPage({
                           )}
                           checked={held}
                           disabled={
-                            setGrant.isPending &&
-                            setGrant.variables?.agentId === bot.id
+                            (!held && sourceChanges.pending.has(toolName)) ||
+                            (setGrant.isPending &&
+                              setGrant.variables?.agentId === bot.id)
                           }
                           onCheckedChange={(next) => {
                             setError(null);

@@ -10,6 +10,8 @@ import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
 import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
 import type { DeliveryScope } from "../delivery/types";
+import { laSuiteDriveFor, laSuiteFor } from "../plugins/catalogue";
+import type { GristOrganizationsOf } from "./grist-update";
 import type { ReviewModel } from "./policy";
 import { createApprovalQuestions, type PersonQuestion } from "./questions";
 import { createApprovalService } from "./service";
@@ -71,7 +73,8 @@ export async function savedToolCall(
  */
 export function createServerApprovalService(deps: {
   storedApprovals: ApprovalStore;
-  config: Pick<DeploymentConfig, "keyEncryptionKey">;
+  gristOrganizationsOf: GristOrganizationsOf;
+  config: Pick<DeploymentConfig, "keyEncryptionKey" | "services">;
   sourceForCoordinationRun: (
     run: RunAssertion,
   ) => Promise<{ channelId: string; botId: string } | null>;
@@ -105,9 +108,13 @@ export function createServerApprovalService(deps: {
   return createApprovalService(
     {
       ...storedApprovals,
-      open: async (action) => {
-        const request = await storedApprovals.open(action);
-        if (request.status === "pending") {
+      open: async (action, replacesGristRequestId, retraitConsultation) => {
+        const request = await storedApprovals.open(
+          action,
+          replacesGristRequestId,
+          retraitConsultation,
+        );
+        if (!retraitConsultation && request.status === "pending") {
           const forwarded = action.continuation?.forwardedProps;
           const signed =
             forwarded &&
@@ -154,7 +161,7 @@ export function createServerApprovalService(deps: {
         return request;
       },
     },
-    createApprovalQuestions(database, authoriseQuestion),
+    createApprovalQuestions(database, authoriseQuestion, config.services),
     async (ownerUserId, botId, snapshot) => {
       const source = await sourceForCoordinationRun({
         actorId: ownerUserId,
@@ -195,6 +202,11 @@ export function createServerApprovalService(deps: {
         signal: new AbortController().signal,
       });
     },
-    { review: deps.review },
+    {
+      review: deps.review,
+      gristOrganizationsOf: deps.gristOrganizationsOf,
+      docsOrigin: laSuiteFor()?.docsOrigin,
+      driveOrigin: laSuiteDriveFor()?.driveOrigin,
+    },
   );
 }

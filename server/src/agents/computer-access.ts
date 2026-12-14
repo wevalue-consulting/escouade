@@ -3,27 +3,35 @@ import { ownsPersonBrowser } from "../browser/person";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor } from "./profile-types";
 
+export type ComputerAccessProfile = {
+  visibility: string;
+  ownerUserId: string | null;
+  isolated?: boolean;
+  published?: boolean;
+};
+
 /**
- * Who may watch, drive or take over a Bot's computer.
- *
- * Whoever may reach it is shown their own seat (computer/computer-key.ts): the Bot on their own
- * computer, or an isolated Bot's computer of its own, which everybody who uses that Bot shares.
- *
- * Seeing a Bot is not enough. A Team Bot reaches teammates through its owner's publication, and a
- * teammate chats with it and it still acts for them through its own governed tools, but only the
- * owner (or an administrator) sees its screen or takes control. A public Bot is there for everyone
- * who can sign in, so each of them may work its browser on their own seat.
- *
- * Escouade (#605) : un collègue IA « Isolé » privé et publié n'a plus un seul ordinateur. Son
- * ordinateur à lui, qui porte les sites où son propriétaire s'est connecté, n'est que pour son
- * propriétaire (`runsIsolated`, agents/isolation.ts) : un administrateur qui le prend en main le
- * fait sur son propre siège, et un membre de la publication n'en a aucun, par cette règle-ci.
+ * L'usage du poste se décide sur le profil que la personne a le droit de voir.
+ * Sur une instance à services, un poste isolé privé reste réservé au propriétaire.
+ * Pour un collègue coché et partagé, le résolveur choisit le poste de chaque personne.
+ * L'instance historique conserve l'accès de l'administrateur.
  */
 export function canUseComputer(
-  profile: { visibility: string; ownerUserId: string | null } | null,
+  profile: ComputerAccessProfile | null,
   actor: Pick<AgentActor, "id" | "role">,
+  servicesEnabled = false,
 ): boolean {
   if (!profile) return false;
+  // Le profil a déjà été lu pour cette personne. En mode services, les utilisateurs
+  // admis à un collègue publié et coché travaillent chacun sur leur propre poste.
+  if (
+    servicesEnabled &&
+    profile.isolated &&
+    profile.visibility === "private" &&
+    profile.ownerUserId !== null
+  ) {
+    return profile.ownerUserId === actor.id || profile.published === true;
+  }
   return (
     actor.role === "admin" ||
     profile.visibility === "public" ||
@@ -32,15 +40,19 @@ export function canUseComputer(
 }
 
 /**
- * The access check the computer routes and the live screen use, read from the profile store.
- *
- * A person's own OpenBot browser is a computer too, named for its person rather than a Bot (browser/person.ts), and only
- * that person reaches it: there is no profile to read, and an administrator who may watch any Bot's screen may not watch
- * a person's own browser.
+ * Les routes du poste et l'écran en direct relisent le profil accessible à la personne.
+ * Son navigateur personnel a sa propre identité et seul son propriétaire peut l'utiliser.
  */
-export function computerAccessCheck(store: Pick<AgentProfileStore, "get">) {
+export function computerAccessCheck(
+  store: Pick<AgentProfileStore, "get">,
+  servicesEnabled = false,
+) {
   return async (actor: AgentActor, botId: string) =>
     isPersonBrowserId(botId)
       ? ownsPersonBrowser(actor, botId)
-      : canUseComputer(await store.get(actor, botId).catch(() => null), actor);
+      : canUseComputer(
+          await store.get(actor, botId).catch(() => null),
+          actor,
+          servicesEnabled,
+        );
 }

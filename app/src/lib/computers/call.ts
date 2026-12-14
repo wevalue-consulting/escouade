@@ -1,4 +1,8 @@
-import { COMPUTER_MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import {
+  COMPUTER_MAYBE_RUN,
+  declinedByPerson,
+  refusedByGate,
+} from "@openbot/shared/approval-outcomes";
 import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
 import { COMPUTER_LOOKS } from "@openbot/shared/unanswered-calls";
 import { tryClient } from "@/lib/client";
@@ -198,11 +202,26 @@ export function failedComputerCall(
           : "This action needs your approval in a chat with this Bot.",
     };
   }
+  const reason =
+    typeof body?.error === "string" ? body.error : "That did not work.";
+  /*
+   * Escouade (#722) : un refus de la porte des validations, reconnu à sa phrase (`refusedByGate`),
+   * quel que soit le code. La route des validations (`/api/approvals/computer/:botId`), que prend
+   * chaque changement, le rend en 400 ; la route directe de l'ordinateur, en 403. Lu comme un
+   * échec, il se dessinait « sans succès », et la personne ne voyait ni le refus ni sa raison. Il se
+   * dessine en refus, avec la phrase pour la personne (`outcomeForPerson`), jamais celle du collègue
+   * IA. Une action équivalente que la personne a déjà refusée se lit comme son refus (`declined`),
+   * comme la réponse que le serveur écrit après sa décision (`readOutcome`).
+   */
+  const byGate = refusedByGate(reason);
   return {
     ok: false,
-    reason: typeof body?.error === "string" ? body.error : "That did not work.",
+    reason,
     // Preserve refusal/stale-ref/control distinctions for the model's next step.
-    ...(status === 403 ? { refused: true, rule: body?.rule ?? null } : {}),
+    ...(status === 403 || byGate
+      ? { refused: true, rule: body?.rule ?? null }
+      : {}),
+    ...(byGate && declinedByPerson(reason) ? { declined: true } : {}),
     ...(status === 409
       ? body?.humanHasControl === true
         ? {

@@ -20,20 +20,42 @@
  * The refs are opaque to the caller precisely so that the server holds the mapping.
  */
 
-import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import { createHash } from "node:crypto";
+import {
+  CUT_ON_CARD,
+  DECLINED_BY_PERSON,
+  SECRET_HIDDEN_ON_CARD,
+} from "@openbot/shared/approval-outcomes";
 import type {
   ControlRequestInput,
   RequestHelpInput,
   RequestHelpSource,
 } from "@openbot/shared/computer-control";
+import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { policyRefusalOnFocus } from "@openbot/shared/policy-refusal";
+import {
+  ENTER_NAMES,
+  keyParts,
+  readKey,
+  SPACE_NAMES,
+} from "@openbot/shared/touches";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import {
+  judgedKinds,
+  pressesElement,
+  recognizedSend,
+} from "../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
   type ApprovalGate,
   ApprovalNeedsConversationError,
   ApprovalRefusedError,
   currentApprovalContext,
+  hidesSecret,
+  maskSecretsInText,
+  messageAuRegistre,
+  shownWholeOnSendCard,
 } from "../approvals/types";
 import {
   type AuditEventInput,
@@ -116,6 +138,7 @@ import type {
   WriteFileInput,
   WriteFileResult,
 } from "./schema";
+import { createInMemorySeatTurns, type SeatTurns } from "./seat-turns";
 import {
   createInMemorySnapshotStore,
   type SnapshotStore,
@@ -175,6 +198,12 @@ export type ComputerGatewayOptions = {
    */
   snapshots?: SnapshotStore;
   /**
+   * Escouade (#837) : les tours des frappes et des touches, un siège à la fois, de leur jugement
+   * jusqu'à la note du focus (voir `govern` et seat-turns.ts). Un déploiement passe ceux de Postgres,
+   * que ses réplicas partagent ; absents, la passerelle les tient dans ce processus.
+   */
+  turns?: SeatTurns;
+  /**
    * Where the frame a page was opened on is kept, so a reset can take them with the profile.
    *
    * Absent, a reset clears the profile and leaves the pictures, which is the wrong half of a promise
@@ -233,7 +262,11 @@ export interface ComputerGateway {
   locate(seat: ComputerSeat): Promise<string>;
   status(seat: ComputerSeat): Promise<ComputerStatus>;
   screenshot(seat: ComputerSeat): Promise<ScreenshotResult>;
-  snapshot(seat: ComputerSeat): Promise<SnapshotResult>;
+  /**
+   * `signal` : Arrêter, qui interrompt l'attente de son tour (#845, `snapshot` plus bas). L'instantané
+   * lui-même n'est pas arrêté.
+   */
+  snapshot(seat: ComputerSeat, signal?: AbortSignal): Promise<SnapshotResult>;
   read(seat: ComputerSeat): Promise<ReadResult>;
   navigate(
     seat: ComputerSeat,
@@ -295,6 +328,13 @@ export interface ComputerGateway {
     actor: ActionActor,
     input: WriteFileInput,
   ): Promise<WriteFileResult>;
+  /** Interne au connecteur, après validation de la source et de computer_write_file dans workspace. */
+  saveFileToComputer(
+    seat: ComputerSeat,
+    actor: ActionActor,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<{ path: string; size: number; sha256: string }>;
   control(seat: ComputerSeat, requestId?: string): Promise<ControlState>;
   /** `source` is `manual` for a person taking the wheel themselves; the Bot's own requests are `model`. */
   requestHelp(
@@ -401,6 +441,36 @@ export function createComputerGateway(
    * ref from a superseded page from resolving to whatever now holds it. See snapshot-store.ts.
    */
   const snapshots = options.snapshots ?? createInMemorySnapshotStore();
+  const turns = options.turns ?? createInMemorySeatTurns();
+  /**
+   * Escouade (#841, revue de la PR 840) : les sièges dont le focus n'est plus connu, chacun avec le
+   * moment où il a été perdu, compté dans ce processus par `focusClock`.
+   *
+   * Une frappe par ref note son champ au focus une fois faite, et une touche par ref son élément
+   * quand l'ordinateur dit qu'il l'a gardé (`noteFocus`). En échec, elle ne note rien, et pourtant
+   * elle a pu atteindre l'ordinateur : après le délai de 45 s de client.ts, une connexion coupée ou
+   * Arrêter, le `fill` a pu être fait, et le focus mis dans le champ. La note elle-même échoue
+   * quand la base ne répond pas. La marque d'avant ne dit alors plus rien de sûr. Une touche sans
+   * ref qui la lit (Entrée, Espace : `focusedIn`) se jugerait sur elle, sans carte si elle ne
+   * demande rien, et l'ordinateur la presserait dans le champ rempli : Entrée lancée avec une
+   * frappe dans « Message » enverrait le message sans carte. Noter le champ malgré l'échec ne
+   * suffirait pas : dans un champ qui ne se juge pas au focus (« Objet »), la touche partirait sans
+   * vérification, alors que l'ordinateur n'a peut-être rien rempli et que la marque d'avant
+   * (« Message ») l'aurait fait vérifier.
+   *
+   * Une telle touche est donc refusée sans être faite (`FOCUS_UNKNOWN`), comme une ref périmée,
+   * jusqu'à ce que le focus soit de nouveau connu : par un instantané demandé après la perte, que
+   * l'ordinateur prend après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou par
+   * une frappe ou une touche par ref notée après elle. Un instantané demandé avant, même rendu
+   * après, a pu être pris avant le `fill` : il ne compte pas.
+   *
+   * Dans ce processus, comme la file des tours (seat-turns.ts) : les appels d'un même tour arrivent
+   * au processus qui le fait tourner, la perte s'écrit avant que l'action rende son tour, et elle
+   * tient quand la base ne répond pas, où elle ne pourrait pas s'écrire. Un redémarrage du serveur
+   * l'oublie, et un autre réplica ne la verrait pas (#13).
+   */
+  const focusLost = new Map<string, number>();
+  let focusClock = 0;
   const pageFrames = options.pageFrames;
   const seats: ComputerSeatResolver = options.seats ?? {
     seatFor: async (botId, personId) => personSeat(personId, botId),
@@ -560,8 +630,41 @@ export function createComputerGateway(
    * uses these refs will almost certainly arrive on a different process. The write is awaited before
    * the refs are returned, so the snapshot cannot be resolved against on one server before it exists
    * on the store.
+   *
+   * Escouade (#845, relevé par l'autrice de la PR 843) : il prend son tour sur le siège, après les
+   * frappes et les touches déjà lancées, et avant celles qui le suivent (`takeInProcess`,
+   * seat-turns.ts). Il remplace l'instantané gardé, et la marque qu'une frappe y note une fois faite
+   * (`moveFocus`) ne vaut que pour l'instantané d'où vient sa ref. Lancé avec une frappe dans
+   * « Message » et Entrée sans ref, et pris avant le `fill`, il était gardé entre la lecture de la
+   * frappe et sa note : la note ne s'appliquait plus, et Entrée se jugeait sur le focus d'avant la
+   * frappe, sans carte quand il ne marquait rien. Dans le tour, il est pris après la frappe faite et
+   * notée, et marque la zone ; ou avant elle, et la ref de la frappe, d'un instantané remplacé, est
+   * refusée sans atteindre l'ordinateur.
    */
-  async function snapshot(seat: ComputerSeat): Promise<SnapshotResult> {
+  async function snapshot(
+    seat: ComputerSeat,
+    signal?: AbortSignal,
+  ): Promise<SnapshotResult> {
+    /*
+     * Escouade (#841, #845) : quand il est demandé, pour savoir s'il voit l'action qui a perdu le
+     * focus. Avant d'attendre son tour : une frappe qui le précède dans la file peut échouer au délai
+     * de 45 s du serveur (client.ts) alors que l'ordinateur la fait encore, et, passé son propre
+     * plafond (`BROWSER_TURN_LIMIT_MS`, agent-computer/src/browser-turns.ts), il prendrait
+     * l'instantané avant son `fill`. Demandé avant la perte, il ne la lève donc pas, comme avant
+     * #845, quand il partait aussitôt.
+     */
+    const asked = ++focusClock;
+    return turns.takeInProcess(
+      seatText(seat),
+      () => snapshotInTurn(seat, asked),
+      signal,
+    );
+  }
+
+  async function snapshotInTurn(
+    seat: ComputerSeat,
+    asked: number,
+  ): Promise<SnapshotResult> {
     const base = await locate(seat);
     /*
      * Which run this is, asked before the page is drawn rather than after it.
@@ -591,8 +694,25 @@ export function createComputerGateway(
       ),
       ...run,
     });
+    /*
+     * Escouade (#841) : demandé après la perte du focus, il est pris après l'action qui l'a perdu,
+     * et il dit où est le focus. Demandé avant, il a pu être pris avant elle : la perte reste.
+     */
+    if ((focusLost.get(seatText(seat)) ?? asked) < asked)
+      focusLost.delete(seatText(seat));
     // Element names and values are whatever the page says they are, so they are marked too.
-    return withPageNotice(result, SNAPSHOT_FIELDS);
+    // Escouade (#801) : le dialogue ou le menu d'un élément (`within`) reste avec l'instantané gardé,
+    // pour la porte des validations ; ce que le collègue IA lit de la page ne change pas.
+    // Escouade (#815) : de même, l'élément qui a le focus (`focused`).
+    return withPageNotice(
+      {
+        ...result,
+        elements: result.elements.map(
+          ({ within: _within, focused: _focused, ...element }) => element,
+        ),
+      },
+      SNAPSHOT_FIELDS,
+    );
   }
 
   /**
@@ -656,7 +776,15 @@ export function createComputerGateway(
     if (session && stored.session && stored.session !== session) {
       return undefined;
     }
-    return stored.elements.get(ref);
+    const found = stored.elements.get(ref);
+    if (!found) return undefined;
+    /*
+     * Escouade (#815) : le focus relevé par l'ordinateur ne sert qu'à trouver l'élément d'une touche
+     * sans ref (`focusedIn`). Il ne suit pas l'élément dans la cible de la porte, de la carte et de la
+     * politique, qui le voient comme avant.
+     */
+    const { focused: _focused, ...element } = found;
+    return element;
   }
 
   /**
@@ -678,6 +806,32 @@ export function createComputerGateway(
   }
 
   /**
+   * Escouade (#837, relevé par la revue de la PR 836) : une frappe ou une touche à la fois par siège,
+   * de la lecture de l'instantané gardé jusqu'à la note du focus qui la suit (`moveFocus`, plus bas).
+   *
+   * Une touche sans ref se juge sur l'élément que l'instantané gardé dit avoir le focus, et une
+   * frappe par ref, une fois faite, y note le champ tapé. Le modèle peut envoyer les deux dans le
+   * même tour, en appels parallèles : jugées en même temps, la touche lisait l'instantané avant que
+   * la frappe y soit notée, et se jugeait sans carte sur la marque d'avant, alors que l'ordinateur,
+   * qui fait une action à la fois dans l'ordre d'arrivée, la pressait dans la zone déjà remplie. Sur
+   * un même siège, la seconde attend donc que la première ait été jugée, faite et notée : elle se
+   * juge sur ce que la première a laissé, comme l'ordinateur la fera. Entre réplicas aussi, par un
+   * verrou du siège dans Postgres (seat-turns.ts).
+   *
+   * Seulement les frappes et les touches, qui sont les seules à lire ou à noter le focus : un clic,
+   * un défilement, une commande ou un fichier passent sans attendre. Une action qui attend la
+   * personne rend son tour dès que la carte est ouverte (`HeadlessToolSuspension`). Un instantané,
+   * qui remplace la marque du focus, prend aussi son tour, dans ce processus seulement (#845,
+   * `snapshot` plus haut).
+   */
+  function govern<T>(...call: Parameters<typeof decideAndAct<T>>): Promise<T> {
+    const [toolName, seat, , subject] = call;
+    return toolName === "computer_type" || toolName === "computer_key"
+      ? turns.take(seatText(seat), () => decideAndAct(...call), subject.signal)
+      : decideAndAct(...call);
+  }
+
+  /**
    * Decide, ask, record, then act.
    *
    * The audit row is written before the action runs, not after it succeeds. An allowed action that
@@ -685,7 +839,7 @@ export function createComputerGateway(
    * show that sequence. It is written after the person is asked, where they are: until they answer,
    * the action has not been attempted.
    */
-  async function govern<T>(
+  async function decideAndAct<T>(
     toolName: string,
     seat: ComputerSeat,
     actor: ActionActor,
@@ -698,15 +852,58 @@ export function createComputerGateway(
       key?: string;
       /** The command a shell call is about to run, so a rule can be written against it. */
       command?: string;
+      /**
+       * Escouade (#721) : le texte d'une frappe, et `submit` quand Entrée la suit, tels que l'appel
+       * les porte. La porte des validations les lit dans l'appel du modèle (`continuation.args`).
+       * Sans conversation (la route directe de l'ordinateur), elle reçoit l'action elle-même : elle
+       * doit donc les porter aussi, sans quoi la frappe suivie d'Entrée n'y est pas un envoi et le
+       * refus d'un secret ne voit rien. Jamais au registre : `subjectOf` ne les reprend pas.
+       */
+      text?: string;
+      submit?: true;
       /** The person's Stop, on its way to the browser. See the acting methods below. */
       signal?: AbortSignal;
     },
-    run: (address?: string) => Promise<T>,
+    /*
+     * Escouade (#815) : `focus`, l'élément sur lequel une touche sans ref a été jugée, celui que
+     * l'instantané gardé dit avoir le focus. Seule la touche le passe à l'ordinateur, qui vérifie
+     * qu'il l'a toujours avant de la presser (`key`, plus bas).
+     */
+    run: (address?: string, focus?: FocusCitation) => Promise<T>,
+    validation?: "déjà vérifiée par le connecteur",
   ): Promise<T> {
     const { ref, filePath, snapshotId } = subject;
     // Loaded from the store, not this process's memory: the snapshot these refs belong to was very
     // likely taken by another replica, and resolving against a local map would find nothing there.
     const stored = await snapshots.load(seatText(seat));
+    const intent = intentOf(toolName, subject.key);
+    /*
+     * Escouade (#815) : une touche Entrée ou Espace sans ref presse l'élément qui a le focus. Le seul
+     * que le dernier instantané gardé dit l'avoir (`focused`, relevé par l'ordinateur), quand il y en
+     * a un : la touche cite alors cet élément comme une ref, et se juge plus bas sur lui. Un
+     * ordinateur d'avant #815 ne le relève pas, et la touche reste jugée sans élément, comme avant.
+     *
+     * Escouade (#834) : après une frappe par ref, le champ tapé, que la passerelle note elle-même
+     * (plus bas, après `run`), quel que soit l'ordinateur.
+     *
+     * Escouade (#841) : aucun quand le focus du siège est perdu (`focusLost`), après une frappe ou
+     * une touche par ref en échec : la touche ne se juge pas sur la marque d'avant, elle est
+     * refusée plus bas, avant la porte.
+     */
+    /*
+     * Escouade (#978) : et une touche dont la porte ne sait pas lire la combinaison (`readKey`,
+     * `shared/touches.ts`), quelle que soit sa dernière partie : `Enter+a` presse l'élément au focus
+     * avant de taper « a ». Elle se juge sur lui au plus strict (`unreadableKey`, approvals/policy.ts).
+     */
+    const readsFocus =
+      !ref &&
+      toolName === "computer_key" &&
+      (intent === "activate" ||
+        (subject.key !== undefined && readKey(subject.key).unreadable));
+    const focusUnknown = readsFocus && focusLost.has(seatText(seat));
+    const focusedRef =
+      readsFocus && !focusUnknown ? focusedIn(stored) : undefined;
+    const cites = ref ?? focusedRef;
     /*
      * LOCATE FIRST, THEN ASK WHICH RUN THAT WAS. The order is the check.
      *
@@ -723,17 +920,21 @@ export function createComputerGateway(
      * else needs the run, and a scroll or a file read should not have to reach the supervisor before
      * the policy has even seen it. The address that comes back is the one the attempt then uses, so
      * on the supervisor this costs no extra call for the actions that do need it.
+     *
+     * Escouade (#815) : une touche sans ref qui presse l'élément que l'instantané dit avoir le focus
+     * le cite aussi : il n'est pris que de l'instantané de cette exécution de l'ordinateur.
      */
-    const located = ref ? await locateForAction(seat) : undefined;
+    const located = cites ? await locateForAction(seat) : undefined;
     const address = located?.address;
-    const { session } = ref ? await sessionOf(seat) : { session: undefined };
+    const { session } = cites ? await sessionOf(seat) : { session: undefined };
     const element = resolve(stored, ref, snapshotId, session);
+    const focused = focusedRef
+      ? resolve(stored, focusedRef, stored?.snapshotId, session)
+      : undefined;
     // For a navigation the relevant page is the one being opened, not the one already loaded. Using
     // the stored URL would mean `page.host == "..."` could never match the destination, which is the
     // only thing a rule about navigation would ever want to say.
     const pageUrl = subject.targetUrl ?? stored?.url ?? "";
-
-    const intent = intentOf(toolName, subject.key);
 
     /*
      * Every field is bound, present or not.
@@ -751,20 +952,23 @@ export function createComputerGateway(
      * Neutral rather than absent: `contains("", "rm -rf")` is false, which is the honest answer to
      * "is this click running rm -rf". The audit row below still omits what did not happen, because a
      * trail should not claim a click had a command.
+     *
+     * Escouade (#826) : l'élément est un paramètre, pour qu'une touche sans ref se juge aussi sur
+     * l'élément qui a le focus (plus bas).
      */
-    const context: PolicyContext = {
+    const contextOn = (on: SnapshotElement | undefined): PolicyContext => ({
       tool: { name: toolName },
       bot: { id: seat.botId },
       actor: { id: actor.id },
       page: { url: pageUrl, host: hostOf(pageUrl) },
       ...(intent ? { intent } : {}),
       key: subject.key ?? "",
-      element: element
+      element: on
         ? {
-            ref: element.ref,
-            role: element.role,
-            name: element.name,
-            type: element.type ?? "",
+            ref: on.ref,
+            role: on.role,
+            name: on.name,
+            type: on.type ?? "",
           }
         : { ref: "", role: "", name: "", type: "" },
       file: filePath
@@ -778,25 +982,170 @@ export function createComputerGateway(
       // tool and an empty effect match no MCP rule, so a boundary drawn around MCP leaves the browser
       // alone. The MCP context carries the browser fields empty for the mirror of this reason.
       mcp: { server: "", tool: "", effect: "" },
-    };
+    });
 
-    const decision = evaluateActionPolicy(options.policy(), context);
-    /** What every row about this action carries: its subject, and the policy's decision on it. */
+    /*
+     * Escouade (#482, suite de #232) : l'action telle que la porte des validations la juge et que sa
+     * carte la reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus
+     * ci-dessous et la porte reçoivent le même objet : un envoi par l'ordinateur se reconnaît aussi au
+     * champ visé (`target.element`, `pressesSend` dans approvals/policy.ts), et la carte montre l'appel
+     * du modèle (`continuation.args`), texte tapé compris. Sans conversation, l'action elle-même, texte
+     * et `submit` compris (#721).
+     */
+    const continuation = currentApprovalContext();
+    const asCalled = {
+      actorId: actor.id,
+      botId: seat.botId,
+      toolRef: toolName,
+      effect: approvalEffectOf(intent),
+      scope: approvalScopeOf({
+        filePath,
+        command: subject.command,
+        pageUrl,
+      }),
+      args: continuation?.args ?? { ...subject, signal: undefined },
+      target: {
+        pageUrl,
+        ...(element ? { element, snapshotId } : {}),
+        ...(filePath ? { filePath } : {}),
+      },
+    };
+    /*
+     * Escouade (#815) : une touche Entrée ou Espace sans ref, sur un bouton, un lien ou une entrée de
+     * menu qui a le focus, se juge comme un clic sur cet élément (`pressedLikeAClick`,
+     * approvals/policy.ts) : même catégorie, même carte, qui le nomme dans sa cible, et les refus d'un
+     * envoi reconnu ci-dessous (secret masqué, carte incomplète). Seulement quand l'élément change ce
+     * que la porte en décide (`judgedKinds`) : sa catégorie, sa seconde catégorie (#808, « Supprimer »
+     * sur une page de paiement est un paiement et une suppression) ou l'envoi reconnu. L'ordinateur
+     * refuse alors la touche si l'élément n'a plus le focus quand elle arrive, et la presse sur lui
+     * (`focus`, passé à `run`) : la carte ne nomme jamais un autre élément que celui que la touche
+     * presse. Sinon rien ne change : la touche se juge sans élément, comme avant (Entrée sur « Gras »,
+     * ou sur « Payer » d'une page déjà de paiement par son adresse), et part sans cette vérification,
+     * qui refuserait sinon une touche après une frappe dans un autre champ. Ctrl+Entrée et Cmd+Entrée
+     * ne cliquent pas un bouton (`pressedLikeAClick`) : elles restent un envoi, comme avant.
+     *
+     * Escouade (#826) : une case, un interrupteur ou un bouton radio aussi (« Rendre public »,
+     * « Double authentification »), que la touche active comme un clic. Et la politique de
+     * l'ordinateur compte comme la porte : la touche se juge aussi sur l'élément quand il change ce
+     * que décident les règles d'action (`element.*`), c'est-à-dire la règle qui décide (`matched`) :
+     * la même règle donne la même décision, autorisation et mode compris. Une règle `deny` sur
+     * `element.name` arrête alors Entrée sans ref sur le bouton qu'elle nomme, comme un clic sur lui.
+     * Jugée sur l'élément, la touche l'est partout : la politique le voit, la ligne du registre le
+     * nomme (sa ref, avec `focused`), la porte et sa carte aussi, et l'ordinateur vérifie qu'il a
+     * toujours le focus. Le collègue IA ne lit toujours pas quel élément l'avait (`withElement` ne lit
+     * que la ref citée).
+     *
+     * Escouade (#828) : de même pour une touche d'envoi dans la zone de message qui a le focus (Entrée
+     * seule, `\n` et `\r` compris, un envoi par le nom de la zone, ou Ctrl+Entrée), et pour
+     * Ctrl+Entrée, Cmd+Entrée ou Alt+Entrée sur le lien qui l'a, qu'elles activent (`pressesElement`,
+     * approvals/policy.ts). Et la politique compte par ce qu'elle décide, autorisation (`allowed`)
+     * et suite donnée (`forward`), plus par la règle qui décide (revue de la PR 831) : une règle
+     * `allow` qui lit l'élément (`element.role == "button"` avant `true`) autorise comme la règle
+     * `true`, et ne fait plus vérifier le focus d'une touche qu'aucune décision ne refuse. La ligne
+     * cite alors la règle évaluée sans l'élément. Sous une même politique, `forward` suit `allowed`
+     * (son mode est le même des deux côtés) ; les deux sont comparés pour dire ce qui compte.
+     */
+    const onFocus =
+      focused && stored
+        ? {
+            element: focused,
+            candidate: {
+              ...asCalled,
+              target: {
+                ...asCalled.target,
+                element: focused,
+                snapshotId: stored.snapshotId,
+              },
+            },
+            citation: { ref: focused.ref, snapshotId: stored.snapshotId },
+          }
+        : undefined;
+    const pressedOnFocus =
+      onFocus && pressesElement(onFocus.candidate) ? onFocus : undefined;
+    const onFocusKinds =
+      pressedOnFocus && judgedKinds(pressedOnFocus.candidate);
+    const asCalledKinds = onFocusKinds && judgedKinds(asCalled);
+    const policy = options.policy();
+    const asCalledDecision = evaluateActionPolicy(policy, contextOn(element));
+    const onFocusDecision =
+      pressedOnFocus &&
+      evaluateActionPolicy(policy, contextOn(pressedOnFocus.element));
+    const judgedOnFocus =
+      (onFocusKinds?.kind !== undefined &&
+        (onFocusKinds.kind !== asCalledKinds?.kind ||
+          onFocusKinds.also !== asCalledKinds?.also ||
+          onFocusKinds.send !== asCalledKinds?.send)) ||
+      (onFocusDecision !== undefined &&
+        (onFocusDecision.allowed !== asCalledDecision.allowed ||
+          onFocusDecision.forward !== asCalledDecision.forward))
+        ? pressedOnFocus
+        : undefined;
+    const gateCandidate = judgedOnFocus?.candidate ?? asCalled;
+    const decision =
+      judgedOnFocus && onFocusDecision ? onFocusDecision : asCalledDecision;
+    // Escouade (#826) : l'élément que la politique a vu, celui de la ref citée ou celui jugé au focus.
+    const judged = element ?? judgedOnFocus?.element;
+    /**
+     * What every row about this action carries: its subject, and the policy's decision on it.
+     *
+     * Escouade (#794) : la commande et la page telles qu'une carte de validation les montrerait,
+     * secret masqué (`maskSecretsInText`, `[private value]`). Une adresse ou une commande dont la
+     * carte masquerait un secret est refusée plus bas, avant la porte, mais après la politique : ni
+     * la ligne de ce refus, ni celle d'une règle qui refuse d'abord, ne garde le secret. Sans secret,
+     * le texte est le même, et la ligne de ce qui a été lancé garde la commande en entier. La page
+     * d'une autre action (un clic, une frappe) est celle déjà ouverte : un jeton dans son adresse
+     * n'y est pas gardé non plus.
+     *
+     * Escouade (#803) : de même, le nom de l'élément et le chemin du fichier, que la carte montre
+     * dans sa cible (`target.element`, `target.filePath`), masqués : aucune ligne de l'action ne
+     * garde en clair ce que sa carte masque. Les lignes `approval.*` de la même action, qui nomment
+     * la page et le fichier, les masquent de même (`targetSubject`). Seule la ligne change : la
+     * politique, la porte et l'ordinateur reçoivent l'élément et le fichier tels quels.
+     *
+     * Escouade (#826) : pour une touche sans ref jugée sur l'élément qui a le focus, cet élément et
+     * sa ref, comme pour une touche qui la cite, et `focused` pour dire qu'elle ne la citait pas. La
+     * ligne nomme ainsi l'élément que la politique a vu et que la carte nomme, et « Ce qui se
+     * passerait » rejoue la règle sur le même élément (`contextFromAuditPayload`,
+     * policy-dry-run.ts).
+     */
     const subjectOf = {
       toolName,
       seat,
       actor,
-      element,
-      ref,
+      element: judged && {
+        ...judged,
+        name: maskSecretsInText(judged.name),
+      },
+      ref: ref ?? judgedOnFocus?.citation.ref,
+      ...(judgedOnFocus ? { focused: true as const } : {}),
       ...(subject.key ? { key: subject.key } : {}),
-      ...(subject.command ? { command: subject.command } : {}),
-      filePath,
-      pageUrl,
+      ...(subject.command
+        ? { command: maskSecretsInText(subject.command) }
+        : {}),
+      filePath: filePath && maskSecretsInText(filePath),
+      pageUrl: maskSecretsInText(pageUrl),
       decision,
     };
+    /*
+     * Escouade (#828, revue de la PR 831) : refusée sur l'élément qui avait le focus au dernier
+     * instantané, la touche le nomme, et dit au collègue IA de reprendre un instantané si le focus a
+     * bougé depuis : elle n'aurait peut-être pas pressé cet élément (`POLICY_REFUSAL_ON_FOCUS`). La
+     * ligne du registre garde la décision telle quelle, avec `focused`.
+     *
+     * Escouade (#835, revue de la PR 833) : seulement quand l'élément fait le refus, c'est-à-dire
+     * quand la touche sans lui serait passée (`asCalledDecision.forward`). Une règle qui ne lit pas
+     * l'élément (`tool.name == "computer_key"`), ou les contrôles d'entreprise, refusent la touche
+     * quel que soit l'élément au focus : un nouvel instantané ou la ref n'y changeraient rien, et la
+     * consigne ne ferait que lancer le collègue IA dans un second essai refusé de même.
+     */
     if (!decision.forward) {
       await write(auditStore, subjectOf);
-      throw new ActionRefusedError(decision.reason, decision.matched);
+      throw new ActionRefusedError(
+        judgedOnFocus && asCalledDecision.forward
+          ? policyRefusalOnFocus(decision.reason)
+          : decision.reason,
+        decision.matched,
+      );
     }
 
     /*
@@ -839,6 +1188,81 @@ export function createComputerGateway(
       element && output && typeof output === "object"
         ? { ...output, element: { role: element.role, name: element.name } }
         : output;
+    /*
+     * Escouade (#482, suite de #232, point 2, tranché le 7 décembre 2026) : un envoi que la porte
+     * reconnaît (une frappe suivie d'Entrée dans une zone de message) ne s'ouvre jamais sur une carte
+     * qui masquerait un secret : « Autoriser une fois » le taperait et l'enverrait en clair. Refusé
+     * ici, avant la porte, quelle que soit la règle qui s'appliquerait, comme un envoi par application
+     * connectée (plugins/plugin-store/calls.ts). La décision vaut aussi pour la catégorie des
+     * identifiants. Un identifiant tapé sur un site, pourtant, est toujours confié à la personne
+     * (`TYPED_CREDENTIAL`, `hand_off`) : sa carte n'offre que « Fait » et « Refuser », et rien n'y est
+     * tapé à sa place. Pour lui, le refus remplace cette carte par une réponse au collègue IA, qui dit
+     * à la personne de le faire elle-même. Un texte long n'est pas refusé : la carte d'un envoi
+     * reconnu le montre en entier dans Escouade. La ligne du registre est celle de toute action de
+     * l'ordinateur (la touche, le champ, la page), jamais le texte tapé.
+     *
+     * Escouade (#721) : toute frappe aussi, envoi reconnu ou non. Une touche seule (Entrée,
+     * Ctrl+Entrée) ou un clic sur « Envoyer », après une frappe à part, envoie le texte déjà dans le
+     * champ sans le porter : ni leur carte ni ce refus ne le verraient. À la frappe, la porte ne peut
+     * donc pas savoir si le texte partira, et beaucoup de pages l'envoient d'elles-mêmes (brouillon
+     * enregistré, édition partagée). Une frappe dont la carte masquerait un secret ne le met jamais
+     * dans la page.
+     *
+     * Escouade (#794, suite de #721) : une adresse ouverte et une commande lancée aussi. Ni l'une ni
+     * l'autre n'est un envoi reconnu, et chacune fait sortir ce qu'elle porte : l'adresse part au site
+     * dès que la page s'ouvre (`https://…?token=…`), et une commande envoie ce qu'on lui donne
+     * (`curl -H "Authorization: Bearer …"`). Une navigation est jugée sur son adresse où qu'elle soit
+     * : l'appel du modèle la porte, mais un lien suivi (`click`, plus haut) la tient de la page, et
+     * l'appel du clic ne la porte pas. Sa carte la montre dans sa cible (`target.pageUrl`), masquée de
+     * même. La ligne du registre garde l'adresse et la commande masquées (`subjectOf`).
+     */
+    if (
+      !validation &&
+      options.approvalGate &&
+      (toolName === "computer_type" ||
+        toolName === "computer_navigate" ||
+        toolName === "computer_run_command" ||
+        recognizedSend(gateCandidate) !== undefined) &&
+      (hidesSecret(gateCandidate.args) ||
+        (toolName === "computer_navigate" && hidesSecret(pageUrl)))
+    ) {
+      await write(auditStore, {
+        ...subjectOf,
+        refusal: {
+          kind: "secret_hidden_on_card",
+          reason: SECRET_HIDDEN_ON_CARD,
+        },
+      });
+      throw new ApprovalRefusedError(SECRET_HIDDEN_ON_CARD);
+    }
+    /*
+     * Escouade (#485, suite de #232) : de même, un envoi reconnu que sa carte ne montrerait pas en
+     * entier, parce que l'appel du modèle porte plus d'éléments par liste ou de champs, ou plus de
+     * niveaux d'imbrication, qu'elle n'en montre (`shared/approval-card-limits.ts`). « Autoriser une
+     * fois » taperait et enverrait aussi ce qu'elle ne montrait pas. Refusé avant la porte, quelle
+     * que soit la règle, comme par application connectée ; la ligne du registre est la même que
+     * ci-dessus, sous son propre code.
+     *
+     * Escouade (#804) : la longueur d'un texte n'est pas refusée ici. Une commande, une adresse, un
+     * texte tapé ou un fichier de plus de 2 000 caractères s'ouvre sur une carte qui le montre en
+     * entier dans Escouade, arguments et cible, que l'action soit un envoi ou non (`cardLimitsOf`,
+     * approvals/types.ts, lu par `publicApproval`).
+     */
+    if (
+      !validation &&
+      options.approvalGate &&
+      recognizedSend(gateCandidate) &&
+      !shownWholeOnSendCard(gateCandidate.args)
+    ) {
+      await write(auditStore, {
+        ...subjectOf,
+        refusal: {
+          kind: "cut_on_card",
+          reason: CUT_ON_CARD,
+        },
+      });
+      throw new ApprovalRefusedError(CUT_ON_CARD);
+    }
     let approval: Awaited<ReturnType<ApprovalGate>>;
     try {
       if (located?.starting) throw located.starting;
@@ -847,29 +1271,22 @@ export function createComputerGateway(
           `${ref} is not on the page this computer is showing, so nothing can be checked against it before acting. Take a fresh snapshot and use the refs it returns.`,
         );
       }
-      const continuation = currentApprovalContext();
-      approval = await options.approvalGate?.({
-        actorId: actor.id,
-        botId: seat.botId,
-        toolRef: toolName,
-        effect: approvalEffectOf(intent),
-        scope: approvalScopeOf({
-          filePath,
-          command: subject.command,
-          pageUrl,
-        }),
-        args: continuation?.args ?? { ...subject, signal: undefined },
-        target: {
-          pageUrl,
-          ...(element ? { element, snapshotId } : {}),
-          ...(filePath ? { filePath } : {}),
-        },
-        continuation,
-        declined: auditRow({
-          ...subjectOf,
-          refusal: { kind: "person_declined", reason: DECLINED_BY_PERSON },
-        }),
-      });
+      /*
+       * Escouade (#841) : une touche sans ref qui presserait l'élément au focus, quand une frappe
+       * ou une touche par ref en échec a pu le déplacer (`focusLost`). Refusée comme une ref
+       * périmée, avec une ligne au registre : le collègue IA reprend un instantané, ou passe la ref
+       * de l'élément.
+       */
+      if (focusUnknown) throw new StaleSnapshotError(FOCUS_UNKNOWN);
+      if (!validation)
+        approval = await options.approvalGate?.({
+          ...gateCandidate,
+          continuation,
+          declined: auditRow({
+            ...subjectOf,
+            refusal: { kind: "person_declined", reason: DECLINED_BY_PERSON },
+          }),
+        });
     } catch (error) {
       // Waiting for the person, or the re-check before an approved action runs: nothing was attempted
       // and nothing was refused, so there is nothing to record yet.
@@ -911,10 +1328,42 @@ export function createComputerGateway(
     const attempt = crypto.randomUUID();
     await write(auditStore, { ...subjectOf, attempt });
     let result: T;
+    /*
+     * Escouade (#837) : ce que l'ordinateur dit du focus après une touche par ref (`focusKept`, plus
+     * bas), retiré de sa réponse avant tout le reste : ni le collègue IA ni le résultat gardé avec la
+     * validation ne le lisent.
+     */
+    let focusKept = false;
+    /*
+     * Escouade (#841) : où une frappe ou une touche par ref met le focus si elle atteint
+     * l'ordinateur, sur l'instantané d'où vient sa ref (voir la note du focus, plus bas). Une liste
+     * déroulante native sans Entrée ne le reçoit pas.
+     */
+    const focusOn =
+      element &&
+      stored &&
+      (toolName === "computer_type"
+        ? !element.options || subject.submit
+        : toolName === "computer_key")
+        ? {
+            snapshotId: stored.snapshotId,
+            ...(stored.session ? { session: stored.session } : {}),
+            ref: element.ref,
+          }
+        : undefined;
     try {
-      result = await run(address);
+      ({ result, focusKept } = withoutFocusKept(
+        await run(address, judgedOnFocus?.citation),
+      ));
       await approval?.complete(result);
     } catch (error) {
+      /*
+       * Escouade (#841, revue de la PR 840) : en échec, elle a pu atteindre l'ordinateur et y
+       * déplacer le focus, quelle que soit l'erreur. Le focus du siège est perdu (`focusLost`)
+       * avant qu'elle rende son tour : la touche sans ref lancée avec elle ne se juge pas sur la
+       * marque d'avant.
+       */
+      if (focusOn) focusLost.set(seatText(seat), ++focusClock);
       if (error instanceof HeadlessToolSuspension) throw error;
       /**
        * A permitted action that did not happen gets its own row.
@@ -940,7 +1389,67 @@ export function createComputerGateway(
       });
       throw error;
     }
+    /*
+     * Escouade (#834, relevé par la revue de la PR 833) : après une frappe par ref, le champ tapé a le
+     * focus. L'ordinateur le remplit par `fill`, qui le met au focus (vérifié dans Chrome, pour une
+     * zone de texte, un champ et un élément éditable) ; avec `submit`, Entrée y est pressée de même.
+     * L'instantané gardé le note (`moveFocus`) avant que le collègue IA lise la réponse : une touche
+     * sans ref qui suit se juge sur ce champ (`focusedIn`, plus haut), et non sur l'élément que
+     * l'instantané marquait avant la frappe. Entrée dans la zone « Message » qu'il vient de remplir
+     * ouvre ainsi la carte d'un envoi, et l'ordinateur vérifie que la zone a toujours le focus.
+     * Entrée dans un champ qui n'envoie pas (« Objet ») reste une touche ordinaire, sans carte.
+     *
+     * Une liste déroulante native (`options`) se choisit sans recevoir le focus (`selectOption`,
+     * vérifié dans Chrome) : le focus reste où il était, et l'instantané aussi, sauf avec `submit`,
+     * dont la touche la met au focus. Seulement une frappe qui a eu lieu : refusée ou en attente de
+     * la personne, elle n'a rien déplacé ; en échec, elle a pu le déplacer, et le focus du siège
+     * est perdu (#841, `focusLost`, plus haut). Un clic n'est pas noté : un bouton de mise en forme
+     * (« Gras ») garde souvent le focus dans la zone de texte.
+     *
+     * Escouade (#837, revue de la PR 836) : une touche par ref aussi, quand l'ordinateur dit que
+     * l'élément a gardé le focus après l'appui (`focusKept`). Playwright met l'élément au focus avant
+     * d'appuyer : `End` ou une lettre dans « Message » l'y laissent, et Entrée sans ref qui suit se
+     * juge sur la zone. Mais Tab et Maj+Tab le font passer à un autre élément, une flèche dans un
+     * groupe de boutons radio ou dans un menu aussi, Échap ou Entrée sur un bouton qui ouvre un
+     * dialogue de même, et la page peut le déplacer sur n'importe quelle touche : aucune liste de
+     * touches ne le dit. L'ordinateur le vérifie donc après chaque appui, sur l'élément même
+     * (`holdsFocus`, agent-computer/src/focused-key.ts). Sinon la marque reste où elle était : sur un
+     * élément qui fait vérifier le focus, la touche suivante est refusée plutôt que pressée ailleurs.
+     * Un ordinateur d'avant #837 ne le dit pas, et la marque reste aussi.
+     */
+    if (focusOn && (toolName === "computer_type" || focusKept))
+      await noteFocus(seatText(seat), focusOn);
     return withElement(result);
+  }
+
+  /**
+   * Escouade (#834, #841) : note le focus sur l'élément d'une frappe ou d'une touche par ref faite
+   * (`moveFocus`), et le focus du siège est de nouveau connu, même s'il avait été perdu avant elle
+   * (`focusLost`) : l'ordinateur fait les actions dans l'ordre d'arrivée, et celle-ci est la
+   * dernière.
+   *
+   * Si la base ne répond pas, la marque d'avant reste, et le focus est perdu : la touche sans ref
+   * qui suit est refusée jusqu'au prochain instantané. L'action, faite, rend tout de même son
+   * résultat. Une erreur ici ferait lire au collègue IA qu'une frappe faite a échoué, et une frappe
+   * avec Entrée qu'il recommencerait enverrait deux fois.
+   */
+  async function noteFocus(
+    seatKey: string,
+    focus: { snapshotId: number; session?: string; ref: string },
+  ): Promise<void> {
+    try {
+      await snapshots.moveFocus(seatKey, focus);
+      focusLost.delete(seatKey);
+    } catch (error) {
+      focusLost.set(seatKey, ++focusClock);
+      console.error(
+        JSON.stringify({
+          type: "computer-focus-note-failed",
+          note: "A typing or key press was done, but where it left the focus could not be saved. Until the next snapshot, Enter or Space without a ref on this computer is refused.",
+          error: String(error),
+        }),
+      );
+    }
   }
 
   /** A stop of one seat. See `seatIsComputer`. */
@@ -1477,6 +1986,9 @@ export function createComputerGateway(
            * not that the form was sent.
            */
           ...(input.submit ? { key: "Enter" } : {}),
+          // Escouade (#721) : pour la porte, quand aucune conversation ne porte l'appel du modèle.
+          text: input.text,
+          ...(input.submit ? { submit: true as const } : {}),
           ...(signal ? { signal } : {}),
         },
         (address) =>
@@ -1502,8 +2014,22 @@ export function createComputerGateway(
           key: input.key,
           ...(signal ? { signal } : {}),
         },
-        (address) =>
-          post<ActionResult>(seat, "/key", input, signal, undefined, address),
+        /*
+         * Escouade (#815) : une touche sans ref jugée sur l'élément qui avait le focus porte cet
+         * élément et son instantané. L'ordinateur la refuse comme périmée s'il n'a plus le focus, au
+         * lieu de presser un autre élément que celui que la carte a montré.
+         */
+        (address, focus) =>
+          post<ActionResult>(
+            seat,
+            "/key",
+            focus
+              ? { ...input, focused: focus.ref, snapshotId: focus.snapshotId }
+              : input,
+            signal,
+            undefined,
+            address,
+          ),
       );
     },
 
@@ -1614,6 +2140,42 @@ export function createComputerGateway(
       );
     },
 
+    async saveFileToComputer(seat, actor, name, bytes) {
+      if (bytes.byteLength > MAX_COMPUTER_FILE_BYTES)
+        throw new Error("Le fichier dépasse la limite du poste.");
+      const extension = /\.([a-z0-9]{1,10})$/i.exec(name)?.[1]?.toLowerCase();
+      const path = `import-${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
+      const expected = createHash("sha256").update(bytes).digest("hex");
+      return govern(
+        "computer_write_file",
+        seat,
+        actor,
+        { filePath: path },
+        async () => {
+          const receipt = await transport.call<{
+            size: number;
+            sha256: string;
+          }>(
+            at(seat, await locate(seat)),
+            addressOf(seat),
+            `/files/write?path=${path}`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/octet-stream",
+                "content-length": String(bytes.byteLength),
+              },
+              body: new Blob([Buffer.from(bytes)]),
+            },
+          );
+          if (receipt?.size !== bytes.byteLength || receipt.sha256 !== expected)
+            throw new Error("Le poste n'a pas confirmé les octets du fichier.");
+          return { path, size: receipt.size, sha256: expected };
+        },
+        "déjà vérifiée par le connecteur",
+      );
+    },
+
     writeFile(seat: ComputerSeat, actor: ActionActor, input: WriteFileInput) {
       return govern(
         "computer_write_file",
@@ -1669,14 +2231,14 @@ export function describeFile(path: string): {
  *
  * `\n` and `\r` are Enter too. `key` is free text, and Playwright's keyboard layout names both as
  * aliases of Enter, so a press of either submits the form exactly as Enter does.
+ *
+ * Escouade (#978) : les noms d'Entrée et d'Espace de `shared/touches.ts`, les mêmes que lisent la
+ * porte des validations et la liste déroulante ouverte de l'ordinateur. `activatingKey`
+ * (audit-filters.ts) les recopie en SQL.
  */
-const ACTIVATING_KEYS = new Set([
-  "Enter",
-  "NumpadEnter",
-  "\n",
-  "\r",
-  "Space",
-  " ",
+const ACTIVATING_KEYS: ReadonlySet<string> = new Set([
+  ...ENTER_NAMES,
+  ...SPACE_NAMES,
 ]);
 
 /**
@@ -1688,17 +2250,58 @@ const ACTIVATING_KEYS = new Set([
  * message. Matched as written, all of them were `type`, and a rule on `intent == "activate"` let them
  * through. Split the way Playwright splits it: on `+`, except that a `+` with nothing before it is the
  * plus key itself (`Shift++`).
+ *
+ * Escouade (#978) : coupée par `keyParts` (`shared/touches.ts`), comme la porte des validations la
+ * coupe. Une touche qui finit sur « + » (`Shift+`) garde sa partie d'avant, comme avant.
  */
 function mainKey(key: string): string {
-  let building = "";
-  let last = "";
-  for (const char of key) {
-    if (char === "+" && building) {
-      last = building;
-      building = "";
-    } else building += char;
+  const parts = keyParts(key);
+  return parts.at(-1) || (parts.at(-2) ?? "");
+}
+
+/**
+ * Escouade (#815) : l'élément sur lequel une touche sans ref a été jugée, et l'instantané d'où il
+ * vient. L'ordinateur reçoit les deux avec la touche (`focused`, `snapshotId`).
+ */
+type FocusCitation = { ref: string; snapshotId: number };
+
+/**
+ * Escouade (#841) : ce que lit le collègue IA quand une touche sans ref qui presserait l'élément au
+ * focus est refusée, parce qu'une frappe ou une touche par ref en échec a pu le déplacer.
+ */
+export const FOCUS_UNKNOWN =
+  "An earlier typing or key press on this computer failed after it may have reached the page, so which element has the focus is not known, and this key was not pressed. Take a fresh snapshot, or press the key with the ref of the element it is meant for.";
+
+/**
+ * Escouade (#837) : la réponse de l'ordinateur sans `focusKept`, et ce qu'il disait. Seule une touche
+ * par ref le porte : `true` quand l'élément avait encore le focus après l'appui.
+ */
+function withoutFocusKept<T>(output: T): { result: T; focusKept: boolean } {
+  if (!output || typeof output !== "object" || !("focusKept" in output))
+    return { result: output, focusKept: false };
+  const { focusKept, ...result } = output as T & { focusKept?: unknown };
+  return { result: result as T, focusKept: focusKept === true };
+}
+
+/**
+ * Escouade (#815) : la ref du seul élément que l'instantané gardé dit avoir le focus (`focused`,
+ * relevé par l'ordinateur à partir de la marque `[active]` de Playwright), ou rien. Un ordinateur
+ * d'avant #815 ne le relève pas, un instantané où le focus est hors des éléments listés (la page
+ * elle-même, un texte) n'en marque aucun, et deux éléments marqués ne disent pas lequel la touche
+ * presserait.
+ *
+ * Escouade (#834) : ou le champ que le collègue IA vient de remplir par sa ref, que la passerelle a
+ * noté dans l'instantané gardé à la place de la marque relevée (`moveFocus`, dans `govern`).
+ */
+function focusedIn(stored: StoredSnapshot | undefined): string | undefined {
+  if (!stored) return undefined;
+  let found: string | undefined;
+  for (const [ref, element] of stored.elements) {
+    if (element.focused !== true) continue;
+    if (found !== undefined) return undefined;
+    found = ref;
   }
-  return building || last;
+  return found;
 }
 
 /**
@@ -1780,6 +2383,11 @@ type ActionRow = {
   actor: ActionActor;
   element: SnapshotElement | undefined;
   ref: string | undefined;
+  /**
+   * Escouade (#826) : vrai pour une touche sans ref jugée sur l'élément qui avait le focus. `ref` et
+   * `element` sont alors les siens : la touche ne citait aucune ref.
+   */
+  focused?: true;
   /** Which key, for a keypress. Recorded because a keypress can act without naming a button. */
   key?: string | undefined;
   filePath: string | undefined;
@@ -1795,8 +2403,21 @@ type ActionRow = {
    * Set when the policy allowed the action and it was refused anyway: by the person, who denied it
    * when asked, or by the approval gate (an equivalent action denied earlier, or one already
    * waiting). `reason` is the sentence the Bot was told.
+   *
+   * Escouade (#482) : `secret_hidden_on_card`, un envoi reconnu refusé avant la porte, parce que sa
+   * carte en masquerait un secret ; le code est celui d'un envoi par application connectée (#232).
+   * Puis toute frappe (#721), toute navigation et toute commande (#794).
+   * Escouade (#485) : `cut_on_card`, un envoi reconnu refusé avant la porte, parce que sa carte n'en
+   * montrerait pas tout (plus d'éléments ou de niveaux d'imbrication qu'elle n'en montre).
    */
-  refusal?: { kind: "person_declined" | "approval"; reason: string };
+  refusal?: {
+    kind:
+      | "person_declined"
+      | "approval"
+      | "secret_hidden_on_card"
+      | "cut_on_card";
+    reason: string;
+  };
   /** One id for the attempt row and the failure or stop row that follows it, so the two read as one action. */
   attempt?: string;
 };
@@ -1837,6 +2458,8 @@ function auditRow(entry: ActionRow): AuditEventInput {
       actor: entry.actor.id,
       page: entry.pageUrl,
       ref: entry.ref ?? null,
+      // Escouade (#826) : la ref et l'élément de cette ligne sont ceux qui avaient le focus.
+      ...(entry.focused ? { focused: true } : {}),
       /*
        * The key, where there is one. A keypress can submit a form from inside a text field, so the
        * element it was aimed at is not always the thing it acted on. Without the key, the trail
@@ -1852,6 +2475,9 @@ function auditRow(entry: ActionRow): AuditEventInput {
        * The opposite call from the file body above, deliberately. A command IS the action, so a
        * trail recording that a Bot "ran something" answers nothing anyone would ask it. Its output
        * is the file body of this pair, and stays out.
+       *
+       * Escouade (#794) : sauf ce que sa carte masquerait, masqué ici de même (`subjectOf`). Une
+       * commande qui en porte est refusée avant de partir : celle qui a été lancée est en entier.
        */
       ...(entry.command ? { command: entry.command } : {}),
       /*
@@ -1874,10 +2500,20 @@ function auditRow(entry: ActionRow): AuditEventInput {
         : entry.ref
           ? "not in the current snapshot"
           : undefined,
-      ...(entry.failure ? { failure: entry.failure } : {}),
+      /*
+       * Escouade (#818) : le message d'erreur de l'ordinateur et la raison d'un refus, tels qu'une
+       * carte de validation les montrerait, secret masqué (`messageAuRegistre`), comme la page et la
+       * commande de la même ligne (`subjectOf`). Une navigation qui échoue cite souvent son adresse,
+       * et une commande son texte. Une phrase du produit (`SECRET_HIDDEN_ON_CARD`) reste telle
+       * quelle. Seule la ligne change : le collègue IA reçoit l'erreur entière.
+       */
+      ...(entry.failure ? { failure: messageAuRegistre(entry.failure) } : {}),
       ...(entry.attempt ? { attempt: entry.attempt } : {}),
       ...(entry.refusal
-        ? { refusal: entry.refusal.kind, reason: entry.refusal.reason }
+        ? {
+            refusal: entry.refusal.kind,
+            reason: messageAuRegistre(entry.refusal.reason),
+          }
         : {}),
       /*
        * The policy's decision, as it was made. A refusal by the person or the gate leaves `allowed`

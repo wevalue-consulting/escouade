@@ -21,6 +21,7 @@
 import { PUT_TO } from "@openbot/shared/handoff-markers";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   type AuditEventInput,
   type AuditInitiator,
@@ -28,6 +29,8 @@ import {
   recordAuditEvent,
 } from "../audit";
 import type { RunAssertion } from "./callback-token";
+import { texteDeLaQuestionAuRegistre } from "./meme-personne";
+import { sourceThreadId } from "./source-thread";
 
 /** What the model is offered. One name, so a transcript can find every escalation by searching. */
 export const ESCALATE_TOOL = "ask_person";
@@ -47,9 +50,18 @@ export type EscalationRoute = (input: {
   actorId: string;
   botId: string;
   threadId?: string;
+  sourceThreadId?: string;
   runId: string;
   /** Preserved for a durable question routed from an unattended routine or delegated run. */
   initiator?: AuditInitiator;
+  /**
+   * Escouade (#698) : le bail signé du relais que sert ce run, quand la question vient d'un collègue
+   * IA appelé en relais. L'autorisation du run l'a vérifié avant l'outil
+   * (`authoriseCoordinationRun`, `handoff-tool.ts`) : la route cherche avec lui la conversation du
+   * fil que sert le relais, comme l'autorisation l'a trouvée. Il ne vaut que le temps du relais et
+   * n'est jamais enregistré avec la question.
+   */
+  handoff?: RunAssertion["handoff"];
   question: string;
   why?: string;
   /** The decisions inside the question, one or several, when the Bot sent them as parts. */
@@ -224,9 +236,21 @@ export function escalationTool(options: {
    * ni ses décisions (`parts`), que cette longueur compte aussi ({@link partsText}).
    */
   readByOthers?: true;
+  /**
+   * Escouade (#771) : une instance à services (`OPENBOT_SERVICES` en déclare au moins un). Les
+   * lignes d'une question n'y gardent jamais son texte, même quand seule la personne de la
+   * conversation la lit : la longueur, comme lue par d'autres (`texteDeLaQuestionAuRegistre`).
+   * Absent : l'instance n'a pas de services.
+   */
+  servicesEnabled?: boolean;
 }): GrantedTool {
   const { from, route, auditStore, privateShareApproval, readByOthers } =
     options;
+  /** Escouade (#771) : la règle des relais, appliquée à la question (`meme-personne.ts`). */
+  const texteGarde = texteDeLaQuestionAuRegistre(
+    readByOthers !== true,
+    options.servicesEnabled === true,
+  );
 
   return {
     name: ESCALATE_TOOL,
@@ -235,6 +259,15 @@ export function escalationTool(options: {
      * The closed test the prompt's asking section gives, in the same words. This used to say
      * "Prefer this to guessing" and was offered on every run, which pulled a routine with nobody
      * watching toward questions instead of a delivered answer with its assumptions said.
+     *
+     * Escouade (#610) : LA LIMITE DE LA CARTE, DITE AU MODÈLE. Lue par d'autres personnes que le
+     * propriétaire, dans un groupe, la question passe avec son pourquoi et ses décisions par la carte
+     * du partage privé, qui en montre `APPROVAL_PREVIEW_CHARS` ensemble ; au-delà, elle est refusée
+     * avant la carte (#217). Le schéma des `parts` en accepte bien plus (six décisions de 40, 500 et
+     * six fois 120 caractères). La limite est dite ici plutôt que bornée par le schéma : des
+     * arguments que le schéma refuse, le contrôle ne lit plus les décisions (`partsShared`), et il
+     * ouvrirait une carte pour la question seule, que l'outil refuserait ensuite ; et le schéma
+     * bornerait aussi la question posée à la seule personne, qu'aucune carte ne montre.
      */
     description:
       "Put a question to a person only when you cannot go on without them: a wrong guess would " +
@@ -245,7 +278,10 @@ export function escalationTool(options: {
       "need and why, then stop and wait for their answer. Put each decision in `parts`, one " +
       "entry each: one decision is a single entry, and several are separate entries rather than " +
       "numbered inside one sentence. `options` is optional: give it when you can name the likely " +
-      "answers, and leave it out when the person types the answer, such as a city, a name or a date.",
+      "answers, and leave it out when the person types the answer, such as a city, a name or a " +
+      `date. Keep the question, its why and its decisions to ${APPROVAL_PREVIEW_CHARS} characters ` +
+      "or fewer in all: where other people read the conversation, a longer question can be " +
+      "refused before anybody sees it, because the card it is approved on shows no more.",
     parameters,
     execute: async (args: unknown) => {
       const parsed = parameters.safeParse(args);
@@ -297,13 +333,19 @@ export function escalationTool(options: {
       let thrown: string | undefined;
       let outcome: { reached: string } | { refusal: string };
       const parts = parsed.data.parts?.map(freeText);
+      const origin = from.sourceThreadId ?? sourceThreadId();
       try {
         outcome = await route({
           actorId: from.actorId,
           botId: from.botId,
           ...(from.threadId ? { threadId: from.threadId } : {}),
+          ...(origin && origin !== from.threadId
+            ? { sourceThreadId: origin }
+            : {}),
           runId: from.runId,
           ...(from.initiator ? { initiator: from.initiator } : {}),
+          // Escouade (#698) : la question d'un collègue IA appelé en relais garde le bail du relais.
+          ...(from.handoff ? { handoff: from.handoff } : {}),
           question,
           ...(parsed.data.why ? { why: parsed.data.why } : {}),
           ...(parts ? { parts } : {}),
@@ -350,10 +392,11 @@ export function escalationTool(options: {
                   reason: "private_share_send_failed",
                   approval: privateShareApproval,
                 }
-              : readByOthers
+              : !texteGarde
                 ? {
                     // Escouade (#560) : lue par d'autres personnes, la question reste hors du registre.
                     // Escouade (#585) : ses décisions (`parts`) aussi, comptées dans sa longueur.
+                    // Escouade (#771) : sur une instance à services, même lue de sa seule personne.
                     bot: from.botId,
                     run: from.runId,
                     ...("reached" in outcome
@@ -380,9 +423,10 @@ export function escalationTool(options: {
                     ...(thrown ? { failure: thrown } : {}),
                     /*
                      * Escouade (#587) : la règle de #560 garde ici la question, que seule la
-                     * personne de la conversation lit, et la ligne le dit. Qui lisait la question
-                     * ne se retrouve pas après coup : à la lecture, une question sans cette marque
-                     * est retirée (`audit-partage-prive.ts`).
+                     * personne de la conversation lit, sur une instance sans services (#771), et
+                     * la ligne le dit. Qui lisait la question ne se retrouve pas après coup : à la
+                     * lecture, une question sans cette marque est retirée
+                     * (`audit-partage-prive.ts`).
                      */
                     ownerOnly: true,
                   },

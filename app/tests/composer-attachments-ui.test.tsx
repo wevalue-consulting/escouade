@@ -14,7 +14,9 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
+import { chip } from "prompt-area/helpers";
 import { Composer } from "@/components/channels/composer/composer";
+import { carryFollowUp } from "@/lib/channels/follow-up";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -120,6 +122,57 @@ async function uploaded(
     );
   });
 }
+
+test("une conversation propose le compte rendu selon le type vérifié par le serveur", async () => {
+  for (const [mime, offered] of [
+    ["text/vtt", true],
+    ["text/plain", false],
+  ] as const) {
+    serverSniffs(mime);
+    const view = render(<Composer channelId="channel-1" compact />);
+    const file = new File(["exemple"], "conseil.vtt", { type: "text/plain" });
+    drop(view.container.querySelector("form")!, [file]);
+    await uploaded(view, file.name);
+    const button = view.queryByRole("button", {
+      name: "Draft meeting minutes",
+    });
+    expect(Boolean(button)).toBe(offered);
+    view.unmount();
+  }
+});
+
+test("la demande de compte rendu conserve le collègue IA mentionné", async () => {
+  const agent = { id: "nora", name: "Nora", avatarSeed: "nora" };
+  carryFollowUp(
+    "/channel/channel-1",
+    [chip({ trigger: "@", value: agent.id, displayText: agent.name })],
+    () => {},
+  );
+  serverSniffs("application/x-subrip");
+  const recipients: (string | null)[] = [];
+  const view = render(
+    <Composer
+      channelId="channel-1"
+      agents={[agent]}
+      compact
+      onSubmit={(draft) => {
+        recipients.push(draft.agentId);
+      }}
+    />,
+  );
+  const file = new File(["exemple"], "conseil.srt", { type: "text/plain" });
+  drop(view.container.querySelector("form")!, [file]);
+  await uploaded(view, file.name);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Draft meeting minutes" }),
+  );
+  expect(recipients).toEqual([]);
+  expect(view.getByRole("textbox").textContent).toContain(
+    "Draft the meeting minutes",
+  );
+  fireEvent.click(view.getByLabelText("Send message"));
+  await waitFor(() => expect(recipients).toEqual(["nora"]));
+});
 
 test("a composer with a channel offers a file picker behind the plus button", () => {
   const { getByLabelText } = render(

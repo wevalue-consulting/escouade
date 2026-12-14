@@ -164,6 +164,7 @@ test("un relais entre Bots mis en pause s'arrête avec la raison de la pause et 
   const pause = new AbortController();
   const started = WorkingAgent.started;
   const hop = createHandoffDelivery({
+    ecart: async () => null,
     admission: async () => pause.signal,
     agentFor: async () => new WorkingAgent(),
     history: async () => [],

@@ -1,6 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { sessionCheckOnRefusal } from "@/lib/client";
+import { groupKeys } from "@/lib/groups";
 import { noticeChannelEvent } from "@/lib/notifications/reply-notice";
 import { socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import {
@@ -8,7 +10,9 @@ import {
   type ChannelPage,
   type ChannelSummary,
   type ChannelWork,
+  type ColleagueRow,
   channelKeys,
+  rereadColleagues,
 } from "./queries";
 
 /**
@@ -120,6 +124,10 @@ export type ChannelActivityEvent = {
    * held is ignored. See `newerWork`.
    */
   workAt?: string;
+  /** Escouade (#427) : la file des messages en attente de cette personne a changé. */
+  queue?: true;
+  /** Escouade (#429) : un collègue IA a posé une réaction sur un message de cette personne. */
+  reactions?: true;
 };
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -306,6 +314,144 @@ export function applyChannelWork(
   };
 }
 
+export function followChannelWork(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  if (activity.work === undefined) return;
+  const key = channelKeys.detail(activity.channelId);
+  // #1111 : même une mise à jour à l’identique repasse la requête en
+  // succès. Seule une lecture autorisée peut rouvrir le fil et sa file.
+  if (queryClient.getQueryState(key)?.status !== "success") return;
+  queryClient.setQueryData(key, (channel: AgentChannel | undefined) =>
+    applyChannelWork(channel, activity),
+  );
+}
+
+/**
+ * Escouade (#505) : ce qu'un évènement fait à la liste des sujets d'un collègue IA.
+ *
+ * Le même patch que la barre (`applyChannelEvent`). Un sujet que la liste ne tient pas est nouveau,
+ * ou d'un autre collègue IA, ou d'un groupe : la liste n'est relue que si la barre le dit de ce
+ * collègue IA seul, ou ne le connaît pas non plus. Sans quoi chaque message d'un autre collègue IA la
+ * ferait relire.
+ */
+export function subjectListAfter(
+  data: ChannelCache | undefined,
+  activity: ChannelActivityEvent,
+  roster: ChannelCache | undefined,
+  agentId: unknown,
+): ChannelCache | undefined | "refetch" {
+  if (!data) return data;
+  const patched = applyChannelEvent(data, activity);
+  if (patched !== "unknown") return patched;
+  const row = roster?.pages
+    .flatMap((page) => page.channels)
+    .find((channel) => channel.id === activity.channelId);
+  if (!row) return "refetch";
+  return row.agentIds.length === 1 && row.agentIds[0] === agentId
+    ? "refetch"
+    : data;
+}
+
+/**
+ * Escouade (#505) : ce qu'un évènement fait aux écrans d'un sujet, une fois la barre patchée.
+ *
+ * Les listes de sujets ouvertes suivent les mêmes évènements ({@link subjectListAfter}). Un nom, ou
+ * des premiers mots, change le titre que l'en-tête de la conversation écrit après le nom du collègue
+ * IA : sa lecture par id est relue, et seulement elle.
+ */
+export function followSubjects(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  const roster = queryClient.getQueryData<ChannelCache>(channelKeys.list());
+  for (const [key, data] of queryClient.getQueriesData<ChannelCache>({
+    queryKey: channelKeys.subjectLists(),
+  })) {
+    const fate = subjectListAfter(data, activity, roster, key[3]);
+    if (fate === "refetch")
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+    else if (fate !== data) queryClient.setQueryData(key, fate);
+  }
+  if (activity.summary !== undefined || activity.opening !== undefined)
+    void queryClient.invalidateQueries({
+      queryKey: channelKeys.detail(activity.channelId),
+      exact: true,
+    });
+}
+
+/**
+ * Escouade (#506, spec 15 §3) : ce qu'un évènement fait à la barre de gauche.
+ *
+ * L'évènement ne dit pas de quel collègue IA est la conversation : la ligne par collègue IA est
+ * relue à chaque évènement, sauf celui de la file, qui ne change rien à la barre. Elle porte le
+ * travail, l'attente, les non-lus et le dernier message de tous les sujets, que le serveur calcule.
+ *
+ * La section **Groupes** est patchée comme la barre d'avant (`applyChannelEvent`). Un groupe qu'elle
+ * ne tient pas, au-delà de ses pages ou nouveau, la fait relire, sur un message ou une épingle
+ * seulement ; pas pour un sujet connu, qui n'est pas un groupe : sans quoi chaque message d'un sujet
+ * la ferait relire.
+ */
+export function followBar(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  // Même pendant sa première lecture, que l'évènement a pu manquer.
+  void rereadColleagues(queryClient);
+  queryClient.setQueryData(
+    channelKeys.groups(),
+    (data: ChannelCache | undefined) => {
+      if (!data) return data;
+      const patched = applyChannelEvent(data, activity);
+      if (patched !== "unknown") return patched;
+      if (
+        (activity.lastMessageAt !== null || activity.pinned !== undefined) &&
+        !knownSubject(queryClient, activity.channelId)
+      )
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.groups(),
+          exact: true,
+        });
+      return data;
+    },
+  );
+}
+
+/**
+ * Escouade (#506) : une conversation que le navigateur sait être un sujet, avec un collègue IA seul :
+ * le sujet en cours ou un non-lu d'une ligne de la barre, une ligne d'une liste de sujets ou de la
+ * liste des conversations.
+ */
+export function knownSubject(
+  queryClient: QueryClient,
+  channelId: string,
+): boolean {
+  const rows = queryClient.getQueryData<ColleagueRow[]>(
+    channelKeys.colleagues(),
+  );
+  if (
+    rows?.some(
+      (row) =>
+        row.currentChannelId === channelId || row.unread.includes(channelId),
+    )
+  )
+    return true;
+  const caches = [
+    queryClient.getQueryData<ChannelCache>(channelKeys.list()),
+    ...queryClient
+      .getQueriesData<ChannelCache>({ queryKey: channelKeys.subjectLists() })
+      .map(([, data]) => data),
+  ];
+  return caches.some((data) =>
+    data?.pages.some((page) =>
+      page.channels.some(
+        (channel) => channel.id === channelId && channel.agentIds.length === 1,
+      ),
+    ),
+  );
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -323,15 +469,32 @@ export function useChannelEvents() {
     let retryDelay = FIRST_RETRY_MS;
     let stopped = false;
 
+    const recover = () => {
+      // Recover events missed while the socket was disconnected.
+      void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+      // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
+      void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
+      // Escouade (#429) : et les réactions posées pendant la coupure.
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.allReactions(),
+      });
+      // #1273. Le fil partagé a sa propre lecture, distincte de la barre.
+      // Au repos il ne se relit plus, même si deux réponses ont été manquées.
+      void queryClient.invalidateQueries({
+        queryKey: groupKeys.details(),
+        type: "active",
+      });
+    };
+
     const connect = () => {
       if (stopped) return;
+      const check = sessionCheckOnRefusal();
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
         retryDelay = FIRST_RETRY_MS;
-        // Recover events missed while the socket was disconnected.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+        recover();
       };
 
       socket.onmessage = (message) => {
@@ -341,17 +504,34 @@ export function useChannelEvents() {
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
-          void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.details(),
-          });
+          recover();
           return;
         }
 
         const activity = parsed;
+        /*
+         * Escouade (#429) : un collègue IA a réagi à un message de la personne. Un signal sans
+         * contenu, comme celui de la file : les réactions sont relues, et rien d'autre ne bouge.
+         */
+        if (activity.reactions) {
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.reactions(activity.channelId),
+          });
+          return;
+        }
+        /*
+         * Escouade (#427) : la file de la personne a changé, sur cet onglet, un autre ou un autre
+         * appareil. Un signal sans contenu : la file est relue, et rien d'autre ne bouge. Un tour qui
+         * commence ou finit change aussi ce que la file dit du travail en cours.
+         */
+        if (activity.queue || activity.busy !== undefined)
+          void queryClient.invalidateQueries({
+            queryKey: channelKeys.queue(activity.channelId),
+          });
+        if (activity.queue) return;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
         /*
@@ -368,13 +548,21 @@ export function useChannelEvents() {
             if (!data) return data;
             const patched = applyChannelEvent(data, activity);
             if (patched !== "unknown") return patched;
-            // An unknown channel id means the roster is stale; refetch rather than patch.
+            /*
+             * An unknown channel id means the roster is stale; refetch rather than patch. Escouade
+             * (#506) : la liste seule ; la barre et les listes de sujets suivent l'évènement d'elles-mêmes
+             * (`followBar`, `followSubjects`), et la recherche ouverte n'a pas à se relire.
+             */
             void queryClient.invalidateQueries({
               queryKey: channelKeys.list(),
+              exact: true,
             });
             return data;
           },
         );
+
+        followSubjects(queryClient, activity);
+        followBar(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {
@@ -384,13 +572,7 @@ export function useChannelEvents() {
           });
         });
 
-        if (activity.work !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyChannelWork(channel, activity),
-          );
-        }
+        followChannelWork(queryClient, activity);
 
         /*
          * Escouade (#86) : un travail vient de s'arrêter, et une validation l'a peut-être arrêté. La
@@ -403,6 +585,14 @@ export function useChannelEvents() {
           (activity.busy !== true && activity.work?.length === 0)
         ) {
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+          /*
+           * Escouade (#506) : et encore une fois après la relecture de la barre, que `followBar` vient
+           * de lancer : la ligne du collègue IA dit « a fini » quand la boîte a été relue après la fin
+           * de son travail, et la première relecture a pu revenir avant la barre.
+           */
+          void rereadColleagues(queryClient).then(() =>
+            queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+          );
         }
 
         /*
@@ -428,8 +618,9 @@ export function useChannelEvents() {
       };
 
       // WebSocket needs explicit reconnect handling.
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (stopped) return;
+        if (event.code === 4401) check?.();
         retryTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
       };

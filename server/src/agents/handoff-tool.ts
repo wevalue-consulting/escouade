@@ -37,6 +37,7 @@ import {
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
 import { REFUSAL_MARKER } from "../plugins/tools";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import type {
   CheckPrivateShare,
   PrivateShareInput,
@@ -364,8 +365,18 @@ export function handoffTool(options: {
          * demandé et l'accord, jamais la tâche ni ce que le bureau a levé (une requête peut porter
          * le contenu) ; un avis au propriétaire ; et une réponse au collègue IA. Hors d'un accord
          * pris, l'erreur remonte comme avant.
+         *
+         * Escouade (#549, question 6) : un relais que le registre n'a pas pu inscrire n'est pas parti.
+         * Le refus part au journal, et le collègue IA l'apprend par le résultat de l'outil, comme pour
+         * une relance (`bot.follow_up_scheduled`).
          */
-        if (!claimed || !privateShare) throw error;
+        const sansTrace = error instanceof TraceRefuseeError;
+        if (sansTrace) journaliserLeRefus(error);
+        if (!claimed || !privateShare) {
+          if (sansTrace)
+            return "That handoff was not sent: the audit trail couldn't record it, so nothing was handed over. Tell the person, and try again in a moment.";
+          throw error;
+        }
         // Escouade (#524, point 3) : « averti » seulement si l'avis est parti.
         return handoffLostAfterAccord(await lostClaim(privateShare, claimed));
       }
@@ -563,6 +574,8 @@ async function sharePermission(
     auditStore?: AuditStore;
     /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
     actionRetenue?: PrivateShareInput["actionRetenue"];
+    /** Escouade (#610) : une question, que le refus d'un texte trop long dit de raccourcir. */
+    question?: true;
   },
 ): Promise<string | { claimed?: { approvalId: string } }> {
   const continuation = currentApprovalContext();
@@ -574,6 +587,7 @@ async function sharePermission(
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
     ...(input.actionRetenue ? { actionRetenue: input.actionRetenue } : {}),
+    ...(input.question ? { question: true as const } : {}),
     /*
      * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
      * décision, une fois, par le magasin des validations. La reprise d'un refus ne relance pas cet
@@ -731,12 +745,19 @@ export function createCoordinationTools(options: {
   authoriseRun: (run: RunAssertion) => Promise<boolean>;
   approvalGate?: ApprovalGate;
   privateShare?: PrivateShareGate;
+  /**
+   * Escouade (#771) : une instance à services. La question que seule la personne de la conversation
+   * lit n'y garde au registre que sa longueur, comme celle que d'autres liraient. Absent : l'instance
+   * n'a pas de services.
+   */
+  servicesEnabled?: boolean;
 }) {
   const asking = (from: RunAssertion): GrantedTool => {
     const tool = escalationTool({
       from,
       route: options.route,
       auditStore: options.auditStore,
+      servicesEnabled: options.servicesEnabled === true,
     });
     const gate = options.privateShare;
     if (!gate?.questionAudience) return tool;
@@ -770,6 +791,12 @@ export function createCoordinationTools(options: {
               ...partsShared(args),
             ],
             refused: "That was not put to anybody",
+            /*
+             * Escouade (#610) : trop longue pour la carte, la question se repose plus courte, en
+             * une fois. Le refus d'une réponse de groupe trop longue invite à la découper, ce
+             * qu'une question ne doit pas faire (`QUESTION_TOO_LONG`, proactive/private-share.ts).
+             */
+            question: true,
             /*
              * Escouade (#409) : retenue par le partage privé, la question est un refus, comme un
              * relais (#399) : `agent.escalation_refused`, dans la vue « Refusés ». La ligne ne garde

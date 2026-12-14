@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
 import type { NavigationItem } from "@/lib/navigation";

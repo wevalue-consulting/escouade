@@ -46,7 +46,8 @@
  * l'aperçu de tous les arguments (`shownArgs`), pas seulement le texte que lit `shareTargetOf`. Un
  * appel dont un argument y serait coupé ou masqué est refusé de la même façon, raison `arguments`.
  * Dans une conversation de groupe, une réponse trop longue n'est pas à raccourcir : le refus invite
- * à l'envoyer en plusieurs messages plus courts, chacun montré en entier sur sa carte.
+ * à l'envoyer en plusieurs messages plus courts, chacun montré en entier sur sa carte. Escouade
+ * (#610) : une question (`ask_person`) trop longue, elle, se repose plus courte, en une fois.
  *
  * Escouade (#232, point 2, tranché le 7 décembre 2026) : UN SECRET EST REFUSÉ AVANT TOUTE RÈGLE. Un
  * texte, ou un argument d'un appel avec `gatedNext`, que l'aperçu masquerait est refusé avant même
@@ -59,6 +60,10 @@
  * answers the model with the message.
  */
 import { createHash } from "node:crypto";
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "@openbot/shared/approval-card-limits";
 import {
   PRIVATE_SHARE_ALREADY_SENT,
   PRIVATE_SHARE_MAYBE_SENT,
@@ -167,31 +172,46 @@ export const PRIVATE_SHARE_NOT_SHOWN_REASONS = {
 type NotShownWhy = keyof typeof PRIVATE_SHARE_NOT_SHOWN_REASONS;
 
 /**
+ * Escouade (#610) : ce que lit le collègue IA d'une question (`ask_person`) plus longue que la carte,
+ * dans un groupe comme ailleurs. Elle ne se découpe pas, à la différence d'une réponse (#232) : chaque
+ * morceau serait une question à part, et la même question reposée dans le même run avec d'autres
+ * décisions ne les ferait pas partir (la route la retrouve à sa clé et garde la première,
+ * agents/coordination-wiring.ts), alors que le collègue IA la croirait posée en entier. Le refus
+ * donne la limite, que la question, son pourquoi et ses décisions partagent, et demande de la reposer
+ * plus courte, une fois. La description de l'outil donne la même limite (`escalationTool`).
+ */
+export const QUESTION_TOO_LONG = `Do not split it up: ask it again, once and shorter, so that the question, its why and its decisions together come to ${APPROVAL_PREVIEW_CHARS} characters or fewer, without any password, key or token. Keep only what the person needs to decide.`;
+
+/**
  * Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire.
  *
  * Escouade (#232) : dans une conversation de groupe, une réponse trop longue n'a pas à être
  * raccourcie. Le message invite à l'envoyer en plusieurs messages plus courts : chacun passe par ce
  * contrôle, ouvre sa carte et s'y montre en entier, et rien n'est perdu. Un secret masqué reste
  * refusé de la même façon partout : le découper ne le montrerait pas mieux.
+ *
+ * Escouade (#610) : une question trop longue, elle, se raccourcit ({@link QUESTION_TOO_LONG}), même
+ * dans un groupe. Le reste du message ne change pas.
  */
 function notShownWholeMessage(
   why: NotShownWhy,
   audience: ShareAudience,
   scope: string,
+  question?: true,
 ) {
   const because =
     why === "cut"
       ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
       : why === "masked"
         ? "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides"
-        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than 20 fields or list entries, anything nested more than 4 levels deep, or something that looks like a password, a key or a token)`;
+        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than ${APPROVAL_CARD_ENTRIES} fields or list entries, anything nested more than ${APPROVAL_CARD_DEPTH} levels deep, or something that looks like a password, a key or a token)`;
   const instead =
     why === "cut" && audience.kind === "group"
       ? `In a group conversation, do not shorten it: send it as several shorter messages instead, one part after another, each of ${APPROVAL_PREVIEW_CHARS} characters or fewer and without any password, key or token. Each message is put to the person on its own card and shown whole there, so nothing is lost. Tell the person why.`
       : why === "arguments"
-        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer, and nest nothing more than 4 levels deep. Tell the person why, and that they can share it themselves if they want to.`
+        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer, and nest nothing more than ${APPROVAL_CARD_DEPTH} levels deep. Tell the person why, and that they can share it themselves if they want to.`
         : `To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
-  return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${instead}`;
+  return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${why === "cut" && question ? QUESTION_TOO_LONG : instead}`;
 }
 
 export type ShareAudience = {
@@ -254,6 +274,13 @@ export type PrivateShareInput = {
    * reprise fasse partir le relais (`actionRetenue` des validations).
    */
   actionRetenue?: { approvalId: string; actionDigest: string };
+  /**
+   * Escouade (#610) : ce qui part est une question (`ask_person`, agents/handoff-tool.ts), pas une
+   * réponse. Plus longue que la carte, elle est refusée comme tout partage, et le refus lui demande
+   * de se reposer plus courte, sans l'inviter à se découper ({@link QUESTION_TOO_LONG}). Ni le
+   * contrôle, ni la carte, ni l'empreinte ne changent.
+   */
+  question?: true;
 };
 
 /**
@@ -606,6 +633,7 @@ export function createPrivateShareCheck(deps: {
           why,
           input.audience,
           maskSecretsInText(scope),
+          input.question,
         ),
         refusal: "not_shown_whole",
       };

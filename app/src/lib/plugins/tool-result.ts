@@ -1,9 +1,15 @@
 import {
   declinedByPerson,
+  doneByPerson,
   isMaybeRun,
   notSentAgain,
 } from "@openbot/shared/approval-outcomes";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
+
+// #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
+// Seul le reçu privé de la validation propose un lien vers l'événement.
+export const MICROSOFT_EVENT_TOOL = "mcp__microsoft-365__create_event";
 
 /**
  * What the server puts in front of a refused call's reason.
@@ -71,6 +77,38 @@ export function withoutUntrustedEnvelope(text: string): string {
     (_match, inner: string) =>
       inner.replace(/<\\\/untrusted_data/gi, "</untrusted_data"),
   );
+}
+
+/**
+ * #1044 : garder le statut du résultat original. Seule la consigne ajoutée
+ * par Escouade après l’enveloppe ou au refus de relance est pour le modèle.
+ */
+export function agendaForPerson(name: string, answer: string | undefined) {
+  if (
+    name !== "mcp__microsoft-365__list_events" ||
+    !answer?.endsWith(REPLI_AGENDA)
+  )
+    return undefined;
+
+  const verification = "Les créneaux restent à vérifier.";
+  const cause = answer.slice(0, -REPLI_AGENDA.length).trimEnd();
+  if (cause.startsWith(REFUSAL_MARKER)) {
+    const reason = cause.slice(REFUSAL_MARKER.length).trim();
+    return reason.endsWith(verification) ? reason : `${reason} ${verification}`;
+  }
+  const prefix = "The vendor reported an error:\n";
+  if (!cause.startsWith(prefix) || !cause.endsWith("</untrusted_data>"))
+    return undefined;
+  // Avec cette consigne, seul le 403 indique un refus. Tout autre statut
+  // a été reçu avant que le délai expire pendant la lecture du corps.
+  const message = withoutUntrustedEnvelope(cause.slice(prefix.length)).replace(
+    /^Microsoft 365 refused this request (?=\((\d{3})[,)])/,
+    (_match, status: string) =>
+      status === "403"
+        ? "Microsoft 365 a refusé la lecture de l'agenda "
+        : "Le délai de lecture de l'agenda Microsoft 365 est dépassé ",
+  );
+  return `${message}\n\n${verification}`;
 }
 
 /**
@@ -255,4 +293,14 @@ export function unfinishedOf(
    */
   if (notSentAgain(answer)) return "not-run";
   return answer.trimStart().startsWith("Not run:") ? "not-run" : undefined;
+}
+
+/**
+ * Escouade (#696) : une étape que la personne a faite elle-même, après l'avoir reprise sur sa carte.
+ * Sa réponse est la phrase de la reprise, écrite pour le collègue IA, en anglais, et rendue hors de
+ * l'enveloppe du contenu tiers (`vendorAnswer`, `server/src/plugins/tools.ts`) : l'étape la dit à
+ * la personne dans sa langue (`outcomeForPerson`) au lieu de la montrer telle quelle.
+ */
+export function doneByYou(answer: string | undefined): answer is string {
+  return answer !== undefined && doneByPerson(answer);
 }

@@ -63,7 +63,11 @@ function cardStartsHidden(container: HTMLElement): boolean {
   const row = container.querySelector('[data-message-id^="voice-chat:"]');
   const arriving = row?.querySelector('[data-slot="message-arriving"]');
   expect(arriving).not.toBeNull();
-  return /opacity:\s*0(?![.\d])/.test(arriving?.getAttribute("style") ?? "");
+  // Escouade (#536) : une ligne qui entre porte la classe de son entrée (`@starting-style`).
+  return (
+    arriving?.classList.contains("signature-enter") === true ||
+    arriving?.classList.contains("signature-spring") === true
+  );
 }
 
 test("a voice chat from before the conversation opened arrives at rest", () => {

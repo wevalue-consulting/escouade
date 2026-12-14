@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  // Le code et ses tests : l'étape « Types (Judilibre) » de la CI lance ce `tsc`.
+  "include": ["src", "tests"]
+}

@@ -9,6 +9,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import {
+  markConversationTab,
+  takeConversationTab,
+} from "@/lib/connections/conversation-tab";
 import { setLocale } from "@/lib/i18n";
 import { identityKeys } from "@/lib/identity/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -80,8 +84,10 @@ function renderScreen(search: string) {
 const searchOf = (router: TestRouter) => router.state.location.search;
 
 test("?connected=failed is said once and then dropped from the URL", async () => {
+  markConversationTab(window, "notion");
   const { view, router } = renderScreen("?connected=failed");
   await view.findByText(/Couldn't connect that account/);
+  expect(takeConversationTab()).toBeNull();
   await waitFor(() => expect(searchOf(router)).toEqual({}));
   // And the sentence survives the strip: the news is read once, not withdrawn.
   expect(view.queryByText(/Couldn't connect that account/)).not.toBeNull();

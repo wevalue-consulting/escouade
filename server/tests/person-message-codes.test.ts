@@ -34,6 +34,8 @@ const COVERED_DIRECTORIES = [
   "src/auth",
   "src/identity",
   "src/approvals",
+  // Escouade (#97) : l'écran Catalogue et l'installation d'une fiche.
+  "src/catalogue",
 ] as const;
 
 const SERVER = join(import.meta.dir, "..");

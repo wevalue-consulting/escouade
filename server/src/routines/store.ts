@@ -53,6 +53,7 @@ import {
   routineSweeps,
   routines,
 } from "../db/schema";
+import type { Inscription } from "../trace-obligatoire";
 import { describeCron, nextOccurrence, ScheduleRefusedError } from "./schedule";
 
 const SWEEP_ID = "routines";
@@ -231,7 +232,14 @@ export type RoutinePatch = Partial<{
 }>;
 
 export type RoutineStore = {
-  create(input: RoutineInput): Promise<Routine>;
+  /**
+   * Escouade (#549) : `inscrire`, ici et sur `update`, `setEnabled` et `startManualRun`, écrit la
+   * trace du changement dans sa transaction ; un refus du registre le défait (`trace-obligatoire.ts`).
+   */
+  create(
+    input: RoutineInput,
+    inscrire?: Inscription<Routine>,
+  ): Promise<Routine>;
   /**
    * The conversation work for this owner and Bot posts into, by the rule `create` follows: the one
    * named, when they share it; else the one the request was made in; else the only one they share.
@@ -247,6 +255,7 @@ export type RoutineStore = {
     ownerUserId: string,
     id: string,
     patch: RoutinePatch,
+    inscrire?: Inscription<Routine>,
   ): Promise<Routine>;
   remove(ownerUserId: string, id: string): Promise<void>;
   /**
@@ -259,12 +268,21 @@ export type RoutineStore = {
     routineId: string,
     goalId: string,
   ): Promise<boolean>;
-  setEnabled(ownerUserId: string, id: string, enabled: boolean): Promise<void>;
+  setEnabled(
+    ownerUserId: string,
+    id: string,
+    enabled: boolean,
+    inscrire?: Inscription<Routine>,
+  ): Promise<void>;
   /**
    * Run now (the page's Test): opens a run row for the owner's own enabled routine. Refused for a
    * paused routine and while another run of it is still open, so a double click is one run.
    */
-  startManualRun(ownerUserId: string, id: string): Promise<{ runId: string }>;
+  startManualRun(
+    ownerUserId: string,
+    id: string,
+    inscrire?: Inscription<{ runId: string }>,
+  ): Promise<{ runId: string }>;
   /** The owner's run history for one routine, newest first. */
   listRuns(
     ownerUserId: string,
@@ -747,6 +765,7 @@ export function createRoutineStore(database: Database): RoutineStore {
     ownerUserId: string,
     id: string,
     patch: RoutinePatch,
+    inscrire?: Inscription<Routine>,
   ): Promise<Routine> {
     const [row] = await withEnabledCapLock(ownerUserId, async (transaction) => {
       // A waiting update must derive its transition and schedule from the row that now holds the lock.
@@ -805,7 +824,7 @@ export function createRoutineStore(database: Database): RoutineStore {
       ) {
         throw new RoutineRefusedError(TOO_MANY_ENABLED);
       }
-      return await transaction
+      const updated = await transaction
         .update(routines)
         .set({
           ...values,
@@ -815,6 +834,8 @@ export function createRoutineStore(database: Database): RoutineStore {
         })
         .where(and(eq(routines.id, id), eq(routines.ownerUserId, ownerUserId)))
         .returning();
+      if (updated[0]) await inscrire?.(transaction, toRoutine(updated[0]));
+      return updated;
     });
     if (!row) throw new RoutineNotFoundError();
     return toRoutine(row);
@@ -842,7 +863,7 @@ export function createRoutineStore(database: Database): RoutineStore {
       return linked.length > 0;
     },
 
-    async create(input) {
+    async create(input, inscrire) {
       const instruction = validInstruction(input.instruction);
       const goal = await goalItRuns(
         input.ownerUserId,
@@ -872,7 +893,7 @@ export function createRoutineStore(database: Database): RoutineStore {
           ) {
             throw new RoutineRefusedError(TOO_MANY_ENABLED);
           }
-          return await transaction
+          const inserted = await transaction
             .insert(routines)
             .values({
               id: `routine_${crypto.randomUUID()}`,
@@ -887,6 +908,9 @@ export function createRoutineStore(database: Database): RoutineStore {
               nextRunAt,
             })
             .returning();
+          if (inserted[0])
+            await inscrire?.(transaction, toRoutine(inserted[0]));
+          return inserted;
         },
       );
       // An insert that returned nothing is not a missing routine, it is a broken database: loud
@@ -997,7 +1021,7 @@ export function createRoutineStore(database: Database): RoutineStore {
       if (deleted.length === 0) throw new RoutineNotFoundError();
     },
 
-    async startManualRun(ownerUserId, id) {
+    async startManualRun(ownerUserId, id, inscrire) {
       const routine = await loadOwned(ownerUserId, id);
       if (!routine.enabled)
         throw new RoutineRefusedError(
@@ -1028,6 +1052,7 @@ export function createRoutineStore(database: Database): RoutineStore {
         await transaction
           .insert(routineRuns)
           .values({ id: runId, routineId: id, source: "run_now" });
+        await inscrire?.(transaction, { runId });
         return { runId };
       });
     },
@@ -1049,10 +1074,10 @@ export function createRoutineStore(database: Database): RoutineStore {
         .limit(Math.min(Math.max(limit, 1), 100));
     },
 
-    async setEnabled(ownerUserId, id, enabled) {
+    async setEnabled(ownerUserId, id, enabled, inscrire) {
       // One field through the same path, so enabling re-checks the cap and recomputes the next run
       // rather than having a second, quieter version of those rules.
-      await update(ownerUserId, id, { enabled });
+      await update(ownerUserId, id, { enabled }, inscrire);
     },
 
     /* =========================================================================================

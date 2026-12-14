@@ -5,6 +5,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { setLocale } from "@/lib/i18n";
+import { GALERIE_EN_ANGLAIS } from "./galerie-anglais.fixture";
 
 /**
  * Escouade (#197, spec 11 question 2) : la galerie de composants montre ses exemples en français.
@@ -24,6 +25,9 @@ import { setLocale } from "@/lib/i18n";
  *   avant « € ») ;
  * - un identifiant (`id`, `type`, `basis`, un ton, l'état d'une décision), un nombre ou un texte
  *   sans lettre reste le même : c'est le même exemple, dans l'autre langue.
+ *
+ * #602 : l'anglais des 14 exemples est fixé mot pour mot par `galerie-anglais.fixture.ts`. Sans lui,
+ * l'anglais d'un graphique pouvait changer sans qu'aucun test échoue.
  */
 
 const GALERIE = join(import.meta.dir, "..", "src", "components", "gallery");
@@ -130,6 +134,13 @@ describe("la galerie de composants en français (#197)", () => {
     fr = await exemples("fr");
   });
   afterAll(() => setLocale("en"));
+
+  test("l'anglais des 14 exemples reste celui d'origine, mot pour mot (#602)", () => {
+    // Sans leurs fonctions (`respond`), qu'un exemple ne montre pas.
+    const anglais = JSON.parse(JSON.stringify(Object.fromEntries(en)));
+    expect(Object.keys(GALERIE_EN_ANGLAIS)).toHaveLength(14);
+    expect(anglais).toEqual(GALERIE_EN_ANGLAIS);
+  });
 
   test("chaque exemple est traduit, avec ses montants en euros, et reste le même exemple", () => {
     expect([...fr.keys()].sort()).toEqual([...en.keys()].sort());

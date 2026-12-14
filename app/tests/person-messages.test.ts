@@ -423,3 +423,20 @@ describe("la connexion, les comptes reliés et les validations (#196)", () => {
     ).rejects.toThrow("Authentication required.");
   });
 });
+
+/*
+ * #760 : « que » devant le nom du produit suit la règle commune (#557) : élidé devant une voyelle,
+ * gardé devant un h et une consonne.
+ */
+test("une réponse illisible de l'organisation élide « que » devant le nom du produit", () => {
+  setLocale("fr");
+  for (const [product, attendu] of [
+    ["Escouade", "une réponse qu'Escouade ne sait pas lire."],
+    ["Hublot", "une réponse que Hublot ne sait pas lire."],
+    ["Brigade", "une réponse que Brigade ne sait pas lire."],
+  ] as const) {
+    expect(
+      personMessage(personError("auth.organization_unreadable", { product })),
+    ).toBe(`Votre organisation a donné ${attendu} Réessayez.`);
+  }
+});

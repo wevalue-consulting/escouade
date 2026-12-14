@@ -15,6 +15,7 @@ import { t } from "@/lib/i18n";
 const SHORT_LABEL = 32;
 
 export function ToolLine({
+  face,
   icon,
   label,
   attempted,
@@ -28,6 +29,12 @@ export function ToolLine({
   bare,
   children,
 }: {
+  /**
+   * Escouade (#540) : qui fait l'étape, avant tout le reste et hors du scintillement : la tête d'un
+   * collègue IA consulté, qui dit son état par elle-même. Cachée aux lecteurs d'écran : le libellé le
+   * nomme.
+   */
+  face?: ReactNode;
   /** Drawn before the label, small and muted. A group of steps puts its kinds here. */
   icon?: ReactNode;
   /** What was done, in a couple of words: "Searched Slack", "Filled in", "Read the page". */
@@ -120,7 +127,18 @@ export function ToolLine({
     </span>
   );
 
-  if (!children) return <div className="my-1.5">{text}</div>;
+  const line = face ? (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+      <span aria-hidden="true" className="flex shrink-0 items-center">
+        {face}
+      </span>
+      {text}
+    </span>
+  ) : (
+    text
+  );
+
+  if (!children) return <div className="my-1.5">{line}</div>;
 
   return (
     <details className="tool-line my-1.5 min-w-0">
@@ -128,14 +146,16 @@ export function ToolLine({
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
-      <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
+      <summary
+        className={`flex cursor-pointer list-none gap-1.5 ${face ? "items-center" : "items-baseline"}`}
+      >
         <span
           aria-hidden
           className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
         >
           ▸
         </span>
-        {text}
+        {line}
       </summary>
       {/*
        * Headings are cut down to the size of the surrounding text. A tool result is markdown a

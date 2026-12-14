@@ -18,7 +18,7 @@
  */
 import { and, isNull, lt, sql } from "drizzle-orm";
 import { createDatabase, type Database } from "../src/db/client";
-import { attachments } from "../src/db/schema";
+import { attachments, queuedMessages } from "../src/db/schema";
 
 /** How long a staged attachment is kept, absent a CLI argument saying otherwise. */
 const DEFAULT_OLDER_THAN_HOURS = 24;
@@ -122,7 +122,16 @@ export async function cullStagedAttachments(
       .select({ id: attachments.id })
       .from(attachments)
       .where(
-        and(isNull(attachments.attachedAt), lt(attachments.createdAt, cutoff)),
+        and(
+          isNull(attachments.attachedAt),
+          lt(attachments.createdAt, cutoff),
+          /*
+           * Escouade (#427) : un message en attente tient ses pièces jointes. Elles ne sont pas
+           * encore envoyées, et peuvent attendre plus d'un jour (la personne décide après trois
+           * échecs du serveur) : sans cette condition, le message partirait sans ses fichiers.
+           */
+          sql`not exists (select 1 from ${queuedMessages} where ${queuedMessages.attachmentIds} @> jsonb_build_array(${attachments.id}::text))`,
+        ),
       )
       // Oldest first, so a sweep that is cut off has reclaimed the rows nobody could still want.
       .orderBy(attachments.createdAt)

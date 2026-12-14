@@ -31,6 +31,7 @@ import {
   type PluginsPage,
   pluginKeys,
 } from "@/lib/plugins/queries";
+import { dansLaLangue } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -778,3 +779,66 @@ test("Gmail's page names each tool as a person would, and says what each one doe
     "Replaces selected fields on an existing saved Google contact.",
   );
 });
+
+test("élision dans la description des actions et le nom accessible de leur recherche", () =>
+  dansLaLangue("fr", async () => {
+    const app = { ...gmailServer, id: "anne", title: "Anne" };
+    const view = draw(
+      "team",
+      [app],
+      "anne",
+      () => <PluginBotPage agentId="bot-1" pluginKey="anne" />,
+      [{ id: "bot-1", name: "Marc", hidden: false }],
+    );
+    expect(
+      await view.findByText(/Les actions d'Anne que Marc peut appeler\./),
+    ).toBeTruthy();
+    expect(
+      view.getByLabelText("Rechercher dans les actions d'Anne"),
+    ).toBeTruthy();
+  }));
+
+// #760 : « que » s'élide devant le nom du collègue IA, « de » devant celui de l'application.
+test("#760 : la description dit « Les actions de Marc qu'Élodie peut appeler »", () =>
+  dansLaLangue("fr", async () => {
+    const app = { ...gmailServer, id: "marc", title: "Marc" };
+    const view = draw(
+      "team",
+      [app],
+      "marc",
+      () => <PluginBotPage agentId="bot-1" pluginKey="marc" />,
+      [{ id: "bot-1", name: "Élodie", hidden: false }],
+    );
+    expect(
+      await view.findByText(/Les actions de Marc qu'Élodie peut appeler\./),
+    ).toBeTruthy();
+  }));
+
+// #760 : le compte d'équipe d'une application partagée, sur sa page d'administration.
+test("#760 : le compte d'équipe connecté se lit « en tant qu'Anne Martin »", () =>
+  dansLaLangue("fr", async () => {
+    connections = [
+      {
+        serverId: "composio-gmail",
+        holder: "deployment",
+        connected: true,
+        displayName: "Anne Martin",
+        scope: "",
+        connectedAt: "2026-11-07T00:00:00.000Z",
+        verified: true,
+        verifiedAt: "2026-11-07T00:00:00.000Z",
+      },
+    ];
+    const shared = {
+      ...gmailServer,
+      accountMode: "shared",
+    } as unknown as PluginServer;
+    const view = draw("team", [shared], "composio-gmail", () => (
+      <PluginPage administration pluginKey="composio-gmail" />
+    ));
+    await waitFor(() =>
+      expect(view.container.textContent).toContain(
+        "Connecté en tant qu'Anne Martin.",
+      ),
+    );
+  }));

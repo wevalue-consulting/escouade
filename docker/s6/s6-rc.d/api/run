@@ -3,4 +3,7 @@
 # computer that is still coming up.
 cd /app/server
 export HOME=/home/apiuser
+# Escouade (#994) : reposé ici, après l'environnement du conteneur, si bien qu'aucun `-e` ne le
+# rouvre. Bun le lit au lancement, pas dans le `process.env` qu'écrit sovereign-defaults.ts.
+export DO_NOT_TRACK=1
 exec s6-setuidgid apiuser /usr/local/bin/bun src/index.ts

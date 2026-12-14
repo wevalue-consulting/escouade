@@ -87,6 +87,11 @@ export function ApprovalSettings() {
   const teamRules = inbox.data?.teamRules ?? [];
   const canAdd = Boolean(inbox.data?.preferences) && !rulesOff;
   const saved = teamRules.length + everyBot.length;
+  // #1175 : ce décompte global ne rattache aucune carte à un fil. Il ne
+  // peut pas dépasser les 100 demandes que le serveur lit pour cette page.
+  const unavailable = inbox.isSuccess
+    ? (inbox.data.gristHistoryUnavailableCount ?? 0)
+    : 0;
 
   return (
     <>
@@ -117,7 +122,7 @@ export function ApprovalSettings() {
            * first sentence says so (Escouade, #213).
            */
           <>
-            {alwaysAsks(rulesOff)}{" "}
+            {alwaysAsks(rulesOff || inbox.data?.enabled === true)}{" "}
             {t(
               "Ils demandent aussi avant chaque modification ou commande dans un dossier de votre propre ordinateur.",
               "They also ask before every edit or command in a folder on your own computer.",
@@ -341,6 +346,26 @@ export function ApprovalSettings() {
               </Fragment>
             ))}
           </PageRows>
+        </PageSection>
+      ) : null}
+      {Number.isInteger(unavailable) &&
+      unavailable > 0 &&
+      unavailable <= 100 ? (
+        <PageSection
+          title={t("Historique des validations", "Approval history")}
+          description={t(
+            "Ancienne demande Grist, détails indisponibles",
+            "Earlier Grist request, details unavailable",
+          )}
+        >
+          {unavailable > 1 ? (
+            <p className="mt-1 text-muted-foreground text-sm">
+              {t(
+                `${unavailable} demandes concernées`,
+                `${unavailable} requests affected`,
+              )}
+            </p>
+          ) : null}
         </PageSection>
       ) : null}
     </>

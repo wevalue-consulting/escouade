@@ -16,16 +16,29 @@ import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
+  MAX_COMPUTER_FILE_BYTES,
+  type SaveFileToComputer,
+  saveDownloadedFile,
+} from "./fichier-ordinateur";
+import {
   commeLu,
+  luEnEntier,
   markdownLine,
   markdownLinkText,
   markdownText,
-  luEnEntier,
   messageDuReseau,
   PORTE_UNE_ADRESSE,
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import {
+  MAX_START_LINE,
+  readLines,
+  START_LINE_SCHEMA,
+  startLineOf,
+  textFileUnderExcelType,
+  textLinesNote,
+} from "./text-lines";
 
 /**
  * Google Drive, reached over its ordinary REST API instead of its MCP server.
@@ -147,12 +160,25 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell (a long one is read on from a sheet and cell with startSheet and startCell).",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
     inputSchema: {
       type: "object",
       properties: {
-        fileId: { type: "string", description: "The file's Drive id." },
+        fileId: { type: "string", description: "Identifiant du fichier." },
+        startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "save_file_to_computer",
+    description:
+      "Copie le fichier original sur l'ordinateur du collègue IA. Rend le chemin, la taille et l'empreinte SHA-256.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fileId: { type: "string", description: "Identifiant du fichier." },
       },
       required: ["fileId"],
     },
@@ -170,6 +196,7 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
 
@@ -579,8 +606,11 @@ export async function callTool(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  return await avecArret(connection.signal, "Google Drive", true, () =>
-    appeler(connection, toolName, args),
+  return await avecArret(
+    connection.signal,
+    "Google Drive",
+    toolName !== "save_file_to_computer",
+    () => appeler(connection, toolName, args),
   );
 }
 
@@ -640,11 +670,32 @@ async function appeler(
     );
   }
 
-  if (toolName === "read_file_content") {
+  const copier = toolName === "save_file_to_computer";
+  if (toolName === "read_file_content" || copier) {
+    if (copier && (!connection.actorId || !connection.saveFileToComputer)) {
+      return {
+        ...failure(
+          "La copie demande le compte de la personne et un ordinateur autorisé.",
+        ),
+        definitive: true,
+      };
+    }
     const fileId = stringArg("fileId");
-    if (!fileId) return failure("A file id is needed to read a file.");
-    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête.
-    const asked = sheetStartArgument(args);
+    if (!fileId)
+      return failure(
+        copier
+          ? "Indiquez l'identifiant du fichier à copier."
+          : "A file id is needed to read a file.",
+      );
+
+    const startLine = copier ? 1 : startLineOf(args.startLine);
+    if (startLine === null)
+      return failure(`startLine doit être un entier de 1 à ${MAX_START_LINE}.`);
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked = copier
+      ? ({ ok: true, start: undefined } as const)
+      : sheetStartArgument(args);
     if (!asked.ok) return failure(asked.message);
 
     /*
@@ -652,13 +703,17 @@ async function appeler(
      * bytes and must be exported; anything else is downloaded. Asking Drive rather than guessing from
      * the name means a mislabelled file still reads correctly.
      */
+    // La copie ne suit aucune redirection, ni pour les métadonnées ni pour l'original.
+    const redirect = copier ? "manual" : "follow";
     const metadata = await request(
       connection,
       `/files/${encodeURIComponent(fileId)}`,
       {
         ...SHARED_DRIVES,
-        fields: "id,name,mimeType,shortcutDetails(targetId,targetMimeType)",
+        fields:
+          "id,name,mimeType,size,shortcutDetails(targetId,targetMimeType)",
       },
+      redirect,
     );
     if (!metadata.ok) return failure(metadata.message);
     let file = (await metadata.response.json()) as DriveFile;
@@ -683,14 +738,51 @@ async function appeler(
       const target = await request(
         connection,
         `/files/${encodeURIComponent(targetId)}`,
-        { ...SHARED_DRIVES, fields: "id,name,mimeType" },
+        { ...SHARED_DRIVES, fields: "id,name,mimeType,size" },
+        redirect,
       );
       if (!target.ok) return failure(target.message);
       file = (await target.response.json()) as DriveFile;
       readId = targetId;
     }
 
+    const download = () =>
+      request(
+        connection,
+        `/files/${encodeURIComponent(readId)}`,
+        { ...SHARED_DRIVES, alt: "media" },
+        redirect,
+      );
+    if (copier) {
+      // Un document natif s'exporte dans un autre format. Il n'a pas d'original à copier.
+      if (file.mimeType?.startsWith("application/vnd.google-apps."))
+        return {
+          ...failure(
+            "Cet élément Google Drive n'a pas de fichier original à copier.",
+          ),
+          definitive: true,
+        };
+      if (Number(file.size) > MAX_COMPUTER_FILE_BYTES)
+        return {
+          ...failure("Le fichier dépasse la taille maximale de copie."),
+          definitive: true,
+        };
+      const content = await download();
+      if (!content.ok) return failure(content.message);
+      return saveDownloadedFile(
+        connection,
+        file.name || readId,
+        content.response,
+      );
+    }
+
     const exportAs = file.mimeType ? EXPORTABLE.get(file.mimeType) : undefined;
+    // Escouade (#654) : un `.csv` ou un `.txt` typé classeur Excel ancien se lit comme un texte.
+    // Un classeur binaire renommé est refusé à la lecture (`readLines`).
+    const textUnderExcelType = textFileUnderExcelType(
+      file.mimeType,
+      file.name ?? "",
+    );
 
     /*
      * A file whose bytes are not text is declined by name, not decoded and hoped for.
@@ -724,6 +816,7 @@ async function appeler(
     if (
       !exportAs &&
       !office &&
+      !textUnderExcelType &&
       claimsToBeLegacyOffice(file.mimeType, file.name ?? "")
     ) {
       return {
@@ -731,11 +824,23 @@ async function appeler(
         definitive: true,
       };
     }
+    if (office && startLine > 1)
+      return {
+        ...failure(
+          "La ligne de départ concerne les fichiers texte. Pour ce document, appelez read_file_content sans startLine.",
+        ),
+        definitive: true,
+      };
     if (office && !connection.actorId) {
       return { ...failure(officeWithoutReader(shownName)), definitive: true };
     }
 
-    if (!exportAs && !office && !isTextual(file.mimeType)) {
+    if (
+      !exportAs &&
+      !office &&
+      !textUnderExcelType &&
+      !isTextual(file.mimeType)
+    ) {
       return failure(
         `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a ${markdownText(sansAdresse(oneLine(file.mimeType)) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
@@ -747,10 +852,7 @@ async function appeler(
           `/files/${encodeURIComponent(readId)}/export`,
           { mimeType: exportAs },
         )
-      : await request(connection, `/files/${encodeURIComponent(readId)}`, {
-          ...SHARED_DRIVES,
-          alt: "media",
-        });
+      : await download();
     if (!content.ok) return failure(content.message);
 
     if (office) {
@@ -764,13 +866,40 @@ async function appeler(
       });
     }
 
-    const { text, cut } = await readOpening(content.response);
-    // Named, because a model handed only the body cannot cite what it read. The body stays the
-    // file's own text; the name, which opens the result, is escaped (Escouade, #346).
-    return asResult(
-      `${markdownLine(oneLine(file.name) || fileId)}\n\n${text}`,
-      cut,
+    const requestedId = /^[A-Za-z0-9_-]{1,1024}$/.test(fileId) ? fileId : null;
+    // Un nom démesuré ne doit pas prendre la place des lignes à chaque lecture.
+    const name = markdownLine(oneLine(file.name) || fileId);
+    const head =
+      name.length <= 1024
+        ? name
+        : markdownLine(requestedId ?? "Fichier Google Drive");
+    const read = await readLines(content.response, {
+      startLine,
+      maxCharacters: MAX_RESULT_CHARS - head.length - 2,
+    });
+    if (read.kind === "beyond")
+      return {
+        ...failure(
+          `Le fichier compte ${read.lines} ligne${read.lines > 1 ? "s" : ""}. Il n'y a rien à lire à partir de la ligne ${startLine}.`,
+        ),
+        definitive: true,
+      };
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    if (read.kind === "legacy-office")
+      return {
+        ...failure(officeFileRefusal("legacy", shownName)),
+        definitive: true,
+      };
+
+    const shown = `${head}\n\n${read.text}`;
+    // Le nom, le texte du fichier et la cible d'un raccourci restent hors de la note de confiance.
+    const note = textLinesNote(read, (next) =>
+      requestedId
+        ? `read_file_content ${JSON.stringify({ fileId: requestedId, startLine: next })}`
+        : `read_file_content avec le même fileId et startLine ${next}`,
     );
+    if (!note) return asResult(shown);
+    return { text: shown, isError: false, truncated: read.more, note };
   }
 
   return failure(

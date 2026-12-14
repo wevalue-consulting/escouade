@@ -81,6 +81,36 @@ function ordinaryAnswer(path: string): Response {
   return Response.json({ error: "Not found" }, { status: 404 });
 }
 
+test.each([
+  { canUseComputer: true, canManage: false },
+  { canUseComputer: false, canManage: true },
+])(
+  "l'offre des outils suit le droit du poste rendu pour la personne (%o)",
+  async (droits) => {
+    answering((path) =>
+      path === `/api/agents/${BOT}`
+        ? Response.json({
+            agent: { ...PROFILE, visibility: "private", ...droits },
+          })
+        : ordinaryAnswer(path),
+    );
+    const bot = await factsFor(new QueryClient(), BOT);
+    const outils = [
+      tool("computer_screenshot"),
+      tool("computer_navigate"),
+      tool("computer_write_file"),
+    ];
+    const rules = new Map([
+      ["computer_screenshot", offeredBrowser],
+      ["computer_navigate", offeredNavigate],
+      ["computer_write_file", offeredComputer],
+    ]);
+    expect(offerFor(outils, bot, (name) => rules.get(name))).toEqual(
+      droits.canUseComputer ? outils : [],
+    );
+  },
+);
+
 const tool = (name: string): Tool => ({
   name,
   description: "The built-in words.",

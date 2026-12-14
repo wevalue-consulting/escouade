@@ -3,8 +3,15 @@ import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
-import { PluginRefusedError } from "../plugins/store";
+import {
+  GristWriteRefusal,
+  PluginRefusedError,
+} from "../plugins/plugin-store/model";
 import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
+import { eventOf, withEvent } from "./event";
+import { confirmedAddition, confirmedAdditionIds } from "./grist-add";
+import { confirmedUpdate, isConfirmedUpdate } from "./grist-update";
+import { mailOf, withMail } from "./mail";
 import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
   type ApprovalAction,
@@ -231,11 +238,20 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         threadId: action.threadId,
       });
     } catch (error) {
+      if (error instanceof GristWriteRefusal)
+        throw new ApprovalRefusedError(error.message, error.outcome);
       if (error instanceof PluginRefusedError)
-        throw new ApprovalRefusedError(error.message);
+        throw withMail(new ApprovalRefusedError(error.message), mailOf(error));
       throw error;
     }
-    if (result.isError) throw new Error(result.text);
-    return deps.answer(result);
+    const mail = mailOf(result);
+    if (result.isError) throw withMail(new Error(result.text), mail);
+    const content = deps.answer(result);
+    if (mail) return withMail({ content }, mail);
+    const event = eventOf(result);
+    if (event) return withEvent({ content }, event);
+    const added = confirmedAdditionIds(result);
+    if (added) return confirmedAddition({ content }, added);
+    return isConfirmedUpdate(result) ? confirmedUpdate({ content }) : content;
   };
 }

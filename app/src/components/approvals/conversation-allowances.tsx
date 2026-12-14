@@ -7,6 +7,7 @@ import {
   type ConversationGrant,
   revokeConversationGrantMutationOptions,
 } from "@/lib/approvals";
+import { useInSubject } from "@/lib/channels/sujet";
 import { t } from "@/lib/i18n";
 import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { queryClient } from "@/query-client";
@@ -60,13 +61,19 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
   const grants = (inbox.data?.conversationGrants ?? []).filter(
     (grant) => grant.threadId === threadId,
   );
+  // Escouade (#505) : dans un sujet, les mots de sa carte, « Pour ce sujet ».
+  const subject = useInSubject();
   if (grants.length === 0) return null;
   return (
     <section
-      aria-label={t(
-        "Autorisé dans cette conversation",
-        "Allowed in this conversation",
-      )}
+      aria-label={
+        subject
+          ? t("Autorisé dans ce sujet", "Allowed in this topic")
+          : t(
+              "Autorisé dans cette conversation",
+              "Allowed in this conversation",
+            )
+      }
       className="flex flex-col gap-1 pb-2"
     >
       {grants.map((grant) => {
@@ -81,9 +88,13 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
               className="size-4 shrink-0 text-muted-foreground"
             />
             <p className="min-w-0 flex-1 truncate text-muted-foreground">
-              {t("Autorisé dans cette conversation : ", "")}
+              {subject
+                ? t("Autorisé dans ce sujet : ", "")
+                : t("Autorisé dans cette conversation : ", "")}
               <span className="font-medium text-foreground">{action}</span>
-              {t("", " is allowed in this conversation.")}
+              {subject
+                ? t("", " is allowed in this topic.")
+                : t("", " is allowed in this conversation.")}
             </p>
             <Button
               aria-label={t(`Désactiver : ${action}`, `Turn off: ${action}`)}

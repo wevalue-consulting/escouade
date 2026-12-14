@@ -19,7 +19,8 @@
  * - un texte confié en privé dans ce seul champ est montré sur la carte du propriétaire, et la
  *   question attend son accord ; le registre n'en garde rien.
  * Et pour les décisions ensemble :
- * - des décisions qui, avec la question, dépassent ce que la carte montre font refuser la question ;
+ * - des décisions qui, avec la question, dépassent ce que la carte montre font refuser la question,
+ *   avec un refus qui demande de la reposer plus courte, jamais de la découper (#610) ;
  * - l'accord donné à une carte ne vaut que pour les décisions qu'elle montrait : une réponse
  *   proposée changée redemande, et la question inchangée part avec ses décisions.
  *
@@ -56,6 +57,7 @@ import {
   PRIVATE_SHARE_EFFECT,
   PRIVATE_SHARE_SEND_AGAIN,
   PRIVATE_SHARE_TOOL_REF,
+  QUESTION_TOO_LONG,
 } from "../src/proactive/private-share";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -390,9 +392,17 @@ describe("#585 : la carte ne montre pas tout, ou l'accord ne vaut que pour ce qu
       question: `${"x".repeat(440)} ?`,
     }));
 
-    await expect(
-      question(run, { question: QUESTION, why: WHY, parts: longues }),
-    ).resolves.toStartWith(REFUSEE_AVANT_LA_CARTE);
+    const dit = await question(run, {
+      question: QUESTION,
+      why: WHY,
+      parts: longues,
+    });
+    expect(dit).toStartWith(REFUSEE_AVANT_LA_CARTE);
+    // Escouade (#610) : un refus propre à la question, qui donne la limite et demande de la reposer
+    // plus courte, en une fois ; jamais l'invitation à la découper d'une réponse de groupe.
+    expect(dit).toEndWith(QUESTION_TOO_LONG);
+    expect(dit).not.toContain("several");
+    expect(dit).not.toContain("messages");
     expect(await cartes(run.threadId as string)).toEqual([]);
     expect(posees).toEqual([]);
     expect((await refus(bot)).map((ligne) => ligne.payload)).toEqual([

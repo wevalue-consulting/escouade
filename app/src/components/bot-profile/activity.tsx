@@ -62,10 +62,14 @@ const ICONS: Record<ActivityKind, typeof IconBell> = {
   follow_up: IconClockPlay,
 };
 
+/*
+ * Escouade (#740) : `handoff` est un passage de relais entre collègues IA. « Tâche confiée » est la
+ * tâche démarrée depuis un point de suivi (`server/src/tasks/`), que **Sujets** marque ainsi.
+ */
 const KIND_LABEL: Record<ActivityKind, string> = {
   routine: t("Tâche programmée", "Routine"),
   responsibility: t("Objectif", "Goal"),
-  handoff: t("Tâche confiée", "Delegated task"),
+  handoff: t("Passage de relais", "Delegated task"),
   approval: t("Validation", "Approval"),
   question: t("Question", "Question"),
   follow_up: t("Relance", "Follow-up"),
@@ -132,7 +136,7 @@ function ActivityRow({
     ? phrase.charAt(0).toUpperCase() + phrase.slice(1)
     : activityTitle(item.title);
   const detail = item.approval?.policy
-    ? approvalReasonForPerson(item.approval.policy)
+    ? approvalReasonForPerson(item.approval.policy, item.approval.action)
     : item.detail
       ? activityDetail(item)
       : null;
@@ -379,11 +383,12 @@ function NoActivityYet({
     <PageEmpty
       action={
         // A link, since it goes somewhere: drawn as a button, read as a link. Through cn(), as
-        // Button does, so the outline's border wins over the base's transparent one.
+        // Button does, so the outline's border wins over the base's transparent one. Escouade
+        // (#505) : comme chaque « Écrire à », l'adresse du collègue IA, son sujet en cours.
         <Link
           className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-          search={{ agent: agentId }}
-          to="/channel/new"
+          params={{ agentId }}
+          to="/bots/$agentId/conversation"
         >
           <IconMessage />
           {agentName

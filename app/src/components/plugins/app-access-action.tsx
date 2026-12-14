@@ -1,3 +1,4 @@
+import { de } from "@openbot/shared/elision";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef } from "react";
@@ -5,6 +6,10 @@ import {
   type ConnectInNewTab,
   useConnectInNewTab,
 } from "@/components/plugins/connect-in-new-tab";
+import {
+  firstDocsConnectionHint,
+  OpenDocsLink,
+} from "@/components/plugins/docs-first-connection";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
@@ -85,6 +90,7 @@ export function appAccessSentence(
         );
       return t("Prêt à l'emploi.", "Ready to use.");
     case "not_connected":
+      if (access.key === "lasuite-docs") return firstDocsConnectionHint();
       return t(
         `Vous n'avez pas encore connecté votre compte ${name}.`,
         `You haven't connected your ${name} account yet.`,
@@ -96,7 +102,7 @@ export function appAccessSentence(
             `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`,
           )
         : t(
-            `Votre connexion à ${name} doit être reconnectée.`,
+            `Reconnectez votre compte ${name} pour continuer.`,
             `Your ${name} connection needs reconnecting.`,
           );
     case "shared_not_connected":
@@ -195,7 +201,9 @@ function disabledSentence(
 export function AppAccessAction({
   agentId,
   access,
+  fromConversation = false,
 }: {
+  fromConversation?: boolean;
   agentId: string;
   access: AppAccess;
 }) {
@@ -212,7 +220,10 @@ export function AppAccessAction({
    * `ConnectAction` while the sign-in is still being asked for. Held here, the tab survives the
    * swap: it is navigated, and the button that replaced the first one goes on waiting for it.
    */
-  const tab = useConnectInNewTab();
+  const tab = useConnectInNewTab({
+    fromConversation:
+      fromConversation && !personal && access.connect === "oauth",
+  });
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
   if (
@@ -321,7 +332,7 @@ function AdminAction({
           id={readsOnly}
         >
           {t(
-            `${bot} ne recevra que les actions en lecture seule de ${name}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
+            `${bot} ne recevra que les actions en lecture seule ${de(name)}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
             `Only ${name}'s read-only actions will be given to ${bot}. Choose any others on the Bot's page under ${name}.`,
           )}
         </p>
@@ -505,7 +516,7 @@ function OwnerGiveAction({
         {give.isPending
           ? t("Autorisation…", "Allowing…")
           : waiting
-            ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
+            ? t(`En attente ${de(name)}…`, `Waiting for ${name}…`)
             : tab.pending
               ? t("Ouverture de la connexion…", "Opening sign-in…")
               : access.needsConnect
@@ -637,7 +648,7 @@ function PersonalConnectAction({
         size="sm"
       >
         {waiting
-          ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
+          ? t(`En attente ${de(name)}…`, `Waiting for ${name}…`)
           : approve.isPending
             ? t("Activation…", "Turning on…")
             : tab.pending
@@ -743,6 +754,11 @@ function ConnectAction({
           )}
         </p>
       ) : null}
+      {access.state === "not_connected" &&
+      access.key === "lasuite-docs" &&
+      !waiting ? (
+        <OpenDocsLink origin={access.docsOrigin} />
+      ) : null}
       <Button
         // Named for the app while it is idle; otherwise the visible words say what is happening.
         aria-label={
@@ -758,7 +774,7 @@ function ConnectAction({
       >
         {waiting
           ? t(
-              `En attente de ${access.displayName}…`,
+              `En attente ${de(access.displayName)}…`,
               `Waiting for ${access.displayName}…`,
             )
           : tab.pending

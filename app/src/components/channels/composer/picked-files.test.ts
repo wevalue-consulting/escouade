@@ -333,3 +333,91 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(accepted).not.toContain(".doc");
   });
 });
+
+describe("screenPickedFiles et un .csv typé classeur Excel ancien (#742)", () => {
+  /*
+   * Firefox, jusqu'à sa version 152, donne `application/vnd.ms-excel` à un `.csv` sous Windows quand
+   * Excel est installé (bug 2038901 de Mozilla). Cet écran ne lit pas les octets : il laisse partir
+   * le fichier comme un texte, et le serveur refuse un vrai `.xls` renommé avec la phrase de l'ancien
+   * format (`server/tests/piece-jointe-texte-route.test.ts`).
+   */
+  test("accepte un .csv ou un .txt typé classeur Excel ancien, quelle que soit la casse", () => {
+    const exports = [
+      file("export.csv", "application/vnd.ms-excel"),
+      file("EXPORT.CSV", "application/vnd.ms-excel"),
+      file("export.csv", "application/x-msexcel"),
+      file("notes.txt", "application/vnd.ms-excel"),
+    ];
+    const result = screenPickedFiles(exports, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(exports);
+    expect(result.rejected).toEqual([]);
+  });
+
+  test("il garde la limite d'un fichier texte", () => {
+    const result = screenPickedFiles(
+      [file("export.csv", "application/vnd.ms-excel", MAX_FILE_BYTES + 1)],
+      { alreadyStaged: 0 },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected[0]?.reason).toMatch(
+      /trop volumineux pour un fichier texte|too large for a text file/,
+    );
+  });
+
+  test("un .xls typé classeur Excel ancien reste refusé comme l'ancien format", () => {
+    const result = screenPickedFiles(
+      [
+        file("budget.xls", "application/vnd.ms-excel"),
+        file("budget.csv.xls", "application/vnd.ms-excel"),
+      ],
+      { alreadyStaged: 0 },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toHaveLength(2);
+    for (const refused of result.rejected)
+      expect(refused.reason).toMatch(
+        /ancien format de Word ou d'Excel|old Word or Excel format/,
+      );
+  });
+});
+
+describe("transcriptions de réunion (#1048)", () => {
+  test("le sélecteur propose les deux formats, même sur un poste sans type associé", () => {
+    const accept = FILE_PICKER_ACCEPT.split(",");
+    for (const entry of ["text/vtt", "application/x-subrip", ".vtt", ".srt"])
+      expect(accept).toContain(entry);
+  });
+
+  test("la limite d'un texte s'applique dès la sélection, même sans type", () => {
+    for (const [name, type] of [
+      ["comité.vtt", "text/vtt;charset=utf-8"],
+      ["comité.srt", "application/x-subrip"],
+      ["comité.srt", "text/plain;charset=utf-8"],
+      ["comité.srt", "text/srt"],
+      ["comité.srt", "text/x-srt"],
+      ["comité.VTT", ""],
+      ["comité.SRT", "application/octet-stream"],
+    ]) {
+      const ok = file(name, type, MAX_FILE_BYTES);
+      const big = file(name, type, MAX_FILE_BYTES + 1);
+      const result = screenPickedFiles([big, ok], {
+        alreadyStaged: MAX_ATTACHMENTS_PER_MESSAGE - 1,
+      });
+      expect(result.accepted).toEqual([ok]);
+      expect(result.rejected).toHaveLength(1);
+      expect(result.rejected[0].reason).toContain("1MB");
+    }
+  });
+
+  test("un nom de transcription ne fait pas accepter un autre format", () => {
+    const files = [
+      file("comité.vtt", "image/svg+xml"),
+      file("comité.srt", "text/html"),
+      file("comité.srt", "application/zip"),
+      file("comité.exe", "text/srt"),
+    ];
+    const result = screenPickedFiles(files, { alreadyStaged: 0 });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected).toHaveLength(files.length);
+  });
+});

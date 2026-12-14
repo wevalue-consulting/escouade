@@ -147,6 +147,12 @@ export function SkillPage({ slug }: { slug: string }) {
               ". Le changement s'applique aussitôt.",
               ". It takes effect at once.",
             )}
+            {skill.instructionsWithheld
+              ? t(
+                  " Seule la personne qui l'a écrite peut la proposer sur un collègue IA. Vous pouvez la retirer.",
+                  " Only the person who wrote it can offer it on a Bot. You can take it off.",
+                )
+              : null}
           </>
         }
         title={t("Collègues IA", "Bots")}
@@ -198,8 +204,13 @@ export function SkillPage({ slug }: { slug: string }) {
                         )}
                         checked={held}
                         disabled={
-                          setGrant.isPending &&
-                          setGrant.variables?.agentId === bot.id
+                          /*
+                           * Escouade (#631) : la compétence d'une autre personne, sur une instance
+                           * à services, se retire ici mais ne se pose pas (le serveur le refuse).
+                           */
+                          (skill.instructionsWithheld === true && !held) ||
+                          (setGrant.isPending &&
+                            setGrant.variables?.agentId === bot.id)
                         }
                         onCheckedChange={(next) => {
                           setError(null);
@@ -221,30 +232,57 @@ export function SkillPage({ slug }: { slug: string }) {
         )}
       </PageSection>
 
-      <SkillFields
-        // No Cancel: the Bots above save on their own, and Back is the way out.
-        sections={{}}
-        defaultValues={{
-          slug: skill.slug,
-          title: skill.title,
-          summary: skill.summary ?? "",
-          instructions: skill.instructions,
-          // A skill written before this field existed opens with nothing ticked.
-          tools: skill.tools ?? [],
-        }}
-        error={saveSkill.error}
-        // Remounted after a save, so the form starts again from what the server now holds.
-        key={`${skill.title}\u0000${skill.summary}\u0000${skill.instructions}`}
-        onSubmit={async (values) => {
-          await saveSkill.mutateAsync({ ...values, global: true });
-          toast.add({
-            title: t("Compétence enregistrée", "Skill saved"),
-            type: "success",
-          });
-        }}
-        slugLocked
-        submitLabel={t("Enregistrer les modifications", "Save changes")}
-      />
+      {skill.instructionsWithheld ? (
+        /*
+         * Escouade (#631) : sur une instance à services, les consignes d'une compétence qu'une autre
+         * personne a écrite ne sont pas rendues à l'administrateur. Pas de formulaire : un champ vide
+         * se lirait comme une compétence sans consignes, et l'enregistrer les effacerait.
+         */
+        <PageSection
+          description={t(
+            "Une autre personne a écrit cette compétence. Vous voyez son titre, son résumé et ses outils, mais pas ses consignes.",
+            "Another person wrote this skill. You can see its title, summary and tools, but not its instructions.",
+          )}
+          title={t("Consignes", "Instructions")}
+        >
+          {(skill.tools ?? []).length > 0 ? (
+            <p className="mt-3 text-sm">
+              {t("Outils déclarés : ", "Declared tools: ")}
+              {(skill.tools ?? []).map((ref, index) => (
+                <span key={ref}>
+                  {index > 0 ? ", " : ""}
+                  <code>{ref}</code>
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </PageSection>
+      ) : (
+        <SkillFields
+          // No Cancel: the Bots above save on their own, and Back is the way out.
+          sections={{}}
+          defaultValues={{
+            slug: skill.slug,
+            title: skill.title,
+            summary: skill.summary ?? "",
+            instructions: skill.instructions,
+            // A skill written before this field existed opens with nothing ticked.
+            tools: skill.tools ?? [],
+          }}
+          error={saveSkill.error}
+          // Remounted after a save, so the form starts again from what the server now holds.
+          key={`${skill.title}\u0000${skill.summary}\u0000${skill.instructions}`}
+          onSubmit={async (values) => {
+            await saveSkill.mutateAsync({ ...values, global: true });
+            toast.add({
+              title: t("Compétence enregistrée", "Skill saved"),
+              type: "success",
+            });
+          }}
+          slugLocked
+          submitLabel={t("Enregistrer les modifications", "Save changes")}
+        />
+      )}
 
       {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
       <PageSection title={t("Gérer", "Manage")}>

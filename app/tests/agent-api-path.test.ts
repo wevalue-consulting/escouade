@@ -271,8 +271,9 @@ for (const id of [
         });
       }
       // Escouade : une copie par un non-administrateur lit d'abord l'original (adresse externe ?),
-      // d'où un appel de plus, avec le même identifiant.
-      expect(calls.map((call) => call.id)).toEqual(Array(12).fill(id));
+      // d'où un appel de plus, avec le même identifiant. Escouade (#549) : une modification qui rend
+      // privé lit l'avant (un collègue IA public rendu privé est un retrait d'accès), un de plus.
+      expect(calls.map((call) => call.id)).toEqual(Array(13).fill(id));
       expect(calls.find((call) => call.operation === "update")?.value).toEqual(
         input,
       );

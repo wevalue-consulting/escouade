@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { guardDeliveryStore } from "../src/admin/controls";
 import type { AuditEventInput } from "../src/audit";
+import type { Inscription } from "../src/trace-obligatoire";
 
 /**
  * Which chat account a link bound, on the `delivery.linked` row.
@@ -14,12 +15,19 @@ function linkRow(transport: string, identity: string) {
   const written: AuditEventInput[] = [];
   const store = guardDeliveryStore(
     {
-      bind: async (_input: {
-        ownerUserId: string;
-        transport: string;
-        realm: string;
-        identity: string;
-      }) => ({ id: "binding-1" }),
+      // Escouade (#549) : comme le vrai magasin, la trace s'inscrit dans la transaction du lien.
+      bind: async (
+        _input: {
+          ownerUserId: string;
+          transport: string;
+          realm: string;
+          identity: string;
+        },
+        inscrire?: Inscription<{ id: string }>,
+      ) => {
+        await inscrire?.({} as never, { id: "binding-1" });
+        return { id: "binding-1" };
+      },
       removeBinding: async () => undefined,
     },
     {
