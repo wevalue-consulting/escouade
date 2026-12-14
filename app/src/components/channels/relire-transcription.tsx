@@ -593,7 +593,7 @@ function ReponseDuCollegue({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: la réponse peut défiler au clavier.
         tabIndex={0}
         dir="auto"
-        className="relative max-h-[15svh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
+        className="relative max-h-[max(5rem,15svh)] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
       >
         {choix && texte.startsWith(choix.debut, choix.position) ? (
           <>
@@ -640,6 +640,7 @@ export function RelireTranscription({
   const docs = diffusion && "document" in diffusion;
   const agenda = diffusion && "evenement" in diffusion;
   const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
+  const avecReponse = !diffusion && reponse !== undefined;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
       {diffusion ? (
@@ -725,7 +726,13 @@ export function RelireTranscription({
         </DialogTrigger>
       )}
       <DialogContent
-        className="max-w-xl"
+        // À fort zoom, laisser défiler toute la fenêtre plutôt que
+        // réduire à zéro la transcription sous la réponse.
+        className={
+          avecReponse
+            ? "max-w-xl [@media(max-height:30rem)]:overflow-y-auto"
+            : "max-w-xl"
+        }
         initialFocus={
           debut || docs || agenda
             ? titre
@@ -781,7 +788,7 @@ export function RelireTranscription({
             </DialogDescription>
           )}
         </DialogHeader>
-        {ouverte && !diffusion && reponse !== undefined && (
+        {ouverte && avecReponse && (
           <ReponseDuCollegue texte={reponse} choix={choix} />
         )}
         {diffusion && (
@@ -816,7 +823,11 @@ export function RelireTranscription({
             />
           </section>
         )}
-        <DialogBody>
+        <DialogBody
+          className={
+            avecReponse ? "[@media(max-height:30rem)]:flex-none" : undefined
+          }
+        >
           {envoi && (
             <details className="shrink-0">
               <summary className="cursor-pointer py-1 text-link underline underline-offset-4">
