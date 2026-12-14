@@ -7,8 +7,9 @@
  * Une instance qui avait ajouté ce serveur garde sa ligne (`first-party`, `datagouv-mcp`), ses outils
  * et leurs accords. Ce fichier tient ce que devient cette ligne après la mise à jour : l'appel d'un de
  * ses outils est refusé sans rien envoyer, même source ouverte ; la relecture de ses outils n'envoie
- * rien ; l'écran des applications la liste encore ; et l'administrateur la retire, avec ses outils et
- * leurs accords.
+ * rien ; le collègue IA qui en tenait les outils démarre encore, l'outil toujours dans sa liste ;
+ * l'écran des applications la liste encore ; et l'administrateur la retire, avec ses outils et leurs
+ * accords.
  *
  * Chemins réels : le vrai magasin de connecteurs et la vraie table d'audit. Seul le fournisseur est
  * remplacé, par une fonction qui note chaque appel.
@@ -154,6 +155,11 @@ describe("une ligne du serveur MCP de data.gouv.fr restée en base", () => {
     expect(vendorCalls).toEqual([]);
   });
 
+  test("le collègue IA qui en tenait les outils démarre encore : l'outil reste dans sa liste jusqu'au retrait, et son appel est refusé", async () => {
+    const { tools } = await plugins.listForAgent(BOT);
+    expect(tools.map((tool) => tool.ref)).toEqual([`${APP}/${TOOL}`]);
+  });
+
   test("l'écran des applications la liste encore, puis l'administrateur la retire, avec ses outils et leurs accords", async () => {
     const ligne = (await plugins.listServers()).find(
       (server) => server.id === APP,
@@ -161,6 +167,10 @@ describe("une ligne du serveur MCP de data.gouv.fr restée en base", () => {
     expect(ligne).toMatchObject({
       title: "data.gouv.fr (serveur MCP)",
       provenance: "first-party",
+    });
+    // Ce que la route de retrait lit avant de retirer (`DELETE /servers/:id`) répond encore.
+    expect(await plugins.serverAddress(APP)).toMatchObject({
+      accountMode: null,
     });
     await plugins.removeServer(APP, "admin@example.test");
     const restants = {

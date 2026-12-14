@@ -4852,9 +4852,10 @@ en citant le jeu, le producteur, la licence, la date et le lien de chaque résul
 
 Si votre instance l'avait ajoutée :
 
-- **Elle reste listée** dans **Administration → Applications**, mais n'appelle plus rien : un appel
-  d'un de ses outils est refusé (« datagouv-mcp is not a server this deployment will connect
-  to. »), la relecture de ses outils aussi, et rien ne part vers `mcp.data.gouv.fr`.
+- **Elle reste listée** dans **Administration → Applications**, mais n'appelle plus rien. Les
+  collègues IA qui tenaient ses outils les voient encore, mais chaque appel est refusé (« datagouv-mcp
+  is not a server this deployment will connect to. »), la relecture de ses outils aussi, et rien ne
+  part vers `mcp.data.gouv.fr`.
 - **Retirez-la** : ouvrez sa page et désactivez l'interrupteur « Activer data.gouv.fr (serveur MCP)
   pour ce déploiement ». Ses outils, et l'accès de chaque collègue IA à ces outils, partent avec
   elle.
