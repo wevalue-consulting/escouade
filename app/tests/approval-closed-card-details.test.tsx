@@ -103,8 +103,8 @@ function serving(linksToDocs = false) {
             },
             { behaviour: "ask", source: "personal_rule" },
           ),
-          ...["create_draft", "send_mail"].map((tool) =>
-            request(
+          ...["create_draft", "send_mail"].map((tool) => {
+            const row = request(
               tool,
               `messagerie/${tool}`,
               {
@@ -118,8 +118,12 @@ function serving(linksToDocs = false) {
                 closed: true,
                 reason: "Vérifiez les adresses.",
               },
-            ),
-          ),
+            );
+            return {
+              ...row,
+              action: { ...row.action, mailSender: "service@atlas.test" },
+            };
+          }),
           request(
             "docs",
             "lasuite-docs/create_document",
@@ -553,6 +557,7 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
           dt.nextElementSibling?.textContent,
         ]),
       ).toEqual([
+        ["Expéditeur", "service@atlas.test"],
         ["Destinataires", "camille@atlas.test"],
         ["En copie", "Aucune adresse indiquée"],
         ["Objet", "Comité Atlas"],
@@ -562,6 +567,51 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
     expect(view.getAllByRole("radio")).toHaveLength(4);
   } finally {
     setLocale("en");
+  }
+});
+
+test("#1286, un ancien courriel ne déduit pas l'expéditeur des arguments", () => {
+  const args = {
+    to: ["lea@atlas.test"],
+    sender: "tiers@atlas.test",
+    mailSender: "autre@atlas.test",
+  };
+  for (const language of ["fr", "en"] as const) {
+    setLocale(language);
+    try {
+      const view = draw(
+        <>
+          <ApprovalDetails toolRef="messagerie/send_mail" args={args} />
+          <ApprovalDetails
+            toolRef="messagerie/create_draft"
+            args={args}
+            mailSender="service@atlas.test"
+          />
+          <ApprovalDetails
+            toolRef="microsoft-365/create_draft"
+            args={{ to: args.to }}
+            mailSender="inattendu@atlas.test"
+          />
+        </>,
+      );
+      const labels = view.getAllByText(
+        language === "fr" ? "Expéditeur" : "Sender",
+        { selector: "dt" },
+      );
+      expect(labels).toHaveLength(2);
+      expect(labels[0]?.nextElementSibling?.textContent).toMatch(
+        language === "fr"
+          ? /Adresse non vérifiée. Refusez/
+          : /Unverified address. Decline/,
+      );
+      expect(labels[1]?.nextElementSibling?.textContent).toBe(
+        "service@atlas.test",
+      );
+      expect(view.queryByText("inattendu@atlas.test")).toBeNull();
+    } finally {
+      cleanup();
+      setLocale("en");
+    }
   }
 });
 

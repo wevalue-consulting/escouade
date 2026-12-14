@@ -12,6 +12,7 @@ import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase, followedAddress } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
+import { usesMailSender } from "../approvals/mail";
 import {
   type ApprovalDecision,
   type ApprovalPolicyOutcome,
@@ -20,13 +21,13 @@ import {
   approvalPreview,
   offersStandingRule,
 } from "../approvals/types";
-import { withUsedBeforeWarning } from "../proactive/private-share";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
+import { withUsedBeforeWarning } from "../proactive/private-share";
 import {
   ingestSlackEvent,
   type SlackTriggerEvent,
 } from "../responsibilities/slack";
+import { journaliserLeRefus, TraceRefuseeError } from "../trace-obligatoire";
 import {
   agUiStream,
   approvalFields,
@@ -637,6 +638,9 @@ function notDecidedInChat(action: {
   target?: unknown;
   policy?: ApprovalPolicyOutcome;
 }): boolean {
+  // #1286. Ni l'adresse d'expédition ni l'autorisation sans elle ne sortent
+  // de la carte privée. La garde vaut aussi pour les anciennes cartes.
+  if (usesMailSender(action.toolRef)) return true;
   if (action.policy?.readReasonFirst === true) return true;
   if (
     placesNotionPage(action.toolRef) &&

@@ -57,6 +57,7 @@ import {
   mailOf,
   mailRefusedBeforeUse,
   reviewedMail,
+  usesMailSender,
 } from "./mail";
 import { directLinksInText } from "./outside-content";
 import {
@@ -796,6 +797,7 @@ export function createApprovalService(
             const failure =
               (action.toolRef === GRIST_UPDATE ||
                 action.toolRef === GRIST_ADD ||
+                action.toolRef === "messagerie/create_draft" ||
                 (action.toolRef === "messagerie/send_mail" &&
                   mail?.outcome === "not_sent")) &&
               output instanceof ApprovalRefusedError
@@ -847,6 +849,16 @@ export function createApprovalService(
       // Un onglet ouvert peut encore porter une carte que la boîte ne
       // remet plus. Relire le périmètre avant la transaction de décision.
       const { action, status } = await store.get(ownerUserId, id);
+      // #1286. Une ancienne carte ne montrait aucun expéditeur. Elle reste refusable.
+      if (
+        usesMailSender(action.toolRef) &&
+        !action.mailSender &&
+        decision !== "deny" &&
+        decision !== "handled"
+      )
+        throw new ApprovalRefusedError(
+          personError("approval.no_longer_available"),
+        );
       if (options.gristOrganizationsOf || action.toolRef === GRIST_ADD) {
         const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
         if (!(await canRead(action, status)))
@@ -1536,6 +1548,15 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
       toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
       args,
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
+      ...(request.status === "pending" &&
+      request.decision === null &&
+      request.ownerUserId === action.actorId &&
+      action.scope === "messagerie" &&
+      action.effect === "write" &&
+      usesMailSender(action.toolRef) &&
+      action.mailSender
+        ? { mailSender: action.mailSender }
+        : {}),
       ...(destination ? { suiteDestinationUrl: destination } : {}),
       ...(docsOrigin ? { docsOrigin } : {}),
       ...(request.status === "pending" &&

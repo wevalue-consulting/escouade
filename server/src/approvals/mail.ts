@@ -3,6 +3,13 @@
 import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import type { ApprovalRecord } from "./types";
 
+// #1286. L'adresse du coffre appartient uniquement à la carte privée de ces deux outils.
+export function usesMailSender(toolRef: string) {
+  return (
+    toolRef === "messagerie/send_mail" || toolRef === "messagerie/create_draft"
+  );
+}
+
 export type MailReceipt = {
   outcome: "accepted" | "partial" | "rejected" | "uncertain" | "not_sent";
   accepted: string[];

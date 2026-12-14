@@ -2028,6 +2028,8 @@ async function courriel(
       toolRef: `${scope}/${outil}`,
       scope,
       effect: "write",
+      mailSender:
+        threadId === "thread-1" ? "service@atlas.test" : "autre-fil@atlas.test",
       args: {
         subject: "Compte rendu",
         to: [adresse],
@@ -2058,6 +2060,7 @@ async function courriel(
             name: `mcp__${scope}__${outil}`,
             arguments: JSON.stringify({
               to: ["appel-brut@example.test"],
+              mailSender: "appel-brut@atlas.test",
               body: "Texte non vérifié",
             }),
           },
@@ -2071,6 +2074,9 @@ test("depuis le brouillon, comparer au clavier les adresses de la carte au passa
   const view = await courriel([transcription(littoral, "littoral.vtt")]);
   const card = within(
     await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  expect(card.getByText("Expéditeur").nextElementSibling?.textContent).toBe(
+    "service@atlas.test",
   );
   const bouton = await card.findByRole("button", {
     name: "Comparer avec littoral.vtt",
@@ -2089,6 +2095,9 @@ test("depuis le brouillon, comparer au clavier les adresses de la carte au passa
   await user.type(debut, "01:36{Enter}");
   await lecteur.findByText("Un passage retrouvé");
   expect(lecteur.getByText(/réservé à Idriss et à Paul/)).toBeTruthy();
+  expect(lecteur.getByText("Expéditeur").nextElementSibling?.textContent).toBe(
+    "service@atlas.test",
+  );
   expect(lecteur.getByText("Destinataires")).toBeTruthy();
   expect(lecteur.getByText("idriss@example.test")).toBeTruthy();
   expect(lecteur.getByText("En copie")).toBeTruthy();
@@ -2116,6 +2125,9 @@ test("avant l'envoi direct, comparer les décisions et les copies avec la source
   const card = within(
     await view.findByRole("region", { name: "En attente de votre validation" }),
   );
+  expect(card.getByText("Expéditeur").nextElementSibling?.textContent).toBe(
+    "service@atlas.test",
+  );
   const bouton = await card.findByRole("button", {
     name: "Comparer avec littoral.vtt",
   });
@@ -2131,6 +2143,8 @@ test("avant l'envoi direct, comparer les décisions et les copies avec la source
     ),
   ).toBeTruthy();
   const adresses = lecteur.getByRole("region", { name: "Adresses de l'envoi" });
+  expect(adresses.querySelector("dt")?.textContent).toBe("Expéditeur");
+  expect(adresses.querySelector("dd")?.textContent).toBe("service@atlas.test");
   expect(
     within(adresses).getByText("Destinataires").nextElementSibling?.textContent,
   ).toBe("idriss@example.test");
@@ -2249,6 +2263,17 @@ test("la carte sans pièce du fil ne propose aucune comparaison", async () => {
   await view.findByLabelText("Détails du brouillon");
   expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
   expect(lectures).toEqual([]);
+});
+
+test("#1286, seul le bon appel du fil peut afficher l'expéditeur du brouillon", async () => {
+  const view = await courriel([]);
+  await view.findByText("service@atlas.test");
+  expect(view.container.textContent).not.toMatch(/autre-fil@|appel-brut@/);
+  view.rerender(conversation(invited));
+  await waitFor(() =>
+    expect(view.queryByText("service@atlas.test")).toBeNull(),
+  );
+  expect(view.queryByRole("radio")).toBeNull();
 });
 
 test("une réponse Outlook ne présente pas les adresses proposées comme destinataires", async () => {

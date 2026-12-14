@@ -2817,7 +2817,8 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
   votre organisation. Si une carte **Enregistrer un brouillon** apparaît, vérifiez les lignes
-  **Destinataires**, **En copie**, **Objet** et **Message**. Si vous avez un doute sur une adresse,
+  **Expéditeur**, **Destinataires**, **En copie**, **Objet** et **Message**.
+  L'expéditeur peut différer de votre adresse de connexion à Escouade. Si vous avez un doute,
   choisissez **Refuser** et précisez le nom et l'adresse à utiliser. Après validation, ouvrez le
   brouillon dans votre messagerie pour vérifier toutes les adresses et le texte avant de l'envoyer.
   Un aperçu long peut être coupé. Un sujet qu'il reprend
@@ -2829,7 +2830,10 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
-  l'envoi immédiatement. Vérifiez aussi les personnes en copie. Si le résultat est incertain,
+  l'envoi immédiatement. Vérifiez **Expéditeur** et les personnes en copie avant de décider.
+  Si l'adresse d'expédition manque ou ne convient pas, refusez la demande. Si elle a changé
+  entre votre accord et l'envoi, demandez une nouvelle proposition. Depuis Slack ou Teams,
+  ouvrez Escouade pour vérifier l'adresse et décider. Si le résultat est incertain,
   contrôlez l'envoi auprès de votre messagerie avant de recommencer. Vers une adresse extérieure, vous
   écrivez vous-même depuis votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
   Un envoi perd les mêmes barres

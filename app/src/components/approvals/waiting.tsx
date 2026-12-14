@@ -60,7 +60,11 @@ import {
 import { useConfirmedSession } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
+import {
+  approvalDetails,
+  approvalWords,
+  withMailSender,
+} from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -206,6 +210,7 @@ export function ApprovalDetails({
   toolRef,
   destination,
   linksToDocs,
+  mailSender,
   suiteDestinationUrl,
   target,
   className,
@@ -215,13 +220,18 @@ export function ApprovalDetails({
   toolRef: string;
   destination?: unknown;
   linksToDocs?: boolean;
+  mailSender?: string;
   suiteDestinationUrl?: string;
   /** Escouade (#819) : ce que vise l'action (`action.target`), où est l'adresse d'un lien suivi. */
   target?: unknown;
   className?: string;
 }) {
   const notice = useId();
-  const details = approvalDetails(args, toolRef, destination, target);
+  const details = withMailSender(
+    approvalDetails(args, toolRef, destination, target),
+    toolRef,
+    mailSender,
+  );
   if (details.length === 0) return null;
   // #1080. Le nombre d'accès ne permet pas de connaître les membres des équipes.
   const folderId =
@@ -375,6 +385,7 @@ function RequestRow({
           </p>
         ) : null}
         <ApprovalDetails
+          mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
@@ -762,6 +773,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}

@@ -128,6 +128,8 @@ export type VendorTransport = {
        * read another person's mail.
        */
       actorId?: string;
+      /** #1286. Adresse contrôlée par le transport de messagerie avant écriture. */
+      mailSender?: string;
       /** The Bot the run belongs to. A routine runs as its Bot, which is never a name a model supplies. */
       botId?: string;
       /**

@@ -954,6 +954,33 @@ test("#1282 · seule une création Docs confirmée sur l’instance actuelle re�
     expect(request.action).not.toHaveProperty("docsOrigin");
 });
 
+test.each(["messagerie/send_mail", "messagerie/create_draft"])(
+  "#1286 · %s lie l'adresse à la décision et permet de refuser une ancienne carte",
+  async (toolRef) => {
+    const store = storeFixture();
+    const service = serviceModule.createApprovalService(store);
+    const action = {
+      ...candidate,
+      toolRef,
+      scope: "messagerie",
+      continuation: context,
+    };
+    const first = approvalAction({ ...action, mailSender: "A@ministere.test" });
+    const other = approvalAction({ ...action, mailSender: "a@ministere.test" });
+    expect(first.actionDigest).not.toBe(other.actionDigest);
+    const legacy = await store.open(approvalAction(action));
+    expect(
+      (await service.inbox("owner")).requests[0]?.action,
+    ).not.toHaveProperty("mailSender");
+    await expect(
+      service.decide("owner", legacy.id, "allow_once"),
+    ).rejects.toThrow();
+    expect((await service.decide("owner", legacy.id, "deny")).status).toBe(
+      "denied",
+    );
+  },
+);
+
 test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divulguer le lien", async () => {
   const store = storeFixture();
   const origin = "https://docs.atlas.test";

@@ -28,7 +28,7 @@ import {
   uncertainMail,
   withMail,
 } from "../approvals/mail";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { APPROVAL_PREVIEW_CHARS, hidesSecret } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
@@ -357,6 +357,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 ]);
 
 type Connection = {
+  mailSender?: string;
   url: string;
   token?: string;
   actorId?: string;
@@ -2246,6 +2247,44 @@ function echec(error: unknown, outil: string): McpCallResult {
   };
 }
 
+async function accesPourAppel(personne: string): Promise<AccesMessagerie> {
+  const acces = await accesMessagerieDe(personne).catch(() =>
+    refuser(
+      `L'accès de cette personne ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,
+    ),
+  );
+  if (acces === "coffre-absent")
+    return refuser(
+      `Le coffre de la messagerie n'est pas branché sur ce serveur. ${RIEN}`,
+    );
+  if (!acces)
+    return refuser(
+      `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
+    );
+  return acces;
+}
+
+// #1286. Une seule donnée sort du coffre pour la carte privée. L'accès
+// lui-même reste dans le transport et sera relu pour l'écriture.
+export async function expediteurPourCarte(personne: string): Promise<string> {
+  try {
+    const { adresse } = await accesPourAppel(personne);
+    if (
+      adresseLue(adresse) === adresse &&
+      adresseNue(adresse)?.adresse === adresse &&
+      !hidesSecret(adresse)
+    )
+      return adresse;
+  } catch (error) {
+    if (error instanceof Arret)
+      throw new PluginRefusedError(error.message, null);
+  }
+  throw new PluginRefusedError(
+    "L'adresse d'expédition n'est pas vérifiable. Rien n'a été enregistré ni envoyé.",
+    null,
+  );
+}
+
 export async function callTool(
   connection: Connection,
   toolName: string,
@@ -2274,18 +2313,14 @@ export async function callTool(
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
     if (toolName === "send_mail" || toolName === "create_draft")
       redactionDansLOrganisation(args, configuration, toolName);
-    const acces = await accesMessagerieDe(personne as string).catch(() =>
-      refuser(
-        `L'accès de cette personne ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,
-      ),
-    );
-    if (acces === "coffre-absent")
+    const acces = await accesPourAppel(personne as string);
+    // Même objet que celui utilisé pour le From, avant toute ouverture réseau.
+    if (
+      connection.mailSender !== undefined &&
+      connection.mailSender !== acces.adresse
+    )
       return refuser(
-        `Le coffre de la messagerie n'est pas branché sur ce serveur. ${RIEN}`,
-      );
-    if (!acces)
-      return refuser(
-        `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
+        "L'adresse d'expédition a changé. Rien n'a été enregistré ni envoyé. Demandez une nouvelle proposition.",
       );
     try {
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la

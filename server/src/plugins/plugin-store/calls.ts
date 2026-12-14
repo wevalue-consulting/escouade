@@ -34,7 +34,7 @@ import {
   isConfirmedUpdate,
   unverifiedGristHistory,
 } from "../../approvals/grist-update";
-import { mailOf, withMail } from "../../approvals/mail";
+import { mailOf, usesMailSender, withMail } from "../../approvals/mail";
 import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import { approvalBeingCarriedOut } from "../../approvals/service";
 import {
@@ -79,6 +79,7 @@ import {
 } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
+import { expediteurPourCarte } from "../messagerie";
 import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
@@ -1512,9 +1513,51 @@ export function callMethods(context: StoreContext) {
         throw new ApprovalRefusedError(
           "Impossible de vérifier l'accord d'ajout dans cette conversation. Rien n'a été ajouté.",
         );
+      // #1286. Ne pas remplacer l'expéditeur d'une carte par celui d'une
+      // nouvelle boîte. Lors d'une reprise ou d'un rejeu direct, garder la
+      // valeur initiale pour la porte et vérifier le coffre au transport.
+      let mailSender: string | undefined;
+      if (
+        access.transport === "messagerie" &&
+        usesMailSender(input.ref) &&
+        options.approvalGate
+      ) {
+        const call = currentApprovalContext();
+        const [previous] = call
+          ? await database
+              .select({
+                sender: sql<
+                  string | null
+                >`${approvalRequests.action}->>'mailSender'`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  sql`${approvalRequests.action}->>'toolRef' = ${input.ref}`,
+                ),
+              )
+              .limit(1)
+          : [];
+        try {
+          if (previous && !previous.sender)
+            throw new PluginRefusedError(
+              "Cette ancienne demande ne précise pas l'expéditeur. Demandez une nouvelle proposition.",
+              null,
+            );
+          mailSender =
+            previous?.sender ?? (await expediteurPourCarte(input.actorId));
+        } catch (error) {
+          await recordCallFailed(error);
+          throw error;
+        }
+      }
       const approval = await options
         .approvalGate?.({
           ...gateCandidate,
+          ...(mailSender ? { mailSender } : {}),
           continuation: currentApprovalContext(),
           declined: refusedRow("person_declined", DECLINED_BY_PERSON),
         })
@@ -1848,6 +1891,7 @@ export function callMethods(context: StoreContext) {
                 ? { reloadGristServices }
                 : {}),
               ...(gristAddScope ? { gristAddScope } : {}),
+              ...(mailSender ? { mailSender } : {}),
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
@@ -2031,11 +2075,12 @@ export function callMethods(context: StoreContext) {
             // Sur le chemin direct, aucun exécuteur ne clôt la carte à notre place.
             const mail = mailOf(error);
             if (
-              input.ref === "messagerie/send_mail" &&
               approval &&
               !("replay" in approval) &&
               error instanceof PluginRefusedError &&
-              mail?.outcome === "not_sent"
+              (input.ref === "messagerie/create_draft" ||
+                (input.ref === "messagerie/send_mail" &&
+                  mail?.outcome === "not_sent"))
             )
               await approval.complete(
                 withMail(new ApprovalRefusedError(error.message), mail),

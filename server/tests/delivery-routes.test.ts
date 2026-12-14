@@ -60,6 +60,7 @@ function fixture(
       target?: unknown;
       notionDestination?: unknown;
       effect?: string;
+      mailSender?: string;
       actionDigest?: string;
     };
     /** Escouade (#511) : the person's other requests, as the store lists them. */
@@ -1035,6 +1036,36 @@ test("Escouade : les autres validations se disent dans la langue du message qui 
   );
   expect(said(result.events)).not.toContain("more approval request");
 });
+test.each(["send_mail", "create_draft"])(
+  "#1286 · %s se décide sur la carte privée, y compris depuis un ancien bouton",
+  async (tool) => {
+    const mailSender = "secretariat@ministere.test";
+    for (const known of [true, false]) {
+      const f = waitingOn({
+        action: {
+          toolRef: `messagerie/${tool}`,
+          scope: "messagerie",
+          args: {
+            to: ["destinataire@ministere.test"],
+            subject: "Objet",
+            body: "Texte",
+          },
+          ...(known ? { mailSender } : {}),
+        },
+      });
+      const result = await asked(f);
+      expect(interruptOf(result)).toBeUndefined();
+      expect(said(result.events)).toContain("décidez dans Escouade");
+      expect(JSON.stringify(result.events)).not.toContain(mailSender);
+      await answer(f, { confirmed: true, by: "slack:T1:U1" });
+      await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+      expect(f.decisions).toEqual([]);
+      await answer(f, { confirmed: false, by: "slack:T1:U1" });
+      expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+    }
+  },
+);
+
 test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas en carte (#104)", async () => {
   const action = (content: string) => ({
     toolRef: "lasuite-docs/create_document",
