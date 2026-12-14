@@ -182,14 +182,53 @@ describe("reconnaître le format", () => {
     expect(lu?.passages).toHaveLength(7);
   });
 
-  test("Visio sans parole : l'avis de Meet, aucun passage", () => {
+  test("Visio sans parole : l'avis de Meet, aucun passage, le texte du document tel quel", () => {
     const lu = transcriptOf(VISIO_SANS_PAROLE_TITRE, VISIO_SANS_PAROLE);
     expect(lu).toEqual({
       format: "visio",
       passages: [],
       links: [],
       noSpeech: true,
+      text: VISIO_SANS_PAROLE.trim(),
     });
+  });
+
+  /** L'avis de Meet, puis le compte rendu qu'une personne a écrit à la main dans le document. */
+  const NOTES =
+    "Notes prises à la main : décision de refaire la chaussée rue Haute.";
+  const AVIS_ET_NOTES = `${VISIO_SANS_PAROLE}\n${NOTES}\n`;
+
+  test("revue de la PR 1321 : l'avis « aucune parole » suivi de notes, sous un titre renommé, se lit comme un document ordinaire", () => {
+    expect(transcriptOf("CR comité voirie", AVIS_ET_NOTES)).toBeNull();
+    expect(transcriptOf("CR comité voirie", VISIO_SANS_PAROLE)).toBeNull();
+  });
+
+  test("revue de la PR 1321 : sous le titre de Meet, l'avis ne cache pas les notes ajoutées", () => {
+    const lu = transcriptOf(VISIO_SANS_PAROLE_TITRE, AVIS_ET_NOTES);
+    expect(lu?.noSpeech).toBe(true);
+    if (!lu) throw new Error("non reconnu");
+    const partie = transcriptPart(
+      lu,
+      meetingTitleOf(VISIO_SANS_PAROLE_TITRE),
+      1,
+    );
+    if ("beyond" in partie) throw new Error("au-delà");
+    expect(partie.text).toContain("Visio detected no speech in this recording");
+    expect(partie.text).toContain(NOTES);
+    expect(partie.text).toContain(
+      "anything after the notice was written in Docs by a person",
+    );
+    expect(transcriptPart(lu, null, 2)).toEqual({ beyond: 0 });
+  });
+
+  test("revue de la PR 1321 : une page qui cite l'avis en gras n'est pas une transcription", () => {
+    const page =
+      "**Aucun contenu audio n'a été détecté dans votre transcription.** : que faire ?\n\nVérifiez le micro.";
+    expect(transcriptOf("FAQ Visio", page)).toBeNull();
+    // Sous un titre de Meet, le bloc est un tour de parole comme un autre : rien n'est caché.
+    expect(
+      transcriptOf(VISIO_SANS_PAROLE_TITRE, page)?.passages.map((p) => p.text),
+    ).toEqual(["que faire ?", "Vérifiez le micro."]);
   });
 
   test("les barres obliques d'échappement de Docs sont retirées du texte cité", () => {
@@ -641,9 +680,12 @@ describe("lire la transcription choisie", () => {
     expect(note.text).toContain("# Cadrage\n\nLe projet Pivot.");
   });
 
-  test("Visio sans parole : dit, sans passage à citer", async () => {
+  test("Visio sans parole : dit, sans passage à citer, et l'avis rendu tel quel", async () => {
     const lu = await lire({ documentId: SANS_PAROLE });
     expect(lu.text).toContain("Visio detected no speech in this recording");
+    expect(lu.text).toContain(
+      "**Aucun contenu audio n'a été détecté dans votre transcription.**",
+    );
     expect(lignes(lu.text)).toEqual([]);
   });
 

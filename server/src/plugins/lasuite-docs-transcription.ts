@@ -114,8 +114,12 @@ export type Transcript = {
   passages: Passage[];
   /** Visio : les liens hors des passages (l'enregistrement en tête, le questionnaire à la fin). */
   links: string[];
-  /** Visio n'a détecté aucune parole : le document ne porte que son avis. */
+  /**
+   * Visio n'a détecté aucune parole : le document commence par l'avis de Meet. Son texte est alors
+   * rendu tel quel (`text`), notes ajoutées dans Docs comprises (revue de la PR 1321).
+   */
   noSpeech: boolean;
+  text?: string;
 };
 
 /** Le plus long morceau d'un tour de parole, en caractères : au-delà, il est coupé. */
@@ -171,8 +175,10 @@ const TRANSCRIPTS_HEADING = /^#[ \t]+Transcript$/;
  * - Transcripts : le titre `# Transcript` suivi d'au moins un passage horodaté, ou deux passages
  *   horodatés si le titre a été retiré. Le titre du document ne compte pas : c'est le nom libre de
  *   l'enregistrement.
- * - Visio : un titre de transcription de Visio, avec au moins un tour de parole, ou l'avis « aucune
- *   parole » de Meet. Sous un autre titre, `Transcription` compris (Meet l'écrit quand il n'a pas
+ * - Visio : un titre de transcription de Visio, avec au moins un tour de parole. Sous ce titre ou
+ *   sous `Transcription`, un premier bloc qui est exactement l'avis « aucune parole » de Meet, en
+ *   gras : le document est rendu tel quel, avec ce qu'une personne a pu y ajouter, rien n'en est
+ *   caché (revue de la PR 1321). Sous un autre titre, `Transcription` compris (Meet l'écrit quand il n'a pas
  *   l'heure, mais une page ordinaire peut le porter : revue de la PR 1321), deux tours de parole aux
  *   étiquettes de WhisperX (`SPEAKER_00`), qui font au moins la moitié des blocs hors des liens de
  *   tête et de fin. Des noms seuls, sous un tel titre, ne se distinguent pas d'une page en gras : le
@@ -210,9 +216,9 @@ export function transcriptOf(
   const isTurn = (block: string) => VISIO_TURN.test(block);
   const turns = blocks.filter(isTurn);
   const meeting = meetingTitleOf(title);
-  const noSpeech = NO_SPEECH.some((notice) =>
-    (blocks[0] ?? "").includes(notice),
-  );
+  const noSpeech =
+    (meeting?.kind === "transcript" || plainTitle(title) === "Transcription") &&
+    NO_SPEECH.some((notice) => blocks[0] === `**${notice}**`);
   /*
    * Le lien vers l'enregistrement, que Meet écrit en tête, et celui du questionnaire, en fin : hors
    * des passages. Un seul de chaque côté, comme Meet les écrit (revue de la PR 1321) : un autre bloc
@@ -236,7 +242,13 @@ export function transcriptOf(
       : rawTurns >= 2 && turns.length * 2 >= body.length);
   if (!recognised) return null;
   if (turns.length === 0)
-    return { format: "visio", passages: [], links: [], noSpeech: true };
+    return {
+      format: "visio",
+      passages: [],
+      links: [],
+      noSpeech: true,
+      text: content.trim(),
+    };
 
   const links = [
     ...blocks.slice(0, head),
@@ -346,8 +358,11 @@ export function transcriptPart(
       "Speakers are as Visio wrote them: names, or labels such as SPEAKER_00 when Visio could not tell who spoke. Do not guess who a label is.",
     );
     if (transcript.noSpeech) {
+      if (from > 1) return { beyond: 0 };
       lines.push(
-        "Visio detected no speech in this recording: the document holds only Visio's notice, and there is no passage to quote or summarise.",
+        "Visio detected no speech in this recording: there is no passage of the meeting to quote. The document's text follows as it is. It starts with Visio's notice; anything after the notice was written in Docs by a person, not said in the meeting.",
+        "",
+        transcript.text ?? "",
       );
       return { text: lines.join("\n"), last: 0 };
     }
