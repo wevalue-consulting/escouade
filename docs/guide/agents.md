@@ -842,8 +842,8 @@ de côté et videz le champ pour retrouver le bouton.
 Relisez la demande et envoyez-la telle quelle pour obtenir un premier brouillon
 sans appel à vos applications. Au message suivant, vous pouvez préciser la date,
 l'organisateur et, si vous pouvez le communiquer, le lien vers la source. Les outils
-habituels sont alors disponibles. Ils le sont dès le premier message si vous
-modifiez la demande ou ajoutez un autre fichier.
+habituels sont alors disponibles. Si vous modifiez la demande proposée, ils peuvent
+servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
 Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
