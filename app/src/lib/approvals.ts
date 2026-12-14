@@ -335,6 +335,44 @@ export function carryingOnAfterApproval(
   );
 }
 
+/**
+ * #1151 : ce que Docs dit de l'accès d'un destinataire aux documents qu'un courriel cite, lu avec le
+ * compte Docs de la personne à l'ouverture de la carte. « inconnu » ne bloque rien.
+ */
+export type AccesDocsDestinataire = {
+  adresse: string;
+  acces: "confirme" | "aucun" | "inconnu";
+};
+export type AccesDocsDeLaCarte = {
+  destinataires: AccesDocsDestinataire[];
+  /** Des documents ou des destinataires que la vérification n'a pas lus (au-delà des plafonds). */
+  incomplet: boolean;
+};
+/** Sa propre racine : `["approvals"]`, que chaque décision invalide, relirait Docs à chaque fois. */
+export const approvalDocsAccessKeys = {
+  all: ["approval-docs-access"] as const,
+  detail: (approvalId: string) => ["approval-docs-access", approvalId] as const,
+};
+export const approvalDocsAccessQueryOptions = (approvalId: string) =>
+  queryOptions({
+    queryKey: approvalDocsAccessKeys.detail(approvalId),
+    queryFn: async ({ signal }): Promise<AccesDocsDeLaCarte> =>
+      (
+        await client(
+          `/api/approvals/${encodeURIComponent(approvalId)}/acces-docs`,
+          {
+            signal,
+            fallback: t(
+              "L'accès des destinataires n'a pas pu être lu dans Docs.",
+              "Recipients' access could not be read in Docs.",
+            ),
+          },
+        )
+      ).json(),
+    // Relu au retour sur la page : les droits changent dans Docs.
+    staleTime: 60_000,
+  });
+
 /** Whether a conversation asks before every step, by its thread. Its own root: see below. */
 export const approvalThreadKeys = {
   all: ["approval-thread"] as const,

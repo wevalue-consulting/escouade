@@ -42,9 +42,20 @@ const ruleChange = z
 
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 
+/** #1151 : l'accès de chaque destinataire, lu dans Docs avec le compte de la personne. */
+export type AccesDocsDesDestinataires = (input: {
+  actorId: string;
+  documentIds: readonly string[];
+  adresses: readonly string[];
+  signal?: AbortSignal;
+}) => Promise<
+  ReadonlyMap<string, "confirme" | "aucun" | "inconnu"> | undefined
+>;
+
 export function createApprovalRoutes(
   service: ApprovalService,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  accesDocs?: AccesDocsDesDestinataires,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("*", requireUser);
@@ -66,6 +77,31 @@ export function createApprovalRoutes(
   routes.get("/", async (context) =>
     context.json(await service.inbox(context.var.actor.id)),
   );
+  /*
+   * #1151 : sur la carte d'un brouillon ou d'un envoi qui cite un document Docs de l'instance,
+   * l'accès de chaque destinataire, lu à l'ouverture de la carte avec le compte Docs de la
+   * personne : « confirme », « aucun » ou « inconnu ». Seulement sa propre carte ; rien n'est gardé.
+   * Une carte sans document à vérifier, ou une instance sans Docs, rend une liste vide.
+   */
+  routes.get("/:id/acces-docs", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const actorId = context.var.actor.id;
+    const cible = await service.docsAVerifier(actorId, context.req.param("id"));
+    if (!cible) return context.json({ destinataires: [], incomplet: false });
+    const lu = await accesDocs?.({
+      actorId,
+      documentIds: cible.documentIds,
+      adresses: cible.adresses,
+      signal: context.req.raw.signal,
+    });
+    return context.json({
+      destinataires: cible.adresses.map((adresse) => ({
+        adresse,
+        acces: lu?.get(adresse) ?? "inconnu",
+      })),
+      incomplet: cible.incomplet,
+    });
+  });
   /*
    * Whether this conversation asks before every step: a task's, started from a check-in. The browser
    * asks before it sends a Bot's look at a page straight to the computer, since a look sent that way

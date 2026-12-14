@@ -676,3 +676,57 @@ test("accès Docs non vérifié : rappel accessible sur les trois cartes, seulem
     }
   }
 });
+
+test("#1151, la carte dit en mots l'accès de chaque destinataire lu dans Docs, et que faire si l'un n'en a pas", async () => {
+  serving(true);
+  const inbox = global.fetch;
+  const lus: string[] = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const chemin = String(input);
+    if (!chemin.endsWith("/acces-docs")) return inbox(input, init);
+    lus.push(chemin);
+    return chemin.includes(encodeURIComponent("messagerie/send_mail"))
+      ? Response.json({ error: "Docs indisponible" }, { status: 500 })
+      : Response.json({
+          destinataires: [
+            { adresse: "ines@atlas.test", acces: "confirme" },
+            { adresse: "marc@atlas.test", acces: "aucun" },
+            { adresse: "zoe@atlas.test", acces: "inconnu" },
+          ],
+          incomplet: true,
+        });
+  }) as unknown as typeof fetch;
+  setLocale("fr");
+  try {
+    const view = draw(
+      <>
+        <InlineApproval approvalId="messagerie/create_draft" fallback={null} />
+        <InlineApproval approvalId="messagerie/send_mail" fallback={null} />
+        <InlineApproval approvalId="tableur" fallback={null} />
+      </>,
+    );
+    const liste = await view.findByRole("list");
+    expect(
+      within(liste)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "ines@atlas.test : peut ouvrir le document dans Docs",
+      "marc@atlas.test : n'a pas accès dans Docs",
+      "zoe@atlas.test : accès inconnu",
+    ]);
+    expect(
+      view.getByText(/Refusez pour garder le document privé/),
+    ).toBeTruthy();
+    expect(view.getByText(/n'ont pas été vérifiés/)).toBeTruthy();
+    await view.findByText(/n'a pas pu être lu dans Docs/);
+    // Seules les deux cartes qui citent Docs lisent l'accès, une fois chacune.
+    expect(lus.sort()).toEqual([
+      `/api/approvals/${encodeURIComponent("messagerie/create_draft")}/acces-docs`,
+      `/api/approvals/${encodeURIComponent("messagerie/send_mail")}/acces-docs`,
+    ]);
+  } finally {
+    cleanup();
+    setLocale("en");
+  }
+});

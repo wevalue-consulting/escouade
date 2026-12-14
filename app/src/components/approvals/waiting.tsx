@@ -52,6 +52,7 @@ import {
   type ApprovalDecision,
   type ApprovalInboxData,
   answerPersonQuestionMutationOptions,
+  approvalDocsAccessQueryOptions,
   approvalInboxOptions,
   decideApprovalMutationOptions,
   decisionBlockedOffline,
@@ -201,6 +202,85 @@ export function docsAccessWarning() {
   );
 }
 
+function motAcces(acces: "confirme" | "aucun" | "inconnu") {
+  return acces === "confirme"
+    ? t("peut ouvrir le document dans Docs", "can open the document in Docs")
+    : acces === "aucun"
+      ? t("n'a pas accès dans Docs", "has no access in Docs")
+      : t("accès inconnu", "access unknown");
+}
+
+/**
+ * #1151 : ce que Docs dit de l'accès de chaque destinataire aux documents que le courriel cite, lu
+ * avec le compte Docs de la personne à l'ouverture de la carte. Rien pendant la lecture (pas
+ * d'indicateur de chargement), rien quand il n'y a rien à vérifier. L'état est dit en mots, jamais
+ * par une couleur seule ; une vraie liste, que les lecteurs d'écran comptent (Modern Web Guidance,
+ * `accessibility`, « Lists »).
+ */
+export function AccesDocsDestinataires({
+  approvalId,
+  brouillonEnregistre = false,
+}: {
+  approvalId: string;
+  /** Le brouillon est déjà enregistré : la décision qui reste est de l'envoyer ou non. */
+  brouillonEnregistre?: boolean;
+}) {
+  const lu = useQuery(approvalDocsAccessQueryOptions(approvalId));
+  if (lu.isPending) return null;
+  if (lu.error)
+    return (
+      <p className="text-sm">
+        {t(
+          "L'accès des destinataires n'a pas pu être lu dans Docs. Vérifiez-le dans Docs.",
+          "Recipients' access could not be read in Docs. Check it in Docs.",
+        )}
+      </p>
+    );
+  const { destinataires, incomplet } = lu.data;
+  if (!destinataires.length) return null;
+  const sansAcces = destinataires.some(({ acces }) => acces === "aucun");
+  return (
+    <div className="space-y-1 text-sm">
+      <p>
+        {t(
+          "Accès dans Docs, lu à l'ouverture de la carte :",
+          "Access in Docs, read when this card opened:",
+        )}
+      </p>
+      <ul className="list-disc space-y-0.5 ps-5 [overflow-wrap:anywhere]">
+        {destinataires.map(({ adresse, acces }) => (
+          <li key={adresse}>
+            <bdi>{adresse}</bdi>
+            {t(" : ", ": ")}
+            {motAcces(acces)}
+          </li>
+        ))}
+      </ul>
+      {incomplet && (
+        <p>
+          {t(
+            "Certains destinataires ou documents n'ont pas été vérifiés. Vérifiez-les dans Docs.",
+            "Some recipients or documents were not checked. Check them in Docs.",
+          )}
+        </p>
+      )}
+      {sansAcces && (
+        <p className="font-medium">
+          {brouillonEnregistre
+            ? t(
+                "Un destinataire sans accès ne pourra pas ouvrir le lien. Partagez le document dans Docs avant d'envoyer le brouillon, ou retirez le lien.",
+                "A recipient without access will not be able to open the link. Share the document in Docs before sending the draft, or remove the link.",
+              )
+            : t(
+                "Un destinataire sans accès ne pourra pas ouvrir le lien. Refusez pour garder le document privé, ou partagez-le dans Docs avant de valider.",
+                "A recipient without access will not be able to open the link. Decline to keep the document private, or share it in Docs before approving.",
+              )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
@@ -215,6 +295,7 @@ export function docsAccessWarning() {
  * (`break-words`, `overflow-wrap: break-word`, Modern Web Guidance, `typography`).
  */
 export function ApprovalDetails({
+  approvalId,
   args,
   toolRef,
   destination,
@@ -224,6 +305,8 @@ export function ApprovalDetails({
   target,
   className,
 }: {
+  /** #1151 : la demande, pour lire dans Docs l'accès des destinataires d'un lien. */
+  approvalId?: string;
   args: unknown;
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
@@ -308,6 +391,9 @@ export function ApprovalDetails({
           {warning}
         </p>
       )}
+      {linksToDocs && approvalId ? (
+        <AccesDocsDestinataires approvalId={approvalId} />
+      ) : null}
       <section
         aria-describedby={warning ? notice : undefined}
         aria-label={
@@ -393,6 +479,7 @@ function RequestRow({
         <ApprovalDetails
           mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
+          approvalId={request.id}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}
@@ -781,6 +868,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
         <ApprovalDetails
           mailSender={request.action.mailSender}
           suiteDestinationUrl={request.action.suiteDestinationUrl}
+          approvalId={request.id}
           linksToDocs={request.action.linksToDocs}
           destination={request.action.notionDestination}
           args={request.action.args}

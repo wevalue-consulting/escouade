@@ -1779,3 +1779,150 @@ test("la reprise remet au modèle la seule modification Grist autorisée sans ex
     expect(saved.result?.content).toBe("reçu-actuel");
   }
 });
+
+/*
+ * #1151 : la carte d'un courriel qui cite un document Docs de l'instance demande l'accès de chacun
+ * de ses destinataires. Seulement à sa titulaire, et seulement tant qu'il y a une diffusion à
+ * décider : carte en attente, ou brouillon enregistré.
+ */
+test("#1151 · l'accès des destinataires aux documents Docs cités, sur la seule carte de sa titulaire", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const premier = "38d0e636-d756-438b-9888-d9ba1cd21b97";
+  const second = "48d0e636-d756-438b-9888-d9ba1cd21b97";
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    { docsOrigin: origin },
+  );
+  const open = async (toolRef: string, args: Record<string, unknown>) =>
+    store.open(
+      approvalAction({
+        ...candidate,
+        toolRef,
+        scope: toolRef.split("/")[0] ?? "",
+        args,
+        target: null,
+        continuation: { ...context, toolCallId: crypto.randomUUID(), args },
+      }),
+    );
+  const corps = `Compte rendu : ${origin}/docs/${premier}/ et l'annexe ${origin}/docs/${second}/, rappel ${origin}/docs/${premier}/`;
+  const brouillon = await open("messagerie/create_draft", {
+    to: ["ines@atlas.test", "Marc <marc@atlas.test>"],
+    cc: ["ines@atlas.test", "zoe@atlas.test"],
+    subject: "CR",
+    body: corps,
+  });
+  const sansLien = await open("messagerie/create_draft", {
+    to: ["ines@atlas.test"],
+    body: "Bonjour",
+  });
+  const reponse = await open("microsoft-365/create_draft", {
+    replyToMessageId: "AB12",
+    body: corps,
+  });
+  const lus: unknown[] = [];
+  const routesFor = (
+    owner: string,
+    accesDocs?: Parameters<typeof createApprovalRoutes>[2],
+  ) =>
+    createApprovalRoutes(
+      service,
+      async (ctx, next) => {
+        ctx.set("actor", {
+          id: owner,
+          email: `${owner}@example.com`,
+          role: "user",
+        });
+        await next();
+      },
+      accesDocs,
+    );
+  const lu = (owner = "owner") =>
+    routesFor(owner, async (input) => {
+      lus.push(input);
+      return new Map([
+        ["ines@atlas.test", "confirme"],
+        ["Marc <marc@atlas.test>", "aucun"],
+      ]);
+    });
+  const reponseHttp = await lu().request(`/${brouillon.id}/acces-docs`);
+  expect(reponseHttp.status).toBe(200);
+  expect(reponseHttp.headers.get("cache-control")).toContain("no-store");
+  expect(await reponseHttp.json()).toEqual({
+    destinataires: [
+      { adresse: "ines@atlas.test", acces: "confirme" },
+      { adresse: "Marc <marc@atlas.test>", acces: "aucun" },
+      { adresse: "zoe@atlas.test", acces: "inconnu" },
+    ],
+    incomplet: false,
+  });
+  expect(lus).toEqual([
+    {
+      actorId: "owner",
+      documentIds: [premier, second],
+      adresses: ["ines@atlas.test", "Marc <marc@atlas.test>", "zoe@atlas.test"],
+      signal: expect.any(AbortSignal),
+    },
+  ]);
+  // Sans le magasin de Docs (instance sans Docs), chacun reste inconnu, sans rien lire.
+  expect(
+    await (
+      await routesFor("owner").request(`/${brouillon.id}/acces-docs`)
+    ).json(),
+  ).toMatchObject({
+    destinataires: [
+      { acces: "inconnu" },
+      { acces: "inconnu" },
+      { acces: "inconnu" },
+    ],
+  });
+  // Une réponse Outlook va aussi à un expéditeur que les arguments ne nomment pas.
+  expect(await service.docsAVerifier("owner", reponse.id)).toBeNull();
+  expect(await service.docsAVerifier("owner", sansLien.id)).toBeNull();
+  expect(
+    (await lu("intruder").request(`/${brouillon.id}/acces-docs`)).status,
+  ).toBe(404);
+  // Refusée, la carte n'a plus de diffusion à décider.
+  await store.decide("owner", brouillon.id, "deny");
+  expect(
+    await (await lu().request(`/${brouillon.id}/acces-docs`)).json(),
+  ).toEqual({ destinataires: [], incomplet: false });
+  expect(lus).toHaveLength(1);
+});
+
+test("#1151 · au-delà de cinq documents ou de vingt destinataires, la carte dit que la vérification est partielle", async () => {
+  const store = storeFixture();
+  const origin = "https://docs.atlas.test";
+  const service = serviceModule.createApprovalService(
+    store,
+    undefined,
+    undefined,
+    { docsOrigin: origin },
+  );
+  const id = (n: number) =>
+    `${String(n).padStart(8, "0")}-d756-438b-9888-d9ba1cd21b97`;
+  const args = {
+    to: Array.from({ length: 22 }, (_, n) => `p${n}@atlas.test`),
+    body: Array.from({ length: 6 }, (_, n) => `${origin}/docs/${id(n)}/`).join(
+      " ",
+    ),
+  };
+  const request = await store.open(
+    approvalAction({
+      ...candidate,
+      toolRef: "messagerie/send_mail",
+      scope: "messagerie",
+      args,
+      target: null,
+      continuation: { ...context, toolCallId: crypto.randomUUID(), args },
+    }),
+  );
+  const cible = await service.docsAVerifier("owner", request.id);
+  expect(cible?.documentIds).toHaveLength(serviceModule.MAX_DOCUMENTS_VERIFIES);
+  expect(cible?.adresses).toHaveLength(
+    serviceModule.MAX_DESTINATAIRES_VERIFIES,
+  );
+  expect(cible?.incomplet).toBe(true);
+});

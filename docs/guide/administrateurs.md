@@ -3643,7 +3643,12 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
    `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
    défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
-   titre (voir « Limites connues »).
+   titre (voir « Limites connues »). Facultatif (#1151) : pour que la carte d'un courriel qui cite
+   un document dise si chaque destinataire peut l'ouvrir, ajouter aussi
+   `"document_access": {"enabled": True, "actions": ["list"]}` à `EXTERNAL_API`. Escouade n'y
+   appelle que cette liste, jamais un ajout, une modification ou une suppression d'accès. Sans elle,
+   l'accès d'un destinataire reste « inconnu », sauf pour un document public ou que seule la
+   personne peut ouvrir.
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
