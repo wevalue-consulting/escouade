@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
 import { and, eq, inArray, like } from "drizzle-orm";
+import { decodeJwt } from "jose";
 import { createAuditStore } from "../src/audit";
 import { createAuth, SIGN_OUT_CLEAR_SITE_DATA } from "../src/auth";
 import { loadConfig } from "../src/config";
@@ -24,7 +32,8 @@ import {
  * connexion, et la déconnexion, qui renvoie le navigateur vers `end_session_endpoint`.
  *
  * Ce que l'essai réel en intégration reste seul à dire (point 4 de l'issue) : le format exact du
- * UserInfo de ProConnect, et qu'il accepte l'adresse de retour déclarée.
+ * UserInfo de ProConnect, qu'il accepte l'adresse de retour déclarée, et qu'il ferme sa session
+ * avec un id_token_hint expiré, ou sans lui avec `client_id`.
  *
  * Un Okta est configuré à côté, lui aussi faux, avec un UserInfo en JSON : sa connexion et sa
  * déconnexion doivent rester ce qu'elles étaient avant #4.
@@ -450,6 +459,67 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
         (line) => line.includes(otherSecret) || line.includes(idToken),
       ),
     ).toEqual([]);
+  });
+
+  test("sans id_token gardé, la déconnexion part quand même chez ProConnect, avec client_id à la place d'id_token_hint (#4)", async () => {
+    const { jar, userId } = await signIn(
+      agent("quentin", "11000000000021", "fi-quentin"),
+    );
+    // Le compte ProConnect sans id_token : la colonne vide.
+    await database
+      .update(accounts)
+      .set({ idToken: null })
+      .where(
+        and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
+      );
+    expect(await storedIdToken(userId)).toBeNull();
+    const logout = new URL((await signOut(jar)).url ?? "");
+    expect(`${logout.origin}${logout.pathname}`).toBe(
+      proconnect.endSessionEndpoint,
+    );
+    expect(logout.searchParams.get("id_token_hint")).toBeNull();
+    // Ce que la documentation de ProConnect demande quand l'id_token ne peut être fourni.
+    expect(logout.searchParams.get("client_id")).toBe(CLIENT_ID);
+    // `state` et `post_logout_redirect_uri` restent : ProConnect les exige.
+    expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
+      `${APP}/sign`,
+    );
+    expect(
+      (logout.searchParams.get("state") ?? "").length,
+    ).toBeGreaterThanOrEqual(22);
+    // La session d'ici est fermée, avec ou sans id_token.
+    const left = await database
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+    expect(left).toEqual([]);
+  });
+
+  test("un id_token expiré part tel quel en id_token_hint, une heure après son exp (#4)", async () => {
+    const { jar, idToken } = await signIn(
+      agent("salome", "11000000000022", "fi-salome"),
+    );
+    const { exp } = decodeJwt(idToken);
+    if (typeof exp !== "number") throw new Error("l'id_token porte son exp");
+    /*
+     * Une heure après l'expiration. La déconnexion OIDC (RP-Initiated Logout 1.0, § 2) demande au
+     * fournisseur d'accepter un id_token_hint même passé son `exp` : l'écarter, ou exiger un jeton
+     * frais, ferait partir presque toute déconnexion sans lui.
+     */
+    setSystemTime(new Date((exp + 3600) * 1000));
+    try {
+      expect(Date.now() / 1000).toBeGreaterThan(exp);
+      const logout = new URL((await signOut(jar)).url ?? "");
+      expect(`${logout.origin}${logout.pathname}`).toBe(
+        proconnect.endSessionEndpoint,
+      );
+      expect(logout.searchParams.get("id_token_hint")).toBe(idToken);
+      expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
+        `${APP}/sign`,
+      );
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("la déconnexion ferme la session ici et renvoie vers ProConnect avec id_token_hint, post_logout_redirect_uri et un state neuf", async () => {
