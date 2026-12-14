@@ -75,9 +75,10 @@ d'Escouade.
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
 faire la synthèse d'un document que vous joignez. Avec le paquet par défaut, l'Assistant général
-propose d'abord son travail courant : **Faire le compte rendu d'une réunion**, sans application,
-puis **Trier mes courriels de la semaine** et **Trouver un créneau de réunion** quand la messagerie
-et l'agenda sont ouverts (voir « Le travail courant avec l'Assistant général »). Celle de Dr Éclosion, **Créer un collègue IA**,
+propose son travail courant : **Faire le compte rendu d'une réunion**, sans application ; dans votre
+première conversation avec lui, aussi **Trier mes courriels de la semaine** et **Trouver un créneau
+de réunion** quand la messagerie et l'agenda sont ouverts (voir « Le travail courant avec
+l'Assistant général »). Celle de Dr Éclosion, **Créer un collègue IA**,
 commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
 voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Pour un travail

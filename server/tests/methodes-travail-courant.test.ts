@@ -10,7 +10,6 @@ import {
 } from "bun:test";
 import path from "node:path";
 import { LLMock } from "@copilotkit/aimock";
-import { lectureRelue } from "../src/accueil/propositions";
 import {
   type AgentResolutionContext,
   createActorAgentResolver,
@@ -81,21 +80,17 @@ describe("les méthodes du travail courant, dans le paquet par défaut", () => {
     }
   });
 
-  test("rien ne part sans la carte : chaque outil nommé est une lecture relue, ou une écriture toujours soumise", async () => {
+  test("aucune méthode ne déclare d'outil : l'Assistant général reste hors de la sélection des outils", async () => {
+    // Revue de la PR 1378 : un outil déclaré par une compétence tenue fait entrer le collègue dans
+    // la sélection (`narrowing` de `buildAgent`, au-delà de 12 outils accordés). Choisir la seule
+    // méthode du compte rendu y retirait du tour la lecture de la messagerie, de l'agenda et de Docs.
+    // La méthode nomme l'application dans son texte ; ses droits disent ce qu'il peut appeler.
     const paquet = await loadTenantPackage(SERVICE_PUBLIC);
-    const nommes = paquet.skills
-      .filter(({ slug }) => METHODES.includes(slug))
-      .flatMap(({ tools }) => tools);
-    expect(nommes.length).toBeGreaterThan(0);
-    const ecritures = [...new Set(nommes.filter((ref) => !lectureRelue(ref)))];
-    // La seule écriture : l'invitation, présentée sur sa carte. Aucun brouillon déposé dans la
-    // messagerie, aucun déplacement, aucun envoi.
-    expect(ecritures).toEqual(["agenda/create_invitation"]);
-    for (const ref of ecritures)
-      expect({ ref, regle: alwaysAsks({ toolRef: ref }) }).toEqual({
-        ref,
-        regle: expect.objectContaining({ behaviour: "ask", closed: true }),
-      });
+    for (const slug of METHODES)
+      expect({
+        slug,
+        outils: paquet.skills.find((s) => s.slug === slug)?.tools,
+      }).toEqual({ slug, outils: [] });
   });
 
   test("quoi que dise la méthode, ce qui envoie, partage ou invite passe toujours par la carte fermée", () => {
@@ -184,6 +179,8 @@ describe("load_skills, dans un paquet", () => {
   });
 });
 
+const model: RuntimeModel = { provider: "openai", defaultModel: "gpt-5.5" };
+
 const COMPTE_RENDU: SelectableSkill = {
   slug: "compte-rendu-reunion",
   title: "Compte rendu de réunion",
@@ -260,7 +257,6 @@ describe("la liste et l'outil, sur ce qui part au modèle", () => {
     type: "built_in",
     systemPrompt: "Tu réponds en une phrase.",
   };
-  const model: RuntimeModel = { provider: "openai", defaultModel: "gpt-5.5" };
 
   const llm = new LLMock();
   const wire: string[] = [];
@@ -352,5 +348,91 @@ describe("la liste et l'outil, sur ce qui part au modèle", () => {
     expect(wire.length).toBeGreaterThan(0);
     expect(envoi).not.toContain("Tes méthodes de travail");
     expect(envoi).not.toContain('"name":"load_skill"');
+  });
+});
+
+describe("load_skill appelé par le modèle, de bout en bout", () => {
+  const ada = registeredAgentFromRow({
+    id: "methodes-bout-ada",
+    name: "Ada",
+    title: "",
+    type: "built_in",
+    roleDescription: "",
+    configuration: {
+      systemPrompt: "Tu réponds en une phrase.",
+      loadSkills: true,
+    },
+  }) as RegisteredAgent;
+  const llm = new LLMock({ host: "127.0.0.1", port: 0 });
+  const requetes: string[] = [];
+  let relais: ReturnType<typeof Bun.serve> | undefined;
+  const original = process.env.OPENAI_BASE_URL;
+
+  beforeAll(async () => {
+    const amont = await llm.start();
+    relais = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = await request.text();
+        if (body) requetes.push(body);
+        const url = new URL(request.url);
+        const headers = new Headers(request.headers);
+        headers.delete("host");
+        return fetch(`${amont}${url.pathname}${url.search}`, {
+          method: request.method,
+          headers,
+          ...(body ? { body } : {}),
+        });
+      },
+    });
+    process.env.OPENAI_BASE_URL = `http://127.0.0.1:${relais.port}`;
+    let pas = 0;
+    llm.on({ predicate: () => true }, () => {
+      pas++;
+      return pas === 1
+        ? {
+            toolCalls: [
+              {
+                name: "load_skill",
+                arguments: JSON.stringify({ skill: "compte-rendu-reunion" }),
+              },
+            ],
+          }
+        : { content: "Voici le compte rendu." };
+    });
+  });
+
+  afterAll(async () => {
+    if (original === undefined) delete process.env.OPENAI_BASE_URL;
+    else process.env.OPENAI_BASE_URL = original;
+    relais?.stop(true);
+    await llm.stop();
+  });
+
+  test("la méthode revient au modèle comme résultat d'outil, sans carte ni autre appel", async () => {
+    const agent = (
+      await createActorAgentResolver({
+        loadAgents: async () => [ada],
+        model,
+        resolveModelApiKey: async () => "synthetic-key",
+        selectionForActor: () => ({
+          loadSkills: async () => [COMPTE_RENDU],
+          choose: async () => null,
+        }),
+      }).resolveAgentForActor(
+        { id: "user_methodes_bout", role: "user" },
+        ada.id,
+      )
+    ).clone();
+    agent.setMessages([
+      { id: "q", role: "user", content: "Voici mes notes de lundi." },
+    ]);
+    await agent.runAgent();
+    // Deux requêtes : l'appel de load_skill, puis la réponse, qui porte la méthode lue.
+    expect(requetes).toHaveLength(2);
+    expect(requetes[0]).not.toContain("METHODE-CR-5521");
+    expect(requetes[1]).toContain("METHODE-CR-5521");
+    expect(requetes[1]).toContain("Suis-la toi-même pour cette demande");
   });
 });

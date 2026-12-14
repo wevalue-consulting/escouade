@@ -393,8 +393,10 @@ rapporte :
   fait refuser le paquet au démarrage. Absente, rien ne change.
 
 Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
-courant. Chacune ne nomme que des lectures relues, et une seule écriture, l'invitation
-(`agenda/create_invitation`), toujours soumise à la carte de validation :
+courant. Elles ne déclarent aucun outil (`tools: []`) : une compétence qui en déclare fait entrer son
+collègue dans la sélection des outils au-delà de 12 outils accordés, et la méthode choisie retirerait
+de son tour les lectures qu'elle ne nomme pas. Ce qu'il peut appeler reste ses droits, et ce qui
+envoie, partage ou invite passe toujours par la carte de validation :
 `server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
 travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
 
