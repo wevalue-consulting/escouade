@@ -638,6 +638,43 @@ describe("la coupe d'une pièce texte et les tranches de lignes (#1403)", () => 
     });
   });
 
+  test("une ligne vide suivie d'une ligne trop longue : la tranche s'arrête après la ligne vide, et la suivante coupe la longue sans relire son début", () => {
+    const texte = `a\n\n${"x".repeat(80)}\nfin`;
+    const vide = attachedLines(texte, {
+      startLine: 2,
+      maxCharacters: 50,
+      passages: false,
+    });
+    expect(vide).toMatchObject({
+      kind: "lines",
+      text: "",
+      firstLine: 2,
+      lastLine: 2,
+      more: true,
+      lineCut: false,
+    });
+    const longue = attachedLines(texte, {
+      startLine: 3,
+      maxCharacters: 50,
+      passages: false,
+    });
+    expect(longue).toMatchObject({
+      kind: "lines",
+      text: "x".repeat(50),
+      firstLine: 3,
+      lastLine: 3,
+      more: true,
+      lineCut: true,
+    });
+    expect(
+      attachedLines(texte, {
+        startLine: 4,
+        maxCharacters: 50,
+        passages: false,
+      }),
+    ).toMatchObject({ kind: "lines", text: "fin", more: false });
+  });
+
   test("un départ après la dernière ligne n'a rien à lire", () => {
     expect(
       attachedLines("a\nb\n", {

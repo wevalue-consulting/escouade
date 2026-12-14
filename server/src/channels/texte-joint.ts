@@ -164,8 +164,12 @@ export function attachedLines(
     };
   }
   const lineEnd = whole.lastIndexOf("\n", maxCharacters);
-  if (lineEnd <= 0) {
-    // La première ligne ne tient pas seule : son début, sans couper un caractère en deux.
+  /*
+   * La première ligne ne tient pas seule : son début, sans couper un caractère en deux. Une première
+   * ligne VIDE (`lineEnd` à 0) tient, elle : la tranche s'arrête après elle, et la ligne trop longue
+   * qui la suit se lit au prochain appel, sans relire son début (revue de la PR 1420).
+   */
+  if (lineEnd === -1) {
     const kept = cutAtCodeUnits(whole, maxCharacters);
     return {
       kind: "lines",

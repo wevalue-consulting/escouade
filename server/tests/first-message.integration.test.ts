@@ -10,6 +10,7 @@ import {
   PREVIOUS_MINUTES_REQUESTS,
 } from "@openbot/shared/meeting-minutes";
 import { readPersonMessage } from "@openbot/shared/person-messages";
+import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
 import { eq, inArray } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -220,8 +221,8 @@ const vtt = "WEBVTT\n\n00:01.000 --> 00:04.000\nLe vote est reporté.";
 const srt = "1\n00:00:01,000 --> 00:00:04,000\nLe vote est reporté.";
 /**
  * #1403. Une transcription plus longue que le plafond d'une pièce jointe : sa première lecture
- * s'arrête au plafond, et seul un tour ordinaire a l'outil qui lit la suite (`read_attached_text`).
- * Le bouton n'en fait donc pas un brouillon sans outils.
+ * s'arrête au plafond. Son premier brouillon reste sans application, mais il a l'outil qui en lit la
+ * suite (`read_attached_text`), et lui seul.
  */
 const longue = `${srt}${Array.from(
   { length: 1200 },
@@ -237,7 +238,7 @@ for (const [nom, contenu, texte, brouillon, voie] of [
   ["routine.vtt", vtt, MINUTES_REQUEST_FR, false, "routine"],
   ["groupe.vtt", vtt, MINUTES_REQUEST_FR, false, "groupe"],
   ["notes.txt", vtt, MINUTES_REQUEST_FR, false],
-  ["comite-long.srt", longue, MINUTES_REQUEST_FR, false],
+  ["comite-long.srt", longue, MINUTES_REQUEST_FR, true],
   [
     "conseil.vtt",
     vtt,
@@ -335,7 +336,13 @@ for (const [nom, contenu, texte, brouillon, voie] of [
         "Le vote est reporté.",
       );
       if (brouillon) {
-        expect(endpoint.requests[0]?.tools).toEqual([]);
+        // #1403. Le brouillon d'une transcription coupée n'a que l'outil qui lit sa suite, à côté
+        // des deux outils d'état que le runtime ajoute à tout tour qui n'est pas réponse seule.
+        expect(endpoint.requests[0]?.tools).toEqual(
+          contenu.length > MAX_EXTRACTED_CHARACTERS
+            ? ["read_attached_text", ...RUNTIME_STATE_TOOLS]
+            : [],
+        );
         agent.addMessage({
           id: randomUUID(),
           role: "user",

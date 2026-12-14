@@ -29,7 +29,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lte,
   notExists,
   or,
   sql,
@@ -166,10 +165,10 @@ async function firstTranscript(
   threadId: string,
   agentId: string,
   id: string,
-): Promise<boolean> {
-  if (!isUuidShaped(id)) return false;
+): Promise<{ longue: boolean } | null> {
+  if (!isUuidShaped(id)) return null;
   const [match] = await database
-    .select({ id: attachments.id })
+    .select({ id: attachments.id, sizeBytes: attachments.sizeBytes })
     .from(attachments)
     .innerJoin(channels, eq(channels.id, attachments.channelId))
     .innerJoin(channelThreads, eq(channelThreads.channelId, channels.id))
@@ -178,13 +177,6 @@ async function firstTranscript(
         eq(attachments.id, id),
         eq(attachments.uploadedBy, actorId),
         inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
-        /*
-         * #1403. Une transcription qui peut dépasser le plafond d'une pièce jointe (plus d'octets que
-         * `MAX_EXTRACTED_CHARACTERS`) ne se rédige pas sans outils : sa première lecture s'arrête au
-         * plafond, et seul un tour ordinaire a l'outil qui lit la suite (`read_attached_text`). Exact
-         * dans le sens sûr : N octets ne donnent jamais plus de N caractères.
-         */
-        lte(attachments.sizeBytes, MAX_EXTRACTED_CHARACTERS),
         isNull(channels.deletedAt),
         eq(channelThreads.userId, actorId),
         eq(channelThreads.threadId, threadId),
@@ -200,7 +192,13 @@ async function firstTranscript(
         ),
       ),
     );
-  return !!match;
+  /*
+   * #1403. Une transcription qui peut dépasser le plafond d'une pièce jointe : plus d'octets que
+   * `MAX_EXTRACTED_CHARACTERS`. Exact dans le sens sûr, N octets ne donnent jamais plus de N
+   * caractères : une transcription dite courte est lue d'un coup. Une transcription dite longue qui
+   * tient entière (des accents) reçoit l'outil sans note de coupe, et n'a pas à l'appeler.
+   */
+  return match ? { longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS } : null;
 }
 
 /**

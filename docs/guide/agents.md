@@ -605,7 +605,7 @@ Limites :
 - **8 Mo** par PDF ;
 - **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
   la suite manque ;
-- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
+- **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
@@ -980,10 +980,9 @@ lien vers la source. Les outils habituels sont alors disponibles. Si vous modifi
 la demande proposée, ils peuvent servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
 
 Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
-environ, ne passe pas par ce premier brouillon sans outils. Le collègue IA doit d'abord la lire
-en plusieurs fois, jusqu'au dernier passage (#1403). Il garde alors ses outils habituels dès le
-premier message, comme avec une demande modifiée. Rien n'est déposé ni envoyé sans votre
-validation.
+environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
+collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
+plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
 Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
@@ -3130,8 +3129,8 @@ demander votre accord, y compris dans une tâche programmée. Voir le
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
-  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu d'un
-  coup jusqu'à 120 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
