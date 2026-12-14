@@ -162,13 +162,43 @@ const ligneDeTemps =
   /^((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?[0-5]\d:[0-5]\d[.,]\d{3})(?:[ \t]|$)/;
 
 export function repere(valeur: string) {
-  const lu = /^(?:(\d{1,6}):)?([0-5]?\d):([0-5]\d)(?:[.,](\d{3}))?$/.exec(
+  const lu = /^(?:(\d{1,6}):)?([0-5]?\d):([0-5]\d)(?:[.,](\d{2,3}))?$/.exec(
     valeur.trim(),
   );
   if (!lu) return;
   const secondes =
     Number(lu[1] ?? 0) * 3600 + Number(lu[2]) * 60 + Number(lu[3]);
-  return { secondes, millisecondes: lu[4] };
+  return { secondes, millisecondes: lu[4]?.padEnd(3, "0") };
+}
+
+// Consommer chaque plage en entier pour ne pas proposer la fin comme début.
+// Une citation isolée ou séparée de la plage par un nom reste sans attribution.
+const horaire =
+  /(?<![\d:])(?:\d{1,6}:)?\d{1,2}:\d{2}(?:[.,]\d{2,3})?(?![\d:]|[.,]\d)/u
+    .source;
+const citationAvant = /«([^«»\r\n]+)»\*{0,2}[\p{Zs}\t]*(?:[-–—][\p{Zs}\t]*)?/u
+  .source;
+const intervalle = /[\p{Zs}\t]*[-–—à][\p{Zs}\t]*/u.source;
+const reperesDuTexte = new RegExp(
+  String.raw`https?:\/\/[^\s)]+|(?:${citationAvant})?(${horaire})${intervalle}${horaire}|${horaire}`,
+  "giu",
+);
+
+export type CitationDuBrouillon = { debut: string; citation?: string };
+
+export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
+  const resultats: CitationDuBrouillon[] = [];
+  const vus = new Set<string>();
+  for (const [valeur, extrait, plage] of texte.matchAll(reperesDuTexte)) {
+    const debut = plage ?? valeur;
+    if (!repere(debut)) continue;
+    const citation = extrait?.trim();
+    const cle = `${debut}|${citation ?? ""}`;
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    resultats.push(citation ? { debut, citation } : { debut });
+  }
+  return resultats;
 }
 
 function mots(texte: string) {

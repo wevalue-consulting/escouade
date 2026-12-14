@@ -24,6 +24,8 @@ import { Input } from "@/components/ui/input";
 import { useSessionView } from "@/lib/auth/session-watch";
 import { t } from "@/lib/i18n";
 import {
+  type CitationDuBrouillon,
+  citationsDuBrouillon,
   lireTranscription,
   type Passage,
   passagesDuFichier,
@@ -402,15 +404,17 @@ function Resultats({
 export function RechercheTranscription({
   source,
   debutInitial = "",
+  citationInitiale = "",
   champ,
 }: {
   source: Source;
   champ?: Ref<HTMLInputElement>;
   debutInitial?: string;
+  citationInitiale?: string;
 }) {
   const id = useId();
   const bouton = useRef<HTMLButtonElement>(null);
-  const [citation, saisir] = useState("");
+  const [citation, saisir] = useState(citationInitiale);
   const [debut, placer] = useState(debutInitial);
   const [recherche, chercher] = useState<Recherche>({
     citation,
@@ -510,18 +514,6 @@ export function RechercheTranscription({
   );
 }
 
-// Repérer les horaires écrits dans le brouillon, sans modifier son Markdown.
-// La recherche elle-même dira si le passage existe.
-export function reperesCites(texte: string) {
-  const reperes = new Set<string>();
-  for (const [valeur] of texte.matchAll(
-    /https?:\/\/[^\s)]+|(?<![\d:])(?:\d{1,6}:)?\d{1,2}:\d{2}(?:[.,]\d{3})?(?![\d:]|[.,]\d)/gu,
-  )) {
-    if (repere(valeur)) reperes.add(valeur);
-  }
-  return [...reperes];
-}
-
 export type TranscriptionJointe = { source: Source; nom: string };
 export const TranscriptionsDuFil = createContext<
   readonly TranscriptionJointe[] | undefined
@@ -554,11 +546,16 @@ export function RelireTranscription({
   reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
-  const [debut, placer] = useState("");
+  const [choix, placer] = useState<CitationDuBrouillon>();
+  const { debut, citation } = choix ?? {};
   const titre = useRef<HTMLHeadingElement>(null);
   const champ = useRef<HTMLInputElement>(null);
   if (!useSessionView()) return null;
-  const reperes = reponse === undefined ? undefined : reperesCites(reponse);
+  const reperes =
+    reponse === undefined ? undefined : citationsDuBrouillon(reponse);
+  const occurrences = new Map<string, number>();
+  for (const { debut } of reperes ?? [])
+    occurrences.set(debut, (occurrences.get(debut) ?? 0) + 1);
   const docs = diffusion && "document" in diffusion;
   const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
   return (
@@ -585,29 +582,39 @@ export function RelireTranscription({
           <span className="w-full sm:w-auto">
             {t("Relire dans la transcription", "Read in transcript")}
           </span>
-          {reperes.map((valeur) => (
-            <DialogTrigger
-              key={valeur}
-              aria-label={t(
-                `Relire à ${valeur} dans ${nom}`,
-                `Read at ${valeur} in ${nom}`,
-              )}
-              onClick={() => placer(valeur)}
-              render={
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="tabular-nums"
-                />
-              }
-            >
-              {valeur}
-            </DialogTrigger>
-          ))}
+          {reperes.map((repere) => {
+            const { debut, citation } = repere;
+            const extrait = occurrences.get(debut) === 1 ? undefined : citation;
+            const libelle = t(
+              `Relire à ${debut} dans ${nom}`,
+              `Read at ${debut} in ${nom}`,
+            );
+            return (
+              <DialogTrigger
+                key={`${debut}|${citation ?? ""}`}
+                aria-label={extrait ? `${libelle} · ${extrait}` : libelle}
+                onClick={() => placer(repere)}
+                render={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="max-w-full tabular-nums"
+                  />
+                }
+              >
+                {debut}
+                {extrait && (
+                  <span className="max-w-40 truncate" title={extrait}>
+                    {extrait}
+                  </span>
+                )}
+              </DialogTrigger>
+            );
+          })}
           <DialogTrigger
             aria-label={t(`Rechercher dans ${nom}`, `Search in ${nom}`)}
-            onClick={() => placer("")}
+            onClick={() => placer(undefined)}
             render={<Button type="button" size="sm" variant="outline" />}
           >
             {t("Rechercher", "Search")}
@@ -712,6 +719,7 @@ export function RelireTranscription({
             <RechercheTranscription
               source={source}
               debutInitial={debut}
+              citationInitiale={citation}
               champ={champ}
             />
           )}
