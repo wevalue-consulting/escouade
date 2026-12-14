@@ -29,8 +29,11 @@
 export type FakeDocument = {
   id: string;
   title: string;
-  /** Le Markdown du document. */
-  content: string;
+  /**
+   * Le Markdown du document. Escouade (#1314) : null comme Docs le rend pour un document qui n'a pas
+   * encore de contenu (créé sans, ou en préparation).
+   */
+  content: string | null;
   /** Les personnes qui peuvent l'ouvrir. La première en est propriétaire. */
   readers: string[];
   /** Les personnes qui peuvent le modifier, et donc y créer un sous-document. */

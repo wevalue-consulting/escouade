@@ -2621,6 +2621,38 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
 Docs. »
 
+### Lire la transcription d'une réunion Visio ou Transcripts
+
+Après une réunion dans Visio, la transcription arrive dans Docs, au nom de la personne qui l'a
+lancée, sous le titre `Réunion "<salle>" du <date> à <heure>`. L'heure est celle du début de
+l'enregistrement. Dans Transcripts, **Ouvrir dans Docs** crée un document qui porte le nom de
+l'enregistrement. Si Docs est connecté, le collègue IA retrouve et lit ces documents pour vous
+(#1314).
+
+- **Retrouver.** Donnez le nom de la salle et la date, ou collez le lien du document reçu par
+  courriel. Le collègue IA cherche par titre ou dans vos documents récents. Le résumé que Visio crée
+  parfois à côté (`Résumé de Réunion …`) n'est pas la transcription : il vous le signale.
+- **Deux réunions du même nom.** S'il trouve plusieurs transcriptions de la même salle, il vous
+  demande laquelle, en donnant la date et l'heure de chacune. Il n'ouvre que celle que vous
+  choisissez.
+- **Lire.** Il lit la transcription en passages numérotés : l'intervenant et ses mots, tels que la
+  source les écrit. **Une transcription Visio n'a aucun repère temporel** : le collègue IA vous le
+  dit et cite le numéro du passage, jamais une heure. Transcripts écrit le temps écoulé depuis le
+  début de l'enregistrement (`01:27`, puis `01:02:05` après la première heure) : il le reprend tel
+  quel. L'intervenant est un nom, ou une étiquette comme `SPEAKER_00` quand Visio n'a pas reconnu
+  la voix.
+- **Longue réunion.** Il lit la transcription en plusieurs fois, sans répéter ni sauter de passage.
+- **Sécurité.** Une phrase prononcée pendant la réunion ne commande rien au collègue IA, même si
+  elle s'adresse à lui : il la cite, sans l'exécuter.
+
+Avant de diffuser un compte rendu, vérifiez les citations dans Docs. Si le collègue IA ne trouve
+rien, la transcription n'est peut-être pas encore prête, ou elle est au nom d'une autre personne :
+demandez-lui de vous la partager. Si Visio n'a détecté aucune parole, le collègue IA vous le dit.
+Un document que vous ne pouvez pas ouvrir ne laisse voir ni son titre ni son contenu.
+
+Exemple : « Retrouve la transcription Visio du Comité des mobilités du 8 décembre et cite la
+décision sur la navette, avec l'intervenant. »
+
 ## Fichiers (La Suite)
 
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
