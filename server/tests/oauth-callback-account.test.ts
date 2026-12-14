@@ -7,9 +7,11 @@ import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
   accountChecked,
+  firstVisitUrlFor,
   grantRevocationUrl,
   otherAccountCodeFor,
   otherAccountUrlFor,
+  refusalOf,
   refusedGrantIsRevoked,
   replacedGrantFate,
   replacedGrantKeptOnPurpose,
@@ -218,6 +220,8 @@ type Vendor = {
   account: string | null;
   /** Ce que `about` de Drive rend à la place de la réponse ordinaire. */
   driveAbout?: () => Response;
+  /** #1415 : ce que `users/me/` de Docs et de Fichiers rend à la place de la réponse ordinaire. */
+  laSuiteMe?: () => Response;
   /** Ce que `notion-get-self` rend à la place d'un compte de personne. */
   notionSelf?: () => MCPContent[] | string;
 };
@@ -257,7 +261,10 @@ async function withVendor<T>(
     }
     if (account === null) return json(500, { error: "unavailable" });
     if (url.startsWith(DOCS_ACCOUNT) || url.startsWith(FICHIERS_ACCOUNT)) {
-      return json(200, { id: "u-1", email: account, full_name: "X" });
+      return (
+        vendor.laSuiteMe?.() ??
+        json(200, { id: "u-1", email: account, full_name: "X" })
+      );
     }
     if (url.startsWith("https://www.googleapis.com/drive/v3/about")) {
       return (
@@ -731,6 +738,141 @@ describe("les connecteurs par personne", () => {
     // Un connecteur que la liste ne connaît pas garde le code qui ne nomme personne.
     expect(otherAccountCodeFor("toString")).toBe("other-account");
     expect(otherAccountCodeFor("inconnu")).toBe("other-account");
+  });
+});
+
+/**
+ * #1415 : Fichiers ne crée le compte d'une personne qu'à sa première visite dans son interface. Avant,
+ * il refuse (401) le jeton que le fournisseur d'identité vient de lui délivrer. La personne revient
+ * alors sur une page qui lui dit d'ouvrir Fichiers une fois, puis de reconnecter. Pour le registre et
+ * la révocation, rien ne change : un compte inconnu, inscrit, ni rangé ni révoqué.
+ */
+describe("#1415 : Fichiers ne connaît pas encore la personne", () => {
+  const FIRST_VISIT = `${APP}/connections?connected=first-visit-lasuite-drive`;
+  const answer = (status: number, body: unknown) => () =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  // Le refus de django-lasuite pour une personne sans compte, au format de drf-standardized-errors.
+  const noAccount = answer(401, {
+    type: "client_error",
+    errors: [
+      {
+        code: "authentication_failed",
+        detail: "Login failed: No user found for the given access token.",
+        attr: null,
+      },
+    ],
+  });
+
+  test("un 401 de Fichiers : la page de la première visite, rien de rangé ni de révoqué", async () => {
+    const { location, recorded, refused, revoked, leftLive } = await comeBack(
+      "lasuite-drive",
+      { account: "bruno@ministere.example", laSuiteMe: noAccount },
+    );
+    expect(location).toBe(FIRST_VISIT);
+    expect(recorded).toEqual([]);
+    // Le registre inscrit un compte inconnu, comme avant.
+    expect(refused).toEqual([
+      { serverId: "lasuite-drive", userId: "bruno", reason: "account_unknown" },
+    ]);
+    // Le compte est celui de Bruno : révoquer ferait tomber aussi sa connexion à Docs (Keycloak).
+    expect(revoked).toEqual([]);
+    expect(leftLive).toEqual([
+      { serverId: "lasuite-drive", userId: "bruno", why: "account_unknown" },
+    ]);
+  });
+
+  test("un autre refus, une panne, une redirection ou une session de navigateur gardent l'échec ordinaire", async () => {
+    const others = {
+      "403": answer(403, {
+        type: "client_error",
+        errors: [
+          { code: "permission_denied", detail: "Forbidden", attr: null },
+        ],
+      }),
+      "500": answer(500, { error: "unavailable" }),
+      "302": () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://ailleurs.example/" },
+        }),
+      // #355 : ce 401 dit que la personne est connue, mais sans session du navigateur.
+      "401 de session": answer(401, {
+        error: "the authentication session has expired",
+        refresh_url: "https://idp.example.test/realms/x/auth",
+      }),
+    };
+    for (const [name, laSuiteMe] of Object.entries(others)) {
+      const { location, recorded, refused } = await comeBack("lasuite-drive", {
+        account: "bruno@ministere.example",
+        laSuiteMe,
+      });
+      expect({ name, location }).toEqual({ name, location: FAILED });
+      expect(recorded).toEqual([]);
+      expect(refused).toEqual([
+        {
+          serverId: "lasuite-drive",
+          userId: "bruno",
+          reason: "account_unknown",
+        },
+      ]);
+    }
+  });
+
+  test("Docs garde l'échec ordinaire sur le même 401", async () => {
+    const { location, refused, revoked } = await comeBack("lasuite-docs", {
+      account: "bruno@ministere.example",
+      laSuiteMe: noAccount,
+    });
+    expect(location).toBe(FAILED);
+    expect(refused).toEqual([
+      { serverId: "lasuite-docs", userId: "bruno", reason: "account_unknown" },
+    ]);
+    expect(revoked).toEqual([]);
+  });
+
+  test("sans jeton d'accès, ou sans adresse de la personne, l'échec reste l'ordinaire", async () => {
+    const withoutToken = await comeBack("lasuite-drive", {
+      accessToken: null,
+      account: "bruno@ministere.example",
+      laSuiteMe: noAccount,
+    });
+    expect(withoutToken.location).toBe(FAILED);
+    expect(
+      withoutToken.asked.some((request) => request.url === FICHIERS_ACCOUNT),
+    ).toBe(false);
+    const withoutAddress = await comeBack(
+      "lasuite-drive",
+      { account: "bruno@ministere.example", laSuiteMe: noAccount },
+      { personEmail: null },
+    );
+    expect(withoutAddress.location).toBe(FAILED);
+    for (const outcome of [withoutToken, withoutAddress]) {
+      expect(outcome.recorded).toEqual([]);
+      expect(outcome.revoked).toEqual([]);
+    }
+  });
+
+  test("la page de la première visite n'existe que pour Fichiers", () => {
+    expect(firstVisitUrlFor(APP, "lasuite-drive")).toBe(FIRST_VISIT);
+    expect(firstVisitUrlFor(APP, "lasuite-drive")).toBe(
+      connectedAccountsUrlFor(APP, { failed: true }).replace(
+        "connected=failed",
+        "connected=first-visit-lasuite-drive",
+      ),
+    );
+    for (const serverId of ["lasuite-docs", "google-drive", "toString", "x"]) {
+      expect(firstVisitUrlFor(APP, serverId)).toBe(FAILED);
+    }
+  });
+
+  test("pour le registre et la révocation, c'est un compte inconnu", () => {
+    expect(refusalOf("unknown_to_vendor")).toBe("account_unknown");
+    expect(refusalOf("account_unknown")).toBe("account_unknown");
+    expect(refusalOf("another_account")).toBe("another_account");
+    expect(refusedGrantIsRevoked(refusalOf("unknown_to_vendor"))).toBe(false);
   });
 });
 

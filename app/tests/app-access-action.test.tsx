@@ -257,6 +257,34 @@ test("Docs sign-in card gives the first-use hint without guessing an address", a
   expect(view.queryByText(/used Docs before/)).toBeNull();
 });
 
+// #1415 : la carte de Fichiers donne la même aide que celle de Docs, avec son propre lien.
+test("Drive sign-in card gives the first-use hint without guessing an address", async () => {
+  const drive = appAccess({
+    key: "lasuite-drive",
+    displayName: "Fichiers",
+    provider: "catalogue",
+    connect: "oauth",
+    state: "not_connected",
+  });
+  const { view, sent, swap } = mounted(drive);
+  await view.findByText(/used Drive before/);
+  expect(view.queryByRole("link")).toBeNull();
+  // L'origine de Docs ne vaut pas pour Fichiers : aucun lien vers une autre instance.
+  swap({ ...drive, docsOrigin: "https://docs.ministere.test" });
+  await view.findByText(/used Drive before/);
+  expect(view.queryByRole("link")).toBeNull();
+  swap({ ...drive, driveOrigin: "https://fichiers.ministere.test" });
+  const link = await view.findByRole("link", { name: /Open Drive/ });
+  expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
+  expect(view.getByRole("button", { name: "Connect Fichiers" })).toBeTruthy();
+  expect(sent.filter((call) => call.method !== "GET")).toEqual([]);
+  swap({ ...drive, state: "reconnect" });
+  await view.findByRole("button", { name: "Reconnect Fichiers" });
+  expect(view.queryByText(/used Drive before/)).toBeNull();
+});
+
 test("not connected offers Connect, which starts the person's own consent in a new tab", async () => {
   const { view, sent, opened } = mounted(appAccess({ state: "not_connected" }));
   fireEvent.click(await view.findByRole("button", { name: "Connect Gmail" }));

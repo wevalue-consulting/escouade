@@ -89,9 +89,9 @@ const fake = startFakeMicrosoft({
         {
           driveId: "b!driveAlice",
           itemId: "01ITEMDECK",
-          name: "presentation.pptx",
-          mimeType:
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          // Escouade (#1407) : une présentation se lit depuis ; un dessin Visio, jamais.
+          name: "schema.vsdx",
+          mimeType: "application/vnd.ms-visio.drawing",
           content: "PK\u0003\u0004",
         },
       ],
@@ -763,7 +763,7 @@ describe("les fichiers", () => {
       itemId: "01ITEMDECK",
     });
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("presentation.pptx");
+    expect(result.text).toContain("schema.vsdx");
     expect(fake.downloads.length).toBe(before);
   });
 });

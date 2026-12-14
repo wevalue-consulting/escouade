@@ -267,6 +267,21 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(result.rejected).toEqual([]);
   });
 
+  test("accepte une présentation PowerPoint ou OpenDocument, typée ou non (#1407)", () => {
+    const decks = [
+      file(
+        "plan.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+      file("seance.odp", "application/vnd.oasis.opendocument.presentation"),
+      file("plan.pptx", ""),
+      file("seance.odp", "application/zip"),
+    ];
+    const result = screenPickedFiles(decks, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(decks);
+    expect(result.rejected).toEqual([]);
+  });
+
   test("accepte un document que le poste n'a pas typé : aucun type, octet-stream ou archive ZIP", () => {
     // Revue de la PR 595 : le serveur exige la signature ZIP, puis lit le document.
     const untyped = [
@@ -310,6 +325,9 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
       file("ancien.doc", "application/msword"),
       file("budget.xls", "application/vnd.ms-excel"),
       file("ancien.doc", ""),
+      // Escouade (#1407) : l'ancien PowerPoint, par son type ou par son nom.
+      file("plan.ppt", "application/vnd.ms-powerpoint"),
+      file("plan.ppt", ""),
     ]) {
       const result = screenPickedFiles([legacy], { alreadyStaged: 0 });
       expect(result.accepted).toEqual([]);
@@ -328,9 +346,14 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
       ".odt",
       ".xlsx",
       ".ods",
+      ".pptx",
+      ".odp",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.oasis.opendocument.presentation",
     ])
       expect(accepted).toContain(entry);
     expect(accepted).not.toContain(".doc");
+    expect(accepted).not.toContain(".ppt");
   });
 });
 

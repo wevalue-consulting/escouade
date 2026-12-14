@@ -13,7 +13,7 @@ import {
   type RevocationFailure,
   revokeTokenOverHttp,
 } from "./plugin-store/model";
-import { transportFor } from "./transport";
+import { type AccountOfAnswer, transportFor } from "./transport";
 
 /**
  * Escouade (#74) : au retour d'un consentement, le compte que le fournisseur a rendu doit être celui
@@ -50,10 +50,18 @@ import { transportFor } from "./transport";
  */
 export type AccountRefusal = "another_account" | "account_unknown";
 
+/**
+ * Escouade (#1415) : ce que rend {@link accountRefusal}. Un refus, ou `unknown_to_vendor` : le
+ * fournisseur a refusé le jeton tout neuf parce qu'il ne connaît pas encore la personne (Fichiers, à
+ * sa première visite). Pour le registre et la révocation, c'est un compte inconnu
+ * ({@link refusalOf}) ; seule la page où revient la personne change ({@link firstVisitUrlFor}).
+ */
+export type AccountCheck = AccountRefusal | "unknown_to_vendor";
+
 type AccountReader = (connection: {
   url: string;
   token: string;
-}) => Promise<readonly string[] | null>;
+}) => Promise<AccountOfAnswer>;
 
 /**
  * Le lecteur du compte pour cette entrée, ou undefined quand elle n'est pas vérifiée : celui de son
@@ -84,7 +92,7 @@ export async function accountRefusal(input: {
   /** L'adresse de la personne d'Escouade, ou null quand elle n'en a pas. */
   personEmail: string | null;
   environment?: Record<string, string | undefined>;
-}): Promise<AccountRefusal | null> {
+}): Promise<AccountCheck | null> {
   const readAccount = accountReaderFor(input.entry);
   if (!readAccount) return null;
 
@@ -97,7 +105,7 @@ export async function accountRefusal(input: {
   );
   if (!resolved) return "account_unknown";
 
-  let addresses: readonly string[] | null;
+  let addresses: AccountOfAnswer;
   try {
     addresses = await readAccount({
       url: resolved.url,
@@ -106,10 +114,46 @@ export async function accountRefusal(input: {
   } catch {
     return "account_unknown";
   }
+  if (addresses === "unknown_to_vendor") return "unknown_to_vendor";
   if (!addresses || addresses.length === 0) return "account_unknown";
   return addresses.some((address) => comparable(address) === person)
     ? null
     : "another_account";
+}
+
+/**
+ * Escouade (#1415) : le refus que le registre inscrit et dont dépend la révocation. Un compte que le
+ * fournisseur ne connaît pas encore reste un compte inconnu (`account_unknown`) : il n'est pas
+ * révoqué, car c'est celui de la personne, et chez Keycloak la révocation ferait tomber aussi sa
+ * connexion à Docs ({@link refusedGrantIsRevoked}).
+ */
+export function refusalOf(check: AccountCheck): AccountRefusal {
+  return check === "unknown_to_vendor" ? "account_unknown" : check;
+}
+
+/**
+ * Escouade (#1415) : le code de la page où revient une personne que le fournisseur ne connaît pas
+ * encore, pour chaque connecteur qui le dit. L'app a la même liste fermée et en tire sa phrase, avec
+ * le lien vers le service (`connections.index.tsx`). Un connecteur absent revient à l'échec ordinaire.
+ */
+const FIRST_VISIT_CODES: ReadonlyMap<string, string> = new Map([
+  ["lasuite-drive", "first-visit-lasuite-drive"],
+]);
+
+/**
+ * Où le retour renvoie une personne que le fournisseur ne connaît pas encore : la page des
+ * connexions, avec le code de ce connecteur (`?connected=first-visit-lasuite-drive`), ou l'échec
+ * ordinaire pour un connecteur qui n'en a pas. Rien n'est rangé dans les deux cas.
+ */
+export function firstVisitUrlFor(
+  appUrl: string | undefined,
+  serverId: string,
+): string {
+  const failed = connectedAccountsUrlFor(appUrl, { failed: true });
+  const code = FIRST_VISIT_CODES.get(serverId);
+  return code
+    ? failed.replace(/connected=failed$/, `connected=${code}`)
+    : failed;
 }
 
 /**

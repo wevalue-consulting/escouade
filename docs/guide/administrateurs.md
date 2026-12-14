@@ -720,6 +720,29 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
+nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
+(#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
+disent aussi ce que veut dire le préfixe d'un nom : `openai/` ou `anthropic/` est le type de point
+d'accès du fournisseur (`BOT_PROVIDER`), pas l'entreprise qui fait tourner le modèle. Un modèle de
+Mistral servi par un point d'accès compatible avec l'API d'OpenAI s'écrit donc `openai/…`.
+
+La section « Utilisation » nomme chaque modèle de la même façon, son nom complet en tête de la ligne
+quand le nom propre en diffère. Elle compte ce nom tel qu'il est écrit : avec son préfixe pour un
+collègue IA intégré (`openai/zai-glm-5-4`), tel que sa réponse le donne pour un collègue IA distant.
+Chaque ligne finit par l'origine de ce nom, en mots :
+
+| Ligne | Ce qu'elle veut dire |
+|---|---|
+| modèle réglé avant l'exécution | le modèle d'un collègue IA intégré : celui que la personne a choisi dans la conversation, sinon le modèle par défaut |
+| modèle lu dans la réponse | le modèle qu'un collègue IA distant a donné dans sa réponse |
+| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<identifiant du collègue IA>` |
+
+La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
+proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
+liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
+pas.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
@@ -748,7 +771,8 @@ hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un
 compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
-dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+dans l'écran, qui le dit. L'écran la donne en entier, chaque modèle nommé comme dans le dialogue (voir
+plus haut, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
 enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
 qui voit tous les modèles de son fournisseur.
@@ -4041,9 +4065,10 @@ caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'
 (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
 `.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
-RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
-le nom, le type, la taille et le lien.
+RSSI, « Les documents Word et OpenDocument joints »). Depuis #1407, un `.pptx` ou un `.odp` l'est
+aussi, diapositive par diapositive, avec ses notes de l'orateur. Le collègue IA sait où la lecture
+s'est arrêtée. Les autres fichiers (les images, par exemple) sont décrits, pas lus : le collègue IA
+en donne le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -4362,7 +4387,8 @@ lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
 un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
-(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+(depuis #571), une présentation PowerPoint ou OpenDocument aussi (depuis #1407). Un PDF ou une image
+déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
@@ -4456,6 +4482,13 @@ d'application, si la messagerie en délivre).
 
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
+
+**Si la messagerie ne répond pas.** Quand le serveur refuse la connexion, ne répond pas, ne salue
+pas à temps ou ne parle pas IMAP ou SMTP (une messagerie qui n'ouvre que son API web), le collègue
+IA lit « La messagerie n'a pas pu être jointe », avec le code système (`ECONNREFUSED`,
+`ETIMEDOUT`…), et rien n'est lu, écrit ni envoyé : le reçu d'un envoi dit « non envoyé », pas
+« incertain » (#1404). Vérifiez que `MESSAGERIE_IMAP_URL` et `MESSAGERIE_SMTP_URL` désignent un
+service IMAP et SMTP joignable depuis le serveur d'Escouade.
 
 **Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
 lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
