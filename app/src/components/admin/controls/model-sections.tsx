@@ -19,6 +19,7 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -34,7 +35,10 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { modelUsageQueryOptions } from "@/lib/enterprise/queries";
+import {
+  type ModelUsageSummary,
+  modelUsageQueryOptions,
+} from "@/lib/enterprise/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
 import { nomDuModele, usageDuModele } from "@/lib/i18n/modeles-verifies";
 import { markFor } from "@/lib/marks";
@@ -83,7 +87,7 @@ export function ProviderSection() {
   return (
     <ControlsSection
       description={t(
-        "Les collègues IA intégrés et le framework choisi à l'installation utilisent les modèles de ce fournisseur.",
+        "Les collègues IA intégrés et le harnais choisi à l'installation utilisent les modèles de ce fournisseur.",
         "Built-in Bots and the framework picked at setup run on models from this provider.",
       )}
       title={t("Connecté", "Connected")}
@@ -152,15 +156,32 @@ export function ModelChoiceSection() {
             "Les modèles que les personnes peuvent choisir dans chaque conversation.",
             "Which models people can pick in each conversation.",
           );
+        /*
+         * Escouade (#1422) : le niveau de réflexion n'est dit que si l'un des modèles proposés en
+         * offre un. Sur l'instance pilote, aucun des trois n'en a : la phrase en promettait un.
+         */
+        const reflexion = data.models.some(
+          (model) => (model.efforts?.length ?? 0) > 0,
+        );
         return data.exposure === "all"
-          ? t(
-              `Les personnes peuvent choisir, dans chaque conversation, tout modèle listé par votre fournisseur, et son niveau de réflexion. Les collègues IA utilisent ${data.default} jusqu'à ce que quelqu'un en choisisse un autre.`,
-              `People can pick any model your provider lists, and its thinking level, in each conversation. Bots run on ${data.default} until somebody picks another.`,
-            )
-          : t(
-              `Les personnes choisissent, dans chaque conversation, parmi les modèles que vous autorisez ci-dessous, et leur niveau de réflexion. Tant que vous n'en autorisez aucun, chaque conversation utilise ${data.default}.`,
-              `People pick among the models you allow below, and their thinking level, in each conversation. Until you allow one, every conversation runs on ${data.default}.`,
-            );
+          ? reflexion
+            ? t(
+                `Les personnes peuvent choisir, dans chaque conversation, tout modèle listé par votre fournisseur, et son niveau de réflexion. Les collègues IA utilisent ${data.default} jusqu'à ce que quelqu'un en choisisse un autre.`,
+                `People can pick any model your provider lists, and its thinking level, in each conversation. Bots run on ${data.default} until somebody picks another.`,
+              )
+            : t(
+                `Les personnes peuvent choisir, dans chaque conversation, tout modèle listé par votre fournisseur. Les collègues IA utilisent ${data.default} jusqu'à ce que quelqu'un en choisisse un autre.`,
+                `People can pick any model your provider lists in each conversation. Bots run on ${data.default} until somebody picks another.`,
+              )
+          : reflexion
+            ? t(
+                `Les personnes choisissent, dans chaque conversation, parmi les modèles que vous autorisez ci-dessous, et leur niveau de réflexion. Tant que vous n'en autorisez aucun, chaque conversation utilise ${data.default}.`,
+                `People pick among the models you allow below, and their thinking level, in each conversation. Until you allow one, every conversation runs on ${data.default}.`,
+              )
+            : t(
+                `Les personnes choisissent, dans chaque conversation, parmi les modèles que vous autorisez ci-dessous. Tant que vous n'en autorisez aucun, chaque conversation utilise ${data.default}.`,
+                `People pick among the models you allow below in each conversation. Until you allow one, every conversation runs on ${data.default}.`,
+              );
       }}
       title={t("Dans les conversations", "In conversations")}
     >
@@ -224,6 +245,25 @@ export function allowedSummary(models: readonly string[]): string {
   return t(
     `${models.slice(0, 3).join(", ")} et ${models.length - 3} de plus`,
     `${models.slice(0, 3).join(", ")} and ${models.length - 3} more`,
+  );
+}
+
+/**
+ * Escouade (#1422) : l'identifiant exact d'un modèle de la liste, sans le préfixe du point d'accès
+ * (`openai/zai-glm-5-4` → `zai-glm-5-4`), pour lire son nom propre dans le registre des essais.
+ */
+function idDansLaListe(name: string): string {
+  return name.replace(/^(openai|anthropic)\//, "");
+}
+
+/**
+ * Escouade (#1422) : ce que veut dire le préfixe d'un nom de la liste. Devant un modèle servi par
+ * Mistral, `openai/` se lisait comme un service d'OpenAI.
+ */
+function prefixeDuPointDAcces(): string {
+  return t(
+    "Le préfixe d'un nom (openai/, anthropic/) dit le type de point d'accès du fournisseur, pas l'entreprise qui fait tourner le modèle. L'utilisation compte le nom tel qu'il est écrit ici.",
+    "A name's prefix (openai/, anthropic/) says which kind of endpoint the provider exposes, not which company runs the model. Usage counts the name as written here.",
   );
 }
 
@@ -326,16 +366,46 @@ export function ModelAllowlistSection() {
                       {t("Modèles autorisés", "Allowed models")}
                     </ItemTitle>
                     {modelAllowlist.models.length > 0 ? (
-                      <ul
-                        aria-label={t("Modèles autorisés", "Allowed models")}
-                        className="list-disc ps-4 text-xs text-muted-foreground"
-                      >
-                        {modelAllowlist.models.map((name) => (
-                          <li className="break-all" key={name}>
-                            {name}
-                          </li>
-                        ))}
-                      </ul>
+                      /*
+                       * Escouade (#1422) : chaque modèle comme dans la boîte de dialogue et le
+                       * sélecteur : son nom propre, son identifiant exact, sa ligne d'usage.
+                       * Les puces restent : Safari retire la sémantique d'une liste sans elles.
+                       */
+                      <>
+                        <ul
+                          aria-label={t("Modèles autorisés", "Allowed models")}
+                          className="list-disc ps-4 text-xs text-muted-foreground"
+                        >
+                          {modelAllowlist.models.map((name) => {
+                            const id = idDansLaListe(name);
+                            const nom = nomDuModele({ id, label: name });
+                            return (
+                              <li key={name}>
+                                {nom === name ? (
+                                  <span className="block break-all font-mono text-foreground">
+                                    {name}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="block text-foreground">
+                                      {nom}
+                                    </span>
+                                    <span className="block break-all font-mono">
+                                      {name}
+                                    </span>
+                                  </>
+                                )}
+                                <span className="block">
+                                  {usageDuModele(id)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <p className="text-muted-foreground text-xs">
+                          {prefixeDuPointDAcces()}
+                        </p>
+                      </>
                     ) : (
                       <ItemDescription>{allowedSummary([])}</ItemDescription>
                     )}
@@ -466,7 +536,7 @@ export function AllowedModelsDialog({
     .filter((name) => !listedNames.has(name))
     .map((name) => {
       // `openai/zai-glm-5-4` : le modèle suit le préfixe du fournisseur de la liste.
-      const id = name.replace(/^(openai|anthropic)\//, "");
+      const id = idDansLaListe(name);
       return { name, id, label: nomDuModele({ id, label: name }) };
     });
   const needle = search.trim().toLowerCase();
@@ -556,6 +626,7 @@ export function AllowedModelsDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Modèles autorisés", "Allowed models")}</DialogTitle>
+          <DialogDescription>{prefixeDuPointDAcces()}</DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
           <Input
@@ -780,6 +851,23 @@ export function AllowedModelsDialog({
 }
 
 /**
+ * Escouade (#1422) : d'où vient le modèle d'une ligne d'utilisation, en mots, jamais la valeur brute.
+ * `configured` : celui d'un collègue IA intégré, connu avant l'exécution (le choix de la personne dans
+ * la conversation, sinon le modèle par défaut) ; `observed` : celui que la réponse d'un collègue IA
+ * distant a donné ; `unknown` : aucun.
+ */
+function sourceDeLUsage(source: ModelUsageSummary["source"]): string {
+  switch (source) {
+    case "configured":
+      return t("modèle réglé avant l'exécution", "model set before the run");
+    case "observed":
+      return t("modèle lu dans la réponse", "model read from the reply");
+    default:
+      return t("modèle inconnu", "unknown model");
+  }
+}
+
+/**
  * Admin, Providers: which models Bots ran on in the last 30 days. Only a team has an allowlist, so
  * only a team is told that refused runs are counted.
  *
@@ -831,8 +919,22 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                     <IconChartBar />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>{row.model}</ItemTitle>
+                    <ItemTitle>
+                      {nomDuModele({
+                        id: idDansLaListe(row.model),
+                        label: row.model,
+                      })}
+                    </ItemTitle>
                     <ItemDescription>
+                      {nomDuModele({
+                        id: idDansLaListe(row.model),
+                        label: row.model,
+                      }) === row.model ? null : (
+                        <>
+                          <span className="font-mono">{row.model}</span>
+                          {" · "}
+                        </>
+                      )}
                       {t(
                         `${row.runs} ${plural(row.runs, "exécution", "exécutions")} par ${row.people} ${plural(row.people, "personne", "personnes")}`,
                         `${row.runs} runs by ${row.people} ${row.people === 1 ? "person" : "people"}`,
@@ -842,8 +944,8 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                             ` · ${row.refused} hors liste d'autorisation`,
                             ` · ${row.refused} off the allowlist`,
                           )
-                        : ""}{" "}
-                      · {row.source}
+                        : ""}
+                      {` · ${sourceDeLUsage(row.source)}`}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
