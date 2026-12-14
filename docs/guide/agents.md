@@ -3269,6 +3269,13 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
+- **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
+  qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
+  messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA
+  peut l'y chercher. Ce dossier est celui que votre messagerie déclare comme tel, sinon un dossier
+  `Sent`, `Sent Items`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la racine de votre
+  boîte. Un envoi refusé ou incertain n'y a pas de copie. Si le collègue IA dit qu'aucune copie n'a
+  été déposée, le courriel est tout de même parti : ne le renvoyez pas.
 
 ### Courriel et coupure de réseau
 
@@ -3279,14 +3286,17 @@ vérifiez que chaque personne peut encore ouvrir le document. En cas de doute, l
 demande en attente ou choisissez **Refuser**. L'envoi du lien ne donne aucun droit dans Docs.
 
 Si la coupure survient **après votre confirmation**, le serveur a pu recevoir votre accord.
-Vérifiez le reçu dans le fil et, si nécessaire, auprès du service de messagerie avant toute
-nouvelle tentative.
+Vérifiez le reçu dans le fil et votre dossier des messages envoyés avant toute nouvelle
+tentative : un envoi accepté y a sa copie. Un envoi au résultat incertain n'en a pas. Demandez
+alors à un destinataire s'il l'a reçu, ou à l'exploitant, qui retrouve son identifiant
+(Message-ID) au registre et le cherche dans le journal du serveur d'envoi.
 
 Pour un envoi accepté en tout ou en partie, le reçu privé dans le fil indique
 l'**Objet approuvé** quand il est disponible. Si vous avez joint une transcription SRT ou VTT
 avant l'envoi, vous pouvez aussi retrouver ce reçu en choisissant la ligne du courriel dans
 **Bilan des actions**. Si deux messages portent le même objet, vérifiez aussi les adresses et
-l'heure de l'envoi. Le reçu ne crée pas de copie dans le dossier des messages envoyés.
+l'heure de l'envoi. La copie du courriel, elle, est dans votre dossier des messages envoyés
+(#1402).
 
 **Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
 En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.

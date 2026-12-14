@@ -4458,7 +4458,14 @@ Le détail des variables et des limites est dans
 lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
 taille), lire le texte d'une pièce jointe PDF ou texte (`read_attachment`), rassembler les derniers
 messages d'un dossier pour les résumer, préparer un brouillon dans le dossier des brouillons,
-déplacer un message d'un dossier à un autre, et envoyer.
+déplacer un message d'un dossier à un autre, et envoyer. Après un envoi accepté, Escouade dépose
+le courriel tel qu'il est parti (mêmes octets, même Message-ID, marqué lu) dans le dossier des
+messages envoyés de l'agent, comme un logiciel de messagerie (#1402) : OX App Suite, Dovecot,
+BlueMind, Zimbra et Exchange sur site ne gardent pas eux-mêmes ce qu'on leur soumet en SMTP. Ce
+dossier est celui que le serveur déclare `\Sent`, sinon un dossier du premier niveau nommé
+exactement `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou
+`Messages envoyés`. Un dossier qui porte déjà ce Message-ID n'en reçoit pas un second. Pour une
+messagerie qui garde déjà la copie, `MESSAGERIE_COPIE_ENVOYES=non` coupe le dépôt.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
 choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
 qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une lecture ne
