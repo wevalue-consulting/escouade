@@ -3,12 +3,16 @@
 /**
  * Escouade (#874, spec 29 §1) : la sortie réseau de l'application « Données ouvertes ».
  *
- * DEUX HÔTES, ÉCRITS ICI. `www.data.gouv.fr` (le catalogue) et `tabular-api.data.gouv.fr` (l'API
- * tabulaire). Avec `DONNEES_OUVERTES_ENVIRONNEMENT=demo`, ceux des essais de l'équipe de
- * data.gouv.fr : `demo.data.gouv.fr` et `tabular-api.preprod.data.gouv.fr` (l'API tabulaire n'a pas
- * d'hôte `demo`, la configuration du serveur MCP officiel vise celui-là). Aucune adresse ne vient du
- * modèle ni d'une réponse : chaque adresse est composée ici à partir d'identifiants vérifiés par
- * l'appelant, et {@link lireJson} refuse toute autre origine. Une redirection n'est pas suivie.
+ * TROIS HÔTES, ÉCRITS ICI. `www.data.gouv.fr` (le catalogue), `tabular-api.data.gouv.fr` (l'API
+ * tabulaire) et `static.data.gouv.fr` (les fichiers que data.gouv.fr héberge, #877). Avec
+ * `DONNEES_OUVERTES_ENVIRONNEMENT=demo`, ceux des essais de l'équipe de data.gouv.fr :
+ * `demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr` (l'API tabulaire n'a pas d'hôte `demo`, la
+ * configuration du serveur MCP officiel vise celui-là) et `demo-static.data.gouv.fr`. Aucune adresse
+ * ne vient du modèle. Celles du catalogue et de l'API tabulaire sont composées ici à partir
+ * d'identifiants vérifiés par l'appelant, et {@link lireJson} refuse toute autre origine. L'adresse
+ * d'un fichier, elle, ne se compose pas : seule sa fiche la donne. {@link lireOctets} ne la prend que
+ * sur l'hôte des fichiers, en https, sans identifiants, sous `/resources/`. Une redirection n'est
+ * jamais suivie.
  *
  * LES BORNES. 15 s par requête ; 2 Mo lus au plus, la suite n'est pas lue ; 10 requêtes par seconde
  * vers data.gouv.fr, dont 2 au plus pour les calculs de `count_table`, qui ne privent donc jamais
@@ -30,16 +34,20 @@ export type HotesDonneesOuvertes = {
   readonly site: string;
   /** L'API tabulaire : `https://tabular-api.data.gouv.fr`. */
   readonly tabulaire: string;
+  /** Les fichiers que data.gouv.fr héberge : `https://static.data.gouv.fr` (#877). */
+  readonly fichiers: string;
 };
 
 const PRODUCTION: HotesDonneesOuvertes = Object.freeze({
   site: "https://www.data.gouv.fr",
   tabulaire: "https://tabular-api.data.gouv.fr",
+  fichiers: "https://static.data.gouv.fr",
 });
 
 const DEMO: HotesDonneesOuvertes = Object.freeze({
   site: "https://demo.data.gouv.fr",
   tabulaire: "https://tabular-api.preprod.data.gouv.fr",
+  fichiers: "https://demo-static.data.gouv.fr",
 });
 
 /** Les hôtes de ce déploiement, relus à chaque appel. */
@@ -51,12 +59,18 @@ export function hotesDonneesOuvertes(
     : PRODUCTION;
 }
 
-/** Les origines que l'application peut appeler, toutes environnements confondus. */
+/** Les origines des lectures JSON (catalogue, API tabulaire), toutes environnements confondus. */
 export const ORIGINES_DONNEES_OUVERTES: readonly string[] = Object.freeze([
   PRODUCTION.site,
   PRODUCTION.tabulaire,
   DEMO.site,
   DEMO.tabulaire,
+]);
+
+/** Les origines des fichiers hébergés (#877) : rien d'autre ne s'y lit. */
+export const ORIGINES_DES_FICHIERS: readonly string[] = Object.freeze([
+  PRODUCTION.fichiers,
+  DEMO.fichiers,
 ]);
 
 /** Le délai d'une requête. */
@@ -148,10 +162,10 @@ export type Lecture =
       arretee?: true;
     };
 
-/** Le corps de la réponse, lu sans dépasser `MAX_OCTETS`, ou null s'il les dépasse. */
-async function corpsBorne(response: Response): Promise<string | null> {
+/** Les octets de la réponse, lus sans dépasser `MAX_OCTETS`, ou null s'ils les dépassent. */
+async function octetsBornes(response: Response): Promise<Uint8Array | null> {
   const reader = response.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return new Uint8Array(0);
   const morceaux: Uint8Array[] = [];
   let taille = 0;
   for (;;) {
@@ -164,7 +178,13 @@ async function corpsBorne(response: Response): Promise<string | null> {
     }
     morceaux.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(morceaux));
+  return new Uint8Array(Buffer.concat(morceaux));
+}
+
+/** Le corps de la réponse en texte, lu sans dépasser `MAX_OCTETS`, ou null s'il les dépasse. */
+async function corpsBorne(response: Response): Promise<string | null> {
+  const octets = await octetsBornes(response);
+  return octets === null ? null : new TextDecoder().decode(octets);
 }
 
 /** Le titre de la première erreur d'une réponse de l'API tabulaire, sans rien en recopier d'autre. */
@@ -191,31 +211,25 @@ function delaiAnnonce(response: Response): number | undefined {
   return Math.min(Math.max(Math.ceil((date - Date.now()) / 1_000), 0), 3_600);
 }
 
+/** Un échec de lecture. */
+type Echec = Extract<Lecture, { ok: false }>;
+
+type OptionsDeLecture = {
+  arret?: AbortSignal;
+  calcul?: boolean;
+  /** Une date, en millisecondes : rien ne court au-delà. */
+  limite?: number;
+};
+
 /**
- * Un GET vers data.gouv.fr, lu en JSON sous les bornes.
- *
- * `adresse` est composée par l'appelant à partir des hôtes de {@link hotesDonneesOuvertes} : une
- * autre origine, ou un autre schéma que https, est une faute de ce code, et lève. `limite` borne
- * l'attente d'une place et la requête elle-même (un calcul de `count_table` s'arrête à 50 s).
+ * Un GET vers data.gouv.fr, sous les bornes : une place sous les plafonds, 15 s, aucune redirection
+ * suivie, un 429 dit avec son délai. L'appelant a déjà vérifié l'origine de l'adresse.
  */
-export async function lireJson(
+async function envoyer(
   adresse: URL,
-  options: {
-    arret?: AbortSignal;
-    calcul?: boolean;
-    /** Une date, en millisecondes : rien ne court au-delà. */
-    limite?: number;
-  } = {},
-): Promise<Lecture> {
-  if (
-    adresse.protocol !== "https:" ||
-    !ORIGINES_DONNEES_OUVERTES.includes(adresse.origin) ||
-    adresse.username ||
-    adresse.password
-  )
-    throw new Error(
-      `Données ouvertes : ${adresse.origin} n'est pas un hôte de data.gouv.fr écrit dans le code.`,
-    );
+  accept: string,
+  options: OptionsDeLecture,
+): Promise<{ ok: true; response: Response } | Echec> {
   const { arret, calcul = false, limite } = options;
   const place = await prendreUnePlace(
     calcul,
@@ -239,7 +253,7 @@ export async function lireJson(
   try {
     response = await fetch(adresse, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers: { accept },
       redirect: "manual",
       signal: delaiOuArret(delai, arret),
     });
@@ -307,7 +321,33 @@ export async function lireJson(
             : `data.gouv.fr a répondu ${response.status}.`,
     };
   }
+  return { ok: true, response };
+}
 
+/**
+ * Un GET vers data.gouv.fr, lu en JSON sous les bornes.
+ *
+ * `adresse` est composée par l'appelant à partir des hôtes de {@link hotesDonneesOuvertes} : une
+ * autre origine, ou un autre schéma que https, est une faute de ce code, et lève. `limite` borne
+ * l'attente d'une place et la requête elle-même (un calcul de `count_table` s'arrête à 50 s).
+ */
+export async function lireJson(
+  adresse: URL,
+  options: OptionsDeLecture = {},
+): Promise<Lecture> {
+  if (
+    adresse.protocol !== "https:" ||
+    !ORIGINES_DONNEES_OUVERTES.includes(adresse.origin) ||
+    adresse.username ||
+    adresse.password
+  )
+    throw new Error(
+      `Données ouvertes : ${adresse.origin} n'est pas un hôte de data.gouv.fr écrit dans le code.`,
+    );
+  const envoi = await envoyer(adresse, "application/json", options);
+  if (!envoi.ok) return envoi;
+  const { response } = envoi;
+  const { arret } = options;
   let texte: string | null;
   try {
     texte = await corpsBorne(response);
@@ -333,4 +373,52 @@ export async function lireJson(
       raison: "La réponse de data.gouv.fr n'est pas du JSON.",
     };
   }
+}
+
+/** Les octets d'un fichier hébergé, ou l'échec de leur lecture. */
+export type LectureOctets = { ok: true; octets: Uint8Array } | Echec;
+
+/**
+ * Escouade (#877) : un fichier que data.gouv.fr héberge, lu en octets sous les mêmes bornes que le
+ * reste (2 Mo, 15 s, débit partagé, aucune redirection).
+ *
+ * L'adresse vient de la fiche du fichier, pas de ce code : l'appelant la reprend sur l'hôte des
+ * fichiers de ce déploiement. Ici, une autre origine que celles des fichiers, un autre schéma que
+ * https, des identifiants ou un chemin hors de `/resources/` sont une faute de l'appelant, et lèvent.
+ */
+export async function lireOctets(
+  adresse: URL,
+  options: OptionsDeLecture = {},
+): Promise<LectureOctets> {
+  if (
+    adresse.protocol !== "https:" ||
+    !ORIGINES_DES_FICHIERS.includes(adresse.origin) ||
+    adresse.username ||
+    adresse.password ||
+    !adresse.pathname.startsWith("/resources/")
+  )
+    throw new Error(
+      `Données ouvertes : ${adresse.origin} n'est pas l'hôte des fichiers de data.gouv.fr écrit dans le code.`,
+    );
+  const envoi = await envoyer(adresse, "*/*", options);
+  if (!envoi.ok) return envoi;
+  const { arret } = options;
+  let octets: Uint8Array | null;
+  try {
+    octets = await octetsBornes(envoi.response);
+  } catch {
+    if (arret?.aborted)
+      return { ok: false, raison: "Arrêté en route.", arretee: true };
+    return {
+      ok: false,
+      raison: "Le fichier n'a pas pu être lu jusqu'au bout.",
+    };
+  }
+  if (octets === null)
+    return {
+      ok: false,
+      raison:
+        "Le fichier dépasse 2 Mo : il a été laissé de côté. Il se consulte sur la page du jeu.",
+    };
+  return { ok: true, octets };
 }
