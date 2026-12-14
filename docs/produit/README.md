@@ -34,7 +34,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [22](22-un-collegue-de-service.md) | Un collègue IA de service, tenu par ses référents | pilote administration (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [23](23-le-bon-collegue-repond.md) | Dans un groupe, les collègues IA légitimes répondent, ou ceux qu'on nomme | v1 (proposé), accord de Félix le 8 décembre 2026 | hors lot |
 | [28](28-des-collegues-vivants.md) | Des collègues IA vivants dans la barre de gauche | v1 (parties 1 et 2, proposées ; au repos, rien ne bouge) | hors lot |
-| [29](29-donnees-ouvertes-de-l-etat.md) | Toutes les données ouvertes de l'État, lues à la source | v1 (proposée ; tête du Project demandée par Yacine, à confirmer par Félix) | briques publiques |
+| [29](29-donnees-ouvertes-de-l-etat.md) | Toutes les données ouvertes de l'État, lues à la source | v1, en tête du Project juste derrière #1346 et #1347 (décisions D7 et D12 de [`decisions.md`](../decisions.md)) ; besoin #1348, horizon « Maintenant » | briques publiques |
 
 Prérequis communs :
 
@@ -306,5 +306,10 @@ Les mots de l'interface suivent le
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
 | Valuer | Un consultant de WeValue Consulting, utilisateur de la première instance. | |
-| Étape | Le jalon dans le Project : v1 (première instance, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). Une carte « Plus tard » sort de la file : une session ne la prend que si un humain le lui demande. | champ Étape |
+| Besoin | Ce qu'une personne doit pouvoir faire, avec la preuve qu'elle y arrive. Seule une personne de l'équipe crée ou change un besoin (`docs/cap.md`, décision D10 de `docs/decisions.md`). | type d'issue Besoin |
+| Fonction | Ce que le produit fait pour servir un besoin ; elle renvoie à sa spec. Une sous-issue de son besoin. | type d'issue Fonction |
+| Tâche | Le travail, sous une fonction ou directement sous un besoin. Une session prend des tâches, jamais un besoin ni une fonction. | type d'issue Tâche, ou Bug |
+| Horizon | Quand une carte compte : « Maintenant », « Ensuite », « Plus tard ». Il se pose sur le besoin, et ses fonctions et tâches en héritent (sauf le palier E, toujours « Plus tard »). Une session ne prend que les cartes « Maintenant », et celles du palier A. | champ Horizon |
+| Pari | Un besoin à l'horizon « Maintenant » (`docs/cap.md`). | |
+| Étape | L'ancien jalon dans le Project : v1 (première instance, `docs/v1.md`), pilote administration, plus tard. Il reste lisible et ne décide plus de rien depuis la décision D6 ; l'horizon le remplace. | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |

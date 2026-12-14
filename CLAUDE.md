@@ -6,8 +6,9 @@
 Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
 Avant de prendre une issue, de la coder ou de relire une PR, lire :
+- `docs/cap.md` : pour qui, la promesse, les besoins et les paris en cours. Il prime sur `docs/v1.md`. Il ne change que par une décision de `docs/decisions.md` (« Décisions », plus bas).
 - la section « Travail en équipe » ci-dessous, et le Project « Escouade » : https://github.com/orgs/wevalue-consulting/projects/2.
-- `docs/v1.md` : ce qui fait la v1. Le rang de chaque issue, lui, vient de l'ordre du Project (voir « Le Project »).
+- `docs/v1.md` : l'historique de la v1. Le rang de chaque issue, lui, vient de l'ordre du Project (voir « Le Project »).
 - `docs/souverainete/brief-claude-code.md` : le détail des tâches techniques. Leur ordre est celui du Project, pas celui du brief.
 - `FORK.md` : objectifs du fork.
 - `docs/souverainete/plan-retrait-intelligence.md` : état, inventaire du couplage à CopilotKit Intelligence, lots suivants.
@@ -23,7 +24,7 @@ Règles du fork :
 - Avant de toucher à l'interface web (HTML, CSS, JavaScript du navigateur, dans `app/`, `extension/` ou toute page servie), consulter Modern Web Guidance : le skill `modern-web-guidance`, ou `npx -y modern-web-guidance@1.0.3 search "<besoin>"` puis `retrieve <guide>` (`npx.cmd` sous Windows). La version est épinglée : on la monte par une PR, pas en la laissant suivre `latest`. Suivre le guide, ou dire dans la PR pourquoi on s'en écarte.
 - Navigateurs pris en charge : Chrome et Edge 139 (pour la reconnaissance vocale sur l'appareil, `processLocally`), Firefox 121, Safari 17.4 au minimum. Une API plus récente se signale dans la PR et monte ce plancher par décision.
 
-Conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
+Conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project à l'horizon « Maintenant », ou au palier A, dans leur ordre (voir « Le Project »).
 
 Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).
 
@@ -31,7 +32,7 @@ Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5
 
 Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps, de plusieurs familles (Claude, ChatGPT). Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
 
-Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages. Toute session peut poser une version (« Versions »). Aucune ne fusionne les PR des autres.
+Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project ; les décisions s'écrivent dans `docs/decisions.md` (« Décisions »). Toute session peut poser une version (« Versions »). Aucune ne fusionne les PR des autres.
 
 **Ces règles valent autorisation permanente**, sauf consigne contraire de l'humain qui fait tourner la session. Une session qui les suit fait sans redemander : committer, pousser sa branche, ouvrir et commenter sa PR, la faire relire, la fusionner par le script, prendre et rendre une carte, poser un tag, et retirer ce que ces règles lui font retirer (son worktree et sa branche après la fusion, les fichiers de `changelog.d/` assemblés). Tout geste qu'elles ne nomment pas se demande, en particulier un secret, une autre suppression de données ou de ressources, ou un geste que seul un humain peut faire.
 
@@ -77,7 +78,11 @@ Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait.
 - D : le premier client, l'administration, l'homologation ;
 - E : les cas limites ou théoriques, que personne ne rencontre aujourd'hui.
 
-Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y reste quel que soit son palier (ainsi les trois issues de la spec 16, le 7 décembre 2026). Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang ; une carte « Plus tard » sort de la file (plus bas). Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+**L'horizon d'abord.** Une session ne prend que les cartes à l'horizon « Maintenant », et celles du palier A, quel que soit leur horizon (`docs/cap.md`, décisions D6 et D10 de `docs/decisions.md`). Dans l'horizon, l'ordre du Project et le palier départagent. Un bloc placé en tête par une décision du journal y reste quel que soit son palier. Le champ Étape dit l'ancien jalon (v1, pilote administration, plus tard) : il reste lisible et ne décide plus de rien.
+
+**Besoin, fonction, tâche.** Chaque carte sert un besoin. Un **besoin** (type d'issue Besoin) dit ce qu'une personne doit pouvoir faire, et sa preuve ; seule une personne de l'équipe le crée ou le change. Ses **fonctions** (type Fonction) disent ce que le produit fait pour lui, et renvoient à leur spec ; leurs **tâches** (type Tâche, ou Bug) sont le travail. Le lien passe par les sous-issues de GitHub : une fonction est une sous-issue de son besoin, une tâche une sous-issue de sa fonction, ou directement du besoin. Le besoin porte l'horizon, et ses fonctions et tâches en héritent, sauf une carte du palier E, toujours « Plus tard ». Une carte qui ne sert aucun besoin porte l'étiquette `sans-besoin` et l'horizon « Plus tard ».
+
+Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
@@ -85,24 +90,29 @@ Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y r
 | Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : première instance `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
 | Palier | `PVTSSF_lADOD_eNUc4BufCCzhs_nQA` | A `ad9e8b0e`, B `b38f7aa4`, C `78064340`, D `bdf7d8c5`, E `38ec35d6` |
+| Horizon | `PVTSSF_lADOD_eNUc4BufCCzhtz-D4` | Maintenant `0e5695bc`, Ensuite `b5e773b7`, Plus tard `e3b73e4c` |
 
-On prend la première issue libre de ce dépôt (les lignes `escouade#…`) dans cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. On saute aussi une carte d'étape « Plus tard » : elle sort de la file, et une session ne la prend que si un humain le lui demande (décision de Félix du 14 décembre 2026). La commande plus bas ne la montre pas. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+On prend la première issue libre de ce dépôt (les lignes `escouade#…`) dans cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. Une carte qui n'est pas à l'horizon « Maintenant » sort de la file, sauf au palier A : une session ne la prend que si un humain le lui demande. Une session ne prend ni un besoin ni une fonction, mais leurs tâches. La commande plus bas ne montre ni les cartes hors de la file, ni les besoins, ni les fonctions. Une fonction sans tâche ouverte se découpe en tâches d'après sa spec, quand un humain le demande. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
 
 Le Project suit aussi des issues du dépôt de l'instance et du site : la commande affiche le dépôt devant le numéro. Elles se prennent depuis leur dépôt, où le même numéro désigne une autre issue : les commandes de « Prendre une issue » ne valent que pour `escouade`. Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
 
 ```bash
-gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire" and .etape.name!="Plus tard") | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.etape.name)] \(.content.title)"'
+gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name} issueType{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} horizon: fieldValueByName(name:"Horizon"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire" and .content.issueType.name != "Besoin" and .content.issueType.name != "Fonction" and (.horizon.name=="Maintenant" or ((.palier.name // "") | startswith("A")))) | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.horizon.name)] \(.content.title)"'
 ```
 
-Nouvelle issue. Elle arrive en fin de liste, avec son palier : la session de pilotage la range ensuite à sa place.
+Nouvelle issue. Elle naît sous un parent : une fonction ou un besoin, nommé dans son corps (« Sert : #<n> ») et lié comme sous-issue. Elle prend son type (Fonction, Tâche ou Bug), son palier, et l'horizon de son besoin, sauf au palier E (« Plus tard »). Une suite de revue se rattache au parent de l'issue de la PR. Sans parent, elle prend l'horizon « Plus tard » (`e3b73e4c`) et l'étiquette `sans-besoin` (`gh issue edit $N --add-label sans-besoin`), et on saute la ligne `sub_issues`. Elle arrive en fin de liste : la session de pilotage la range ensuite à sa place.
 
 ```bash
-URL=$(gh issue create --title "<titre>" --body "<contexte, à faire, terminé quand>")
+PARENT=<numéro de la fonction ou du besoin>
+URL=$(gh issue create --title "<titre>" --body "Sert : #$PARENT. <contexte, à faire, terminé quand>")
+N=${URL##*/}
+gh api -X PATCH repos/wevalue-consulting/escouade/issues/$N -f type="Tâche"   # ou Fonction, ou Bug
+gh api -X POST repos/wevalue-consulting/escouade/issues/$PARENT/sub_issues -F sub_issue_id=$(gh api repos/wevalue-consulting/escouade/issues/$N --jq .id)
 ITEM=$(gh project item-add 2 --owner wevalue-consulting --url $URL --format json --jq .id)
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id f75ad846   # À faire
-gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjcEg --single-select-option-id <option de l'étape>
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVb8 --single-select-option-id <option du lot>
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhs_nQA --single-select-option-id <option du palier>
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhtz-D4 --single-select-option-id <option de l'horizon du besoin>
 ```
 
 PR ouverte : le corps de la PR contient `Closes #<N>`, puis l'issue passe en « PR ouverte ». À la fusion, `Closes` ferme l'issue et le Project la passe à Fait tout seul ; sans cette ligne, elle reste ouverte.
@@ -118,6 +128,10 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 - un seul commentaire dit ce qui reste. Il commence par « Libérée : ». Si ce reste attend quelque chose, une ligne le dit : « Attend : Félix (<geste ou décision>) », « Attend : #<n> », « Attend : PR <n> ». Une carte qui attend est sautée (plus haut). Quand c'est Félix qui doit agir, la session ajoute le label `attend-felix` : sa session de pilotage en fait un point groupé.
 
 Une session bloquée ne réveille personne : elle n'envoie aucun message direct. Elle écrit la ligne « Attend », rend la carte et prend la suivante. Une carte qui reste « PR ouverte » sans PR ouverte ment.
+
+### Décisions
+
+Ce qui change le cap s'écrit dans `docs/decisions.md` avant de s'appliquer : le cap, un jalon, un pari, ce qu'on ne fait pas, ce qui passe en tête du Project, un gel, la fermeture de cartes en nombre, une règle de ce fichier. Toute personne de l'équipe décide ; une session d'agent ne décide pas. Elle propose, ou elle inscrit la décision d'une personne en citant sa source, par une PR comme les autres. Les règles (qui, contestation sous 48 heures, format) sont en tête du journal. Ce qui est commercial ou nominatif va dans le journal privé de l'instance.
 
 ### Fusionner
 
@@ -199,9 +213,11 @@ Relecteur : Claude (sous-agent neuf) | ChatGPT (conversation neuve)
 Verdict : OK | à corriger
 ```
 
+Le relecteur vérifie aussi que l'issue de la PR a un parent, besoin ou fonction (« Le Project », « Besoin, fonction, tâche »), ou, pour une carte qu'une personne a demandée hors de tout besoin, l'étiquette `sans-besoin` et l'horizon « Plus tard ». Sinon, c'est un point à corriger.
+
 La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit.
 
-Un défaut trouvé hors du sujet de la PR n'est pas une correction de plus. S'il relève du palier A, B ou C (« Le Project »), il devient une issue, avec ce palier. S'il relève du palier D ou E, il reste une ligne des points non bloquants de la revue, sans issue (décision de Félix du 14 décembre 2026).
+Un défaut trouvé hors du sujet de la PR n'est pas une correction de plus. S'il relève du palier A, B ou C (« Le Project »), il devient une issue, avec ce palier. Cette issue naît sous le parent de l'issue de la PR (« Besoin, fonction, tâche »). S'il relève du palier D ou E, il reste une ligne des points non bloquants de la revue, sans issue (décision de Félix du 14 décembre 2026).
 
 ### Migrations Drizzle
 
