@@ -10,6 +10,14 @@ import { MAX_STRING_LENGTH } from "./content-governance";
 import { asResult } from "./google-drive-rest";
 import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
 import {
+  fromPassageOf,
+  type MeetingTitle,
+  meetingTitleOf,
+  sameRoomNote,
+  transcriptOf,
+  transcriptPart,
+} from "./lasuite-docs-transcription";
+import {
   commeLu,
   markdownLinkTitle,
   markdownText,
@@ -74,7 +82,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_documents",
     description:
-      "Search, by words in their title, the Docs documents the person was given access to directly (usually top-level ones). A sub-page reached only through its parent is not searched: use list_child_documents on the parent. Returns titles, links, last update and the documentId that read_document takes. Reads only.",
+      'Search, by words in their title, the Docs documents the person was given access to directly (usually top-level ones). A sub-page reached only through its parent is not searched: use list_child_documents on the parent. Returns titles, links, last update and the documentId that read_document takes. A Visio meeting transcription is titled Réunion "<room>" du <YYYY-MM-DD> à <HH:MM> (or Meeting "<room>" on … at …): search the room name. One opened from Transcripts keeps its recording\'s name. Reads only.',
     inputSchema: {
       type: "object",
       properties: {
@@ -95,13 +103,19 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_document",
     description:
-      "Read one Docs document by its documentId: title, dates and its content as Markdown. Reads only.",
+      "Read one Docs document by its documentId: title, dates and its content as Markdown. A meeting transcription from Visio or Transcripts comes as numbered passages (speaker, words, and a timestamp only when the source has one), in parts: go on with fromPassage. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
         documentId: {
           type: "string",
-          description: "The document's id, from a search or a list.",
+          description:
+            "The document's id, from a search or a list, or the document's link in this Docs.",
+        },
+        fromPassage: {
+          type: "integer",
+          description:
+            "For a meeting transcription only: the passage to start from, as given at the end of the previous part. Omit to start at the beginning.",
         },
       },
       required: ["documentId"],
@@ -522,13 +536,20 @@ export function documentLink(origin: string, id: string): string {
  */
 const linkText = markdownLinkTitle;
 
-/** Une ligne de liste par document, et les identifiants listés. */
+/**
+ * Une ligne de liste par document, et les identifiants listés.
+ *
+ * Escouade (#1314) : un titre de Visio dit ce qu'est le document (la transcription d'une réunion, ou
+ * son résumé), sa salle, sa date et son heure, pour départager deux réunions de même nom
+ * ({@link sameRoomNote}).
+ */
 function documentLines(
   origin: string,
   documents: readonly ListedDocument[],
-): { lines: string[]; ids: string[] } {
+): { lines: string[]; ids: string[]; meetings: MeetingTitle[] } {
   const lines: string[] = [];
   const ids: string[] = [];
+  const meetings: MeetingTitle[] = [];
   for (const document of documents.slice(0, PAGE_SIZE)) {
     const id = documentIdSegment(document.id);
     if (!id) continue;
@@ -542,9 +563,18 @@ function documentLines(
       parts.push(`updated: ${document.updated_at}`);
     if (typeof document.numchild === "number" && document.numchild > 0)
       parts.push(`sub-pages: ${document.numchild}`);
+    const meeting = meetingTitleOf(title);
+    if (meeting) {
+      meetings.push(meeting);
+      parts.push(
+        meeting.kind === "transcript"
+          ? `Visio meeting transcription, recorded ${meeting.date} at ${meeting.time}`
+          : `Visio summary of the meeting of ${meeting.date} at ${meeting.time}, not its transcription`,
+      );
+    }
     lines.push(`- ${parts.join(" — ")}`);
   }
-  return { lines, ids };
+  return { lines, ids, meetings };
 }
 
 /** Les documents d'une réponse de liste de Docs (paginée ou non). */
@@ -567,9 +597,42 @@ async function listResult(
   const result = await docs(connection, environment, "GET", path, { query });
   if (!result.ok) return failure(result.message);
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
-  const { lines, ids } = documentLines(origin, listedDocuments(result.body));
+  const { lines, ids, meetings } = documentLines(
+    origin,
+    listedDocuments(result.body),
+  );
   if (lines.length === 0) return asResult(empty);
+  const note = sameRoomNote(meetings);
+  if (note) lines.push("", note);
   return { ...asResult(lines.join("\n")), identifiers: { documentIds: ids } };
+}
+
+/**
+ * Escouade (#1314) : l'identifiant d'un document, donné tel quel ou par son lien dans le Docs de ce
+ * déploiement (`<origine>/docs/<id>/`, une personne colle souvent le lien reçu par courriel). Un lien
+ * vers une autre adresse n'est pas lu : rien n'est demandé à Docs pour lui. Le lien n'est jamais
+ * suivi, seul l'identifiant en est tiré.
+ */
+export function documentIdFrom(value: unknown, origin: string): string | null {
+  const id = documentIdSegment(value);
+  if (id || typeof value !== "string" || origin === "") return id;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  let docsOrigin: string;
+  try {
+    docsOrigin = new URL(origin).origin;
+  } catch {
+    return null;
+  }
+  if (url.origin !== docsOrigin) return null;
+  const segments = url.pathname.split("/").filter((part) => part !== "");
+  return segments.length === 2 && segments[0] === "docs"
+    ? documentIdSegment(segments[1])
+    : null;
 }
 
 /**
@@ -860,10 +923,16 @@ async function appeler(
   }
 
   if (toolName === "read_document") {
-    const id = documentIdSegment(args.documentId);
+    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+    const id = documentIdFrom(args.documentId, origin);
     if (!id)
       return failure(
-        "read_document needs the documentId that a search or a list returned.",
+        "read_document needs the documentId that a search or a list returned, or the document's link in this deployment's Docs.",
+      );
+    const fromPassage = fromPassageOf(args.fromPassage);
+    if (fromPassage === null)
+      return failure(
+        "fromPassage must be a whole passage number, from 1, as given at the end of the previous part.",
       );
     const result = await docs(
       connection,
@@ -880,7 +949,6 @@ async function appeler(
       created_at?: unknown;
       updated_at?: unknown;
     };
-    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
     const title = typeof document.title === "string" ? document.title : "";
     const lines = [`[${linkText(title)}](${documentLink(origin, id)})`];
     if (typeof document.created_at === "string")
@@ -896,7 +964,46 @@ async function appeler(
      */
     const content =
       typeof document.content === "string" ? cleanText(document.content) : "";
-    lines.push(content.trim() !== "" ? content : "(This document is empty.)");
+    const meeting = meetingTitleOf(title);
+    /*
+     * Escouade (#1314) : Docs rend `content: null` quand le document n'a pas encore de contenu,
+     * celui d'une transcription que Visio vient de déposer par exemple : ni vide ni lisible.
+     */
+    if (content.trim() === "") {
+      if (fromPassage > 1)
+        return failure(
+          "This document has no passage to read on from: Docs returned no content for it.",
+        );
+      lines.push(
+        document.content === null || document.content === undefined
+          ? `Docs returned no content for this document: it is empty, or not ready yet${meeting?.kind === "transcript" ? " (a Visio transcription may still be in preparation)" : ""}. Do not make up its content: tell the person, and try again later if they ask.`
+          : "(This document is empty.)",
+      );
+      return { ...asResult(lines.join("\n")), identifiers: { documentId: id } };
+    }
+    /*
+     * Escouade (#1314) : une transcription de Visio ou de Transcripts se lit en passages numérotés,
+     * par parties sans recouvrement (`lasuite-docs-transcription.ts`). Le lien du document ouvre
+     * chaque partie.
+     */
+    const transcript = transcriptOf(title, content);
+    if (transcript) {
+      const part = transcriptPart(transcript, meeting, fromPassage);
+      if ("beyond" in part)
+        return failure(
+          `This transcription has ${part.beyond} passages: fromPassage ${fromPassage} is past its end, so there is nothing more to read.`,
+        );
+      lines.push(part.text);
+      return {
+        ...asResult(lines.join("\n")),
+        identifiers: { documentId: id },
+      };
+    }
+    if (fromPassage > 1)
+      return failure(
+        "fromPassage only applies to a meeting transcription from Visio or Transcripts, and this document is not one. Read it without fromPassage.",
+      );
+    lines.push(content);
     return { ...asResult(lines.join("\n")), identifiers: { documentId: id } };
   }
 
