@@ -2966,6 +2966,37 @@ test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions
   expect(decisions).toEqual([]);
 });
 
+test("#1326, le reçu privé arrive avant la réponse du collègue dans le fil et le bilan", async () => {
+  setLocale("fr");
+  const demande = {
+    ...operation("creneau", "microsoft-365/create_event", { attendees: [] }),
+    status: "consumed",
+    result: null,
+  };
+  const confirmation = {
+    ...demande,
+    result: { event: { host: "outlook.office365.com", id: "AAMkAA==" } },
+  };
+  await updateInbox([demande]);
+  // Le fil n'a encore ni résultat de l'outil ni réponse du collègue.
+  const view = draw([piece, ...appel(demande)]);
+  await view.findByText("Agenda Microsoft · En attente du résultat");
+  const lien = { name: "Ouvrir dans Outlook" };
+  expect(view.queryByText(/Événement créé|réessayer/)).toBeNull();
+  expect(view.queryByRole("link", lien)).toBeNull();
+  await updateInbox([confirmation]);
+  await view.findByText("Agenda Microsoft · Événement créé");
+  expect(view.getByText("Événement créé.")).toBeTruthy();
+  const url = "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D";
+  expect(view.getByRole("link", lien).getAttribute("href")).toBe(url);
+  await updateInbox([{ ...confirmation, status: "completed" }]);
+  view.rerender(conversation([piece, ...appel(demande, "Event created.")]));
+  expect(view.getByText("Agenda Microsoft · Événement créé")).toBeTruthy();
+  expect(view.getByText("Événement créé.")).toBeTruthy();
+  expect(view.getByRole("link", lien).getAttribute("href")).toBe(url);
+  expect(decisions).toEqual([]);
+});
+
 test("#1322, Tab puis Entrée mène du brouillon au bilan du seul sujet courant", async () => {
   setLocale("fr");
   const user = userEvent.setup({ document });
