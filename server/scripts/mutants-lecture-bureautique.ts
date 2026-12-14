@@ -34,8 +34,9 @@
  *    ce que l'enfant en dit ; la note la dit au modèle ; un doute ou une lecture refusée suspend la
  *    copie modifiée ;
  *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
- *    champ absent, un refus de Fichiers ou de Google Drive ne valent jamais un droit de modifier ; la
- *    restriction de contenu en lecture seule compte ; un raccourci se juge sur sa cible.
+ *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
+ *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
+ *    en lecture seule compte ; un raccourci se juge sur sa cible.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -990,6 +991,22 @@ const MUTANTS: Mutant[] = [
     file: GOOGLE_DRIVE,
     from: "    if (!targetId) return droitsGoogleDrive(null);\n    file = await lire(targetId);",
     to: "    if (!targetId) return droitsGoogleDrive(null);\n    if (targetId) return droitsGoogleDrive(file);\n    file = await lire(targetId);",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "la cible refusée d'un raccourci Google Drive vaut un droit de modifier",
+    group: "droits-source",
+    file: GOOGLE_DRIVE,
+    from: '    file = await lire(targetId);\n    if (file === null) return droitsIllisibles("google-drive");',
+    to: '    file = await lire(targetId);\n    if (file === null) return { etat: "modifiable", service: "google-drive" };',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "Fichiers peut répondre pour un autre élément que celui demandé",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: "  if (item?.id !== id) return droitsFichiers(null);",
+    to: "",
     suites: [DROITS_SOURCE_SUITE],
   },
 ];

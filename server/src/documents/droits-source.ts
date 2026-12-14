@@ -14,14 +14,16 @@
  *
  * CE QUE CHAQUE SERVICE DIT, vérifié à la source :
  *  - Fichiers (La Suite) : `abilities.update` de l'élément (`GET /items/{id}/`), que Drive 1.2.0
- *    calcule pour la personne (propriétaire, administrateur ou éditeur, élément non supprimé :
- *    `ItemAbilities.can_update` dans `core/permissions/backends/role.py`) ;
+ *    calcule pour la personne (propriétaire, administrateur ou éditeur, y compris par un lien de
+ *    partage en édition qui l'atteint, élément non supprimé : `ItemAbilities.can_update` dans
+ *    `core/permissions/backends/role.py`) ;
  *  - Google Drive : `capabilities.canModifyContent` (« whether the current user can modify the
  *    content of this file », référence de l'API v3), et une restriction de contenu en lecture seule
  *    (`contentRestrictions[].readOnly`), qui empêche toute modification du contenu ;
- *  - Microsoft 365 : Graph v1.0 n'expose pas les droits effectifs d'une personne sur un fichier. Sa
- *    liste `permissions` décrit les partages, pas ce que la personne peut faire. L'état est donc
- *    toujours « indetermine », sans appel au service.
+ *  - Microsoft 365 : aucun champ de Graph v1.0 ne dit ce qu'une personne peut faire d'un fichier.
+ *    Sa liste `permissions` donne des partages et leurs rôles : tous pour le propriétaire, seulement
+ *    ceux qui la concernent pour une autre personne. En reconstituer un droit, c'est risquer d'en
+ *    donner un qu'elle n'a pas. L'état reste donc « indetermine », sans appel au service.
  *
  * Ce module ne fait aucun appel : il lit des réponses déjà reçues ({@link droitsFichiers},
  * {@link droitsGoogleDrive}). Les appels sont dans chaque connecteur (`lireDroitsSourceFichiers`,
@@ -90,7 +92,7 @@ export function droitsIllisibles(service: ServiceSource): DroitsSource {
   return indetermine(service, "lecture-impossible");
 }
 
-/** Microsoft 365 : Graph ne dit pas les droits effectifs d'une personne sur un fichier. */
+/** Microsoft 365 : aucun champ de Graph ne dit ce qu'une personne peut faire d'un fichier. */
 export const DROITS_MICROSOFT_365: DroitsSource = Object.freeze(
   indetermine("microsoft-365", "service-non-verifie"),
 );

@@ -290,6 +290,24 @@ describe("lireDroitsSourceFichiers, contre le faux Fichiers", () => {
     expect(fake.requests.length).toBe(avant);
   });
 
+  test("une réponse qui parle d'un autre élément que celui demandé : un doute, même modifiable", async () => {
+    fake.refuseWith({
+      status: 200,
+      body: {
+        id: PARTAGE_ID,
+        type: "file",
+        abilities: { update: true },
+      },
+    });
+    expect(
+      await lireDroitsSourceFichiers(alice(), MODIFIABLE_ID, environment),
+    ).toEqual({
+      etat: "indetermine",
+      service: "fichiers",
+      cause: "reponse-illisible",
+    });
+  });
+
   test("une seule lecture, l'élément lui-même : rien n'est écrit chez Fichiers", async () => {
     const avant = fake.requests.length;
     await lireDroitsSourceFichiers(alice(), MODIFIABLE_ID, environment);
@@ -393,6 +411,24 @@ describe("lireDroitsSourceGoogleDrive, contre un Google Drive simulé", () => {
     expect((await lireDroitsSourceGoogleDrive(connection, "r3")).etat).toBe(
       "indetermine",
     );
+  });
+
+  test("un raccourci dont la cible est refusée : un doute, pas les droits du raccourci", async () => {
+    drive({
+      r4: {
+        body: {
+          mimeType: "application/vnd.google-apps.shortcut",
+          shortcutDetails: { targetId: "cible-refusee" },
+          capabilities: { canModifyContent: true },
+        },
+      },
+      "cible-refusee": { status: 403, body: { error: { message: "denied" } } },
+    });
+    expect(await lireDroitsSourceGoogleDrive(connection, "r4")).toEqual({
+      etat: "indetermine",
+      service: "google-drive",
+      cause: "lecture-impossible",
+    });
   });
 
   test("un refus, une redirection, un corps illisible : un doute", async () => {

@@ -2031,14 +2031,18 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
   n'écrit encore de copie modifiée : cette décision est la porte du traitement par lot à venir
   (#1059). Elle prend aussi les droits de la personne sur le fichier source (#1381,
-  `droits-source.ts`), lus avant la restriction, par un seul `GET` au service déjà relié, avec le
-  jeton de la personne : `abilities.update` de l'élément pour Fichiers (`GET /items/{id}/`, le
-  `can_update` de Drive 1.2.0), `capabilities.canModifyContent` et `contentRestrictions[].readOnly`
+  `droits-source.ts`), lus avant la restriction, par un `GET` au service déjà relié (deux pour un
+  raccourci de Google Drive), avec le jeton de la personne : `abilities.update` de l'élément pour
+  Fichiers (`GET /items/{id}/`, le `can_update` de Drive 1.2.0, qu'un lien de partage en édition
+  donne aussi ; une réponse pour un autre élément que celui demandé est un doute),
+  `capabilities.canModifyContent` et `contentRestrictions[].readOnly`
   pour Google Drive (`files.get`, sans suivre de redirection, un raccourci suivi une fois vers sa
   cible). Seul un booléen compte : un champ absent, une valeur d'un autre type, un refus, un
-  dépassement de délai donnent un doute, qui suspend la copie. Microsoft Graph ne rend pas la
-  permission effective d'une personne sur un `driveItem` (`/permissions` liste les partages) : un
-  fichier de Microsoft 365 est toujours « non vérifié », sans appel, et sa copie suspendue. Aucun
+  dépassement de délai donnent un doute, qui suspend la copie. Aucun champ de Microsoft Graph ne
+  dit ce qu'une personne peut faire d'un `driveItem` : `/permissions` donne des partages et leurs
+  rôles (tous pour le propriétaire, seulement ceux qui la concernent pour une autre personne), et
+  Escouade n'en reconstitue pas un droit, qui pourrait en donner un qu'elle n'a pas. Un fichier de
+  Microsoft 365 est donc toujours « non vérifié », sans appel, et sa copie suspendue. Aucun
   droit n'est demandé ni élargi. « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.

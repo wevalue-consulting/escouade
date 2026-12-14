@@ -703,16 +703,18 @@ traitement par lot (#1059, **à venir**) :
 | Une restriction active, la lecture seule recommandée comprise | suspendue, avec son motif |
 | Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
 
-Vos droits se lisent avec votre propre accès au service, par une seule lecture des informations du
-fichier, sans rien y écrire :
+Vos droits se lisent avec votre propre accès au service, par une lecture des informations du
+fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire :
 
 - **Fichiers** (La Suite) : le droit de modifier l'élément, qu'ont son propriétaire, ses
-  administrateurs et ses éditeurs. Un lecteur peut l'ouvrir, pas le modifier.
+  administrateurs, ses éditeurs, et toute personne qu'atteint un lien de partage en édition. Un
+  lecteur peut l'ouvrir, pas le modifier.
 - **Google Drive** : le droit de modifier le contenu du fichier, et une restriction de contenu en
   lecture seule, qui l'emporte. Un raccourci se juge sur le fichier qu'il désigne.
-- **Microsoft 365** (OneDrive, SharePoint) : Microsoft Graph dit avec qui un fichier est partagé,
-  pas ce que vous pouvez en faire. Escouade ne peut donc pas le vérifier, et la copie modifiée d'un
-  fichier rangé là est suspendue.
+- **Microsoft 365** (OneDrive, SharePoint) : Microsoft Graph donne les partages d'un fichier, mais
+  rien n'y dit, en clair, ce que vous pouvez en faire. Escouade ne reconstitue pas ce droit à partir
+  des partages, de peur de vous en prêter un que vous n'avez pas : la copie modifiée d'un fichier
+  rangé là est suspendue.
 
 Le motif s'écrit en français dans le bilan, par exemple : « Copie modifiée suspendue : ce document
 Word est protégé contre la modification (lecture seule imposée). Il peut être lu. Le document n'est
