@@ -4425,8 +4425,9 @@ compte avait donné au projet d'Escouade.
 ## Brancher la messagerie (IMAP et SMTP)
 
 **Disponible en test.** Un collègue IA cherche, lit, résume, classe les courriels d'un agent et lui
-prépare des brouillons, dans sa boîte sur la messagerie de l'administration (Zimbra, BlueMind,
-Exchange sur site), par IMAP et SMTP. Il envoie aussi, mais seulement dans l'organisation et après la
+prépare des brouillons, dans sa boîte sur la messagerie de l'administration (OX App Suite de La
+Suite de l'État, Zimbra, BlueMind, Exchange sur site), par IMAP et SMTP : voir aussi
+[La Messagerie de La Suite](#la-messagerie-de-la-suite). Il envoie aussi, mais seulement dans l'organisation et après la
 validation de l'agent, à chaque fois. Escouade parle lui-même IMAP et SMTP : aucun serveur MCP à part,
 aucun service tiers. Exchange Online (Microsoft Graph) n'est pas couvert ici.
 
@@ -4613,13 +4614,16 @@ demande une nouvelle validation.
 **Limites connues.**
 
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.
-- Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
-  y est ou non.
+- La copie d'un envoi accepté dans le dossier des messages envoyés (#1402) suppose un dossier que le
+  serveur déclare `\Sent` ou qui porte l'un des noms usuels ; sinon le collègue IA dit qu'aucune
+  copie n'a été déposée. Une messagerie qui dépose elle-même sa copie après coup en aura deux :
+  `MESSAGERIE_COPIE_ENVOYES=non`.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA lit qu'il
   a peut-être eu lieu, avec pour consigne de vérifier avant de réessayer. C'est une consigne qu'il
   lit, pas un contrôle : rien n'empêche techniquement un nouvel envoi identique (#516). Quand la
-  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable), la
-  réponse qu'il lit dit que rien n'est parti.
+  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable) ou
+  n'aboutit pas (serveur qui refuse, ne répond pas ou ne salue pas en SMTP, #1404), la réponse
+  qu'il lit dit que rien n'est parti.
 - Une messagerie qui envoie ce qu'on dépose dans un dossier (l'option `OUTBOX` de Courier-IMAP,
   par exemple) ne doit pas avoir cette option ouverte. Escouade refuse les dossiers nommés comme une
   boîte d'envoi (Outbox, Boîte d'envoi, À envoyer…) ou marqués `\Outbox`, ne déplace aucun
@@ -4630,6 +4634,40 @@ demande une nouvelle validation.
   compte » des collègues IA d'équipe n'est pas posée avant une lecture. Chaque envoi reste soumis.
 - Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
   Microsoft 365 ci-dessus (sans envoi).
+
+### La Messagerie de La Suite
+
+**La Suite numérique de l'État.** Sa messagerie repose sur OX App Suite, avec Dovecot pour IMAP
+et Postfix pour SMTP ([dépôt `suitenumerique/messagerie`](https://github.com/suitenumerique/messagerie)).
+Escouade s'y branche comme à toute messagerie IMAP et SMTP, par les trois étapes plus haut :
+
+- **Serveurs.** Les adresses IMAP et SMTP de soumission se demandent à l'opérateur. Relevé du
+  14 décembre 2026, sans identifiant : IMAP sur le port 993 et SMTP sur le port 465, chiffrés dès
+  la connexion. On écrit donc `imaps://…` et `smtps://…`.
+- **Authentification.** Escouade présente un identifiant et un mot de passe (`PLAIN` ou `LOGIN`),
+  que ces serveurs acceptent. Ils annoncent aussi `OAUTHBEARER`, qu'Escouade ne prend pas en
+  charge : il faudrait savoir quel fournisseur émet les jetons que Dovecot accepte (ProConnect ou
+  un fournisseur propre à OX). `XOAUTH2` n'est pas annoncé.
+- **Mot de passe d'application.** Préférez un mot de passe propre à la boîte et révocable à celui
+  de l'agent. La Régie (dimail), qui gère les boîtes, en délivre, de type `imap`
+  ([interopérabilité dimail](https://github.com/suitenumerique/people/blob/main/docs/interoperability/dimail.md)).
+  Il va au coffre par `messagerie-acces.ts` (étape 3). Qui le crée, et si l'opérateur admet qu'un
+  logiciel tiers se connecte en IMAP et en SMTP, se demande à l'opérateur.
+- **Copie des envois.** OX ne garde pas ce qu'on lui soumet en SMTP : Escouade dépose lui-même la
+  copie d'un envoi accepté dans les envoyés de l'agent (#1402). Laissez `MESSAGERIE_COPIE_ENVOYES`
+  à sa valeur par défaut.
+- **Ce que le collègue IA y fait** : les outils et les limites décrits plus haut, sans différence.
+- **Limites connues.** Escouade n'a pas encore été essayé sur une boîte réelle de ce service. Les
+  essais ont été faits sur un Dovecot local, qui en tient la partie IMAP, avec un serveur SMTP de
+  laboratoire.
+
+**Messages, de la Suite territoriale : non pris en charge.** Messages ne sert aucun client IMAP ou
+POP3, par choix ([README de Messages](https://github.com/suiteterritoriale/messages#based-on-standards)).
+Son API externe ne permet aujourd'hui que l'envoi (`POST /api/v1.0/submit/`), pas la lecture des
+messages. Escouade ne peut donc ni chercher ni lire les échanges d'une boîte Messages. Sans
+serveur IMAP à joindre, le collègue IA lit « La messagerie n'a pas pu être jointe », et rien n'est
+lu, écrit ni envoyé (#1404). Un adaptateur limité à l'envoi viendra si un client de la Suite
+territoriale le demande (décision du pilote sur #1050, 14 décembre 2026).
 
 ## Brancher l'agenda (CalDAV)
 
