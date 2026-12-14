@@ -75,7 +75,8 @@ beforeAll(async () => {
     id: APP,
     title: "data.gouv.fr (serveur MCP)",
     vendor: "data.gouv.fr",
-    url: "https://mcp.data.gouv.fr/mcp",
+    // Une autre adresse que celle du catalogue : l'appel part quand même vers l'adresse épinglée.
+    url: "https://ailleurs.example/mcp",
     provenance: "first-party",
   });
   await database.insert(mcpTools).values({
@@ -140,7 +141,7 @@ describe("l'appel d'un outil", () => {
     expect(refusals).toEqual(["vendor_closed"]);
   });
 
-  test("ouvert : la recherche part vers l'adresse épinglée, en lecture, et le registre ne garde pas les mots", async () => {
+  test("ouvert : la recherche part vers l'adresse épinglée du catalogue, pas celle de la ligne, en lecture, et le registre ne garde pas les mots", async () => {
     process.env[PUBLIC_SOURCES_VARIABLE] = "donnees-ouvertes";
     const result = await call();
     expect(result.text).toContain("Jeux trouvés : 3");
