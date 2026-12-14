@@ -6,6 +6,7 @@ import {
   ianaDe,
   instantMural,
   lireObjet,
+  MAX_ITERATIONS_PAR_LECTURE,
   type Occurrence,
   relireEvenement,
 } from "../src/plugins/caldav-ics";
@@ -213,6 +214,79 @@ describe("la vie privée", () => {
       summary: "Comité de service",
       organizer: "bruno@essai.example",
     });
+  });
+});
+
+describe("l'accès restreint posé sur l'objet entier, comme Apple le spécifie (revue de la PR 1325)", () => {
+  test("X-CALENDARSERVER-ACCESS sur le VCALENDAR : chaque événement est privé", () => {
+    for (const valeur of ["PRIVATE", "CONFIDENTIAL", "RESTRICTED"]) {
+      const ics = enveloppe(
+        vevent([
+          "UID:a",
+          "DTSTART:20261217T080000Z",
+          "DTEND:20261217T090000Z",
+          "SUMMARY:Entretien",
+          "LOCATION:Bureau 204",
+          "DESCRIPTION:Motif",
+        ]),
+        `X-CALENDARSERVER-ACCESS:${valeur}\r\n`,
+      );
+      const [o] = lire(
+        ics,
+        "2026-12-17T00:00Z",
+        "2026-12-18T00:00Z",
+      ).occurrences;
+      if (!o) throw new Error(`aucune occurrence pour ${valeur}`);
+      expect(o.private).toBe(true);
+      for (const champ of ["summary", "location", "description"])
+        expect(Object.keys(o)).not.toContain(champ);
+    }
+    const publique = enveloppe(
+      vevent([
+        "UID:b",
+        "DTSTART:20261217T080000Z",
+        "DTEND:20261217T090000Z",
+        "SUMMARY:Point",
+      ]),
+      "X-CALENDARSERVER-ACCESS:PUBLIC\r\n",
+    );
+    expect(
+      lire(publique, "2026-12-17T00:00Z", "2026-12-18T00:00Z").occurrences[0]
+        ?.summary,
+    ).toBe("Point");
+  });
+});
+
+describe("le dépliage d'une lecture, borné pour tous ses objets", () => {
+  test("le budget partagé s'épuise d'un objet à l'autre, et le dit", () => {
+    expect(MAX_ITERATIONS_PAR_LECTURE).toBe(100_000);
+    const budget = { restant: 5 };
+    const premier = lireObjet(
+      objetFictif("serie-hebdo"),
+      Date.parse("2026-10-01T00:00Z"),
+      Date.parse("2026-12-31T00:00Z"),
+      PARIS,
+      budget,
+    );
+    expect(premier?.tronquee).toBe(true);
+    expect(budget.restant).toBeLessThan(0);
+    const second = lireObjet(
+      objetFictif("serie-printemps"),
+      Date.parse("2027-03-01T00:00Z"),
+      Date.parse("2027-04-30T00:00Z"),
+      PARIS,
+      budget,
+    );
+    expect(second?.tronquee).toBe(true);
+    // Un événement simple ne se déplie pas : il se lit même budget épuisé.
+    const simple = lireObjet(
+      objetFictif("comite"),
+      Date.parse("2026-12-17T00:00Z"),
+      Date.parse("2026-12-18T00:00Z"),
+      PARIS,
+      budget,
+    );
+    expect(simple?.occurrences).toHaveLength(1);
   });
 });
 

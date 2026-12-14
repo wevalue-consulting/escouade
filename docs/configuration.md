@@ -932,7 +932,7 @@ part qu'en Basic vers l'origine de `AGENDA_CALDAV_URL`.
 | | Limite |
 |---|---|
 | Période lue | 62 jours au plus ; 1 000 objets et 4 Mo par réponse ; 200 occurrences montrées. |
-| Série | 20 000 occurrences dépliées au plus ; au-delà, la disponibilité est dite incertaine. |
+| Série | 20 000 occurrences dépliées au plus par série, 100 000 pour toute une lecture ; au-delà, la disponibilité est dite incertaine. |
 | Délai | 20 secondes par requête. Le bouton Stop coupe une lecture, jamais un dépôt. |
 | Entrée | 7 jours au plus, 200 caractères d'objet et de lieu, 2 000 de description, 20 invités. |
 

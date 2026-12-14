@@ -26,6 +26,7 @@ import {
   decalage,
   evenementIcs,
   lireObjet,
+  MAX_ITERATIONS_PAR_LECTURE,
   murDe,
   type Occurrence,
   relireEvenement,
@@ -449,9 +450,17 @@ async function lire(
   fin: number,
 ): Promise<Lues> {
   const lues: Lues = { occurrences: [], incertitudes: [] };
+  // Un seul budget de dépliage pour toute la lecture, quel que soit le nombre d'objets.
+  const budget = { restant: MAX_ITERATIONS_PAR_LECTURE };
   for (const agenda of choisis) {
     for (const objet of await objets(session.cx, agenda.url, debut, fin)) {
-      const lu = lireObjet(objet.ics, debut, fin, session.configuration.fuseau);
+      const lu = lireObjet(
+        objet.ics,
+        debut,
+        fin,
+        session.configuration.fuseau,
+        budget,
+      );
       if (!lu) {
         lues.incertitudes.push(
           `an event of calendar ${markdownText(agenda.id)} could not be read`,
@@ -499,8 +508,35 @@ async function listCalendars(session: Session): Promise<McpCallResult> {
   };
 }
 
+/** Les agendas que ce connecteur ne lit pas (disponibilités seules, ou sans droit de lecture). */
+function ecartes(session: Session): Agenda[] {
+  return session.agendas.filter((a) => !a.lecture);
+}
+
+/** La note qui nomme les agendas écartés d'une lecture faite sur « tous les agendas ». */
+function noteEcartes(session: Session, ids: unknown): string[] {
+  if (ids !== undefined) return [];
+  const non = ecartes(session);
+  return non.length
+    ? [
+        `Note: calendar${non.length > 1 ? "s" : ""} ${non.map((a) => `${markdownText(a.id)} (${droitsTexte(a)})`).join(", ")} ${non.length > 1 ? "were" : "was"} not read: availability there is unknown.`,
+      ]
+    : [];
+}
+
 function lisibles(session: Session, ids: unknown): Agenda[] | string {
-  if (ids === undefined) return session.agendas.filter((a) => a.lecture);
+  if (ids === undefined) {
+    const tous = session.agendas.filter((a) => a.lecture);
+    if (tous.length) return tous;
+    // #1051 (revue de la PR 1325) : aucun agenda lu n'est pas « aucun événement ».
+    return session.agendas.length
+      ? `None of the person's calendars can be read by this connector (${ecartes(
+          session,
+        )
+          .map((a) => `${markdownText(a.id)}: ${droitsTexte(a)}`)
+          .join("; ")}). Availability is unknown: do not propose a time.`
+      : "The person has no event calendar on this server.";
+  }
   const liste = typeof ids === "string" ? [ids] : ids;
   if (!Array.isArray(liste) || liste.length === 0 || liste.length > 20)
     return "calendars must list 1 to 20 calendar ids from list_calendars.";
@@ -540,6 +576,12 @@ async function listEvents(
       `Only the first ${MAX_LISTED} of ${lues.occurrences.length} occurrences are shown: ask for a shorter period.`,
     );
   for (const i of lues.incertitudes) notes.push(`Note: ${i}.`);
+  notes.push(
+    ...noteEcartes(
+      session,
+      args.calendar === undefined ? undefined : [args.calendar],
+    ),
+  );
   return {
     text: [
       tete,
@@ -592,16 +634,20 @@ async function findFreeSlots(
   if (typeof busy === "string") return erreur(busy, false);
   const zone = session.configuration.fuseau;
   const slots = freeSlots(span.start, span.end, duree * 60_000, busy);
+  const notes = noteEcartes(session, args.calendars);
   return {
-    text: slots.length
-      ? [
-          `Free slots of ${duree} minutes in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
-          ...slots.map(
-            ([from, to]) =>
-              `- ${heureLocale(from, zone)} → ${heureLocale(to, zone)}`,
-          ),
-        ].join("\n")
-      : "No free slot of this length in this window.",
+    text: [
+      ...(slots.length
+        ? [
+            `Free slots of ${duree} minutes in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
+            ...slots.map(
+              ([from, to]) =>
+                `- ${heureLocale(from, zone)} → ${heureLocale(to, zone)}`,
+            ),
+          ]
+        : ["No free slot of this length in this window."]),
+      ...notes,
+    ].join("\n"),
     isError: false,
     truncated: false,
     identifiers: { calendars: choisis.map((a) => a.id) },
@@ -845,17 +891,37 @@ async function chevauchements(
       !(o.start < e.end && o.end > e.start)
     )
       continue;
-    lignes.push(ligneOccurrence(o, zone));
+    lignes.push(ligneOccupee(o, zone));
   }
   for (const i of lues.incertitudes) lignes.push(`- ${i}`);
+  const cible = session.agendas.find((a) => a.id === e.calendar);
+  if (cible && !cible.lecture)
+    lignes.push(
+      `- calendar ${markdownText(cible.id)} cannot be read by this connector: overlaps there are unknown`,
+    );
   return { lignes, dejaLa };
+}
+
+/**
+ * Un moment occupé, sans objet, lieu ni participants : ce texte peut être gardé au registre (une
+ * levée en garde le début), qui ne garde jamais le détail d'un événement (revue de la PR 1325).
+ */
+function ligneOccupee(
+  o: Occurrence & { agenda: Agenda },
+  zone: string,
+): string {
+  const quand =
+    o.start === null || o.end === null
+      ? "time unreadable (its time zone is not recognised)"
+      : `${heureLocale(o.start, zone)} → ${heureLocale(o.end, zone)}`;
+  return `- ${quand} · busy · calendar ${markdownText(o.agenda.id)}`;
 }
 
 function refusChevauchement(lignes: string[], apresCarte: boolean): string {
   const tete = apresCarte
     ? "Ce créneau est désormais occupé : un événement est apparu depuis la proposition. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
     : "Ce créneau chevauche des moments occupés de la personne. Rien n'a été inscrit ni soumis. Montrez-les-lui ; si elle accepte le chevauchement, rappelez l'outil avec overlapAccepted à true.";
-  return `${tete}\n${lignes.slice(0, 20).join("\n")}`;
+  return `${tete} Pour dire à la personne de quoi il s'agit, lisez ce moment avec list_events.\n${lignes.slice(0, 20).join("\n")}`;
 }
 
 /** Le résultat d'une entrée relue : conforme à ce qui a été validé, ou l'écart. */
@@ -903,6 +969,21 @@ async function relue(
       text: reprise
         ? "Une entrée de même référence existe déjà dans cet agenda, mais elle diffère de ce qui a été validé. Rien n'a été modifié. Que la personne la vérifie."
         : "L'entrée relue ne correspond pas à ce qui a été validé. Que la personne la vérifie dans son agenda.",
+      isError: true,
+      truncated: false,
+      definitive: true,
+      identifiers,
+    };
+  // Une reprise qui corrige le lieu ou la description porte la même référence : l'entrée en place
+  // garde les anciens, et ce connecteur ne modifie rien (revue de la PR 1325).
+  const meme = (a: string | undefined, b: string | undefined) =>
+    (a ?? "").trim() === (b ?? "").trim();
+  if (
+    reprise &&
+    (!meme(relu.location, e.location) || !meme(relu.description, e.description))
+  )
+    return {
+      text: "Une entrée de même agenda, mêmes heures, même objet et mêmes invités existe déjà, mais son lieu ou sa description diffère de cette demande. Rien n'a été écrit : ce connecteur ne modifie pas une entrée. Que la personne la corrige dans son agenda.",
       isError: true,
       truncated: false,
       definitive: true,

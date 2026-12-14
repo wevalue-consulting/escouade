@@ -58,6 +58,16 @@ export type Lecture = {
 /** La borne du dépliage d'une série, pour une règle sans fin ou à la seconde. */
 export const MAX_ITERATIONS = 20_000;
 
+/**
+ * Le dépliage de toutes les séries d'une même lecture, borné ensemble : une série sans fin à la
+ * minute coûte quelque 12 µs par occurrence (mesuré à la revue de la PR 1325, 243 ms pour 20 000), et
+ * une lecture peut rapporter 1 000 objets. Au-delà, la disponibilité est dite incertaine.
+ */
+export const MAX_ITERATIONS_PAR_LECTURE = 100_000;
+
+/** Le reste du dépliage d'une lecture, partagé par ses objets. */
+export type BudgetDeDepliage = { restant: number };
+
 // ---------------------------------------------------------------------------------------------
 // Les fuseaux.
 // ---------------------------------------------------------------------------------------------
@@ -237,12 +247,21 @@ function majuscules(component: ICAL.Component, nom: string) {
   return texte(component, nom)?.trim().toUpperCase();
 }
 
-/** Privé : toute classe autre que PUBLIC, et l'accès restreint d'Apple et de SabreDAV. */
+/**
+ * L'accès restreint d'Apple et de SabreDAV (`X-CALENDARSERVER-ACCESS`, toute valeur autre que
+ * PUBLIC). La spécification d'Apple le pose sur le VCALENDAR, pour tout l'objet ; on le lit aussi sur
+ * un VEVENT, où certains clients l'écrivent.
+ */
+function accesRestreint(component: ICAL.Component): boolean {
+  const acces = majuscules(component, "x-calendarserver-access");
+  return acces !== undefined && acces !== "PUBLIC";
+}
+
+/** Privé : toute classe autre que PUBLIC, et l'accès restreint. */
 function estPrive(component: ICAL.Component): boolean {
   const classe = majuscules(component, "class");
   if (classe !== undefined && classe !== "PUBLIC") return true;
-  const acces = majuscules(component, "x-calendarserver-access");
-  return acces !== undefined && acces !== "PUBLIC";
+  return accesRestreint(component);
 }
 
 function adresseDe(valeur: unknown): string | undefined {
@@ -343,6 +362,7 @@ export function lireObjet(
   debut: number,
   fin: number,
   defaut: string,
+  budget: BudgetDeDepliage = { restant: MAX_ITERATIONS_PAR_LECTURE },
 ): { occurrences: Occurrence[]; tronquee: boolean } | null {
   let racine: ICAL.Component;
   try {
@@ -351,6 +371,10 @@ export function lireObjet(
     return null;
   }
   if (racine.name !== "vcalendar") return null;
+  // Un objet entier à accès restreint : chacun de ses événements est privé.
+  const restreint = accesRestreint(racine);
+  const privee = (component: ICAL.Component) =>
+    restreint || estPrive(component);
   const vtimezones = new Map<string, ICAL.Timezone>();
   for (const vtz of racine.getAllSubcomponents("vtimezone")) {
     try {
@@ -387,7 +411,7 @@ export function lireObjet(
           const event = new ICAL.Event(exception);
           const o = occurrence(
             uid,
-            { component: exception, prive: estPrive(exception) },
+            { component: exception, prive: privee(exception) },
             bornesDe(event, exception, fuseaux),
             {
               series: true,
@@ -404,7 +428,7 @@ export function lireObjet(
         }
         continue;
       }
-      const priveMaitre = estPrive(maitre);
+      const priveMaitre = privee(maitre);
       const annuleeMaitre = majuscules(maitre, "status") === "CANCELLED";
       const event = new ICAL.Event(maitre, { strictExceptions: true });
       for (const exception of exceptions) {
@@ -436,7 +460,7 @@ export function lireObjet(
       for (;;) {
         const suivante = iterateur.next();
         if (!suivante) break;
-        if (++tours > MAX_ITERATIONS) {
+        if (++tours > MAX_ITERATIONS || --budget.restant < 0) {
           tronquee = true;
           break;
         }
@@ -490,7 +514,7 @@ export function lireObjet(
           uid,
           {
             component,
-            prive: priveMaitre || (exception && estPrive(component)),
+            prive: priveMaitre || (exception && privee(component)),
           },
           bornes,
           {
@@ -516,7 +540,7 @@ export function lireObjet(
             uid,
             {
               component: exception,
-              prive: priveMaitre || estPrive(exception),
+              prive: priveMaitre || privee(exception),
             },
             bornesDe(ex, exception, fuseaux),
             {
@@ -597,6 +621,8 @@ export function relireEvenement(
   start: number | null;
   end: number | null;
   title?: string;
+  location?: string;
+  description?: string;
   attendees: string[];
 } | null {
   let racine: ICAL.Component;
@@ -621,10 +647,14 @@ export function relireEvenement(
   }
   const bornes = bornesDe(event, vevent, fuseaux);
   const title = texte(vevent, "summary");
+  const location = texte(vevent, "location");
+  const description = texte(vevent, "description");
   return {
     start: bornes.start,
     end: bornes.end,
     ...(title ? { title } : {}),
+    ...(location ? { location } : {}),
+    ...(description ? { description } : {}),
     attendees: participants(vevent).attendees.map((a) => a.toLowerCase()),
   };
 }

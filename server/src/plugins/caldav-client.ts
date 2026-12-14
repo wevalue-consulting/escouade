@@ -358,6 +358,8 @@ export async function agendas(cx: Connexion, dossier: URL): Promise<Agenda[]> {
       continue;
     }
     if (!id) continue;
+    // Une collection : sans « / » final, un objet déposé viserait le dossier parent (#1051).
+    if (!url.pathname.endsWith("/")) url.pathname = `${url.pathname}/`;
     const privileges = found(r, DAV, "current-user-privilege-set");
     let lecture = true;
     let ecriture: boolean | null = null;

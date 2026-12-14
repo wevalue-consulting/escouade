@@ -4460,8 +4460,11 @@ aucun créneau n'est alors proposé.
 **Les événements privés.** Un événement dont la classe n'est pas publique (`CLASS:PRIVATE`,
 `CONFIDENTIAL`, ou une classe inconnue) ne remonte qu'en créneau occupé : ni objet, ni lieu, ni
 description, ni participants. Cela vaut aussi pour les événements privés de l'agent lui-même : le
-collègue IA n'en lit que l'heure. Un agenda dont l'agent ne voit que les disponibilités n'est pas
-lu par ce connecteur : le collègue IA dit que la disponibilité y est inconnue.
+collègue IA n'en lit que l'heure. Un objet marqué à accès restreint tout entier
+(`X-CALENDARSERVER-ACCESS`, à la manière d'Apple) l'est pour chacun de ses événements. Un agenda dont
+l'agent ne voit que les disponibilités n'est pas lu par ce connecteur : le collègue IA lit que la
+disponibilité y est inconnue, et, si aucun agenda ne se lit, il ne reçoit ni liste vide ni créneau
+libre, mais ce refus.
 
 **Ce que le collègue IA inscrit**, toujours après une carte fermée (« Autoriser une fois » ou
 « Refuser »), en entier, en français :
@@ -4483,13 +4486,16 @@ est le sien.
 **Sans doublon.** Chaque entrée porte une référence (UID) tirée de l'agent, de l'agenda, des heures,
 de l'objet et des invités, et elle est déposée sans jamais écraser (`If-None-Match: *`). Une reprise
 de la même demande, après une coupure ou une nouvelle validation, ne crée rien de plus et ne renvoie
-aucune invitation : le collègue IA lit que l'entrée existait déjà. Après le dépôt, l'entrée est
+aucune invitation : le collègue IA lit que l'entrée existait déjà. Une reprise qui change seulement
+le lieu ou la description n'écrit rien non plus, et le dit : ce connecteur ne modifie pas une entrée,
+l'agent la corrige dans son agenda. Après le dépôt, l'entrée est
 relue et comparée à ce qui a été validé ; sa référence est rendue (UID et chemin sur le serveur). Un
 refus sur la carte n'écrit rien.
 
-**Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent est refusée avant la
-carte, avec les moments en cause (les privés en « occupé ») : l'agent choisit un autre créneau ou
-accepte le chevauchement, que la carte montre alors. Si un événement apparaît sur le créneau entre
+**Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent, dans un agenda que le
+connecteur lit, est refusée avant la carte, avec les heures en cause et leur agenda, sans leur objet
+(ce refus peut être gardé au registre) : le collègue IA les lit s'il doit dire de quoi il s'agit,
+puis l'agent choisit un autre créneau ou accepte le chevauchement, que la carte montre alors. Si un événement apparaît sur le créneau entre
 la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
 
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
@@ -4513,6 +4519,7 @@ la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.in
 - Les disponibilités d'un collègue (`free-busy`) et les agendas en disponibilités seules ne sont pas
   lus.
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même.
+- La carte nomme l'agenda par son identifiant (celui de `list_calendars`), pas par son nom affiché.
 
 ## Ouvrir la recherche sur le web
 

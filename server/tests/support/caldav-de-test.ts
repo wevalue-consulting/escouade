@@ -32,6 +32,10 @@ export type AgendaDeTest = {
   id: string;
   nom: string;
   ecriture: boolean;
+  /** Seulement `read-free-busy` : ses événements ne se lisent pas. */
+  disponibilitesSeules?: boolean;
+  /** Son adresse rendue sans « / » final, comme certains serveurs le font. */
+  sansBarre?: boolean;
   /** Le nom de la ressource (`x.ics`) et son contenu. */
   objets: Map<string, string>;
 };
@@ -102,11 +106,13 @@ export function demarrerCalDavDeTest(options: {
       },
     );
   const privileges = (a: AgendaDeTest) =>
-    `<${d}current-user-privilege-set><${d}privilege><${d}read /></${d}privilege><${d}privilege><${c}read-free-busy /></${d}privilege>${
-      a.ecriture
-        ? `<${d}privilege><${d}all /></${d}privilege><${d}privilege><${d}write /></${d}privilege><${d}privilege><${d}write-content /></${d}privilege>`
-        : ""
-    }</${d}current-user-privilege-set>`;
+    a.disponibilitesSeules
+      ? `<${d}current-user-privilege-set><${d}privilege><${c}read-free-busy /></${d}privilege></${d}current-user-privilege-set>`
+      : `<${d}current-user-privilege-set><${d}privilege><${d}read /></${d}privilege><${d}privilege><${c}read-free-busy /></${d}privilege>${
+          a.ecriture
+            ? `<${d}privilege><${d}all /></${d}privilege><${d}privilege><${d}write /></${d}privilege><${d}privilege><${d}write-content /></${d}privilege>`
+            : ""
+        }</${d}current-user-privilege-set>`;
   const echapper = (t: string) =>
     t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -165,7 +171,7 @@ export function demarrerCalDavDeTest(options: {
             ),
             ...[...agendas.values()].map((a) =>
               reponse(
-                `${dossier}${encodeURIComponent(a.id)}/`,
+                `${dossier}${encodeURIComponent(a.id)}${a.sansBarre ? "" : "/"}`,
                 `<${d}resourcetype><${c}calendar /><${d}collection /></${d}resourcetype><${d}displayname>${echapper(a.nom)}</${d}displayname><${c}supported-calendar-component-set><${c}comp name="VEVENT" /></${c}supported-calendar-component-set>${privileges(a)}`,
               ),
             ),

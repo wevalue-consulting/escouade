@@ -291,7 +291,10 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
     };
     const refus = await avant("create_reminder", chevauche);
     expect(refus?.refusal).toContain("chevauche");
-    expect(refus?.refusal).toContain("busy (private event: no details)");
+    // Les heures et l'agenda seulement : ni l'objet d'un événement privé, ni celui d'un public.
+    expect(refus?.refusal).toContain(
+      "- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy · calendar service",
+    );
     expect(refus?.refusal).not.toContain("Entretien");
     expect(
       await avant("create_reminder", { ...chevauche, overlapAccepted: true }),
