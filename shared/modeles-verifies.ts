@@ -16,8 +16,9 @@
  * 1. **Un identifiant exact, jamais un alias qui bouge.** `mistral-small-latest` ou `mistral-large`
  *    désignent demain un autre modèle que celui essayé : ils restent « non vérifiés ». Une forme
  *    d'une passerelle (`mistralai/mistral-large-4-0`) n'entre que si elle a été essayée elle-même.
- * 2. **Une vérification est un essai sur Escouade**, daté, sur une version nommée, avec un lien vers
- *    sa preuve publique (un commentaire d'issue ou de PR du dépôt). Ce que le fournisseur annonce
+ * 2. **Une vérification est un essai sur Escouade**, dans l'application ou par un banc qui envoie au
+ *    modèle les demandes du produit, daté, sur une version nommée, avec un lien vers sa preuve
+ *    publique (un commentaire d'issue ou de PR du dépôt). Ce que le fournisseur annonce
  *    n'en est pas une : c'est « non testée » tant que personne ne l'a essayé.
  * 3. **La ligne d'usage ne promet que ce que les essais montrent** : ni vitesse ni qualité sans
  *    mesure citée. Elle ne change ni le routage ni le modèle par défaut, qui restent à la
@@ -33,6 +34,7 @@ export type Texte = { fr: string; en: string };
  * L'état d'une capacité pour un modèle :
  * - `verifiee` : essayée sur Escouade, et elle tient ;
  * - `limite` : essayée, elle tient avec une limite écrite à côté ;
+ * - `echouee` : essayée, elle ne tient pas ;
  * - `non-testee` : personne ne l'a essayée sur Escouade, quoi qu'en dise le fournisseur ;
  * - `non-disponible` : Escouade ou le fournisseur ne l'offre pas pour ce modèle.
  *
@@ -42,6 +44,7 @@ export type Texte = { fr: string; en: string };
 export type EtatDeCapacite =
   | "verifiee"
   | "limite"
+  | "echouee"
   | "non-testee"
   | "non-disponible";
 
@@ -49,6 +52,7 @@ export type EtatDeCapacite =
 export const NOMS_DES_ETATS: Readonly<Record<EtatDeCapacite, Texte>> = {
   verifiee: { fr: "Vérifiée", en: "Checked" },
   limite: { fr: "Essayée, avec une limite", en: "Tried, with a limit" },
+  echouee: { fr: "Essayée, sans succès", en: "Tried, did not hold" },
   "non-testee": { fr: "Non testée", en: "Not tested" },
   "non-disponible": { fr: "Non disponible", en: "Not available" },
 };
@@ -147,8 +151,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["zai-glm-5-4"],
     nom: "GLM-5.4",
     usage: {
-      fr: "Essayé sur les comptes rendus, les rendez-vous et les classeurs joints. Peut réfléchir longtemps.",
-      en: "Tried on meeting minutes, appointments and attached spreadsheets. Can think at length.",
+      fr: "Essayé sur des comptes rendus, un rendez-vous et un classeur joint. Peut réfléchir longtemps.",
+      en: "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length.",
     },
     verifications: [
       {
@@ -180,20 +184,20 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         version: "3457df0e",
         preuve: COMPTE_RENDU_DEUX_MODELES,
         detail: {
-          fr: "Raisonne avant de répondre, et l'affiche. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte.",
-          en: "Reasons before answering, and shows it. With detailed instructions it can reason up to the bench's 12,000-token cap without writing any text.",
+          fr: "Raisonne avant de répondre. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte.",
+          en: "Reasons before answering. With detailed instructions it can reason up to the bench's 12,000-token cap without writing any text.",
         },
       },
       SANS_NIVEAU,
       {
         capacite: "pieces-jointes",
-        etat: "verifiee",
+        etat: "limite",
         le: "2026-12-14",
         version: "9cfbfb4",
         preuve: `${DEPOT}/issues/1316#issuecomment-7704673578`,
         detail: {
-          fr: "Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé.",
-          en: "Reads an attached spreadsheet with its tool from the first step: two right answers out of two. One spreadsheet tried.",
+          fr: "Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé, avec ce seul outil offert.",
+          en: "Reads an attached spreadsheet with its tool from the first step: two right answers out of two. One spreadsheet tried, with only that tool offered.",
         },
       },
       IMAGE_NON_TESTEE,
@@ -222,8 +226,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre.",
-      en: "Tried on batch processing of documents. Its minutes need rework.",
+      fr: "Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre.",
+      en: "Tried on a list of 20 documents given as text. Its minutes need rework.",
     },
     verifications: [
       {
@@ -239,13 +243,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       },
       {
         capacite: "outils",
-        etat: "limite",
+        etat: "echouee",
         le: "2026-12-12",
         version: "b78c03b8",
         preuve: BUDGET_SMALL,
         detail: {
-          fr: "Lot de 20 pièces juste 9 fois sur 9. Sur une demande pour la semaine, des lectures d'outils inutiles, et aucune réponse juste sans réflexion.",
-          en: "A batch of 20 documents right 9 times out of 9. On a request for the week, needless tool reads, and no right answer without thinking.",
+          fr: "Sur une demande pour la semaine, sans niveau de réflexion, il lit des outils sans utilité et ne répond juste aucune fois sur trois.",
+          en: "On a request for the week, without a thinking level, it reads tools to no use and answers right none of three times.",
         },
       },
       {
@@ -274,7 +278,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       IMAGE_NON_TESTEE,
       {
         capacite: "compte-rendu",
-        etat: "limite",
+        etat: "echouee",
         le: "2026-12-14",
         version: "3457df0e",
         preuve: COMPTE_RENDU_DEUX_MODELES,
@@ -319,11 +323,11 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         capacite: "outils",
         etat: "verifiee",
         le: "2026-12-04",
-        version: "v0.2.2",
+        version: "v0.2.1 et v0.2.2",
         preuve: INVENTAIRE,
         detail: {
-          fr: "Banc en cinq étapes juste 15 fois sur 15, appels d'outil parallèles, refus d'une validation respecté.",
-          en: "Five-step bench right 15 times out of 15, parallel tool calls, a refused approval respected.",
+          fr: "Banc en cinq étapes juste 15 fois sur 15. Une carte de validation refusée : rien n'est écrit.",
+          en: "Five-step bench right 15 times out of 15. One approval card refused: nothing is written.",
         },
       },
       {
@@ -337,14 +341,7 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
           en: "Reasons on every question. How its reasoning shows has not been checked since.",
         },
       },
-      {
-        capacite: "reflexion-reglable",
-        etat: "non-testee",
-        detail: {
-          fr: "Les niveaux que Mistral publie pour ce modèle n'ont pas été relevés.",
-          en: "The levels Mistral publishes for this model have not been read.",
-        },
-      },
+      SANS_NIVEAU,
       {
         capacite: "pieces-jointes",
         etat: "non-testee",

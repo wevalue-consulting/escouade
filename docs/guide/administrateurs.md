@@ -642,9 +642,10 @@ demandé : la ligne reste « Non vérifié » et nomme l'hôte.
 ### Ce que la liste dit de chaque modèle
 
 **Disponible.** Le dialogue « Modèles autorisés » nomme chaque modèle de son nom propre quand l'équipe
-l'a essayé dans Escouade (« GLM-5.4 », « Mistral Small 4 »), avec la ligne d'usage tirée des essais,
-puis son nom complet (`openai/zai-glm-5-4`), le modèle par défaut, les niveaux de réflexion et le
-lieu de service (#1063). Un modèle que personne n'a essayé dit « Capacités non vérifiées dans
+l'a essayé dans Escouade (« GLM-5.4 », « Mistral Small 4 »). Dessous viennent son nom complet
+(`openai/zai-glm-5-4`), le modèle par défaut, les niveaux de réflexion et le lieu de service, puis,
+sur une ligne à elle, la ligne d'usage tirée des essais (#1063). Sur un écran étroit, le nom complet
+reste visible. Un modèle que personne n'a essayé dit « Capacités non vérifiées dans
 Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité par capacité, et la façon
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).

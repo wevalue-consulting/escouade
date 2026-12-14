@@ -760,11 +760,11 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   expect(view.getByRole("combobox", { name: "Model: GLM-5.4" })).toBeTruthy();
   const glm = within(popup).getByRole("option", { name: /^GLM-5\.4/ });
   expect(description(glm)).toBe(
-    "Tried on meeting minutes, appointments and attached spreadsheets. Can think at length. · zai-glm-5-4",
+    "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length. · zai-glm-5-4",
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
-    "Tried on batch processing of documents. Its minutes need rework. · mistral-small-2603",
+    "Tried on a list of 20 documents given as text. Its minutes need rework. · mistral-small-2603",
   );
   // Son nom est son identifiant : il ne se répète pas.
   const autre = within(popup).getByRole("option", {
@@ -785,7 +785,7 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
         within(popup).getByRole("option", { name: "Mistral Small 4" }),
       ),
     ).toBe(
-      "Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre. · mistral-small-2603",
+      "Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre. · mistral-small-2603",
     );
     expect(
       description(

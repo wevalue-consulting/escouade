@@ -85,6 +85,15 @@ async function style(page: Page) {
     ),
   ]);
   await page.addStyleTag({ content: await stylesheet(classes) });
+  // Les animations d'ouverture finies : la fenêtre est à sa place et à sa taille. Une animation
+  // remplacée en route est annulée : elle ne bloque rien.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
 }
 
 async function open(
@@ -92,6 +101,7 @@ async function open(
   theme: "light" | "dark",
   model?: string,
   viewport = PHONE,
+  ecran?: "admin",
 ): Promise<Page> {
   const page = await browser.newPage({ viewport });
   page.on("pageerror", (error) => console.error(error));
@@ -107,9 +117,11 @@ async function open(
     return route.fulfill({ status: 404 });
   });
   await page.goto(
-    `${ORIGIN}/?lang=${lang}&theme=${theme}${model ? `&model=${model}` : ""}`,
+    `${ORIGIN}/?lang=${lang}&theme=${theme}${model ? `&model=${model}` : ""}${ecran ? `&ecran=${ecran}` : ""}`,
   );
-  await page.locator('[data-slot="composer-model"]').waitFor({ timeout: 8000 });
+  await page
+    .locator(ecran ? '[role="dialog"]' : '[data-slot="composer-model"]')
+    .waitFor({ timeout: 8000 });
   await style(page);
   return page;
 }
@@ -330,4 +342,72 @@ describe.skipIf(!asked)("le sélecteur de modèle (#1063)", () => {
       await page.close();
     }
   });
+  /*
+   * « Modèles autorisés » : sous le nom propre, la description garde en tête l'identifiant exact, que
+   * la coupe à deux lignes ne cache pas, et la ligne d'usage suit sur une ligne à elle, en entier.
+   */
+  for (const [ecran, viewport] of [
+    ["375 px", PHONE],
+    ["ordinateur", { width: 1280, height: 800 }],
+  ] as const)
+    test(`« Modèles autorisés » sur ${ecran} : l'identifiant exact reste visible, la ligne d'usage en entier`, async () => {
+      const page = await open("fr", "light", undefined, viewport, "admin");
+      try {
+        await style(page);
+        if (shots)
+          await page.screenshot({
+            path: join(shots, `autorises-${ecran.replace(" ", "-")}.png`),
+          });
+        const lignes = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              '[role="dialog"] [role="checkbox"]',
+            ),
+          ].map((box) => {
+            const [descriptionId, usageId] = (
+              box.getAttribute("aria-describedby") ?? ""
+            ).split(" ");
+            const description = document.getElementById(descriptionId ?? "");
+            const usage = document.getElementById(usageId ?? "");
+            const id = description?.querySelector(".font-mono");
+            const cadre = description?.getBoundingClientRect();
+            const rect = id?.getBoundingClientRect();
+            return {
+              nom: box.getAttribute("aria-label") ?? "",
+              id: id?.textContent ?? "",
+              idVisible: Boolean(
+                cadre &&
+                  rect &&
+                  rect.width > 0 &&
+                  rect.bottom <= cadre.bottom + 0.5 &&
+                  rect.right <= cadre.right + 0.5,
+              ),
+              usage: usage?.textContent ?? "",
+              usageEntier: usage
+                ? usage.scrollHeight <= usage.clientHeight + 0.5
+                : false,
+            };
+          }),
+        );
+        expect(lignes.map((ligne) => ligne.nom)).toEqual([
+          `Autoriser ${modeleVerifie("zai-glm-5-4")?.nom}`,
+          `Autoriser ${modeleVerifie("mistral-large-4-0")?.nom}`,
+          `Autoriser ${modeleVerifie("mistral-small-2603")?.nom}`,
+          "Autoriser modele-jamais-essaye",
+          "Autoriser GPT-6.1 Terra",
+        ]);
+        for (const ligne of lignes) {
+          expect([ligne.id, ligne.idVisible]).toEqual([ligne.id, true]);
+          expect([ligne.id, ligne.usageEntier]).toEqual([ligne.id, true]);
+        }
+        expect(lignes[0]?.usage).toBe(
+          modeleVerifie("zai-glm-5-4")?.usage.fr as string,
+        );
+        expect(lignes[3]?.usage).toBe(
+          `Capacités non vérifiées dans ${PRODUCT}`,
+        );
+      } finally {
+        await page.close();
+      }
+    });
 });

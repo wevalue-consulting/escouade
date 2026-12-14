@@ -46,7 +46,9 @@ describe("le registre des essais (#1063)", () => {
     for (const modele of MODELES_VERIFIES)
       for (const verification of modele.verifications) {
         const essaye =
-          verification.etat === "verifiee" || verification.etat === "limite";
+          verification.etat === "verifiee" ||
+          verification.etat === "limite" ||
+          verification.etat === "echouee";
         const quoi = `${modele.nom} · ${verification.capacite}`;
         if (essaye) {
           expect([

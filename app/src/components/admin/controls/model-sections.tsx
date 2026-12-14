@@ -622,8 +622,6 @@ export function AllowedModelsDialog({
                         }
                         id={descriptionId}
                       >
-                        {usageDuModele(model.id)}
-                        {" · "}
                         <span className="font-mono">{model.name}</span>
                         {model.name === defaultName
                           ? t(" · par défaut", " · default")
@@ -642,10 +640,21 @@ export function AllowedModelsDialog({
                             )
                           : ""}
                       </ItemDescription>
+                      {/*
+                       * Escouade (#1063) : ce que les essais disent du modèle, sous son nom complet,
+                       * sur une ligne à elle : la description au-dessus garde l'identifiant exact,
+                       * le lieu et le refus visibles, même sur un écran étroit.
+                       */}
+                      <p
+                        className="text-muted-foreground text-xs"
+                        id={`${descriptionId}-usage`}
+                      >
+                        {usageDuModele(model.id)}
+                      </p>
                     </ItemContent>
                     <ItemActions>
                       <Checkbox
-                        aria-describedby={descriptionId}
+                        aria-describedby={`${descriptionId} ${descriptionId}-usage`}
                         aria-label={t(
                           `Autoriser ${model.label}`,
                           `Allow ${model.label}`,

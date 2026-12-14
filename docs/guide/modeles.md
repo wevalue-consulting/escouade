@@ -18,8 +18,9 @@ d'Administration > Fournisseurs, montrent pour chaque modèle :
   entre `zai-glm-5-4` et `mistral-small-2603` ;
 - une **ligne d'usage**, tirée des essais : ce sur quoi le modèle a été essayé, et sa limite la plus
   utile. Elle ne promet ni vitesse ni qualité qu'aucun essai n'a mesurée ;
-- son **identifiant exact**, après la ligne d'usage, quand le nom propre en diffère. C'est lui que
-  la section « Utilisation » d'Administration > Fournisseurs compte, exécution par exécution.
+- son **identifiant exact**, quand le nom propre en diffère : après la ligne d'usage dans le
+  sélecteur, juste sous le nom dans « Modèles autorisés ». C'est lui que la section « Utilisation »
+  d'Administration > Fournisseurs compte, exécution par exécution.
 
 Un modèle que personne n'a essayé dit « Capacités non vérifiées dans Escouade ». Il n'est ni bon ni
 mauvais : il n'a pas été essayé ici. Rien de cette page ne change le modèle par défaut ni
@@ -29,8 +30,9 @@ l'aiguillage des messages de l'accueil, qui restent à la configuration.
 
 | État | Ce qu'il veut dire |
 |---|---|
-| Vérifiée | Essayée dans Escouade, sur une version nommée, et elle tient. La preuve est un commentaire public du dépôt. |
+| Vérifiée | Essayée sur Escouade, sur une version nommée, et elle tient. L'essai passe par l'application, ou par un banc qui envoie au modèle les demandes du produit. La preuve est un commentaire public du dépôt. |
 | Essayée, avec une limite | Essayée, elle tient en partie : la limite est écrite à côté. |
+| Essayée, sans succès | Essayée, elle ne tient pas. |
 | Non testée | Personne ne l'a essayée dans Escouade, même si le fournisseur l'annonce. |
 | Non disponible | Escouade ou le fournisseur ne l'offre pas pour ce modèle. |
 | Désactivée sur l'instance | L'administrateur ne l'a pas ouverte : un modèle qu'il n'autorise pas, une dictée sans clé, la conversation vocale coupée. C'est un réglage du déploiement : Administration le montre, cette page ne le dit pas. |
@@ -48,32 +50,32 @@ n'est pas publié.
 
 ### GLM-5.4
 
-Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur les comptes rendus, les rendez-vous et les classeurs joints. Peut réfléchir longtemps. »
+Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur des comptes rendus, un rendez-vous et un classeur joint. Peut réfléchir longtemps. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
 | Répondre en français | Vérifiée | 14 décembre 2026, `021f404a`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370) | Répond en français sur des réunions fictives, toutes les citations retrouvées. |
 | Utiliser les applications (appels d'outils) | Vérifiée | 14 décembre 2026, v0.2.28, [preuve](https://github.com/wevalue-consulting/escouade/issues/1270#issuecomment-7702022339) | Crée un rendez-vous après une validation, une seule fois, vérifié dans Outlook. |
-| Raisonner avant de répondre | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Raisonne avant de répondre, et l'affiche. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte. |
+| Raisonner avant de répondre | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Raisonne avant de répondre. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
-| Lire une pièce jointe | Vérifiée | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé. |
+| Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé, avec ce seul outil offert. |
 | Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 14 décembre 2026, `021f404a`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370) | 15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser. |
 | Choisir le collègue IA qui répond | Non testée |  | Jamais essayé pour choisir le collègue IA qui répond. |
 
 ### Mistral Small 4
 
-Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
 | Répondre en français | Vérifiée | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Répond en français, en quelques secondes sur un compte rendu. |
-| Utiliser les applications (appels d'outils) | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Lot de 20 pièces juste 9 fois sur 9. Sur une demande pour la semaine, des lectures d'outils inutiles, et aucune réponse juste sans réflexion. |
+| Utiliser les applications (appels d'outils) | Essayée, sans succès | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Sur une demande pour la semaine, sans niveau de réflexion, il lit des outils sans utilité et ne répond juste aucune fois sur trois. |
 | Raisonner avant de répondre | Essayée, avec une limite | 12 décembre 2026, `b78c03b8`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074) | Sans niveau de réflexion, il ne raisonne pas, et le sélecteur n'en propose pas pour ce modèle. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Lit la transcription jointe, mais décale des repères horaires. |
 | Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
-| Premier compte rendu d'une réunion | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Aucun brouillon juste sur six réunions fictives, avec l'une ou l'autre demande. |
+| Premier compte rendu d'une réunion | Essayée, sans succès | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Aucun brouillon juste sur six réunions fictives, avec l'une ou l'autre demande. |
 | Choisir le collègue IA qui répond | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Six bons choix sur six, de 0,7 à 1,3 seconde. Pas remesuré depuis. |
 
 ### Mistral Large 4
@@ -83,9 +85,9 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé le 4 décembre seu
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
 | Répondre en français | Vérifiée | 4 décembre 2026, v0.2.1, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Répond en français, servi par Mistral en direct. |
-| Utiliser les applications (appels d'outils) | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Banc en cinq étapes juste 15 fois sur 15, appels d'outil parallèles, refus d'une validation respecté. |
+| Utiliser les applications (appels d'outils) | Vérifiée | 4 décembre 2026, v0.2.1 et v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Banc en cinq étapes juste 15 fois sur 15. Une carte de validation refusée : rien n'est écrit. |
 | Raisonner avant de répondre | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Raisonne à chaque question. L'affichage de son raisonnement n'a pas été revérifié depuis. |
-| Niveau de réflexion réglable | Non testée |  | Les niveaux que Mistral publie pour ce modèle n'ont pas été relevés. |
+| Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
 | Lire une pièce jointe | Non testée |  | Jamais essayé sur une pièce jointe. |
 | Lire une image | Non testée |  | La fiche de Mistral se contredit sur l'entrée image ; personne ne l'a essayée. |
 | Premier compte rendu d'une réunion | Non testée |  | Jamais essayé sur un compte rendu. |
@@ -102,17 +104,19 @@ ligne d'usage du sélecteur dit la même chose.
 
 - **Préparer le premier compte rendu d'une réunion.** GLM-5.4 est le seul modèle dont des brouillons
   ont été jugés justes, 15 sur 19. Relisez toujours avant de diffuser : deux brouillons sur 19
-  rangeaient la validation d'un extrait parmi les actions. Comptez parfois plus d'une minute. Mistral Small 4
-  n'a donné aucun brouillon juste sur six réunions.
+  rangeaient la validation d'un extrait parmi les actions. Comptez une minute environ, parfois
+  jusqu'à deux minutes et demie. Mistral Small 4 n'a donné aucun brouillon juste sur six réunions.
 - **Prendre un rendez-vous, lire un classeur joint.** Essayés avec GLM-5.4 seulement, sur un ou
   deux cas, avec la validation attendue.
-- **Traiter un lot de documents.** Essayé avec Mistral Small 4 seulement : un lot de 20 pièces juste
-  9 fois sur 9, sans niveau de réflexion comme avec.
+- **Compléter une liste de documents donnée en texte.** Essayé avec Mistral Small 4 seulement : une
+  liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
 - **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
   justesse sur une même question courte.
 
-Ce qui n'est écrit nulle part ici n'a pas été essayé : lire une image, un niveau de réflexion
-réglable, un compte rendu long, une réunion en anglais.
+Ce qui n'est écrit nulle part ici n'a pas été essayé : lire une image, un compte rendu long, une
+réunion en anglais. Le sélecteur ne propose de niveau de réflexion pour aucun des trois
+modèles : la liste de Mistral n'en donne pas. Le banc de #1045 en a posé un sur Small 4, en
+dehors du sélecteur.
 
 ## Ajouter un modèle, ou un essai
 
