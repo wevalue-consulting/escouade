@@ -592,6 +592,12 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     for (const change of [
       { content: "é".repeat(65_537) },
       { content: `${long.content}\uD800` },
+      { content: `${long.content}\u{E0041}\u{E007F}` },
+      { content: `${long.content}\u202EFin` },
+      { content: `${long.content}\u0000` },
+      { title: "Relevé\u202E" },
+      { parentTitle: "Comité\u{E0041}" },
+      { parentAccess: "Visible\u0000" },
       { content: `${long.content} token: exemple` },
       { title: long.content },
       { parentId: "autre" },
@@ -602,6 +608,7 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     ]) {
       const reason = refusal({ ...long, ...change });
       expect(reason).toContain("Refused before asking the person");
+      expect(reason).toContain("hidden characters");
       expect(reason).not.toContain("leave parentId out");
     }
     expect(

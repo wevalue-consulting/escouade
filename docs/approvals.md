@@ -32,7 +32,9 @@ Sous un document parent, la création dans Docs rend le contenu visible aux pers
 accès au parent. Dans Escouade, la carte en attente montre donc le contenu entier avant accord,
 même au-delà de 2 000 caractères (#1284). Cette exception concerne uniquement le contenu de
 `lasuite-docs/create_document` sous un parent. Les contrôles de taille à l'inspection, de masquage
-des secrets et de visibilité des autres champs restent en vigueur. Si la carte ne peut pas tout
+des secrets et de visibilité des autres champs restent en vigueur. Un champ contenant des
+caractères que la relecture filtrerait, comme un forçage de direction, bloque cette création
+longue sans réécriture du texte (`cleanText`). Si la carte ne peut pas tout
 montrer, la demande est refusée avant validation. Après création, le reçu permet de rouvrir le
 document dans Docs quand son lien est vérifié.
 

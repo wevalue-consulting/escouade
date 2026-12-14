@@ -89,7 +89,7 @@ export function notShownWholeRefusal(
   if (shownWhole(args)) return null;
   if (entry?.key === "lasuite-docs" && tool === "create_document") {
     if (longDocsPreview(args)) return null;
-    return `Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ${MAX_STRING_LENGTH} UTF-16 code units), without cutting or masking any field. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`;
+    return `Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ${MAX_STRING_LENGTH} UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`;
   }
   // #1057. Retirer folderId changerait la destination du dépôt.
   const suite =

@@ -934,7 +934,7 @@ async function appeler(
      */
     if (parentId && !shownWhole(args) && !longDocsPreview(args)) {
       return failure(
-        `Under a parent document, the person must read all of it on the approval card: at most ${MAX_STRING_LENGTH} UTF-16 code units of content, and nothing that looks like a password, a key or a token. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`,
+        `Under a parent document, the person must read all of it on the approval card: at most ${MAX_STRING_LENGTH} UTF-16 code units of content, and nothing that looks like a password, a key or a token. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`,
       );
     }
 

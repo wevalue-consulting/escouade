@@ -762,20 +762,36 @@ describe("créer, au nom de la personne", () => {
       ENVIRONMENT,
     );
     expect(masked.isError).toBe(true);
+    const hidden = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Relevé",
+        content: `${"x".repeat(2_001)}\u{E0041}\u{E007F}`,
+        parentId: ALICE_NOTE,
+      },
+      ENVIRONMENT,
+    );
+    expect(hidden.isError).toBe(true);
+    expect(hidden.text).toContain("hidden characters");
     expect(fake.requests.length).toBe(before);
 
+    const content = `${"x".repeat(65_532)}📅❤️`;
     const fits = await callTool(
       alice(),
       "create_document",
       {
         title: "Tient sur la carte",
-        content: "x".repeat(65_536),
+        content,
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
     );
     expect(fits.isError).toBe(false);
-    expect(fake.created.at(-1)).toMatchObject({ parentId: ALICE_NOTE });
+    expect(fake.created.at(-1)).toMatchObject({
+      parentId: ALICE_NOTE,
+      content,
+    });
 
     // Au premier niveau, Docs le crée en accès restreint : la personne le relit avant de partager.
     const alone = await callTool(

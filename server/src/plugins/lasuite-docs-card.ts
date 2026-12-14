@@ -6,6 +6,7 @@ import {
   approvalPreview,
   WHOLE_TEXT_LIMITS,
 } from "../approvals/types";
+import { cleanText } from "../documents/pdf-text";
 import { MAX_STRING_LENGTH } from "./content-governance";
 
 /**
@@ -41,9 +42,8 @@ export function longDocsPreview(args: unknown) {
     typeof content !== "string" ||
     content.length <= APPROVAL_PREVIEW_CHARS ||
     content.length > MAX_STRING_LENGTH ||
-    // Le transport omet un texte blanc et File remplace les demi-paires UTF-16 isolées.
+    // Le transport omet un texte blanc.
     !content.trim() ||
-    /[\uD800-\uDFFF]/u.test(content) ||
     !documentIdSegment(parentId) ||
     typeof title !== "string" ||
     !title.trim()
@@ -53,7 +53,9 @@ export function longDocsPreview(args: unknown) {
     if (
       !fields.has(key) ||
       typeof value !== "string" ||
-      (key !== "content" && value.length > APPROVAL_PREVIEW_CHARS)
+      (key !== "content" && value.length > APPROVAL_PREVIEW_CHARS) ||
+      // Refuser sans réécrire ce que la relecture dans Docs filtrerait.
+      cleanText(value) !== value
     )
       return;
   }
