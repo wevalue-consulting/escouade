@@ -10,6 +10,7 @@ import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GRIST_ADD, GRIST_UPDATE } from "./grist-update";
 import { LOAD_SKILL } from "./methodes";
 import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
+import { NOMS_DU_CATALOGUE } from "./noms-du-catalogue";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -93,14 +94,16 @@ export function readToolName(
 const ROUTINES_APP = "routines";
 
 /**
- * Escouade (#196) : une application par son nom, dans la langue de l'interface : celle du produit
- * se dit « Tâches programmées » en français, comme la navigation la nomme. Les autres gardent le
- * leur ({@link connectorName}).
+ * Escouade (#1390) : le nom d'une application du catalogue, ou undefined pour une autre clé.
+ * Celui de l'administration ({@link NOMS_DU_CATALOGUE}), sauf l'application du produit, « Tâches
+ * programmées » en français (#196).
  */
-function appNameIn(app: string, language: ToolLanguage): string {
-  return app === ROUTINES_APP && language === "fr"
-    ? ROUTINES_APP_FR
-    : connectorName(app);
+function nomDuCatalogue(
+  server: string,
+  language: ToolLanguage,
+): string | undefined {
+  if (server === ROUTINES_APP && language === "fr") return ROUTINES_APP_FR;
+  return NOMS_DU_CATALOGUE.get(server);
 }
 
 /** Escouade (#196) : une action de l'application Tâches programmées, en français, ou undefined. */
@@ -227,18 +230,25 @@ export function appToolName(
   const serverWords = wordsOf(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: server };
+  // #1390 : une application du catalogue par son nom, jamais par sa clé ; une autre, par sa clé.
+  return named
+    ? { label: said }
+    : { label: said, detail: nomDuCatalogue(server, language) ?? server };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
  * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ *
+ * Escouade (#1390) : une application du catalogue porte le nom que lui donne l'administration
+ * (« Données ouvertes », « data.gouv.fr (serveur MCP) », « Fichiers »), et non sa clé mise en mots.
  */
 export function connectorName(
   server: string,
   language: ToolLanguage = "en",
 ): string {
-  if (language === "fr" && server === "lasuite-docs") return "Docs";
+  const nom = nomDuCatalogue(server, language);
+  if (nom) return nom;
   return wordsOf(brokeredApp(server) ?? server)
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join(" ");
@@ -342,7 +352,7 @@ function approvalParts(
     if (routinesActionFr(app, tool, language))
       return {
         action: words,
-        place: appNameIn(app, language),
+        place: connectorName(app, language),
         joiner: "on",
         placeSaid: true,
       };
@@ -350,7 +360,7 @@ function approvalParts(
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: suite?.place ?? appNameIn(app, language),
+      place: suite?.place ?? connectorName(app, language),
       joiner:
         suite || action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE
           ? "in"
@@ -731,7 +741,7 @@ export function ruleTitle(
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: any.app(appNameIn(app, language)), place: named };
+      return { title: any.app(connectorName(app, language)), place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
     // Escouade (#196) : la phrase de la carte, « Créer une tâche programmée » comme « Send email sur Gmail ».
     return {

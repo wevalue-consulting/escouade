@@ -170,9 +170,10 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
   });
 
   test("l'anglais et les outils homonymes gardent leur libellé", () => {
+    // #1390 : l'application garde en anglais le nom que lui donne le catalogue, pas sa clé.
     expect(readToolName("mcp__lasuite-docs__read_document")).toEqual({
       label: "Read document",
-      detail: "lasuite-docs",
+      detail: "Docs",
     });
     for (const name of [
       "mcp__autre__read_document",
@@ -257,7 +258,8 @@ describe("les validations Docs et Fichiers (#1049)", () => {
   });
 
   test("les autres applications et les cartes en anglais gardent leurs mots", () => {
-    expect(approvalPhrase(drive)).toBe("upload file on Lasuite Drive");
+    // L'action garde ses mots anglais ; l'application, le nom du catalogue (#1390), et non sa clé.
+    expect(approvalPhrase(drive)).toBe("upload file on Fichiers");
     const args = { filename: "note.txt", content: "Texte" };
     const original = [
       { label: "Filename", value: "note.txt" },
