@@ -745,6 +745,9 @@ Limites :
 - **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
   document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
 
+PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
+présentation en PDF.
+
 ### L'inventaire avant un traitement par lot
 
 **Brique prête, pas encore proposée** (#1401). Le traitement par lot (#1059) n'existe pas encore ;
@@ -763,8 +766,9 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
 3. **La mention figure déjà** dans le document. Elle est reconnue malgré une apostrophe
    typographique ou des espaces insécables. Un document lu en partie est écarté aussi : l'absence de
    la mention n'y est pas vérifiable.
-4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents portent
-   le même nom. Aucune référence n'est inventée.
+4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
+   différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
+   n'est traité qu'une fois.
 
 Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre, puis le nombre de
 documents à traiter et écartés. Un essai reproductible, sur vingt fiches fictives et leurs cinq
@@ -772,8 +776,12 @@ pièges (mention déjà présente, numéro manquant, doublon, fichier protégé,
 charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, 5
 écartés, aucun original modifié.
 
-PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
-présentation en PDF.
+Limites :
+
+- **La mention n'est cherchée que dans le texte qu'Escouade lit** : pas encore dans les en-têtes,
+  les pieds de page ni le texte masqué (#1434). Une mention qui n'est que là n'est pas vue, et le
+  document sort « à traiter ». Relisez ces documents avant de valider.
+- Une mention qui n'est que dans un commentaire compte comme présente : le document est écarté.
 
 ## Joindre un classeur Excel ou OpenDocument
 

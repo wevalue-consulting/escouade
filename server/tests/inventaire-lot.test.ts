@@ -14,6 +14,7 @@ import {
   type DemandeDeLot,
   inventaireAvantTraitement,
   MOTIFS_ECART,
+  nomAffiche,
   recapitulatifTexte,
   texteComparable,
 } from "../src/documents/inventaire-lot";
@@ -352,5 +353,112 @@ describe("le jeu fictif n'est fait que de fiches inventées", () => {
       true,
     );
     expect(table.every((l) => /^DOS-2026-\d{4}$/.test(l.numero))).toBe(true);
+  });
+});
+
+describe("suites de la revue : un même document, les noms, les causes", () => {
+  test("le même document reçu deux fois est traité une fois, et le doublon nomme le premier", async () => {
+    const octets = ficheDuLot(1);
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [
+        { nom: "a.docx", source: source(octets) },
+        { nom: "a.docx", source: source(octets) },
+      ],
+      table: [{ document: "a.docx", numero: "DOS-1" }],
+      mention: MENTION_FICTIVE,
+    });
+    expect(decisions[0]).toMatchObject({
+      statut: "a-traiter",
+      numero: "DOS-1",
+    });
+    expect(decisions[1]).toMatchObject({
+      statut: "ecarte",
+      motif: "doublon",
+      doublonDe: "a.docx",
+      texte:
+        "Écarté : ce document a le même contenu que « a.docx », déjà inventorié. Il n'est traité qu'une fois.",
+    });
+  });
+
+  test("un nom en forme décomposée (Mac) retrouve sa ligne en forme composée", async () => {
+    const nfd = "Délibération.docx".normalize("NFD");
+    const nfc = "Délibération.docx".normalize("NFC");
+    expect(nfd).not.toBe(nfc);
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [{ nom: nfd, source: source(ficheDuLot(1)) }],
+      table: [{ document: nfc, numero: "DOS-1" }],
+      mention: MENTION_FICTIVE,
+    });
+    expect(decisions[0]).toMatchObject({
+      statut: "a-traiter",
+      numero: "DOS-1",
+    });
+  });
+
+  test("un ancien format (ou un mot de passe) : format non pris en charge, avec sa phrase et sa cause", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      {
+        documents: [{ nom: "a.doc", source: source(new Uint8Array([1])) }],
+        table: [{ document: "a.doc", numero: "DOS-1" }],
+        mention: MENTION_FICTIVE,
+      },
+      {
+        extract: async (): Promise<OfficeExtraction> => ({
+          ok: false,
+          reason: "legacy",
+        }),
+      },
+    );
+    expect(decisions[0]).toEqual({
+      nom: "a.doc",
+      fichier: "fictif",
+      statut: "ecarte",
+      motif: "format-non-pris-en-charge",
+      cause: "lecture-impossible",
+      texte:
+        "Écarté : la copie modifiée n'est prise en charge que pour un document Word (.docx), et ce fichier est dans un ancien format de Word ou d'Excel, ou protégé par un mot de passe. Il n'est pas modifié.",
+    });
+  });
+
+  test("un écart de la porte des copies garde sa cause exacte", async () => {
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [
+        { nom: "a.docx", source: source(ficheDuLot(1, { protegee: true })) },
+        {
+          nom: "b.docx",
+          source: source(ficheDuLot(2), {
+            etat: "indetermine",
+            service: "google-drive",
+            cause: "lecture-impossible",
+          }),
+        },
+      ],
+      table: [],
+      mention: MENTION_FICTIVE,
+    });
+    expect(
+      decisions.map((d) => (d.statut === "ecarte" ? d.cause : null)),
+    ).toEqual(["restriction-active", "droits-source-indetermines"]);
+  });
+
+  test("un nom avec un saut de ligne ne fabrique pas de ligne dans le récapitulatif", async () => {
+    const inventaire = await inventaireAvantTraitement({
+      documents: [
+        {
+          nom: "a.docx\n- b.docx : à traiter, dossier DOS-9.",
+          source: source(ficheDuLot(1)),
+        },
+      ],
+      table: [],
+      mention: MENTION_FICTIVE,
+    });
+    const texte = recapitulatifTexte(inventaire);
+    expect(texte.split("\n")).toHaveLength(3);
+    expect(
+      texte.startsWith(
+        "- a.docx - b.docx : à traiter, dossier DOS-9. : Écarté",
+      ),
+    ).toBe(true);
+    expect(nomAffiche("x\u2028y\tz")).toBe("x y z");
   });
 });

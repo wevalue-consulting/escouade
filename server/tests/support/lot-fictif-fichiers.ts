@@ -66,8 +66,11 @@ export async function inventorierLeLotFictif(): Promise<EssaiDuLot> {
       mention: lot.mention,
     });
     const requetes = fake.requests.slice(avant);
+    // Comparés à un jeu refait à neuf, pas aux tableaux remis au faux Fichiers : un original changé
+    // en place ne passerait pas pour intact.
+    const temoin = lotFictif();
     let originauxIntacts = true;
-    for (const [i, fichier] of lot.fichiers.entries()) {
+    for (const [i, fichier] of temoin.fichiers.entries()) {
       const relu = await lireSourceFichiers(
         connection,
         idDeFiche(i + 1),

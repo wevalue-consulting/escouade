@@ -20,7 +20,14 @@
  *  3. la mention déjà présente dans le texte lu, ou un texte lu en partie, où son absence ne se
  *     vérifie pas ;
  *  4. la table : un document qu'elle ne nomme pas (numéro manquant), ou qu'elle nomme avec deux
- *     numéros, ou dont le nom est porté par deux documents différents (numéro ambigu).
+ *     numéros, ou dont le nom est porté par deux documents de contenus différents (numéro ambigu).
+ *     Les noms sont comparés sous la même forme Unicode (NFC) et sans les espaces autour : un nom
+ *     venu d'un Mac (NFD) retrouve sa ligne.
+ *
+ * LIMITE : la mention n'est cherchée que dans le texte que rend le lecteur des documents, qui ne lit
+ * ni les en-têtes, ni les pieds de page, ni le texte masqué (`office-markdown.ts`). Une mention qui
+ * n'est que là n'est pas vue (#1434). Une mention qui n'est que dans un commentaire compte comme
+ * présente : le document est écarté, du côté sûr.
  *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
@@ -28,6 +35,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  type CopieModifieeCause,
   type SourceLue,
   type VerificationCopieModifiee,
   verifierAvantCopieModifiee,
@@ -67,6 +75,10 @@ export type DecisionInventaire =
       motif: MotifEcart;
       /** La phrase du bilan, en français. */
       texte: string;
+      /** Pour un écart venu de la porte des copies : sa cause exacte (`copie-modifiee.ts`). */
+      cause?: CopieModifieeCause;
+      /** Pour un doublon : le nom du document dont il répète le contenu. */
+      doublonDe?: string;
     };
 
 export type Inventaire = {
@@ -92,13 +104,25 @@ export function texteComparable(texte: string): string {
     .trim();
 }
 
-/** La phrase d'un écart qui ne vient pas de la porte des copies. */
+/** Un nom tel qu'il s'écrit sur une ligne du bilan : sans saut de ligne ni caractère de contrôle. */
+export function nomAffiche(nom: string): string {
+  return nom
+    .normalize("NFC")
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
+    .trim();
+}
+
+/** La clé d'un nom, pour la table : même forme Unicode, sans les espaces autour. */
+const cleDeNom = (nom: string) => nom.normalize("NFC").trim();
+
+/** La phrase d'un écart qui ne vient pas de la porte des copies, ni d'un doublon. */
 function texteEcart(
-  motif: Exclude<MotifEcart, "copie-suspendue" | "format-non-pris-en-charge">,
+  motif: Exclude<
+    MotifEcart,
+    "copie-suspendue" | "format-non-pris-en-charge" | "doublon"
+  >,
 ): string {
   switch (motif) {
-    case "doublon":
-      return "Écarté : ce document a le même contenu qu'un document déjà inventorié. Il n'est traité qu'une fois.";
     case "mention-deja-presente":
       return "Écarté : la mention figure déjà dans ce document. Rien n'y est ajouté.";
     case "mention-non-verifiable":
@@ -124,8 +148,8 @@ function numerosParNom(
 ): Map<string, string | null> {
   const numeros = new Map<string, string | null>();
   for (const ligne of table) {
-    const nom = ligne.document.trim();
-    const numero = ligne.numero.trim();
+    const nom = cleDeNom(ligne.document);
+    const numero = ligne.numero.normalize("NFC").trim();
     if (nom === "" || numero === "") continue;
     const deja = numeros.get(nom);
     numeros.set(nom, deja === undefined || deja === numero ? numero : null);
@@ -147,33 +171,55 @@ export async function inventaireAvantTraitement(
   if (mention === "")
     throw new RangeError("Le libellé de la mention est vide.");
   const numeros = numerosParNom(demande.table);
-  const nomsPortes = new Map<string, number>();
-  for (const { nom } of demande.documents)
-    nomsPortes.set(nom.trim(), (nomsPortes.get(nom.trim()) ?? 0) + 1);
-  const empreintes = new Set<string>();
+  // L'empreinte de chaque document lisible ; un contenu illisible n'en a pas.
+  const empreintesLues = demande.documents.map(({ source }) =>
+    source.contenu.ok
+      ? createHash("sha256").update(source.contenu.octets).digest("hex")
+      : null,
+  );
+  // Pour chaque nom, les contenus différents qui le portent : le même document reçu deux fois n'en
+  // compte qu'un, et reste traité une fois ; deux contenus sous un même nom rendent la table ambiguë.
+  const contenusParNom = new Map<string, Set<string>>();
+  demande.documents.forEach(({ nom }, i) => {
+    const cle = cleDeNom(nom);
+    const contenus = contenusParNom.get(cle) ?? new Set<string>();
+    contenus.add(empreintesLues[i] ?? `illisible-${i}`);
+    contenusParNom.set(cle, contenus);
+  });
+  const premierPorteur = new Map<string, string>();
   const decisions: DecisionInventaire[] = [];
 
-  for (const { nom, source } of demande.documents) {
+  for (const [i, { nom, source }] of demande.documents.entries()) {
     const fichier = source.fichier;
-    const ecarte = (motif: MotifEcart, texte: string): DecisionInventaire => ({
+    const ecarte = (
+      motif: MotifEcart,
+      texte: string,
+      precision: { cause?: CopieModifieeCause; doublonDe?: string } = {},
+    ): DecisionInventaire => ({
       nom,
       fichier,
       statut: "ecarte",
       motif,
       texte,
+      ...precision,
     });
 
     // 1. Un doublon : les mêmes octets qu'un document déjà vu. Un contenu illisible n'a pas
     // d'empreinte ; la porte des copies l'écarte ensuite.
-    if (source.contenu.ok) {
-      const empreinte = createHash("sha256")
-        .update(source.contenu.octets)
-        .digest("hex");
-      if (empreintes.has(empreinte)) {
-        decisions.push(ecarte("doublon", texteEcart("doublon")));
+    const empreinte = empreintesLues[i] ?? null;
+    if (empreinte !== null) {
+      const premier = premierPorteur.get(empreinte);
+      if (premier !== undefined) {
+        decisions.push(
+          ecarte(
+            "doublon",
+            `Écarté : ce document a le même contenu que « ${nomAffiche(premier)} », déjà inventorié. Il n'est traité qu'une fois.`,
+            { doublonDe: premier },
+          ),
+        );
         continue;
       }
-      empreintes.add(empreinte);
+      premierPorteur.set(empreinte, nom);
     }
 
     // 2. La porte des copies modifiées : droits, lecture, format, restriction.
@@ -189,21 +235,36 @@ export async function inventaireAvantTraitement(
         (lecture.reason === "not-office" || lecture.reason === "legacy")
           ? lecture.reason
           : null;
+      const cause = { cause: decision.cause };
       if (pasUnDocx !== null)
         decisions.push(
-          ecarte("format-non-pris-en-charge", FORMAT_NON_PRIS[pasUnDocx]),
+          ecarte(
+            "format-non-pris-en-charge",
+            FORMAT_NON_PRIS[pasUnDocx],
+            cause,
+          ),
         );
       else if (decision.cause === "format-non-verifie")
         decisions.push(
-          ecarte("format-non-pris-en-charge", `Écarté. ${decision.motif}`),
+          ecarte(
+            "format-non-pris-en-charge",
+            `Écarté. ${decision.motif}`,
+            cause,
+          ),
         );
       else
-        decisions.push(ecarte("copie-suspendue", `Écarté. ${decision.motif}`));
+        decisions.push(
+          ecarte("copie-suspendue", `Écarté. ${decision.motif}`, cause),
+        );
       continue;
     }
     // Une copie permise vient toujours d'une lecture réussie d'un document Word.
     if (!lecture.ok) {
-      decisions.push(ecarte("copie-suspendue", `Écarté. ${decision.motif}`));
+      decisions.push(
+        ecarte("copie-suspendue", `Écarté. ${decision.motif}`, {
+          cause: decision.cause,
+        }),
+      );
       continue;
     }
 
@@ -222,13 +283,13 @@ export async function inventaireAvantTraitement(
     }
 
     // 4. La table.
-    const cle = nom.trim();
+    const cle = cleDeNom(nom);
     const numero = numeros.get(cle);
     if (numero === undefined) {
       decisions.push(ecarte("numero-manquant", texteEcart("numero-manquant")));
       continue;
     }
-    if (numero === null || (nomsPortes.get(cle) ?? 0) > 1) {
+    if (numero === null || (contenusParNom.get(cle)?.size ?? 0) > 1) {
       decisions.push(ecarte("numero-ambigu", texteEcart("numero-ambigu")));
       continue;
     }
@@ -256,8 +317,8 @@ export async function inventaireAvantTraitement(
 export function recapitulatifTexte(inventaire: Inventaire): string {
   const lignes = inventaire.decisions.map((decision) =>
     decision.statut === "a-traiter"
-      ? `- ${decision.nom} : à traiter, dossier ${decision.numero}.`
-      : `- ${decision.nom} : ${decision.texte}`,
+      ? `- ${nomAffiche(decision.nom)} : à traiter, dossier ${nomAffiche(decision.numero)}.`
+      : `- ${nomAffiche(decision.nom)} : ${decision.texte}`,
   );
   const { total, aTraiter, ecartes } = inventaire.recapitulatif;
   return [
