@@ -36,6 +36,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { modelUsageQueryOptions } from "@/lib/enterprise/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
+import { nomDuModele, usageDuModele } from "@/lib/i18n/modeles-verifies";
 import { markFor } from "@/lib/marks";
 import { effortLabel } from "@/lib/models/effort";
 import {
@@ -444,11 +445,15 @@ export function AllowedModelsDialog({
   const [search, setSearch] = useState("");
   const [other, setOther] = useState("");
 
-  const listed: { name: string; label: string; model?: ModelOption }[] = (
-    available.data?.models ?? []
-  ).map((model) => ({
+  /*
+   * Escouade (#1063) : chaque ligne porte l'identifiant du modèle chez le fournisseur, pour lire son
+   * nom propre et sa ligne d'usage dans le registre des essais.
+   */
+  type Row = { name: string; id: string; label: string; model?: ModelOption };
+  const listed: Row[] = (available.data?.models ?? []).map((model) => ({
     name: `${available.data?.provider}/${model.id}`,
-    label: model.label,
+    id: model.id,
+    label: nomDuModele(model),
     model,
   }));
   const listedNames = new Set(listed.map((model) => model.name));
@@ -457,9 +462,13 @@ export function AllowedModelsDialog({
     ? `${available.data.provider}/${available.data.default}`
     : builtInModel;
   // Saved models the listing no longer (or never) had, so they can still be seen and removed.
-  const extra: { name: string; label: string; model?: ModelOption }[] = selected
+  const extra: Row[] = selected
     .filter((name) => !listedNames.has(name))
-    .map((name) => ({ name, label: name }));
+    .map((name) => {
+      // `openai/zai-glm-5-4` : le modèle suit le préfixe du fournisseur de la liste.
+      const id = name.replace(/^(openai|anthropic)\//, "");
+      return { name, id, label: nomDuModele({ id, label: name }) };
+    });
   const needle = search.trim().toLowerCase();
   const rows = [...extra, ...listed].filter(
     (model) =>
@@ -631,10 +640,21 @@ export function AllowedModelsDialog({
                             )
                           : ""}
                       </ItemDescription>
+                      {/*
+                       * Escouade (#1063) : ce que les essais disent du modèle, sous son nom complet,
+                       * sur une ligne à elle : la description au-dessus garde l'identifiant exact,
+                       * le lieu et le refus visibles, même sur un écran étroit.
+                       */}
+                      <p
+                        className="text-muted-foreground text-xs"
+                        id={`${descriptionId}-usage`}
+                      >
+                        {usageDuModele(model.id)}
+                      </p>
                     </ItemContent>
                     <ItemActions>
                       <Checkbox
-                        aria-describedby={descriptionId}
+                        aria-describedby={`${descriptionId} ${descriptionId}-usage`}
                         aria-label={t(
                           `Autoriser ${model.label}`,
                           `Allow ${model.label}`,

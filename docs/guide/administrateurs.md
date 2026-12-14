@@ -360,8 +360,45 @@ trois propositions, montrées dans la première conversation d'une personne :
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre cinq : Dr Éclosion (deux, sans application), Courrier (Docs),
-Subventions (Grist), Veille (un texte joint ou collé) et Accueil (Docs).
+Le paquet par défaut en livre neuf : l'Assistant général (trois : le compte rendu d'une réunion,
+sans application, le tri de la messagerie et un créneau dans l'agenda, #1347), Dr Éclosion (deux,
+sans application), Courrier (Docs), Subventions (Grist), Veille (un texte joint ou collé) et
+Accueil (Docs).
+
+**Les méthodes qu'un collègue lit lui-même** (#1347, décision D12). Les consignes d'une compétence
+ne parviennent au modèle que si la personne la choisit par `/`. Un collègue intégré que le paquet
+déclare avec `load_skills: true` lit lui-même celles de ses compétences quand une demande s'y
+rapporte :
+
+```yaml
+- id: general-assistant
+  type: built-in
+  skills: [compte-rendu-reunion, preparer-reunion, trier-messagerie, proposer-creneau, relancer]
+  load_skills: true
+```
+
+- Son prompt porte une ligne par compétence (son nom, son titre, son résumé) et une règle : lire la
+  méthode avec l'outil `load_skill` avant de répondre, puis la suivre, sauf si la demande donne déjà
+  la sienne. Les consignes elles-mêmes restent dans la compétence : elles ne comptent pas dans les
+  1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
+- `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
+  lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
+  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Il n'ouvre aucune
+  application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
+  validations.
+- La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
+  rendu**, qui a sa propre méthode), ni quand le collègue est consulté par un autre, ni aux
+  compétences apprises d'une personne, qui restent choisies par `/`.
+- `load_skills` n'accepte que `true` ou `false`, et seulement sur un collègue intégré : autre chose
+  fait refuser le paquet au démarrage. Absente, rien ne change.
+
+Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
+courant. Elles ne déclarent aucun outil (`tools: []`) : une compétence qui en déclare fait entrer son
+collègue dans la sélection des outils au-delà de 12 outils accordés, et la méthode choisie retirerait
+de son tour les lectures qu'elle ne nomme pas. Ce qu'il peut appeler reste ses droits, et ce qui
+envoie, partage ou invite passe toujours par la carte de validation :
+`server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
+travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
 
 Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
 compétence.
@@ -638,6 +675,17 @@ Derrière l'API d'OpenAI écrite en clair (`https://api.openai.com/v1`) ou celle
 interroge le modèle lui-même (`GET …/models/<modèle>`), comme avant. Derrière un point d'accès
 compatible avec Anthropic (`ANTHROPIC_BASE_URL` qui n'est pas `api.anthropic.com`), rien ne peut être
 demandé : la ligne reste « Non vérifié » et nomme l'hôte.
+
+### Ce que la liste dit de chaque modèle
+
+**Disponible.** Le dialogue « Modèles autorisés » nomme chaque modèle de son nom propre quand l'équipe
+l'a essayé dans Escouade (« GLM-5.4 », « Mistral Small 4 »). Dessous viennent son nom complet
+(`openai/zai-glm-5-4`), le modèle par défaut, les niveaux de réflexion et le lieu de service, puis,
+sur une ligne à elle, la ligne d'usage tirée des essais (#1063). Sur un écran étroit, le nom complet
+reste visible. Un modèle que personne n'a essayé dit « Capacités non vérifiées dans
+Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité par capacité, et la façon
+d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
+modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
 ### Fixer la liste des modèles dans la configuration
 
@@ -3666,7 +3714,12 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
    `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
    défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
-   titre (voir « Limites connues »).
+   titre (voir « Limites connues »). Facultatif (#1151) : pour que la carte d'un courriel qui cite
+   un document dise si chaque destinataire peut l'ouvrir, ajouter aussi
+   `"document_access": {"enabled": True, "actions": ["list"]}` à `EXTERNAL_API`. Escouade n'y
+   appelle que cette liste, jamais un ajout, une modification ou une suppression d'accès. Sans elle,
+   l'accès d'un destinataire reste « inconnu », sauf pour un document public ou que seule la
+   personne peut ouvrir.
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -3853,6 +3906,16 @@ ni la liste des personnes ni la composition des équipes. Un changement de lecte
 effectif constant peut passer inaperçu entre la demande et le dépôt. Pour une diffusion
 limitée à des personnes précises, faites contrôler le partage directement dans Fichiers.
 En cas de doute, refusez le dépôt et gardez le document privé.
+
+Quand la personne a dit que le fichier est réservé à des personnes précises, le collègue IA le
+signale au connecteur (`restrictedAudience`, un simple oui, sans aucun nom). Dans un dossier, le
+dépôt s'arrête alors avant la carte, sans appel à Fichiers, sur « Dépôt impossible » (#1080).
+Au premier niveau, il reste possible : seule la personne ouvre le fichier. Le collègue IA ne
+retire ce signal que si la personne dit que le partage du dossier a été vérifié, par elle ou par
+le propriétaire du dossier. Ce signal
+dépend de ce que la personne a dit et de ce que le modèle en retient : il ne remplace pas la
+vérification du partage. La vérification nominative demanderait la liste des accès du dossier, que la
+configuration examinée de Fichiers n'ouvre pas au connecteur ; Escouade ne la lit pas.
 
 **Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
 et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par

@@ -186,7 +186,13 @@ describe("un document Word", () => {
     const read = await extractOfficeText(docx("<w:p/>"));
     expect(read).toEqual({
       ok: true,
-      value: { text: "", format: "docx", truncated: false },
+      value: {
+        text: "",
+        format: "docx",
+        truncated: false,
+        // Escouade (#1077) : un document Word dit toujours sa restriction de modification.
+        restriction: { state: "none" },
+      },
     });
   });
 

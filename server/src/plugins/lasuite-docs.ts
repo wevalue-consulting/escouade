@@ -9,6 +9,11 @@ import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteFor } from "./catalogue";
 import { MAX_STRING_LENGTH } from "./content-governance";
 import { asResult } from "./google-drive-rest";
+import {
+  type AccesDocs,
+  accesDesDestinataires,
+  accesLeMoinsSur,
+} from "./lasuite-docs-acces";
 import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
 import {
   fromPassageOf,
@@ -530,6 +535,64 @@ export async function accountOf(
   if (!answer.ok) return null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
+}
+
+/**
+ * #1151. L'accès de chaque destinataire aux documents qu'un courriel cite, lu avec le jeton de la
+ * personne : son adresse (`GET users/me/`), puis par document ce que la carte d'une création lit
+ * déjà (`GET documents/{id}/`, l'action `retrieve`), et la liste des accès
+ * (`GET documents/{id}/accesses/`), que Docs n'ouvre à son API externe que si l'exploitant y ajoute
+ * `document_access` avec l'action `list`. Fermée, la route n'existe pas (404) : l'accès reste
+ * inconnu, sauf un document public ou à un seul accès. Aucune écriture, ni partage, ni invitation.
+ * Rien de ce qui est lu n'est gardé : la réponse ne porte que les trois mots par adresse
+ * (`lasuite-docs-acces.ts`).
+ */
+export async function lireAccesDocs(
+  connection: Connection,
+  documentIds: readonly string[],
+  adresses: readonly string[],
+  environment: Environment = process.env,
+): Promise<Map<string, AccesDocs>> {
+  const moi = await docs(connection, environment, "GET", "/users/me/");
+  const email = moi.ok
+    ? (moi.body as { email?: unknown } | null)?.email
+    : undefined;
+  const parDocument: Map<string, AccesDocs>[] = [];
+  for (const id of documentIds) {
+    const segment = documentIdSegment(id);
+    if (!segment || connection.signal?.aborted) {
+      parDocument.push(new Map());
+      continue;
+    }
+    const document = await docs(
+      connection,
+      environment,
+      "GET",
+      `/documents/${segment}/`,
+    );
+    const acces = document.ok
+      ? await docs(
+          connection,
+          environment,
+          "GET",
+          `/documents/${segment}/accesses/`,
+        )
+      : undefined;
+    parDocument.push(
+      accesDesDestinataires(
+        {
+          moi: typeof email === "string" ? email : null,
+          document:
+            document.ok && document.body && typeof document.body === "object"
+              ? document.body
+              : null,
+          acces: acces?.ok ? acces.body : null,
+        },
+        adresses,
+      ),
+    );
+  }
+  return accesLeMoinsSur(parDocument, adresses);
 }
 
 type ListedDocument = {

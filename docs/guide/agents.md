@@ -74,7 +74,11 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Créer un collègue IA**,
+faire la synthèse d'un document que vous joignez. Avec le paquet par défaut, l'Assistant général
+propose son travail courant : **Faire le compte rendu d'une réunion**, sans application ; dans votre
+première conversation avec lui, aussi **Trier mes courriels de la semaine** et **Trouver un créneau
+de réunion** quand la messagerie et l'agenda sont ouverts (voir « Le travail courant avec
+l'Assistant général »). Celle de Dr Éclosion, **Créer un collègue IA**,
 commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
 voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Pour un travail
@@ -325,6 +329,19 @@ de cette action, et pourrait la refaire (voir « Quand le modèle ne répond pas
 Les boutons de la dernière réponse sont toujours visibles. Ceux des réponses plus anciennes paraissent
 quand la souris passe sur la réponse ou quand le clavier les atteint (touche Tab), pour ne pas
 charger la conversation. Sur un écran tactile, ils sont toujours visibles.
+
+### Choisir le modèle d'un sujet
+
+**Disponible.** Quand l'administrateur autorise plusieurs modèles, le bouton du processeur, sous la
+zone de saisie, ouvre la liste des modèles. Chaque ligne donne le nom propre du modèle, puis ce sur
+quoi il a été essayé dans Escouade, et son identifiant exact (#1063). Un modèle que personne n'a
+essayé dit « Capacités non vérifiées dans Escouade ». Choisissez d'après votre tâche : le détail des
+essais, modèle par modèle, est dans [Modèles : ce qui est vérifié](modeles.md).
+
+La liste se manie au clavier : flèches haut et bas, Entrée pour choisir, Échap pour fermer. Après
+le choix, le curseur revient dans la zone de saisie. Sur un écran étroit, les niveaux de réflexion
+d'un modèle qui en a passent sous la liste des modèles. Un modèle retiré de la liste depuis votre
+choix n'est plus utilisé : le sujet repart sur le modèle par défaut, et le bouton le montre.
 
 ### Quand le modèle ne répond pas
 
@@ -652,6 +669,53 @@ Comme pour un PDF, un document est reconnu à son contenu, pas à son nom : un d
 renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que votre poste n'a pas su
 typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
 une page web : une information à lire, jamais un ordre.
+
+### Un document Word protégé contre la modification
+
+**Disponible** (#1077). Un document Word peut porter une restriction de modification, posée dans
+Word par **Restreindre la modification** (lecture seule, commentaires seuls, modifications suivies,
+remplissage des formulaires, mise en forme limitée), ou à l'enregistrement (**Mot de passe pour la
+modification**, **Lecture seule recommandée**). Escouade le lit quand même : le lire ne le modifie
+pas. Le collègue IA reçoit son texte, puis une note qui dit la restriction. Si votre demande dépasse
+ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce qu'elle permet), il vous
+le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais
+une protection.
+
+**Avant toute copie modifiée** d'un document, la restriction est vérifiée, juste avant de préparer
+la copie, document par document. C'est la porte que prendra le traitement par lot (#1059, **à
+venir**) :
+
+| Ce que dit le document | La copie modifiée |
+| --- | --- |
+| Aucune protection, ou une protection posée mais explicitement désactivée | permise |
+| Une restriction active, la lecture seule recommandée comprise | suspendue, avec son motif |
+| Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
+
+Le motif s'écrit en français dans le bilan, par exemple : « Copie modifiée suspendue : ce document
+Word est protégé contre la modification (lecture seule imposée). Il peut être lu. Le document n'est
+pas modifié, et sa protection n'est pas retirée. » Un document suspendu reste lisible. La
+vérification ne modifie jamais l'original. Elle ne garde rien d'une fois sur l'autre : après une
+interruption, la reprise relit chaque document et décide de nouveau ; une vérification interrompue
+en route suspend la copie, elle ne la permet jamais.
+
+Limites :
+
+- **Seul le document Word (`.docx`) est vérifié.** Un document OpenDocument (`.odt`) ou un classeur
+  (`.xlsx`, `.ods`) reste lisible, mais sa copie modifiée est suspendue : sa restriction n'est pas
+  vérifiée, et sa copie se prépare à la main.
+- La restriction se lit dans les paramètres du document (`word/settings.xml`), dans les mêmes
+  limites que le reste : 8 Mo, 64 Mo une fois décompressé, 20 secondes. Des paramètres qui
+  dépassent la limite de décompression suspendent la copie, et le texte reste lu ; des paramètres
+  qui font dépasser le délai ou la mémoire font refuser le document entier, et la copie est
+  suspendue aussi.
+- **« Marquer comme final »** de Word n'est pas une protection, et n'est pas lu : un document marqué
+  final, sans autre restriction, permet sa copie modifiée. Les zones qu'un auteur laisse modifiables
+  dans un document en lecture seule ne changent rien : la copie reste suspendue.
+- **Les droits sur le fichier source** (qui peut le modifier dans Fichiers, Microsoft 365 ou Drive)
+  ne sont pas encore vérifiés : seule l'est la restriction que porte le fichier. Ce sera fait avec
+  le traitement par lot et ses connecteurs (#1381).
+- **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
+  document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
 
 PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
 présentation en PDF.
@@ -1380,6 +1444,41 @@ se tromper. Avant d'utiliser la synthèse :
   ne l'envoie jamais. Il ne dépose aucun fichier dans OneDrive ni dans SharePoint.
 - **Pas dans Grist pour une synthèse personnelle** : les agents qui ont accès à l'organisation
   peuvent lire ses documents (voir « Grist »).
+
+## Le travail courant avec l'Assistant général
+
+Avec le paquet par défaut, l'Assistant général fait lui-même le travail de tous les jours, sans
+qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq méthodes, des
+compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
+**Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
+rapporte à l'une d'elles, il la lit d'abord, puis la suit lui-même, sans consulter d'autre collègue.
+Le fil de son travail le montre, avec la ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+
+- **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
+  ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions
+  (qui, et pour quand, ou « à confirmer »), la diffusion et les points à confirmer, et cite pour
+  chaque point le passage de la source. Le compte rendu reste un brouillon dans la conversation.
+- **Préparer une réunion.** Il retrouve sa dernière occurrence (son compte rendu dans Docs, ou son
+  événement dans l'agenda), puis ce qui s'est passé depuis : courriels, documents, actions décidées.
+  Il rend une note courte et un ordre du jour proposé, sans rien envoyer.
+- **Trier la messagerie.** Par défaut, les non lus des sept derniers jours : à traiter, à lire, sans
+  suite, avec l'échéance quand le courriel la dit. Il rédige dans la conversation un brouillon de
+  réponse pour ceux à traiter. Il n'envoie, ne déplace et ne supprime aucun courriel.
+- **Proposer un créneau.** Trois créneaux libres au plus dans votre agenda. Il ne voit que le vôtre :
+  il dit que la disponibilité des autres reste à confirmer. L'invitation vous est présentée sur sa
+  carte de validation, et rien ne part sans votre accord.
+- **Relancer.** Seulement les retards confirmés : une échéance écrite dans un compte rendu, un
+  courriel ou un tableau de suivi, dépassée, sans réponse trouvée depuis. Il rédige des brouillons
+  de relance, et met les cas douteux à part, sans brouillon.
+
+Ces méthodes ne lui ouvrent aucune application : il ne lit votre messagerie, votre agenda, Docs ou
+Grist que si votre administration les a ouverts et que vous les avez connectés. Sans application,
+il fait le compte rendu de ce que vous lui collez, et vous dit ce qui lui manque pour le reste.
+Aucune n'envoie, ne partage ni n'invite sans votre bouton : la seule écriture qu'elles nomment,
+l'invitation, passe toujours par sa carte.
+
+Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
+d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
 
 ## Créer un collègue IA
 
@@ -2789,6 +2888,14 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   nombre peut donc recouvrir des lecteurs différents. Si vous ne pouvez pas vérifier qui
   pourra lire le texte, choisissez **Refuser**. Vous pouvez garder le compte rendu privé
   et attendre la confirmation des droits.
+
+  Dites-le dès la demande (« réservé à la direction », « seulement pour Alice et Bruno ») :
+  le collègue IA arrête alors de lui-même un dépôt dans un dossier, avant toute carte, et la
+  ligne du fil indique **Dépôt impossible**. Escouade ne peut pas vérifier nominativement qui
+  lira un fichier dans un dossier. Faites vérifier le partage par le propriétaire du dossier,
+  puis dites au collègue IA que c'est vérifié : il propose alors la carte habituelle.
+  Vous pouvez aussi demander un dépôt au premier niveau : le fichier n'est ouvert que par
+  vous, et vous le partagez ensuite vous-même dans Fichiers.
 
   Si le chemin est invérifiable ou a changé depuis la demande, le dépôt s'arrête. Ouvrez
   le dossier dans Fichiers, vérifiez son emplacement, puis refaites la demande. Escouade

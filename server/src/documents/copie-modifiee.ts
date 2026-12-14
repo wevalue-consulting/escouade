@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#1077) : avant de préparer une copie modifiée d'un document, décider si elle peut l'être,
+ * d'après la restriction de modification que porte le fichier, et dire pourquoi dans le bilan.
+ *
+ * C'EST LA PORTE DU TRAITEMENT PAR LOT, AVANT QU'IL EXISTE. Aucun code de `main` n'écrit encore de
+ * copie modifiée d'un document (le traitement par lot est le besoin #1059, sa reprise la spec 20).
+ * Celui qui le fera passe ici chaque fichier avant d'en préparer la copie, et ne prépare rien
+ * quand la décision est « suspendue ». La décision ne garde aucun état : elle relit le fichier à
+ * chaque passage, si bien qu'une reprise après une interruption redécide sur les mêmes octets, et
+ * qu'une vérification interrompue suspend au lieu de permettre.
+ *
+ * TROIS CAS, COMME LE DEMANDE L'ISSUE :
+ *  - une restriction active (lecture seule, commentaires seuls, modifications suivies, formulaires,
+ *    mise en forme limitée, mot de passe pour modifier, lecture seule recommandée) : suspendue ;
+ *  - une option explicitement inactive, ou aucune protection déclarée : permise ;
+ *  - une situation indéterminée : suspendue. En font partie un doute sur les paramètres du document,
+ *    tout refus de lecture (délai, mémoire, file pleine, fichier abîmé, chiffré, trop gros…) et tout
+ *    autre format que le `.docx` : la restriction d'un OpenDocument ou d'un classeur n'est pas
+ *    vérifiée, et une vérification qui n'a pas eu lieu ne vaut pas absence de restriction.
+ * Aucune protection n'est retirée : la lecture ne fait que la constater. La lecture du texte, elle,
+ * reste permise dans tous les cas où le lecteur l'a rendue.
+ *
+ * LE MOTIF est une phrase en français, faite de codes revérifiés (`restriction-modification.ts`) :
+ * rien du fichier n'y passe, pas même son nom, que le bilan écrit à côté.
+ */
+import {
+  extractOfficeText,
+  isSpreadsheet,
+  OFFICE_FORMAT_LABEL,
+  OFFICE_LIMITS,
+  type OfficeExtraction,
+  type OfficeExtractor,
+  type OfficeRefusal,
+} from "./office-text";
+import {
+  RESTRICTION_DOUBT_TEXT,
+  restrictionKindsText,
+  type WordEditRestriction,
+} from "./restriction-modification";
+
+/** Pourquoi une copie modifiée est permise ou suspendue. */
+export type CopieModifieeCause =
+  /** Aucune protection déclarée. */
+  | "aucune-restriction"
+  /** Une protection déclarée, explicitement inactive. */
+  | "restriction-inactive"
+  /** Une restriction active. */
+  | "restriction-active"
+  /** La restriction n'a pas pu être tranchée dans un document Word lu. */
+  | "restriction-indeterminee"
+  /** Le fichier n'est pas un document Word : sa restriction n'est pas vérifiée. */
+  | "format-non-verifie"
+  /** Le fichier n'a pas pu être lu : sa restriction n'a pas pu être vérifiée. */
+  | "lecture-impossible";
+
+export type DecisionCopieModifiee =
+  | {
+      copie: "permise";
+      cause: "aucune-restriction" | "restriction-inactive";
+      motif: string;
+    }
+  | {
+      copie: "suspendue";
+      cause: Exclude<
+        CopieModifieeCause,
+        "aucune-restriction" | "restriction-inactive"
+      >;
+      motif: string;
+    };
+
+const SUSPENDUE = "Copie modifiée suspendue";
+const ORIGINAL =
+  "Le document n'est pas modifié, et sa protection n'est pas retirée.";
+
+/** Ce qui a empêché la lecture, dit au bilan. */
+const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
+  "too-large": `il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo d'un document`,
+  "not-office":
+    "ce n'est pas un document Word (.docx), ni un document ou un classeur lisible",
+  legacy:
+    "il est dans un ancien format de Word ou d'Excel (.doc, .xls), ou protégé par un mot de passe",
+  encrypted: "il est protégé par un mot de passe",
+  "unzipped-too-large": "une fois décompressé, il est trop volumineux",
+  malformed: "il est endommagé ou mal formé",
+  timeout: `sa lecture a été interrompue au bout de ${Math.round(OFFICE_LIMITS.timeoutMs / 1000)} secondes`,
+  memory: "sa lecture a été interrompue : elle demandait trop de mémoire",
+  busy: "trop de documents étaient en cours de lecture ; un nouvel essai peut aboutir",
+  failed: "sa lecture a été interrompue ou a échoué",
+  unconfined:
+    "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture",
+};
+
+/**
+ * La décision, d'après la lecture du fichier par `extractOfficeText`. Pure : la même lecture donne
+ * toujours la même décision.
+ */
+export function decisionCopieModifiee(
+  lecture: OfficeExtraction,
+): DecisionCopieModifiee {
+  if (!lecture.ok)
+    return {
+      copie: "suspendue",
+      cause: "lecture-impossible",
+      motif: `${SUSPENDUE} : le fichier n'a pas pu être lu, donc sa restriction de modification n'a pas pu être vérifiée (${LECTURE_IMPOSSIBLE[lecture.reason]}). ${ORIGINAL}`,
+    };
+  const { format } = lecture.value;
+  if (format !== "docx") {
+    const sorte = isSpreadsheet(format) ? "Ce classeur" : "Ce document";
+    return {
+      copie: "suspendue",
+      cause: "format-non-verifie",
+      motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est un ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu ; sa copie modifiée reste à préparer à la main.`,
+    };
+  }
+  // Un document Word lu sans restriction (un lecteur injecté, une lecture gardée d'avant #1077) :
+  // rien n'a été vérifié, c'est un doute.
+  const restriction: WordEditRestriction = lecture.value.restriction ?? {
+    state: "unknown",
+    doubt: "unverified",
+  };
+  switch (restriction.state) {
+    case "none":
+      return {
+        copie: "permise",
+        cause: "aucune-restriction",
+        motif:
+          "Copie modifiée permise : ce document Word ne déclare aucune restriction de modification.",
+      };
+    case "inactive":
+      return {
+        copie: "permise",
+        cause: "restriction-inactive",
+        motif:
+          "Copie modifiée permise : ce document Word déclare une restriction de modification, explicitement inactive.",
+      };
+    case "active":
+      return {
+        copie: "suspendue",
+        cause: "restriction-active",
+        motif: `${SUSPENDUE} : ce document Word est protégé contre la modification (${restrictionKindsText(restriction.kinds)}). Il peut être lu. ${ORIGINAL}`,
+      };
+    case "unknown":
+      return {
+        copie: "suspendue",
+        cause: "restriction-indeterminee",
+        motif: `${SUSPENDUE} : la restriction de modification de ce document Word n'a pas pu être vérifiée (${RESTRICTION_DOUBT_TEXT[restriction.doubt]}). Il peut être lu. Rien n'en est modifié tant qu'elle ne l'est pas.`,
+      };
+  }
+}
+
+/** La décision et la lecture qui la fonde : le texte reste lisible quand la copie est suspendue. */
+export type VerificationCopieModifiee = {
+  decision: DecisionCopieModifiee;
+  lecture: OfficeExtraction;
+};
+
+/**
+ * Lit le fichier (le lecteur isolé du serveur, dans la voie de la personne si `reader` la nomme),
+ * puis décide. À appeler juste avant de préparer chaque copie modifiée, jamais une fois pour un
+ * lot entier : une décision ne se garde pas d'un passage à l'autre. Les octets ne sont pas modifiés.
+ */
+export async function verifierAvantCopieModifiee(
+  octets: Uint8Array,
+  options: { extract?: OfficeExtractor; reader?: string } = {},
+): Promise<VerificationCopieModifiee> {
+  const lecture = await (options.extract ?? extractOfficeText)(
+    octets,
+    options.reader === undefined ? {} : { reader: options.reader },
+  );
+  return { decision: decisionCopieModifiee(lecture), lecture };
+}

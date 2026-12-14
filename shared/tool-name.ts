@@ -8,6 +8,7 @@ import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GRIST_ADD, GRIST_UPDATE } from "./grist-update";
+import { LOAD_SKILL } from "./methodes";
 import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
@@ -997,6 +998,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true,
+  },
+  // Escouade (#1347) : la méthode d'une compétence, que le collègue lit lui-même (`agents/methodes.ts`).
+  [LOAD_SKILL]: {
+    running: "Reading a skill",
+    done: "Read a skill",
     answersTheModel: true,
   },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one

@@ -141,6 +141,8 @@ export type DocxParts = {
   comments?: string;
   footnotes?: string;
   endnotes?: string;
+  /** Escouade (#1077) : le contenu de `w:settings`, la partie de paramètres, reliée au document. */
+  settings?: string;
   /** Des relations de plus pour `word/document.xml`, telles quelles. */
   relationships?: string;
   /** Des entrées de plus, telles quelles. */
@@ -171,7 +173,13 @@ export function docx(body: string, parts: DocxParts = {}): Uint8Array {
   ];
   const files: ZipFile[] = [];
   const add = (
-    kind: "styles" | "numbering" | "comments" | "footnotes" | "endnotes",
+    kind:
+      | "styles"
+      | "numbering"
+      | "comments"
+      | "footnotes"
+      | "endnotes"
+      | "settings",
     root: string,
     contentType: string,
   ) => {
@@ -190,6 +198,7 @@ export function docx(body: string, parts: DocxParts = {}): Uint8Array {
   add("comments", "comments", "comments");
   add("footnotes", "footnotes", "footnotes");
   add("endnotes", "endnotes", "endnotes");
+  add("settings", "settings", "settings");
   const root = parts.root ?? "w:document";
   const namespaces = parts.rootNamespaces ?? `xmlns:w="${W}" xmlns:r="${R}"`;
   const prefix = root.includes(":") ? `${root.split(":")[0]}:` : "";
@@ -235,6 +244,60 @@ export const WORD_NUMBERING = `
 <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>
 <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
 <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>`;
+
+// ---------------------------------------------------------------------------------------------
+// Escouade (#1077) : deux fiches Word jumelles, l'une modifiable, l'autre restreinte.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Le corps d'une fiche fictive d'un lot : un titre, un tableau, un paragraphe. Les deux fiches
+ * jumelles le partagent, avec leurs styles : elles s'affichent à l'identique, et seule leur partie
+ * de paramètres diffère. Aucune donnée réelle.
+ */
+export const FICHE_BODY = [
+  '<w:p><w:pPr><w:pStyle w:val="Titre1"/></w:pPr><w:r><w:t xml:space="preserve">Fiche 12 : subvention de fonctionnement</w:t></w:r></w:p>',
+  "<w:tbl><w:tblPr/><w:tblGrid/>",
+  "<w:tr><w:tc><w:p><w:r><w:t>Dossier</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Montant</w:t></w:r></w:p></w:tc></w:tr>",
+  "<w:tr><w:tc><w:p><w:r><w:t>DOS-2026-0012</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>4 500 €</w:t></w:r></w:p></w:tc></w:tr>",
+  "</w:tbl>",
+  wp(
+    "L'association fictive des jardins partagés demande le renouvellement de sa subvention.",
+  ),
+  '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>',
+].join("");
+
+/**
+ * Les paramètres qu'écrit Word pour un document ordinaire, dans l'ordre du schéma : la protection,
+ * quand il y en a une, se place entre `w:zoom` et `w:defaultTabStop` (`w:writeProtection`, elle, en
+ * tête). Un ordre respecté laisse Word ouvrir la fiche sans la dire abîmée.
+ */
+export function ficheSettings(
+  protection: { document?: string; write?: string } = {},
+): string {
+  return [
+    protection.write ?? "",
+    '<w:zoom w:percent="100"/>',
+    '<w:proofState w:spelling="clean" w:grammar="clean"/>',
+    protection.document ?? "",
+    '<w:defaultTabStop w:val="708"/>',
+    '<w:characterSpacingControl w:val="doNotCompress"/>',
+    '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>',
+  ].join("");
+}
+
+/** La restriction de la fiche protégée : lecture seule imposée, sans mot de passe. */
+export const FICHE_READ_ONLY =
+  '<w:documentProtection w:edit="readOnly" w:enforcement="1"/>';
+
+/** Une fiche jumelle : le même corps et les mêmes styles, et les paramètres donnés. */
+export function fiche(
+  protection: { document?: string; write?: string } = {},
+): Uint8Array {
+  return docx(FICHE_BODY, {
+    styles: WORD_STYLES,
+    settings: ficheSettings(protection),
+  });
+}
 
 // ---------------------------------------------------------------------------------------------
 // OpenDocument.

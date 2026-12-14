@@ -908,6 +908,41 @@ export function createApprovalService(
         );
       return questions.dismiss(ownerUserId, id);
     },
+    /**
+     * #1151 : ce que la carte d'un courriel demande de vérifier dans Docs, avec le compte de la
+     * personne : les documents de l'instance que le corps cite, et ses destinataires. Seulement sur
+     * sa propre carte, en attente, ou de son brouillon enregistré ; null sinon. Rien n'est lu ici
+     * chez Docs : la route le fait (`docsAccessRoutes`).
+     */
+    async docsAVerifier(ownerUserId: string, id: string) {
+      const request = await store.get(ownerUserId, id);
+      const { action } = request;
+      if (
+        request.ownerUserId !== ownerUserId ||
+        action.actorId !== ownerUserId ||
+        !(request.status === "pending" || savedMailDraft(request, ownerUserId))
+      )
+        return null;
+      const documentIds = documentsCites(action, options.docsOrigin);
+      if (!documentIds.length) return null;
+      /*
+       * Une réponse Outlook ne part qu'à l'expéditeur du message d'origine : `createReply` ne lit
+       * ni `to` ni `cc`, et les arguments ne nomment pas cet expéditeur. Rien à comparer : la carte
+       * dit que les destinataires n'ont pas été vérifiés.
+       */
+      const reponse = estUneReponse(action);
+      const adresses = reponse ? [] : destinatairesDe(action);
+      if (!reponse && !adresses.length) return null;
+      return {
+        documentIds: documentIds.slice(0, MAX_DOCUMENTS_VERIFIES),
+        adresses: adresses.slice(0, MAX_DESTINATAIRES_VERIFIES),
+        // Ce qui n'a pas été lu reste à vérifier à la main : la carte le dit.
+        incomplet:
+          reponse ||
+          documentIds.length > MAX_DOCUMENTS_VERIFIES ||
+          adresses.length > MAX_DESTINATAIRES_VERIFIES,
+      };
+    },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
       // #1175 : seule une mention neutre est possible, sans rattachement
@@ -1409,20 +1444,61 @@ function publicGrant(grant: ApprovalConversationGrant) {
  * le signal va à la carte, sans recopier une adresse masquée ou hors aperçu.
  */
 function linksToDocs(action: ApprovalAction, origin: string | undefined) {
+  return documentsCites(action, origin).length > 0;
+}
+
+/** #1151 : au plus autant de documents lus dans Docs pour une carte. */
+export const MAX_DOCUMENTS_VERIFIES = 5;
+/** #1151 : au plus autant de destinataires comparés aux accès d'un document. */
+export const MAX_DESTINATAIRES_VERIFIES = 20;
+
+/** #1151 : les documents de l'instance Docs que le corps cite par un lien direct, sans doublon. */
+function documentsCites(action: ApprovalAction, origin: string | undefined) {
   if (
     !origin ||
     !(isMailDraft(action.toolRef) || action.toolRef === "messagerie/send_mail")
   )
-    return false;
+    return [];
   const body = (action.args as { body?: unknown } | null)?.body;
-  if (typeof body !== "string") return false;
-  return directLinksInText(body).some((address) => {
+  if (typeof body !== "string") return [];
+  const ids: string[] = [];
+  for (const address of directLinksInText(body)) {
     // L’analyseur rend des URL normalisées ou un marqueur de limite ou d’erreur.
-    if (!address.startsWith(`${origin}/docs/`)) return false;
+    if (!address.startsWith(`${origin}/docs/`)) continue;
     const path = new URL(address).pathname;
     const match = /^\/docs\/([^/]+)\/?$/.exec(path);
-    return match && documentIdSegment(match[1]) !== null;
-  });
+    const id = match && documentIdSegment(match[1]);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * #1151 : une réponse Outlook, à la même condition que le connecteur (`microsoft-graph.ts`) :
+ * `replyToMessageId` présent et non nul. `null` est un message neuf.
+ */
+function estUneReponse(action: ApprovalAction) {
+  const reponseA = (action.args as { replyToMessageId?: unknown } | null)
+    ?.replyToMessageId;
+  return reponseA !== undefined && reponseA !== null;
+}
+
+/**
+ * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans
+ * doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message d'origine
+ * ({@link estUneReponse}).
+ */
+function destinatairesDe(action: ApprovalAction) {
+  const args = (action.args ?? {}) as { to?: unknown; cc?: unknown };
+  const adresses: string[] = [];
+  for (const champ of [args.to, args.cc]) {
+    for (const valeur of Array.isArray(champ) ? champ : [champ]) {
+      if (typeof valeur !== "string") continue;
+      const adresse = valeur.trim();
+      if (adresse && !adresses.includes(adresse)) adresses.push(adresse);
+    }
+  }
+  return adresses;
 }
 
 // #1309. Les anciens résultats ne distinguent pas une redirection de

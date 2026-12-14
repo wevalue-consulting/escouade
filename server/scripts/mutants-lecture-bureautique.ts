@@ -27,7 +27,12 @@
  *    refusent un fichier qui n'est pas un classeur ;
  *  - un classeur joint relu (#1316) : l'outil ne relit que les pièces du tour, dans son fil, et des
  *    classeurs seulement ; son refus reste enveloppé ; ni un spécialiste consulté, ni un point de
- *    suivi, ni une note sans outil n'en parlent ; un collègue IA intégré ou distant le reçoit.
+ *    suivi, ni une note sans outil n'en parlent ; un collègue IA intégré ou distant le reçoit ;
+ *  - la restriction de modification d'un document Word (#1077) : une protection sans
+ *    `w:enforcement`, une protection en écriture sans attribut, des paramètres non reliés, d'un autre
+ *    espace de noms ou illisibles ne passent jamais pour « aucune restriction » ; le serveur revérifie
+ *    ce que l'enfant en dit ; la note la dit au modèle ; un doute ou une lecture refusée suspend la
+ *    copie modifiée.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -49,6 +54,8 @@ const MIME = "server/src/channels/attachment-mime.ts";
 const LASUITE_DRIVE = "server/src/plugins/lasuite-drive.ts";
 const GOOGLE_DRIVE = "server/src/plugins/google-drive-rest.ts";
 const CLASSEUR_JOINT = "server/src/channels/classeur-joint.ts";
+const RESTRICTION = "server/src/documents/restriction-modification.ts";
+const COPIE_MODIFIEE = "server/src/documents/copie-modifiee.ts";
 const COPILOT = "server/src/copilot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
@@ -62,6 +69,7 @@ const SHEETS_SUITE = "server/tests/office-sheets.test.ts";
 const LASUITE_DRIVE_SUITE = "server/tests/lasuite-drive.test.ts";
 const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
 const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
+const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -629,7 +637,7 @@ const MUTANTS: Mutant[] = [
     name: "un classeur sans valeur après le départ est dit sans texte, et la note est perdue",
     group: "suite",
     file: OFFICE_RESULT,
-    from: '      : note === ""\n        ? "Ce document ne contient aucun texte."\n        : "";',
+    from: '      : note === "" || !isSpreadsheet(read.value.format)\n        ? "Ce document ne contient aucun texte."\n        : "";',
     to: '      : "Ce document ne contient aucun texte.";',
     suites: [GRAPH_SUITE],
   },
@@ -839,6 +847,89 @@ const MUTANTS: Mutant[] = [
     from: "                  return [...offered, ...coordinationTools, ...relire];",
     to: "                  return [...offered, ...coordinationTools];",
     suites: [CLASSEUR_JOINT_SUITE],
+  },
+  // Escouade (#1077) : la restriction de modification d'un document Word, vérifiée avant toute copie
+  // modifiée. Chaque garde fait suspendre en cas de doute : aucune ne doit pouvoir le changer en
+  // « aucune restriction » ni en « copie permise ».
+  {
+    name: "une protection du document sans w:enforcement est tenue pour inactive",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '  if (enforcement === false) return { state: "inactive" };',
+    to: '  if (enforcement !== true) return { state: "inactive" };',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une protection en écriture sans attribut ne demande plus de mot de passe",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: "  if (hasPasswordHash(attributes) || recommended === undefined)",
+    to: "  if (hasPasswordHash(attributes))",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des paramètres que rien ne relie au document passent pour une absence de protection",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '        ? { state: "unknown", doubt: "settings-unlinked" }',
+    to: '        ? { state: "none" }',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des paramètres dont la racine est d'un autre espace de noms passent pour sans protection",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '    if (root !== "w:settings")\n      return { state: "unknown", doubt: "settings-unreadable" };',
+    to: "",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "des paramètres illisibles (bornes, entrée abîmée) passent pour une absence de protection",
+    group: "restriction",
+    file: OFFICE_MARKDOWN,
+    from: '    // abîmée : le texte, lui, a été lu.\n    return { state: "unknown", doubt: "settings-unreadable" };',
+    to: '    // abîmée : le texte, lui, a été lu.\n    return { state: "none" };',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "le serveur croit la restriction que l'enfant annonce sans la revérifier",
+    group: "restriction",
+    file: OFFICE_TEXT,
+    from: "    value.restriction = checkedRestriction(reply.restriction);",
+    to: '    value.restriction = (reply.restriction ?? { state: "none" }) as typeof value.restriction;',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une réponse de l'enfant qui ne se revérifie pas vaut « aucune restriction »",
+    group: "restriction",
+    file: RESTRICTION,
+    from: '  const unverified: WordEditRestriction = {\n    state: "unknown",\n    doubt: "unverified",\n  };',
+    to: '  const unverified: WordEditRestriction = { state: "none" };',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "la restriction active d'un document lu n'est plus dite au modèle",
+    group: "restriction",
+    file: OFFICE_TEXT,
+    from: "  return [officeTextCutNote(read, limits), rights]",
+    to: "  return [officeTextCutNote(read, limits)]",
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une restriction indéterminée permet la copie modifiée",
+    group: "restriction",
+    file: COPIE_MODIFIEE,
+    from: '    case "unknown":\n      return {\n        copie: "suspendue",',
+    to: '    case "unknown":\n      return {\n        copie: "permise" as "suspendue",',
+    suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "une vérification interrompue (lecture refusée, enfant tué) permet la copie modifiée",
+    group: "restriction",
+    file: COPIE_MODIFIEE,
+    from: '  if (!lecture.ok)\n    return {\n      copie: "suspendue",',
+    to: '  if (!lecture.ok)\n    return {\n      copie: "permise" as "suspendue",',
+    suites: [RESTRICTION_SUITE],
   },
 ];
 

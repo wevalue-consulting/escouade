@@ -235,6 +235,13 @@ describe("la liste des outils", () => {
       properties: { startLine: { type: "integer" } },
       required: ["fileId"],
     });
+    // #1080 : la réserve est un booléen, jamais une liste de personnes.
+    expect(
+      tools.find((tool) => tool.name === "upload_file")?.inputSchema,
+    ).toMatchObject({
+      properties: { restrictedAudience: { type: "boolean" } },
+      required: ["filename", "content"],
+    });
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "list_files",
       "list_folder",
@@ -1197,6 +1204,42 @@ describe("déposer un fichier", () => {
       ).toBe(result.text);
     }
     expect(fake.requests.length).toBe(before);
+  });
+
+  test("un dépôt réservé à des personnes précises, dans un dossier : refusé avant la carte, sans réseau (#1080)", async () => {
+    const before = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    // Toute valeur autre que `false`, nulle ou absente compte comme une réserve : dans le doute, rien ne part.
+    for (const restrictedAudience of [true, "oui", "false", 1, {}]) {
+      const args = {
+        filename: "compte-rendu.md",
+        content: "Réservé au comité.",
+        folderId: ALICE_FOLDER,
+        restrictedAudience,
+      };
+      expect(
+        await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
+      ).toBe(REFUS_DEPOT.diffusionRestreinte);
+      const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(REFUS_DEPOT.diffusionRestreinte);
+    }
+    expect(fake.requests.length).toBe(before);
+    expect(fake.tokenRequests.length).toBe(tokens);
+    // Sans réserve, ou au premier niveau, la règle ne refuse rien : seule la personne y lit le fichier.
+    for (const args of [
+      { folderId: ALICE_FOLDER },
+      { folderId: ALICE_FOLDER, restrictedAudience: false },
+      { folderId: ALICE_FOLDER, restrictedAudience: null },
+      { restrictedAudience: true },
+    ])
+      expect(
+        await refusalBeforeApproval(
+          "upload_file",
+          { filename: "compte-rendu.md", content: "Réservé.", ...args },
+          ENVIRONMENT,
+        ),
+      ).toBeNull();
   });
 
   test("sans stockage objet nommé, le dépôt est fermé avant la carte et avant le réseau ; la lecture reste ouverte", async () => {

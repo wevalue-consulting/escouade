@@ -23,6 +23,7 @@ import {
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
+import { restrictionNote } from "../documents/restriction-modification";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
@@ -875,7 +876,14 @@ async function officePart(
   const label = OFFICE_FORMAT_LABEL[read.value.format];
   const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint « ${name} »`;
   if (read.value.text.trim() === "") {
-    return { type: "text", text: `${heading} : il ne contient aucun texte.` };
+    // Escouade (#1077) : vide, un document Word protégé dit quand même sa restriction.
+    const rights = read.value.restriction
+      ? restrictionNote(read.value.restriction)
+      : "";
+    return {
+      type: "text",
+      text: `${heading} : il ne contient aucun texte.${rights ? `\n\n${rights}` : ""}`,
+    };
   }
   // Escouade (#1316) : un classeur que ce tour peut relire dit comment lire la suite.
   const note =

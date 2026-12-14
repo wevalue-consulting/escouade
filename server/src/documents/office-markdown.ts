@@ -28,9 +28,21 @@
  * par défaut et `w:docDefaults` ; côté OpenDocument, `text:display="none"` dans le style d'un
  * paragraphe ou d'un passage, leurs parents et les styles par défaut, et une section masquée. Un
  * texte écrit en blanc ou en très petit n'est pas masqué au sens du format : il est lu.
+ *
+ * LA RESTRICTION DE MODIFICATION D'UN DOCUMENT WORD (#1077). La partie de paramètres
+ * (`word/settings.xml`, par la relation `settings`) est aussi lue, après le texte, sous les mêmes
+ * bornes, pour ses seuls éléments `w:documentProtection` et `w:writeProtection` : rien n'en passe
+ * dans le texte, la lecture rend un état codé (`restriction-modification.ts`). Aucune protection
+ * n'est retirée ni contournée : l'empreinte d'un mot de passe n'est jamais lue pour elle-même, seule
+ * sa présence compte. Un document OpenDocument ou un classeur n'a pas cet état.
  */
 
 import { type Attributes, parseXml, type XmlHandler } from "./office-xml";
+import {
+  RESTRICTION_KINDS,
+  type RestrictionKind,
+  type WordEditRestriction,
+} from "./restriction-modification";
 import {
   hasCompoundFileSignature,
   hasZipSignature,
@@ -83,6 +95,11 @@ export type OfficeReading =
        * donnée (`start`). La note dit alors « feuille 2 sur 3 », ou qu'il n'y a pas de feuille 5.
        */
       sheets?: number;
+      /**
+       * Escouade (#1077) : la restriction de modification d'un document Word, toujours présente pour
+       * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
+       */
+      restriction?: WordEditRestriction;
     }
   | { ok: false; reason: OfficeChildRefusal };
 
@@ -1308,6 +1325,175 @@ function readWord(
   fill("endnotes", "w:endnote", annexes.endnotes);
   annexes.write(writer);
   return writer.full ? 100 : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Word : la restriction de modification (#1077).
+// ---------------------------------------------------------------------------------------------
+
+/** ST_OnOff d'ECMA-376 : les seules valeurs que la norme prévoit, en minuscules : « TRUE » n'en est pas une. */
+const ON_OFF: ReadonlyMap<string, boolean> = new Map([
+  ["true", true],
+  ["on", true],
+  ["1", true],
+  ["false", false],
+  ["off", false],
+  ["0", false],
+]);
+
+/** Absent : `undefined` ; une valeur de la norme : vrai ou faux ; toute autre : `null`. */
+function onOff(value: string | undefined): boolean | null | undefined {
+  if (value === undefined) return undefined;
+  return ON_OFF.get(value.trim()) ?? null;
+}
+
+/** ST_DocProtect : ce que `w:edit` restreint. « none » : rien. */
+const EDIT_KINDS: ReadonlyMap<string, RestrictionKind | "none"> = new Map([
+  ["none", "none"],
+  ["readOnly", "read-only"],
+  ["comments", "comments"],
+  ["trackedChanges", "tracked-changes"],
+  ["forms", "forms"],
+]);
+
+/** Une empreinte de mot de passe, sous l'un ou l'autre de ses noms (avant et depuis Office 2010). */
+function hasPasswordHash(attributes: Attributes): boolean {
+  return (
+    attributes["w:hash"] !== undefined ||
+    attributes["w:hashValue"] !== undefined
+  );
+}
+
+/**
+ * `w:documentProtection` : appliquée si `w:enforcement` est vrai (« ignorée, mais conservée,
+ * sinon », dit la norme). Absent, `w:enforcement` laisse un doute dès que la protection restreint
+ * quelque chose : le fichier ne dit pas explicitement qu'elle est inactive.
+ */
+function documentProtection(attributes: Attributes): WordEditRestriction {
+  const edit = attributes["w:edit"];
+  const editKind = edit === undefined ? undefined : EDIT_KINDS.get(edit.trim());
+  const formatting = onOff(attributes["w:formatting"]);
+  const enforcement = onOff(attributes["w:enforcement"]);
+  if (editKind === undefined && edit !== undefined)
+    return { state: "unknown", doubt: "value-unknown" };
+  if (formatting === null || enforcement === null)
+    return { state: "unknown", doubt: "value-unknown" };
+  if (enforcement === false) return { state: "inactive" };
+  const kinds: RestrictionKind[] = [];
+  if (editKind !== undefined && editKind !== "none") kinds.push(editKind);
+  if (formatting === true) kinds.push("formatting");
+  if (kinds.length > 0)
+    return enforcement === true
+      ? { state: "active", kinds }
+      : { state: "unknown", doubt: "enforcement-missing" };
+  // Rien n'est restreint : explicitement si `w:edit` dit « none », sinon le fichier ne le dit pas.
+  if (editKind === "none") return { state: "inactive" };
+  return enforcement === true
+    ? { state: "unknown", doubt: "edit-missing" }
+    : { state: "unknown", doubt: "enforcement-missing" };
+}
+
+/**
+ * `w:writeProtection`. La norme : une empreinte de mot de passe, ou aucun attribut, fait demander un
+ * mot de passe pour sortir de la lecture seule ; `w:recommended` seul fait recommander la lecture
+ * seule, que la personne peut refuser. La recommandation est tenue pour une restriction : c'est ce
+ * que l'auteur a demandé, et une copie modifiée n'est pas préparée contre son avis.
+ */
+function writeProtection(attributes: Attributes): WordEditRestriction {
+  const recommended = onOff(attributes["w:recommended"]);
+  if (recommended === null) return { state: "unknown", doubt: "value-unknown" };
+  const kinds: RestrictionKind[] = [];
+  if (hasPasswordHash(attributes) || recommended === undefined)
+    kinds.push("write-password");
+  if (recommended === true) kinds.push("read-only-recommended");
+  return kinds.length > 0 ? { state: "active", kinds } : { state: "inactive" };
+}
+
+/**
+ * Plusieurs constats réunis : une restriction active l'emporte (elle suspend, et se dit), puis un
+ * doute, puis une protection explicitement inactive, puis rien.
+ */
+function combineRestrictions(
+  found: readonly WordEditRestriction[],
+): WordEditRestriction {
+  const kinds = new Set<RestrictionKind>();
+  for (const one of found)
+    if (one.state === "active") for (const kind of one.kinds) kinds.add(kind);
+  if (kinds.size > 0)
+    return {
+      state: "active",
+      kinds: RESTRICTION_KINDS.filter((kind) => kinds.has(kind)),
+    };
+  const doubt = found.find((one) => one.state === "unknown");
+  if (doubt) return doubt;
+  if (found.some((one) => one.state === "inactive"))
+    return { state: "inactive" };
+  return { state: "none" };
+}
+
+/**
+ * La restriction de modification d'un document Word, lue dans sa partie de paramètres. Même
+ * archive, mêmes bornes que le reste du document (`readXml`, et le budget de décompression de
+ * l'archive) : lue APRÈS le texte, elle ne prend rien au budget de décompression d'une lecture qui
+ * passait déjà. Le délai et la mémoire, eux, valent pour toute la lecture : des paramètres gonflés
+ * qui les dépassent font refuser le document entier. Ne lève jamais : ce qui empêche de trancher
+ * devient un doute, jamais une absence de restriction.
+ */
+function readWordRestriction(
+  zip: ZipArchive,
+  mainName: string,
+): WordEditRestriction {
+  try {
+    const settings = readRelations(zip, mainName).filter(
+      (relation) => relation.type === "settings",
+    );
+    if (settings.length > 1)
+      return { state: "unknown", doubt: "settings-duplicated" };
+    if (settings.length === 0) {
+      // Word trouve ses paramètres par la relation. Une partie de paramètres que rien ne relie peut
+      // porter une protection qu'un autre logiciel lirait : le doute suspend.
+      const slash = mainName.lastIndexOf("/");
+      const orphan = entryName(
+        zip,
+        `${mainName.slice(0, slash + 1)}settings.xml`,
+      );
+      return orphan
+        ? { state: "unknown", doubt: "settings-unlinked" }
+        : { state: "none" };
+    }
+    const name = entryName(zip, settings[0].target);
+    if (!name) return { state: "unknown", doubt: "settings-missing" };
+    const bytes = readXml(zip, name);
+    if (!bytes) return { state: "unknown", doubt: "settings-unreadable" };
+    let root = null as string | null;
+    let documentProtections = 0;
+    let writeProtections = 0;
+    const found: WordEditRestriction[] = [];
+    parseXml(
+      bytes,
+      visit((element, attributes) => {
+        root ??= element;
+        if (element === "w:documentProtection") {
+          documentProtections++;
+          found.push(documentProtection(attributes));
+        } else if (element === "w:writeProtection") {
+          writeProtections++;
+          found.push(writeProtection(attributes));
+        }
+      }),
+    );
+    // Une racine qui n'est pas `w:settings` (un autre espace de noms derrière le préfixe `w:`) : les
+    // protections qu'elle porte ne se reconnaîtraient pas, et leur absence ne prouverait rien.
+    if (root !== "w:settings")
+      return { state: "unknown", doubt: "settings-unreadable" };
+    if (documentProtections > 1 || writeProtections > 1)
+      found.push({ state: "unknown", doubt: "protection-duplicated" });
+    return combineRestrictions(found);
+  } catch {
+    // Les bornes de l'archive (une bombe, le budget déjà pris par le texte), une entrée chiffrée ou
+    // abîmée : le texte, lui, a été lu.
+    return { state: "unknown", doubt: "settings-unreadable" };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3505,6 +3691,7 @@ export function readOfficeDocument(
     let stop: SheetStop | null = null;
     let next: SheetStop | null = null;
     let count: number | null = null;
+    let restriction: WordEditRestriction | null = null;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
@@ -3524,8 +3711,10 @@ export function readOfficeDocument(
       const main = mainPart(zip);
       if (!main) return { ok: false, reason: "not-office" };
       format = main.format;
-      if (format === "docx") cut = readWord(zip, main.name, writer);
-      else
+      if (format === "docx") {
+        cut = readWord(zip, main.name, writer);
+        restriction = readWordRestriction(zip, main.name);
+      } else
         ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
     }
     return {
@@ -3543,6 +3732,7 @@ export function readOfficeDocument(
                 ? { readPercent: Math.max(0, cut), next }
                 : { readPercent: Math.max(0, cut) },
       ...(start !== null && count !== null ? { sheets: count } : {}),
+      ...(restriction !== null ? { restriction } : {}),
     };
   } catch (error) {
     if (error instanceof ZipRefusal) {

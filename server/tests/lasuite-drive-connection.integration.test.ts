@@ -910,6 +910,67 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     }
   });
 
+  test("un dépôt réservé à des personnes précises, dans un dossier partagé : suspendu avant la carte, sans réseau ni contenu au registre (#1080)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Comité",
+      type: "folder",
+      readers: ["alice", "bruno"],
+      editors: ["alice"],
+    });
+    const content = "Compte rendu réservé au comité de pilotage.";
+    try {
+      const trace = (await trail()).length;
+      const before = fake.requests.length;
+      const storage = fake.storageRequests.length;
+      const tokens = fake.tokenRequests.length;
+      const reserve = inConversation("upload_file", {
+        filename: "cr-comite.md",
+        content,
+        folderId,
+        restrictedAudience: true,
+      });
+      const { error } = await settled(callIn(aliceId, reserve));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain(REFUS_DEPOT.diffusionRestreinte);
+      expect(
+        (await approvals.list(aliceId)).some(
+          (row) => row.action.toolCallId === reserve.toolCallId,
+        ),
+      ).toBe(false);
+      // Ni lecture du dossier, ni jeton, ni envoi au stockage.
+      expect(fake.requests).toHaveLength(before);
+      expect(fake.tokenRequests).toHaveLength(tokens);
+      expect(fake.storageRequests).toHaveLength(storage);
+      // Le registre garde le refus, sans le contenu.
+      const ecrit = (await trail()).slice(trace);
+      expect(ecrit.length).toBeGreaterThan(0);
+      for (const row of ecrit)
+        expect(JSON.stringify(row.payload)).not.toContain(content);
+
+      // Le partage vérifié, la personne le dit : le même dépôt arrive à la carte, sans la réserve.
+      const sans = inConversation("upload_file", {
+        filename: "cr-comite.md",
+        content,
+        folderId,
+        restrictedAudience: false,
+      });
+      const ouvert = await settled(callIn(aliceId, sans));
+      expect(ouvert.error).toBeInstanceOf(HeadlessToolSuspension);
+      const carte = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === sans.toolCallId,
+      );
+      expect(carte?.status).toBe("pending");
+      expect(JSON.stringify(carte?.action.args)).not.toContain(
+        "restrictedAudience",
+      );
+      expect(fake.storageRequests).toHaveLength(storage);
+    } finally {
+      fake.items.delete(folderId);
+    }
+  });
+
   test("le stockage plein : le fil le dit en français, puis une nouvelle demande dépose une seule copie (#1253)", async () => {
     const filename = "releve-stockage-plein.txt";
     const args = {

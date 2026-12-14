@@ -246,6 +246,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           description:
             "The folderId of the destination folder. Omit only if the person chose the top level.",
         },
+        restrictedAudience: {
+          type: "boolean",
+          description:
+            "True when the person said that only specific people may read this file. Drive does not tell who can read a folder, so inside a folder the upload is refused before the approval card and the person checks the sharing in Drive; at the top level, only the person can open the file. Never name the people here. Set it to false only when the person says the folder's sharing has been checked, by them or by the folder's owner; never drop it on your own to get past a refusal.",
+        },
       },
       required: ["filename", "content"],
     },
@@ -899,8 +904,24 @@ function uploadRefusal(
   if (bytes > MAX_UPLOAD_BYTES) {
     return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
   }
-  if (folderOf(args) === false) {
+  const folder = folderOf(args);
+  if (folder === false) {
     return REFUS_DEPOT.dossierInvalide;
+  }
+  /*
+   * #1080. Un dépôt réservé à des personnes précises : dans un dossier, ni la portée du lien ni le
+   * nombre d'accès ne disent qui le lira, et la liste des accès n'est pas ouverte au connecteur. Le
+   * dépôt s'arrête avant la carte, sans réseau ; la personne fait vérifier le partage. Toute valeur
+   * autre que `false` compte comme une réserve ; absente ou nulle, il n'y en a pas, comme pour
+   * `folderId`. Au premier niveau, seule la personne lit le fichier.
+   */
+  if (
+    typeof folder === "string" &&
+    args.restrictedAudience !== undefined &&
+    args.restrictedAudience !== null &&
+    args.restrictedAudience !== false
+  ) {
+    return REFUS_DEPOT.diffusionRestreinte;
   }
   return null;
 }

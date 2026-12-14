@@ -189,11 +189,13 @@ describe("au chargement : seules les lectures relues", () => {
     const carriers = (
       loaded.agents as { id: string; starterSuggestions?: unknown[] }[]
     ).filter((agent) => (agent.starterSuggestions?.length ?? 0) > 0);
-    // Dr Éclosion (#851), Courrier, Subventions, Veille et Accueil (#1346) : aucune n'a été écartée.
+    // Dr Éclosion (#851), Courrier, Subventions, Veille, Accueil (#1346) et l'Assistant général
+    // (#1347) : aucune n'a été écartée.
     expect(carriers.map(({ id }) => id).sort()).toEqual([
       "accueil",
       "courrier",
       "dr-eclosion",
+      "general-assistant",
       "subventions",
       "veille",
     ]);

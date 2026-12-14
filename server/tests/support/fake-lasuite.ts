@@ -81,11 +81,30 @@ export type RenamedDocument = {
 const API = "/external_api/v1.0";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** #1151 : le rôle d'une personne sur un document du faux, comme le rend Docs (`user_role`). */
+function roleOf(document: FakeDocument, person: string) {
+  if (document.readers[0] === person) return "owner";
+  if (document.editors.includes(person)) return "editor";
+  if (document.readers.includes(person)) return "reader";
+  return null;
+}
+
 export function startFakeLaSuite(input: {
   documents: FakeDocument[];
   /** Docs sans `CONVERSION_UPLOAD_ENABLED` : un fichier envoyé est refusé. */
   conversionUploadEnabled?: boolean;
+  /**
+   * #1151 : l'adresse du compte Docs de chaque personne, que rendent `GET users/me/` et la liste des
+   * accès. Une personne absente n'a pas d'adresse connue : `users/me` répond 404, comme avant.
+   */
+  emails?: Record<string, string>;
 }) {
+  const emails = input.emails ?? {};
+  /**
+   * #1151 : `document_access` avec l'action `list` dans `EXTERNAL_API`. Fermée par défaut, comme dans
+   * Docs v6.1.1 : la route n'est pas enregistrée et répond 404.
+   */
+  let documentAccessOpen = false;
   const documents = new Map(
     input.documents.map((document) => [document.id, { ...document }]),
   );
@@ -317,6 +336,75 @@ export function startFakeLaSuite(input: {
         });
       }
 
+      // #1151 : GET /users/me/ (l'action `get_me`, ouverte par défaut) : l'adresse du compte.
+      if (
+        request.method === "GET" &&
+        segments.length === 2 &&
+        segments[0] === "users" &&
+        segments[1] === "me"
+      ) {
+        const email = emails[owner];
+        return email
+          ? json(200, { id: owner, email, full_name: owner })
+          : json(404, { detail: "Not found." });
+      }
+
+      /*
+       * #1151 : GET /documents/{id}/accesses/, l'action `list` de `document_access`, comme
+       * `DocumentAccessViewSet.list` de Docs v6.1.1 : les accès du document et de ses ancêtres. Sans
+       * rôle, une liste vide. Une lectrice ne voit que les accès privilégiés, une rédactrice que les
+       * rôles qui commentent, et aucune des deux ne voit les adresses (`UserLightSerializer`). Ici,
+       * le premier lecteur est propriétaire, les rédacteurs `editor`, les autres `reader`.
+       */
+      if (
+        request.method === "GET" &&
+        segments.length === 3 &&
+        segments[0] === "documents" &&
+        UUID.test(segments[1] ?? "") &&
+        segments[2] === "accesses"
+      ) {
+        if (!documentAccessOpen) return json(404, { detail: "Not found." });
+        const document = documents.get(segments[1] ?? "");
+        if (!document) {
+          return json(404, { detail: "No Document matches the given query." });
+        }
+        const role = roleOf(document, owner);
+        if (!role) return json(200, []);
+        const privileged = role === "owner";
+        const lignes: unknown[] = [];
+        for (
+          let current: FakeDocument | undefined = document;
+          current;
+          current = current.parentId
+            ? documents.get(current.parentId)
+            : undefined
+        ) {
+          for (const person of current.readers) {
+            const personRole = roleOf(current, person);
+            if (
+              !privileged &&
+              (role === "reader"
+                ? personRole !== "owner"
+                : personRole === "reader")
+            )
+              continue;
+            lignes.push({
+              id: `${current.id}-${person}`,
+              user: privileged
+                ? {
+                    id: person,
+                    email: emails[person] ?? null,
+                    full_name: person,
+                  }
+                : { id: person, full_name: person },
+              team: "",
+              role: personRole,
+            });
+          }
+        }
+        return json(200, lignes);
+      }
+
       /*
        * GET /documents/{id}/ (l'action `retrieve`, ouverte par défaut dans `EXTERNAL_API`) : les
        * champs du `DocumentSerializer` de Docs v6.1.1 que le connecteur lit. `nb_accesses_ancestors`
@@ -352,6 +440,7 @@ export function startFakeLaSuite(input: {
           "restricted";
         return json(200, {
           ...summary(document),
+          user_role: roleOf(document, owner),
           link_reach: document.linkReach ?? "restricted",
           computed_link_reach: reach,
           nb_accesses_direct: document.readers.length,
@@ -556,6 +645,10 @@ export function startFakeLaSuite(input: {
     issueRefreshToken,
     setConversionUploadEnabled(enabled: boolean) {
       conversionUploadEnabled = enabled;
+    },
+    /** #1151 : `document_access` (action `list`) ouverte ou non dans `EXTERNAL_API`. */
+    setDocumentAccessOpen(open: boolean) {
+      documentAccessOpen = open;
     },
     /** #637 : `partial_update` présente ou non dans les actions de `EXTERNAL_API`. */
     setPartialUpdateOpen(open: boolean) {
