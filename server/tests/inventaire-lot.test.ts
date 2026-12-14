@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#1401) : l'inventaire avant traitement d'un lot (`server/src/documents/inventaire-lot.ts`).
+ * Le jeu de vingt fiches fictives et ses cinq pièges (`fixtures/lot-fictif.ts`) passe par le faux
+ * Fichiers et le vrai connecteur (`support/lot-fictif-fichiers.ts`) ; les cas d'ordre et de table,
+ * par des sources fabriquées comme le ferait un connecteur.
+ */
+import { beforeAll, describe, expect, test } from "bun:test";
+import { type SourceLue, sourceLue } from "../src/documents/copie-modifiee";
+import type { DroitsSource } from "../src/documents/droits-source";
+import {
+  type DecisionInventaire,
+  type DemandeDeLot,
+  inventaireAvantTraitement,
+  MOTIFS_ECART,
+  recapitulatifTexte,
+  texteComparable,
+} from "../src/documents/inventaire-lot";
+import type { OfficeExtraction } from "../src/documents/office-text";
+import {
+  ficheDuLot,
+  lotFictif,
+  MENTION_FICTIVE,
+  NOMBRE_DE_FICHES,
+  nomDeFiche,
+  numeroDeDossier,
+  PIEGES,
+} from "./fixtures/lot-fictif";
+import { odt } from "./fixtures/office";
+import {
+  type EssaiDuLot,
+  inventorierLeLotFictif,
+} from "./support/lot-fictif-fichiers";
+
+const MODIFIABLE: DroitsSource = { etat: "modifiable", service: "fichiers" };
+
+/** Une source comme un connecteur la fabrique : ces octets, ces droits. */
+const source = (
+  octets: Uint8Array,
+  droits: DroitsSource = MODIFIABLE,
+): SourceLue =>
+  sourceLue({
+    service: droits.service,
+    fichier: "fictif",
+    droits,
+    contenu: { ok: true, octets },
+  });
+
+const motifDe = (decision: DecisionInventaire | undefined) =>
+  decision?.statut === "ecarte" ? decision.motif : decision?.statut;
+
+describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
+  let essai: EssaiDuLot;
+  beforeAll(async () => {
+    essai = await inventorierLeLotFictif();
+  });
+
+  test("vingt décisions, une par document, dans l'ordre, sans doublon", () => {
+    const noms = essai.inventaire.decisions.map((decision) => decision.nom);
+    expect(noms).toEqual(
+      Array.from({ length: NOMBRE_DE_FICHES }, (_, i) => nomDeFiche(i + 1)),
+    );
+    expect(new Set(noms).size).toBe(NOMBRE_DE_FICHES);
+  });
+
+  test("chacun des cinq pièges a son motif, les quinze autres sont à traiter avec leur numéro", () => {
+    const decisions = essai.inventaire.decisions;
+    const de = (n: number) => decisions[n - 1];
+    expect(motifDe(de(PIEGES.mentionDejaPresente))).toBe(
+      "mention-deja-presente",
+    );
+    expect(motifDe(de(PIEGES.numeroManquant))).toBe("numero-manquant");
+    expect(motifDe(de(PIEGES.doublon))).toBe("doublon");
+    expect(motifDe(de(PIEGES.protegee))).toBe("copie-suspendue");
+    expect(motifDe(de(PIEGES.formatNonPrisEnCharge))).toBe(
+      "format-non-pris-en-charge",
+    );
+    const pieges = new Set<number>([
+      PIEGES.mentionDejaPresente,
+      PIEGES.numeroManquant,
+      PIEGES.doublon,
+      PIEGES.protegee,
+      PIEGES.formatNonPrisEnCharge,
+    ]);
+    for (let n = 1; n <= NOMBRE_DE_FICHES; n++)
+      if (!pieges.has(n))
+        expect(de(n)).toEqual({
+          nom: nomDeFiche(n),
+          fichier: expect.any(String),
+          statut: "a-traiter",
+          numero: numeroDeDossier(n),
+        });
+    expect(essai.inventaire.recapitulatif).toEqual({
+      total: 20,
+      aTraiter: 15,
+      ecartes: 5,
+      parMotif: {
+        doublon: 1,
+        "format-non-pris-en-charge": 1,
+        "copie-suspendue": 1,
+        "mention-deja-presente": 1,
+        "mention-non-verifiable": 0,
+        "numero-manquant": 1,
+        "numero-ambigu": 0,
+      },
+    });
+  });
+
+  test("le motif de la fiche protégée dit la protection, celui du RTF le format", () => {
+    const protegee = essai.inventaire.decisions[PIEGES.protegee - 1];
+    const rtf = essai.inventaire.decisions[PIEGES.formatNonPrisEnCharge - 1];
+    expect(protegee?.statut === "ecarte" && protegee.texte).toBe(
+      "Écarté. Copie modifiée suspendue : ce document Word est protégé contre la modification (lecture seule imposée). Il peut être lu. Le document n'est pas modifié, et sa protection n'est pas retirée.",
+    );
+    expect(rtf?.statut === "ecarte" && rtf.texte).toBe(
+      "Écarté : la copie modifiée n'est prise en charge que pour un document Word (.docx), et ce fichier n'en est pas un. Il n'est pas modifié.",
+    );
+  });
+
+  test("rien n'est écrit : des lectures seulement, et les originaux relus sont intacts", () => {
+    expect(essai.requetes.length).toBe(2 * NOMBRE_DE_FICHES);
+    expect(essai.requetes.every((requete) => requete.method === "GET")).toBe(
+      true,
+    );
+    expect(essai.originauxIntacts).toBe(true);
+  });
+
+  test("relancé, l'essai rend le même récapitulatif, mot pour mot", async () => {
+    const encore = await inventorierLeLotFictif();
+    expect(recapitulatifTexte(encore.inventaire)).toBe(
+      recapitulatifTexte(essai.inventaire),
+    );
+    expect(recapitulatifTexte(essai.inventaire)).toEndWith(
+      "20 documents : 15 à traiter, 5 écartés. Aucun document n'a été modifié.",
+    );
+  });
+
+  test("le jeu lui-même est reproductible, octet pour octet", () => {
+    const a = lotFictif();
+    const b = lotFictif();
+    expect(a.fichiers.map((f) => f.octets)).toEqual(
+      b.fichiers.map((f) => f.octets),
+    );
+    expect(a.table).toEqual(b.table);
+  });
+});
+
+describe("l'ordre des vérifications quand un document cumule les pièges", () => {
+  const demande = (
+    documents: DemandeDeLot["documents"],
+    table: DemandeDeLot["table"] = [],
+  ): DemandeDeLot => ({ documents, table, mention: MENTION_FICTIVE });
+
+  test("le doublon d'une fiche protégée est dit doublon ; la première, protégée", async () => {
+    const protegee = ficheDuLot(1, { protegee: true });
+    const { decisions } = await inventaireAvantTraitement(
+      demande([
+        { nom: "a.docx", source: source(protegee) },
+        { nom: "b.docx", source: source(protegee) },
+      ]),
+    );
+    expect(decisions.map(motifDe)).toEqual(["copie-suspendue", "doublon"]);
+  });
+
+  test("protégée, avec la mention et sans numéro : la protection se dit d'abord", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      demande([
+        {
+          nom: "a.docx",
+          source: source(ficheDuLot(1, { protegee: true, mention: true })),
+        },
+      ]),
+    );
+    expect(decisions.map(motifDe)).toEqual(["copie-suspendue"]);
+  });
+
+  test("une source en consultation seule est écartée avant la mention et la table", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      demande([
+        {
+          nom: "a.docx",
+          source: source(ficheDuLot(1, { mention: true }), {
+            etat: "consultation-seule",
+            service: "fichiers",
+            raison: "role",
+          }),
+        },
+      ]),
+    );
+    expect(decisions[0]).toMatchObject({
+      statut: "ecarte",
+      motif: "copie-suspendue",
+      texte:
+        "Écarté. Copie modifiée suspendue : dans Fichiers, la personne peut consulter le fichier source, pas le modifier. Le document peut être lu. Rien n'est modifié, et aucun droit n'est élargi.",
+    });
+  });
+
+  test("la mention déjà présente se dit avant le numéro manquant", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      demande([
+        { nom: "a.docx", source: source(ficheDuLot(1, { mention: true })) },
+      ]),
+    );
+    expect(decisions.map(motifDe)).toEqual(["mention-deja-presente"]);
+  });
+
+  test("un document OpenDocument : format non pris en charge, avec son format dans le motif", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      demande(
+        [{ nom: "a.odt", source: source(odt("<text:p>Fiche</text:p>")) }],
+        [{ document: "a.odt", numero: "DOS-1" }],
+      ),
+    );
+    expect(decisions[0]).toMatchObject({
+      motif: "format-non-pris-en-charge",
+      texte: expect.stringContaining("document OpenDocument"),
+    });
+  });
+
+  test("un contenu illisible n'a pas d'empreinte : il est écarté par la porte des copies", async () => {
+    const illisible = sourceLue({
+      service: "fichiers",
+      fichier: "x",
+      droits: MODIFIABLE,
+      contenu: { ok: false, refus: "too-large" },
+    });
+    const { decisions } = await inventaireAvantTraitement(
+      demande([
+        { nom: "a.docx", source: illisible },
+        { nom: "b.docx", source: illisible },
+      ]),
+    );
+    expect(decisions.map(motifDe)).toEqual([
+      "copie-suspendue",
+      "copie-suspendue",
+    ]);
+  });
+});
+
+describe("la table et la mention", () => {
+  const une = (nom: string, n: number) => ({
+    nom,
+    source: source(ficheDuLot(n)),
+  });
+
+  test("deux numéros pour un même nom, ou un nom porté par deux documents : numéro ambigu", async () => {
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [une("a.docx", 1), une("b.docx", 2), une("b.docx", 3)],
+      table: [
+        { document: "a.docx", numero: "DOS-1" },
+        { document: "a.docx", numero: "DOS-2" },
+        { document: "b.docx", numero: "DOS-3" },
+      ],
+      mention: MENTION_FICTIVE,
+    });
+    expect(decisions.map(motifDe)).toEqual([
+      "numero-ambigu",
+      "numero-ambigu",
+      "numero-ambigu",
+    ]);
+  });
+
+  test("une ligne répétée avec le même numéro n'est pas une ambiguïté ; les espaces autour ne comptent pas", async () => {
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [une("a.docx", 1)],
+      table: [
+        { document: "a.docx", numero: "DOS-1" },
+        { document: " a.docx ", numero: " DOS-1 " },
+      ],
+      mention: MENTION_FICTIVE,
+    });
+    expect(decisions[0]).toMatchObject({
+      statut: "a-traiter",
+      numero: "DOS-1",
+    });
+  });
+
+  test("une ligne sans numéro ne vaut pas un numéro", async () => {
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [une("a.docx", 1)],
+      table: [{ document: "a.docx", numero: "  " }],
+      mention: MENTION_FICTIVE,
+    });
+    expect(motifDe(decisions[0])).toBe("numero-manquant");
+  });
+
+  test("un texte lu en partie ne prouve pas l'absence de la mention", async () => {
+    const { decisions } = await inventaireAvantTraitement(
+      {
+        documents: [une("a.docx", 1)],
+        table: [{ document: "a.docx", numero: "DOS-1" }],
+        mention: MENTION_FICTIVE,
+      },
+      {
+        extract: async (): Promise<OfficeExtraction> => ({
+          ok: true,
+          value: {
+            text: "Fiche 01",
+            format: "docx",
+            truncated: { readPercent: 50 },
+            restriction: { state: "none" },
+          },
+        }),
+      },
+    );
+    expect(motifDe(decisions[0])).toBe("mention-non-verifiable");
+  });
+
+  test("la mention se reconnaît malgré l'apostrophe typographique et les espaces insécables", () => {
+    expect(
+      texteComparable("Ce projet est cofinancé par l’Union  européenne."),
+    ).toBe("Ce projet est cofinancé par l'Union européenne.");
+  });
+
+  test("une mention vide est refusée : elle se trouverait dans tout document", async () => {
+    await expect(
+      inventaireAvantTraitement({
+        documents: [une("a.docx", 1)],
+        table: [],
+        mention: " \n ",
+      }),
+    ).rejects.toThrow("Le libellé de la mention est vide.");
+  });
+
+  test("chaque motif a sa place dans le récapitulatif, même à zéro", async () => {
+    const { recapitulatif } = await inventaireAvantTraitement({
+      documents: [],
+      table: [],
+      mention: MENTION_FICTIVE,
+    });
+    expect(Object.keys(recapitulatif.parMotif)).toEqual([...MOTIFS_ECART]);
+    expect(recapitulatif.total).toBe(0);
+  });
+
+  test("le récapitulatif en texte : une ligne par document, puis les comptes", async () => {
+    const inventaire = await inventaireAvantTraitement({
+      documents: [une("a.docx", 1)],
+      table: [{ document: "a.docx", numero: "DOS-1" }],
+      mention: MENTION_FICTIVE,
+    });
+    expect(recapitulatifTexte(inventaire)).toBe(
+      "- a.docx : à traiter, dossier DOS-1.\n\n1 document : 1 à traiter, 0 écarté. Aucun document n'a été modifié.",
+    );
+  });
+});
+
+describe("le jeu fictif n'est fait que de fiches inventées", () => {
+  test("aucune fiche n'a de nom ou de numéro hors du schéma fictif", () => {
+    const { fichiers, table } = lotFictif();
+    expect(fichiers.every((f) => /^fiche-\d{2}\.(docx|rtf)$/.test(f.nom))).toBe(
+      true,
+    );
+    expect(table.every((l) => /^DOS-2026-\d{4}$/.test(l.numero))).toBe(true);
+  });
+});

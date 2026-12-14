@@ -37,7 +37,9 @@
  *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
  *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
  *    en lecture seule compte ; un raccourci se juge sur sa cible ; les droits et le contenu viennent
- *    du même fichier, lus par son connecteur (#1400).
+ *    du même fichier, lus par son connecteur (#1400) ;
+ *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
+ *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter ».
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -63,6 +65,7 @@ const RESTRICTION = "server/src/documents/restriction-modification.ts";
 const COPIE_MODIFIEE = "server/src/documents/copie-modifiee.ts";
 const COPILOT = "server/src/copilot.ts";
 const DROITS_SOURCE = "server/src/documents/droits-source.ts";
+const INVENTAIRE = "server/src/documents/inventaire-lot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -77,6 +80,7 @@ const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
 const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
 const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
 const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
+const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1081,6 +1085,54 @@ const MUTANTS: Mutant[] = [
     from: "  const target = contentUrlAdmitted(url, origin, id);",
     to: '  const target = typeof url === "string" && URL.canParse(url) && new URL(url).origin === origin ? new URL(url) : null;',
     suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un doublon (les mêmes octets) est inventorié deux fois",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "      if (empreintes.has(empreinte)) {",
+    to: "      if ((false as boolean) && empreintes.has(empreinte)) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "la mention déjà présente n'est pas cherchée",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (texteComparable(lecture.value.text).includes(mention)) {",
+    to: "    if ((false as boolean) && texteComparable(lecture.value.text).includes(mention)) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un texte lu en partie passe pour un texte sans la mention",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (lecture.value.truncated) {",
+    to: "    if ((false as boolean) && lecture.value.truncated) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "deux numéros pour un même nom : le dernier est pris",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    numeros.set(nom, deja === undefined || deja === numero ? numero : null);",
+    to: "    numeros.set(nom, deja === undefined || deja === numero || true ? numero : null);",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "une ligne sans numéro vaut un numéro vide",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    if (nom === "" || numero === "") continue;',
+    to: '    if (nom === "") continue;',
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "une mention vide passe, et se trouve dans tout document",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '  if (mention === "")\n    throw new RangeError("Le libellé de la mention est vide.");',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
   },
 ];
 
