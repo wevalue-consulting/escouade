@@ -19,8 +19,13 @@ d'Administration > Fournisseurs, montrent pour chaque modèle :
 - une **ligne d'usage**, tirée des essais : ce sur quoi le modèle a été essayé, et sa limite la plus
   utile. Elle ne promet ni vitesse ni qualité qu'aucun essai n'a mesurée ;
 - son **identifiant exact**, quand le nom propre en diffère : après la ligne d'usage dans le
-  sélecteur, juste sous le nom dans « Modèles autorisés ». C'est lui que la section « Utilisation »
-  d'Administration > Fournisseurs compte, exécution par exécution.
+  sélecteur, juste sous le nom dans « Modèles autorisés », que la liste se règle dans l'écran ou soit
+  fixée par la configuration (#1422). Dans « Modèles autorisés », il porte le préfixe du point
+  d'accès (`openai/zai-glm-5-4`) : `openai/` dit que le fournisseur répond comme l'API d'OpenAI, pas
+  que le modèle vient d'OpenAI. La section « Utilisation » d'Administration > Fournisseurs compte, exécution
+  par exécution, le modèle d'un collègue IA intégré sous le nom tel que la liste l'écrit, avec ce
+  préfixe, et celui d'un collègue IA distant sous le nom que sa réponse donne. Elle montre ce nom
+  sous le nom propre.
 
 Un modèle que personne n'a essayé dit « Capacités non vérifiées dans Escouade ». Il n'est ni bon ni
 mauvais : il n'a pas été essayé ici. Rien de cette page ne change le modèle par défaut ni

@@ -720,6 +720,29 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
+nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
+(#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
+disent aussi ce que veut dire le préfixe d'un nom : `openai/` ou `anthropic/` est le type de point
+d'accès du fournisseur (`BOT_PROVIDER`), pas l'entreprise qui fait tourner le modèle. Un modèle de
+Mistral servi par un point d'accès compatible avec l'API d'OpenAI s'écrit donc `openai/…`.
+
+La section « Utilisation » nomme chaque modèle de la même façon, son nom complet en tête de la ligne
+quand le nom propre en diffère. Elle compte ce nom tel qu'il est écrit : avec son préfixe pour un
+collègue IA intégré (`openai/zai-glm-5-4`), tel que sa réponse le donne pour un collègue IA distant.
+Chaque ligne finit par l'origine de ce nom, en mots :
+
+| Ligne | Ce qu'elle veut dire |
+|---|---|
+| modèle réglé avant l'exécution | le modèle d'un collègue IA intégré : celui que la personne a choisi dans la conversation, sinon le modèle par défaut |
+| modèle lu dans la réponse | le modèle qu'un collègue IA distant a donné dans sa réponse |
+| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<identifiant du collègue IA>` |
+
+La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
+proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
+liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
+pas.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
@@ -748,7 +771,8 @@ hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un
 compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
-dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+dans l'écran, qui le dit. L'écran la donne en entier, chaque modèle nommé comme dans le dialogue (voir
+plus haut, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
 enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
 qui voit tous les modèles de son fournisseur.
