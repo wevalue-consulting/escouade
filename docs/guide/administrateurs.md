@@ -4454,6 +4454,13 @@ d'application, si la messagerie en délivre).
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
 
+**Si la messagerie ne répond pas.** Quand le serveur refuse la connexion, ne répond pas, ne salue
+pas à temps ou ne parle pas IMAP ou SMTP (une messagerie qui n'ouvre que son API web), le collègue
+IA lit « La messagerie n'a pas pu être jointe », avec le code système (`ECONNREFUSED`,
+`ETIMEDOUT`…), et rien n'est lu, écrit ni envoyé : le reçu d'un envoi dit « non envoyé », pas
+« incertain » (#1404). Vérifiez que `MESSAGERIE_IMAP_URL` et `MESSAGERIE_SMTP_URL` désignent un
+service IMAP et SMTP joignable depuis le serveur d'Escouade.
+
 **Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
 lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
 taille), lire le texte d'une pièce jointe PDF ou texte (`read_attachment`), rassembler les derniers
