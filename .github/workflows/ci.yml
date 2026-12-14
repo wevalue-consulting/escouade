@@ -6,7 +6,7 @@ name: CI
 # Un passage à chaque push d'une PR, à chaque push sur main, la nuit du lundi au vendredi et avec
 # `workflow_dispatch`. Ses jobs tournent en parallèle :
 # - `contrôles` : format, lint, types, migrations et build ;
-# - la suite de tests en quatre parts, une par runner, que réunit le job `tests` ;
+# - la suite de tests en cinq parts, une par runner, que réunit le job `tests` ;
 # - le navigateur réel, en trois jobs (navigateurs des Bots, navigateur d'une personne, app), et
 #   l'image ;
 # - l'image de l'ordinateur des Bots, construite et démarrée sans être publiée, et le banc Docker du
@@ -138,7 +138,7 @@ jobs:
       - name: Build
         run: bun run build
 
-  # La suite de tests en quatre parts, une par runner : le passage dure le temps de la part la plus
+  # La suite de tests en cinq parts, une par runner : le passage dure le temps de la part la plus
   # lente, pas celui de tous les fichiers l'un après l'autre (14 minutes en un seul job le 05/12/2026,
   # run 47530943707). C'est `bun test --shard` qui découpe (scripts/test-ci.ts) : il trie les fichiers
   # par chemin et coupe selon la durée de chacun, relevée dans scripts/test-timings.json, pour que les
@@ -149,7 +149,9 @@ jobs:
   #
   # Aucune condition `if` : une part sautée ferait échouer `tests`, plus bas, qui est le résultat
   # qu'on lit. Pour changer le nombre de parts, on change la liste `part` : le compte suit
-  # (`strategy.job-total`).
+  # (`strategy.job-total`). Cinq depuis #1369 : à quatre, les parts équilibrées (#1368) faisaient
+  # encore 353 à 406 s de job, et la plus lente, suivie de `tests`, tenait le passage à 7 minutes ; à
+  # cinq, chacune environ 270 s de tests.
   suite:
     name: tests (part ${{ matrix.part }} sur ${{ strategy.job-total }})
     runs-on: ubuntu-latest
@@ -159,7 +161,7 @@ jobs:
       # première part en échec seulement.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     # The suite includes real database integration tests. pgvector rather than plain postgres
     # because the knowledge schema uses the extension.
     services:
