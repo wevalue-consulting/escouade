@@ -3,8 +3,9 @@ name: CI
 # CI d'Escouade, élaguée de celle d'OpenBot le 03/12/2026. Le dépôt est public depuis le 05/12/2026 :
 # les minutes des runners standard ne coûtent rien, et tout tourne à chaque passage (#218).
 #
-# Un passage à chaque push d'une PR, à chaque push sur main, la nuit du lundi au vendredi et avec
-# `workflow_dispatch`. Ses jobs tournent en parallèle :
+# Un passage à chaque push d'une PR, à chaque entrée dans la file de fusion (`merge_group`, #1371), à
+# chaque push sur main, la nuit du lundi au vendredi et avec `workflow_dispatch`. Ses jobs tournent en
+# parallèle :
 # - `contrôles` : format, lint, types, migrations et build ;
 # - la suite de tests en cinq parts, une par runner, que réunit le job `tests` ;
 # - le navigateur réel, en trois jobs (navigateurs des Bots, navigateur d'une personne, app), et
@@ -17,6 +18,10 @@ name: CI
 # `docs/` : aucun filtre de chemins, ni sur le workflow ni sur ces deux jobs. Renommer l'un d'eux
 # bloque toutes les fusions tant que le ruleset n'a pas suivi. C'est pourquoi `contrôles` garde
 # « chart » dans son nom alors que le chart Kubernetes est retiré du dépôt (#105).
+#
+# La file de fusion n'attend que ces deux checks exigés. C'est pourquoi `tests` attend aussi tous les
+# autres jobs du passage, et échoue si l'un d'eux n'a pas réussi : un groupe de la file où l'image, un
+# navigateur ou un banc Docker casse n'entre pas dans main (#1371).
 #
 # Aucun job macOS ni Windows, aucun runner « larger », pas de desktop, de signature, de publication ni
 # de mise à jour amont (l'amont OpenBot est fermé depuis la v1.1.0).
@@ -31,6 +36,12 @@ on:
     # un test qui dépend de la date.
     - cron: "17 3 * * 1-5"
   workflow_dispatch:
+  # Escouade (#1371) : quand main exige la file de fusion, GitHub y joue ce workflow sur l'arbre exact
+  # qui entrera dans main (une branche `gh-readonly-queue/main/…`), et n'y fait entrer la PR que si
+  # les checks exigés y sont verts. `checks_requested` est le seul type de cet événement. Sans filtre :
+  # la file ne sert qu'à main.
+  merge_group:
+    types: [checks_requested]
 
 # Moindre privilège. Aucun job n'écrit dans le dépôt.
 permissions:
@@ -50,8 +61,9 @@ permissions:
 # 14/12/2026, quand l'organisation ne faisait tourner que 20 jobs à la fois).
 #
 # Gardent chacun leur passage, dans un groupe à eux, que rien n'annule : la nuit, `workflow_dispatch`,
-# et le commit d'un journal des versions, dont le tag ne se pose que sur un passage vert de ce commit
-# (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
+# chaque passage de la file de fusion (`merge_group`, #1371 : chaque groupe de la file a sa branche
+# et son passage), et le commit d'un journal des versions, dont le tag ne se pose que sur un passage
+# vert de ce commit (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
 # du commit ne sert qu'à ce `startsWith`, qui choisit entre deux noms de groupe : il n'est recopié
 # nulle part, ni dans le nom du groupe ni dans une commande.
 #
@@ -235,12 +247,28 @@ jobs:
   # (scripts/test-floor.ts) : un fichier qui plante à l'import emporte ses tests sans échec visible,
   # et une part ne sait pas combien elle devrait en compter.
   #
-  # tests/ci-checks-exiges.test.ts échoue si ce job perd son nom, son `always()` ou sa première
-  # étape, si `contrôles` ou les parts prennent une condition `if`, ou si le workflow filtre les PR.
+  # Escouade (#1371) : `tests` attend aussi tous les autres jobs du passage, et échoue si l'un d'eux
+  # n'a pas réussi. La file de fusion ne lit que les checks exigés : c'est par lui qu'un groupe où
+  # l'image, un navigateur ou un banc Docker casse n'entre pas dans main. Sur une PR seulement, un job
+  # sauté compte comme réussi : la PR ne joue que le minimum, et la file tout le reste.
+  #
+  # tests/ci-checks-exiges.test.ts échoue si ce job perd son nom, son `always()`, sa première étape,
+  # l'un des jobs qu'il attend ou l'étape qui les lit, si `contrôles` ou les parts prennent une
+  # condition `if`, ou si le workflow filtre les PR ou la file.
   tests:
     name: tests
     if: always()
-    needs: [suite]
+    needs:
+      - suite
+      - browser-bots
+      - browser-person
+      - browser-app
+      - image
+      - server-image
+      - computer-image
+      - judilibre-image
+      - supervisor-docker
+      - sortie-docker
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -252,6 +280,24 @@ jobs:
             echo "::error::Les parts de la suite ont fini en « $PARTS », pas en succès : la suite n'est pas passée. La part en échec nomme le test dans son journal."
             exit 1
           fi
+      - name: Les autres jobs du passage ont réussi (sautés, sur une PR seulement)
+        env:
+          EVENEMENT: ${{ github.event_name }}
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          rates="$(printf '%s' "$JOBS" | jq -r --arg evenement "$EVENEMENT" '
+            to_entries[]
+            | select(.key != "suite")
+            | select(.value.result != "success")
+            | select(.value.result != "skipped" or $evenement != "pull_request")
+            | "\(.key) : \(.value.result)"')"
+          if [ -n "$rates" ]; then
+            echo "::error::Des jobs du passage n'ont pas réussi ($EVENEMENT) : $(printf '%s' "$rates" | tr '\n' ';')"
+            printf '%s\n' "$rates"
+            exit 1
+          fi
+          printf '%s' "$JOBS" | jq -r 'to_entries[] | "\(.key) : \(.value.result)"'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -401,7 +447,9 @@ jobs:
   #
   # Le cache des couches (type=gha) n'est écrit que par main, la nuit et `workflow_dispatch`. Une PR
   # le lit sans l'écrire : le cache du dépôt plafonne à 10 Go et en occupe déjà près de 9, et les
-  # couches de chaque PR en chasseraient celles de main, que toutes les PR relisent.
+  # couches de chaque PR en chasseraient celles de main, que toutes les PR relisent. La file de fusion
+  # (`merge_group`) le lit aussi sans l'écrire : ses branches `gh-readonly-queue/…` vivent le temps
+  # d'un passage, et un cache écrit depuis elles ne servirait qu'à elles (#1371).
   image:
     name: image
     runs-on: ubuntu-latest
@@ -419,7 +467,7 @@ jobs:
           load: true
           tags: openbot:ci
           cache-from: type=gha
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,ignore-error=true' || '' }}
+          cache-to: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,ignore-error=true' || '' }}
       # Building it says the layers resolve. Running it says the supervision tree comes up and stays
       # up, which is a different claim and the one that has broken before.
       - name: The image boots and serves

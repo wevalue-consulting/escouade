@@ -14,6 +14,10 @@ import { join } from "node:path";
  * - `tests` attend les parts, tourne même quand l'une a échoué (`always()`), et sa première
  *   étape échoue si elles n'ont pas toutes réussi ;
  * - aucun autre job ne porte l'un de ces deux noms.
+ *
+ * Escouade (#1371) : la file de fusion joue ce workflow (`merge_group`) et n'attend que ces deux
+ * checks. `tests` attend donc tous les autres jobs, et une étape échoue si l'un d'eux n'a pas réussi ;
+ * elle n'accepte un job sauté que sur une PR.
  */
 
 const CONTROLES = "contrôles (format, lint, types, migrations, chart, build)";
@@ -43,6 +47,38 @@ describe("ci.yml produit les checks qu'exige le ruleset de main", () => {
     expect(pr.types).toEqual(
       expect.arrayContaining(["opened", "synchronize", "reopened"]),
     );
+  });
+
+  test("la file de fusion lance le workflow, sans filtre", () => {
+    const file = (ci.on?.merge_group ?? {}) as Record<string, unknown>;
+    expect(ci.on).toHaveProperty("merge_group");
+    expect(
+      Object.keys(file).filter(
+        (cle) => cle.startsWith("paths") || cle.startsWith("branches"),
+      ),
+    ).toEqual([]);
+    expect(file.types).toEqual(["checks_requested"]);
+  });
+
+  test("`tests` attend tous les autres jobs, et échoue si l'un n'a pas réussi", () => {
+    const tests = ci.jobs.tests;
+    const autres = Object.keys(ci.jobs).filter(
+      (id) => id !== "tests" && id !== "checks",
+    );
+    expect([tests?.needs].flat().sort()).toEqual(autres.sort());
+    const etape = tests?.steps?.find((e) => e.env?.JOBS !== undefined);
+    expect(etape?.env?.JOBS?.replace(/\s/g, "")).toBe(
+      "$" + "{{toJSON(needs)}}",
+    );
+    expect(etape?.env?.EVENEMENT?.replace(/\s/g, "")).toBe(
+      "$" + "{{github.event_name}}",
+    );
+    // Un job sauté ne passe que sur une PR ; tout autre résultat que `success` fait échouer.
+    expect(etape?.run).toContain('select(.value.result != "success")');
+    expect(etape?.run).toContain(
+      'select(.value.result != "skipped" or $evenement != "pull_request")',
+    );
+    expect(etape?.run).toContain("exit 1");
   });
 
   test("chacun des deux noms exigés est porté par un seul job", () => {
