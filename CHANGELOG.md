@@ -5307,6 +5307,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   quand l'agent les nomme (`checkCalendars`, montré sur la carte). Une réponse que le serveur ne donne
   pas ou qui ne se lit pas rend la disponibilité inconnue, jamais libre : nommé, l'agenda empêche
   de proposer un créneau ; pris par défaut, il n'est qu'une note (#1330).
+- Quand le stockage de Fichiers refuse un dépôt, par exemple faute de place, le fil et le
+  registre indiquent « Dépôt impossible » et expliquent en français quoi faire, sans relancer
+  le dépôt ni montrer de détail technique (#1253).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
