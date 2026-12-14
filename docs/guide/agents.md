@@ -842,6 +842,22 @@ Vous pouvez aussi sélectionner un repère horaire sous le brouillon pour retrou
 le passage. Si la pièce est indisponible, vérifiez l'original avant de poursuivre.
 Renvoyer le fichier créerait une nouvelle copie.
 
+### Vérifier le texte avant de le déposer dans Docs
+
+Si vous créez le compte rendu sous un document parent, vérifiez d'abord le parent et
+les accès indiqués sur la carte. Les personnes qui ont accès au parent pourront
+lire le compte rendu dès sa création.
+
+Dans la carte, choisissez le fichier SRT ou VTT de la réunion. Faites défiler le
+document proposé jusqu'à la fin. Par exemple, si la dernière ligne autorise Zoé
+à recevoir le compte rendu entier, saisissez `01:36` dans **Début du passage**
+du [cas Littoral](relecture-reunion.md). Seul un extrait est prévu pour Zoé après
+validation. Fermez la fenêtre, choisissez **Refuser** et confirmez. Demandez la
+correction dans le même fil, puis vérifiez de nouveau le texte et le parent.
+
+La comparaison ne crée rien dans Docs. Si elle n'est pas proposée, par exemple
+pour un dépôt à la racine, relisez la pièce jointe dans le fil avant de décider.
+
 ### Vérifier les destinataires et le texte avant diffusion
 
 Depuis la carte de validation dans le fil, vous pouvez comparer les destinataires

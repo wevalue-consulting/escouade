@@ -529,7 +529,7 @@ export const TranscriptionsDuFil = createContext<
 
 type Lignes = readonly { label: string; value: string }[];
 
-function LignesDuCourriel({ lignes }: { lignes: Lignes }) {
+function LignesDeLaCarte({ lignes }: { lignes: Lignes }) {
   return (
     <dl className="space-y-1">
       {lignes.map(({ label, value }) => (
@@ -550,7 +550,7 @@ export function RelireTranscription({
   reponse,
   diffusion,
 }: TranscriptionJointe & {
-  diffusion?: { adresses: Lignes; envoi?: Lignes };
+  diffusion?: { adresses: Lignes; envoi?: Lignes } | { document: Lignes };
   reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
@@ -559,6 +559,8 @@ export function RelireTranscription({
   const champ = useRef<HTMLInputElement>(null);
   if (!useSessionView()) return null;
   const reperes = reponse === undefined ? undefined : reperesCites(reponse);
+  const docs = diffusion && "document" in diffusion;
+  const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
       {diffusion ? (
@@ -635,7 +637,7 @@ export function RelireTranscription({
       )}
       <DialogContent
         className="max-w-xl"
-        initialFocus={debut ? titre : diffusion ? champ : undefined}
+        initialFocus={debut || docs ? titre : diffusion ? champ : undefined}
       >
         <DialogHeader>
           <DialogTitle
@@ -648,15 +650,20 @@ export function RelireTranscription({
           </DialogTitle>
           {diffusion ? (
             <DialogDescription>
-              {diffusion.envoi
+              {docs
                 ? t(
-                    "Vérifiez les décisions et les destinataires. En cas d'erreur, refusez l'envoi puis demandez la correction dans le fil.",
-                    "Check the decisions and recipients. If anything is wrong, decline the send request and ask for a correction in the chat.",
+                    "Comparez le document à la transcription. En cas d'erreur, refusez la création puis demandez une correction dans le fil.",
+                    "Compare the document with the transcript. If anything is wrong, decline the creation request and ask for a correction in the chat.",
                   )
-                : t(
-                    "Comparez les adresses du brouillon avec les consignes de diffusion.",
-                    "Check the draft addresses against the distribution instructions.",
-                  )}
+                : envoi
+                  ? t(
+                      "Vérifiez les décisions et les destinataires. En cas d'erreur, refusez l'envoi puis demandez la correction dans le fil.",
+                      "Check the decisions and recipients. If anything is wrong, decline the send request and ask for a correction in the chat.",
+                    )
+                  : t(
+                      "Comparez les adresses du brouillon avec les consignes de diffusion.",
+                      "Check the draft addresses against the distribution instructions.",
+                    )}
             </DialogDescription>
           ) : (
             <DialogDescription>
@@ -670,19 +677,23 @@ export function RelireTranscription({
         {diffusion && (
           <section
             aria-label={
-              diffusion.envoi
-                ? t("Adresses de l'envoi", "Email addresses")
-                : t("Adresses du brouillon", "Draft addresses")
+              docs
+                ? t("Document à créer dans Docs", "Document to create in Docs")
+                : envoi
+                  ? t("Adresses de l'envoi", "Email addresses")
+                  : t("Adresses du brouillon", "Draft addresses")
             }
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: la liste des adresses peut défiler au clavier.
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: les détails de la carte peuvent défiler au clavier.
             tabIndex={0}
             className="max-h-[18svh] shrink-0 overflow-y-auto rounded-md bg-muted px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <LignesDuCourriel lignes={diffusion.adresses} />
+            <LignesDeLaCarte
+              lignes={docs ? diffusion.document : diffusion.adresses}
+            />
           </section>
         )}
         <DialogBody>
-          {diffusion?.envoi && (
+          {envoi && (
             <details className="shrink-0">
               <summary className="cursor-pointer py-1 text-link underline underline-offset-4">
                 {t("Relire le courriel", "Review email")}
@@ -693,7 +704,7 @@ export function RelireTranscription({
                 tabIndex={0}
                 className="max-h-[16svh] overflow-y-auto rounded-md bg-muted px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <LignesDuCourriel lignes={diffusion.envoi} />
+                <LignesDeLaCarte lignes={envoi} />
               </section>
             </details>
           )}

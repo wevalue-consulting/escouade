@@ -458,19 +458,36 @@ function EventReview({ request }: { request: ApprovalRequest }) {
   );
 }
 
-// #1052. Seule la boîte de validations fournit le courriel à comparer.
+const creationDocs = "lasuite-docs/create_document";
+
+// #1052, #1297. Seule la boîte de validations fournit le texte à comparer.
 // Les arguments de l'appel du modèle ne font pas foi.
-function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
-  const pieces = useContext(TranscriptionsDuFil);
+function texteAComparer(action: ApprovalRequest["action"]) {
   const { args, toolRef } = action;
-  if (
-    !pieces?.length ||
-    !args ||
-    typeof args !== "object" ||
-    Array.isArray(args)
-  )
-    return null;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const champs = new Map(Object.entries(args));
+  if (toolRef === creationDocs) {
+    // Le serveur fournit ce lien uniquement après vérification du parent.
+    const parent = champs.get("parentId");
+    const url = action.suiteDestinationUrl;
+    const cles = ["parentTitle", "parentAccess", "title", "content"];
+    if (
+      action.scope !== "lasuite-docs" ||
+      action.effect !== "write" ||
+      typeof parent !== "string" ||
+      !parent.trim() ||
+      typeof url !== "string" ||
+      !/^https?:\/\//.test(url) ||
+      !url.endsWith(`/${parent.trim().toLowerCase()}/`) ||
+      champs.size !== cles.length + 1 ||
+      cles.some((cle) => {
+        const valeur = champs.get(cle);
+        return typeof valeur !== "string" || !valeur.trim();
+      })
+    )
+      return null;
+    return { document: approvalDetails(args, toolRef) };
+  }
   const to = champs.get("to");
   const cc = champs.get("cc");
   // Les destinataires d'une réponse viennent du message d'origine.
@@ -505,7 +522,7 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
       ))
   )
     return null;
-  const diffusion = {
+  return {
     adresses: withMailSender(
       approvalDetails({ to, cc }, toolRef),
       toolRef,
@@ -516,13 +533,25 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
         ? approvalDetails({ subject, body }, toolRef)
         : undefined,
   };
+}
+
+function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
+  const pieces = useContext(TranscriptionsDuFil);
+  if (!pieces?.length) return null;
+  const diffusion = texteAComparer(action);
+  if (!diffusion) return null;
   return (
     <div className="space-y-1 px-4 pb-3 text-sm">
       <p>
-        {t(
-          "Comparer les destinataires avec une transcription du fil",
-          "Compare recipients with a transcript in this conversation",
-        )}
+        {diffusion.document
+          ? t(
+              "Comparer le document avec une transcription du fil",
+              "Compare the document with a transcript in this conversation",
+            )
+          : t(
+              "Comparer les destinataires avec une transcription du fil",
+              "Compare recipients with a transcript in this conversation",
+            )}
       </p>
       <div className="flex flex-wrap gap-2">
         {pieces.map(({ source, nom }, index) => (
@@ -805,7 +834,8 @@ export function InlineApproval({
                 ) : toolCallId &&
                   !approvalId &&
                   (isMailDraft(request.action.toolRef) ||
-                    request.action.toolRef === SEND_MAIL) &&
+                    request.action.toolRef === SEND_MAIL ||
+                    request.action.toolRef === creationDocs) &&
                   scope?.tools.get(toolCallId) ===
                     `mcp__${request.action.toolRef.replace("/", "__")}` ? (
                   <ComparerDiffusion key={request.id} action={request.action} />
