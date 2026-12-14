@@ -162,10 +162,15 @@ describe("naming a tool call", () => {
 
   test("a multi-token server the label does not name is kept as detail", () => {
     // "Search files" does not say "google" or "drive" anywhere, so the server still belongs on
-    // screen. This is what proves the check was tightened rather than deleted.
+    // screen. This is what proves the check was tightened rather than deleted. Escouade (#1390) : une
+    // application du catalogue y est nommée comme l'administration la nomme, pas par sa clé.
     expect(readToolName("mcp__google-drive__search_files")).toEqual({
       label: "Search files",
-      detail: "google-drive",
+      detail: "Google Drive",
+    });
+    expect(readToolName("mcp__box-files__search_items")).toEqual({
+      label: "Search items",
+      detail: "box-files",
     });
   });
 
