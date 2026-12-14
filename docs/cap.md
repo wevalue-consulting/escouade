@@ -44,6 +44,9 @@ Un **pari** est un besoin à l'horizon « Maintenant ». Il y en a trois :
 | #1059 · Traitement par lot | Un essai sur des documents réels : vingt fichiers modifiés, copies contrôlées, originaux intacts. |
 | #1348 · Un décideur public comprend en cinq minutes ce que fait Escouade | Un scénario de cinq minutes, rejouable, sur un modèle souverain : les données ouvertes de l'État, la sortie de réunion, et un accueil réduit à l'Assistant général et à deux ou trois collègues IA nommés. |
 
+En tête de la file : le paquet par défaut aligné sur le site (#1346) et l'Assistant général pour le
+travail courant (#1347), décision D12 du journal.
+
 À l'horizon « Ensuite » : avant la réunion (#1053), conversion (#1056), gardien de l'information
 (#1057), coordination (#1058), veille (#1060), l'agent démarre sans aide (#1349), l'agent se connecte
 avec son compte de l'État (#1350), le RSSI accepte la mise en service (#1351), l'exploitant ouvre une
@@ -57,8 +60,6 @@ instance en une semaine (#1352), les données d'un service restent dans son serv
   l'homologation (#12), le cloisonnement au-delà de l'existant, les specs 24 à 26, le bac à sable
   public, les têtes vivantes, et les cartes du palier D. D'ici l'arbitrage, ces cartes gardent leur
   horizon et le travail en cours sur elles continue.
-- **Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant** (proposé
-  par Yacine le 14 décembre 2026, journal, A2) : #1346 et #1347 en tête du Project. Félix confirme.
 
 ## Ensuite
 

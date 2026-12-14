@@ -45,13 +45,6 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Remplace** : « Rien n'est gelé » (cap du 7 décembre 2026, consigne privée de la session de pilotage).
 - **État** : à arbitrer
 
-### 2026-12-14 · A2 · Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant
-- **Qui** : Yacine, à confirmer par Félix · **Source** : #1346 et #1347 (14 décembre 2026)
-- **Décision** : proposition : le paquet par défaut présente les collègues IA du site, avec un Accueil, sans Chef d'équipe (#1346) ; l'Assistant général fait le travail courant : comptes rendus, agenda, réunions, courriels, relances, sans un collègue IA par tâche (#1347). Le bloc passe en tête du Project. #1346 sert « Un décideur public comprend Escouade en cinq minutes » (#1348), #1347 sert « Après la réunion » (#1052) : les deux sont déjà à l'horizon « Maintenant ».
-- **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
-- **Remplace** : le Chef d'équipe en tête du paquet par défaut.
-- **État** : à arbitrer. Yacine l'a posée sous la règle « Exception » de `CLAUDE.md`, que D1 remplace : Félix confirme le bloc.
-
 ## Décisions
 
 ### 2026-12-14 · D1 · Les décisions se prennent par tous et s'écrivent ici
@@ -129,4 +122,11 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Décision** : treize besoins. À l'horizon « Maintenant » : « Après la réunion » (#1052), « Traitement par lot » (#1059), « Un décideur public comprend en cinq minutes ce que fait Escouade » (#1348). À l'horizon « Ensuite » : « Avant la réunion » (#1053), « Conversion » (#1056), « Gardien de l'information » (#1057), « Coordination » (#1058), « Veille » (#1060), « L'agent démarre sans aide » (#1349), « L'agent se connecte avec son compte de l'État » (#1350), « Le RSSI accepte la mise en service » (#1351), « L'exploitant ouvre une instance en une semaine » (#1352), « Les données d'un service restent dans son service » (#1353). #1043 est fermée : ses parcours sont devenus des besoins. Le bac à sable public (#1355) sert « L'agent démarre sans aide » (#1349) : il vient après les paris.
 - **Pourquoi** : partir des personnes qui se servent d'Escouade, et de celles qui décident de sa mise en service.
 - **Remplace** : #1043, « réussir sept parcours métier ».
+- **État** : en vigueur
+
+### 2026-12-14 · D12 · Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant
+- **Qui** : Yacine, confirmée par Félix · **Source** : #1346 et #1347 (14 décembre 2026)
+- **Décision** : le paquet par défaut présente les collègues IA du site, avec un Accueil, sans Chef d'équipe (#1346) ; l'Assistant général fait le travail courant : comptes rendus, agenda, réunions, courriels, relances, sans un collègue IA par tâche (#1347). Les deux passent en tête du Project, devant le reste de la file. #1346 sert « Un décideur public comprend Escouade en cinq minutes » (#1348), #1347 sert « Après la réunion » (#1052).
+- **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
+- **Remplace** : le Chef d'équipe en tête du paquet par défaut.
 - **État** : en vigueur
