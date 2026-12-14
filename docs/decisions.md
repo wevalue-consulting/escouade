@@ -125,8 +125,8 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **État** : en vigueur
 
 ### 2026-12-14 · D12 · Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant
-- **Qui** : Yacine, confirmée par Félix · **Source** : #1346 et #1347 (14 décembre 2026)
+- **Qui** : Yacine, confirmée par Félix · **Source** : #1346 et #1347 (14 décembre 2026) ; confirmation de Félix dans sa session de pilotage, le 14 décembre 2026 vers 18 h 20 UTC
 - **Décision** : le paquet par défaut présente les collègues IA du site, avec un Accueil, sans Chef d'équipe (#1346) ; l'Assistant général fait le travail courant : comptes rendus, agenda, réunions, courriels, relances, sans un collègue IA par tâche (#1347). Les deux passent en tête du Project, devant le reste de la file. #1346 sert « Un décideur public comprend Escouade en cinq minutes » (#1348), #1347 sert « Après la réunion » (#1052).
 - **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
-- **Remplace** : le Chef d'équipe en tête du paquet par défaut.
+- **Remplace** : le Chef d'équipe en tête du paquet par défaut ; et, en partie, D7 : #873 et #874 passent juste derrière #1346 et #1347, sans changer leur ordre entre elles ni le reste de D7.
 - **État** : en vigueur
