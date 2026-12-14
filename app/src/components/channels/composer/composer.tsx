@@ -180,6 +180,8 @@ export type ComposerProps = {
    */
   editorClassName?: string;
   compact?: boolean;
+  /** Accès clavier juste après le champ de saisie du fil. */
+  afterInput?: ReactNode;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
@@ -433,6 +435,7 @@ export function Composer({
   className,
   editorClassName,
   compact = false,
+  afterInput,
   voiceCall,
   modelPicker,
   agents = [],
@@ -1962,6 +1965,7 @@ export function Composer({
                 value={value}
               />
             </div>
+            {afterInput}
             <div className="mt-2 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (

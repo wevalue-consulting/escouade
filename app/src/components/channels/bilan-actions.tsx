@@ -122,10 +122,14 @@ export function retrouverCarte(view: HTMLElement | null, id: string) {
 }
 
 export function BilanActions({
+  panneauRef,
+  onRead,
   threadId,
   steps,
   onJump,
 }: {
+  panneauRef?: React.Ref<HTMLDetailsElement> | undefined;
+  onRead: () => void;
   threadId: string;
   steps: readonly { step: Step; index: number }[];
   onJump: (id: string, index: number) => void;
@@ -171,8 +175,11 @@ export function BilanActions({
   });
   if (!lines.length) return null;
   return (
-    <details className="my-2 min-w-0 text-sm">
-      <summary className="cursor-pointer py-2 font-medium">
+    <details ref={panneauRef} className="my-2 min-w-0 text-sm">
+      <summary
+        className="scroll-mt-2 cursor-pointer rounded-sm py-2 font-medium focus-visible:outline-2 focus-visible:outline-ring"
+        onFocusCapture={onRead}
+      >
         {t("Bilan des actions", "Action summary")} ({lines.length})
       </summary>
       <p className="text-muted-foreground">
