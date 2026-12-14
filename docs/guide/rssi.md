@@ -2053,9 +2053,10 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   la copie est suspendue. La décision ne lit que la copie que la source a gardée à sa lecture
   (droits figés, octets recopiés) : modifier ensuite l'objet rendu, même en profondeur, n'y change
   rien. Une copie permise rend avec elle une copie neuve des octets vérifiés : c'est sur eux, et non
-  sur l'objet rendu, que le lot préparera sa copie. Une source recopiée ou mêlée (les droits d'un fichier, le contenu d'un autre) n'est pas
-  reconnue : la copie est suspendue, et `droits-source.test.ts` refuse tout autre module du serveur
-  qui fabriquerait une source, même sous un autre nom.
+  sur l'objet rendu, que le lot préparera sa copie. Une source recopiée ou mêlée (les droits d'un
+  fichier, le contenu d'un autre) n'est pas reconnue : la copie est suspendue, et
+  `droits-source.test.ts` refuse tout autre module du serveur qui fabriquerait une source, même sous
+  un autre nom.
   « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.

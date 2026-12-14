@@ -539,10 +539,35 @@ describe("le contenu de Fichiers : bornes et adresse", () => {
     expect(fake.elsewhereRequests.length).toBe(ailleurs);
   });
 
-  test("une adresse du contenu hors de la route de Fichiers n'est pas appelée", async () => {
-    fake.contentOn("http://ailleurs.invalid");
+  test("une adresse du contenu sur une autre origine n'est pas appelée, et le jeton n'y part pas", async () => {
+    // Un serveur qui répond : appelé, il garderait la requête.
+    fake.contentOn(fake.elsewhereOrigin);
+    const ailleurs = fake.elsewhereRequests.length;
     const avant = fake.requests.length;
     const lue = await lireSourceFichiers(alice(), PETIT, environment);
+    expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
+    expect(fake.elsewhereRequests.length).toBe(ailleurs);
+    expect(fake.requests.slice(avant).map((requete) => requete.path)).toEqual([
+      `/external_api/v1.0/items/${PETIT}/`,
+    ]);
+  });
+
+  test("une adresse du contenu qui nomme un autre élément de Fichiers n'est pas suivie", async () => {
+    // L'élément PETIT, modifiable, annonce comme contenu celui de GROS : sur la bonne origine, mais
+    // pas le sien. Suivie, elle donnerait les droits de l'un avec le contenu de l'autre.
+    fake.refuseWith({
+      status: 200,
+      body: {
+        id: PETIT,
+        type: "file",
+        abilities: { update: true },
+        url: `${new URL(fake.driveApiUrl).origin}/media/item/${GROS}/gros.docx`,
+      },
+    });
+    const avant = fake.requests.length;
+    const lue = await lireSourceFichiers(alice(), PETIT, environment);
+    fake.refuseWith(null);
+    expect(lue.droits.etat).toBe("modifiable");
     expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
     expect(fake.requests.slice(avant).map((requete) => requete.path)).toEqual([
       `/external_api/v1.0/items/${PETIT}/`,

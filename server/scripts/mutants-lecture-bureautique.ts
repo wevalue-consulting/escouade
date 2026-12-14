@@ -1066,6 +1066,22 @@ const MUTANTS: Mutant[] = [
     to: "        ? source.contenu.ok\n          ? source.contenu.octets\n          : null\n        : null,",
     suites: [DROITS_SOURCE_SUITE],
   },
+  {
+    name: "Fichiers télécharge le contenu à toute adresse que l'élément annonce",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: "  const target = contentUrlAdmitted(url, origin, id);",
+    to: '  const target = typeof url === "string" && URL.canParse(url) ? new URL(url) : null;',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "Fichiers ne vérifie que l'origine de l'adresse du contenu, pas qu'elle nomme cet élément",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: "  const target = contentUrlAdmitted(url, origin, id);",
+    to: '  const target = typeof url === "string" && URL.canParse(url) && new URL(url).origin === origin ? new URL(url) : null;',
+    suites: [DROITS_SOURCE_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, {
