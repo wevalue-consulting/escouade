@@ -2264,17 +2264,34 @@ async function accesPourAppel(personne: string): Promise<AccesMessagerie> {
   return acces;
 }
 
+// #1286. La carte est en texte brut. Nodemailer encode le domaine
+// internationalisé dans l'enveloppe et l'en-tête From. Ne jamais modifier
+// la partie locale ni accepter un domaine transformé sans retour possible.
+function expediteurEffectif(adresse: string): string | undefined {
+  const nue = adresseNue(adresse);
+  if (
+    !nue ||
+    nue.adresse !== adresse ||
+    cleanText(adresse) !== adresse ||
+    hidesSecret(adresse)
+  )
+    return;
+  const at = adresse.lastIndexOf("@");
+  const domaine = adresse.slice(at + 1).toLowerCase();
+  if (domaine !== nue.domaine && domainToUnicode(nue.domaine) !== domaine)
+    return;
+  const { from } = new MailComposer({ from: adresse }).compile().getEnvelope();
+  if (from === adresse.slice(0, at + 1) + nue.domaine && !hidesSecret(from))
+    return from;
+}
+
 // #1286. Une seule donnée sort du coffre pour la carte privée. L'accès
 // lui-même reste dans le transport et sera relu pour l'écriture.
 export async function expediteurPourCarte(personne: string): Promise<string> {
   try {
     const { adresse } = await accesPourAppel(personne);
-    if (
-      adresseLue(adresse) === adresse &&
-      adresseNue(adresse)?.adresse === adresse &&
-      !hidesSecret(adresse)
-    )
-      return adresse;
+    const from = expediteurEffectif(adresse);
+    if (from) return from;
   } catch (error) {
     if (error instanceof Arret)
       throw new PluginRefusedError(error.message, null);
@@ -2317,7 +2334,7 @@ export async function callTool(
     // Même objet que celui utilisé pour le From, avant toute ouverture réseau.
     if (
       connection.mailSender !== undefined &&
-      connection.mailSender !== acces.adresse
+      connection.mailSender !== expediteurEffectif(acces.adresse)
     )
       return refuser(
         "L'adresse d'expédition a changé. Rien n'a été enregistré ni envoyé. Demandez une nouvelle proposition.",

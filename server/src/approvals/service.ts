@@ -721,15 +721,26 @@ export function createApprovalService(
               ...(evaluated?.closed ? { closed: true } : {}),
             }
           : evaluated;
-      if (outcome) {
-        if (outcome.behaviour === "allow") return;
-      } else if (
-        candidate.effect === "read" ||
-        trustedRead ||
-        !(await store.enabled(candidate.actorId))
-      )
-        return;
-      const { ownConnectionRead: _trust, ...asked } = candidate;
+      // #1286. Après un changement de règle, ce même appel de brouillon
+      // reste soumis à sa décision et à son résultat. Un nouvel appel
+      // conserve la politique courante.
+      const {
+        ownConnectionRead: _trust,
+        existingMailDraft,
+        ...asked
+      } = candidate;
+      if (
+        !(existingMailDraft && candidate.toolRef === "messagerie/create_draft")
+      ) {
+        if (outcome) {
+          if (outcome.behaviour === "allow") return;
+        } else if (
+          candidate.effect === "read" ||
+          trustedRead ||
+          !(await store.enabled(candidate.actorId))
+        )
+          return;
+      }
       const action: ApprovalAction = {
         ...approvalAction(asked),
         ...(demandeDuPoste ? { demandeDuPoste: true } : {}),

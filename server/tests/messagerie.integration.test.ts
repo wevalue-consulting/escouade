@@ -2657,23 +2657,30 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
     const turn = inConversation("send_mail", ENVOI);
     const run = () => callIn(turn, bertrandId);
     await expect(run()).rejects.toThrow("Aucun accès");
-    const sender = `secre\u200Btariat@${DOMAINE}`;
-    await poserAccesMessagerie(vault, bertrandId, {
-      identifiant: IDENTIFIANT,
-      motDePasse: MOT_DE_PASSE,
-      adresse: sender,
-    });
-    try {
-      await expect(run()).rejects.toThrow("pas vérifiable");
-      expect(
-        (await approvals.list(bertrandId)).some(
-          (row) => row.action.toolCallId === turn.toolCallId,
-        ),
-      ).toBe(false);
-      expect(JSON.stringify(await trail())).not.toContain(sender);
-      expect(messagerie.connexionsSmtp()).toBe(before);
-    } finally {
-      await retirerAccesMessagerie(vault, bertrandId);
+    for (const sender of [
+      `secre\u200Btariat@${DOMAINE}`,
+      "seance@école。example",
+      "seance@école.example/ailleurs",
+      "seance@école\u202E.example",
+      "token=abc@ministere.test",
+    ]) {
+      await poserAccesMessagerie(vault, bertrandId, {
+        identifiant: IDENTIFIANT,
+        motDePasse: MOT_DE_PASSE,
+        adresse: sender,
+      });
+      try {
+        await expect(run()).rejects.toThrow("pas vérifiable");
+        expect(
+          (await approvals.list(bertrandId)).some(
+            (row) => row.action.toolCallId === turn.toolCallId,
+          ),
+        ).toBe(false);
+        expect(JSON.stringify(await trail())).not.toContain(sender);
+        expect(messagerie.connexionsSmtp()).toBe(before);
+      } finally {
+        await retirerAccesMessagerie(vault, bertrandId);
+      }
     }
   });
 
@@ -2886,14 +2893,48 @@ describe("le reçu SMTP après validation (#1241)", () => {
     spendOneTimeConsent: async () => {},
   });
 
+  test("#1286 · désactiver la vigilance ne réactive pas un brouillon déjà soumis", async () => {
+    const turn = inConversation("create_draft", ENVOI);
+    const change = (adresse: string) =>
+      poserAccesMessagerie(vault, aliceId, {
+        identifiant: IDENTIFIANT,
+        motDePasse: MOT_DE_PASSE,
+        adresse,
+      });
+    const before = messagerie.authentificationsImap();
+    await service.setPreferences(aliceId, { enabled: true });
+    try {
+      expect((await settled(callIn(turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [card] = await cardsFor(turn);
+      if (!card) throw new Error("carte attendue");
+      await service.decide(aliceId, card.id, "allow_once");
+      await service.setPreferences(aliceId, { enabled: false });
+      await change(`autre@${DOMAINE}`);
+      await expect(callIn(turn)).rejects.toThrow("expédition a changé");
+      expect((await approvals.get(aliceId, card.id)).status).toBe("completed");
+      await change(IDENTIFIANT);
+      await expect(callIn(turn)).rejects.toThrow("expédition a changé");
+      await resumeOnce(card.id);
+      expect(messagerie.authentificationsImap()).toBe(before);
+      const other = inConversation("create_draft", ENVOI);
+      expect((await callIn(other)).text).toContain("Draft saved");
+      expect(await cardsFor(other)).toHaveLength(0);
+    } finally {
+      await service.setPreferences(aliceId, { enabled: false });
+      await change(IDENTIFIANT);
+    }
+  });
+
   // #1286. L'identifiant de connexion n'est pas nécessairement l'expéditeur.
-  for (const path of [
-    "envoi",
-    "rotation en reprise",
-    "rotation directe",
+  for (const [path, sender, envelope] of [
+    ["envoi", `r&d@${DOMAINE}`, `r&d@${DOMAINE}`],
+    ["envoi", adresseUnicode, adresseAscii],
+    ["rotation en reprise", adresseUnicode, adresseAscii],
+    ["rotation directe", `seance@${DOMAINE}`, `seance@${DOMAINE}`],
   ] as const) {
-    test(`#1286 · ${path} avec un expéditeur distinct du compte`, async () => {
-      const sender = `seance@${DOMAINE}`;
+    test(`#1286 · ${path} avec l'expéditeur ${sender} distinct du compte`, async () => {
       const change = (adresse: string) =>
         poserAccesMessagerie(vault, bertrandId, {
           identifiant: IDENTIFIANT,
@@ -2915,7 +2956,7 @@ describe("le reçu SMTP après validation (#1241)", () => {
           );
         const pending = await card();
         if (!pending) throw new Error("carte attendue");
-        expect(pending.action.mailSender).toBe(sender);
+        expect(pending.action.mailSender).toBe(envelope);
         expect(pending.action.args).toEqual(ENVOI);
         expect(JSON.stringify(pending)).not.toContain(IDENTIFIANT);
         expect(JSON.stringify(pending)).not.toContain(MOT_DE_PASSE);
@@ -2955,7 +2996,10 @@ describe("le reçu SMTP après validation (#1241)", () => {
         if (sent) {
           const message = messagerie.recus.at(-1);
           expect(message?.utilisateur).toBe(IDENTIFIANT);
+          // smtp-server et mailparser décodent le domaine. L'en-tête brut
+          // doit, lui, porter l'adresse exacte de la carte.
           expect(message?.de).toBe(sender);
+          expect(message?.brut).toContain(`From: ${envelope}\r\n`);
           expect((await simpleParser(message?.brut ?? "")).from?.text).toBe(
             sender,
           );

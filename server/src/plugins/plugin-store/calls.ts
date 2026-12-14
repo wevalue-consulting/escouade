@@ -1517,6 +1517,7 @@ export function callMethods(context: StoreContext) {
       // nouvelle boîte. Lors d'une reprise ou d'un rejeu direct, garder la
       // valeur initiale pour la porte et vérifier le coffre au transport.
       let mailSender: string | undefined;
+      let existingMailDraft = false;
       if (
         access.transport === "messagerie" &&
         usesMailSender(input.ref) &&
@@ -1547,6 +1548,7 @@ export function callMethods(context: StoreContext) {
               "Cette ancienne demande ne précise pas l'expéditeur. Demandez une nouvelle proposition.",
               null,
             );
+          existingMailDraft = Boolean(previous && toolName === "create_draft");
           mailSender =
             previous?.sender ?? (await expediteurPourCarte(input.actorId));
         } catch (error) {
@@ -1558,6 +1560,7 @@ export function callMethods(context: StoreContext) {
         .approvalGate?.({
           ...gateCandidate,
           ...(mailSender ? { mailSender } : {}),
+          ...(existingMailDraft ? { existingMailDraft: true as const } : {}),
           continuation: currentApprovalContext(),
           declined: refusedRow("person_declined", DECLINED_BY_PERSON),
         })
