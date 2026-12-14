@@ -153,10 +153,15 @@ describe("#1292. Ce que la demande du bouton fait rapporter", () => {
       expect(request).toMatch(/repère horaire|timestamp/);
   });
   test("la demande mesurée sur le modèle du pilote est celle du bouton, mot pour mot", () => {
-    // Série PJ-C du 14 décembre 2026 (issue #1292). Changer la demande
-    // demande une nouvelle mesure sur ce modèle, puis cette empreinte.
+    // Série PJ-C du 14 décembre 2026, sur la demande française :
+    // https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907
+    // Changer la demande demande une nouvelle mesure sur ce modèle, puis
+    // cette empreinte. La demande anglaise suit en miroir, sans mesure.
     expect(sha256(MINUTES_REQUEST_FR)).toBe(
       "cafc1ede41fdb1bbd5c599935ed637c90403f00c980fd379b3b778e430f85424",
+    );
+    expect(sha256(MINUTES_REQUEST_EN)).toBe(
+      "76316ff4df1da7c025f7298e6eaac37f69e1086b3760d4878457bcf3caa01f3a",
     );
   });
   test("les demandes d'avant restent reconnues, et elles seules", () => {

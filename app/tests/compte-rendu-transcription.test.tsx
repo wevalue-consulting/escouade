@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { MINUTES_REQUEST_FR } from "@openbot/shared/meeting-minutes";
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "@/components/channels/composer";
@@ -81,4 +82,17 @@ test("un texte en cours ou une autre pièce laisse la saisie ordinaire intacte",
   expect(view.getByRole("button", suggestion)).toBeTruthy();
   view.rerender(<Composer />);
   expect(view.queryByRole("button", suggestion)).toBeNull();
+});
+
+// #1292. Le serveur reconnaît la demande au caractère près : guillemets,
+// apostrophe et espaces doivent arriver tels que le bouton les insère.
+test("la demande insérée puis envoyée sans retouche arrive mot pour mot", async () => {
+  const file = attachment("comité.vtt", "text/vtt");
+  const submit = mock((_draft: ComposerDraft) => {});
+  const view = render(<Composer compact firstFile={file} onSubmit={submit} />);
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", suggestion));
+  await user.keyboard("{Enter}");
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0]?.[0].text).toBe(MINUTES_REQUEST_FR);
 });
