@@ -922,7 +922,7 @@ for (const groupe of [false, true]) {
           name: fr ? "Ouvrir dans Outlook" : "Open in Outlook",
         });
         expect(link.getAttribute("href")).toBe(
-          "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D",
+          "https://outlook.office365.com/owa/?itemid=AAMkAA%3D%3D&exvsurl=1&path=/calendar/item",
         );
         expect(link.getAttribute("target")).toBe("_blank");
         expect(link.getAttribute("rel")).toBe("noopener noreferrer");

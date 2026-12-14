@@ -2997,7 +2997,8 @@ test("#1326, le reçu privé arrive avant la réponse du collègue dans le fil e
   await updateInbox([confirmation]);
   await view.findByText("Agenda Microsoft · Événement créé");
   expect(view.getByText("Événement créé.")).toBeTruthy();
-  const url = "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D";
+  const url =
+    "https://outlook.office365.com/owa/?itemid=AAMkAA%3D%3D&exvsurl=1&path=/calendar/item";
   expect(view.getByRole("link", lien).getAttribute("href")).toBe(url);
   await updateInbox([{ ...confirmation, status: "completed" }]);
   view.rerender(conversation([piece, ...appel(demande, "Event created.")]));
