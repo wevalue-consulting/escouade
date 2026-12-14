@@ -1209,7 +1209,8 @@ test.each(["messagerie", "microsoft-365"])(
       }
       const [receipt] = (await service().inbox("owner")).requests;
       expect(receipt?.status).toBe("completed");
-      expect(receipt?.result?.draftSaved).toBe(saved ? true : undefined);
+      if (saved) expect(receipt?.result).toHaveProperty("draftSaved", true);
+      else expect(receipt?.result).not.toHaveProperty("draftSaved");
       expect(receipt?.action.linksToDocs).toBe(
         link && saved ? true : undefined,
       );
