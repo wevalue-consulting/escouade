@@ -159,7 +159,7 @@ bun scripts/equipe.ts fusionner <PR>   # fusionne, seulement si verifier dit oui
 
 La branche distante est supprimée à la fusion (réglage du dépôt). La session retire ensuite son worktree et sa branche locale.
 
-**La file de la CI.** Elle sature au-delà de huit passages à la fois. Avant chaque push, `bun scripts/equipe.ts ci-libre` : s'il répond « attendre », la session attend, et regroupe ses corrections en un seul push. Le passage de `main` après une fusion compte aussi.
+**La file de la CI.** Avant chaque push, `bun scripts/equipe.ts ci-libre`. Il répond « attendre » quand un job de la CI attend une place chez GitHub depuis plus de 2 min : la CI est pleine (60 jobs simultanés au plan Team, depuis le 14/12/2026). La session attend alors, et regroupe ses corrections en un seul push. Le passage de `main` après une fusion compte aussi ; un passage créé depuis plus de 6 h ne compte pas.
 
 **L'ordre de fusion.** La première PR prête fusionne la première. Si une autre fusion la met en conflit, l'autrice fusionne `main` dans sa branche, sans rebase, attend la CI, puis demande une revue courte de la nouvelle tête au relecteur (un diff de la fusion suffit). Une revue ne vaut que pour la tête qu'elle nomme.
 
