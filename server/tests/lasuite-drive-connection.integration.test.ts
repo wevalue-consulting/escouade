@@ -964,24 +964,47 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       expect(
         fake.requests.slice(before).filter((r) => r.method === "POST"),
       ).toHaveLength(1);
-      fake.items.delete(reserved.id);
     } finally {
       fake.storageRefusesWith(null);
     }
 
-    // Le stockage rétabli, une nouvelle demande, validée de nouveau, dépose une seule copie.
-    const nouvelle = inConversation("upload_file", args);
-    const suspended = await settled(callIn(aliceId, nouvelle));
-    expect(suspended.error).toBeInstanceOf(HeadlessToolSuspension);
-    await approveOnce(aliceId, nouvelle.toolCallId, executeApproved);
-    const files = uploaded().filter((item) => item.title === filename);
-    expect(files).toHaveLength(1);
-    expect(files[0]?.parentId).toBe(SHARED_FOLDER);
-    expect(new TextDecoder().decode(files[0]?.content as Uint8Array)).toBe(
-      args.content,
-    );
-    expect(fake.storageRequests).toHaveLength(storage + 2);
-    if (files[0]) fake.items.delete(files[0].id);
+    /*
+     * Le stockage rétabli, une nouvelle demande, validée de nouveau, dépose une seule copie.
+     * L'entrée en attente reste chez Fichiers : hors des listes, elle ne bloque pas le contrôle
+     * du doublon, mais Fichiers nomme la nouvelle copie avec le suffixe suivant.
+     */
+    const copie = "releve-stockage-plein_01.txt";
+    try {
+      const nouvelle = inConversation("upload_file", args);
+      const suspended = await settled(callIn(aliceId, nouvelle));
+      expect(suspended.error).toBeInstanceOf(HeadlessToolSuspension);
+      const recu = await approveOnce(
+        aliceId,
+        nouvelle.toolCallId,
+        executeApproved,
+      );
+      const files = uploaded().filter((item) =>
+        [filename, copie].includes(item.title),
+      );
+      expect(files.map((item) => item.title)).toEqual([copie]);
+      expect(files[0]?.parentId).toBe(SHARED_FOLDER);
+      expect(new TextDecoder().decode(files[0]?.content as Uint8Array)).toBe(
+        args.content,
+      );
+      expect(
+        [...fake.items.values()]
+          .filter((item) => item.title === filename)
+          .map((item) => item.uploadState),
+      ).toEqual(["pending"]);
+      expect((await approvals.get(aliceId, recu.id)).result?.content).toContain(
+        `Uploaded [${copie}]`,
+      );
+      expect(fake.storageRequests).toHaveLength(storage + 2);
+    } finally {
+      for (const item of [...fake.items.values()])
+        if (item.title === filename || item.title === copie)
+          fake.items.delete(item.id);
+    }
   });
 
   test("dans un dossier partagé, la carte nomme le dossier et qui le voit", async () => {

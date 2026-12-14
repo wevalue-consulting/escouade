@@ -199,6 +199,30 @@ export function startFakeLaSuiteDrive(input: {
 
   let storageOrigin = "";
   let driveOrigin = "";
+  /**
+   * #1253. Fichiers v1.2.0 (`create_child`, `manage_unique_title`) : dans un dossier, un titre déjà
+   * porté par un élément non supprimé, même en attente et absent des listes, prend le suffixe `_NN`
+   * suivant (`releve_01.txt`). Au premier niveau, le titre reste tel quel.
+   */
+  const uniqueTitle = (parentId: string | undefined, title: string) => {
+    if (!parentId) return title;
+    const siblings = [...items.values()]
+      .filter((item) => item.parentId === parentId)
+      .map((item) => item.title);
+    if (!siblings.includes(title)) return title;
+    const dot = title.lastIndexOf(".");
+    const base = dot > 0 ? title.slice(0, dot) : title;
+    const ext = dot > 0 ? title.slice(dot) : "";
+    const litteral = (text: string) =>
+      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const numbered = new RegExp(`^${litteral(base)}_(\\d+)${litteral(ext)}$`);
+    const highest = Math.max(
+      0,
+      ...siblings.map((sibling) => Number(numbered.exec(sibling)?.[1] ?? 0)),
+    );
+    return `${base}_${String(highest + 1).padStart(2, "0")}${ext}`;
+  };
+
   const summary = (item: FakeItem) => {
     const reach =
       lineage(item).find((ancestor) => ancestor.linkReach)?.linkReach ??
@@ -451,7 +475,7 @@ export function startFakeLaSuiteDrive(input: {
         const id = `00000000-0000-4000-a000-${String(minted).padStart(12, "0")}`;
         const item: FakeItem = {
           id,
-          title: asked.filename,
+          title: uniqueTitle(parent?.id, asked.filename),
           type: "file",
           readers: [owner],
           editors: [owner],
