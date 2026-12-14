@@ -134,12 +134,13 @@ describe("call_open_api : ce qui part", () => {
     const [{ adresse, init } = { adresse: new URL("https://x.invalid") }] =
       envoyes;
     expect(adresse.href).toBe(`https://${IP}/search?q=dinum&per_page=1`);
-    expect(init?.method).toBe("GET");
-    expect(init?.redirect).toBe("manual");
-    expect(init?.keepalive).toBe(false);
-    expect(init?.body).toBeUndefined();
-    expect(init?.tls?.serverName).toBe(NOM);
-    expect(new Headers(init?.headers).get("host")).toBe(NOM);
+    if (!init) throw new Error("fetch est parti sans ses options");
+    expect(init.method).toBe("GET");
+    expect(init.redirect).toBe("manual");
+    expect(init.keepalive).toBe(false);
+    expect(init.body).toBeUndefined();
+    expect(init.tls?.serverName).toBe(NOM);
+    expect(new Headers(init.headers).get("host")).toBe(NOM);
     // La fiche est relue au moment de l'appel, sur le catalogue.
     expect(envois[0]?.adresse.href).toBe(
       `https://www.data.gouv.fr/api/1/dataservices/${ID_API}/`,
