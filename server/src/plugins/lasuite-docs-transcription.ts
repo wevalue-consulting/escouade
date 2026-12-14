@@ -156,9 +156,13 @@ const NO_SPEECH = [
   "Er is geen audio-inhoud gedetecteerd in uw transcriptie.",
 ];
 
-/** Transcripts : `**{repère} · {Participant|Speaker} {n}** {texte}`. */
+/**
+ * Transcripts : `**{repère} · {Participant|Speaker} {n}** {texte}`. L'intervenant est toujours l'une
+ * des deux étiquettes du dictaphone, numérotée (revue de la PR 1321) : un programme de journée
+ * (`**09:00 · Accueil** …`) n'est pas une transcription, et ses heures sont des heures.
+ */
 const TRANSCRIPTS_TURN =
-  /^\*\*(\d{1,2}:\d{2}(?::\d{2})?)[ \t]*·[ \t]*([^*\n]+?)\*\*(?:[ \t]+([\s\S]*))?$/;
+  /^\*\*(\d{1,2}:\d{2}(?::\d{2})?)[ \t]*·[ \t]*((?:Participant|Speaker) \d+)\*\*(?:[ \t]+([\s\S]*))?$/;
 const TRANSCRIPTS_HEADING = /^#[ \t]+Transcript$/;
 
 /**
@@ -167,9 +171,12 @@ const TRANSCRIPTS_HEADING = /^#[ \t]+Transcript$/;
  * - Transcripts : le titre `# Transcript` suivi d'au moins un passage horodaté, ou deux passages
  *   horodatés si le titre a été retiré. Le titre du document ne compte pas : c'est le nom libre de
  *   l'enregistrement.
- * - Visio : un titre de transcription de Visio (ou `Transcription`, quand Meet n'avait pas l'heure),
- *   avec au moins un tour de parole ou l'avis « aucune parole ». Sous un autre titre (renommé), deux
- *   tours de parole aux étiquettes de WhisperX (`SPEAKER_00`), qui font au moins la moitié des blocs.
+ * - Visio : un titre de transcription de Visio, avec au moins un tour de parole, ou l'avis « aucune
+ *   parole » de Meet. Sous un autre titre, `Transcription` compris (Meet l'écrit quand il n'a pas
+ *   l'heure, mais une page ordinaire peut le porter : revue de la PR 1321), deux tours de parole aux
+ *   étiquettes de WhisperX (`SPEAKER_00`), qui font au moins la moitié des blocs hors des liens de
+ *   tête et de fin. Des noms seuls, sous un tel titre, ne se distinguent pas d'une page en gras : le
+ *   document se lit alors comme un document ordinaire, en entier.
  *
  * Un bloc qui n'a pas la forme d'un tour de parole (une note ajoutée dans Docs) reste un passage, sans
  * intervenant : rien du document n'est perdu.
@@ -203,31 +210,40 @@ export function transcriptOf(
   const isTurn = (block: string) => VISIO_TURN.test(block);
   const turns = blocks.filter(isTurn);
   const meeting = meetingTitleOf(title);
-  const visioTitle =
-    meeting?.kind === "transcript" || plainTitle(title) === "Transcription";
   const noSpeech = NO_SPEECH.some((notice) =>
     (blocks[0] ?? "").includes(notice),
   );
+  /*
+   * Le lien vers l'enregistrement, que Meet écrit en tête, et celui du questionnaire, en fin : hors
+   * des passages. Un seul de chaque côté, comme Meet les écrit (revue de la PR 1321) : un autre bloc
+   * de lien reste un passage, et compte dans la taille d'une partie.
+   */
+  const head = turns.length > 0 && LINK_ONLY.test(blocks[0] ?? "") ? 1 : 0;
+  const tail =
+    turns.length > 0 &&
+    blocks.length - head > 1 &&
+    LINK_ONLY.test(blocks.at(-1) ?? "")
+      ? 1
+      : 0;
+  const body = blocks.slice(head, blocks.length - tail);
   const rawTurns = turns.filter((block) =>
     RAW_SPEAKER.test(block.match(VISIO_TURN)?.[1]?.trim() ?? ""),
   ).length;
-  const recognised = visioTitle
-    ? turns.length >= 1 || noSpeech
-    : rawTurns >= 2 && turns.length * 2 >= blocks.length;
+  const recognised =
+    noSpeech ||
+    (meeting?.kind === "transcript"
+      ? turns.length >= 1
+      : rawTurns >= 2 && turns.length * 2 >= body.length);
   if (!recognised) return null;
   if (turns.length === 0)
     return { format: "visio", passages: [], links: [], noSpeech: true };
 
-  // Les liens en italique avant le premier tour de parole et après le dernier : hors des passages.
-  const first = blocks.findIndex(isTurn);
-  const last = blocks.length - 1 - [...blocks].reverse().findIndex(isTurn);
-  const links: string[] = [];
+  const links = [
+    ...blocks.slice(0, head),
+    ...blocks.slice(blocks.length - tail),
+  ];
   const passages: Passage[] = [];
-  blocks.forEach((block, index) => {
-    if ((index < first || index > last) && LINK_ONLY.test(block)) {
-      links.push(block);
-      return;
-    }
+  body.forEach((block) => {
     const turn = block.match(VISIO_TURN);
     passages.push(
       turn?.[1]
@@ -290,13 +306,18 @@ export function splitLongPassages(
 /** Le plus de caractères de passages qu'une partie montre : le reste du résultat tient à côté. */
 export const PART_CHARS = 14_000;
 
-/** Une ligne de passage, telle que le modèle la lit. */
+/**
+ * Une ligne de passage, telle que le modèle la lit : une seule ligne, ses sauts de ligne en blancs
+ * (revue de la PR 1321). Un bloc écrit dans Docs sur plusieurs lignes ne fait donc jamais une
+ * ligne qui commencerait par `[n]` et passerait pour un autre passage.
+ */
 function passageLine(passage: Passage, number: number): string {
   const who = passage.speaker ?? "(no speaker: text of the document)";
   const at = passage.time ? `${passage.time} · ` : "";
   const from = passage.continuesFrom ? ` (continued from [${number - 1}])` : "";
   const into = passage.continuesInto ? ` (continued in [${number + 1}])` : "";
-  return `[${number}] ${at}${who}${from}: ${passage.text}${into}`;
+  const text = passage.text.replace(/[ \t]*\n\s*/g, " ");
+  return `[${number}] ${at}${who}${from}: ${text}${into}`;
 }
 
 /**

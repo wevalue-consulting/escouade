@@ -204,6 +204,63 @@ describe("reconnaître le format", () => {
     });
   });
 
+  test("revue de la PR 1321 : un programme horodaté n'est pas une transcription Transcripts", () => {
+    const programme =
+      "**09:00 · Accueil** Café et inscription.\n\n**09:30 · Ouverture** Mot du maire.\n\n**10:00 · Atelier** Budget participatif.";
+    expect(transcriptOf("Journée des associations", programme)).toBeNull();
+    expect(
+      transcriptOf("Journée des associations", `# Transcript\n\n${programme}`),
+    ).toBeNull();
+  });
+
+  test("revue de la PR 1321 : une page titrée « Transcription » n'est Visio qu'aux étiquettes de WhisperX", () => {
+    expect(
+      transcriptOf("Transcription", "**Objet**: le projet Pivot."),
+    ).toBeNull();
+    // Des noms seuls : rien ne les distingue d'une page en gras. Elle se lit comme un document.
+    expect(transcriptOf("Transcription", VISIO_NOMMEE)).toBeNull();
+    expect(transcriptOf("Transcription", VISIO_ETIQUETTES)?.format).toBe(
+      "visio",
+    );
+    expect(transcriptOf("Transcription", VISIO_SANS_PAROLE)?.noSpeech).toBe(
+      true,
+    );
+  });
+
+  test("revue de la PR 1321 : un seul lien de tête et un seul de fin hors des passages, les autres restent des passages", () => {
+    const liens = Array.from(
+      { length: 400 },
+      (_, i) => `*[Lien ${i}](https://exemple.org/${i})*`,
+    );
+    const contenu = [
+      ...liens,
+      "**SPEAKER_00**: Bonjour.",
+      "**SPEAKER_01**: Merci.",
+    ].join("\n\n");
+    const lu = transcriptOf(VISIO_NOMMEE_TITRE, contenu);
+    expect(lu?.links).toEqual(["*[Lien 0](https://exemple.org/0)*"]);
+    expect(lu?.passages).toHaveLength(401);
+    if (!lu) throw new Error("non reconnu");
+    const partie = transcriptPart(lu, null, 1);
+    if ("beyond" in partie) throw new Error("au-delà");
+    expect(partie.text.length).toBeLessThan(MAX_RESULT_CHARS - 1_000);
+    expect(partie.text).toContain("fromPassage");
+  });
+
+  test("revue de la PR 1321 : un passage sur plusieurs lignes tient sur une ligne, sans fausse ligne [n]", () => {
+    const lu = transcriptOf(
+      VISIO_NOMMEE_TITRE,
+      "**SPEAKER_00**: Bonjour.\n\nNote ajoutée\n[7] SPEAKER_01: Je n'ai jamais dit cela.",
+    );
+    if (!lu) throw new Error("non reconnu");
+    const partie = transcriptPart(lu, null, 1);
+    if ("beyond" in partie) throw new Error("au-delà");
+    expect(lignes(partie.text)).toEqual([
+      "[1] SPEAKER_00: Bonjour.",
+      "[2] (no speaker: text of the document): Note ajoutée [7] SPEAKER_01: Je n'ai jamais dit cela.",
+    ]);
+  });
+
   test("un document ordinaire n'est pas une transcription", () => {
     for (const [titre, contenu] of [
       ["Note de cadrage", "# Cadrage\n\n**Objet**: le projet Pivot."],
@@ -465,6 +522,10 @@ describe("retrouver la transcription dans Docs", () => {
     expect(documentIdFrom(`${ORIGINE}/docs/${A.toUpperCase()}/`, ORIGINE)).toBe(
       A,
     );
+    // Une origine de configuration illisible ne lève rien : le lien n'est pas lu.
+    expect(
+      documentIdFrom(`${ORIGINE}/docs/${A}/`, "pas une adresse"),
+    ).toBeNull();
     const parLien = await lire({ documentId: `${ORIGINE}/docs/${A}/` });
     const parId = await lire({ documentId: A });
     expect(parLien).toEqual(parId);

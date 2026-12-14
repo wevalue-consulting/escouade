@@ -622,7 +622,13 @@ export function documentIdFrom(value: unknown, origin: string): string | null {
   } catch {
     return null;
   }
-  if (url.origin !== new URL(origin).origin) return null;
+  let docsOrigin: string;
+  try {
+    docsOrigin = new URL(origin).origin;
+  } catch {
+    return null;
+  }
+  if (url.origin !== docsOrigin) return null;
   const segments = url.pathname.split("/").filter((part) => part !== "");
   return segments.length === 2 && segments[0] === "docs"
     ? documentIdSegment(segments[1])
