@@ -3539,3 +3539,375 @@ test("#1327, une validation qui précède la lecture dans la même ligne n'en h�
   expect(view.queryByText(/Bilan des actions/)).toBeNull();
   expect(lectures).toEqual([listeDocs]);
 });
+
+// #1331. L'agenda CalDAV : comparer la demande privée à la source, et
+// retrouver sa décision dans le bilan sans croire le texte de l'outil.
+const echeance = {
+  calendar: "travail",
+  title: "Vérifier la réception de la grille",
+  start: "2026-12-16T11:30:00+01:00",
+  end: "2026-12-16T11:35:00+01:00",
+  location: "Salle Rivage",
+  description: "Maëlle transmet la grille avant midi.",
+};
+const invitee = ["maelle@example.test", "idriss@example.test"];
+const rappelCalDav = operation("rappel-caldav", "agenda/create_reminder");
+const invitationCalDav = operation(
+  "invitation-caldav",
+  "agenda/create_invitation",
+);
+
+async function comparerCalDav(
+  outil: "rappel" | "invitation",
+  champs: object = {},
+  options: { action?: object; langue?: "fr" | "en" } = {},
+) {
+  setLocale(options.langue ?? "fr");
+  const base = outil === "rappel" ? rappelCalDav : invitationCalDav;
+  const args =
+    outil === "rappel" ? { ...echeance } : { ...echeance, attendees: invitee };
+  const { id, createdAt, action } = base;
+  await updateInbox([
+    {
+      id,
+      createdAt,
+      status: "pending",
+      action: { ...action, args: { ...args, ...champs }, ...options.action },
+    },
+  ]);
+  return draw([
+    transcription(reunion, "comité.vtt"),
+    ...appel(base, undefined, { ...args, title: "Appel brut" }),
+  ]);
+}
+
+for (const [outil, region] of [
+  ["rappel", "Rappel personnel à inscrire dans l'agenda"],
+  ["invitation", "Invitation à créer dans l'agenda"],
+] as const) {
+  test(`#1331, comparer ${outil === "rappel" ? "un rappel" : "une invitation"} CalDAV : agenda, horaires avec décalage, lieu et invités`, async () => {
+    const view = await comparerCalDav(outil);
+    const button = await view.findByRole("button", {
+      name: "Comparer avec comité.vtt",
+    });
+    expect(lectures).toEqual([]);
+    expect(
+      view.getByRole("region", { name: "Détails de l'événement" }).textContent,
+    ).toContain(echeance.title);
+    fireEvent.click(button);
+    const reader = within(await view.findByRole("dialog"));
+    await reader.findByText(/16 décembre avant midi/);
+    const details = reader.getByRole("region", { name: region });
+    const valeur = (label: string) =>
+      within(details).getByText(label).nextElementSibling?.textContent;
+    expect(valeur("Agenda")).toBe("travail");
+    expect(valeur("Objet")).toBe(echeance.title);
+    expect(valeur("Début")).toBe("16 décembre 2026 à 11:30 (UTC+01:00)");
+    expect(valeur("Fin")).toBe("16 décembre 2026 à 11:35 (UTC+01:00)");
+    expect(valeur("Lieu")).toBe("Salle Rivage");
+    expect(valeur("Invités")).toBe(
+      outil === "rappel" ? "Aucun" : invitee.join("\n"),
+    );
+    expect(details.textContent).not.toContain("Appel brut");
+    expect(reader.queryByRole("radio")).toBeNull();
+    expect(decisions).toEqual([]);
+  });
+}
+
+test("#1331, en anglais, la comparaison CalDAV garde le décalage écrit", async () => {
+  const view = await comparerCalDav("rappel", {}, { langue: "en" });
+  fireEvent.click(
+    await view.findByRole("button", { name: "Compare with comité.vtt" }),
+  );
+  const reader = within(await view.findByRole("dialog"));
+  const details = reader.getByRole("region", {
+    name: "Personal reminder to add",
+  });
+  expect(details.textContent).toContain(echeance.start);
+  expect(details.textContent).toContain(echeance.end);
+});
+
+for (const [cas, outil, champs, options] of [
+  ["un rappel avec des invités", "rappel", { attendees: invitee }, {}],
+  ["une invitation sans invité", "invitation", { attendees: [] }, {}],
+  [
+    "une invitation au plafond de l'aperçu",
+    "invitation",
+    { attendees: Array(20).fill("a@example.test") },
+    {},
+  ],
+  [
+    "une invitation avec une adresse illisible",
+    "invitation",
+    { attendees: ["maelle"] },
+    {},
+  ],
+  ["un rappel sans agenda", "rappel", { calendar: " " }, {}],
+  ["un rappel sans décalage", "rappel", { start: "2026-12-16T11:30:00" }, {}],
+  [
+    "un rappel avec une fin avant le début",
+    "rappel",
+    { end: "2026-12-16T11:40:00+02:00" },
+    {},
+  ],
+  ["un rappel avec un champ inconnu", "rappel", { guests: [] }, {}],
+  [
+    "un rappel au texte coupé",
+    "rappel",
+    { description: `${"a".repeat(1999)}…` },
+    {},
+  ],
+  [
+    "un rappel au texte masqué",
+    "rappel",
+    { description: "[private value]" },
+    {},
+  ],
+  [
+    "un rappel sans effet d'écriture",
+    "rappel",
+    {},
+    { action: { effect: "read" } },
+  ],
+  [
+    "un rappel d'une autre portée",
+    "rappel",
+    {},
+    { action: { scope: "ailleurs" } },
+  ],
+] as const) {
+  test(`#1331, ${cas} ne propose aucune comparaison partielle`, async () => {
+    const view = await comparerCalDav(outil, champs, options);
+    await view.findByRole("button", {
+      name: "Relire la transcription comité.vtt",
+    });
+    await settleReactWork();
+    expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+    expect(lectures).toEqual([]);
+    expect(decisions).toEqual([]);
+  });
+}
+
+const calDav = (
+  id: string,
+  toolRef: "agenda/create_reminder" | "agenda/create_invitation",
+  etat: object = {},
+) => {
+  const base = operation(id, toolRef, {
+    ...echeance,
+    ...(toolRef === "agenda/create_invitation" ? { attendees: invitee } : {}),
+  });
+  return { ...base, ...etat };
+};
+const enAttente = {
+  status: "pending",
+  decision: null,
+  consumedAt: null,
+  result: null,
+};
+const refusee = { status: "completed", decision: "deny", consumedAt: null };
+// Le texte de l'outil dit l'inscription : il ne fait pas foi pour le bilan.
+const inscrit = "Reminder created in calendar travail and read back.";
+
+test("#1331, le bilan distingue l'attente, le refus et l'accord CalDAV sans croire le texte de l'outil ou du collègue", async () => {
+  setLocale("fr");
+  const refus = calDav("refus", "agenda/create_invitation", refusee);
+  const accord = calDav("accord", "agenda/create_reminder");
+  const attente = calDav("attente", "agenda/create_reminder", enAttente);
+  // Accord donné, appel pas encore exécuté.
+  const approuve = calDav("approuve", "agenda/create_invitation", {
+    status: "approved",
+    consumedAt: null,
+    result: null,
+  });
+  await updateInbox([refus, accord, attente, approuve]);
+  const view = draw([
+    piece,
+    ...appel(refus, "The person declined this action."),
+    ...appel(accord, inscrit),
+    { id: "dit", role: "assistant", content: "Le rappel est inscrit." },
+    ...appel(attente),
+    ...appel(approuve),
+  ]);
+  const titre = await view.findByText(/Bilan des actions/);
+  fireEvent.click(titre);
+  const panneau = within(titre.closest("details")!);
+  expect(panneau.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Agenda · Invitation refusée",
+    "Agenda · Rappel autorisé · À vérifier dans l'agenda",
+    "Agenda · Rappel en attente de validation",
+    "Agenda · Invitation autorisée · À vérifier dans l'agenda",
+  ]);
+  expect(titre.closest("details")!.textContent).not.toMatch(
+    /créé|inscrit|@|grille|travail/i,
+  );
+  expect(decisions).toEqual([]);
+});
+
+const listeCalendriers: Message[] = [
+  {
+    id: "appel-liste",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: "liste",
+        type: "function",
+        function: { name: "mcp__agenda__list_calendars", arguments: "{}" },
+      },
+    ],
+  },
+  {
+    id: "résultat-liste",
+    role: "tool",
+    toolCallId: "liste",
+    content: "- travail",
+  },
+];
+
+test("#1331, depuis le bilan, retrouver au clavier le rappel CalDAV d'un groupe d'appels, aussi après rechargement", async () => {
+  setLocale("fr");
+  const accord = calDav("accord", "agenda/create_reminder");
+  await updateInbox([accord]);
+  const messages = [piece, ...listeCalendriers, ...appel(accord, inscrit)];
+  for (const fois of ["première ouverture", "après rechargement"]) {
+    // Après rechargement, rien en cache : la boîte des validations est relue.
+    if (fois === "après rechargement") act(() => queryClient.clear());
+    const lu = inboxReads;
+    const view = draw(messages);
+    const titre = await view.findByText(/Bilan des actions/);
+    if (fois === "après rechargement") expect(inboxReads).toBeGreaterThan(lu);
+    fireEvent.click(titre);
+    const bouton = within(titre.closest("details")!).getByRole("button", {
+      name: "Agenda · Rappel autorisé · À vérifier dans l'agenda",
+    });
+    const user = userEvent.setup({ document });
+    bouton.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(document.activeElement?.matches("[data-action-card]")).toBe(true),
+    );
+    const carte = document.activeElement as HTMLElement;
+    expect(carte.dataset.actionCard).toBe("accord");
+    expect(carte.textContent).toContain(
+      "Rappel autorisé · À vérifier dans l'agenda",
+    );
+    expect(carte.textContent).toContain(
+      "Vérifiez votre agenda avant de réessayer.",
+    );
+    expect(carte.querySelector("details")?.open).toBe(true);
+    expect(carte.textContent).not.toMatch(/Événement créé|Ouvrir dans/);
+    view.unmount();
+  }
+  expect(decisions).toEqual([]);
+});
+
+test("#1331, un .ics proposé par un agenda en lecture seule n'est ni une création ni une action du bilan", async () => {
+  setLocale("fr");
+  const service = calDav("service", "agenda/create_reminder");
+  await updateInbox([depot]);
+  const view = draw([
+    piece,
+    ...appel(depot, recu),
+    ...appel(
+      service,
+      "Refused. Calendar service is read only for the person. Nothing was written in calendar service. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:\n\n```ics\nBEGIN:VCALENDAR\nEND:VCALENDAR\n```",
+    ),
+  ]);
+  const titre = await view.findByText(/Bilan des actions/);
+  fireEvent.click(titre);
+  expect(
+    within(titre.closest("details")!)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Docs · Document créé"]);
+  expect(view.getByText(/^Bloqué : /)).toBeTruthy();
+  expect(view.queryByText(/Rappel autorisé|Événement créé/)).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+test("#1331, la comparaison CalDAV vaut aussi pour une transcription lue dans Docs", async () => {
+  setLocale("fr");
+  transcriptionDocs = (url) =>
+    url === listeDocs
+      ? Response.json({
+          sources: [{ toolCallId: "source", hasTimestamps: false }],
+        })
+      : Response.json({ title: "Comité du 14", passages: passagesDocs });
+  const { id, createdAt, action } = rappelCalDav;
+  await updateInbox([
+    { id, createdAt, status: "pending", action: { ...action, args: echeance } },
+  ]);
+  const view = draw([...luDansDocs, brouillonDocs, ...appel(rappelCalDav)]);
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", {
+      name: "Comparer avec Transcription Docs",
+    }),
+  );
+  await view.findByText("Léa");
+  const details = view.getByRole("region", {
+    name: "Rappel personnel à inscrire dans l'agenda",
+  });
+  expect(details.textContent).toContain("travail");
+  expect(details.textContent).toContain("16 décembre 2026 à 11:30 (UTC+01:00)");
+  expect(decisions).toEqual([]);
+});
+
+test("#1331, un .ics proposé après l'accord, quand le serveur refuse l'écriture, reste à vérifier dans l'agenda", async () => {
+  setLocale("fr");
+  const ics =
+    "The calendar server refused to write in calendar travail (403): the person may only read it. Nothing was written in calendar travail. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:\n\n```ics\nBEGIN:VCALENDAR\nEND:VCALENDAR\n```";
+  for (const result of [{}, { error: ics }]) {
+    const apres = calDav("apres", "agenda/create_reminder", { result });
+    await updateInbox([apres]);
+    const view = draw([piece, ...listeCalendriers, ...appel(apres, ics)]);
+    const titre = await view.findByText(/Bilan des actions/);
+    fireEvent.click(titre);
+    expect(
+      within(titre.closest("details")!)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Agenda · Rappel autorisé · À vérifier dans l'agenda"]);
+    const carte = view.container.querySelector<HTMLElement>(
+      '[data-action-card="apres"]',
+    );
+    expect(carte?.textContent).toContain(
+      "Vérifiez votre agenda avant de réessayer.",
+    );
+    expect(view.container.textContent).not.toMatch(
+      /Événement créé|Rappel créé|Ouvrir dans/,
+    );
+    view.unmount();
+  }
+  expect(decisions).toEqual([]);
+});
+
+test("#1331, le résultat d'une écriture CalDAV se lit tel quel dans le groupe, et son étape mène à la carte", async () => {
+  setLocale("fr");
+  const accord = calDav("accord", "agenda/create_reminder");
+  await updateInbox([accord]);
+  const sortie = `${inscrit} [Ouvrir l'agenda](https://agenda.example.test/travail)`;
+  const view = draw([piece, ...listeCalendriers, ...appel(accord, sortie)]);
+  await view.findByText(/Bilan des actions/);
+  // Pendant la reprise, seule l'étape peut être dessinée : le bilan y mène.
+  const etape = view.container.querySelector<HTMLElement>(
+    '[data-action-step="accord"]',
+  );
+  if (!etape) throw new Error("étape absente");
+  fireEvent.click(etape.querySelector("summary")!);
+  const texte = await within(etape).findByText(sortie);
+  expect(texte.tagName).toBe("PRE");
+  expect(
+    view.container.querySelector('a[href^="https://agenda.example.test"]'),
+  ).toBeNull();
+  view.unmount();
+  // Seul sur sa ligne, l'appel montre aussi le texte brut, sans lien.
+  const seul = draw([piece, ...appel(accord, sortie)]);
+  const ligne = await seul.findByText(sortie);
+  expect(ligne.tagName).toBe("P");
+  expect(
+    seul.container.querySelector('a[href^="https://agenda.example.test"]'),
+  ).toBeNull();
+  expect(decisions).toEqual([]);
+});

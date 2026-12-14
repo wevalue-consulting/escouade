@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { AGENDA_REMINDER } from "@openbot/shared/agenda-event";
 import {
   DECLINED_BY_PERSON,
   notDoneOnRecheck,
@@ -1535,6 +1536,29 @@ function invitation() {
   return event({ subject: "Comité Atlas", attendees: ["ines@atlas.test"] });
 }
 
+// #1331. Le rappel CalDAV se décide en ligne, comme Outlook (#1259).
+function rappelCalDav() {
+  return request(
+    "rappel-caldav",
+    {
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: "Chaque inscription dans votre agenda vous est soumise.",
+    },
+    {
+      toolRef: AGENDA_REMINDER,
+      scope: "agenda",
+      args: {
+        calendar: "travail",
+        title: "Relire la grille",
+        start: "2026-12-16T11:30:00+01:00",
+        end: "2026-12-16T11:35:00+01:00",
+      },
+    },
+  );
+}
+
 // #1257, #1259. On relève tous les POST, même si un raccourci atteint une autre carte.
 function avecCoupure(
   node: ReactNode,
@@ -1590,6 +1614,13 @@ for (const [cas, creer, texte, destinataire, message] of [
     () => event({ subject: "Travail individuel" }),
     "Travail individuel",
     "Aucun",
+    messageAgenda,
+  ],
+  [
+    "#1331, rappel CalDAV",
+    rappelCalDav,
+    "Relire la grille",
+    "travail",
     messageAgenda,
   ],
 ] as const) {

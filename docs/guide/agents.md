@@ -960,12 +960,22 @@ texte entier et les adresses dans votre messagerie avant l'envoi. Pour un envoi
 direct, refusez en cas de doute. Si le message contient un lien vers Docs,
 contrôlez aussi les droits de chaque lecteur dans Docs.
 
-### Vérifier une échéance avant de créer un événement dans Outlook
+### Vérifier une échéance dans l'agenda du service ou dans Outlook
 
-Dans la carte de création de l'événement, choisissez la transcription SRT ou VTT
-de la réunion. Comparez les horaires, le fuseau et les invités avec les engagements
-pris. Si la comparaison n'apparaît pas, ouvrez la pièce dans le fil. Relire la
+Sur la carte de validation, choisissez la transcription de la réunion. Comparez
+l'objet, les horaires, le décalage horaire et les invités avec les engagements pris.
+Si la comparaison n'apparaît pas, ouvrez la source de la réunion. Relire la
 transcription ne crée aucun événement.
+
+Si votre service utilise **Agenda** (CalDAV), la comparaison montre aussi l'agenda
+choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitation
+peut partir chez les personnes indiquées dès que vous autorisez sa création. Si
+l'agenda choisi est en lecture seule, aucune carte n'apparaît : le collègue IA vous
+propose un fichier `.ics` à importer vous-même. Rien n'est inscrit tant que vous
+ne l'avez pas importé, et ce fichier n'est pas une action du bilan. Si le serveur
+d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
+proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
+jamais une création.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
 la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
@@ -994,6 +1004,15 @@ Le refus concerne ici uniquement la création dans l'agenda. Si le serveur a
 accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de doute
 sur une opération, consultez directement l'application concernée.
 
+Pour un rappel ou une invitation dans **Agenda**, le bilan indique **en attente
+de validation**, **refusé** ou **autorisé · À vérifier dans l'agenda**. Le connecteur
+relit l'entrée après l'avoir déposée, mais Escouade n'en garde aucun reçu : ni votre
+accord, ni le texte du collègue IA ne prouvent l'inscription ou l'envoi d'une
+invitation. Après un accord, ouvrez
+l'agenda indiqué sur la carte et cherchez l'objet à la date prévue avant toute
+nouvelle demande. La même demande, autorisée une seconde fois, ne crée pas de
+deuxième entrée.
+
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
 dans votre dossier **Brouillons** sans l’envoyer. Vérifiez le contenu, les adresses
@@ -1003,7 +1022,7 @@ et, dans Docs, les droits de lecture des destinataires avant tout envoi. Si vous
 Après la lecture d’une transcription dans Docs ou l’envoi d’un fichier SRT ou VTT,
 le bilan regroupe les créations dans Docs,
 les brouillons de courriel, les envois directs par Messagerie et les créations
-dans l’agenda Microsoft. Il couvre les opérations visibles rattachées à vos
+dans Outlook ou dans l'agenda du service. Il couvre les opérations visibles rattachées à vos
 validations disponibles. Plusieurs réunions
 peuvent figurer dans le même sujet. Une action absente du bilan a pu avoir lieu.
 

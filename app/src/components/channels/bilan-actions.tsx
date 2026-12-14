@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { isAgendaEvent } from "@openbot/shared/agenda-event";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { isMailDraft } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
+  agendaDecision,
   draftReceipt,
   draftRef,
   eventDecision,
@@ -19,7 +21,7 @@ import {
   SEND_MAIL_TOOL,
 } from "@/lib/plugins/recu-courriel";
 import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
-import { MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
+import { agendaRef, MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import type { ToolGroup } from "./tool-activity";
 
 type Request = ApprovalInboxData["requests"][number];
@@ -30,7 +32,7 @@ export function actionDuBilan(name: string) {
   if (name === MICROSOFT_EVENT_TOOL) return MICROSOFT_EVENT;
   if (ecritureSuite(name) === "lasuite-docs/create_document")
     return "lasuite-docs/create_document";
-  return draftRef(name);
+  return agendaRef(name) ?? draftRef(name);
 }
 
 // #1052. Ne transmettre au rendu que les mots du reçu, jamais les destinataires,
@@ -40,6 +42,10 @@ function etat(
   step: Step,
 ): { label: string; detail?: string } | undefined {
   const { action, decision, status, consumedAt, result } = request;
+  if (isAgendaEvent(action.toolRef)) {
+    const label = agendaDecision(request);
+    return label ? { label } : undefined;
+  }
   if (isMailDraft(action.toolRef)) {
     const words = draftReceipt(request);
     if (words.outcome === "pending" || words.outcome === "awaiting")
@@ -77,6 +83,7 @@ function etat(
 }
 
 function serviceDuBilan(toolRef: string) {
+  if (isAgendaEvent(toolRef)) return t("Agenda", "Calendar");
   switch (toolRef) {
     case SEND_MAIL:
     case "messagerie/create_draft":
@@ -92,7 +99,7 @@ function serviceDuBilan(toolRef: string) {
 
 export function retrouverCarte(view: HTMLElement | null, id: string) {
   if (!view) return;
-  // La carte Outlook se trouve hors du groupe. Pendant la reprise après
+  // La carte d'agenda (Outlook ou CalDAV) se trouve hors du groupe. Pendant la reprise après
   // décision, seule son étape peut être présente, dans le groupe replié.
   const card =
     Array.from(view.querySelectorAll<HTMLElement>("[data-action-card]")).find(

@@ -672,7 +672,7 @@ export function RelireTranscription({
   diffusion?:
     | { adresses: Lignes; envoi?: Lignes }
     | { document: Lignes }
-    | { evenement: Lignes };
+    | { evenement: Lignes; titreEvenement: string };
   reponse?: string;
   choixSource?: boolean;
 }) {
@@ -879,10 +879,7 @@ export function RelireTranscription({
           <section
             aria-label={
               agenda
-                ? t(
-                    "Événement à créer dans Outlook",
-                    "Event to create in Outlook",
-                  )
+                ? diffusion.titreEvenement
                 : docs
                   ? t(
                       "Document à créer dans Docs",

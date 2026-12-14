@@ -1,3 +1,4 @@
+import { AGENDA_INVITATION, isAgendaEvent } from "@openbot/shared/agenda-event";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import {
   GRIST_ADD,
@@ -80,7 +81,7 @@ import {
   SEND_MAIL_TOOL,
 } from "@/lib/plugins/recu-courriel";
 import { confirmationSuite, ecritureSuite } from "@/lib/plugins/recu-suite";
-import { MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
+import { agendaRef, MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
@@ -220,11 +221,12 @@ function forCall(
     matches[0].action.toolRef === suite
   )
     return matches[0];
-  const mail = name === SEND_MAIL_TOOL ? SEND_MAIL : draftRef(name);
-  if (mail)
+  const ref =
+    name === SEND_MAIL_TOOL ? SEND_MAIL : (agendaRef(name) ?? draftRef(name));
+  if (ref)
     return matches.length === 1 &&
-      matches[0]?.action.toolRef === mail &&
-      matches[0].action.scope === mail.split("/")[0] &&
+      matches[0]?.action.toolRef === ref &&
+      matches[0].action.scope === ref.split("/")[0] &&
       matches[0].action.effect === "write"
       ? matches[0]
       : undefined;
@@ -247,6 +249,7 @@ function forCall(
         action.toolRef === SEND_MAIL ||
         isMailDraft(action.toolRef) ||
         action.toolRef === MICROSOFT_EVENT ||
+        isAgendaEvent(action.toolRef) ||
         action.toolRef === GRIST_UPDATE ||
         action.toolRef === GRIST_ADD,
     )
@@ -445,7 +448,54 @@ function MailReview({ request }: { request: ApprovalRequest }) {
   );
 }
 
+// #1331. Trois états seulement pour l'agenda CalDAV : en attente, refusé,
+// autorisé. Ni l'accord, ni le résultat brut de l'outil, ni le texte du
+// collègue ne confirment l'inscription ou la remise d'une invitation.
+export function agendaDecision({
+  action,
+  decision,
+  status,
+  consumedAt,
+  result,
+}: ApprovalRequest) {
+  if (
+    !isAgendaEvent(action.toolRef) ||
+    action.scope !== "agenda" ||
+    action.effect !== "write"
+  )
+    return null;
+  const invitation = action.toolRef === AGENDA_INVITATION;
+  if (status === "pending" && !decision && !consumedAt && !result)
+    return invitation
+      ? t("Invitation en attente de validation", "Invitation awaiting approval")
+      : t("Rappel en attente de validation", "Reminder awaiting approval");
+  if (
+    decision === "deny" &&
+    !consumedAt &&
+    (status === "denied" || status === "completed")
+  )
+    return invitation
+      ? t("Invitation refusée", "Invitation declined")
+      : t("Rappel refusé", "Reminder declined");
+  if (
+    decision === "allow_once" &&
+    (status === "approved" || status === "consumed" || status === "completed")
+  )
+    return invitation
+      ? t(
+          "Invitation autorisée · À vérifier dans l'agenda",
+          "Invitation approved · Check your calendar",
+        )
+      : t(
+          "Rappel autorisé · À vérifier dans l'agenda",
+          "Reminder approved · Check your calendar",
+        );
+  return null;
+}
+
 function reviewedEvent(request: ApprovalRequest) {
+  if (isAgendaEvent(request.action.toolRef))
+    return request.status !== "pending" && Boolean(agendaDecision(request));
   return (
     request.action.toolRef === MICROSOFT_EVENT &&
     (request.status === "completed" || !!eventReceipt(request).created)
@@ -507,8 +557,20 @@ export function eventReceipt(request: ApprovalRequest) {
 function EventReview({ request }: { request: ApprovalRequest }) {
   const tabHint = useId();
   if (!useSessionView()) return null;
-  const decision = eventDecision(request);
-  const { attempted, href, created } = eventReceipt(request);
+  const agenda = isAgendaEvent(request.action.toolRef);
+  const decision = agenda ? agendaDecision(request) : eventDecision(request);
+  // #1331. CalDAV n'a pas de reçu privé : après un accord, seul l'agenda dit
+  // si l'entrée existe. Le rappeler avant tout nouvel essai.
+  const { attempted, href, created } = agenda
+    ? {
+        attempted:
+          request.decision === "allow_once" &&
+          Boolean(request.consumedAt) &&
+          (request.status === "consumed" || request.status === "completed"),
+        href: undefined,
+        created: false,
+      }
+    : eventReceipt(request);
   return (
     <div className="my-1.5 min-w-0 text-sm">
       {created ? (
@@ -604,11 +666,56 @@ const evenement = z
   })
   .refine(({ start, end }) => Date.parse(end) > Date.parse(start));
 
+// #1331. Le connecteur CalDAV vérifie la carte avant validation (#1051).
+// Un rappel n'a jamais d'invités, une invitation en a au moins un. Au
+// plafond de la carte, comme pour Outlook, une adresse peut manquer.
+const champRequis = texteEntier.refine((valeur) => Boolean(valeur.trim()));
+const rappel = z.strictObject({
+  calendar: champRequis,
+  title: champRequis,
+  start: horaire,
+  end: horaire,
+  location: texteEntier.optional(),
+  description: texteEntier.optional(),
+  overlapAccepted: z.boolean().optional(),
+});
+const invitation = rappel.extend({
+  attendees: z
+    .array(z.email())
+    .min(1)
+    .max(APPROVAL_CARD_ENTRIES - 1),
+});
+
 // #1052, #1297. Seule la boîte de validations fournit le texte à comparer.
 // Les arguments de l'appel du modèle ne font pas foi.
 function texteAComparer(action: ApprovalRequest["action"]) {
   const { args, toolRef } = action;
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  if (isAgendaEvent(toolRef)) {
+    if (action.scope !== "agenda" || action.effect !== "write") return null;
+    const invite = toolRef === AGENDA_INVITATION;
+    const carte = (invite ? invitation : rappel).safeParse(args);
+    if (
+      !carte.success ||
+      Date.parse(carte.data.end) <= Date.parse(carte.data.start)
+    )
+      return null;
+    // Comme pour Outlook, l'absence d'invités se lit en toutes lettres.
+    return {
+      titreEvenement: invite
+        ? t("Invitation à créer dans l'agenda", "Invitation to create")
+        : t(
+            "Rappel personnel à inscrire dans l'agenda",
+            "Personal reminder to add",
+          ),
+      evenement: approvalDetails(
+        "attendees" in carte.data
+          ? carte.data
+          : { ...carte.data, attendees: t("Aucun", "None") },
+        toolRef,
+      ),
+    };
+  }
   if (toolRef === MICROSOFT_EVENT) {
     if (action.scope !== "microsoft-365" || action.effect !== "write")
       return null;
@@ -616,6 +723,10 @@ function texteAComparer(action: ApprovalRequest["action"]) {
     if (!carte.success) return null;
     const { attendees } = carte.data;
     return {
+      titreEvenement: t(
+        "Événement à créer dans Outlook",
+        "Event to create in Outlook",
+      ),
       evenement: approvalDetails(
         {
           ...carte.data,
@@ -1000,7 +1111,8 @@ export function InlineApproval({
                   !approvalId &&
                   (isMailDraft(request.action.toolRef) ||
                     request.action.toolRef === SEND_MAIL ||
-                    (request.action.toolRef === MICROSOFT_EVENT &&
+                    ((request.action.toolRef === MICROSOFT_EVENT ||
+                      isAgendaEvent(request.action.toolRef)) &&
                       !inbox.isError) ||
                     request.action.toolRef === creationDocs) &&
                   scope?.tools.get(toolCallId) ===
@@ -1137,7 +1249,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * The pending approvals for a group of tool calls, for a transcript that draws those calls itself
  * rather than through each tool's renderer: the browser-activity group folds every click and field
  * into one collapsed line, so a card inside a step would never be seen. Drawn beside the group,
- * outside the fold, one card per waiting call. Draft and Outlook event receipts remain visible too.
+ * outside the fold, one card per waiting call. Draft and calendar cards remain visible too.
  */
 export function PendingApprovals({
   toolCallIds,
@@ -1164,7 +1276,8 @@ export function PendingApprovals({
       ];
     }
     if (
-      request.action.toolRef === MICROSOFT_EVENT &&
+      (request.action.toolRef === MICROSOFT_EVENT ||
+        isAgendaEvent(request.action.toolRef)) &&
       (request.status === "pending" ||
         (!inbox.isError && reviewedEvent(request)))
     )
