@@ -192,9 +192,13 @@ export type OfficeText = {
   format: OfficeFormat;
   /**
    * `false` si tout a été lu ; sinon la part du corps lue, en pour cent (100 : les annexes
-   * manquent), et, pour un classeur, la feuille et la cellule où la lecture s'est arrêtée.
+   * manquent), et, pour un classeur, la feuille et la cellule où la lecture s'est arrêtée. Quand la
+   * place a manqué hors d'une cellule (entre deux feuilles, dans les fusions), `next` dit à la place
+   * la feuille où reprendre, et sa première cellule à lire (#658).
    */
-  truncated: false | { readPercent: number; sheet?: OfficeSheetStop };
+  truncated:
+    | false
+    | { readPercent: number; sheet?: OfficeSheetStop; next?: OfficeSheetStop };
   /**
    * Escouade (#658) : le départ demandé pour un classeur, avec le nombre de ses feuilles de valeurs.
    * Absent si la lecture part du début, ou si le fichier est un document.
@@ -300,11 +304,19 @@ function childAnswer(
     )
       return { ok: false, reason: "failed" };
     cut = { readPercent: percent };
-    const sheet = (truncated as Record<string, unknown>).sheet;
+    const { sheet, next } = truncated as Record<string, unknown>;
+    // Une coupe dans une cellule, ou une reprise hors d'une cellule : jamais les deux (#658).
+    if (sheet !== undefined && next !== undefined)
+      return { ok: false, reason: "failed" };
     if (sheet !== undefined) {
       const stop = sheetStop(sheet);
       if (stop === null) return { ok: false, reason: "failed" };
       cut.sheet = stop;
+    }
+    if (next !== undefined) {
+      const resume = sheetStop(next);
+      if (resume === null) return { ok: false, reason: "failed" };
+      cut.next = resume;
     }
   }
   const value: OfficeText = {
@@ -601,9 +613,29 @@ function sheetCutSentence(
   truncated: Exclude<OfficeText["truncated"], false>,
   limits: OfficeCutNoteOptions,
 ): string {
-  const { readPercent, sheet } = truncated;
+  const { readPercent, sheet, next } = truncated;
   if (readPercent >= 100) {
     return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;
+  }
+  // La place a manqué hors d'une cellule (#658) : entre deux feuilles, ou dans les fusions de la
+  // feuille d'avant. Aucune valeur n'est coupée, et la reprise est la feuille suivante.
+  if (!sheet && next) {
+    const at =
+      next.cell === "A1"
+        ? `avant la feuille ${next.index} sur ${next.count}`
+        : `avant la cellule ${next.cell} de la feuille ${next.index} sur ${next.count}`;
+    const unread =
+      next.index < next.count
+        ? `La feuille ${next.index} et les suivantes n'ont pas été lues`
+        : `La feuille ${next.index} n'a pas été lue`;
+    const merges =
+      next.index > 1
+        ? " La liste des cellules fusionnées de la feuille d'avant peut manquer."
+        : "";
+    const resume = limits.resumable
+      ? ` Pour lire la suite : startSheet ${next.index} et startCell ${next.cell}.`
+      : "";
+    return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte ${at}. ${unread}, ni les commentaires des cellules.${merges}${resume}`;
   }
   // La cellule de coupe est la dernière commencée : sa ligne finit le texte, coupée (ou réduite à
   // sa fin de ligne). Un montant coupé se lirait comme un montant entier : la note le dit (#658).
@@ -615,10 +647,11 @@ function sheetCutSentence(
       ? "La suite de cette feuille et les feuilles suivantes n'ont pas été lues"
       : "La suite n'a pas été lue";
   // Un outil qui sait lire la suite (#658) : la cellule de coupe est la dernière commencée, et la
-  // lecture suivante la reprend entière.
+  // lecture suivante la reprend depuis son début. Une valeur plus longue que la borne d'une valeur
+  // y reste coupée, et le dit (`oneLineValue`) : la note ne promet donc pas une valeur entière.
   const resume =
     sheet && limits.resumable
-      ? ` Pour lire la suite : startSheet ${sheet.index} et startCell ${sheet.cell}, la lecture reprend à cette cellule, entière.`
+      ? ` Pour lire la suite : startSheet ${sheet.index} et startCell ${sheet.cell}, la lecture reprend au début de cette cellule.`
       : "";
   return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte ${where}. ${rest}, ni les commentaires des cellules.${resume}`;
 }

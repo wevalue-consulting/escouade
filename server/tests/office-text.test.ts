@@ -1013,6 +1013,9 @@ describe("les plafonds", () => {
       "shape",
       "sheet",
       "sheetIndex",
+      "nextCell",
+      "nextIndex",
+      "nextAndSheet",
     ]) {
       const read = await extract(
         new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),

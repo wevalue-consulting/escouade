@@ -1602,6 +1602,11 @@ async function appeler(
     // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
     // document Word ou OpenDocument) est refusé avant le téléchargement, comme `startLine` ailleurs.
     if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
+    )
+      return { ...sheetStartRefusal(inline), identifiers };
+    if (
       toolName === "read_file" &&
       !pdf &&
       !office &&

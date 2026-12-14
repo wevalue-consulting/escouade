@@ -2058,6 +2058,15 @@ qui lui est propre :
     `startSheet` et `startCell` qui en lisent la suite. Jamais un nom de feuille ni un contenu du
     fichier. La note d'un document Word ou OpenDocument lu par un connecteur suit la même règle. Un
     test vérifie ce que reçoit le modèle : l'enveloppe, puis la note.
+  - **Où reprendre.** Coupée dans une cellule, la lecture reprend au début de cette cellule. Coupée
+    hors d'une cellule (entre deux feuilles, ou dans la liste des fusions d'une feuille), elle reprend
+    à la première feuille dont aucune valeur n'a été écrite, en `A1`. L'enfant annonce l'une ou
+    l'autre, jamais les deux, et le serveur revérifie le rang, le compte et la cellule comme pour la
+    coupe. Une valeur plus longue que sa borne (2 000 caractères pour un texte, 1 000 pour une
+    formule) se termine par `… [valeur coupée : N caractères sur M]` : elle ne passe plus pour
+    entière. L'en-tête borne ses listes de feuilles à environ 1 000 caractères chacune, avec le
+    nombre des autres, et ne dit « lues » que les feuilles masquées à partir du départ : un classeur
+    de centaines de feuilles masquées ne peut plus remplir la place avant la première valeur.
   - **Un fichier qui ne se dit pas classeur est refusé** avec ces paramètres, avant tout
     téléchargement : un texte, un PDF, un document Word ou OpenDocument, un Google Sheets (qui
     s'exporte en texte). C'est la règle de `startLine` (#651), qui est refusé hors d'un fichier texte.
