@@ -91,6 +91,7 @@ export type ApprovalInboxData = {
     result?: {
       error?: string;
       mail?: MailReceipt;
+      draftSaved?: true;
       event?: EventReceipt;
       gristUpdate?: GristUpdateOutcome;
       gristAdd?: GristAddOutcome;

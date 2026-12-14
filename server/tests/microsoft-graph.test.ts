@@ -316,6 +316,37 @@ describe("un identifiant venu du modèle", () => {
 });
 
 describe("préparer un brouillon", () => {
+  test("#1309, une redirection ou une prise en charge ne confirme aucun brouillon", async () => {
+    let status = 201;
+    const graph = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ id: "brouillon-prive" }, { status }),
+    });
+    try {
+      for (const args of [
+        { to: ["alice@example.test"] },
+        { replyToMessageId: "AAMkAA==" },
+      ]) {
+        const create = () =>
+          callTool({ url: graph.url.origin, token: "test" }, "create_draft", {
+            ...args,
+            body: "Bonjour.",
+          });
+        status = 201;
+        expect((await create()).isError).toBe(false);
+        for (status of [200, 202, 302]) {
+          const unknown = await create();
+          expect(unknown.isError).toBe(true);
+          expect(unknown.text).toContain("Vérifiez votre boîte");
+          expect(unknown.text).not.toContain("brouillon-prive");
+        }
+      }
+    } finally {
+      graph.stop(true);
+    }
+  });
+
   test("enregistre un nouveau message dans les brouillons, sans l'envoyer", async () => {
     const result = await callTool(alice, "create_draft", {
       to: ["directrice@example.test"],

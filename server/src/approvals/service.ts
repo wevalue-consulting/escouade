@@ -822,6 +822,7 @@ export function createApprovalService(
             await store.saveResult(action.actorId, request.id, {
               content,
               ...(failure ? { error: content } : {}),
+              ...draftResult(action, output),
               ...(mail ? { mail } : {}),
               ...eventResult(request, output),
               ...additionResult(action, output),
@@ -1260,6 +1261,7 @@ export function createApprovalService(
                 throw new Error("The approved action returned no result.");
               result = {
                 content,
+                ...draftResult(request.action, output),
                 ...(mail ? { mail } : {}),
                 ...eventResult(request, output),
                 ...additionResult(request.action, output),
@@ -1423,6 +1425,30 @@ function linksToDocs(action: ApprovalAction, origin: string | undefined) {
   });
 }
 
+// #1309. Les anciens résultats ne distinguent pas une redirection de
+// Graph ou une écriture IMAP non confirmée. Garder la preuve à partir
+// des nouveaux appels, sans transmettre de contenu supplémentaire au fil.
+function draftResult(action: ApprovalAction, output: unknown) {
+  if (!isMailDraft(action.toolRef)) return {};
+  const saved =
+    typeof output === "string"
+      ? isMarkedUntrusted(output, "connector result")
+      : directDraftSaved(output);
+  return saved ? { draftSaved: true as const } : {};
+}
+
+function directDraftSaved(output: unknown) {
+  return (
+    output !== null &&
+    typeof output === "object" &&
+    "isError" in output &&
+    output.isError === false &&
+    "text" in output &&
+    typeof output.text === "string" &&
+    !!output.text
+  );
+}
+
 // #1151. Après décision, garder le rappel uniquement pour le titulaire
 // du brouillon effectivement enregistré. Ni l'accord ni le texte du fil
 // ne confirment l'écriture.
@@ -1454,12 +1480,7 @@ function savedMailDraft(request: ApprovalRecord, ownerUserId: string) {
   // conserve l'objet du connecteur, y compris en cas d'erreur.
   if (isMarkedUntrusted(result.content, "connector result")) return true;
   try {
-    const receipt = JSON.parse(result.content);
-    return (
-      receipt?.isError === false &&
-      typeof receipt.text === "string" &&
-      !!receipt.text
-    );
+    return directDraftSaved(JSON.parse(result.content));
   } catch {
     return false;
   }
@@ -1573,6 +1594,7 @@ function publicApproval(
     );
   const mail = reviewedMail(request, args);
   const event = reviewedEvent(request);
+  const savedDraft = savedMailDraft(request, ownerUserId);
   const docsOrigin = docsReceiptOrigin(request, origins);
   const destination =
     request.status === "pending" && request.decision === null
@@ -1589,6 +1611,9 @@ function publicApproval(
               error: request.result.error,
               ...(mail ? { mail } : {}),
               ...(event ? { event } : {}),
+              ...(savedDraft && request.result.draftSaved === true
+                ? { draftSaved: true as const }
+                : {}),
             }
       : null,
     action: {
@@ -1617,8 +1642,7 @@ function publicApproval(
         : {}),
       ...(destination ? { suiteDestinationUrl: destination } : {}),
       ...(docsOrigin ? { docsOrigin } : {}),
-      ...((request.status === "pending" ||
-        savedMailDraft(request, ownerUserId)) &&
+      ...((request.status === "pending" || savedDraft) &&
       linksToDocs(action, origins.docsOrigin)
         ? { linksToDocs: true }
         : {}),

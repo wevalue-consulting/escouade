@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import {
+  draftReceipt,
+  draftRef,
   eventDecision,
   eventReceipt,
   mailReceipt,
@@ -27,6 +30,7 @@ export function actionDuBilan(name: string) {
   if (name === MICROSOFT_EVENT_TOOL) return MICROSOFT_EVENT;
   if (ecritureSuite(name) === "lasuite-docs/create_document")
     return "lasuite-docs/create_document";
+  return draftRef(name);
 }
 
 // #1052. Ne transmettre au rendu que les mots du reçu, jamais les destinataires,
@@ -36,6 +40,12 @@ function etat(
   step: Step,
 ): { label: string; detail?: string } | undefined {
   const { action, decision, status, consumedAt, result } = request;
+  if (isMailDraft(action.toolRef)) {
+    const words = draftReceipt(request);
+    if (words.outcome === "pending" || words.outcome === "awaiting")
+      return { label: `${t("Brouillon", "Draft")} · ${words.label}` };
+    return words;
+  }
   const mail = action.toolRef === SEND_MAIL;
   if (status === "pending" && !decision && !consumedAt && !result)
     return { label: t("En attente de validation", "Awaiting approval") };
@@ -65,6 +75,20 @@ function etat(
       ? eventReceipt(request).created && t("Événement créé", "Event created")
       : recuSuite(request, step.result);
   return { label: label || t("À vérifier", "Check the outcome") };
+}
+
+function serviceDuBilan(toolRef: string) {
+  switch (toolRef) {
+    case SEND_MAIL:
+    case "messagerie/create_draft":
+      return t("Messagerie", "Mail");
+    case "microsoft-365/create_draft":
+      return "Microsoft 365";
+    case MICROSOFT_EVENT:
+      return t("Agenda Microsoft", "Microsoft Calendar");
+    default:
+      return "Docs";
+  }
 }
 
 export function retrouverCarte(view: HTMLElement | null, id: string) {
@@ -130,12 +154,6 @@ export function BilanActions({
       return [];
     const words = etat(request, step);
     if (!words) return [];
-    const service =
-      toolRef === SEND_MAIL
-        ? t("Messagerie", "Mail")
-        : toolRef === MICROSOFT_EVENT
-          ? t("Agenda Microsoft", "Microsoft Calendar")
-          : "Docs";
     return [
       <li key={id}>
         <button
@@ -143,7 +161,7 @@ export function BilanActions({
           className="min-h-9 cursor-pointer text-left text-link underline underline-offset-4"
           onClick={() => onJump(id, index)}
         >
-          {service} · {words.label}
+          {serviceDuBilan(toolRef)} · {words.label}
         </button>
         {words.detail ? (
           <p className="text-muted-foreground">{words.detail}</p>

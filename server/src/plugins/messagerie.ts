@@ -1956,7 +1956,13 @@ async function createDraft(
         "Cette boîte n'a pas de dossier des brouillons : aucun dossier n'est déclaré \\Drafts par le serveur, et aucun dossier du premier niveau n'est nommé exactement Drafts ou Brouillons. Rien n'a été écrit.",
       );
     const ajoute = await client.append(dossier, brut, ["\\Draft", "\\Seen"]);
-    return { dossier, uid: ajoute ? ajoute.uid : undefined };
+    // #1309. Sans session authentifiée, append peut rendre false. Un
+    // enregistrement réussi, même sans UIDPLUS, rend un objet.
+    if (!ajoute)
+      return echouer(
+        "La messagerie n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
+      );
+    return { dossier, uid: ajoute.uid };
   });
   // Le nom du dossier vient du serveur, et un tiers a pu le choisir (#310).
   const dossierPose = nomDeDossier(pose.dossier);

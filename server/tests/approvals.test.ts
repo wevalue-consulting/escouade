@@ -1102,6 +1102,8 @@ test.each(["messagerie", "microsoft-365"])(
     await store.finish("owner", row.id);
     const receipt = await card();
     expect(receipt?.action.linksToDocs).toBe(true);
+    // #1309. Les anciens reçus gardent le rappel sans nouvelle attestation.
+    expect(receipt?.result).not.toHaveProperty("draftSaved");
     expect(await card()).toEqual(receipt);
     expect((await inbox(origin, "intruder")).requests).toEqual([]);
     // Changer d'instance retire le seul booléen, sans dévoiler le lien
@@ -1130,7 +1132,6 @@ test.each(["messagerie", "microsoft-365"])(
       { result: { content: text } },
       { result: { content: markUntrusted(text, "connector error") } },
       { result: direct(true) },
-      { action: { ...action, args: { body: "Bonjour" } } },
       { action: { ...action, actorId: "other" } },
       { action: { ...action, scope: "other" } },
       { action: { ...action, threadId: "other" } },
@@ -1140,7 +1141,11 @@ test.each(["messagerie", "microsoft-365"])(
     store.list = async () => [
       { ...completed, decision: "allow_always", result: direct(false) },
       { ...completed, decision: "allow_conversation" },
-      ...changes.map((change) => ({ ...completed, ...change })),
+      ...changes.map((change) => {
+        const row = { ...completed, ...change };
+        if (row.result) row.result = { ...row.result, draftSaved: true };
+        return row;
+      }),
     ];
     const { requests } = await inbox();
     expect(requests.map((r) => r.action.linksToDocs)).toEqual([
@@ -1148,6 +1153,70 @@ test.each(["messagerie", "microsoft-365"])(
       true,
       ...changes.map(() => undefined),
     ]);
+    for (const request of requests) {
+      expect(request.result ?? {}).not.toHaveProperty("draftSaved");
+    }
+  },
+);
+
+test.each(["messagerie", "microsoft-365"])(
+  "#1309 · reçu privé pour %s, sans déduire le succès d'un accord ou d'un texte",
+  async (scope) => {
+    const origin = "https://docs.atlas.test";
+    const body = `${origin}/docs/${crypto.randomUUID()}/`;
+    const text = "Identifiant privé";
+    const success = { text, isError: false };
+    const error = { text: JSON.stringify({ draftSaved: true }), isError: true };
+    for (const [direct, output, saved, link] of [
+      [false, markUntrusted(text, "connector result"), true, true],
+      [false, markUntrusted(text, "connector error"), false, true],
+      [false, JSON.stringify(success), false, false],
+      [true, success, true, false],
+      [true, error, false, true],
+    ] as const) {
+      const store = storeFixture();
+      const service = () =>
+        serviceModule.createApprovalService(store, undefined, undefined, {
+          docsOrigin: origin,
+        });
+      const args = { body: link ? body : "Sans lien" };
+      const draft = {
+        ...candidate,
+        scope,
+        toolRef: `${scope}/create_draft`,
+        args,
+        continuation: {
+          ...context,
+          toolName: `mcp__${scope}__create_draft`,
+          args,
+        },
+        target: null,
+      };
+      const row = await store.open(approvalAction(draft));
+      await store.decide("owner", row.id, "allow_once");
+      if (direct) {
+        const grant = await service().gate(draft);
+        if (!grant) throw new Error("Accord absent");
+        await grant.complete(output);
+      } else {
+        await service().resume("owner", row.id, {
+          validate: async () => row.action,
+          execute: async () => output,
+          continue: async ({ result }) => {
+            expect(result).not.toHaveProperty("draftSaved");
+          },
+        });
+      }
+      const [receipt] = (await service().inbox("owner")).requests;
+      expect(receipt?.status).toBe("completed");
+      if (saved) expect(receipt?.result).toHaveProperty("draftSaved", true);
+      else expect(receipt?.result).not.toHaveProperty("draftSaved");
+      expect(receipt?.action.linksToDocs).toBe(
+        link && saved ? true : undefined,
+      );
+      expect(JSON.stringify(receipt)).not.toContain(text);
+      expect((await service().inbox("other")).requests).toEqual([]);
+    }
   },
 );
 
