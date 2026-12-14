@@ -532,6 +532,25 @@ export function parseAgents(
             agent.starter_suggestions,
             `agent "${id}" starter_suggestions`,
           );
+    /*
+     * Escouade (#1347) : `load_skills: true`, le collègue lit lui-même la méthode d'une de ses
+     * compétences quand une demande s'y rapporte (`agents/methodes.ts`), sans que la personne tape
+     * `/`. Seulement pour un collègue intégré : un collègue distant ne reçoit pas les outils du
+     * serveur. Absent ou `false` : rien ne change.
+     */
+    if (
+      agent.load_skills !== undefined &&
+      agent.load_skills !== null &&
+      typeof agent.load_skills !== "boolean"
+    )
+      throw new Error(
+        `${source}: agent "${id}" load_skills must be true or false`,
+      );
+    const loadSkills = agent.load_skills === true;
+    if (loadSkills && type !== "built_in")
+      throw new Error(
+        `${source}: agent "${id}" load_skills is only for a built-in Bot`,
+      );
     if (type === "remote_ag_ui" || type === "remote_mastra") {
       const endpoint =
         typeof agent.endpoint === "string" ? agent.endpoint.trim() : "";
@@ -564,6 +583,7 @@ export function parseAgents(
                   agent.system_prompt,
                   "agent.system_prompt",
                 ),
+                ...(loadSkills ? { loadSkills: true } : {}),
               }
             : {
                 endpoint: requiredString(agent.endpoint, "agent.endpoint"),
