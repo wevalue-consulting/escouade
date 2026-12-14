@@ -231,6 +231,18 @@ export function ApprovalDetails({
     "folderId" in args
       ? args.folderId
       : undefined;
+  // #1284. Au-delà des 2 000 caractères de l'aperçu ordinaire, le contenu
+  // sous parent reste entier mais le cadre peut ne montrer que son titre.
+  const longDocument =
+    toolRef === "lasuite-docs/create_document" &&
+    args &&
+    typeof args === "object" &&
+    "parentId" in args &&
+    typeof args.parentId === "string" &&
+    args.parentId.trim() &&
+    "content" in args &&
+    typeof args.content === "string" &&
+    args.content.length > 2_000;
   const warning = linksToDocs
     ? t(
         "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
@@ -241,7 +253,12 @@ export function ApprovalDetails({
           "Le nombre d'accès ne dit pas qui peut lire le fichier. Vérifiez aussi les équipes et les dossiers parents.",
           "The access count does not tell you who can read the file. Check teams and parent folders too.",
         )
-      : undefined;
+      : longDocument
+        ? t(
+            "Faites défiler le texte pour relire le document jusqu'à la fin.",
+            "Scroll through the text to review the entire document.",
+          )
+        : undefined;
   // #1049. L'adresse vient de la demande en attente, jamais des arguments du modèle.
   const destinationLabel =
     toolRef === "lasuite-docs/create_document"
