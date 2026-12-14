@@ -151,8 +151,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["zai-glm-5-4"],
     nom: "GLM-5.4",
     usage: {
-      fr: "Essayé sur des comptes rendus, un rendez-vous et un classeur joint. Peut réfléchir longtemps.",
-      en: "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length.",
+      fr: "Essayé pour un premier compte rendu de réunion, un rendez-vous ajouté à l'agenda après validation et un classeur joint. Peut mettre plusieurs minutes à répondre.",
+      en: "Tried for a first draft of meeting minutes, an appointment added to the calendar after approval and an attached spreadsheet. Can take several minutes to answer.",
     },
     verifications: [
       {
@@ -226,8 +226,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre.",
-      en: "Tried on a list of 20 documents given as text. Its minutes need rework.",
+      fr: "Essayé pour compléter une liste de 20 pièces collée dans le message, sans fichier joint. Ses comptes rendus de réunion sont à reprendre.",
+      en: "Tried for completing a list of 20 documents pasted into the message, with no attached file. Its meeting minutes need rework.",
     },
     verifications: [
       {
@@ -304,8 +304,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-large-4-0"],
     nom: "Mistral Large 4",
     usage: {
-      fr: "Essayé le 4 décembre seulement : réponses et applications.",
-      en: "Tried on 4 December only: answers and apps.",
+      fr: "Essayé le 4 décembre 2026 seulement : répondre en français et agir dans les applications, en demandant validation.",
+      en: "Tried on 4 December 2026 only: answering in French and acting in apps, asking for approval.",
     },
     verifications: [
       {

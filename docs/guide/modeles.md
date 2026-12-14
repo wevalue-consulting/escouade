@@ -3,8 +3,8 @@
 
 # Modèles : ce qui est vérifié
 
-Cette page s'adresse aux agents qui choisissent un modèle pour un sujet, et aux administrateurs qui
-autorisent les modèles. Elle dit, pour chaque modèle que l'équipe a essayé dans Escouade, ce qui a été
+Cette page s'adresse aux agents publics qui choisissent un modèle pour un sujet, et aux
+administrateurs qui autorisent les modèles. Elle dit, pour chaque modèle que l'équipe a essayé dans Escouade, ce qui a été
 vu, quand, sur quelle version, et avec quelle limite (#1063). Elle ne classe pas les modèles : la
 grille par rôle et par coût viendra de l'évaluation (#95).
 
@@ -40,6 +40,10 @@ l'aiguillage des messages de l'accueil, qui restent à la configuration.
 Les essais ne valent que pour l'identifiant essayé. Un alias qui change de modèle avec le temps
 (`mistral-small-latest`, `mistral-large`) reste « non vérifié ».
 
+Deux mots des tableaux. Un **banc** est un programme d'essai de l'équipe : il envoie au modèle les
+demandes d'Escouade, sans passer par l'écran. Un **jeton** est un morceau de mot : c'est l'unité que
+le modèle compte, en lecture comme en écriture.
+
 ## Les modèles essayés
 
 Les essais retenus ici sont ceux où le modèle était servi par Mistral en région UE. L'inventaire
@@ -50,7 +54,7 @@ n'est pas publié.
 
 ### GLM-5.4
 
-Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur des comptes rendus, un rendez-vous et un classeur joint. Peut réfléchir longtemps. »
+Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé pour un premier compte rendu de réunion, un rendez-vous ajouté à l'agenda après validation et un classeur joint. Peut mettre plusieurs minutes à répondre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -65,7 +69,7 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur des comptes rendus, 
 
 ### Mistral Small 4
 
-Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé pour compléter une liste de 20 pièces collée dans le message, sans fichier joint. Ses comptes rendus de réunion sont à reprendre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -80,7 +84,7 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 
 
 ### Mistral Large 4
 
-Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé le 4 décembre seulement : réponses et applications. »
+Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé le 4 décembre 2026 seulement : répondre en français et agir dans les applications, en demandant validation. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -104,12 +108,21 @@ ligne d'usage du sélecteur dit la même chose.
 
 - **Préparer le premier compte rendu d'une réunion.** GLM-5.4 est le seul modèle dont des brouillons
   ont été jugés justes, 15 sur 19. Relisez toujours avant de diffuser : deux brouillons sur 19
-  rangeaient la validation d'un extrait parmi les actions. Comptez une minute environ, parfois
-  jusqu'à deux minutes et demie. Mistral Small 4 n'a donné aucun brouillon juste sur six réunions.
-- **Prendre un rendez-vous, lire un classeur joint.** Essayés avec GLM-5.4 seulement, sur un ou
-  deux cas, avec la validation attendue.
-- **Compléter une liste de documents donnée en texte.** Essayé avec Mistral Small 4 seulement : une
-  liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
+  rangeaient la validation d'un extrait parmi les actions. Mistral Small 4 n'a donné aucun
+  brouillon juste sur six réunions.
+  **Comptez plusieurs minutes.** Le modèle raisonne d'abord, et l'écran ne montre que « Réflexion… »
+  pendant ce temps. Par un banc, les brouillons ont pris de 20 secondes à deux minutes et demie
+  ([#1292](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370)).
+  Dans l'application, sur l'instance pilote, un essai du 14 décembre 2026 (v0.2.30) a mis
+  3 min 46 s avant le premier mot et 3 min 59 s jusqu'à la fin de la réponse
+  ([#1303](https://github.com/wevalue-consulting/escouade/issues/1303#issuecomment-7715631624)).
+  C'est un seul essai : la durée varie d'une fois à l'autre.
+- **Créer un rendez-vous dans l'agenda, lire un classeur joint.** Essayés avec GLM-5.4 seulement,
+  sur un ou deux cas, avec la validation attendue. Préparer une rencontre, par exemple une fiche
+  avant un rendez-vous, n'a été essayé avec aucun modèle.
+- **Compléter une liste de documents collée dans le message.** Essayé avec Mistral Small 4
+  seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil. Avec
+  un fichier joint, seul GLM-5.4 a été essayé, sur un classeur.
 - **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
   justesse sur une même question courte.
 

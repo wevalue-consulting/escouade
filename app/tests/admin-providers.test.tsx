@@ -1070,7 +1070,7 @@ test("#1063 : the allowlist names a tried model by its own name, with what was t
   // L'identifiant exact reste en tête de la description, que la coupe à deux lignes ne cache pas.
   expect(nom).toStartWith("openai/zai-glm-5-4");
   expect(usage).toBe(
-    "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length.",
+    "Tried for a first draft of meeting minutes, an appointment added to the calendar after approval and an attached spreadsheet. Can take several minutes to answer.",
   );
   const sol = view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
   expect(lignes(sol)).toEqual([
