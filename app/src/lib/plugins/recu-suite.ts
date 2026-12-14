@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
-import { encadree, NOTE_RENOMMAGE } from "@openbot/shared/lasuite-docs";
+import {
+  encadree,
+  NOTE_RENOMMAGE,
+  PARTAGE_PARENT_CHANGE,
+} from "@openbot/shared/lasuite-docs";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
@@ -10,6 +14,7 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   asText,
   REFUSAL_MARKER,
@@ -62,6 +67,21 @@ export function depotDansFil(name: string, answer: string | undefined) {
         ? t("Dépôt à vérifier", "Check the upload")
         : t("Dépôt impossible", "Upload blocked"),
     detail: t(motif, refusEnAnglais[motif]),
+  };
+}
+
+/**
+ * #1416. Une création Docs que la reprise n'a pas faite : qui peut lire le parent a changé depuis la
+ * carte. La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée comme un refus.
+ * Seule la phrase exacte compte.
+ */
+export function creationDansFil(name: string, answer: string | undefined) {
+  if (ecritureSuite(name) !== DOCS || !answer) return;
+  const refus = notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
+  if (answer !== refus && answer !== `${REFUSAL_MARKER} ${refus}`) return;
+  return {
+    label: t("Document non créé", "Document not created"),
+    detail: outcomeForPerson(refus),
   };
 }
 

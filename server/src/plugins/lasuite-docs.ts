@@ -6,6 +6,7 @@ import {
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
+  PARTAGE_PARENT_CHANGE,
   SOUS_PARENT_INTERDIT,
 } from "@openbot/shared/lasuite-docs";
 import { shownWhole } from "../approvals/types";
@@ -206,6 +207,11 @@ type Connection = {
    * carte, pour que l'empreinte reste la même.
    */
   answeredCreation?: { partial: boolean };
+  /**
+   * Escouade (#1416) : cet appel de création est validé et pas encore répondu (sa reprise le vérifie
+   * ou l'exécute). `parentAccess` est la ligne « qui le voit » que la carte acceptée a montrée.
+   */
+  approvedCreation?: { parentAccess: string };
 };
 type Environment = Record<string, string | undefined>;
 
@@ -1048,6 +1054,16 @@ export async function readBeforeApproval(
       : "") || "(sans titre)";
   shown.parentTitle = title;
   shown.parentAccess = parentAccessLine(parent);
+  /*
+   * Escouade (#1416) : à la reprise, qui peut lire le parent n'est plus ce que la carte acceptée a
+   * montré. L'empreinte changerait aussi, mais la personne ne lirait que « la cible a changé » : elle
+   * lit pourquoi, et quoi faire. Rien n'est créé. Les autres changements gardent le refus générique.
+   */
+  if (
+    ouverte.approvedCreation &&
+    ouverte.approvedCreation.parentAccess !== shown.parentAccess
+  )
+    return { refusal: PARTAGE_PARENT_CHANGE };
   if (titre === null) return { args: shown };
   return await sansHomonyme(
     ouverte,

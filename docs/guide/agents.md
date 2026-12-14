@@ -2972,6 +2972,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Partage du parent changé après la carte** (#1416) : si qui peut lire le document parent change
+  entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
+  le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le
+  partage actuel. Revenir au partage d'avant ne réactive pas l'ancien accord.
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
