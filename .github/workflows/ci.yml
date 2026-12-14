@@ -6,8 +6,9 @@ name: CI
 # Un passage à chaque push d'une PR, à chaque push sur main, la nuit du lundi au vendredi et avec
 # `workflow_dispatch`. Ses jobs tournent en parallèle :
 # - `contrôles` : format, lint, types, migrations et build ;
-# - la suite de tests en quatre parts, une par runner, que réunit le job `tests` ;
-# - le navigateur réel et l'image ;
+# - la suite de tests en cinq parts, une par runner, que réunit le job `tests` ;
+# - le navigateur réel, en trois jobs (navigateurs des Bots, navigateur d'une personne, app), et
+#   l'image ;
 # - l'image de l'ordinateur des Bots, construite et démarrée sans être publiée, et le banc Docker du
 #   superviseur (#392, #406).
 #
@@ -35,12 +36,33 @@ on:
 permissions:
   contents: read
 
-# Sur une PR, un push plus récent annule le passage en cours : seule la dernière tête compte. Sur main,
-# la nuit et avec `workflow_dispatch`, chaque passage a son propre groupe, et rien ne l'annule. Un
-# groupe partagé ne suffirait pas, même sans `cancel-in-progress` : GitHub y annule le passage en
-# attente dès qu'un troisième arrive, et deux fusions rapprochées perdraient le passage de la première.
+# Sur une PR, un push plus récent annule le passage en cours : seule la dernière tête compte.
+#
+# Sur main, les push partagent un groupe, sans `cancel-in-progress` : le passage qui tourne va au
+# bout, et un seul attend derrière lui. Une fusion qui arrive quand un passage attend déjà prend sa
+# place : GitHub annule le passage en attente et met le nouveau en file, car un groupe n'en tient
+# qu'un en attente (option `queue`, à `single` par défaut :
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+# Ce que cela enlève (#1369) : une fusion intermédiaire n'a plus son propre passage. Le suivant tourne
+# sur un commit qui la contient, et la couvre ; mais un main rouge peut alors venir de plusieurs
+# fusions à la fois, à démêler entre elles. Ce que cela rend : main ne tient plus qu'un passage en
+# cours et un en attente, au lieu d'un passage entier par fusion (44 % des passages des 13 et
+# 14/12/2026, quand l'organisation ne faisait tourner que 20 jobs à la fois).
+#
+# Gardent chacun leur passage, dans un groupe à eux, que rien n'annule : la nuit, `workflow_dispatch`,
+# et le commit d'un journal des versions, dont le tag ne se pose que sur un passage vert de ce commit
+# (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
+# du commit ne sert qu'à ce `startsWith`, qui choisit entre deux noms de groupe : il n'est recopié
+# nulle part, ni dans le nom du groupe ni dans une commande.
+#
+# tests/ci-concurrence.test.ts évalue ce groupe et `cancel-in-progress` pour chaque événement, et
+# vérifie que le titre du journal est encore celui du CLAUDE.md.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: >-
+    ci-${{
+    github.event_name == 'pull_request' && github.ref
+    || github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Journal des versions : entrées assemblées avant v') && github.ref
+    || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -119,7 +141,7 @@ jobs:
       - name: Build
         run: bun run build
 
-  # La suite de tests en quatre parts, une par runner : le passage dure le temps de la part la plus
+  # La suite de tests en cinq parts, une par runner : le passage dure le temps de la part la plus
   # lente, pas celui de tous les fichiers l'un après l'autre (14 minutes en un seul job le 05/12/2026,
   # run 47530943707). C'est `bun test --shard` qui découpe (scripts/test-ci.ts) : il trie les fichiers
   # par chemin et coupe selon la durée de chacun, relevée dans scripts/test-timings.json, pour que les
@@ -130,7 +152,9 @@ jobs:
   #
   # Aucune condition `if` : une part sautée ferait échouer `tests`, plus bas, qui est le résultat
   # qu'on lit. Pour changer le nombre de parts, on change la liste `part` : le compte suit
-  # (`strategy.job-total`).
+  # (`strategy.job-total`). Cinq depuis #1369 : à quatre, les parts équilibrées (#1368) faisaient
+  # encore 353 à 406 s de job, et la plus lente, suivie de `tests`, tenait le passage à 7 minutes ; à
+  # cinq, chacune environ 270 s de tests.
   suite:
     name: tests (part ${{ matrix.part }} sur ${{ strategy.job-total }})
     runs-on: ubuntu-latest
@@ -140,7 +164,7 @@ jobs:
       # première part en échec seulement.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     # The suite includes real database integration tests. pgvector rather than plain postgres
     # because the knowledge schema uses the extension.
     services:
@@ -255,10 +279,49 @@ jobs:
 
   # Les tests qui lancent un vrai Chromium : ceux de l'ordinateur des Bots (mot de passe absent de ce
   # que lit le modèle, cookies gardés au redémarrage, WebRTC derrière le filtre de sortie) et ceux de
-  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). Sept minutes environ,
-  # en parallèle des autres jobs : à chaque passage.
-  browser:
-    name: navigateur réel (ordinateur des Bots, app)
+  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). À chaque passage, en
+  # parallèle des autres jobs, en trois jobs (#1369) : un seul enchaînait les trois lots, en 592 s de
+  # médiane sur les 147 passages des 13 et 14/12/2026, le plus long de la CI. Chacun a sa propre
+  # installation, et son nom dit ce qu'il teste :
+  # - `navigateur réel (ordinateur des Bots, navigateurs des Bots)` : les navigateurs sans écran
+  #   qu'un Bot conduit, environ 205 s de tests ;
+  # - `navigateur réel (ordinateur des Bots, navigateur d'une personne et fenêtre)` : la fenêtre d'une
+  #   personne, qui lance le Google Chrome du runner, puis le mode fenêtré, environ 165 s ;
+  # - `navigateur réel (app)` : l'app, environ 130 s.
+  # Chaque fichier garde les variables qui le font tourner au lieu de le sauter
+  # (`OPENBOT_COMPUTER_BROWSER`, `COMPUTER_BROWSER_MODE`, `OPENBOT_APP_BROWSER`,
+  # `OPENBOT_HEADED_BROWSER`) : un fichier déplacé sans elles passerait au vert sans rien vérifier.
+  browser-bots:
+    name: navigateur réel (ordinateur des Bots, navigateurs des Bots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: agent-computer
+      # `--no-shell` as the image does, so the headless run below proves nothing needs the shell.
+      - run: bunx playwright install --with-deps --no-shell chromium
+        working-directory: agent-computer
+      - run: >-
+          bun test tests/sign-in.test.ts tests/session-cookies.test.ts tests/follows-popup.test.ts
+          tests/webrtc-proxy.test.ts tests/egress-private-browser.test.ts tests/web-bot-auth-browser.test.ts
+          tests/handoff-page-restore.test.ts tests/handback-fresh-look.test.ts tests/enter-text.test.ts tests/parallel-actions-computer.test.ts
+          tests/bot-browser.test.ts tests/bot-browser-computer.test.ts tests/recorder-capture-pass.test.ts
+          tests/screencast-keys-browser.test.ts tests/screencast-pacing-browser.test.ts tests/browser-memory.test.ts
+          tests/touche-focus-computer.test.ts tests/touches-relachees-navigateur.test.ts tests/touches-relachees-computer.test.ts
+        working-directory: agent-computer
+        env:
+          OPENBOT_COMPUTER_BROWSER: '1'
+          COMPUTER_BROWSER_MODE: headless
+
+  browser-person:
+    name: navigateur réel (ordinateur des Bots, navigateur d'une personne et fenêtre)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -281,30 +344,18 @@ jobs:
       # ouverture du test, et parfois plus que ses 60 s. Lus ici d'un trait (460 Mo, de 4 à 37 s),
       # ils sont en mémoire quand le test lance Chrome, et la même ouverture prend moins d'une
       # seconde (#755, mesuré sur 25 runners neufs). Le Chromium de Playwright n'en a pas besoin :
-      # `playwright install` vient de l'écrire.
+      # `playwright install` vient de l'écrire. Seul `person-browser.test.ts` lance ce Chrome
+      # (`channel: "chrome"`) : l'étape est dans son job, et dans aucun autre.
       - name: Google Chrome du runner lu une fois, avant son premier lancement
         run: |
           debut=$(date +%s)
           find /opt/google/chrome -type f -exec cat {} + > /dev/null
           echo "$(du -sh /opt/google/chrome | cut -f1) lus en $(( $(date +%s) - debut )) s"
-      - run: >-
-          bun test tests/sign-in.test.ts tests/session-cookies.test.ts tests/follows-popup.test.ts
-          tests/webrtc-proxy.test.ts tests/egress-private-browser.test.ts tests/web-bot-auth-browser.test.ts
-          tests/handoff-page-restore.test.ts tests/handback-fresh-look.test.ts tests/enter-text.test.ts tests/parallel-actions-computer.test.ts tests/person-browser.test.ts tests/person-browser-computer.test.ts
-          tests/bot-browser.test.ts tests/bot-browser-computer.test.ts tests/recorder-capture-pass.test.ts
-          tests/screencast-keys-browser.test.ts tests/screencast-pacing-browser.test.ts tests/browser-memory.test.ts
-          tests/touche-focus-computer.test.ts tests/touches-relachees-navigateur.test.ts tests/touches-relachees-computer.test.ts
+      - run: bun test tests/person-browser.test.ts tests/person-browser-computer.test.ts
         working-directory: agent-computer
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
           COMPUTER_BROWSER_MODE: headless
-      # The root playwright-core is the same version as agent-computer's playwright, so it finds the
-      # Chromium installed above. The onboarding frame reads the generated app config.
-      - run: |
-          bun run generate:app-config
-          bun test app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/transcript-envoi-haut.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/images-exterieures-navigateur.test.tsx app/tests/poste-indisponible-navigateur.test.tsx app/tests/mouvement-signature-navigateur.test.tsx app/tests/session-ecritures-navigateur.test.ts app/tests/selecteur-modele-navigateur.test.tsx
-        env:
-          OPENBOT_APP_BROWSER: '1'
       # Headed is the default for hosted computers, so it is tested as one.
       - run: bun test tests/headed-browser.test.ts
         working-directory: agent-computer
@@ -315,6 +366,32 @@ jobs:
         env:
           OPENBOT_COMPUTER_BROWSER: '1'
           COMPUTER_BROWSER_MODE: headed
+
+  browser-app:
+    name: navigateur réel (app)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      # Le Chromium de ces tests est celui qu'installe le `playwright` de `agent-computer`, d'où son
+      # installation ici.
+      - run: bun install --frozen-lockfile
+        working-directory: agent-computer
+      - run: bunx playwright install --with-deps --no-shell chromium
+        working-directory: agent-computer
+      # The root playwright-core is the same version as agent-computer's playwright, so it finds the
+      # Chromium installed above. The onboarding frame reads the generated app config.
+      - run: |
+          bun run generate:app-config
+          bun test app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/transcript-envoi-haut.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/images-exterieures-navigateur.test.tsx app/tests/poste-indisponible-navigateur.test.tsx app/tests/mouvement-signature-navigateur.test.tsx app/tests/session-ecritures-navigateur.test.ts app/tests/selecteur-modele-navigateur.test.tsx
+        env:
+          OPENBOT_APP_BROWSER: '1'
 
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
   # supervisé qui s'arrête, binaire manquant, sudo plus large qu'apt-restreint) ne se voit dans les
