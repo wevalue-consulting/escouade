@@ -758,9 +758,10 @@ mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinatai
 exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
 Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`. Pour une plage
-comme `00:58.00 – 00:01:37`, le raccourci indique le début. Si la plage suit une
-citation entre guillemets « », Escouade recherche aussi les mots cités. Quand plusieurs
-citations commencent au même repère dans le brouillon, choisissez celle à vérifier.
+comme `00:58.00 – 00:01:37` ou `00:58 --> 01:37`, le raccourci indique le début.
+Si une citation est suivie d'une plage ou d'un repère entre parenthèses, Escouade
+recherche aussi les mots cités. Quand plusieurs citations portent la même heure,
+choisissez celle à vérifier.
 
 Par exemple, « Aucune diffusion » peut se trouver à `01:26` alors que le brouillon
 indique `00:58.00`. Vérifiez le décalage et le sens des propos dans le fichier.

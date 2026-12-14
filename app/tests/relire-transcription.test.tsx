@@ -891,6 +891,80 @@ test("une fin de plage ne devient un raccourci que si elle est citée séparéme
   ]);
 });
 
+test("#1311, seule la citation adjacente accompagne le début de la plage VTT", () => {
+  const texte = `[Séance](https://exemple.fr/00:01:02)
+  *"Aurez-vous les chiffres ?"*
+  *"Je ne peux pas m'engager sur une date."*
+  *(00:01:02 --> 00:01:08)*
+
+   - *Extrait* : *« Le conseil écarte toute réservation automatique. »*
+     **→ 00:01:29 --> 00:01:39**`;
+  expect(citationsDuBrouillon(texte)).toEqual([
+    {
+      debut: "00:01:02",
+      citation: "Je ne peux pas m'engager sur une date.",
+      position: texte.lastIndexOf("00:01:02"),
+    },
+    {
+      debut: "00:01:29",
+      citation: "Le conseil écarte toute réservation automatique.",
+      position: texte.indexOf("00:01:29"),
+    },
+  ]);
+});
+
+test("#1311, un paragraphe, un changement de personne ou un commentaire séparent la citation du repère", () => {
+  const texte = `*« Aucun délai. »*
+
+  *(00:01:02 --> 00:01:08)*
+*« On attend. »* – Nadir (00:00:23)
+*« Je vous lis la délibération. »* (contenu non détaillé)
+  **→ 00:01:29 --> 00:01:39**
+*« Une adresse. »* [Source](https://exemple.fr/00:01:47)`;
+  expect(citationsDuBrouillon(texte)).toEqual(
+    ["00:01:02", "00:00:23", "00:01:29"].map((debut) => ({
+      debut,
+      position: texte.indexOf(debut),
+    })),
+  );
+});
+
+test.each([
+  ["(00:00:23)", "00:00:23"],
+  ["→ 00:23 --> 00:31", "00:23"],
+])(
+  "#1311, %s seul suit Jeanne, devant Nadir il ouvre sa propre ligne",
+  (repere, debut) => {
+    const citation = "Clotilde m'a laissé une consigne.";
+    const seul = `(00:00:12) Jeanne : « ${citation} »\n${repere}`;
+    const suivant = `${seul} Nadir : « Qui reçoit le compte rendu ? »`;
+    const premier = { debut: "00:00:12", position: 1 };
+    const second = { debut, position: seul.lastIndexOf(debut) };
+    expect(citationsDuBrouillon(suivant)).toEqual([premier, second]);
+    expect(citationsDuBrouillon(seul)).toEqual([
+      premier,
+      { ...second, citation },
+    ]);
+  },
+);
+
+test("#1311, deux extraits au même repère entre parenthèses restent distincts", () => {
+  const devis = "*« Je demanderai un devis. »* (00:01:39)";
+  const texte = `${devis}\n${devis}\n*« Je n'ai pas de délai à annoncer. »* (00:01:39)`;
+  expect(citationsDuBrouillon(texte)).toEqual([
+    {
+      debut: "00:01:39",
+      citation: "Je demanderai un devis.",
+      position: texte.indexOf("00:01:39"),
+    },
+    {
+      debut: "00:01:39",
+      citation: "Je n'ai pas de délai à annoncer.",
+      position: texte.lastIndexOf("00:01:39"),
+    },
+  ]);
+});
+
 test("les centièmes de la recherche ne rendent pas valides les repères incomplets du fichier", () => {
   for (const [type, texte] of [
     [SRT_MIME, "1\n00:00:04,01 --> 00:00:06,010\nDébut incomplet."],
@@ -957,6 +1031,42 @@ test("#1306, le refus dans le contexte reste comparable à la décision erronée
   expect(vue.queryByRole("dialog")).toBeNull();
   expect(texte.isConnected).toBe(false);
   expect(document.body.textContent).not.toContain("Départ à sept heures");
+  client.clear();
+});
+
+test("#1311, le repère de fin entre parenthèses ouvre les mots de Jeanne et signale le décalage", async () => {
+  const citation = "Clotilde m'a laissé une consigne écrite.";
+  const brouillon = `- *Extrait* : *« ${citation} »* (00:00:23)`;
+  const contenu = `WEBVTT
+
+00:00:12.000 --> 00:00:23.000
+<v Jeanne>${citation}</v>
+
+00:00:23.000 --> 00:00:31.000
+<v Nadir>Qui peut recevoir le compte rendu ?</v>`;
+  envoyer = () => reponse(contenu, VTT_MIME);
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={{ id, type: VTT_MIME }}
+        nom="Jardins.vtt"
+        reponse={brouillon}
+      />
+    </QueryClientProvider>,
+  );
+  vue.getByRole("button", { name: /^Relire à 00:00:23/ }).focus();
+  await userEvent.setup({ document }).keyboard("{Enter}");
+  const lecteur = within(await vue.findByRole("dialog"));
+  await lecteur.findByText(/Le début indiqué ne correspond pas/);
+  expect(lecteur.getByDisplayValue(citation)).toBeTruthy();
+  expect(lecteur.getByText("Jeanne")).toBeTruthy();
+  expect(lecteur.getByText(/^00:00:12\.000 –/)).toBeTruthy();
+  expect(lecteur.queryByText("Nadir")).toBeNull();
+  const texte = lecteur.getByRole("region", { name: "Réponse du collègue" });
+  expect(texte.textContent).toBe(brouillon);
+  expect(texte.querySelector("mark")?.textContent).toBe("00:00:23");
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "GET"]]);
   client.clear();
 });
 
