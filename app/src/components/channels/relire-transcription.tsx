@@ -773,7 +773,7 @@ export function RelireTranscription({
                       )}
             </DialogDescription>
           ) : reperes ? (
-            <DialogDescription>
+            <DialogDescription className="[@media(max-height:30rem)]:sr-only">
               {t(
                 "Faites défiler la réponse et comparez-la à la transcription ci-dessous.",
                 "Scroll through the reply and compare it with the transcript below.",
