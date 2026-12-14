@@ -1383,7 +1383,8 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
   const name = "mcp__messagerie__send_mail";
   const accepted = ["ines@atlas.test"];
   const rejected = ["marc@atlas.test"];
-  const envoi = (id: string) => ({
+  const objet = "[Comité](https://atlas.test)  <b>juin</b>";
+  const envoi = (id: string, subject = "Objet confidentiel") => ({
     ...request(
       id,
       {
@@ -1395,7 +1396,7 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
       {
         toolRef: "messagerie/send_mail",
         scope: "messagerie",
-        args: { to: accepted, cc: rejected },
+        args: { to: accepted, cc: rejected, subject, body: "Corps privé" },
       },
     ),
     status: "completed",
@@ -1406,10 +1407,14 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
   const refusServeur = {
     mail: { outcome: "not_sent", accepted: [], rejected: [] },
   };
-  const partial = envoi("partiel");
+  const partial = envoi("partiel", objet);
   const duplicate = envoi("doublon");
   serving([
     partial,
+    {
+      ...envoi("rejet"),
+      result: { mail: { outcome: "rejected", accepted: [], rejected } },
+    },
     {
       ...envoi("refus"),
       decision: "deny",
@@ -1430,6 +1435,7 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
   ]);
   const ids = [
     "partiel",
+    "rejet",
     "refus",
     "ancien",
     "authentification",
@@ -1461,12 +1467,20 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
     }),
   );
   await view.findByText("Courriel accepté en partie par le serveur");
+  expect(view.getByText("Objet approuvé").parentElement?.textContent).toBe(
+    `Objet approuvé · ${objet}`,
+  );
+  expect(view.container.textContent).not.toMatch(
+    /Objet confidentiel|Corps privé/,
+  );
   expect(view.getByText("Adresses acceptées").parentElement?.textContent).toBe(
     "Adresses acceptées · ines@atlas.test",
   );
-  expect(view.getByText("Adresses refusées").parentElement?.textContent).toBe(
-    "Adresses refusées · marc@atlas.test",
-  );
+  expect(view.getAllByText("Adresses refusées")).toHaveLength(2);
+  for (const label of view.getAllByText("Adresses refusées"))
+    expect(label.parentElement?.textContent).toBe(
+      "Adresses refusées · marc@atlas.test",
+    );
   expect(
     view.getByText(
       "Livraison non confirmée. Ne renvoyez pas le message au groupe.",

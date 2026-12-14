@@ -2320,6 +2320,7 @@ function operation(id: string, toolRef: string, args: object = {}) {
 function appel(
   { id, action }: Pick<ReturnType<typeof operation>, "id" | "action">,
   content?: string,
+  args: object = {},
 ): Message[] {
   return [
     {
@@ -2332,7 +2333,7 @@ function appel(
           type: "function",
           function: {
             name: `mcp__${action.toolRef.replace("/", "__")}`,
-            arguments: "{}",
+            arguments: JSON.stringify(args),
           },
         },
       ],
@@ -2369,8 +2370,9 @@ const recu = [
 test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions", async () => {
   setLocale("fr");
   const to = ["idriss@example.test"];
+  const subject = "Compte rendu confidentiel";
   const envoi = {
-    ...operation("envoi", "messagerie/send_mail", { to }),
+    ...operation("envoi", "messagerie/send_mail", { to, subject }),
     result: { mail: { outcome: "accepted", accepted: to, rejected: [] } },
   };
   const invitation = {
@@ -2414,6 +2416,7 @@ test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions
     "Agenda Microsoft · Événement créé",
   ]);
   expect(panneau.textContent).toContain("Livraison non confirmée");
+  expect(panneau.textContent).not.toContain(subject);
   expect(panneau.textContent).not.toMatch(/@|Navette|https?:|AAMkAA|Littoral/);
   const user = userEvent.setup({ document });
   boutons[1].focus();
@@ -2422,9 +2425,32 @@ test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions
     expect(document.activeElement?.textContent).toContain(to[0]),
   );
   expect(document.activeElement?.matches("[data-action-card]")).toBe(true);
+  expect(document.activeElement?.textContent).toContain(
+    `Objet approuvé · ${subject}`,
+  );
   expect(inboxReads).toBe(avantLecture);
   expect(lectures).toEqual([]);
   expect(decisions).toEqual([]);
+});
+
+test("#1290, le fil ne remplace jamais l'objet absent du reçu privé", async () => {
+  setLocale("en");
+  const to = ["ines@example.test"];
+  const envoi = {
+    ...operation("envoi", "messagerie/send_mail", { to }),
+    result: { mail: { outcome: "accepted", accepted: to, rejected: [] } },
+  };
+  await updateInbox([envoi]);
+  const view = draw(
+    appel(envoi, "Objet du résultat", { subject: "Objet du fil" }),
+  );
+  await view.findByText("Accepted addresses");
+  expect(view.container.textContent).not.toMatch(/Approved subject|Objet du/);
+  await updateInbox([
+    { ...envoi, action: { ...envoi.action, args: { to, subject: "Budget" } } },
+  ]);
+  const label = await view.findByText("Approved subject");
+  expect(label.parentElement?.textContent).toBe("Approved subject · Budget");
 });
 
 test("#1052, un accord ne suffit pas pour annoncer le dépôt après une coupure", async () => {
