@@ -869,6 +869,15 @@ describe.each(["radicale", "sabre"] as const)(
       ["un refus (403)", { statut: 403, corps: "Forbidden" }],
       ["une réponse illisible", { corps: "<html>erreur</html>" }],
       [
+        "une plage plus courte que la période",
+        {
+          corps: DISPONIBILITES.replace(
+            "DTSTAMP:20261201T080000Z",
+            "DTSTAMP:20261201T080000Z\r\nDTSTART:20261221T070000Z\r\nDTEND:20261221T120000Z",
+          ),
+        },
+      ],
+      [
         "une heure flottante",
         {
           corps: DISPONIBILITES.replace(
@@ -878,13 +887,29 @@ describe.each(["radicale", "sabre"] as const)(
         },
       ],
     ] as const)
-      test(`${cas} : la disponibilité est inconnue, aucun créneau n'est proposé`, async () => {
+      test(`${cas} : par défaut une note, nommé aucun créneau (revue de la PR 1361)`, async () => {
         const serveur = demarrer(disponibilites);
         try {
           const appel = appelDans(serveur);
+          // Pris avec tous les agendas : les créneaux de la personne sont proposés, l'agenda muet
+          // est nommé et n'est pas compté.
+          const defaut = await appel("find_free_slots", {
+            ...LUNDI,
+            durationMinutes: 60,
+          });
+          expect(defaut.isError).toBe(false);
+          expect(defaut.text).toContain("Free slots of 60 minutes");
+          expect(defaut.text).toContain(
+            "- 2026-12-21T09:00+01:00 → 2026-12-21T10:00+01:00",
+          );
+          expect(defaut.text).toContain(
+            "Note: the server did not give the busy times of calendar collegue (free/busy only): its availability is unknown; it was not counted in these slots.",
+          );
+          // Nommé par la personne : aucun créneau n'est dit libre.
           const r = await appel("find_free_slots", {
             ...LUNDI,
             durationMinutes: 60,
+            calendars: ["travail", "collegue"],
           });
           expect(r.isError).toBe(true);
           expect(r.definitive).toBeUndefined();

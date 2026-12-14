@@ -60,7 +60,7 @@ test("la carte d'un rappel n'a pas de ligne d'invités ; un chevauchement accept
     "Objet",
     "Début",
     "Fin",
-    "Disponibilités aussi vérifiées",
+    "Disponibilités aussi consultées",
     "Chevauchement accepté",
     "Autre champ « inconnu »",
   ]);

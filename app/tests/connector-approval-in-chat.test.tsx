@@ -3614,7 +3614,7 @@ for (const [outil, region] of [
   });
 }
 
-test("#1330, la comparaison CalDAV montre les disponibilités aussi vérifiées", async () => {
+test("#1330, la comparaison CalDAV montre les disponibilités aussi consultées", async () => {
   const view = await comparerCalDav("invitation", {
     checkCalendars: ["collegue", "salle-12"],
   });
@@ -3626,7 +3626,7 @@ test("#1330, la comparaison CalDAV montre les disponibilités aussi vérifiées"
     name: "Invitation à créer dans l'agenda",
   });
   expect(
-    within(details).getByText("Disponibilités aussi vérifiées")
+    within(details).getByText("Disponibilités aussi consultées")
       .nextElementSibling?.textContent,
   ).toBe("collegue\nsalle-12");
 });

@@ -418,9 +418,12 @@ describe("l'écriture", () => {
 });
 
 describe("les disponibilités seules (#1330)", () => {
-  const vfreebusy = (lignes: string[]) =>
+  const vfreebusy = (
+    lignes: string[],
+    plage = "DTSTART:20261216T000000Z\r\nDTEND:20261218T000000Z\r\n",
+  ) =>
     enveloppe(
-      `BEGIN:VFREEBUSY\r\nDTSTAMP:20261201T080000Z\r\nDTSTART:20261216T000000Z\r\nDTEND:20261218T000000Z\r\n${lignes.join("\r\n")}\r\nEND:VFREEBUSY\r\n`,
+      `BEGIN:VFREEBUSY\r\nDTSTAMP:20261201T080000Z\r\n${plage}${lignes.join("\r\n")}\r\nEND:VFREEBUSY\r\n`,
     );
   const debut = Date.parse("2026-12-16T00:00Z");
   const fin = Date.parse("2026-12-18T00:00Z");
@@ -512,9 +515,30 @@ describe("les disponibilités seules (#1330)", () => {
           .replace(/\.\d{3}/, "")}/PT1M`,
     );
     const dix = debut + 10 * 86_400_000;
-    expect(lues(lignes, debut, dix)).toBeNull();
-    expect(lues(lignes.slice(0, MAX_PERIODES), debut, dix)).toHaveLength(
-      MAX_PERIODES,
-    );
+    const sansPlage = (l: string[]) =>
+      lireDisponibilites(vfreebusy(l, ""), debut, dix);
+    expect(sansPlage(lignes)).toBeNull();
+    expect(sansPlage(lignes.slice(0, MAX_PERIODES))).toHaveLength(MAX_PERIODES);
+  });
+
+  test("une plage qui ne couvre pas la période demandée : illisible, sa fin n'est pas libre (revue de la PR 1361)", () => {
+    const une = ["FREEBUSY:20261216T100000Z/PT1H"];
+    const plage = (dtstart: string, dtend: string) =>
+      lireDisponibilites(
+        vfreebusy(une, `DTSTART:${dtstart}\r\nDTEND:${dtend}\r\n`),
+        debut,
+        fin,
+      );
+    expect(plage("20261216T000000Z", "20261218T000000Z")).toHaveLength(1);
+    expect(plage("20261215T000000Z", "20261219T000000Z")).toHaveLength(1);
+    expect(plage("20261216T000000Z", "20261217T000000Z")).toBeNull();
+    expect(plage("20261216T080000Z", "20261218T000000Z")).toBeNull();
+    expect(plage("20261216T000000", "20261218T000000Z")).toBeNull();
+    // Une période demandée à la milliseconde : la plage est à la seconde, comme la requête.
+    expect(
+      lireDisponibilites(vfreebusy(une), debut + 400, fin + 400),
+    ).toHaveLength(1);
+    // Sans plage écrite, les périodes suffisent.
+    expect(lireDisponibilites(vfreebusy(une, ""), debut, fin)).toHaveLength(1);
   });
 });

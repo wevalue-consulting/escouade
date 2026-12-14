@@ -583,7 +583,8 @@ export const MAX_PERIODES = 5_000;
  *
  * `null`, jamais « libre », quand la réponse ne se lit pas : pas d'objet iCalendar, aucun
  * `VFREEBUSY`, une heure qui n'est pas en UTC (la RFC l'exige ; une heure flottante serait devinée),
- * une période vide ou à rebours, trop de périodes.
+ * une période vide ou à rebours, trop de périodes, ou une plage (`DTSTART`, `DTEND`) qui ne couvre
+ * pas toute la période demandée : sa fin passerait pour libre (revue de la PR 1361).
  */
 export function lireDisponibilites(
   ics: string,
@@ -601,6 +602,25 @@ export function lireDisponibilites(
   if (!composants.length) return null;
   const periodes: PeriodeOccupee[] = [];
   try {
+    // La plage que le serveur dit couvrir, à la seconde près comme la requête (`dateCalDav`).
+    const bornes = (nom: "dtstart" | "dtend") =>
+      composants.flatMap((c) => {
+        const valeur = c.getFirstPropertyValue(nom);
+        if (valeur === null || valeur === undefined) return [];
+        if (!(valeur instanceof ICAL.Time) || valeur.zone?.tzid !== "UTC")
+          return [Number.NaN];
+        return [valeur.toUnixTime() * 1000];
+      });
+    const debuts = bornes("dtstart");
+    const fins = bornes("dtend");
+    if (
+      debuts.some(Number.isNaN) ||
+      fins.some(Number.isNaN) ||
+      (debuts.length &&
+        Math.min(...debuts) > Math.floor(debut / 1000) * 1000) ||
+      (fins.length && Math.max(...fins) < Math.floor(fin / 1000) * 1000)
+    )
+      return null;
     for (const vfreebusy of composants)
       for (const propriete of vfreebusy.getAllProperties("freebusy")) {
         const type = String(propriete.getParameter("fbtype") ?? "BUSY")

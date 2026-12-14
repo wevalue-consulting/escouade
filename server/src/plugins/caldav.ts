@@ -457,10 +457,20 @@ type Lues = {
   periodes: Periode[];
   /**
    * Ce qui empêche de dire les disponibilités : un dépliage borné, un objet illisible, un agenda
-   * dont le serveur ne donne pas les disponibilités, ou que ce connecteur ne lit pas.
+   * que ce connecteur ne lit pas.
    */
   incertitudes: string[];
+  /**
+   * Les agendas en disponibilités seules dont le serveur n'a pas rendu les disponibilités (refus,
+   * réponse illisible). Nommés par la personne, ils empêchent de dire un créneau libre ; pris par
+   * défaut avec tous les autres, ils ne sont qu'une note (revue de la PR 1361).
+   */
+  muets: Agenda[];
 };
+
+/** Ce qu'un agenda muet laisse inconnu, pour le modèle. */
+const texteMuet = (agenda: Agenda) =>
+  `the server did not give the busy times of calendar ${markdownText(agenda.id)} (free/busy only): its availability is unknown`;
 
 async function lire(
   session: Session,
@@ -468,7 +478,12 @@ async function lire(
   debut: number,
   fin: number,
 ): Promise<Lues> {
-  const lues: Lues = { occurrences: [], periodes: [], incertitudes: [] };
+  const lues: Lues = {
+    occurrences: [],
+    periodes: [],
+    incertitudes: [],
+    muets: [],
+  };
   // Un seul budget de dépliage pour toute la lecture, quel que soit le nombre d'objets.
   const budget = { restant: MAX_ITERATIONS_PAR_LECTURE };
   for (const agenda of choisis) {
@@ -483,9 +498,7 @@ async function lire(
       const periodes =
         reponse === null ? null : lireDisponibilites(reponse, debut, fin);
       if (!periodes) {
-        lues.incertitudes.push(
-          `the server did not give the busy times of calendar ${markdownText(agenda.id)} (free/busy only): its availability is unknown`,
-        );
+        lues.muets.push(agenda);
         continue;
       }
       for (const p of periodes) lues.periodes.push({ ...p, agenda });
@@ -639,6 +652,7 @@ async function listEvents(
       `Only the first ${MAX_LISTED} of ${entrees.length} occurrences are shown: ask for a shorter period.`,
     );
   for (const i of lues.incertitudes) notes.push(`Note: ${i}.`);
+  for (const a of lues.muets) notes.push(`Note: ${texteMuet(a)}.`);
   notes.push(
     ...noteEcartes(
       session,
@@ -651,7 +665,7 @@ async function listEvents(
       ...(lignes.length
         ? lignes
         : [
-            lues.incertitudes.length
+            lues.incertitudes.length || lues.muets.length
               ? "No event found where this period could be read: see the notes below."
               : "No event in this period.",
           ]),
@@ -663,10 +677,17 @@ async function listEvents(
   };
 }
 
-/** Les créneaux occupés, ou la raison de ne rien proposer. */
-function occupes(lues: Lues): [number, number][] | string {
-  if (lues.incertitudes.length)
-    return `Availability is not certain (${lues.incertitudes.join("; ")}). Do not propose a time.`;
+/**
+ * Les créneaux occupés, ou la raison de ne rien proposer. `nommes` : la personne a choisi les
+ * agendas ; un agenda muet parmi eux rend alors la disponibilité incertaine.
+ */
+function occupes(lues: Lues, nommes: boolean): [number, number][] | string {
+  const incertitudes = [
+    ...lues.incertitudes,
+    ...(nommes ? lues.muets.map(texteMuet) : []),
+  ];
+  if (incertitudes.length)
+    return `Availability is not certain (${incertitudes.join("; ")}). Do not propose a time.`;
   const occupe: [number, number][] = [];
   for (const o of lues.occurrences) {
     if (o.cancelled || o.transparent) continue;
@@ -700,11 +721,18 @@ async function findFreeSlots(
     span.start.getTime(),
     span.end.getTime(),
   );
-  const busy = occupes(lues);
+  const nommes = args.calendars !== undefined;
+  const busy = occupes(lues, nommes);
   if (typeof busy === "string") return erreur(busy, false);
   const zone = session.configuration.fuseau;
   const slots = freeSlots(span.start, span.end, duree * 60_000, busy);
-  const notes = noteEcartes(session, args.calendars);
+  const notes = [
+    // Pris par défaut, un agenda muet n'empêche pas de proposer : il est nommé, non compté.
+    ...lues.muets.map(
+      (a) => `Note: ${texteMuet(a)}; it was not counted in these slots.`,
+    ),
+    ...noteEcartes(session, args.calendars),
+  ];
   return {
     text: [
       ...(slots.length
@@ -998,6 +1026,7 @@ async function chevauchements(
       `- ${heureLocale(p.start, zone)} → ${heureLocale(p.end, zone)} · busy · calendar ${markdownText(p.agenda.id)}`,
     );
   for (const i of lues.incertitudes) lignes.push(`- ${i}`);
+  for (const a of lues.muets) lignes.push(`- ${texteMuet(a)}`);
   return { lignes, dejaLa };
 }
 
@@ -1018,7 +1047,7 @@ function ligneOccupee(
 
 function refusChevauchement(lignes: string[], apresCarte: boolean): string {
   const tete = apresCarte
-    ? "Ce créneau est désormais occupé : un événement est apparu depuis la proposition. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
+    ? "Ce créneau n'est plus libre, ou ne se vérifie plus : un événement est apparu depuis la proposition, ou un agenda ne rend plus ses disponibilités. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
     : "Ce créneau chevauche des moments occupés de la personne, ou d'un agenda qu'elle a nommé. Rien n'a été inscrit ni soumis. Montrez-les-lui ; si elle accepte le chevauchement, rappelez l'outil avec overlapAccepted à true.";
   return `${tete} Pour dire à la personne de quoi il s'agit, lisez ce moment avec list_events.\n${lignes.slice(0, 20).join("\n")}`;
 }

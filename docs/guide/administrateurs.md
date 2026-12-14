@@ -4501,8 +4501,10 @@ serveur ne rend rien d'autre, ni objet, ni lieu, ni participants. `list_calendar
 `list_events` montre ces périodes en « occupé », sans détail ; `find_free_slots` les compte, une
 période provisoire comme occupée, une période libre non. Par défaut, ces deux lectures prennent
 tous les agendas de l'agent, ceux-là compris ; le collègue IA peut n'en nommer que certains. Si le
-serveur ne rend pas ces disponibilités (refus, réponse illisible, heure qui n'est pas en UTC), le
-collègue IA lit qu'elles sont inconnues, et aucun créneau n'est proposé. Un agenda dont l'agent ne
+serveur ne rend pas ces disponibilités (refus, réponse illisible, heure qui n'est pas en UTC, plage
+plus courte que la période), le collègue IA lit qu'elles sont inconnues. Pris avec tous les autres,
+un tel agenda n'est alors qu'une note : les créneaux sont proposés sans lui. Nommé, il empêche de
+proposer un créneau. Un agenda dont l'agent ne
 voit ni les événements ni les disponibilités n'est pas lu : le collègue IA lit que la disponibilité
 y est inconnue, et, si aucun agenda ne se lit, il ne reçoit ni liste vide ni créneau libre, mais ce
 refus.
@@ -4539,7 +4541,9 @@ connecteur lit, est refusée avant la carte, avec les heures en cause et leur ag
 puis l'agent choisit un autre créneau ou accepte le chevauchement, que la carte montre alors. Les
 agendas en disponibilités seules ne comptent ici que si l'agent les nomme (par exemple « vérifie
 aussi l'agenda de la salle ») : un collègue occupé ne gêne pas un rappel que l'agent se donne. La
-carte montre alors ces agendas, sous « Disponibilités aussi vérifiées ». Si un événement apparaît sur le créneau entre
+carte montre alors ces agendas, sous « Disponibilités aussi consultées ». Si l'un d'eux ne rend pas
+ses disponibilités, le refus le dit ; un chevauchement que l'agent accepte vaut aussi pour cette
+disponibilité inconnue. Si un événement apparaît sur le créneau entre
 la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
 
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent

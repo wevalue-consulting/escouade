@@ -30,7 +30,7 @@ const fields = new Map([
   ["end", "Fin"],
   ["location", "Lieu"],
   ["description", "Description"],
-  ["checkCalendars", "Disponibilités aussi vérifiées"],
+  ["checkCalendars", "Disponibilités aussi consultées"],
   ["overlapAccepted", "Chevauchement accepté"],
 ]);
 

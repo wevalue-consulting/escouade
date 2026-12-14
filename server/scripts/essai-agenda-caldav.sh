@@ -8,7 +8,8 @@
 #
 # Lance Radicale dans un seul conteneur (128 Mo de mémoire, données en mémoire, écoute sur
 # 127.0.0.1 seulement), avec les comptes fictifs et les droits de
-# `tests/fixtures/caldav/radicale/` : `alice` lit et écrit `travail`, et ne fait que lire `service`.
+# `tests/fixtures/caldav/radicale/` : `alice` lit et écrit `travail`, ne fait que lire `service`, et ne
+# voit que les disponibilités de `collegue` (droit `f`, #1330).
 # Puis `tests/caldav-live.test.ts` dépose les événements fictifs de `tests/fixtures/caldav/objets/`
 # et joue les cas de l'issue. Le conteneur s'arrête et disparaît à la fin, données comprises.
 # Aucun appel ne sort de la machine, et aucun modèle n'est appelé.
