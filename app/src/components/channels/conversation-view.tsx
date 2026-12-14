@@ -334,6 +334,10 @@ export function ConversationView({
   const parkOffline = queueWhileBusy && !online;
   /** This conversation's own markup, to find its composer for the caret after « Réessayer ». */
   const root = useRef<HTMLDivElement>(null);
+  // #1322. Seul le bilan réellement affiché dans cette conversation expose
+  // sa cible. Si le sujet change ou ses validations disparaissent, la ref
+  // est détachée et le raccourci disparaît avec lui.
+  const [bilan, setBilan] = useState<HTMLDetailsElement | null>(null);
 
   /**
    * Every change to the queue goes through here, so the ref and the state can never disagree.
@@ -833,6 +837,7 @@ export function ConversationView({
          */}
         <BotOnScreen botId={botOnScreen}>
           <ChatTranscript
+            bilanRef={setBilan}
             threadId={threadId}
             busy={busy}
             commandLabels={skillLabels(commands ?? [])}
@@ -991,6 +996,23 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          afterInput={
+            bilan && (
+              <button
+                type="button"
+                className="absolute inset-x-3 top-2 z-10 rounded-md bg-card px-3 py-2 text-sm text-link underline underline-offset-4 not-focus:sr-only focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={() => {
+                  const titre = bilan.querySelector("summary");
+                  if (!titre?.isConnected) return;
+                  bilan.open = true;
+                  titre.focus({ preventScroll: true });
+                  titre.scrollIntoView({ block: "start" });
+                }}
+              >
+                {t("Aller au bilan des actions", "Go to action summary")}
+              </button>
+            )
+          }
           questionId={questionId}
           sendBlocked={staleAnswer || separateAnswer || !!preparingAnswer}
           modelPicker={modelPicker}

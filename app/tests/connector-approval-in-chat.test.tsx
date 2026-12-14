@@ -33,6 +33,7 @@ import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import { ConversationView } from "@/components/channels/conversation-view";
 import { ApprovalCard } from "@/components/gallery/decisions";
 import { approvalInboxOptions, watchGristApprovals } from "@/lib/approvals";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
@@ -2963,6 +2964,56 @@ test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions
   expect(inboxReads).toBe(avantLecture);
   expect(lectures).toEqual([]);
   expect(decisions).toEqual([]);
+});
+
+test("#1322, Tab puis Entrée mène du brouillon au bilan du seul sujet courant", async () => {
+  setLocale("fr");
+  const user = userEvent.setup({ document });
+  const messages = [piece, ...appel(depot, recu)];
+  let envois = 0;
+  const sujet = (threadId: string) => (
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <ConversationView
+          threadId={threadId}
+          messages={messages}
+          initialValue="Compléter le compte rendu"
+          onSubmit={() => {
+            envois++;
+          }}
+        />
+      </CopilotKitProvider>
+    </QueryClientProvider>
+  );
+  await updateInbox([depot]);
+  const view = render(sujet("thread-1"));
+  const acces = "Aller au bilan des actions";
+  const bouton = await view.findByRole("button", { name: acces });
+  const titre = view.getByText(/^Bilan des actions/);
+  const bilan = titre.closest("details")!;
+  const message = view.getByRole("textbox", { name: "Message" });
+  expect(bilan.open).toBe(false);
+  message.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(bouton);
+  await user.keyboard("{Enter}");
+  expect(bilan.open).toBe(true);
+  expect(document.activeElement).toBe(titre);
+  await user.tab();
+  expect(document.activeElement).toBe(within(bilan).getByRole("button"));
+  expect(message.textContent).toContain("Compléter le compte rendu");
+  expect(envois).toBe(0);
+  expect(decisions).toEqual([]);
+
+  view.rerender(sujet("autre-fil"));
+  expect(view.queryByText(acces)).toBeNull();
+  setLocale("en");
+  view.rerender(sujet("thread-1"));
+  await view.findByRole("button", { name: "Go to action summary" });
+  await updateInbox([]);
+  await waitFor(() =>
+    expect(view.queryByText("Go to action summary")).toBeNull(),
+  );
 });
 
 test("#1290, le fil ne remplace jamais l'objet absent du reçu privé", async () => {

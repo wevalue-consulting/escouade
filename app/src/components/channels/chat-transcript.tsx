@@ -223,6 +223,7 @@ import {
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
+  bilanRef?: React.Ref<HTMLDetailsElement>;
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
   busy?: boolean;
@@ -2885,6 +2886,7 @@ const EarlierItem = memo(function EarlierItem({
 });
 
 export function ChatTranscript({
+  bilanRef,
   threadId,
   busy = false,
   commandLabels = "",
@@ -3412,6 +3414,8 @@ export function ChatTranscript({
     threadId && bilan.length ? (
       <BilanActions
         key={threadId}
+        panneauRef={bilanRef}
+        onRead={() => dispatchFollow({ type: "jump" })}
         threadId={threadId}
         steps={bilan}
         onJump={(id, index) => {
