@@ -1249,7 +1249,7 @@ test("une seule transcription confirmée sur la demande ouvre des raccourcis en 
 test("#1315, rechercher deux citations sans horaire au clavier puis raccourcir la seconde", async () => {
   const client = new QueryClient();
   const brouillon =
-    '« Décision reportée. » puis "L’essai continue demain." et « https://exemple.fr »';
+    '« Décision reportée. » puis "L\u2019essai continue demain." et « https://exemple.fr »';
   envoyer = () => reponse(vtt, VTT_MIME);
   const vue = render(
     <QueryClientProvider client={client}>
@@ -1289,9 +1289,9 @@ test("#1315, rechercher deux citations sans horaire au clavier puis raccourcir l
   await user.tab();
   await user.keyboard(" ");
   await vue.findByText(/Citation introuvable/);
-  const champ = vue.getByDisplayValue("L’essai continue demain.");
+  const champ = vue.getByDisplayValue("L\u2019essai continue demain.");
   await user.clear(champ);
-  await user.type(champ, "L’essai continue{Enter}");
+  await user.type(champ, "L\u2019essai continue{Enter}");
   await vue.findByText("Un passage retrouvé");
   expect(vue.getByText(/^00:00:12\.000 –/)).toBeTruthy();
   await user.keyboard("{Escape}");
