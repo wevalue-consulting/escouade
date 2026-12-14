@@ -193,6 +193,8 @@ function serving() {
           busy: true,
         })),
         nextCursor: null,
+        // La liste de la barre, que l'écran Collègues IA lit pour l'ordre des épinglés (#1055).
+        colleagues: [],
       });
     if (path === "/api/approvals")
       return Response.json({

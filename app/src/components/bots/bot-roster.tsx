@@ -63,11 +63,15 @@ export function BotRoster() {
   const hidden = useQuery(agentListQueryOptions(true));
   const attention = useQuery(botAttentionQueryOptions());
   /*
-   * Escouade (#1055) : l'ordre de la barre de gauche, que la section Épinglés reprend. La barre l'a
-   * déjà lu : la page ne le redemande pas.
+   * Escouade (#1055) : l'ordre de la barre de gauche, que la section Épinglés reprend. La page lit ce
+   * que la barre a chargé et tient à jour : elle ne le relit pas en arrivant, et n'ajoute pas son
+   * propre minuteur pendant qu'un collègue IA travaille. Elle ne le charge que si la barre ne l'a pas
+   * encore fait.
    */
   const barOrder = useQuery({
     ...colleaguesQueryOptions(),
+    refetchOnMount: false,
+    refetchInterval: false,
     select: (rows) => rows.map((row) => row.agentId),
   });
   const list = useNeedsYou();
