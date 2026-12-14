@@ -5019,6 +5019,174 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - À la création d'un collègue IA, **Routines** apparaît comme toujours disponible.
   En équipe, seules les applications facultatives ont une case à cocher. Si aucune
   ne vous est proposée, le formulaire indique comment obtenir l'accès (#1223).
+- **Personne écartée : ses objectifs, réveils, réponses, tours de groupe et sous-agents ne partent
+  plus en son nom** (#663, suite de #645). La vérification de #645 (`server/src/people/ecart.ts`),
+  lue en base au début de chaque passage, couvre aussi les runs de ses objectifs (Exécuter
+  maintenant, déclencheurs), ses réveils, la reprise de ses réponses aux questions, ses tours de
+  groupe, ses sous-agents et ses consultations. Une personne retirée, ou sans rôle, n'y fait partir
+  aucun tour : le run ou le réveil est sauté avec sa raison, la réponse et le tour de groupe sont
+  finis avec la leur sur la ligne de la file, sans rien dire, et le sous-agent est refusé. Rien n'est
+  compté comme échec. Une panne de la vérification ne laisse rien partir non plus. Le retrait arrête
+  aussi les relais en attente hors d'un groupe et leurs réponses (#1264).
+  - **Une reprise coupée** d'une personne écartée ne compte plus d'échec : le passage de la tâche qui
+    l'attendait est sauté, avec ce qu'est devenue l'action validée.
+    La reprise coupée de sa réponse à une question n'écrit plus l'avis de la coupure, ni dans sa
+    conversation, ni dans l'aperçu d'un groupe.
+  - **Une reprise refusée par le déploiement** (Use Bots coupé, modèle hors liste) clôt ce qui
+    l'attendait : le run d'une tâche programmée ou d'un objectif finit en échec avec le refus pour
+    raison, et la ligne d'un groupe prend la phrase neutre. Avant, ils restaient en attente pour
+    toujours.
+- Le guide de déploiement explique comment sauvegarder la base hors de la machine,
+  puis vérifier sur une copie isolée que les conversations et le coffre restent lisibles (#738).
+- La vigilance renforcée demande votre accord avant chaque modification, même si vous ou votre
+  équipe l'avez déjà autorisée. Vous pouvez autoriser une fois ou refuser. Les autorisations
+  enregistrées reprennent effet si vous désactivez la vigilance (#810).
+- La sélection de départ inclut les collègues déjà installés depuis le catalogue. Une première
+  tâche d'équipe apparaît seulement si chaque collègue chargé d'une lecture dispose de l'accès
+  nécessaire (#895).
+- Si la lecture de votre agenda Microsoft 365 tarde, un conseil vous indique comment
+  interrompre la réponse et demander une trame sans agenda (#1044).
+- Sur le banc d'évaluation, le relevé des titres automatiques se limite au fil demandé.
+  Il indique séparément leurs jetons d'entrée et de sortie quand ils sont connus.
+  Après une connexion à une application, vous pouvez indiquer les identifiants
+  des reprises observées. Le bilan compte chaque chaîne d'appels une seule fois (#1045).
+- Dans l'édition équipe, après avoir connecté Fichiers ou Docs depuis une conversation,
+  **Fermer cet onglet** vous aide à retrouver votre demande dans l'onglet d'origine (#1046).
+- Le guide explique comment retrouver **Préparer le compte rendu** dans un nouveau
+  sujet privé avec l'Assistant général. Joignez une transcription SRT ou VTT et
+  laissez le message vide. Attendez le message suivant pour ajouter une autre pièce.
+  L'exemple du comité Littoral aide à distinguer qui peut recevoir un extrait et
+  qui doit le valider (#1048).
+- Avant d'autoriser une création dans Docs ou un dépôt dans Fichiers, vous pouvez ouvrir
+  le document parent ou le dossier depuis la carte pour vérifier la destination.
+  Le fil distingue désormais les deux opérations. Si vous refusez la copie dans Fichiers,
+  la création confirmée dans Docs reste visible (#1049).
+- Sous la réponse à une demande accompagnée d'une seule transcription SRT ou VTT,
+  **Rechercher** permet de retrouver un nom ou un extrait dans la pièce, même si le
+  brouillon ne cite aucun repère horaire. Depuis la carte de validation d'un nouveau
+  brouillon (Messagerie ou Microsoft 365) ou d'envoi direct (Messagerie), choisissez
+  une transcription du fil pour comparer les consignes avec les destinataires et
+  les copies. Avant l'envoi direct, **Relire le courriel** permet aussi de vérifier
+  les décisions en gardant la transcription ouverte. La fenêtre indique comment
+  refuser l'envoi et demander une correction dans le fil. Avant de créer un
+  événement dans Outlook, vous pouvez aussi comparer les horaires et les
+  invités avec la transcription de la réunion. Après une coupure,
+  **Bilan des actions** permet de retrouver les cartes de dépôt dans Docs,
+  d'envoi par Messagerie et de création dans l'agenda Microsoft sans relancer
+  les opérations (#1052).
+- Le guide explique comment repartir du compte rendu original dans Docs pour préparer
+  la réunion suivante et vérifier la source avant de créer le support (#1053).
+- Le guide de Grist précise comment vérifier en lecture seule le retrait des droits d'un
+  compte de service avant de reprendre les écritures (#1054).
+- La mention **(catalogue)** distingue les collègues IA de même nom dans la barre de gauche,
+  la recherche et la conversation, comme à l'accueil (#1055).
+- Quand la lecture d'un nouveau classeur joint est partielle, le fil le signale
+  sur le fichier et précise la feuille et la cellule si elles sont connues.
+  La carte Grist du même tour rappelle de vérifier les lignes avant tout accord.
+  La migration `0112_lecture_classeur` ajoute la colonne `spreadsheet_cut` à la table
+  `attachments`. Elle reste vide pour les anciennes pièces. L'absence d'alerte sur
+  ces pièces ne garantit donc pas une lecture complète (#1056).
+- Dans Fichiers, le fil explique pourquoi le dépôt est impossible si vous perdez
+  le droit d'ajouter un fichier ou si son nom est déjà pris (#1057).
+- Le guide des huit parcs explique comment suspendre les relances dans Grist
+  pendant la vérification des dépôts dans Fichiers et reprendre après une
+  interruption sans réutiliser les anciens brouillons (#1058).
+- Avec Veille, le guide propose deux demandes à coller dans le même sujet pour préparer
+  un bulletin hebdomadaire, repérer un changement d'horaire et signaler une source
+  indisponible. Les avis fictifs et le corrigé permettent l'essai sans accès au web (#1060).
+- Quand votre plafond de jetons est atteint, Escouade garde le libellé provisoire du sujet
+  sans demander de titre supplémentaire au modèle (#1070).
+- La carte de dépôt dans un dossier de Fichiers rappelle de vérifier les accès des
+  équipes et des dossiers parents avant de rendre un fichier visible (#1080).
+- Après l’enregistrement d’un brouillon dans Messagerie ou Outlook, le rappel
+  **Accès Docs non vérifié** reste visible dans le fil. Avant l’envoi depuis votre
+  boîte mail, vérifiez que chaque destinataire peut ouvrir le lien (#1151).
+- Hors ligne, les choix pour un ajout ou une modification dans Grist sont suspendus.
+  Une décision prise hors ligne ne part plus automatiquement au retour du réseau (#1190).
+- Si votre messagerie accepte un courriel pour certains destinataires et en refuse d'autres,
+  le fil distingue les adresses acceptées et refusées pour vous éviter un renvoi au groupe (#1241).
+- Si la confirmation finale de Fichiers se perd, le fil indique « Dépôt à vérifier ».
+  Vous pouvez retrouver la copie avant d'en demander une autre (#1244).
+- Le test de déconnexion vérifie la disparition du bouton de relecture d'une
+  transcription une fois l'écran mis à jour (#1252).
+- Si Escouade détecte une coupure avant votre décision sur la carte « Envoyer un courriel »,
+  vous pouvez relire et confirmer au retour du réseau. La reconnexion seule ne déclenche
+  pas l'envoi (#1257).
+- La carte de création d'un événement Microsoft 365 vous invite à vérifier l'agenda
+  après une coupure. Une décision prise hors ligne ne part plus à la reconnexion,
+  avec ou sans invités (#1259).
+- Le test de lecture d'un classeur attend la mise à jour de la carte Grist
+  avant de vérifier les avertissements d'ajout et de modification (#1260).
+- Quand une personne perd son accès ou son dernier rôle, les collègues IA arrêtent
+  aussi les relais en attente, y compris les réponses en retour. Le registre
+  conserve le motif de l'arrêt (#1264).
+- Quand Escouade confirme la fin de votre session, le fil et ses aperçus disparaissent.
+  Seules les sessions encore valides reçoivent les nouvelles mises à jour du fil (#1265).
+- Dans le fil, vous pouvez distinguer une invitation Outlook refusée et un
+  créneau autorisé sans invité avant de rouvrir les détails (#1266).
+- Si la personne qui a ouvert le fil perd son accès ou son rôle, Escouade garde le
+  libellé provisoire sans lancer de nouvelle demande de titre au modèle (#1269).
+- Après une réunion, ouvrez le créneau depuis le fil quand Outlook confirme sa
+  création et fournit un lien vérifiable. En cas de doute, vérifiez l'agenda
+  avant de recommencer (#1270).
+- Après une coupure, les réponses manquées apparaissent dans le groupe ouvert dès la
+  reconnexion, même si personne ne reprend la parole (#1273).
+- Si on vous retire d'un groupe encore ouvert, son titre, le fil et la liste des personnes
+  disparaissent dès que le serveur en refuse la lecture. Vous gardez accès à vos autres
+  conversations (#1276).
+- Après une validation, le fil conserve la pièce jointe d'origine. Si la connexion
+  est interrompue, vous pouvez retrouver la transcription et relire les passages
+  cités sans renvoyer le fichier (#1280).
+- Après un dépôt confirmé, dépliez **Document créé** dans le fil puis choisissez
+  **Ouvrir le document dans Docs** pour relire le compte rendu. Le lien est proposé
+  quand le reçu correspond à l'instance Docs de votre organisation (#1282).
+- Avant de déposer un compte rendu sous un document dans Docs, vous pouvez relire
+  tout le texte dans Escouade, même au-delà de 2 000 caractères. Vérifiez le parent
+  et ses accès avant de choisir **Autoriser une fois** (#1284).
+- Dans Messagerie, vérifiez l'adresse d'expédition sur la carte privée avant
+  d'autoriser un brouillon ou un envoi. Si cette adresse change entre-temps,
+  Escouade bloque l'opération. Depuis Slack ou Teams, ouvrez Escouade pour
+  décider. Si une demande en attente avant la mise à jour ne précise pas
+  l'expéditeur, vous ne pouvez plus l'autoriser. Refusez-la et demandez une
+  nouvelle proposition (#1286).
+- Quand une recherche par titre dans Docs ne donne rien, le collègue IA reçoit
+  une piste pour retrouver une sous-page en consultant son parent, sans recréer
+  le document (#1287).
+- Le reçu privé de Messagerie indique désormais l'objet approuvé du courriel
+  accepté en tout ou en partie. L'acceptation ne garantit pas la livraison (#1290).
+- En relisant une transcription SRT ou VTT, vous pouvez copier un passage
+  avec son heure de début et les voix indiquées pour corriger votre brouillon
+  sans rien envoyer (#1293).
+- Dans une transcription SRT ou VTT, **Voir le contexte** permet de relire les
+  échanges autour d'un résultat pour vérifier à qui un extrait est destiné
+  sans effacer votre recherche (#1295).
+- Avant de créer un compte rendu sous un document parent dans Docs, vous pouvez
+  comparer le texte proposé à une transcription SRT ou VTT depuis la carte
+  de validation (#1297).
+- Quand une citation précède une plage horaire dans un brouillon, vous pouvez
+  retrouver les mots dans la transcription et vérifier si le repère est juste.
+  Les raccourcis utilisent le début de la plage et acceptent les centièmes
+  de seconde (#1299).
+- Après une réunion, vous pouvez comparer une proposition avec la transcription
+  depuis la carte de validation, même si le fichier se trouve plus haut dans le
+  fil après rechargement. Vous gardez la proposition sous les yeux (#1301).
+- Avec une seule transcription dans un nouveau sujet privé, gardez le texte de
+  **Préparer le compte rendu** pour rédiger le premier brouillon sans solliciter
+  vos applications. Vous pouvez ensuite demander le dépôt dans Docs dans le
+  même fil (#1303).
+- Sous un compte rendu, ouvrez un repère pour comparer le brouillon avec la
+  transcription dans la même fenêtre. Vous pouvez relire les interventions
+  voisines sans perdre de vue la réponse à vérifier (#1306).
+- Dans le fil et le bilan de réunion, retrouvez les brouillons de Messagerie
+  et d’Outlook que vous avez validés ou refusés. Escouade distingue un brouillon
+  enregistré d’un envoi et indique quand vérifier votre boîte. Pour un ancien
+  reçu qui ne confirme pas l'enregistrement, vérifiez le dossier des brouillons
+  avant de demander une nouvelle copie (#1309).
+- Dans un compte rendu, un repère entre parenthèses juste après une citation
+  permet de retrouver les mots prononcés même si le modèle a décalé l'heure.
+  Les plages VTT proposent un seul raccourci, au début du passage (#1311).
+- Pendant la relecture d'un compte rendu, sélectionnez une citation soulignée
+  dans la réponse pour retrouver ses mots dans la transcription, même sans horaire (#1315).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
