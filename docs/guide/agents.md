@@ -52,7 +52,11 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
 **Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente jusqu'à quatre collègues
 avec leur rôle. Vous y retrouvez l'Assistant général et, si votre administration en a installé,
-des collègues du catalogue. Le bouton au-dessus de la liste permet de voir tous vos collègues.
+des collègues du catalogue. Avec le paquet par défaut, l'Assistant général est le premier, et c'est
+à lui que le bouton propose d'écrire : il fait le travail courant et consulte lui-même les
+spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subventions, Veille, Accueil
+(les nouveaux arrivants) et Documentation (#1346). Le bouton au-dessus de la liste permet de voir
+tous vos collègues.
 Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
 
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
@@ -1428,10 +1432,12 @@ ordinaire.
 **Disponible.** Un collègue IA qui peut solliciter d'autres collègues IA (section **Collègues IA qu'il
 peut solliciter** de sa page, réglée par un administrateur) peut leur passer le relais, et aussi les
 consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
-défaut, c'est le collègue « Chef d'équipe » qui consulte les quatre spécialistes : un collègue
-ordinaire, qui ne porte aucune marque particulière. Il ne fait pas leur travail : il répartit votre
-demande. Pour « Où en est la demande de subvention de la commune, et qu'avons-nous reçu
-d'elle ? » :
+défaut, c'est l'Assistant général qui consulte Courrier, Subventions, Veille, Accueil et
+Documentation (#1346) : vous lui écrivez, et il interroge pour vous ceux dont votre demande touche
+le travail. Le paquet ne livre plus de collègue « Chef d'équipe » ; une instance qui l'avait le
+garde, avec ses sujets. Pour une demande qui touche le travail des spécialistes, l'Assistant
+général ne fait pas ce travail à leur place : il répartit votre demande. Pour « Où en est la demande
+de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
 2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
@@ -1475,7 +1481,7 @@ proposition, jamais comme une action faite.
 **Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
 nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
 **Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
-avec un texte déjà écrit dans la zone de saisie, par exemple : « Chef d'équipe vous a consulté
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Assistant général vous a consulté
 pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » Le texte nomme le
 collègue IA qui a consulté ; quand la carte ne le connaît pas, il dit « Un collègue IA vous a
 consulté… ». **Rien n'est

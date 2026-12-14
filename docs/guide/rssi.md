@@ -3601,8 +3601,8 @@ jamais le lire.
    déploiement, classé au service « Finances » de la même façon, il en reçoit aussi un outil de
    lecture.
 5. Un collègue IA que A et B peuvent utiliser, et qui peut solliciter « Essai cloisonnement »
-   (section **Collègues IA qu'il peut solliciter** de sa page), par exemple « Chef d'équipe » du
-   paquet. On l'appelle ici le coordinateur.
+   (section **Collègues IA qu'il peut solliciter** de sa page), par exemple l'Assistant général du
+   paquet par défaut (#1346). On l'appelle ici le coordinateur.
 6. Noter l'heure du début de l'essai.
 
 Quand l'instance ne branche pas la source d'un chemin (pas de Drive, pas d'ordinateur), l'étape est
