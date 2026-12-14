@@ -2008,8 +2008,10 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   inactive ; suspendue, avec un motif en français, pour une restriction active, un doute, un refus
   de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
   n'écrit encore de copie modifiée : cette décision est la porte du traitement par lot à venir
-  (#1059). « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
-  `docProps/app.xml` ne sont pas lus.
+  (#1059). Les droits sur le fichier source, dans le service où il est rangé, ne sont pas encore
+  vérifiés (#1381). « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
+  `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
+  de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
 
 ### Les classeurs
 

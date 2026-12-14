@@ -164,5 +164,5 @@ export function restrictionKindsText(
  */
 export function restrictionNote(restriction: WordEditRestriction): string {
   if (restriction.state !== "active") return "";
-  return `[Ce document Word porte une restriction de modification : ${restrictionKindsText(restriction.kinds)}. Il peut être lu et cité, pas modifié : si une version modifiée en est demandée, dites-le, et proposez d'en demander une version modifiable à son auteur. Sa protection n'est jamais retirée.]`;
+  return `[Ce document Word porte une restriction de modification : ${restrictionKindsText(restriction.kinds)}. Il peut être lu et cité. Une version modifiée doit respecter cette restriction : si une demande la dépasse, dites-le, et proposez d'en demander une version modifiable à son auteur. Sa protection n'est jamais retirée.]`;
 }

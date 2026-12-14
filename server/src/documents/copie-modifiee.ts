@@ -37,6 +37,7 @@ import {
 import {
   RESTRICTION_DOUBT_TEXT,
   restrictionKindsText,
+  type WordEditRestriction,
 } from "./restriction-modification";
 
 /** Pourquoi une copie modifiée est permise ou suspendue. */
@@ -104,8 +105,8 @@ export function decisionCopieModifiee(
       cause: "lecture-impossible",
       motif: `${SUSPENDUE} : le fichier n'a pas pu être lu, donc sa restriction de modification n'a pas pu être vérifiée (${LECTURE_IMPOSSIBLE[lecture.reason]}). ${ORIGINAL}`,
     };
-  const { format, restriction } = lecture.value;
-  if (format !== "docx" || restriction === undefined) {
+  const { format } = lecture.value;
+  if (format !== "docx") {
     const sorte = isSpreadsheet(format) ? "Ce classeur" : "Ce document";
     return {
       copie: "suspendue",
@@ -113,6 +114,12 @@ export function decisionCopieModifiee(
       motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est un ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu ; sa copie modifiée reste à préparer à la main.`,
     };
   }
+  // Un document Word lu sans restriction (un lecteur injecté, une lecture gardée d'avant #1077) :
+  // rien n'a été vérifié, c'est un doute.
+  const restriction: WordEditRestriction = lecture.value.restriction ?? {
+    state: "unknown",
+    doubt: "unverified",
+  };
   switch (restriction.state) {
     case "none":
       return {

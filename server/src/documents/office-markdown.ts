@@ -1331,7 +1331,7 @@ function readWord(
 // Word : la restriction de modification (#1077).
 // ---------------------------------------------------------------------------------------------
 
-/** ST_OnOff d'ECMA-376 : les seules valeurs que la norme prévoit, à la casse près. */
+/** ST_OnOff d'ECMA-376 : les seules valeurs que la norme prévoit, en minuscules : « TRUE » n'en est pas une. */
 const ON_OFF: ReadonlyMap<string, boolean> = new Map([
   ["true", true],
   ["on", true],
@@ -1434,8 +1434,10 @@ function combineRestrictions(
 /**
  * La restriction de modification d'un document Word, lue dans sa partie de paramètres. Même
  * archive, mêmes bornes que le reste du document (`readXml`, et le budget de décompression de
- * l'archive) : lue APRÈS le texte, elle ne prend rien à une lecture qui passait déjà. Ne lève jamais :
- * ce qui empêche de trancher devient un doute, jamais une absence de restriction.
+ * l'archive) : lue APRÈS le texte, elle ne prend rien au budget de décompression d'une lecture qui
+ * passait déjà. Le délai et la mémoire, eux, valent pour toute la lecture : des paramètres gonflés
+ * qui les dépassent font refuser le document entier. Ne lève jamais : ce qui empêche de trancher
+ * devient un doute, jamais une absence de restriction.
  */
 function readWordRestriction(
   zip: ZipArchive,

@@ -11,11 +11,14 @@
  * chaque cas où l'on ne peut pas trancher. Les documents réels d'un client ne servent qu'à la preuve
  * du besoin #1059.
  */
-import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DOCX_MIME } from "@openbot/shared/attachments";
+import { resolveAttachmentParts } from "../src/channels/attachment-parts";
+import { forgetOfficeTexts } from "../src/channels/office-attachments";
 import {
   type DecisionCopieModifiee,
   decisionCopieModifiee,
@@ -38,6 +41,8 @@ import {
   checkedRestriction,
   RESTRICTION_DOUBTS,
   RESTRICTION_KINDS,
+  type RestrictionDoubt,
+  type RestrictionKind,
   restrictionNote,
   type WordEditRestriction,
 } from "../src/documents/restriction-modification";
@@ -52,6 +57,8 @@ import {
   wp,
   xlsx,
 } from "./fixtures/office";
+
+afterEach(() => forgetOfficeTexts());
 
 const LIMITS: OfficeLimits = {
   maxCharacters: OFFICE_LIMITS.maxCharacters,
@@ -143,7 +150,7 @@ describe("deux fiches jumelles, l'une modifiable et l'autre restreinte", () => {
     expect(officeCutNote(a.value)).toBe("");
     const note = officeCutNote(b.value);
     expect(note).toBe(
-      "[Ce document Word porte une restriction de modification : lecture seule imposée. Il peut être lu et cité, pas modifié : si une version modifiée en est demandée, dites-le, et proposez d'en demander une version modifiable à son auteur. Sa protection n'est jamais retirée.]",
+      "[Ce document Word porte une restriction de modification : lecture seule imposée. Il peut être lu et cité. Une version modifiée doit respecter cette restriction : si une demande la dépasse, dites-le, et proposez d'en demander une version modifiable à son auteur. Sa protection n'est jamais retirée.]",
     );
   });
 
@@ -176,7 +183,7 @@ describe("la protection du document (w:documentProtection)", () => {
   ])("appliquée : %s", (attributes, kinds) => {
     expect(
       restrictionOf(withDocument(`<w:documentProtection ${attributes}/>`)),
-    ).toEqual({ state: "active", kinds });
+    ).toEqual({ state: "active", kinds: kinds as RestrictionKind[] });
   });
 
   test.each([
@@ -210,7 +217,7 @@ describe("la protection du document (w:documentProtection)", () => {
   ])("indéterminée : %s", (attributes, doubt) => {
     expect(
       restrictionOf(withDocument(`<w:documentProtection ${attributes}/>`)),
-    ).toEqual({ state: "unknown", doubt });
+    ).toEqual({ state: "unknown", doubt: doubt as RestrictionDoubt });
   });
 });
 
@@ -236,7 +243,7 @@ describe("la protection en écriture et la lecture seule recommandée (w:writePr
   ])("active : %s", (attributes, kinds) => {
     expect(
       restrictionOf(withWrite(`<w:writeProtection ${attributes}/>`)),
-    ).toEqual({ state: "active", kinds });
+    ).toEqual({ state: "active", kinds: kinds as RestrictionKind[] });
   });
 
   test("explicitement inactive : recommandation fausse, sans mot de passe", () => {
@@ -557,6 +564,20 @@ describe("la décision avant une copie modifiée", () => {
       });
   });
 
+  test("un document Word lu sans restriction (lecteur injecté, lecture gardée d'avant) laisse un doute", () => {
+    expect(
+      decisionCopieModifiee({
+        ok: true,
+        value: { text: "x", format: "docx", truncated: false },
+      }),
+    ).toEqual({
+      copie: "suspendue",
+      cause: "restriction-indeterminee",
+      motif:
+        "Copie modifiée suspendue : la restriction de modification de ce document Word n'a pas pu être vérifiée (la réponse du lecteur n'a pas pu être revérifiée). Il peut être lu. Rien n'en est modifié tant qu'elle ne l'est pas.",
+    });
+  });
+
   test("le motif dit chaque restriction active, en français", () => {
     expect(
       decisionCopieModifiee(
@@ -647,7 +668,9 @@ describe("la note du modèle", () => {
 describe("un document protégé lu par un connecteur", () => {
   test("la restriction suit le texte dans la note, hors du texte que l'enveloppe recevra", async () => {
     const result = await officeToolResult({
-      response: new Response(fiche({ document: FICHE_READ_ONLY })),
+      response: new Response(
+        new Uint8Array(fiche({ document: FICHE_READ_ONLY })),
+      ),
       head: "fiche-12.docx",
       name: "fiche-12.docx",
       reader: "personne-1",
@@ -663,7 +686,9 @@ describe("un document protégé lu par un connecteur", () => {
 
   test("un document protégé sans texte se dit toujours sans texte", async () => {
     const result = await officeToolResult({
-      response: new Response(docx("<w:p/>", { settings: FICHE_READ_ONLY })),
+      response: new Response(
+        new Uint8Array(docx("<w:p/>", { settings: FICHE_READ_ONLY })),
+      ),
       head: "vide.docx",
       name: "vide.docx",
       reader: "personne-1",
@@ -671,6 +696,34 @@ describe("un document protégé lu par un connecteur", () => {
     });
     expect(result.text).toContain("Ce document ne contient aucun texte.");
     expect(result.note).toContain("lecture seule imposée");
+  });
+});
+
+describe("un document protégé joint à la conversation", () => {
+  test("vide, il dit quand même sa restriction, après la phrase qui dit qu'il est vide", async () => {
+    const id = randomUUID();
+    const [part] = (await resolveAttachmentParts(
+      [
+        {
+          type: "document",
+          source: {
+            type: "url",
+            value: `/api/attachments/${id}`,
+            mimeType: DOCX_MIME,
+          },
+          metadata: { attachmentId: id, filename: "vide.docx" },
+        },
+      ],
+      async () => ({
+        mimeType: DOCX_MIME,
+        name: "vide.docx",
+        bytes: Buffer.from(docx("<w:p/>", { settings: FICHE_READ_ONLY })),
+      }),
+      "fail",
+    )) as Array<{ type: string; text: string }>;
+    expect(part.text).toStartWith(
+      "Document Word joint « vide.docx » : il ne contient aucun texte.\n\n[Ce document Word porte une restriction de modification : lecture seule imposée.",
+    );
   });
 });
 
@@ -747,11 +800,16 @@ describe("interruption et reprise", () => {
 
         // Une passe d'un trait, sans interruption, sur les mêmes originaux.
         const dUnTrait = await Promise.all(
-          Object.keys(originaux).map(async (nom) => [
-            nom,
-            (await verifierAvantCopieModifiee(readFileSync(join(dossier, nom))))
-              .decision,
-          ]),
+          Object.keys(originaux).map(
+            async (nom): Promise<[string, DecisionCopieModifiee]> => [
+              nom,
+              (
+                await verifierAvantCopieModifiee(
+                  readFileSync(join(dossier, nom)),
+                )
+              ).decision,
+            ],
+          ),
         );
         expect([...bilan.entries()]).toEqual(dUnTrait);
         expect(bilan.size).toBe(2);

@@ -227,6 +227,24 @@ export function docx(body: string, parts: DocxParts = {}): Uint8Array {
   );
 }
 
+/** Un paragraphe Word simple. */
+export const wp = (text: string, properties = ""): string =>
+  `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+
+/** Des styles de titres et de listes comme Word les écrit, noms anglais et identifiants français. */
+export const WORD_STYLES = `
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Titre2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Titre"><w:name w:val="Title"/></w:style>
+<w:style w:type="paragraph" w:styleId="Listepuces"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>`;
+
+export const WORD_NUMBERING = `
+<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>
+<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>`;
+
 // ---------------------------------------------------------------------------------------------
 // Escouade (#1077) : deux fiches Word jumelles, l'une modifiable, l'autre restreinte.
 // ---------------------------------------------------------------------------------------------
@@ -242,7 +260,7 @@ export const FICHE_BODY = [
   "<w:tr><w:tc><w:p><w:r><w:t>Dossier</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Montant</w:t></w:r></w:p></w:tc></w:tr>",
   "<w:tr><w:tc><w:p><w:r><w:t>DOS-2026-0012</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>4 500 €</w:t></w:r></w:p></w:tc></w:tr>",
   "</w:tbl>",
-  wpText(
+  wp(
     "L'association fictive des jardins partagés demande le renouvellement de sa subvention.",
   ),
   '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>',
@@ -280,29 +298,6 @@ export function fiche(
     settings: ficheSettings(protection),
   });
 }
-
-/** Un paragraphe Word simple. */
-function wpText(text: string): string {
-  return `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
-}
-
-/** Un paragraphe Word simple. */
-export const wp = (text: string, properties = ""): string =>
-  `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
-
-/** Des styles de titres et de listes comme Word les écrit, noms anglais et identifiants français. */
-export const WORD_STYLES = `
-<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Titre2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Titre"><w:name w:val="Title"/></w:style>
-<w:style w:type="paragraph" w:styleId="Listepuces"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>`;
-
-export const WORD_NUMBERING = `
-<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>
-<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>
-<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
-<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>`;
 
 // ---------------------------------------------------------------------------------------------
 // OpenDocument.
