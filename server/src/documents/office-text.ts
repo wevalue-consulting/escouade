@@ -62,6 +62,11 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import PQueue from "p-queue";
 import { cleanText, logUnconfinedReader, residentBytes } from "./pdf-text";
+import {
+  checkedRestriction,
+  restrictionNote,
+  type WordEditRestriction,
+} from "./restriction-modification";
 import { hasCompoundFileSignature, hasZipSignature } from "./zip-archive";
 
 export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
@@ -204,6 +209,12 @@ export type OfficeText = {
    * Absent si la lecture part du début, ou si le fichier est un document.
    */
   start?: SheetStartRequest & { count: number };
+  /**
+   * Escouade (#1077) : la restriction de modification d'un document Word, revérifiée
+   * (`checkedRestriction`). Toujours présente pour un `.docx`, absente pour les autres formats, dont
+   * la restriction n'est pas vérifiée.
+   */
+  restriction?: WordEditRestriction;
 };
 
 export type OfficeRefusal =
@@ -324,6 +335,10 @@ function childAnswer(
     format: format as OfficeFormat,
     truncated: cut,
   };
+  // Escouade (#1077) : la restriction d'un document Word, revérifiée. Absente ou douteuse, elle
+  // devient un doute, jamais « aucune » ; le texte, lui, reste lu.
+  if (value.format === "docx")
+    value.restriction = checkedRestriction(reply.restriction);
   // Le départ d'un classeur : le compte de ses feuilles, que la note répète, est un entier borné.
   if (start !== null && isSpreadsheet(value.format)) {
     const { sheets } = reply;
@@ -667,11 +682,25 @@ export type OfficeCutNoteOptions = Pick<OfficeReaderLimits, "maxCharacters"> & {
 /**
  * La note de coupe, ajoutée par l'appelant APRÈS l'enveloppe des contenus non fiables : elle vient
  * de nous, pas du document. Vide si tout a été lu depuis le début. Pour un classeur lu à partir d'une
- * feuille et d'une cellule (#658), elle dit aussi ce qui précède ce départ et n'a pas été lu.
+ * feuille et d'une cellule (#658), elle dit aussi ce qui précède ce départ et n'a pas été lu. Pour un
+ * document Word dont une restriction de modification est active (#1077), elle la dit, après la coupe.
  */
 export function officeCutNote(
   read: OfficeText,
   limits: OfficeCutNoteOptions = OFFICE_LIMITS,
+): string {
+  if (isSpreadsheet(read.format)) return officeTextCutNote(read, limits);
+  const rights =
+    read.restriction === undefined ? "" : restrictionNote(read.restriction);
+  return [officeTextCutNote(read, limits), rights]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+/** La note de coupe seule, d'un classeur comme d'un document. */
+function officeTextCutNote(
+  read: OfficeText,
+  limits: OfficeCutNoteOptions,
 ): string {
   if (isSpreadsheet(read.format)) {
     const from = read.start ? startSentence(read.start) : null;
