@@ -326,10 +326,11 @@ describe("lire par parties, sans doublon ni perte", () => {
       true,
     );
     expect(morceaux.map((m) => m.text).join(" ")).toBe(long.text);
-    expect(morceaux[0]?.continuesFrom).toBeUndefined();
-    expect(morceaux[0]?.continuesInto).toBe(true);
-    expect(morceaux.at(-1)?.continuesFrom).toBe(true);
-    expect(morceaux.at(-1)?.continuesInto).toBeUndefined();
+    // Chaque morceau dit d'où il vient et où il continue : le premier ne vient de rien, le dernier
+    // ne continue nulle part.
+    expect(
+      morceaux.map((m) => [m.continuesFrom ?? false, m.continuesInto ?? false]),
+    ).toEqual(morceaux.map((_, i) => [i > 0, i < morceaux.length - 1]));
   });
 
   test("sans blanc, la coupe ne sépare jamais une paire de substitution", () => {
