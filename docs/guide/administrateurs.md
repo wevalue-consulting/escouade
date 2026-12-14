@@ -3854,6 +3854,15 @@ effectif constant peut passer inaperçu entre la demande et le dépôt. Pour une
 limitée à des personnes précises, faites contrôler le partage directement dans Fichiers.
 En cas de doute, refusez le dépôt et gardez le document privé.
 
+Quand la personne a dit que le fichier est réservé à des personnes précises, le collègue IA le
+signale au connecteur (`restrictedAudience`, un simple oui, sans aucun nom). Dans un dossier, le
+dépôt s'arrête alors avant la carte, sans appel à Fichiers, sur « Dépôt impossible » (#1080).
+Au premier niveau, il reste possible : seule la personne ouvre le fichier. Le collègue IA ne
+retire ce signal que si la personne dit avoir vérifié elle-même le partage du dossier. Ce signal
+dépend de ce que la personne a dit et de ce que le modèle en retient : il ne remplace pas la
+vérification du partage. La vérification nominative demanderait la liste des accès du dossier, que la
+configuration examinée de Fichiers n'ouvre pas au connecteur ; Escouade ne la lit pas.
+
 **Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
 et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par
 appel et s’arrêtent sur une ligne entière. Si la liste continue, une note invite le collègue IA à
