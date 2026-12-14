@@ -721,7 +721,10 @@ async function findFreeSlots(
     span.start.getTime(),
     span.end.getTime(),
   );
-  const nommes = args.calendars !== undefined;
+  // Les agendas vraiment lus. Pris par défaut, un agenda muet n'est qu'une note, à condition qu'un
+  // autre ait été lu : sans aucun, la fenêtre entière passerait pour libre (revue de la PR 1325).
+  const comptes = choisis.filter((a) => !lues.muets.includes(a));
+  const nommes = args.calendars !== undefined || comptes.length === 0;
   const busy = occupes(lues, nommes);
   if (typeof busy === "string") return erreur(busy, false);
   const zone = session.configuration.fuseau;
@@ -737,7 +740,7 @@ async function findFreeSlots(
     text: [
       ...(slots.length
         ? [
-            `Free slots of ${duree} minutes in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
+            `Free slots of ${duree} minutes in calendars ${comptes.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
             ...slots.map(
               ([from, to]) =>
                 `- ${heureLocale(from, zone)} → ${heureLocale(to, zone)}`,
@@ -748,7 +751,7 @@ async function findFreeSlots(
     ].join("\n"),
     isError: false,
     truncated: false,
-    identifiers: { calendars: choisis.map((a) => a.id) },
+    identifiers: { calendars: comptes.map((a) => a.id) },
   };
 }
 

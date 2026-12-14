@@ -975,6 +975,49 @@ describe.each(["radicale", "sabre"] as const)(
       }
     });
 
+    test("seul agenda, et muet : aucun créneau, même par défaut (revue de la PR 1361)", async () => {
+      const serveur = demarrerCalDavDeTest({
+        style,
+        agendas: [
+          {
+            id: "collegue",
+            nom: "Collègue",
+            ecriture: false,
+            disponibilitesSeules: true,
+            objets: new Map(),
+            disponibilites: { statut: 403, corps: "Forbidden" },
+          },
+        ],
+      });
+      try {
+        const r = await appelDans(serveur)("find_free_slots", {
+          ...LUNDI,
+          durationMinutes: 60,
+        });
+        expect(r.isError).toBe(true);
+        expect(r.text).toContain("Do not propose a time.");
+        expect(r.text).not.toContain("Free slots");
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    test("pris par défaut, l'agenda muet n'est pas nommé parmi ceux des créneaux", async () => {
+      const serveur = demarrer({ statut: 403, corps: "Forbidden" });
+      try {
+        const r = await appelDans(serveur)("find_free_slots", {
+          ...LUNDI,
+          durationMinutes: 60,
+        });
+        expect(r.text).toContain(
+          "Free slots of 60 minutes in calendars travail, service, times in",
+        );
+        expect(r.identifiers).toEqual({ calendars: ["travail", "service"] });
+      } finally {
+        serveur.arreter();
+      }
+    });
+
     test("nommé pour le chevauchement mais muet : le créneau n'est pas dit libre", async () => {
       const serveur = demarrer({ statut: 403, corps: "Forbidden" });
       try {
