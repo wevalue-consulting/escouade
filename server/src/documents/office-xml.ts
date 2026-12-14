@@ -39,6 +39,13 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "http://purl.oclc.org/ooxml/spreadsheetml/main": "x",
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships": "r",
   "http://purl.oclc.org/ooxml/officeDocument/relationships": "r",
+  // Escouade (#1407) : PresentationML, le texte de DrawingML (`a:p`, `a:t`, `a:tbl`), et les
+  // commentaires « modernes » de PowerPoint (2018).
+  "http://schemas.openxmlformats.org/presentationml/2006/main": "p",
+  "http://purl.oclc.org/ooxml/presentationml/main": "p",
+  "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
+  "http://purl.oclc.org/ooxml/drawingml/main": "a",
+  "http://schemas.microsoft.com/office/powerpoint/2018/8/main": "p188",
   // OpenDocument.
   "urn:oasis:names:tc:opendocument:xmlns:office:1.0": "office",
   "urn:oasis:names:tc:opendocument:xmlns:text:1.0": "text",
@@ -46,6 +53,9 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
   "urn:oasis:names:tc:opendocument:xmlns:style:1.0": "style",
   "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0": "manifest",
+  // Escouade (#1407) : les présentations OpenDocument, et les commentaires qu'y écrit LibreOffice.
+  "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0": "presentation",
+  "http://openoffice.org/2009/office": "officeooo",
   // Escouade (#571, tableur) : les formats de nombre d'un classeur (`;;;`, qui ne montre rien).
   "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0": "number",
   "http://purl.org/dc/elements/1.1/": "dc",

@@ -3,7 +3,9 @@
 /**
  * Escouade (#571) : le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), en Markdown, et
  * les valeurs d'un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`), chacune avec sa feuille et sa
- * cellule (voir « Les classeurs », plus bas).
+ * cellule (voir « Les classeurs », plus bas). Escouade (#1407) : le texte d'une présentation
+ * PowerPoint (`.pptx`) ou OpenDocument (`.odp`), diapositive par diapositive, avec ses notes de
+ * l'orateur et ses commentaires (voir « Les présentations », plus bas).
  *
  * Ne tourne que dans le processus enfant (`office-text-child.ts`), sur des octets venus de
  * l'extérieur ; les tests l'appellent directement. Rien ici ne touche au réseau ni au disque : une
@@ -52,7 +54,7 @@ import {
   ZipRefusal,
 } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods" | "pptx" | "odp";
 
 export type OfficeLimits = ZipLimits & {
   /** Caractères rendus au plus, commentaires, modifications et notes compris. */
@@ -61,7 +63,7 @@ export type OfficeLimits = ZipLimits & {
 
 /** Ce que le lecteur refuse, de lui-même. */
 export type OfficeChildRefusal =
-  /** Ni un document Word, ni un classeur Excel, ni un document ou un classeur OpenDocument. */
+  /** Ni un document, ni un classeur, ni une présentation de Word, d'Excel, de PowerPoint ou OpenDocument. */
   | "not-office"
   /**
    * Un fichier composite d'OLE : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), ou un
@@ -1182,7 +1184,7 @@ function readRelationships(
  */
 function mainPart(
   zip: ZipArchive,
-): { name: string; format: "docx" | "xlsx" } | null {
+): { name: string; format: "docx" | "xlsx" | "pptx" } | null {
   const typesName = entryName(zip, "[Content_Types].xml");
   if (!typesName) return null;
   let target: string | null = null;
@@ -1200,6 +1202,7 @@ function mainPart(
   let xmlDefault: string | undefined;
   let word: string | undefined;
   let book: string | undefined;
+  let deck: string | undefined;
   parseXml(
     readXml(zip, typesName) ?? new Uint8Array(),
     visit((name, attributes) => {
@@ -1214,6 +1217,7 @@ function mainPart(
       if (wanted === undefined) {
         if (WORD_MAIN_TYPES.has(type)) word ??= attributes.PartName;
         if (SHEET_MAIN_TYPES.has(type)) book ??= attributes.PartName;
+        if (PRESENTATION_MAIN_TYPES.has(type)) deck ??= attributes.PartName;
       } else if (
         attributes.PartName.replace(/^\/+/, "").toLowerCase() === wanted
       ) {
@@ -1226,10 +1230,15 @@ function mainPart(
     const document = word && entryName(zip, word);
     if (document) return { name: document, format: "docx" };
     const workbook = book && entryName(zip, book);
-    return workbook ? { name: workbook, format: "xlsx" } : null;
+    if (workbook) return { name: workbook, format: "xlsx" };
+    const presentation = deck && entryName(zip, deck);
+    return presentation ? { name: presentation, format: "pptx" } : null;
   }
   if (WORD_MAIN_TYPES.has(override ?? ""))
     return { name: target, format: "docx" };
+  // Escouade (#1407) : une présentation se reconnaît à son Override, jamais au type par défaut.
+  if (PRESENTATION_MAIN_TYPES.has(override ?? ""))
+    return { name: target, format: "pptx" };
   if (SHEET_MAIN_TYPES.has(override ?? xmlDefault ?? ""))
     return { name: target, format: "xlsx" };
   return null;
@@ -1700,11 +1709,16 @@ class OdtReader implements XmlHandler {
   } | null = null;
   private inBody = false;
 
+  /**
+   * `body` : l'élément qui porte le texte, `office:text` pour un document ; `office:presentation`
+   * pour le texte d'une présentation (#1407), que `OdpReader` lui confie diapositive par diapositive.
+   */
   constructor(
     top: Sink,
     private readonly annexes: Annexes,
     private readonly room: () => number,
     private readonly styles: OdtStyles,
+    private readonly body = "office:text",
   ) {
     this.sinks = [top];
   }
@@ -1766,7 +1780,7 @@ class OdtReader implements XmlHandler {
       };
       return;
     }
-    if (name === "office:text") {
+    if (name === this.body) {
       this.inBody = true;
       return;
     }
@@ -2017,7 +2031,7 @@ class OdtReader implements XmlHandler {
       else this.styleSection.handler.close(name);
       return;
     }
-    if (name === "office:text") {
+    if (name === this.body) {
       this.inBody = false;
       return;
     }
@@ -3727,6 +3741,808 @@ function readOds(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Les présentations : PowerPoint (PresentationML) et OpenDocument présentation (#1407).
+//
+// DIAPOSITIVE PAR DIAPOSITIVE, dans l'ordre de la présentation (`p:sldIdLst` pour PowerPoint, l'ordre
+// des `draw:page` pour OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la diapositive
+// (`###`), le texte de ses zones (paragraphes, listes, tableaux), puis ses notes de l'orateur et ses
+// commentaires, chacun sous son titre, jamais mêlés au texte de la diapositive.
+//
+// CE QUI EST MASQUÉ. Une diapositive masquée (`show="0"` ; un style de page
+// `presentation:visibility="hidden"`) est lue, et dite masquée : la personne la voit dans son éditeur,
+// comme une feuille masquée d'un classeur. Une forme masquée (`p:cNvPr hidden="1"`, le volet de
+// sélection de PowerPoint ; `draw:display="none"`, ou `"printer"`, imprimée seulement) n'est PAS
+// lue, comme un texte masqué : on ne la voit pas à l'écran. Il en va de même dans les notes. La fin
+// du texte dit combien il y en avait. De la page de notes, tout est lu sauf l'image de la
+// diapositive, l'en-tête, le pied de page, la date et le numéro.
+//
+// CE QUI N'EST JAMAIS OUVERT : les images, les vidéos et les sons, les objets incorporés ou liés
+// (OLE), les graphiques et les SmartArt (leur texte est dans des parties à part), la macro d'un
+// `.pptm`, les masques et les dispositions (leur texte de modèle n'est pas celui de la diapositive),
+// les en-têtes, pieds de page, dates et numéros de diapositive, et toute relation vers l'extérieur.
+// Seules les parties nommées ici sont décompressées, et seulement si ce sont des parties XML
+// (`readXml`) : la présentation, ses diapositives, leurs notes, leurs commentaires et la liste de
+// leurs auteurs.
+// ---------------------------------------------------------------------------------------------
+
+/** Le type de la partie principale d'une présentation PowerPoint : diaporama, modèle et macros compris. */
+const PRESENTATION_MAIN_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+  "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+  "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
+  "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
+  "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+]);
+
+const ODP_MIMETYPES: ReadonlySet<string> = new Set([
+  "application/vnd.oasis.opendocument.presentation",
+  "application/vnd.oasis.opendocument.presentation-template",
+]);
+
+/** Une valeur booléenne d'OOXML qui dit « vrai ». */
+const ooxmlTrue = (value: string | undefined): boolean =>
+  value === "1" || value === "true" || value === "on";
+
+/** Une valeur booléenne d'OOXML qui dit « faux ». */
+const ooxmlFalse = (value: string | undefined): boolean =>
+  value === "0" || value === "false" || value === "off";
+
+/** Le titre d'une diapositive dans le texte rendu : son rang, et sa marque si elle est masquée. */
+function slideHeading(index: number, count: number, hidden: boolean): Block {
+  return {
+    text: `## Diapositive ${index} sur ${count}${hidden ? " (diapositive masquée)" : ""}`,
+    list: false,
+  };
+}
+
+/** Un commentaire d'une diapositive : son auteur, sa date, son texte, et s'il répond à un autre. */
+type SlideComment = Annotation & { reply: boolean };
+
+/**
+ * Ce qui suit le texte d'une diapositive : ses notes de l'orateur sur une ligne, puis ses
+ * commentaires, numérotés dans l'ordre de la présentation (`numbered` donne le premier numéro libre).
+ */
+function writeSlideAnnexes(
+  sink: Sink,
+  index: number,
+  notes: string,
+  comments: readonly SlideComment[],
+  numbered: { next: number },
+): void {
+  if (notes !== "")
+    sink.add({ text: `Notes de l'orateur : ${notes}`, list: false });
+  if (comments.length === 0) return;
+  sink.add({
+    text: `Commentaires sur la diapositive ${index} :`,
+    list: false,
+  });
+  for (const comment of comments) {
+    const by = byline(comment.author, comment.date);
+    sink.add({
+      text: `[commentaire ${numbered.next++}]${comment.reply ? " réponse" : ""}${by} : ${comment.text || "(vide)"}`,
+      list: true,
+    });
+  }
+}
+
+/** La note de fin sur ce qui est masqué dans une présentation, et n'a pas été lu. */
+function presentationHiddenNote(shapes: number, passages: number): string {
+  const parts: string[] = [];
+  if (shapes > 0)
+    parts.push(
+      `${shapes} forme${shapes > 1 ? "s" : ""} masquée${shapes > 1 ? "s" : ""}`,
+    );
+  if (passages > 0)
+    parts.push(`${passages} passage${passages > 1 ? "s" : ""} en texte masqué`);
+  if (parts.length === 0) return "";
+  const many = shapes + passages > 1;
+  // « lues » pour des formes seules ; le masculin l'emporte dès qu'un passage s'y ajoute.
+  const feminine = passages === 0 ? "e" : "";
+  return `[Cette présentation contient ${parts.join(" et ")}, qui n'${many ? "ont" : "a"} pas été lu${feminine}${many ? "s" : ""}.]`;
+}
+
+/**
+ * Les zones réservées dont le texte n'est jamais lu : en-tête, pied de page, date, numéro de la
+ * diapositive, et l'image de la diapositive dans la page de notes.
+ */
+const SKIPPED_PLACEHOLDERS: ReadonlySet<string> = new Set([
+  "dt",
+  "ftr",
+  "hdr",
+  "sldNum",
+  "sldImg",
+]);
+
+/** Les zones réservées au titre d'une diapositive. */
+const TITLE_PLACEHOLDERS: ReadonlySet<string> = new Set(["title", "ctrTitle"]);
+
+/**
+ * Les zones dont les paragraphes sont des puces tant qu'ils ne disent pas le contraire (`a:buNone`) :
+ * le corps et le contenu d'une diapositive, que le masque met en liste.
+ */
+const BULLETED_PLACEHOLDERS: ReadonlySet<string> = new Set(["body", "obj"]);
+
+/** Les formes d'une diapositive. Un groupe en contient d'autres. */
+const SLIDE_SHAPES: ReadonlySet<string> = new Set([
+  "p:sp",
+  "p:grpSp",
+  "p:graphicFrame",
+  "p:cxnSp",
+  "p:pic",
+  "p:contentPart",
+]);
+
+/**
+ * Les éléments dont rien n'est lu : le contenu de repli (son texte double celui du choix), les
+ * extensions, les animations et les transitions, le texte de remplacement d'un objet incorporé.
+ */
+const SLIDE_SKIPPED: ReadonlySet<string> = new Set([
+  "mc:Fallback",
+  "p:extLst",
+  "a:extLst",
+  "p:timing",
+  "p:transition",
+  "p:oleObj",
+]);
+
+/**
+ * Le texte d'une diapositive PowerPoint (`p:sld`), ou de sa page de notes (`p:notes`). Seul compte ce
+ * qui est dans `p:cSld` : les formes et leur texte. Une forme masquée n'est pas lue, et comptée ;
+ * une zone d'en-tête, de pied de page, de date ou de numéro n'est pas lue.
+ */
+class SlideReader implements XmlHandler {
+  private skip = 0;
+  private inSlide = false;
+  private readonly shapes: { placeholder: string | null }[] = [];
+  /** 1 + le rang, dans la pile, de la forme dont rien n'est lu ; 0 si aucune. */
+  private closedAt = 0;
+  private paragraph:
+    | (Paragraph & {
+        level: number;
+        bullet: "none" | "char" | "number" | null;
+      })
+    | null = null;
+  private inText = false;
+  private readonly sinks: Sink[];
+  private readonly tables: Table[] = [];
+  private readonly cells: Collector[] = [];
+  /** Les formes masquées rencontrées, qui n'ont pas été lues. */
+  hidden = 0;
+
+  /**
+   * `heading` : le rang de la diapositive et le nombre de diapositives, pour son titre ; absent pour
+   * une page de notes. `bulletedBody` : les paragraphes du corps sont des puces par défaut (jamais
+   * dans une page de notes, dont le masque n'en met pas).
+   */
+  constructor(
+    top: Sink,
+    private readonly room: () => number,
+    private readonly heading: { index: number; count: number } | null,
+    private readonly bulletedBody: boolean,
+  ) {
+    this.sinks = [top];
+  }
+
+  private get sink(): Sink {
+    return this.sinks[this.sinks.length - 1];
+  }
+
+  open(name: string, attributes: Attributes): void {
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    if (name === "p:sld" && this.heading) {
+      const { index, count } = this.heading;
+      this.sink.add(slideHeading(index, count, ooxmlFalse(attributes.show)));
+      return;
+    }
+    if (name === "p:cSld") {
+      this.inSlide = true;
+      return;
+    }
+    if (!this.inSlide) return;
+    if (SLIDE_SKIPPED.has(name)) {
+      this.skip = 1;
+      return;
+    }
+    if (SLIDE_SHAPES.has(name)) {
+      this.shapes.push({ placeholder: null });
+      return;
+    }
+    if (this.closedAt > 0) return;
+    switch (name) {
+      case "p:cNvPr":
+        // Une forme masquée dans le volet de sélection : on ne la voit pas, on ne la lit pas.
+        if (this.shapes.length > 0 && ooxmlTrue(attributes.hidden)) {
+          this.hidden++;
+          this.closedAt = this.shapes.length;
+        }
+        return;
+      case "p:ph": {
+        const shape = this.shapes.at(-1);
+        if (!shape) return;
+        shape.placeholder = attributes.type ?? "obj";
+        if (SKIPPED_PLACEHOLDERS.has(shape.placeholder))
+          this.closedAt = this.shapes.length;
+        return;
+      }
+      case "a:tbl":
+        this.tables.push(new Table(this.room));
+        return;
+      case "a:tr": {
+        const table = this.tables.at(-1);
+        if (table) table.row = [];
+        return;
+      }
+      case "a:tc": {
+        const collector = new Collector();
+        this.cells.push(collector);
+        this.sinks.push(collector);
+        return;
+      }
+      case "a:p": {
+        const placeholder = this.shapes.at(-1)?.placeholder ?? null;
+        const title =
+          this.cells.length === 0 &&
+          placeholder !== null &&
+          TITLE_PLACEHOLDERS.has(placeholder);
+        this.paragraph = {
+          text: "",
+          heading: title ? 3 : 0,
+          list: null,
+          after: new Collector(),
+          sink: this.sink,
+          level: 0,
+          bullet: null,
+        };
+        return;
+      }
+      case "a:pPr":
+        if (this.paragraph) {
+          const level = intAttribute(attributes.lvl) ?? 0;
+          this.paragraph.level = level >= 0 ? Math.min(level, 8) : 0;
+        }
+        return;
+      case "a:buNone":
+        if (this.paragraph) this.paragraph.bullet = "none";
+        return;
+      case "a:buChar":
+      case "a:buBlip":
+        if (this.paragraph) this.paragraph.bullet = "char";
+        return;
+      case "a:buAutoNum":
+        if (this.paragraph) this.paragraph.bullet = "number";
+        return;
+      case "a:t":
+        this.inText = true;
+        return;
+      case "a:br":
+        if (this.paragraph) this.paragraph.text += "\n";
+        return;
+      default:
+        return;
+    }
+  }
+
+  text(text: string): void {
+    if (this.skip > 0 || this.closedAt > 0 || !this.inText) return;
+    if (this.paragraph) this.paragraph.text += text;
+  }
+
+  close(name: string): void {
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    if (name === "p:cSld") {
+      this.inSlide = false;
+      return;
+    }
+    if (!this.inSlide) return;
+    if (SLIDE_SHAPES.has(name)) {
+      if (this.closedAt === this.shapes.length) this.closedAt = 0;
+      this.shapes.pop();
+      return;
+    }
+    if (this.closedAt > 0) return;
+    switch (name) {
+      case "a:t":
+        this.inText = false;
+        return;
+      case "a:p": {
+        const paragraph = this.paragraph;
+        this.paragraph = null;
+        if (!paragraph) return;
+        const placeholder = this.shapes.at(-1)?.placeholder ?? null;
+        const bulleted =
+          paragraph.bullet === "char" ||
+          paragraph.bullet === "number" ||
+          (paragraph.bullet === null &&
+            this.bulletedBody &&
+            this.cells.length === 0 &&
+            placeholder !== null &&
+            BULLETED_PLACEHOLDERS.has(placeholder));
+        if (bulleted && paragraph.heading === 0)
+          paragraph.list = {
+            level: paragraph.level,
+            ordered: paragraph.bullet === "number",
+            continuation: false,
+          };
+        finishParagraph(paragraph);
+        return;
+      }
+      case "a:tc": {
+        const cell = this.cells.pop();
+        this.sinks.pop();
+        if (cell) this.tables.at(-1)?.addCell(cell.inline("<br>"));
+        return;
+      }
+      case "a:tr":
+        this.tables.at(-1)?.endRow();
+        return;
+      case "a:tbl": {
+        const table = this.tables.pop();
+        if (!table) return;
+        const text = table.render(this.cells.length > 0);
+        if (text !== "") this.sink.add({ text, list: false });
+        return;
+      }
+      default:
+        return;
+    }
+  }
+}
+
+/**
+ * Les auteurs des commentaires d'une présentation PowerPoint, par identifiant : ceux des
+ * commentaires d'avant 2018 (`p:cmAuthor`) et ceux des commentaires « modernes » (`p188:author`).
+ */
+function readCommentAuthors(
+  zip: ZipArchive,
+  relations: readonly Relation[],
+): Map<string, string> {
+  const authors = new Map<string, string>();
+  for (const relation of relations) {
+    if (relation.type !== "commentAuthors" && relation.type !== "authors")
+      continue;
+    const name = entryName(zip, relation.target);
+    const bytes = name ? readXml(zip, name) : null;
+    if (!bytes) continue;
+    parseXml(
+      bytes,
+      visit((element, attributes) => {
+        if (element !== "p:cmAuthor" && element !== "p188:author") return;
+        const id = attributes.id ?? "";
+        if (id !== "" && !authors.has(id))
+          authors.set(
+            id,
+            cutAt((attributes.name ?? "").replace(/\s+/g, " ").trim(), 200),
+          );
+      }),
+    );
+  }
+  return authors;
+}
+
+/** Un commentaire en cours de lecture, avec la profondeur de son élément et ses paragraphes. */
+type PendingComment = {
+  author: string;
+  date: string;
+  reply: boolean;
+  depth: number;
+  paragraphs: string[];
+};
+
+/**
+ * Les commentaires d'une partie de commentaires d'une diapositive, dans l'ordre : ceux d'avant 2018
+ * (`p:cm`, leur texte dans `p:text`) et les « modernes » (`p188:cm`, leur texte en DrawingML dans
+ * `p188:txBody`, avec leurs réponses). Le schéma de PowerPoint place la liste des réponses
+ * (`p188:replyLst`) avant le texte du commentaire : le commentaire reste donc ouvert jusqu'à la
+ * fermeture de son élément, ses réponses mises de côté, et il s'écrit avant elles.
+ */
+function readSlideComments(
+  bytes: Uint8Array,
+  authors: ReadonlyMap<string, string>,
+): SlideComment[] {
+  const comments: SlideComment[] = [];
+  let comment: PendingComment | null = null;
+  let reply: PendingComment | null = null;
+  let replies: SlideComment[] = [];
+  let depth = 0;
+  let inText = false;
+  const start = (attributes: Attributes, isReply: boolean): PendingComment => ({
+    author: authors.get(attributes.authorId ?? "") ?? "",
+    date: dayOf(attributes.dt ?? attributes.created),
+    reply: isReply,
+    depth,
+    paragraphs: [],
+  });
+  // Écrit le commentaire ouvert, puis ses réponses.
+  const flush = () => {
+    if (reply) replies.push(finish(reply));
+    if (comment) comments.push(finish(comment));
+    comments.push(...replies);
+    comment = null;
+    reply = null;
+    replies = [];
+  };
+  parseXml(bytes, {
+    open(name, attributes) {
+      depth++;
+      if (name === "p188:reply" && comment) {
+        if (reply) replies.push(finish(reply));
+        reply = start(attributes, true);
+        return;
+      }
+      if (name === "p:cm" || name === "p188:cm" || name === "p188:reply") {
+        flush();
+        comment = start(attributes, name === "p188:reply");
+        return;
+      }
+      const target = reply ?? comment;
+      if (!target) return;
+      if (name === "p:text" || name === "a:t") inText = true;
+      else if (name === "a:p") target.paragraphs.push("");
+    },
+    text(text) {
+      const target = reply ?? comment;
+      if (!target || !inText) return;
+      if (target.paragraphs.length === 0) target.paragraphs.push("");
+      target.paragraphs[target.paragraphs.length - 1] += text;
+    },
+    close(name) {
+      if (name === "p:text" || name === "a:t") inText = false;
+      if (reply && depth === reply.depth) {
+        replies.push(finish(reply));
+        reply = null;
+      } else if (comment && depth === comment.depth) flush();
+      depth--;
+    },
+  });
+  flush();
+  function finish(pending: PendingComment): SlideComment {
+    const text = pending.paragraphs
+      .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
+      .filter((paragraph) => paragraph !== "")
+      .join(" / ");
+    return {
+      author: pending.author,
+      date: pending.date,
+      text,
+      reply: pending.reply,
+    };
+  }
+  return comments;
+}
+
+/**
+ * Une présentation PowerPoint : les diapositives dans l'ordre de `p:sldIdLst`, chacune lue une fois
+ * même si la liste la nomme deux fois, puis ses notes et ses commentaires. Rend la part lue, en pour
+ * cent des diapositives, si la place a manqué ; 100 si seule la note de fin manque.
+ */
+function readPptx(
+  zip: ZipArchive,
+  mainName: string,
+  writer: Writer,
+): number | null {
+  const presentation = readXml(zip, mainName);
+  if (!presentation) throw new ZipRefusal("malformed");
+  const relations = readRelations(zip, mainName);
+  const slideTargets = new Map<string, string>();
+  for (const relation of relations) {
+    if (relation.type === "slide" && relation.id !== "")
+      slideTargets.set(relation.id, relation.target);
+  }
+  const slides: string[] = [];
+  const seen = new Set<string>();
+  parseXml(
+    presentation,
+    visit((name, attributes) => {
+      if (name !== "p:sldId") return;
+      const target = slideTargets.get(attributes["r:id"] ?? "");
+      const entry = target ? entryName(zip, target) : null;
+      if (!entry || seen.has(entry)) return;
+      seen.add(entry);
+      slides.push(entry);
+    }),
+  );
+  const authors = readCommentAuthors(zip, relations);
+  const room = () => writer.room;
+  const numbered = { next: 1 };
+  let hidden = 0;
+  for (const [position, slideName] of slides.entries()) {
+    const reached = (part: number) =>
+      Math.min(99, Math.floor((position * 100 + part) / slides.length));
+    const bytes = readXml(zip, slideName);
+    if (!bytes) continue;
+    const reader = new SlideReader(
+      writer,
+      room,
+      { index: position + 1, count: slides.length },
+      true,
+    );
+    const cut = readPart(bytes, reader, writer);
+    hidden += reader.hidden;
+    if (cut !== null) return reached(cut);
+
+    // Ses notes de l'orateur, puis ses commentaires.
+    const slideRelations = readRelations(zip, slideName);
+    let notes = "";
+    const notesTarget = slideRelations.find(
+      (relation) => relation.type === "notesSlide",
+    )?.target;
+    const notesName = notesTarget ? entryName(zip, notesTarget) : null;
+    const notesBytes = notesName ? readXml(zip, notesName) : null;
+    if (notesBytes) {
+      const collector = new Collector();
+      const notesReader = new SlideReader(collector, room, null, false);
+      parseXml(notesBytes, notesReader);
+      hidden += notesReader.hidden;
+      notes = collector.inline();
+    }
+    const comments: SlideComment[] = [];
+    for (const relation of slideRelations) {
+      if (relation.type !== "comments") continue;
+      const name = entryName(zip, relation.target);
+      const commentBytes = name ? readXml(zip, name) : null;
+      if (commentBytes)
+        comments.push(...readSlideComments(commentBytes, authors));
+    }
+    writeSlideAnnexes(writer, position + 1, notes, comments, numbered);
+    if (writer.full) return reached(100);
+  }
+  const note = presentationHiddenNote(hidden, 0);
+  if (note !== "") writer.add({ text: note, list: false });
+  return writer.full ? 100 : null;
+}
+
+/**
+ * Le texte d'une présentation OpenDocument (`office:presentation`). Le texte de chaque page
+ * (`draw:page`) passe par le lecteur des documents OpenDocument ({@link OdtReader}), avec ses styles,
+ * son texte masqué, ses listes et ses tableaux ; ce lecteur-ci n'ajoute que ce qui fait une
+ * diapositive : son titre et sa marque si elle est masquée, son titre propre (le cadre
+ * `presentation:class="title"`), ses notes (`presentation:notes`) et ses commentaires
+ * (`officeooo:annotation` chez LibreOffice, `office:annotation` en ODF 1.3), chacun lu à part par un
+ * lecteur à lui. Une forme masquée (`draw:display="none"` ou `"printer"`) n'est pas lue, et comptée,
+ * jusque dans les notes ; un cadre d'en-tête, de pied de page, de date ou de numéro de page n'est pas
+ * lu.
+ */
+class OdpReader implements XmlHandler {
+  private skip = 0;
+  private readonly body: OdtReader;
+  private sub: {
+    reader: OdtReader;
+    collector: Collector;
+    annexes: Annexes;
+    kind: "title" | "notes" | "comment";
+    depth: number;
+  } | null = null;
+  /** Le style de page (`style:style` de la famille `drawing-page`) en cours de lecture. */
+  private pageStyle: string | null = null;
+  private readonly hiddenPageStyles = new Set<string>();
+  private page: {
+    index: number;
+    notes: string[];
+    comments: SlideComment[];
+  } | null = null;
+  private pages = 0;
+  private readonly numbered = { next: 1 };
+  /** Les formes masquées, et les passages masqués des titres, notes et commentaires. */
+  hiddenShapes = 0;
+  hiddenPassages = 0;
+
+  constructor(
+    private readonly writer: Writer,
+    private readonly annexes: Annexes,
+    private readonly styles: OdtStyles,
+    private readonly count: number,
+  ) {
+    this.body = new OdtReader(
+      writer,
+      annexes,
+      () => writer.room,
+      styles,
+      "office:presentation",
+    );
+  }
+
+  private startSub(kind: "title" | "notes" | "comment"): void {
+    const collector = new Collector();
+    const annexes = new Annexes();
+    const reader = new OdtReader(
+      collector,
+      annexes,
+      () => this.writer.room,
+      this.styles,
+      "office:presentation",
+    );
+    reader.open("office:presentation", {});
+    this.sub = { reader, collector, annexes, kind, depth: 1 };
+  }
+
+  private finishSub(): void {
+    const sub = this.sub;
+    this.sub = null;
+    if (!sub) return;
+    this.hiddenPassages += sub.annexes.hidden;
+    if (sub.kind === "title") {
+      const title = sub.collector.inline(" ");
+      if (title !== "") this.writer.add({ text: `### ${title}`, list: false });
+      return;
+    }
+    if (!this.page) return;
+    if (sub.kind === "notes") {
+      const notes = sub.collector.inline();
+      if (notes !== "") this.page.notes.push(notes);
+      return;
+    }
+    const annotation = sub.annexes.comments[0]?.annotation;
+    if (annotation) this.page.comments.push({ ...annotation, reply: false });
+  }
+
+  open(name: string, attributes: Attributes): void {
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    // Sur une page, dans ses notes, son titre ou ses commentaires : une forme masquée n'est pas lue,
+    // et elle est comptée ; un cadre d'en-tête, de pied de page, de date ou de numéro n'est pas lu.
+    if (this.page || this.sub) {
+      if (isHiddenOdpShape(attributes)) {
+        this.hiddenShapes++;
+        this.skip = 1;
+        return;
+      }
+      const role = attributes["presentation:class"];
+      if (
+        name === "draw:frame" &&
+        (role === "header" ||
+          role === "footer" ||
+          role === "date-time" ||
+          role === "page-number")
+      ) {
+        this.skip = 1;
+        return;
+      }
+    }
+    const sub = this.sub;
+    if (sub) {
+      sub.depth++;
+      sub.reader.open(
+        name === "officeooo:annotation" ? "office:annotation" : name,
+        attributes,
+      );
+      return;
+    }
+    // Les styles de page, dans les styles automatiques : ceux qui masquent une diapositive.
+    if (name === "style:style")
+      this.pageStyle =
+        attributes["style:family"] === "drawing-page"
+          ? (attributes["style:name"] ?? null)
+          : null;
+    else if (
+      name === "style:drawing-page-properties" &&
+      this.pageStyle !== null &&
+      attributes["presentation:visibility"] === "hidden"
+    )
+      this.hiddenPageStyles.add(this.pageStyle);
+
+    if (name === "draw:page") {
+      this.pages++;
+      const hidden = this.hiddenPageStyles.has(
+        attributes["draw:style-name"] ?? "",
+      );
+      this.writer.add(
+        slideHeading(this.pages, Math.max(this.count, this.pages), hidden),
+      );
+      this.page = { index: this.pages, notes: [], comments: [] };
+      this.body.open(name, attributes);
+      return;
+    }
+    if (this.page) {
+      const role = attributes["presentation:class"];
+      if (name === "draw:frame" && role === "title") {
+        this.startSub("title");
+        return;
+      }
+      if (name === "presentation:notes") {
+        this.startSub("notes");
+        return;
+      }
+      if (name === "officeooo:annotation" || name === "office:annotation") {
+        this.startSub("comment");
+        this.sub?.reader.open("office:annotation", attributes);
+        return;
+      }
+    }
+    this.body.open(name, attributes);
+  }
+
+  text(text: string): void {
+    if (this.skip > 0) return;
+    if (this.sub) this.sub.reader.text(text);
+    else this.body.text(text);
+  }
+
+  close(name: string): void {
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    const sub = this.sub;
+    if (sub) {
+      sub.depth--;
+      if (sub.depth > 0) {
+        sub.reader.close(
+          name === "officeooo:annotation" ? "office:annotation" : name,
+        );
+        return;
+      }
+      if (sub.kind === "comment") sub.reader.close("office:annotation");
+      this.finishSub();
+      return;
+    }
+    this.body.close(name);
+    if (name === "style:style") this.pageStyle = null;
+    if (name === "draw:page" && this.page) {
+      const page = this.page;
+      this.page = null;
+      writeSlideAnnexes(
+        this.writer,
+        page.index,
+        page.notes.join(" / "),
+        page.comments,
+        this.numbered,
+      );
+    }
+  }
+}
+
+/**
+ * Une forme qu'Impress ne montre pas à l'écran : `draw:display="none"` (ni montrée ni imprimée) ou
+ * `"printer"` (imprimée seulement, ce que LibreOffice écrit pour une forme ni visible, mais
+ * imprimable). Elle n'est pas lue, comme un texte masqué.
+ */
+function isHiddenOdpShape(attributes: Attributes): boolean {
+  const display = attributes["draw:display"];
+  return display === "none" || display === "printer";
+}
+
+/** Les pages d'une présentation OpenDocument : leur nombre, pour « Diapositive 3 sur 12 ». */
+function odpPageCount(content: Uint8Array): number {
+  let count = 0;
+  parseXml(
+    content,
+    visit((name) => {
+      if (name === "draw:page") count++;
+    }),
+  );
+  return count;
+}
+
+function readOdp(zip: ZipArchive, writer: Writer): number | null {
+  const styles = newOdtStyles();
+  const stylesName = entryName(zip, "styles.xml");
+  const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
+  if (stylesBytes) parseXml(stylesBytes, odtStylesHandler(styles));
+  const contentName = entryName(zip, "content.xml");
+  const content = contentName ? readXml(zip, contentName) : null;
+  if (!content) throw new ZipRefusal("malformed");
+  const annexes = new Annexes();
+  const reader = new OdpReader(writer, annexes, styles, odpPageCount(content));
+  const cut = readPart(content, reader, writer);
+  if (cut !== null) return cut;
+  const note = presentationHiddenNote(
+    reader.hiddenShapes,
+    annexes.hidden + reader.hiddenPassages,
+  );
+  if (note !== "") writer.add({ text: note, list: false });
+  return writer.full ? 100 : null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // La porte.
 // ---------------------------------------------------------------------------------------------
 
@@ -3765,12 +4581,16 @@ export function readOfficeDocument(
         .decode(zip.read("mimetype") ?? new Uint8Array())
         .trim();
       const text = ODT_MIMETYPES.has(declared);
-      if (!text && !ODS_MIMETYPES.has(declared))
+      const slides = ODP_MIMETYPES.has(declared);
+      if (!text && !slides && !ODS_MIMETYPES.has(declared))
         return { ok: false, reason: "not-office" };
       if (odtEncrypted(zip)) return { ok: false, reason: "encrypted" };
       if (text) {
         format = "odt";
         cut = readOdt(zip, writer);
+      } else if (slides) {
+        format = "odp";
+        cut = readOdp(zip, writer);
       } else {
         format = "ods";
         ({ cut, stop, next, count } = readOds(zip, writer, start));
@@ -3782,7 +4602,8 @@ export function readOfficeDocument(
       if (format === "docx") {
         cut = readWord(zip, main.name, writer);
         restriction = readWordRestriction(zip, main.name);
-      } else
+      } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
+      else
         ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
     }
     return {
