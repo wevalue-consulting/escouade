@@ -23,9 +23,10 @@ import { readFile } from "node:fs/promises";
  *   tue l'enfant et ses descendants par SIGKILL, et lève une erreur qui dit tout cela.
  *
  * Elle ne tue que l'enfant et les processus qui descendent de lui, reconnus par leur pid et leur
- * commande : jamais un processus qu'un pid réattribué ferait prendre pour l'un d'eux. Le hook qui
- * l'appelle doit avoir un délai plus grand que `borneMs + survivantsMs + SIGKILL_MS`, sinon Bun le
- * coupe avant le diagnostic.
+ * commande : jamais un processus qu'un pid réattribué ferait prendre pour l'un d'eux. Elle rend la
+ * main au plus `borneMs + survivantsMs` après le signal quand l'enfant sort, `borneMs + 2 × SIGKILL_MS`
+ * quand il ne sort pas : le hook qui l'appelle doit avoir un délai plus grand que le pire des deux,
+ * sinon Bun le coupe avant le diagnostic.
  */
 export type FermerEnfantOptions = {
   /** Le nom de l'enfant dans les messages, par exemple « l'ordinateur ». */
