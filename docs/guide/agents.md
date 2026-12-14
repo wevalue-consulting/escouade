@@ -734,8 +734,9 @@ un lien ou un export que vous pouvez utiliser.
 
 Vérifiez qui peut lire la conversation. La pièce jointe est une **copie** accessible à ses membres
 après l'envoi. Les droits de l'application d'origine ne la suivent pas. Dans un nouveau sujet, sélectionnez un seul
-collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichier. Précisez la
-date, l'organisateur et, si vous pouvez le communiquer, le lien vers la source.
+collègue IA. Cliquez sur **+** (**Joindre un fichier**) et choisissez le fichier.
+Avec un seul fichier SRT ou VTT, laissez le champ du message vide pour voir le bouton
+[**Préparer le compte rendu**](#après-la-réunion-du-compte-rendu-aux-échéances).
 
 Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8. Il faut au moins
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
@@ -743,8 +744,9 @@ joindre une transcription en texte libre (`.txt`).
 
 ### Vérifier trois citations
 
-Essayez avec le [comité d'accueil fictif](exemples/reunion/comite-accueil.srt). Joignez le fichier
-et demandez une relecture seule.
+Pour cet exercice, joignez le fichier du [comité d'accueil fictif](exemples/reunion/comite-accueil.srt).
+Utilisez la demande personnalisée ci-dessous à la place du texte proposé par le bouton.
+La consigne de relecture seule ne désactive pas les outils du collègue.
 
 > Prépare le brouillon ici. Pour la décision, la proposition rejetée et l’action prévue, donne
 > le numéro du passage, l’heure de début et une citation mot pour mot entre guillemets. Recopie
@@ -833,18 +835,23 @@ crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
-Depuis l'accueil ou un nouveau sujet, joignez une transcription **SRT** ou **VTT**.
-Si le champ est vide, cliquez sur **Préparer le compte rendu**. Ce bouton remplit le
-message sans l'envoyer. Relisez la demande, adaptez-la et vérifiez le collègue IA choisi
-avant de l'envoyer. Vous pouvez commencer avec l'Assistant général.
+Depuis l'accueil, ouvrez un nouveau sujet privé avec l'Assistant général. Joignez
+une seule transcription **SRT** ou **VTT**. Choisissez **Préparer le compte rendu**
+pour remplir le message sans l'envoyer. Si vous avez déjà saisi du texte, mettez-le
+de côté et videz le champ pour retrouver le bouton.
 
-Dans un nouveau sujet privé avec l'Assistant général, gardez la demande proposée
-et une seule transcription SRT ou VTT. Pour ce premier brouillon, l'assistant
-travaille sur la pièce sans appeler vos applications. Ses droits restent inchangés.
-Si vous modifiez la demande ou ajoutez un autre fichier, il peut utiliser ses outils
-habituels dès le premier message.
+Relisez la demande et envoyez-la telle quelle pour obtenir un premier brouillon
+sans appel à vos applications. Au message suivant, vous pouvez préciser la date,
+l'organisateur et, si vous pouvez le communiquer, le lien vers la source. Les outils
+habituels sont alors disponibles. Si vous modifiez la demande proposée, ils peuvent
+servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
 
-Vérifiez les extraits, les décisions et les destinataires dans la transcription.
+Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
+Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
+Idriss doit vérifier les horaires de correspondance sans date fixée (`01:08`).
+Zoé peut recevoir un extrait après validation, mais le passage ne précise pas
+qui doit le valider (`01:36`).
+
 Dans le même fil, vous pouvez ensuite demander le dépôt dans Docs. Vérifiez le
 parent et le texte sur la carte avant de donner votre accord.
 
