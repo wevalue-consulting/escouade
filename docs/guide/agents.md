@@ -757,6 +757,11 @@ apparaît sous la réponse terminée. Choisissez **Rechercher** pour retrouver u
 mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinataires, comparez par
 exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
+Dans **Réponse du collègue**, sélectionnez une citation soulignée pour retrouver ses mots
+dans la transcription, même sans horaire. Au clavier, utilisez Tab puis Entrée. Si vous ne
+trouvez pas la phrase, raccourcissez-la dans **Citation ou extrait** et relancez la recherche.
+Vérifiez qui parle et ce qui a été décidé avant de reprendre le passage.
+
 Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`. Pour une plage
 comme `00:58.00 – 00:01:37` ou `00:58 --> 01:37`, le raccourci indique le début.
 Si une citation est suivie d'une plage ou d'un repère entre parenthèses, Escouade
