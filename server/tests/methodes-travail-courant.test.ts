@@ -98,6 +98,24 @@ describe("les méthodes du travail courant, dans le paquet par défaut", () => {
       });
   });
 
+  test("quoi que dise la méthode, ce qui envoie, partage ou invite passe toujours par la carte fermée", () => {
+    // Le modèle peut appeler tout outil qu'il tient, pas seulement ceux que la méthode nomme : la
+    // garantie est la règle `alwaysAsks`, qui ne dépend ni de la méthode ni de la personne.
+    // `create_draft` et `move_mail` restent sous la règle ordinaire : ils n'envoient ni n'invitent.
+    for (const ref of [
+      "messagerie/send_mail",
+      "agenda/create_invitation",
+      "agenda/create_reminder",
+      "lasuite-docs/create_document",
+      "grist/add_records",
+      "grist/update_records",
+    ])
+      expect({ ref, regle: alwaysAsks({ toolRef: ref }) }).toEqual({
+        ref,
+        regle: expect.objectContaining({ behaviour: "ask", closed: true }),
+      });
+  });
+
   test("chaque méthode qui touche à un envoi dit qu'il passe par la carte, ou qu'elle n'envoie rien", async () => {
     const paquet = await loadTenantPackage(SERVICE_PUBLIC);
     for (const slug of METHODES) {
@@ -189,6 +207,11 @@ describe("l'outil load_skill", () => {
       await outil.execute({ skill: " /compte-rendu-reunion " }, {} as never),
     );
     expect(rendu).toContain("Méthode « Compte rendu de réunion »");
+    // Une méthode se suit seul : l'essai TC-1347 a vu l'Assistant général consulter Subventions au
+    // milieu d'un tri de messagerie.
+    expect(rendu).toContain(
+      "Suis-la toi-même pour cette demande, avec tes propres outils, sans consulter d'autre collègue :",
+    );
     expect(rendu).toContain("METHODE-CR-5521");
   });
 

@@ -1385,8 +1385,8 @@ Avec le paquet par défaut, l'Assistant général fait lui-même le travail de t
 qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq méthodes, des
 compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
 **Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
-rapporte à l'une d'elles, il la lit d'abord, puis la suit. Le fil de son travail le montre, avec la
-ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+rapporte à l'une d'elles, il la lit d'abord, puis la suit lui-même, sans consulter d'autre collègue.
+Le fil de son travail le montre, avec la ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
 
 - **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
   ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions

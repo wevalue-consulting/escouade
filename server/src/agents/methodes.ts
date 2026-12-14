@@ -15,6 +15,12 @@
  * (`configuration.loadSkills`) reçoit la liste et l'outil. Les autres gardent leurs compétences
  * comme avant : les outils qu'elles déclarent pour la sélection, et leurs consignes par `/`.
  *
+ * UNE MÉTHODE SE SUIT SEUL. L'en-tête que l'outil rend dit de la suivre soi-même, sans consulter
+ * d'autre collègue : la méthode est le travail courant de ce collègue, et l'issue le veut fait sans
+ * aucun autre. Sans cet en-tête, l'Assistant général, qui consulte les spécialistes (#1346), consultait
+ * Subventions au milieu d'un tri de messagerie (essai TC-1347). Hors d'une méthode, il consulte comme
+ * avant.
+ *
  * L'OUTIL N'ACCORDE RIEN. Il rend le texte d'une compétence que ce collègue tient déjà, le même que
  * `/` lui donnerait (`picked-skill.ts`). Un nom qu'il ne tient pas est refusé, avec la liste de ceux
  * qu'il tient. Ce qu'il peut appeler reste ses autorisations, et chaque appel passe par la porte.
@@ -81,7 +87,7 @@ export function loadSkillTool(held: readonly PickableSkill[]): GrantedTool {
       if (!skill || !instructions)
         return `Aucune compétence « ${slug} » parmi les tiennes. Tes compétences : ${[...parSlug.keys()].join(", ")}.`;
       return [
-        `Méthode « ${skill.title || skill.slug} » (${skill.slug}). Suis-la pour cette demande :`,
+        `Méthode « ${skill.title || skill.slug} » (${skill.slug}). Suis-la toi-même pour cette demande, avec tes propres outils, sans consulter d'autre collègue :`,
         instructions,
       ].join("\n\n");
     },

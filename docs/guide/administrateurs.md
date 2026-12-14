@@ -381,7 +381,9 @@ rapporte :
   méthode avec l'outil `load_skill` avant de répondre, puis la suivre, sauf si la demande donne déjà
   la sienne. Les consignes elles-mêmes restent dans la compétence : elles ne comptent pas dans les
   1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
-- `load_skill` ne rend que le texte d'une compétence que ce collègue tient. Il n'ouvre aucune
+- `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
+  lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
+  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Il n'ouvre aucune
   application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
   validations.
 - La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
