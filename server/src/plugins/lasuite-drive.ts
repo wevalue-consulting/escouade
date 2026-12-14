@@ -18,6 +18,11 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
+  type ContenuSource,
+  type SourceLue,
+  sourceLue,
+} from "../documents/copie-modifiee";
+import {
   type DroitsSource,
   droitsFichiers,
   droitsIllisibles,
@@ -1753,23 +1758,69 @@ async function appeler(
 }
 
 /**
- * Escouade (#1381) : les droits de la personne sur un fichier de Fichiers, avant une copie modifiée
- * (`documents/droits-source.ts`). Une lecture de l'élément (`GET /items/{id}/`, l'action `retrieve`,
- * ouverte par défaut), avec le jeton de la personne, par la même porte que les autres lectures : seul
- * `abilities.update` en est retenu. Un identifiant qui n'en est pas un, un refus ou une réponse
- * illisible donnent un doute, jamais un droit de modifier. Le traitement par lot (#1059) l'appellera
- * juste avant chaque copie ; rien ne l'appelle encore.
+ * Escouade (#1381, #1400) : un fichier de Fichiers lu pour une copie modifiée, ses droits et son
+ * contenu ensemble (`documents/copie-modifiee.ts`). Une seule lecture de l'élément (`GET /items/{id}/`,
+ * l'action `retrieve`, ouverte par défaut), avec le jeton de la personne, par la même porte que les
+ * autres lectures : elle donne `abilities.update` (les droits, `documents/droits-source.ts`) et
+ * l'adresse du contenu de CE fichier, revérifiée comme pour `read_file` (`contentUrlAdmitted`), dont
+ * les octets sont téléchargés jusqu'à la limite d'un document. Droits et contenu viennent donc du même
+ * élément. Un identifiant qui n'en est pas un, un refus, une réponse illisible ou pour un autre
+ * élément donnent un doute, jamais un droit de modifier ; un contenu qui ne se télécharge pas est dit
+ * illisible. Rien n'est écrit chez Fichiers. Le traitement par lot (#1059) l'appellera juste avant
+ * chaque copie ; rien ne l'appelle encore.
  */
-export async function lireDroitsSourceFichiers(
+export async function lireSourceFichiers(
   connection: Connection,
   fileId: string,
   environment: Environment = process.env,
-): Promise<DroitsSource> {
+): Promise<SourceLue> {
+  const nonLu = (droits: DroitsSource) =>
+    sourceLue({
+      service: "fichiers",
+      fichier: fileId,
+      droits,
+      contenu: { ok: false, refus: "failed" },
+    });
   const id = documentIdSegment(fileId);
-  if (id === null || id !== fileId) return droitsIllisibles("fichiers");
+  if (id === null || id !== fileId) return nonLu(droitsIllisibles("fichiers"));
   const read = await drive(connection, environment, "GET", `/items/${id}/`);
-  if (!read.ok) return droitsIllisibles("fichiers");
-  const item = read.body as { id?: unknown } | null;
-  if (item?.id !== id) return droitsFichiers(null);
-  return droitsFichiers(item);
+  if (!read.ok) return nonLu(droitsIllisibles("fichiers"));
+  const item = read.body as { id?: unknown; url?: unknown } | null;
+  if (item?.id !== id) return nonLu(droitsFichiers(null));
+  const droits = droitsFichiers(item);
+  return sourceLue({
+    service: "fichiers",
+    fichier: id,
+    droits,
+    contenu: await contenuPourCopie(connection, environment, item.url, id),
+  });
+}
+
+/** Le contenu d'un fichier de Fichiers, à l'adresse que son élément vient de donner (#1400). */
+async function contenuPourCopie(
+  connection: Connection,
+  environment: Environment,
+  url: unknown,
+  id: string,
+): Promise<ContenuSource> {
+  const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+  const target = contentUrlAdmitted(url, origin, id);
+  if (!target) return { ok: false, refus: "failed" };
+  try {
+    const response = await fetch(target, {
+      headers: { authorization: `Bearer ${connection.token ?? ""}` },
+      redirect: "manual",
+      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, refus: "failed" };
+    }
+    const octets = await readBytesAtMost(response, MAX_OFFICE_BYTES);
+    return octets === null
+      ? { ok: false, refus: "too-large" }
+      : { ok: true, octets };
+  } catch {
+    return { ok: false, refus: "failed" };
+  }
 }

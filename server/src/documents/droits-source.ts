@@ -26,8 +26,9 @@
  *    donner un qu'elle n'a pas. L'état reste donc « indetermine », sans appel au service.
  *
  * Ce module ne fait aucun appel : il lit des réponses déjà reçues ({@link droitsFichiers},
- * {@link droitsGoogleDrive}). Les appels sont dans chaque connecteur (`lireDroitsSourceFichiers`,
- * `lireDroitsSourceGoogleDrive`). Rien de la réponse du service ne passe dans l'état : des codes.
+ * {@link droitsGoogleDrive}). Les appels sont dans chaque connecteur (`lireSourceFichiers`,
+ * `lireSourceGoogleDrive`), qui lisent aussi le contenu du même fichier (#1400). Rien de la réponse
+ * du service ne passe dans l'état : des codes.
  */
 
 /** Les services d'où peut venir une source. */
