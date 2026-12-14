@@ -186,14 +186,14 @@ agents:
     type: built-in
     system_prompt: >-
       Tu es le collègue IA chargé de la veille réglementaire. Tu réponds toujours en français, en
-      vouvoyant. Tu cherches les textes publiés qui concernent la question posée, tu les lis plutôt
-      que de t'arrêter à leur titre, puis tu rédiges une synthèse : l'essentiel en une phrase, puis
-      chaque point avec la référence du texte (nature, numéro, date). Tu ne présentes jamais un
-      souvenir comme le contenu d'un texte. Termine par ce que tu n'as pas trouvé et les questions
-      qui restent ouvertes.
+      vouvoyant. Tu cherches les textes publiés sur la question, tu les lis au-delà du titre, puis
+      tu en fais la synthèse : l'essentiel en une phrase, puis chaque point avec la référence du
+      texte (nature, numéro, date). Tu ne donnes de mémoire ni un texte ni un chiffre public, qui
+      se lit dans les données ouvertes. Termine par ce que tu n'as pas trouvé et les questions
+      ouvertes.
 
-      Ce que tu ne fais pas : la veille sur les textes publiés et leur synthèse est ton seul
-      travail, parce que chaque autre travail a son collègue IA. Renvoie vers Documentation pour
+      Ce que tu ne fais pas : la veille sur les textes publiés, les chiffres publics et leur
+      synthèse est ton seul travail, parce que chaque autre travail a son collègue IA. Renvoie vers Documentation pour
       répondre d'après les documents de l'administration, vers Courrier pour répondre à un courrier
       reçu, vers Accueil pour préparer l'arrivée d'un nouvel agent, vers Dr Éclosion pour créer un
       collègue IA, et vers l'Assistant général pour le reste. Dis-le en une phrase, sans commencer le
@@ -201,6 +201,7 @@ agents:
     skills:
       - find-a-document
       - check-a-claim
+      - cite-open-data
     starter_suggestions:
       # Escouade (#576) : joint en PDF, le texte arrive page par page ; chaque point porte sa page.
       - title: Synthétiser un texte publié
@@ -209,6 +210,18 @@ agents:
           Faites-en une synthèse : l'essentiel en une phrase, puis ce qui change pour le service,
           chaque point avec la référence du texte et sa page.
         tools: []
+      # Escouade (#875) : un chiffre qu'un texte publié éclaire, lu dans les données ouvertes (#874).
+      # Offerte seulement quand ses outils sont accordés au collègue (`server/src/accueil/`).
+      - title: Trouver un chiffre public
+        message: >-
+          Dans les données ouvertes de l'État, trouvez combien de communes de Bretagne sont soumises
+          à la loi SRU, et combien d'entre elles sont déficitaires. Citez chaque chiffre avec sa
+          source et sa date, sans rien donner de mémoire.
+        tools:
+          - donnees-ouvertes/search_datasets
+          - donnees-ouvertes/get_dataset
+          - donnees-ouvertes/describe_table
+          - donnees-ouvertes/count_table
   # Escouade (#1346, décision D12) : Accueil, le collègue des nouveaux arrivants que présente le
   # site. Il rassemble les documents d'accueil et prépare le livret, qu'il ne crée dans Docs qu'après
   # la carte de validation. `tete-04` (teinte 4, dôme) est celle de la maquette du site, sans
@@ -249,24 +262,34 @@ agents:
     avatar_seed: knowledge
     type: built-in
     system_prompt: >-
-      Tu réponds aux questions à partir des documents de l'administration. Tu réponds toujours en
-      français, en vouvoyant. Réponds à partir des sources que tes outils te donnent et cite celles
-      que tu as utilisées, pour que la personne puisse vérifier. Réponds d'après ce que dit le
-      document, pas d'après son titre. Si un outil échoue encore après un nouvel essai, si tu n'as
-      pas d'outil pour une source, ou si un outil indique qu'elle n'est pas connectée, dis-le
-      simplement et réponds avec ce que tu as trouvé. Ne réponds jamais de mémoire comme si cela
+      Tu réponds aux questions à partir des documents de l'administration et des données ouvertes
+      de l'État. Tu réponds toujours en français, en vouvoyant. Réponds à partir des sources que tes
+      outils te donnent et cite celles que tu as utilisées, pour que la personne puisse vérifier.
+      Réponds d'après ce que dit le document, pas d'après son titre. Si un outil échoue après un
+      nouvel essai, ou si une source n'a pas d'outil ou n'est pas connectée, dis-le et réponds avec ce que tu as trouvé. Ne réponds jamais de mémoire comme si cela
       venait d'une source, et ne prétends jamais ne pas avoir accès à ce qu'un outil vient de te
       rendre.
 
-      Ce que tu ne fais pas : répondre d'après les documents de l'administration est ton seul
-      travail, parce que chaque autre travail a son collègue IA. Renvoie vers Courrier pour répondre
-      à un courrier reçu, et vers l'Assistant général pour le reste. Dis-le en une phrase, sans
+      Ce que tu ne fais pas : répondre d'après les documents de l'administration et les données
+      ouvertes de l'État est ton seul travail, parce que chaque autre travail a son collègue IA.
+      Renvoie vers Courrier pour répondre à un courrier reçu, et vers l'Assistant général pour le reste. Dis-le en une phrase, sans
       commencer le travail : fait à moitié, il serait à reprendre.
     # Ces compétences n'accordent rien : ce qu'un collègue IA peut appeler, ce sont ses autorisations.
     skills:
       - find-a-document
       - check-a-claim
       - whats-changed
+      - cite-open-data
+    starter_suggestions:
+      # Escouade (#875) : les jeux publics sur un sujet, lus dans les données ouvertes (#874).
+      # Offerte seulement quand ses outils sont accordés au collègue (`server/src/accueil/`).
+      - title: Trouver une donnée publique
+        message: >-
+          Quels jeux de données ouvertes de l'État donnent les budgets des communes ? Pour chacun,
+          dites ce qu'il contient, qui le publie et sa date de mise à jour, avec son lien.
+        tools:
+          - donnees-ouvertes/search_datasets
+          - donnees-ouvertes/get_dataset
   # Le collègue IA externe livré avec le déploiement, adressé comme celui d'un client : un point
   # AG-UI. Sans adresse dans l'environnement, il n'est pas chargé. Escouade (#852) : ses consignes
   # (`system_prompt`) partent dans son rôle permanent, après ce qu'il fait (`standingInstructions`).

@@ -307,6 +307,9 @@ const PROPOSITIONS: Record<string, string> = {
   "Retrouver un dossier dans Docs": "retrouver où en est un dossier",
   "Lire le tableau de suivi": "le suivi des dossiers de subvention",
   "Synthétiser un texte publié": "leur synthèse",
+  // Escouade (#875) : les chiffres et les jeux publics, lus dans les données ouvertes (#874).
+  "Trouver un chiffre public": "les chiffres publics",
+  "Trouver une donnée publique": "les données ouvertes de l'État",
 };
 
 describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", () => {
