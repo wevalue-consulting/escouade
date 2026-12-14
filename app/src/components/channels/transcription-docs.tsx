@@ -5,6 +5,7 @@ import {
   type Ref,
   useEffect,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -82,19 +83,29 @@ export function useLecturesDocs(fil: string | undefined, appels: string[]) {
     });
     return () => controller.abort();
   }, [cle, chemin]);
-  const lectures = new Map<string, SourceDocs>();
-  if (chemin && liste && cle === liste.cle) {
-    for (const id of appels) {
-      if (!id || id === "." || id === ".." || !liste.ids.has(id)) continue;
-      const url = `${chemin}/${encodeURIComponent(id)}`;
-      lectures.set(id, {
-        type: "docs",
-        id: url,
-        hasTimestamps: liste.ids.get(id) === true,
-      });
+  // #1338. Les mêmes objets tant que la liste et les appels ne changent pas :
+  // une `Map` neuve à chaque jeton redessinerait chaque réponse du fil.
+  const rendu = useRef<{
+    cle: string | undefined;
+    liste: typeof liste;
+    lectures: ReadonlyMap<string, SourceDocs>;
+  }>({ cle: undefined, liste: undefined, lectures: new Map() });
+  if (rendu.current.cle !== cle || rendu.current.liste !== liste) {
+    const lectures = new Map<string, SourceDocs>();
+    if (chemin && liste && cle === liste.cle) {
+      for (const id of appels) {
+        if (!id || id === "." || id === ".." || !liste.ids.has(id)) continue;
+        const url = `${chemin}/${encodeURIComponent(id)}`;
+        lectures.set(id, {
+          type: "docs",
+          id: url,
+          hasTimestamps: liste.ids.get(id) === true,
+        });
+      }
     }
+    rendu.current = { cle, liste, lectures };
   }
-  return lectures;
+  return rendu.current.lectures;
 }
 
 export function reperesDocs(texte: string, hasTimestamps: boolean) {

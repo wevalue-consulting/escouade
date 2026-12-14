@@ -1595,6 +1595,63 @@ function useTranscriptions(
       });
   }, []);
 
+  // #1338. Recalculé à chaque rendu, mais rendu avec les mêmes tableaux et
+  // les mêmes `Map` tant que leur contenu ne change pas : sinon chaque
+  // réponse et chaque carte du fil se redessinent à chaque jeton.
+  const precedent = useRef<PiecesDuFil>(undefined);
+  const suite = piecesDuFil(items, premiereLigne, docs, pieces);
+  const stable = {
+    reponses: garderPieces(precedent.current?.reponses, suite.reponses),
+    avant: garderPieces(precedent.current?.avant, suite.avant),
+  };
+  precedent.current = stable;
+  return { signaler, ...stable };
+}
+
+type PiecesDuFil = {
+  reponses: ReadonlyMap<string, readonly PieceAComparer[]>;
+  avant: ReadonlyMap<string, readonly PieceAComparer[]>;
+};
+
+function memePiece(a: PieceAComparer, b: PieceAComparer) {
+  if (a === b) return true;
+  if (a.nom !== b.nom) return false;
+  const x: Record<string, unknown> = a.source;
+  const y: Record<string, unknown> = b.source;
+  const cles = Object.keys(x);
+  return (
+    cles.length === Object.keys(y).length &&
+    cles.every((cle) => Object.is(x[cle], y[cle]))
+  );
+}
+
+// Garde l'ancien tableau d'une clé quand ses pièces sont les mêmes, et
+// l'ancienne `Map` quand toutes ses clés le sont.
+function garderPieces(
+  avant: ReadonlyMap<string, readonly PieceAComparer[]> | undefined,
+  suite: Map<string, readonly PieceAComparer[]>,
+): ReadonlyMap<string, readonly PieceAComparer[]> {
+  if (!avant) return suite;
+  let identique = avant.size === suite.size;
+  for (const [cle, pieces] of suite) {
+    const ancien = avant.get(cle);
+    if (
+      ancien &&
+      ancien.length === pieces.length &&
+      ancien.every((piece, i) => memePiece(piece, pieces[i]))
+    )
+      suite.set(cle, ancien);
+    else identique = false;
+  }
+  return identique ? avant : suite;
+}
+
+function piecesDuFil(
+  items: readonly TranscriptItem[],
+  premiereLigne: number,
+  docs: ReadonlyMap<string, SourceDocs>,
+  pieces: ReadonlyMap<string, TranscriptionJointe>,
+) {
   const reponses = new Map<string, readonly PieceAComparer[]>();
   let lectures: PieceAComparer[] = [];
   let ordre = 0;
@@ -1606,8 +1663,7 @@ function useTranscriptions(
   let liste: readonly PieceAComparer[] | undefined;
   let piece: TranscriptionJointe | undefined;
   let demande: string | undefined;
-  if (!pieces.size && !premiereLigne && !docs.size)
-    return { signaler, reponses, avant };
+  if (!pieces.size && !premiereLigne && !docs.size) return { reponses, avant };
   for (const [index, item] of items.entries()) {
     if (item.kind === "attachments") {
       demande = turnOf(item);
@@ -1675,7 +1731,7 @@ function useTranscriptions(
         reponses.set(item.id, piece ? [piece, ...lectures] : lectures);
     }
   }
-  return { signaler, reponses, avant };
+  return { reponses, avant };
 }
 
 // La pièce et sa légende appartiennent à la même demande. Ne jamais reporter
