@@ -19,7 +19,10 @@ import {
   TranscriptAttachments,
 } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
-import { RechercheTranscription } from "@/components/channels/relire-transcription";
+import {
+  RechercheTranscription,
+  RelireTranscription,
+} from "@/components/channels/relire-transcription";
 import {
   citationsDuBrouillon,
   lireTranscription,
@@ -589,6 +592,7 @@ test("l'ouverture au clavier recharge la pièce, et fermer puis rouvrir oublie l
   tuile.focus();
   await user.keyboard("{Enter}");
   await vue.findByText(/Le comité retient/);
+  expect(vue.queryByRole("region", { name: "Réponse du collègue" })).toBeNull();
   const champ = vue.getByLabelText("Citation ou extrait");
   await user.type(champ, "site Nord{Enter}");
   await vue.findByText("Un passage retrouvé");
@@ -864,29 +868,26 @@ test("SRT, les espaces et tirets du propos restent littéraux même si un autre 
 });
 
 test("repères dans le texte, sans dupliquer les boutons ni reprendre les adresses des liens", () => {
-  expect(
-    citationsDuBrouillon(
-      "**[00:58]** puis 00:01:07,100. Encore 00:58. [Lien](https://exemple.fr/00:01) 00:80 01:04.500",
-    ),
-  ).toEqual([
-    { debut: "00:58" },
-    { debut: "00:01:07,100" },
-    { debut: "01:04.500" },
+  const texte =
+    "**[00:58]** puis 00:01:07,100. Encore 00:58. [Lien](https://exemple.fr/00:01) 00:80 01:04.500";
+  expect(citationsDuBrouillon(texte)).toEqual([
+    { debut: "00:58", position: texte.indexOf("00:58") },
+    { debut: "00:01:07,100", position: texte.indexOf("00:01:07,100") },
+    { debut: "01:04.500", position: texte.indexOf("01:04.500") },
   ]);
 });
 
 test("une fin de plage ne devient un raccourci que si elle est citée séparément", () => {
-  expect(
-    citationsDuBrouillon(
-      "00:04,01-00:06,02 puis *« Seulement le paragraphe sur le décalage »* – 00:01:40.000 à 00:01:48.000. [00:06,02] [Lien](https://exemple.fr/00:12.03) 00:13.1234",
-    ),
-  ).toEqual([
-    { debut: "00:04,01" },
+  const texte =
+    "00:04,01-00:06,02 puis *« Seulement le paragraphe sur le décalage »* – 00:01:40.000 à 00:01:48.000. [00:06,02] [Lien](https://exemple.fr/00:12.03) 00:13.1234";
+  expect(citationsDuBrouillon(texte)).toEqual([
+    { debut: "00:04,01", position: 0 },
     {
       debut: "00:01:40.000",
+      position: texte.indexOf("00:01:40.000"),
       citation: "Seulement le paragraphe sur le décalage",
     },
-    { debut: "00:06,02" },
+    { debut: "00:06,02", position: texte.lastIndexOf("00:06,02") },
   ]);
 });
 
@@ -904,6 +905,60 @@ const piece = {
   source: { type: "url" as const, value: url },
   metadata: { attachmentId: id, filename: "Atlas.vtt" },
 };
+
+test("#1306, le refus dans le contexte reste comparable à la décision erronée du brouillon", async () => {
+  const contenu = `WEBVTT
+
+00:24.000 --> 00:31.000
+<v Zoé>Je propose sept heures tous les jours.</v>
+
+00:51.000 --> 00:59.000
+<v Maëlle>Nous refusons. Seul le samedi passe à huit heures.</v>`;
+  const brouillon = `[Séance](https://exemple.fr/00:24) 00:01 – 00:24
+
+**Décisions**
+- Départ à sept heures tous les jours.
+« Je propose sept heures tous les jours. » – Zoé, 00:24 – 00:31
+
+<img src="https://exemple.fr/grille.png">`;
+  envoyer = () => reponse(contenu, VTT_MIME);
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={{ id, type: VTT_MIME }}
+        nom="Littoral.vtt"
+        reponse={brouillon}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  vue.getByRole("button", { name: /^Relire à 00:24/ }).focus();
+  await user.keyboard("{Enter}");
+  const lecteur = within(await vue.findByRole("dialog"));
+  const texte = lecteur.getByRole("region", { name: "Réponse du collègue" });
+  expect(texte.tabIndex).toBe(0);
+  expect(texte.textContent).toContain(brouillon);
+  expect(texte.querySelector("a, img")).toBeNull();
+  const selection = texte.querySelector("mark");
+  expect(selection?.textContent).toBe("00:24");
+  expect(selection?.previousSibling?.textContent).toEndWith("Zoé, ");
+  await user.click(
+    await lecteur.findByRole("button", { name: /^Voir le contexte/ }),
+  );
+  await lecteur.findByText(/Nous refusons/);
+  expect(texte.isConnected).toBe(true);
+  expect(texte.textContent).toContain(brouillon);
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual([
+    [url, "GET"],
+    [url, "GET"],
+  ]);
+  act(forgetOfflineOutbox);
+  expect(vue.queryByRole("dialog")).toBeNull();
+  expect(texte.isConnected).toBe(false);
+  expect(document.body.textContent).not.toContain("Départ à sept heures");
+  client.clear();
+});
 
 test("#1299, deux citations à 00:58.00 ouvrent chacune leurs mots, même si le début indiqué est faux", async () => {
   const contenu = `WEBVTT
@@ -944,6 +999,11 @@ Luc. Pour la régisseuse je m'en tiens au plan.`;
   await user.keyboard("{Enter}");
   const lecteur = within(await vue.findByRole("dialog"));
   await lecteur.findByText(/Le début indiqué ne correspond pas/);
+  const selection = () =>
+    vue
+      .getByRole("region", { name: "Réponse du collègue" })
+      .querySelector("mark")?.previousSibling?.textContent;
+  expect(selection()).toEndWith(`« ${restriction} »* – `);
   expect(lecteur.getByDisplayValue(restriction)).toBeTruthy();
   expect(lecteur.getByDisplayValue("00:58.00")).toBeTruthy();
   expect(lecteur.getByText(/Basile\. Aucune diffusion/)).toBeTruthy();
@@ -956,6 +1016,7 @@ Luc. Pour la régisseuse je m'en tiens au plan.`;
   );
   const second = within(await vue.findByRole("dialog"));
   await second.findByText(/Inès\. Je préparerai/);
+  expect(selection()).toEndWith("21 mai 2027. »* – ");
   expect(second.queryByText(/Le début indiqué ne correspond pas/)).toBeNull();
   expect(appels.map((a) => a.init?.method)).toEqual(["HEAD", "GET", "GET"]);
   client.clear();
@@ -1108,6 +1169,9 @@ test("sans repère dans la réponse, on peut chercher des mots au clavier sans r
   );
   await user.keyboard("continue{Enter}");
   await vue.findByText("Un passage retrouvé");
+  const brouillon = vue.getByRole("region", { name: "Réponse du collègue" });
+  expect(brouillon.textContent).toContain("Le comité a décidé de reporter.");
+  expect(brouillon.querySelector("mark")).toBeNull();
   expect(vue.getByText(/L'essai continue/)).toBeTruthy();
   expect(vue.queryByText("Décision reportée.")).toBeNull();
   expect(appels.map((a) => [a.url, a.init?.method])).toEqual([

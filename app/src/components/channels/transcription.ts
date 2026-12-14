@@ -215,22 +215,31 @@ const citationAvant = /«([^«»\r\n]+)»\*{0,2}[\p{Zs}\t]*(?:[-–—][\p{Zs}\t
 const intervalle = /[\p{Zs}\t]*[-–—à][\p{Zs}\t]*/u.source;
 const reperesDuTexte = new RegExp(
   String.raw`https?:\/\/[^\s)]+|(?:${citationAvant})?(${horaire})${intervalle}${horaire}|${horaire}`,
-  "giu",
+  "dgiu",
 );
 
-export type CitationDuBrouillon = { debut: string; citation?: string };
+export type CitationDuBrouillon = {
+  debut: string;
+  citation?: string;
+  position: number;
+};
 
 export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
   const resultats: CitationDuBrouillon[] = [];
   const vus = new Set<string>();
-  for (const [valeur, extrait, plage] of texte.matchAll(reperesDuTexte)) {
+  for (const occurrence of texte.matchAll(reperesDuTexte)) {
+    const [valeur, extrait, plage] = occurrence;
     const debut = plage ?? valeur;
     if (!repere(debut)) continue;
     const citation = extrait?.trim();
     const cle = `${debut}|${citation ?? ""}`;
     if (vus.has(cle)) continue;
     vus.add(cle);
-    resultats.push(citation ? { debut, citation } : { debut });
+    // #1306. Retenir la position du début de plage (deuxième groupe)
+    // ou du repère isolé. Le même horaire peut figurer dans un lien,
+    // à la fin d'une plage ou dans une autre citation.
+    const position = occurrence.indices?.[2]?.[0] ?? occurrence.index;
+    resultats.push({ debut, position, ...(citation ? { citation } : {}) });
   }
   return resultats;
 }
