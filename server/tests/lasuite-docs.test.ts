@@ -1407,7 +1407,8 @@ describe("#1413 · un document de même titre au même endroit", () => {
       enfant(2, "Comité 2"),
       // Un renommage refusé laisse « .md » (#637) : le document compte aussi.
       enfant(3, "Comité Atlas.md"),
-      enfant(4, "Comité 4"),
+      // Écrit dans Docs avec une barre, que le titre proposé change en tiret.
+      enfant(4, "Comité 2026/12"),
       enfant(5, "Comité 5"),
       enfant(6, "Comité 6"),
       {
@@ -1416,6 +1417,23 @@ describe("#1413 · un document de même titre au même endroit", () => {
         content: "x",
         readers: ["bruno", "alice"],
         editors: ["bruno"],
+      },
+      // Une sous-page qu'Alice a créée sous le document de Carole, qu'elle ne lit plus : Docs la
+      // liste à sa racine, de profondeur 2. Elle n'est pas à la racine.
+      {
+        id: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
+        title: "Budget de Carole",
+        content: "x",
+        readers: ["carole"],
+        editors: ["carole"],
+      },
+      {
+        id: "eeeeeeee-5555-4555-8555-eeeeeeeeeeee",
+        title: "Annexe",
+        content: "x",
+        readers: ["alice"],
+        editors: ["alice"],
+        parentId: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
       },
     ],
   });
@@ -1451,6 +1469,44 @@ describe("#1413 · un document de même titre au même endroit", () => {
       })),
     ]);
     expect(pages.created).toEqual([]);
+  });
+
+  test("la casse et la barre oblique ne font pas un autre titre", async () => {
+    expect(
+      await lire({ title: "COMITÉ atlas", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000003/`,
+      ),
+    });
+    expect(
+      await lire({ title: "Comité 2026-12", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000004/`,
+      ),
+    });
+  });
+
+  test("à la racine, une sous-page listée par Docs (profondeur 2) n'est pas un homonyme", async () => {
+    const avant = pages.requests.length;
+    expect(await lire({ title: "Annexe" })).toEqual({
+      args: { title: "Annexe" },
+    });
+    // La sous-page était bien dans la liste (deux pages d'un document : « Comités », puis
+    // « Annexe ») : c'est sa profondeur qui l'écarte.
+    expect(pages.requests.slice(avant).map(({ query }) => query.page)).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  test("une personne que Docs ne reconnaît pas : refusé avant la carte, avec la phrase de Docs", async () => {
+    const inconnue = () => ({ url: pages.docsApiUrl, token: "jeton-inconnu" });
+    const lu = await lire({ title: "Compte rendu" }, inconnue);
+    expect(lu && "refusal" in lu ? lu.refusal : lu).toContain(
+      "Docs did not accept this person's sign-in",
+    );
   });
 
   test("au-delà de cinq pages sans homonyme : la carte dit que la vérification est partielle", async () => {

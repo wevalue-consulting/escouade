@@ -168,9 +168,19 @@ export function startFakeLaSuite(input: {
       headers: { "content-type": "application/json" },
     });
 
+  /** #1413 : 1 au premier niveau, comme `depth` dans les listes de Docs. */
+  const depthOf = (document: FakeDocument): number => {
+    const parent = document.parentId
+      ? documents.get(document.parentId)
+      : undefined;
+    return parent ? depthOf(parent) + 1 : 1;
+  };
+  /** #1413 : quand un statut est posé, chaque liste (racine ou enfants) répond par lui. */
+  let listFailure: number | null = null;
   const summary = (document: FakeDocument) => ({
     id: document.id,
     title: document.title,
+    depth: depthOf(document),
     numchild: [...documents.values()].filter(
       (child) => child.parentId === document.id,
     ).length,
@@ -178,6 +188,8 @@ export function startFakeLaSuite(input: {
     updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
   });
   const page = (items: FakeDocument[], url?: URL) => {
+    if (listFailure !== null)
+      return json(listFailure, { detail: "Service unavailable." });
     const asked = url?.searchParams;
     if (!asked || (!asked.has("page_size") && !asked.has("page")))
       return json(200, {
@@ -267,8 +279,16 @@ export function startFakeLaSuite(input: {
       ) {
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         const mine = url.searchParams.get("is_creator_me") === "true";
+        // #1413 : comme Docs, le plus haut document lisible de chaque arbre, qui peut être une
+        // sous-page dont la personne ne lit pas le parent (`depth` le dit).
         const visible = [...documents.values()]
-          .filter((document) => !document.parentId && canRead(document))
+          .filter((document) => {
+            if (!canRead(document)) return false;
+            const parent = document.parentId
+              ? documents.get(document.parentId)
+              : undefined;
+            return !parent || !canRead(parent);
+          })
           .filter((document) => !mine || document.readers[0] === owner)
           .filter((document) => document.title.toLowerCase().includes(title))
           .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
@@ -676,6 +696,10 @@ export function startFakeLaSuite(input: {
       documentAccessOpen = open;
     },
     /** #637 : `partial_update` présente ou non dans les actions de `EXTERNAL_API`. */
+    /** #1413 : chaque liste répond par ce statut, ou normalement avec null. */
+    setListFailure(status: number | null) {
+      listFailure = status;
+    },
     setPartialUpdateOpen(open: boolean) {
       partialUpdateOpen = open;
     },

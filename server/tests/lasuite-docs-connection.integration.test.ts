@@ -1508,3 +1508,37 @@ describe("#1413 · sous le parent, un document de même titre", () => {
     }
   });
 });
+
+/*
+ * Escouade (#1413, revue de la PR 1423) : une liste que Docs ne rend pas (une page en 503) n'arrête
+ * pas la création. La carte le dit en tête, et un long compte rendu sous un parent garde sa carte
+ * entière : la ligne de vérification est l'un des champs que la carte longue admet.
+ */
+describe("#1413 · une liste que Docs ne rend pas", () => {
+  test("la carte dit que la vérification est partielle, et un long texte sous un parent reste lisible en entier", async () => {
+    const content = `Décisions du comité.\n${"Échange en séance.\n".repeat(150)}Fin.`;
+    const continuation = inConversation("create_document", {
+      title: "Relevé du comité, liste indisponible",
+      content,
+      parentId: SHARED_PARENT,
+    });
+    fake.setListFailure(503);
+    try {
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    } finally {
+      fake.setListFailure(null);
+    }
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    expect(request?.action.args).toMatchObject({
+      title: "Relevé du comité, liste indisponible",
+      content,
+      parentId: SHARED_PARENT,
+      titleCheck:
+        "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.",
+    });
+    expect(content.length).toBeGreaterThan(2_000);
+  });
+});

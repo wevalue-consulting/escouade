@@ -2644,7 +2644,7 @@ for (const [cas, args, destination] of [
 
 test("#1413, la vérification partielle du titre se lit sur la carte Docs, qui reste comparable", async () => {
   const verification =
-    "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d’autoriser la création.";
+    "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.";
   const view = await comparerDocs(
     { ...propositionDocs, titleCheck: verification },
     parentDocs,

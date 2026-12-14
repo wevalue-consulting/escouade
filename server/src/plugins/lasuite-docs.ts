@@ -609,6 +609,8 @@ export async function lireAccesDocs(
 type ListedDocument = {
   id?: unknown;
   title?: unknown;
+  /** Escouade (#1413) : 1 au premier niveau de Docs. */
+  depth?: unknown;
   updated_at?: unknown;
   numchild?: unknown;
 };
@@ -831,12 +833,12 @@ function renameNote(status: number | undefined, detail = ""): string {
  * il compte aussi.
  */
 export function refusDocumentHomonyme(lien: string): string {
-  return `Un document porte déjà ce titre à cet endroit dans Docs : ${lien}. Aucun document créé. Ouvrez-le pour le compléter, ou demandez un autre titre si un second document est voulu.`;
+  return `Un document porte déjà ce titre à cet endroit dans Docs : ${lien}. Aucun document créé, et aucun autre ne doit l'être sous un titre voisin sans une demande explicite de la personne. Ouvrez-le pour le compléter, ou demandez un autre titre si un second document est voulu.`;
 }
 
 /** Escouade (#1413) : la carte le dit quand la recherche d'un homonyme n'a pas pu aller au bout. */
 export const VERIFICATION_TITRE_PARTIELLE =
-  "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d’autoriser la création.";
+  "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.";
 
 /** Docs 6.1.1 pagine par 20, jusqu'à 200 avec `page_size` (`core/api/viewsets.py`, `Pagination`). */
 const HOMONYME_PAGE = 200;
@@ -844,9 +846,24 @@ const HOMONYME_PAGE = 200;
 const HOMONYME_PAGES = 5;
 
 /**
+ * Escouade (#1413) : un titre tel que la comparaison le lit, pour le titre proposé comme pour ceux de
+ * la liste. La même mise en forme que `documentTitle` (une barre devient un tiret, les blancs sont
+ * resserrés), sur une ligne, sans tenir compte de la casse : « Compte rendu » et « compte rendu » sont
+ * le même document pour la personne.
+ */
+function titreCompare(value: string): string {
+  const ligne = surUneLigne(value);
+  return (documentTitle(ligne) ?? ligne.trim()).toLocaleLowerCase("fr");
+}
+
+/**
  * Escouade (#1413) : le document de même titre parmi ceux que liste `path`, ou `partial` quand la
  * liste n'a pas pu être lue en entier. Le titre proposé n'est jamais envoyé à Docs en filtre avant
- * l'accord, comme pour Fichiers : la liste est lue, et comparée ici.
+ * l'accord, comme pour Fichiers : la liste est lue, et comparée ici. À la racine (`racine`), la liste
+ * de Docs garde le plus haut document lisible de chaque arbre, qui peut être une sous-page : seuls
+ * ceux de profondeur 1 comptent (`depth`, `ListDocumentSerializer` de Docs 6.1.1). Un 401 dit que
+ * Docs n'accepte pas la connexion de la personne : la création échouerait aussi, et son message
+ * (première visite comprise) est rendu tel quel.
  */
 async function homonyme(
   connection: Connection,
@@ -854,31 +871,34 @@ async function homonyme(
   path: string,
   query: Record<string, string>,
   titre: string,
-): Promise<{ id: string | null; partial: boolean }> {
+  racine: boolean,
+): Promise<{ id: string | null; partial: boolean } | { refusal: string }> {
+  const cherche = titreCompare(titre);
   for (let page = 1; page <= HOMONYME_PAGES; page += 1) {
-    const read = await docs(connection, environment, "GET", path, {
+    const lu = await docs(connection, environment, "GET", path, {
       query: {
         ...query,
         page_size: String(HOMONYME_PAGE),
         page: String(page),
       },
     });
-    if (!read.ok) return { id: null, partial: true };
-    for (const document of listedDocuments(read.body)) {
-      const listed =
-        typeof document.title === "string"
-          ? surUneLigne(document.title).trim()
-          : null;
-      if (listed === titre || listed === `${titre}.md`) {
+    if (!lu.ok)
+      return lu.status === 401
+        ? { refusal: lu.message }
+        : { id: null, partial: true };
+    for (const document of listedDocuments(lu.body)) {
+      if (racine && typeof document.depth === "number" && document.depth !== 1)
+        continue;
+      if (typeof document.title !== "string") continue;
+      const listed = titreCompare(document.title);
+      if (listed === cherche || listed === `${cherche}.md`) {
         const id = documentIdSegment(document.id);
         if (id) return { id, partial: false };
       }
     }
     const next =
-      read.body !== null &&
-      typeof read.body === "object" &&
-      !Array.isArray(read.body)
-        ? (read.body as { next?: unknown }).next
+      lu.body !== null && typeof lu.body === "object" && !Array.isArray(lu.body)
+        ? (lu.body as { next?: unknown }).next
         : null;
     if (typeof next !== "string" || next === "")
       return { id: null, partial: false };
@@ -1057,8 +1077,16 @@ async function sansHomonyme(
       shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
     return { args: shown };
   }
-  const trouve = await homonyme(ouverte, environment, path, query, titre);
+  const trouve = await homonyme(
+    ouverte,
+    environment,
+    path,
+    query,
+    titre,
+    path === "/documents/",
+  );
   if (ouverte.signal?.aborted) return { refusal: phraseAppelArrete("Docs") };
+  if ("refusal" in trouve) return trouve;
   if (trouve.id) {
     const origin = laSuiteFor(environment)?.docsOrigin ?? "";
     return {
