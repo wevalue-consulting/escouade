@@ -1,5 +1,10 @@
 import { cutAtCodeUnits } from "../channels/text";
 import {
+  type DroitsSource,
+  droitsGoogleDrive,
+  droitsIllisibles,
+} from "../documents/droits-source";
+import {
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
@@ -905,4 +910,51 @@ async function appeler(
   return failure(
     `${toolName} is not a tool this connector implements. The stored tool list is out of date; refresh it on the ${appsPage()} page.`,
   );
+}
+
+/**
+ * Escouade (#1381) : les droits de la personne sur un fichier de Google Drive, avant une copie
+ * modifiée (`documents/droits-source.ts`). Une lecture des seules métadonnées utiles, avec le jeton de
+ * la personne : `capabilities(canModifyContent)` et `contentRestrictions(readOnly)`, que Drive calcule
+ * pour elle. Un raccourci se suit une fois, comme pour `read_file` : ce sont les droits sur sa cible
+ * qui comptent. Aucune redirection n'est suivie. Un refus ou une réponse illisible donnent un doute,
+ * jamais un droit de modifier. Le traitement par lot (#1059) l'appellera ; rien ne l'appelle encore.
+ */
+export async function lireDroitsSourceGoogleDrive(
+  connection: Connection,
+  fileId: string,
+): Promise<DroitsSource> {
+  const fields =
+    "id,mimeType,shortcutDetails(targetId),capabilities(canModifyContent),contentRestrictions(readOnly)";
+  const lire = async (id: string): Promise<Record<string, unknown> | null> => {
+    const read = await request(
+      connection,
+      `/files/${encodeURIComponent(id)}`,
+      { ...SHARED_DRIVES, fields },
+      "manual",
+    );
+    if (!read.ok) return null;
+    try {
+      const body = (await read.response.json()) as unknown;
+      return typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  if (fileId.trim() === "") return droitsIllisibles("google-drive");
+  let file = await lire(fileId);
+  if (file === null) return droitsIllisibles("google-drive");
+  if (file.mimeType === SHORTCUT_MIME) {
+    const shortcut = file.shortcutDetails as { targetId?: unknown } | undefined;
+    const targetId =
+      typeof shortcut?.targetId === "string" ? shortcut.targetId.trim() : "";
+    if (!targetId) return droitsGoogleDrive(null);
+    file = await lire(targetId);
+    if (file === null) return droitsIllisibles("google-drive");
+    // Un raccourci vers un raccourci n'est pas suivi : ce n'est pas un document.
+    if (file.mimeType === SHORTCUT_MIME) return droitsGoogleDrive(null);
+  }
+  return droitsGoogleDrive(file);
 }

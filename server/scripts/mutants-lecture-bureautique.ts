@@ -32,7 +32,10 @@
  *    `w:enforcement`, une protection en écriture sans attribut, des paramètres non reliés, d'un autre
  *    espace de noms ou illisibles ne passent jamais pour « aucune restriction » ; le serveur revérifie
  *    ce que l'enfant en dit ; la note la dit au modèle ; un doute ou une lecture refusée suspend la
- *    copie modifiée.
+ *    copie modifiée ;
+ *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
+ *    champ absent, un refus de Fichiers ou de Google Drive ne valent jamais un droit de modifier ; la
+ *    restriction de contenu en lecture seule compte ; un raccourci se juge sur sa cible.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -57,6 +60,7 @@ const CLASSEUR_JOINT = "server/src/channels/classeur-joint.ts";
 const RESTRICTION = "server/src/documents/restriction-modification.ts";
 const COPIE_MODIFIEE = "server/src/documents/copie-modifiee.ts";
 const COPILOT = "server/src/copilot.ts";
+const DROITS_SOURCE = "server/src/documents/droits-source.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -70,6 +74,7 @@ const LASUITE_DRIVE_SUITE = "server/tests/lasuite-drive.test.ts";
 const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
 const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
 const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
+const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -930,6 +935,62 @@ const MUTANTS: Mutant[] = [
     from: '  if (!lecture.ok)\n    return {\n      copie: "suspendue",',
     to: '  if (!lecture.ok)\n    return {\n      copie: "permise" as "suspendue",',
     suites: [RESTRICTION_SUITE],
+  },
+  {
+    name: "la copie modifiée ne regarde pas les droits de la personne sur le fichier source",
+    group: "droits-source",
+    file: COPIE_MODIFIEE,
+    from: '  if (droits.etat !== "modifiable")',
+    to: "  if ((false as boolean) && droits.etat)",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un élément de Fichiers sans `abilities.update` passe pour modifiable",
+    group: "droits-source",
+    file: DROITS_SOURCE,
+    from: '  if (update === true) return { etat: "modifiable", service: "fichiers" };',
+    to: '  if (update !== false) return { etat: "modifiable", service: "fichiers" };',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "la restriction de contenu en lecture seule de Google Drive est ignorée",
+    group: "droits-source",
+    file: DROITS_SOURCE,
+    from: "      if (readOnly === true)",
+    to: "      if ((false as boolean) && readOnly)",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un fichier Google Drive sans `canModifyContent` booléen passe pour modifiable",
+    group: "droits-source",
+    file: DROITS_SOURCE,
+    from: "  if (canModifyContent === true)",
+    to: "  if (canModifyContent !== false)",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un refus de Fichiers vaut un droit de modifier",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: '  if (!read.ok) return droitsIllisibles("fichiers");',
+    to: '  if (!read.ok) return { etat: "modifiable", service: "fichiers" };',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un refus de Google Drive vaut un droit de modifier",
+    group: "droits-source",
+    file: GOOGLE_DRIVE,
+    from: '  let file = await lire(fileId);\n  if (file === null) return droitsIllisibles("google-drive");',
+    to: '  let file = await lire(fileId);\n  if (file === null) return { etat: "modifiable", service: "google-drive" };',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un raccourci Google Drive est jugé sur ses propres droits, pas sur ceux de sa cible",
+    group: "droits-source",
+    file: GOOGLE_DRIVE,
+    from: "    if (!targetId) return droitsGoogleDrive(null);\n    file = await lire(targetId);",
+    to: "    if (!targetId) return droitsGoogleDrive(null);\n    if (targetId) return droitsGoogleDrive(file);\n    file = await lire(targetId);",
+    suites: [DROITS_SOURCE_SUITE],
   },
 ];
 
