@@ -853,6 +853,23 @@ Vous pouvez aussi sélectionner un repère horaire sous le brouillon pour retrou
 le passage. Si la pièce est indisponible, vérifiez l'original avant de poursuivre.
 Renvoyer le fichier créerait une nouvelle copie.
 
+### Distinguer une proposition d'une décision
+
+Sous la réponse, choisissez un repère pour voir le brouillon et le passage
+correspondant de la transcription dans la même fenêtre. Faites défiler le
+texte sous **Réponse du collègue** pour retrouver la rubrique de la phrase.
+Si le brouillon ne donne aucun repère, choisissez **Rechercher** sous la réponse
+et saisissez quelques mots du passage.
+
+Pour essayer, joignez [la transcription fictive du comité Littoral](exemples/reunion/littoral.vtt)
+dans un nouveau sujet et demandez un compte rendu. Choisissez le repère `00:24`
+ou saisissez-le dans **Début du passage** puis choisissez **Rechercher**.
+Zoé **propose** un départ à 7 h tous les jours. Choisissez **Voir le contexte**.
+À `00:51`, Maëlle écarte cette proposition. Seul le départ du samedi passe à 8 h.
+Si les deux horaires figurent parmi les décisions, fermez la fenêtre et demandez
+dans le même fil « Corrigez la décision sur la navette. Distinguez la proposition
+de Zoé et le choix final de Maëlle. » Relisez la correction avant tout dépôt.
+
 ### Vérifier le texte avant de le déposer dans Docs
 
 Si vous créez le compte rendu sous un document parent, vérifiez d'abord le parent et

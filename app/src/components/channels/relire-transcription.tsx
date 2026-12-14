@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -559,6 +560,60 @@ function LignesDeLaCarte({ lignes }: { lignes: Lignes }) {
   );
 }
 
+// #1306. Garder la réponse telle quelle, sans rendre les liens ni le HTML.
+// Le repère signale un endroit du brouillon, pas une validation du propos.
+function ReponseDuCollegue({
+  texte,
+  choix,
+}: {
+  texte: string;
+  choix?: CitationDuBrouillon;
+}) {
+  const titre = useId();
+  const marque = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const cible = marque.current;
+    const zone = cible?.parentElement;
+    if (!cible || !zone) return;
+    // Garder le début et sa rubrique quand le repère est déjà visible.
+    // Sinon, défiler par lignes entières dans la réponse uniquement.
+    if (cible.offsetTop + cible.offsetHeight <= zone.clientHeight) return;
+    const ligne = Number.parseFloat(getComputedStyle(zone).lineHeight);
+    const milieu =
+      cible.offsetTop - (zone.clientHeight - cible.offsetHeight) / 2;
+    zone.scrollTop = ligne > 0 ? Math.floor(milieu / ligne) * ligne : milieu;
+  }, []);
+  return (
+    <div className="shrink-0 rounded-md bg-muted px-3 py-2">
+      <p className="mb-1 font-medium text-xs" id={titre}>
+        {t("Réponse du collègue", "Colleague's reply")}
+      </p>
+      <section
+        aria-labelledby={titre}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: la réponse peut défiler au clavier.
+        tabIndex={0}
+        dir="auto"
+        className="relative max-h-[max(5rem,15svh)] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {choix && texte.startsWith(choix.debut, choix.position) ? (
+          <>
+            {texte.slice(0, choix.position)}
+            <mark
+              ref={marque}
+              className="rounded-sm bg-primary text-primary-foreground"
+            >
+              {choix.debut}
+            </mark>
+            {texte.slice(choix.position + choix.debut.length)}
+          </>
+        ) : (
+          texte
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function RelireTranscription({
   source,
   nom,
@@ -585,6 +640,7 @@ export function RelireTranscription({
   const docs = diffusion && "document" in diffusion;
   const agenda = diffusion && "evenement" in diffusion;
   const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
+  const avecReponse = !diffusion && reponse !== undefined;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
       {diffusion ? (
@@ -670,9 +726,19 @@ export function RelireTranscription({
         </DialogTrigger>
       )}
       <DialogContent
-        className="max-w-xl"
+        // À fort zoom, laisser défiler toute la fenêtre plutôt que
+        // réduire à zéro la transcription sous la réponse.
+        className={
+          avecReponse
+            ? "max-w-xl [@media(max-height:30rem)]:overflow-y-auto"
+            : "max-w-xl"
+        }
         initialFocus={
-          debut || docs || agenda ? titre : diffusion ? champ : undefined
+          debut || docs || agenda
+            ? titre
+            : diffusion || reperes
+              ? champ
+              : undefined
         }
       >
         <DialogHeader>
@@ -706,6 +772,13 @@ export function RelireTranscription({
                         "Check the draft addresses against the distribution instructions.",
                       )}
             </DialogDescription>
+          ) : reperes ? (
+            <DialogDescription className="[@media(max-height:30rem)]:sr-only">
+              {t(
+                "Faites défiler la réponse et comparez-la à la transcription ci-dessous.",
+                "Scroll through the reply and compare it with the transcript below.",
+              )}
+            </DialogDescription>
           ) : (
             <DialogDescription>
               {t(
@@ -715,6 +788,9 @@ export function RelireTranscription({
             </DialogDescription>
           )}
         </DialogHeader>
+        {ouverte && avecReponse && (
+          <ReponseDuCollegue texte={reponse} choix={choix} />
+        )}
         {diffusion && (
           <section
             aria-label={
@@ -747,7 +823,11 @@ export function RelireTranscription({
             />
           </section>
         )}
-        <DialogBody>
+        <DialogBody
+          className={
+            avecReponse ? "[@media(max-height:30rem)]:flex-none" : undefined
+          }
+        >
           {envoi && (
             <details className="shrink-0">
               <summary className="cursor-pointer py-1 text-link underline underline-offset-4">
