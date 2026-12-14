@@ -2475,9 +2475,12 @@ Le collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escoua
 connecté est bien le vôtre : si une autre personne était restée connectée dans ce navigateur, la
 connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs avec le vôtre.
 
-- **Lire** : il cherche par leur titre les documents que vous avez créés ou reçus directement, liste
-  les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en
-  listant les sous-pages de son parent.
+- Pour **lire un document**, le collègue peut lister les documents récents ou chercher par titre
+  ceux auxquels vous avez directement accès. Même avec le titre exact, la recherche peut manquer
+  une sous-page accessible uniquement par son parent. Si la recherche ne donne rien, indiquez
+  le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
+  et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
+  Dans les deux cas, évitez de recréer le document.
 - **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
   un document existant. Il s'arrête **à chaque fois** sur la carte **Créer un document dans Docs**.
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.

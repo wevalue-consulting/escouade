@@ -838,7 +838,7 @@ async function appeler(
       environment,
       "/documents/",
       { title: query.slice(0, 200), ordering: "-updated_at" },
-      `No Docs document that the person can open has "${query.slice(0, 200)}" in its title.`,
+      "No title match among Docs documents the person has direct access to. A sub-page accessible only through its parent may still exist. If the parent is known, use list_child_documents on it. Otherwise, ask the person which parent to check. Do not recreate the document.",
     );
   }
 
