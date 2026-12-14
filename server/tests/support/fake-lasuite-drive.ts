@@ -22,7 +22,7 @@
  * - avec un indexeur (`setIndexedSearch`, Fichiers v1.2.0), `search` répond 401 à un jeton accepté,
  *   comme le refus de session de django-lasuite (#355) ; les listes ne changent pas ;
  * - `retrieve` rend `type`, `mimetype`, `size`, `upload_state`, `url` (la route du fichier),
- *   `computed_link_reach`, `nb_accesses` et `abilities.children_create` ;
+ *   `computed_link_reach`, `nb_accesses`, `abilities.children_create` et `abilities.update` ;
  * - créer un fichier (`POST /items/` ou `/items/{dossier}/children/`) demande `type: file`, un nom et
  *   une taille ; l'élément naît `pending`, invisible des listes, et la réponse porte `policy`, une
  *   adresse pré-signée du stockage objet, qui signe `content-length`, `host` et `x-amz-acl` ;
@@ -552,6 +552,8 @@ export function startFakeLaSuiteDrive(input: {
             abilities: {
               retrieve: true,
               children_create: item.type === "folder" && canEdit(item, owner),
+              // #1381 : `can_update` de Drive 1.2.0, pour un éditeur ou le propriétaire.
+              update: canEdit(item, owner),
             },
           });
         }

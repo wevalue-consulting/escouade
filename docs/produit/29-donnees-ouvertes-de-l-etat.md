@@ -418,7 +418,7 @@ s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplac
    mesure ce qui manque (la mention, les bornes, la qualité des réponses) et choisit : l'application
    entière du §1, ou une application réduite à la partie structurée et aux appels d'API, à côté du
    serveur MCP officiel. Proposé : l'application entière, pour ne pas dépendre d'un intermédiaire.
-   **Tranchée le 14 décembre 2026 : l'application entière** (`docs/decisions.md`, D13). Arbitrage de
+   **Tranchée le 14 décembre 2026 : l'application entière** (`docs/decisions.md`, D14). Arbitrage de
    la session de pilotage, à qui Félix a laissé trancher ce qui n'est pas critique
    ([commentaire sur #879](https://github.com/wevalue-consulting/escouade/issues/879#issuecomment-7713723992)). Essayées le même soir sur la première instance, l'application a
    répondu en 5 appels et environ 35 s, en citant jeu, producteur, licence, date et lien ; le serveur

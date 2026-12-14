@@ -690,19 +690,37 @@ ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce q
 le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais
 une protection.
 
-**Avant toute copie modifiée** d'un document, la restriction est vérifiée, juste avant de préparer
-la copie, document par document. C'est la porte que prendra le traitement par lot (#1059, **à
-venir**) :
+**Avant toute copie modifiée** d'un document, deux choses sont vérifiées, juste avant de préparer
+la copie, document par document : d'abord vos droits sur le fichier source, dans le service où il
+est rangé (#1381), puis la restriction que porte le document. C'est la porte que prendra le
+traitement par lot (#1059, **à venir**) :
 
-| Ce que dit le document | La copie modifiée |
+| Ce que disent le service et le document | La copie modifiée |
 | --- | --- |
-| Aucune protection, ou une protection posée mais explicitement désactivée | permise |
+| Vous pouvez modifier le fichier source, et le document ne porte aucune protection, ou une protection posée mais explicitement désactivée | permise |
+| Vous pouvez seulement consulter le fichier source, ou son contenu est en lecture seule dans le service | suspendue, avec son motif |
+| Le service ne dit pas si vous pouvez modifier le fichier source : un refus, une réponse sans ce droit, ou un fichier de Microsoft 365 | suspendue, avec son motif |
 | Une restriction active, la lecture seule recommandée comprise | suspendue, avec son motif |
 | Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
 
+Vos droits se lisent avec votre propre accès au service, par une lecture des informations du
+fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire :
+
+- **Fichiers** (La Suite) : le droit de modifier l'élément, qu'ont son propriétaire, ses
+  administrateurs, ses éditeurs, et toute personne qu'atteint un lien de partage en édition. Un
+  lecteur peut l'ouvrir, pas le modifier.
+- **Google Drive** : le droit de modifier le contenu du fichier, et une restriction de contenu en
+  lecture seule, qui l'emporte. Un raccourci se juge sur le fichier qu'il désigne.
+- **Microsoft 365** (OneDrive, SharePoint) : Microsoft Graph donne les partages d'un fichier, mais
+  rien n'y dit, en clair, ce que vous pouvez en faire. Escouade ne reconstitue pas ce droit à partir
+  des partages, de peur de vous en prêter un que vous n'avez pas : la copie modifiée d'un fichier
+  rangé là est suspendue.
+
 Le motif s'écrit en français dans le bilan, par exemple : « Copie modifiée suspendue : ce document
 Word est protégé contre la modification (lecture seule imposée). Il peut être lu. Le document n'est
-pas modifié, et sa protection n'est pas retirée. » Un document suspendu reste lisible. La
+pas modifié, et sa protection n'est pas retirée. », ou « Copie modifiée suspendue : dans Fichiers,
+la personne peut consulter le fichier source, pas le modifier. Le document peut être lu. Rien n'est
+modifié, et aucun droit n'est élargi. » Un document suspendu reste lisible. La
 vérification ne modifie jamais l'original. Elle ne garde rien d'une fois sur l'autre : après une
 interruption, la reprise relit chaque document et décide de nouveau ; une vérification interrompue
 en route suspend la copie, elle ne la permet jamais.
@@ -720,9 +738,9 @@ Limites :
 - **« Marquer comme final »** de Word n'est pas une protection, et n'est pas lu : un document marqué
   final, sans autre restriction, permet sa copie modifiée. Les zones qu'un auteur laisse modifiables
   dans un document en lecture seule ne changent rien : la copie reste suspendue.
-- **Les droits sur le fichier source** (qui peut le modifier dans Fichiers, Microsoft 365 ou Drive)
-  ne sont pas encore vérifiés : seule l'est la restriction que porte le fichier. Ce sera fait avec
-  le traitement par lot et ses connecteurs (#1381).
+- **Vos droits sont lus juste avant la copie**, pas gardés : un droit retiré après la vérification
+  n'est pas vu. Escouade ne demande ni n'élargit jamais un droit ; un fichier que vous ne pouvez que
+  consulter se copie à la main, ou après que son propriétaire vous a donné le droit de le modifier.
 - **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
   document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
 

@@ -2030,8 +2030,20 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   inactive ; suspendue, avec un motif en français, pour une restriction active, un doute, un refus
   de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
   n'écrit encore de copie modifiée : cette décision est la porte du traitement par lot à venir
-  (#1059). Les droits sur le fichier source, dans le service où il est rangé, ne sont pas encore
-  vérifiés (#1381). « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
+  (#1059). Elle prend aussi les droits de la personne sur le fichier source (#1381,
+  `droits-source.ts`), lus avant la restriction, par un `GET` au service déjà relié (deux pour un
+  raccourci de Google Drive), avec le jeton de la personne : `abilities.update` de l'élément pour
+  Fichiers (`GET /items/{id}/`, le `can_update` de Drive 1.2.0, qu'un lien de partage en édition
+  donne aussi ; une réponse pour un autre élément que celui demandé est un doute),
+  `capabilities.canModifyContent` et `contentRestrictions[].readOnly`
+  pour Google Drive (`files.get`, sans suivre de redirection, un raccourci suivi une fois vers sa
+  cible). Seul un booléen compte : un champ absent, une valeur d'un autre type, un refus, un
+  dépassement de délai donnent un doute, qui suspend la copie. Aucun champ de Microsoft Graph ne
+  dit ce qu'une personne peut faire d'un `driveItem` : `/permissions` donne des partages et leurs
+  rôles (tous pour le propriétaire, seulement ceux qui la concernent pour une autre personne), et
+  Escouade n'en reconstitue pas un droit, qui pourrait en donner un qu'elle n'a pas. Un fichier de
+  Microsoft 365 est donc toujours « non vérifié », sans appel, et sa copie suspendue. Aucun
+  droit n'est demandé ni élargi. « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
 
@@ -2172,12 +2184,13 @@ Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, 
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
 `office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
 `classeur-joint.test.ts` (un classeur joint relu, #1316), `restriction-modification.test.ts` (la
-restriction de modification d'un document Word et la décision avant une copie modifiée, #1077), et
-les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
+`droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
+Drive simulé, #1381), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
-modification) :
+modification, droits sur la source) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ## Grist
