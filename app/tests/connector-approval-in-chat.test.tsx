@@ -2623,6 +2623,11 @@ for (const [cas, args, destination] of [
   ],
   ["sans contenu", { ...propositionDocs, content: " " }, parentDocs],
   ["avec un champ inconnu", { ...propositionDocs, partage: true }, parentDocs],
+  [
+    "avec une vérification du titre vide",
+    { ...propositionDocs, titleCheck: " " },
+    parentDocs,
+  ],
 ] as const) {
   test(`#1297, le dépôt Docs ${cas} ne propose aucune comparaison`, async () => {
     const view = await comparerDocs(args, destination);
@@ -2636,6 +2641,34 @@ for (const [cas, args, destination] of [
     expect(decisions).toEqual([]);
   });
 }
+
+test("#1413, la vérification partielle du titre se lit sur la carte Docs, qui reste comparable", async () => {
+  const verification =
+    "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.";
+  const view = await comparerDocs(
+    { ...propositionDocs, titleCheck: verification },
+    parentDocs,
+  );
+  const card = within(
+    await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  expect(card.getByText("Vérification du titre")).toBeTruthy();
+  expect(card.getByText(verification)).toBeTruthy();
+  const bouton = await card.findByRole("button", {
+    name: "Comparer avec littoral.vtt",
+  });
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  const lecteur = within(await view.findByRole("dialog"));
+  expect(
+    lecteur.getByRole("region", { name: "Document à créer dans Docs" })
+      .textContent,
+  ).toContain(verification);
+  await updateInbox([]);
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(decisions).toEqual([]);
+});
 
 const rappel = {
   subject: "Rappel pour la grille",

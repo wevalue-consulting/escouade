@@ -1162,6 +1162,10 @@ export function callMethods(context: StoreContext) {
       let answeredUpload:
         | { partial: boolean; mayHaveUploaded: boolean }
         | undefined;
+      // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
+      const creationDocs =
+        access.transport === "lasuite-docs" && toolName === "create_document";
+      let answeredCreation: { partial: boolean } | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1202,8 +1206,25 @@ export function callMethods(context: StoreContext) {
               )
               .limit(1);
           }
+          if (options.approvalGate && creationDocs && call) {
+            [answeredCreation] = await database
+              .select({
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  isNotNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+          }
           return {
             ...(answeredUpload ? { answeredUpload } : {}),
+            ...(answeredCreation ? { answeredCreation } : {}),
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
             ...(currentService ? { sourceService: currentService } : {}),
@@ -1725,6 +1746,10 @@ export function callMethods(context: StoreContext) {
       if (answeredUpload)
         throw new ApprovalAlreadyAnsweredError(
           "This upload has already been answered. It was not repeated.",
+        );
+      if (answeredCreation)
+        throw new ApprovalAlreadyAnsweredError(
+          "This creation has already been answered. It was not repeated.",
         );
 
       /*

@@ -760,11 +760,11 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   expect(view.getByRole("combobox", { name: "Model: GLM-5.4" })).toBeTruthy();
   const glm = within(popup).getByRole("option", { name: /^GLM-5\.4/ });
   expect(description(glm)).toBe(
-    "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length. · zai-glm-5-4",
+    "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer. · zai-glm-5-4",
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
-    "Tried on a list of 20 documents given as text. Its minutes need rework. · mistral-small-2603",
+    "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework. · mistral-small-2603",
   );
   // Son nom est son identifiant : il ne se répète pas.
   const autre = within(popup).getByRole("option", {
@@ -785,13 +785,47 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
         within(popup).getByRole("option", { name: "Mistral Small 4" }),
       ),
     ).toBe(
-      "Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre. · mistral-small-2603",
+      "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre. · mistral-small-2603",
+    );
+    // La tâche essayée, pas un mot qui se lit « préparer un rendez-vous » ni « répond lentement ».
+    expect(
+      description(within(popup).getByRole("option", { name: /^GLM-5\.4/ })),
+    ).toBe(
+      "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
     );
     expect(
       description(
         within(popup).getByRole("option", { name: "modele-jamais-essaye" }),
       ),
     ).toBe("Capacités non vérifiées dans Escouade");
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("#1063 : un modèle retiré de la liste n'est plus proposé, et le bouton dit, en français, celui qui répondra", async () => {
+  setLocale("fr");
+  try {
+    // Mistral Large 4, essayé et choisi, puis retiré des modèles autorisés.
+    const view = render(
+      <ModelPicker
+        catalogue={pilote}
+        onChange={() => {}}
+        value={{ model: "mistral-large-4-0", effort: null }}
+      />,
+      { wrapper },
+    );
+    const user = userEvent.setup({ document });
+    await user.click(
+      await view.findByRole("combobox", { name: "Modèle : GLM-5.4" }),
+    );
+    const popup = await view.findByRole("dialog");
+    expect(
+      within(popup).queryByRole("option", { name: /Mistral Large 4/ }),
+    ).toBeNull();
+    expect(
+      within(popup).getByRole("option", { name: /^GLM-5\.4/ }).textContent,
+    ).toContain("Par défaut");
   } finally {
     setLocale("en");
   }

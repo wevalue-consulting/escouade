@@ -1,4 +1,10 @@
+import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import { cutAtCodeUnits } from "../channels/text";
+import {
+  type ContenuSource,
+  type SourceLue,
+  sourceLue,
+} from "../documents/copie-modifiee";
 import {
   type DroitsSource,
   droitsGoogleDrive,
@@ -7,6 +13,7 @@ import {
 import {
   officeToolResult,
   officeWithoutReader,
+  readBytesAtMost,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
@@ -913,17 +920,27 @@ async function appeler(
 }
 
 /**
- * Escouade (#1381) : les droits de la personne sur un fichier de Google Drive, avant une copie
- * modifiée (`documents/droits-source.ts`). Une lecture des seules métadonnées utiles, avec le jeton de
- * la personne : `capabilities(canModifyContent)` et `contentRestrictions(readOnly)`, que Drive calcule
- * pour elle. Un raccourci se suit une fois, comme pour `read_file` : ce sont les droits sur sa cible
- * qui comptent. Aucune redirection n'est suivie. Un refus ou une réponse illisible donnent un doute,
- * jamais un droit de modifier. Le traitement par lot (#1059) l'appellera ; rien ne l'appelle encore.
+ * Escouade (#1381, #1400) : un fichier de Google Drive lu pour une copie modifiée, ses droits et son
+ * contenu ensemble (`documents/copie-modifiee.ts`). D'abord ses seules métadonnées utiles, avec le
+ * jeton de la personne : `capabilities(canModifyContent)` et `contentRestrictions(readOnly)`, que
+ * Drive calcule pour elle (`documents/droits-source.ts`). Un raccourci se suit une fois, comme pour
+ * `read_file` : ce sont les droits sur sa cible qui comptent, et c'est le contenu de cette même cible,
+ * nommée par la même réponse, qui est téléchargé (`alt=media`), jusqu'à la limite d'un document.
+ * Aucune redirection n'est suivie. Un refus ou une réponse illisible donnent un doute, jamais un droit
+ * de modifier ; un document natif de Google (Docs, Sheets…) n'a pas d'original à copier. Rien n'est
+ * écrit chez Google. Le traitement par lot (#1059) l'appellera ; rien ne l'appelle encore.
  */
-export async function lireDroitsSourceGoogleDrive(
+export async function lireSourceGoogleDrive(
   connection: Connection,
   fileId: string,
-): Promise<DroitsSource> {
+): Promise<SourceLue> {
+  const nonLu = (droits: DroitsSource) =>
+    sourceLue({
+      service: "google-drive",
+      fichier: fileId,
+      droits,
+      contenu: { ok: false, refus: "failed" },
+    });
   const fields =
     "id,mimeType,shortcutDetails(targetId),capabilities(canModifyContent),contentRestrictions(readOnly)";
   const lire = async (id: string): Promise<Record<string, unknown> | null> => {
@@ -943,18 +960,59 @@ export async function lireDroitsSourceGoogleDrive(
       return {};
     }
   };
-  if (fileId.trim() === "") return droitsIllisibles("google-drive");
+  if (fileId.trim() === "") return nonLu(droitsIllisibles("google-drive"));
   let file = await lire(fileId);
-  if (file === null) return droitsIllisibles("google-drive");
+  if (file === null) return nonLu(droitsIllisibles("google-drive"));
+  let readId = fileId;
   if (file.mimeType === SHORTCUT_MIME) {
     const shortcut = file.shortcutDetails as { targetId?: unknown } | undefined;
     const targetId =
       typeof shortcut?.targetId === "string" ? shortcut.targetId.trim() : "";
-    if (!targetId) return droitsGoogleDrive(null);
+    if (!targetId) return nonLu(droitsGoogleDrive(null));
     file = await lire(targetId);
-    if (file === null) return droitsIllisibles("google-drive");
+    if (file === null) return nonLu(droitsIllisibles("google-drive"));
     // Un raccourci vers un raccourci n'est pas suivi : ce n'est pas un document.
-    if (file.mimeType === SHORTCUT_MIME) return droitsGoogleDrive(null);
+    if (file.mimeType === SHORTCUT_MIME) return nonLu(droitsGoogleDrive(null));
+    readId = targetId;
   }
-  return droitsGoogleDrive(file);
+  const droits = droitsGoogleDrive(file);
+  // Un document natif s'exporte dans un autre format : il n'a pas d'original à copier.
+  if (
+    typeof file.mimeType === "string" &&
+    file.mimeType.startsWith("application/vnd.google-apps.")
+  )
+    return sourceLue({
+      service: "google-drive",
+      fichier: readId,
+      droits,
+      contenu: { ok: false, refus: "not-office" },
+    });
+  return sourceLue({
+    service: "google-drive",
+    fichier: readId,
+    droits,
+    contenu: await contenuPourCopie(connection, readId),
+  });
+}
+
+/** Le contenu d'un fichier de Google Drive, celui dont les droits viennent d'être lus (#1400). */
+async function contenuPourCopie(
+  connection: Connection,
+  readId: string,
+): Promise<ContenuSource> {
+  const content = await request(
+    connection,
+    `/files/${encodeURIComponent(readId)}`,
+    { ...SHARED_DRIVES, alt: "media" },
+    "manual",
+  );
+  if (!content.ok) return { ok: false, refus: "failed" };
+  try {
+    const octets = await readBytesAtMost(content.response, MAX_OFFICE_BYTES);
+    return octets === null
+      ? { ok: false, refus: "too-large" }
+      : { ok: true, octets };
+  } catch {
+    return { ok: false, refus: "failed" };
+  }
 }
