@@ -2,6 +2,7 @@ import {
   ACCEPTED_PDF_MIME,
   classifyAttachment,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
@@ -28,6 +29,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   notExists,
   or,
   sql,
@@ -176,6 +178,13 @@ async function firstTranscript(
         eq(attachments.id, id),
         eq(attachments.uploadedBy, actorId),
         inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
+        /*
+         * #1403. Une transcription qui peut dépasser le plafond d'une pièce jointe (plus d'octets que
+         * `MAX_EXTRACTED_CHARACTERS`) ne se rédige pas sans outils : sa première lecture s'arrête au
+         * plafond, et seul un tour ordinaire a l'outil qui lit la suite (`read_attached_text`). Exact
+         * dans le sens sûr : N octets ne donnent jamais plus de N caractères.
+         */
+        lte(attachments.sizeBytes, MAX_EXTRACTED_CHARACTERS),
         isNull(channels.deletedAt),
         eq(channelThreads.userId, actorId),
         eq(channelThreads.threadId, threadId),

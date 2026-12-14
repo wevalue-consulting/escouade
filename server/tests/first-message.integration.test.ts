@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { MAX_EXTRACTED_CHARACTERS } from "@openbot/shared/attachments";
 import { MAX_QUEUED_TEXT } from "@openbot/shared/file-d-attente";
 import {
   MINUTES_REQUEST_EN,
@@ -217,6 +218,16 @@ test("première pièce : deux envois concurrents et une réponse perdue donnent 
 // ajoutés après la sélection par le navigateur et le runtime.
 const vtt = "WEBVTT\n\n00:01.000 --> 00:04.000\nLe vote est reporté.";
 const srt = "1\n00:00:01,000 --> 00:00:04,000\nLe vote est reporté.";
+/**
+ * #1403. Une transcription plus longue que le plafond d'une pièce jointe : sa première lecture
+ * s'arrête au plafond, et seul un tour ordinaire a l'outil qui lit la suite (`read_attached_text`).
+ * Le bouton n'en fait donc pas un brouillon sans outils.
+ */
+const longue = `${srt}${Array.from(
+  { length: 1200 },
+  (_, index) =>
+    `\n\n${index + 2}\n00:${String(Math.floor(index / 10) % 60).padStart(2, "0")}:00,000 --> 00:${String(Math.floor(index / 10) % 60).padStart(2, "0")}:05,000\nLe comité examine la mesure ${index + 2} et note la suite à donner, sans rien décider.`,
+).join("")}\n`;
 for (const [nom, contenu, texte, brouillon, voie] of [
   ["conseil.vtt", vtt, MINUTES_REQUEST_FR, true],
   ["conseil.srt", srt, MINUTES_REQUEST_EN, true],
@@ -226,6 +237,7 @@ for (const [nom, contenu, texte, brouillon, voie] of [
   ["routine.vtt", vtt, MINUTES_REQUEST_FR, false, "routine"],
   ["groupe.vtt", vtt, MINUTES_REQUEST_FR, false, "groupe"],
   ["notes.txt", vtt, MINUTES_REQUEST_FR, false],
+  ["comite-long.srt", longue, MINUTES_REQUEST_FR, false],
   [
     "conseil.vtt",
     vtt,
@@ -339,6 +351,13 @@ for (const [nom, contenu, texte, brouillon, voie] of [
           "react_to_message",
         ]),
       );
+      // #1403. La transcription coupée dit comment lire la suite, avec l'outil que le tour a.
+      if (contenu.length > MAX_EXTRACTED_CHARACTERS) {
+        expect(endpoint.requests[0]?.tools).toContain("read_attached_text");
+        expect(JSON.stringify(endpoint.conversations[0])).toContain(
+          "To read the rest, call read_attached_text with attachmentId ",
+        );
+      }
     } finally {
       if (adresse === undefined) delete process.env.OPENAI_BASE_URL;
       else process.env.OPENAI_BASE_URL = adresse;

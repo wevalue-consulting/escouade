@@ -120,6 +120,11 @@ import {
 } from "./channels/classeur-joint";
 import { minutesAttachment } from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
+import {
+  attachedTextCut,
+  attachedTextTools,
+  READ_ATTACHED_TEXT,
+} from "./channels/texte-joint";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
@@ -1472,6 +1477,11 @@ async function inlineAttachments(
    * pas, puisque rien ne le permettrait.
    */
   relitLesClasseurs = false,
+  /**
+   * Escouade (#1403) : ce tour a l'outil qui relit un fichier texte joint (`read_attached_text`). Un
+   * fichier texte coupé l'est alors à la fin d'une ligne, et sa note dit où reprendre.
+   */
+  relitLesTextes = false,
 ): Promise<Message[]> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
@@ -1480,6 +1490,7 @@ async function inlineAttachments(
   // Escouade : `load.reader`, pour que les PDF relus passent dans la voie de la personne.
   const budget = newInlineBudget(undefined, load.reader);
   if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
+  if (relitLesTextes) budget.texteRelisible = attachedTextCut;
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.
@@ -2021,6 +2032,7 @@ async function buildAgent(
                 threadId,
                 markAttachmentsSent,
                 tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+                tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
               )
             : messages,
         ),
@@ -2129,13 +2141,22 @@ async function buildAgent(
        * pièce jointe. Voir `channels/classeur-joint.ts`.
        */
       const relire = loadAttachment
-        ? attachedSpreadsheetTools({
-            messages: input.messages,
-            threadId: input.threadId,
-            load: loadAttachment,
-            reader: loadAttachment.reader,
-            ...(initiator ? { initiator } : {}),
-          })
+        ? [
+            ...attachedSpreadsheetTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              reader: loadAttachment.reader,
+              ...(initiator ? { initiator } : {}),
+            }),
+            // Escouade (#1403) : et celui qui relit un fichier texte joint, une transcription par exemple.
+            ...attachedTextTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              ...(initiator ? { initiator } : {}),
+            }),
+          ]
         : [];
       // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
       const tools = [
@@ -2762,6 +2783,7 @@ function remoteAgentWithStandingRole(
               markAttachmentsSent,
               // Escouade (#1316) : la note dit comment relire un classeur joint si ce tour le peut.
               tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+              tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
             )
           : Promise.resolve(history)
         ).then((inlined) => inlineToolImages(inlined)),
@@ -2951,13 +2973,22 @@ function remoteAgentWithStandingRole(
                    * `channels/classeur-joint.ts`.
                    */
                   const relire = loadAttachment
-                    ? attachedSpreadsheetTools({
-                        messages: input.messages,
-                        threadId: input.threadId,
-                        load: loadAttachment,
-                        reader: loadAttachment.reader,
-                        ...(initiator ? { initiator } : {}),
-                      })
+                    ? [
+                        ...attachedSpreadsheetTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          reader: loadAttachment.reader,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                        // Escouade (#1403) : et celui qui relit un fichier texte joint.
+                        ...attachedTextTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                      ]
                     : [];
                   /*
                    * What the browser offers and the coordination tools are always sent, so the
