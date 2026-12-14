@@ -2115,7 +2115,13 @@ function shownNumber(raw: string, after = ""): string {
     .replace(/^0+/, "")
     .replace(/0+$/, "");
   const value = Number(text);
-  if (significant.length <= SHOWN_DIGITS || !Number.isFinite(value))
+  // Hors des nombres que la machine représente (`1E-400` tombe à 0, `1E+400` à l'infini) : tel
+  // qu'écrit, pour ne pas le perdre.
+  if (
+    significant.length <= SHOWN_DIGITS ||
+    !Number.isFinite(value) ||
+    value === 0
+  )
     return `${raw}${after}`;
   const [mantissa = "", exponent = "0"] = value
     .toExponential(SHOWN_DIGITS - 1)
