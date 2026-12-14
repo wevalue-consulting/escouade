@@ -7,7 +7,7 @@ Ce qu'on construit, pour qui, et ce qui compte maintenant. Chaque session le lit
 carte (`CLAUDE.md`). Il ne change que par une décision écrite dans le
 [journal des décisions](decisions.md). Il prime sur [`v1.md`](v1.md), qui garde l'historique de la v1.
 
-Cap posé le 14 décembre 2026 (décisions D1 à D11 du journal).
+Cap posé le 14 décembre 2026 (décisions D1 à D12 du journal).
 
 ## En cinq lignes
 
