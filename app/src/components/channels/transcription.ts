@@ -16,6 +16,15 @@ export type Source = {
   taille?: number;
 };
 
+// #1301. Une référence hors page ne prouve ni le format ni le droit
+// de lecture. Ne jamais utiliser directement l'URL fournie par le fil.
+export function referenceLocale(id: string, url: string) {
+  return (
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) &&
+    url === attachmentUrl(id)
+  );
+}
+
 // La tuile reçoit l'URL et le nom du message. Seule la route de la pièce
 // jointe atteste du format (HEAD), puis donne accès au texte (GET).
 export function sourceDeTranscription(
@@ -23,11 +32,7 @@ export function sourceDeTranscription(
   url: string,
   entetes: Headers,
 ): Source | undefined {
-  if (
-    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||
-    url !== attachmentUrl(id)
-  )
-    return;
+  if (!referenceLocale(id, url)) return;
   const type = mediaTypeOf(entetes.get("Content-Type") ?? "");
   if (type !== VTT_MIME && type !== SRT_MIME) return;
   const taille = entetes.has("Content-Encoding")
@@ -36,11 +41,16 @@ export function sourceDeTranscription(
   return { id, type, ...(taille !== null ? { taille: Number(taille) } : {}) };
 }
 
-export async function lireTranscription(source: Source, signal: AbortSignal) {
-  const url = attachmentUrl(source.id);
+async function demanderPiece(
+  id: string,
+  method: "HEAD" | "GET",
+  signal: AbortSignal,
+) {
+  const url = attachmentUrl(id);
+  if (!referenceLocale(id, url)) return;
   const verifierSession = sessionCheckOnRefusal();
   const reponse = await fetch(url, {
-    method: "GET",
+    method,
     credentials: "same-origin",
     mode: "same-origin",
     redirect: "error",
@@ -49,15 +59,35 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
   });
   if (verifierSession && !reponse.ok && (await isSessionRefusal(reponse)))
     verifierSession();
-  const piece = sourceDeTranscription(source.id, url, reponse.headers);
+  if (!signal.aborted && !reponse.redirected) return reponse;
+}
+
+// Uniquement à l'ouverture du lecteur, pour la pièce choisie hors page.
+export async function verifierTranscription(id: string, signal: AbortSignal) {
+  const reponse = await demanderPiece(id, "HEAD", signal);
+  if (reponse?.status !== 200 || reponse.headers.has("Content-Range")) return;
+  const source = sourceDeTranscription(id, attachmentUrl(id), reponse.headers);
+  if (
+    source?.taille !== undefined &&
+    (!Number.isSafeInteger(source.taille) ||
+      source.taille <= 0 ||
+      source.taille > MAX_FILE_BYTES)
+  )
+    return;
+  return source;
+}
+
+export async function lireTranscription(source: Source, signal: AbortSignal) {
+  const reponse = await demanderPiece(source.id, "GET", signal);
+  if (!reponse) return { erreur: "indisponible" } as const;
+  const piece = sourceDeTranscription(
+    source.id,
+    attachmentUrl(source.id),
+    reponse.headers,
+  );
   if (reponse.status === 206 || reponse.headers.has("Content-Range"))
     return { erreur: "partielle" } as const;
-  if (
-    reponse.status !== 200 ||
-    reponse.redirected ||
-    !reponse.body ||
-    piece?.type !== source.type
-  )
+  if (reponse.status !== 200 || !reponse.body || piece?.type !== source.type)
     return { erreur: "indisponible" } as const;
 
   // Content-Length du GET peut être la longueur compressée. La comparer

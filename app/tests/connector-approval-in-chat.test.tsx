@@ -9,6 +9,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   attachmentUrl,
   ODS_MIME,
+  SRT_MIME,
   VTT_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
@@ -54,6 +55,9 @@ import { settleReactWork } from "./settle-react-work";
 const littoral = "b94d2767-1659-443b-a524-e8552b31b3cf";
 const archives = "168dc452-b21f-4016-a56f-dc89118e7ec2";
 const reunion = "c9cf5ef0-1627-473a-9072-6a1bedc681eb";
+const seance = "a4325cbc-81e4-4a46-8714-18b4872f3833";
+const ancienne = "e7694afc-eae8-45f2-9ec7-b223168b00fd";
+let controleSrt: Promise<Response> | undefined;
 const lectures: string[] = [];
 const classeur = "180d95fd-20dd-4cd7-8bee-6abac2aada33";
 const notes = "727d025d-07b0-4f2e-bad2-f7059217a814";
@@ -81,6 +85,24 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (
+        [attachmentUrl(seance), attachmentUrl(ancienne)].includes(url.pathname)
+      ) {
+        lectures.push(`${init?.method} ${url.pathname}`);
+        if (init?.method === "HEAD" && controleSrt) return controleSrt;
+        const consigne =
+          url.pathname === attachmentUrl(seance)
+            ? "La grille sera remise avant midi."
+            : "Réunion précédente.";
+        return new Response(
+          init?.method === "HEAD"
+            ? null
+            : `1\n00:02:12,000 --> 00:02:15,000\n${consigne}`,
+          {
+            headers: { "Content-Type": SRT_MIME },
+          },
+        );
+      }
       if (
         url.pathname === attachmentUrl(classeur) ||
         url.pathname === attachmentUrl(notes)
@@ -150,6 +172,7 @@ afterEach(() => {
   inboxReads = 0;
   delayedInbox = undefined;
   delayedWorkbook = undefined;
+  controleSrt = undefined;
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
   decisions.length = 0;
@@ -2477,7 +2500,12 @@ const rappel = {
 const agenda = operation("rappel", "microsoft-365/create_event");
 async function comparerAgenda(
   champs: object = {},
-  options: { langue?: "fr" | "en"; action?: object; doublon?: boolean } = {},
+  options: {
+    langue?: "fr" | "en";
+    action?: object;
+    doublon?: boolean;
+    messages?: Message[];
+  } = {},
 ) {
   setLocale(options.langue ?? "fr");
   const { id, createdAt, action } = agenda;
@@ -2501,13 +2529,104 @@ async function comparerAgenda(
     ...(options.doublon ? [{ ...demande, id: "ambigu" }] : []),
   ]);
   return draw([
-    transcription(reunion, "comité.vtt"),
+    ...(options.messages ?? [transcription(reunion, "comité.vtt")]),
     ...appel(agenda, undefined, {
       ...rappel,
       subject: "Appel brut",
       attendees: ["intrus@example.test"],
     }),
   ]);
+}
+
+// #1301. À la réouverture, les 19 lignes suivantes et la demande de
+// validation occupent toute la page. La dernière pièce précède juste la page.
+async function agendaApresReprise() {
+  const view = await comparerAgenda(
+    { attendees: [] },
+    {
+      messages: [
+        transcription(ancienne, "comité.srt"),
+        transcription(seance, "comité.srt"),
+        ...Array.from(
+          { length: 19 },
+          (_, i): Message => ({
+            id: `ligne-${i}`,
+            role: i % 2 ? "assistant" : "user",
+            content: `Échange ${i}`,
+          }),
+        ),
+      ],
+    },
+  );
+  const button = await view.findByRole("button", {
+    name: "Comparer avec comité.srt (2)",
+  });
+  expect(
+    view.queryByRole("button", { name: "Relire la transcription comité.srt" }),
+  ).toBeNull();
+  expect(lectures).toEqual([]);
+  fireEvent.click(button);
+  return view;
+}
+
+test("#1301, depuis le rappel, vérifier et lire seulement la pièce choisie hors page, même avec deux homonymes", async () => {
+  const view = await agendaApresReprise();
+  const lecteur = within(await view.findByRole("dialog"));
+  await lecteur.findByText("La grille sera remise avant midi.");
+  expect(lecteur.getByText("Aucun")).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.type(lecteur.getByLabelText("Début du passage"), "02:12{Enter}");
+  await lecteur.findByText("Un passage retrouvé");
+  expect(lectures).toEqual([
+    `HEAD ${attachmentUrl(seance)}`,
+    `GET ${attachmentUrl(seance)}`,
+    `GET ${attachmentUrl(seance)}`,
+  ]);
+  expect(decisions).toEqual([]);
+});
+
+for (const cas of [
+  "format différent",
+  "accès refusé",
+  "fin de session",
+  "changement de fil",
+]) {
+  test(`#1301, aucune lecture de la pièce hors page après contrôle en échec ou interrompu (${cas})`, async () => {
+    const controle = Promise.withResolvers<Response>();
+    controleSrt = controle.promise;
+    let view = await agendaApresReprise();
+    const premiere = [`HEAD ${attachmentUrl(seance)}`];
+    await waitFor(() => expect(lectures).toEqual(premiere));
+    const interruption =
+      cas === "fin de session" || cas === "changement de fil";
+    if (interruption) {
+      if (cas === "fin de session") act(forgetOfflineOutbox);
+      else {
+        view.unmount();
+        view = draw(appel(agenda), "autre");
+        await view.findByText("Autre fil");
+        expect(
+          view.queryByRole("button", { name: /^Comparer avec/ }),
+        ).toBeNull();
+      }
+      await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    }
+    await act(async () => {
+      controle.resolve(
+        new Response(null, {
+          status: cas === "accès refusé" ? 403 : 200,
+          headers: {
+            "Content-Type":
+              cas === "format différent" ? "application/pdf" : SRT_MIME,
+          },
+        }),
+      );
+    });
+    if (interruption) await settleReactWork();
+    else await view.findByText(/Lecture impossible/);
+    expect(lectures).toEqual(premiere);
+    expect(decisions).toEqual([]);
+  });
 }
 
 test("#1052, la comparaison Outlook conserve les horaires, le fuseau et tous les invités de la carte pendant la recherche", async () => {

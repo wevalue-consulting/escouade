@@ -868,9 +868,10 @@ pour un dépôt à la racine, relisez la pièce jointe dans le fil avant de déc
 Depuis la carte de validation dans le fil, vous pouvez comparer les destinataires
 avec la transcription avant de créer un brouillon dans Messagerie ou Microsoft 365,
 ou avant un envoi direct dans Messagerie.
-Choisissez le nom du fichier SRT ou VTT de la réunion. Seules les pièces déjà chargées
-dans le fil apparaissent. Si la réunion est ancienne, remontez le fil pour afficher
-sa pièce jointe, puis revenez à la carte.
+Choisissez le nom du fichier SRT ou VTT de la réunion. Si la pièce est plus haut
+dans le même fil, vous pouvez la consulter depuis la carte sans remonter la
+conversation. Si plusieurs réunions sont proposées, choisissez celle à vérifier.
+Si la pièce est inaccessible, vérifiez l'original avant de donner votre accord.
 
 Dans **Citation ou extrait**, recherchez « compte rendu » ou indiquez un horaire
 dans **Début du passage**. Comparez les consignes avec **Destinataires** et **En copie**
