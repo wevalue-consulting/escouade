@@ -1,4 +1,8 @@
 import {
+  AGENDA_INVITATION,
+  AGENDA_REMINDER,
+} from "@openbot/shared/agenda-event";
+import {
   declinedByPerson,
   doneByPerson,
   isMaybeRun,
@@ -10,6 +14,17 @@ import { t } from "../i18n";
 // #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
 // Seul le reçu privé de la validation propose un lien vers l'événement.
 export const MICROSOFT_EVENT_TOOL = "mcp__microsoft-365__create_event";
+
+// #1331. Les deux écritures de l'agenda CalDAV, de l'appel à la validation.
+export function agendaRef(name: string) {
+  if (name === "mcp__agenda__create_reminder") return AGENDA_REMINDER;
+  if (name === "mcp__agenda__create_invitation") return AGENDA_INVITATION;
+}
+
+/** Une écriture d'agenda : son résultat brut se lit tel quel, sans lien. */
+export function isEventTool(name: string) {
+  return name === MICROSOFT_EVENT_TOOL || Boolean(agendaRef(name));
+}
 
 /**
  * What the server puts in front of a refused call's reason.

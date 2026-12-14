@@ -141,7 +141,7 @@ import {
   asText,
   doneByYou,
   forDisplay,
-  MICROSOFT_EVENT_TOOL,
+  isEventTool,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -2559,7 +2559,7 @@ export function ServerToolLine({
           <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
           <span className="sr-only">{t(" (nouvel onglet)", " (new tab)")}</span>
         </a>
-      ) : shown && (name === MICROSOFT_EVENT_TOOL || creationDocs) ? (
+      ) : shown && (isEventTool(name) || creationDocs) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>

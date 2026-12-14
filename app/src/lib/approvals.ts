@@ -1,3 +1,4 @@
+import { isAgendaEvent } from "@openbot/shared/agenda-event";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   GRIST_ADD,
@@ -362,7 +363,11 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
   });
 // #1257, #1259 : l'accord se donne en ligne, même pour un événement sans invités.
 export function isMailOrEvent({ action }: ApprovalRequest) {
-  return action.toolRef === SEND_MAIL || action.toolRef === MICROSOFT_EVENT;
+  return (
+    action.toolRef === SEND_MAIL ||
+    action.toolRef === MICROSOFT_EVENT ||
+    isAgendaEvent(action.toolRef)
+  );
 }
 
 // Au chargement hors ligne, TanStack peut encore se croire en ligne.
@@ -417,7 +422,8 @@ export function decideApproval(
       !connected()
     )
       throw new Error(
-        request.action.toolRef === MICROSOFT_EVENT
+        request.action.toolRef === MICROSOFT_EVENT ||
+          isAgendaEvent(request.action.toolRef)
           ? t(
               "Vérifiez l'événement en ligne avant de confirmer.",
               "Review the event online before confirming.",

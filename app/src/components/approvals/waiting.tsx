@@ -1,3 +1,4 @@
+import { isAgendaEvent } from "@openbot/shared/agenda-event";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { isMailDraft } from "@openbot/shared/tool-name";
@@ -72,7 +73,8 @@ import { queryClient } from "@/query-client";
 export function DecisionPaused({ request }: { request: WaitingRequest }) {
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {request.action.toolRef === MICROSOFT_EVENT
+      {request.action.toolRef === MICROSOFT_EVENT ||
+      isAgendaEvent(request.action.toolRef)
         ? t(
             "Hors ligne. Au retour du réseau, vérifiez votre agenda. Si votre décision est encore attendue, relisez l'événement et les éventuels invités avant de confirmer.",
             "You're offline. Check your calendar when you're back online. If a decision is still needed, review the event and any guests before confirming.",
@@ -311,7 +313,7 @@ export function ApprovalDetails({
         aria-label={
           isMailDraft(toolRef)
             ? t("Détails du brouillon", "Draft details")
-            : toolRef === MICROSOFT_EVENT
+            : toolRef === MICROSOFT_EVENT || isAgendaEvent(toolRef)
               ? t("Détails de l'événement", "What it would send")
               : t("Ce qui serait envoyé", "What it would send")
         }

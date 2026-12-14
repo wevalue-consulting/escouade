@@ -72,7 +72,7 @@ import {
   asText,
   doneByYou,
   forDisplay,
-  MICROSOFT_EVENT_TOOL,
+  isEventTool,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -625,8 +625,8 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   return {
     ...base,
     kind: "connector",
-    ...(name === MICROSOFT_EVENT_TOOL ? { eventCallId: step.toolCall.id } : {}),
-    ...(name === MICROSOFT_EVENT_TOOL && "output" in outcome
+    ...(isEventTool(name) ? { eventCallId: step.toolCall.id } : {}),
+    ...(isEventTool(name) && "output" in outcome
       ? { output: forDisplay(outcome.output), verbatim: true }
       : {}),
     ...(detail ? { detail } : {}),
