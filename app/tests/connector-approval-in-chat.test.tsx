@@ -2165,7 +2165,7 @@ for (const [scope, grouped, language] of [
     expect(card?.textContent).toContain(confirmed);
     expect(card?.textContent).toContain(
       language === "fr"
-        ? "Cette étape n’a envoyé aucun courriel."
+        ? "Cette étape n'a envoyé aucun courriel."
         : "No email was sent in this step.",
     );
     expect(card?.textContent).not.toMatch(
@@ -3148,7 +3148,7 @@ test("#1309, retrouver au clavier le brouillon refusé et celui enregistré à l
     "Messagerie · Brouillon enregistré",
   ]);
   expect(panneau.textContent).toContain(
-    "Cette étape n’a envoyé aucun courriel.",
+    "Cette étape n'a envoyé aucun courriel.",
   );
   expect(panneau.textContent).not.toMatch(/@|Contenu réservé|draftSaved/);
   const user = userEvent.setup({ document });

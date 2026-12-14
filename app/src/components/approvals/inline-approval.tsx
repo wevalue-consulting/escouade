@@ -322,7 +322,7 @@ export function draftReceipt(request: ApprovalRequest): {
       outcome: "saved",
       label: t("Brouillon enregistré", "Draft saved"),
       detail: t(
-        "Cette étape n’a envoyé aucun courriel.",
+        "Cette étape n'a envoyé aucun courriel.",
         "No email was sent in this step.",
       ),
       docsWarning,
