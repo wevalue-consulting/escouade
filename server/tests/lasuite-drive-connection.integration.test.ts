@@ -2,7 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
+import {
+  notDoneOnRecheck,
+  OUTCOME_UNKNOWN,
+} from "@openbot/shared/approval-outcomes";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
@@ -1323,5 +1326,274 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       );
       expect(deposes).toHaveLength(1);
     }
+  });
+});
+
+describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
+  /**
+   * Ce qu'un redémarrage relance : un service d'approbation, un magasin de connecteurs et un
+   * exécuteur neufs, sur la même base. Rien de la mémoire du processus d'avant ne passe.
+   */
+  const redemarrer = () => {
+    const serviceNeuf = createApprovalService(createApprovalStore(database));
+    const storeNeuf = createPluginStore({
+      brokerProvider: "composio",
+      database,
+      auditStore: createAuditStore(database),
+      credentials: createCredentialStore(database),
+      encryptionKey: ENCRYPTION_KEY,
+      policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+      approvalGate: (candidate) => serviceNeuf.gate(candidate),
+      exchangeRefreshToken: (input) => exchangeRefreshTokenOverHttp(input),
+    });
+    const callInNeuf = (actorId: string, continuation: ApprovalContinuation) =>
+      withApprovalContext(continuation, () =>
+        storeNeuf.callTool({
+          ref: `${serverId}/${continuation.toolName.split("__")[2] ?? ""}`,
+          args: continuation.args as Record<string, unknown>,
+          botId,
+          actorId,
+        }),
+      );
+    const executeNeuf = createApprovedActionExecutor({
+      sourceFor: async () => true,
+      gate: serviceNeuf.gate,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: (input) => storeNeuf.callTool(input),
+      credentialActorFor: async (id) => id,
+      spendOneTimeConsent: async () => undefined,
+      coordinationCall: async () => null,
+      answer: vendorAnswer,
+      privateShareToolRef: "bot/private_share",
+      refusalMarker: "Refused.",
+      personInitiator: { kind: "person" },
+    });
+    return {
+      service: serviceNeuf,
+      store: storeNeuf,
+      callIn: callInNeuf,
+      execute: executeNeuf,
+    };
+  };
+
+  /** Une demande de dépôt à la racine, validée « une fois », pas encore reprise. */
+  const valider = async (filename: string) => {
+    const args = { filename, content: `Relevé ${filename}.` };
+    const continuation = inConversation("upload_file", args);
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    await service.decide(aliceId, request.id, "allow_once");
+    validees.push(request.id);
+    return { args, continuation, request };
+  };
+
+  const deposes = (filename: string) =>
+    uploaded().filter((item) => item.title === filename);
+
+  test("arrêté après l'enregistrement du reçu, avant sa restitution : le processus neuf rend ce reçu, sans redéposer", async () => {
+    const { args, continuation, request } = await valider(
+      "redemarrage-avant-restitution.txt",
+    );
+    const storage = fake.storageRequests.length;
+    // Le premier processus dépose et enregistre le reçu, puis s'arrête avant de le rendre au fil.
+    const arret = await settled(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async () => {
+          throw new Error("Processus arrêté.");
+        },
+      }),
+    );
+    expect(arret.error).toBeInstanceOf(Error);
+    const enregistre = await approvals.get(aliceId, request.id);
+    expect(enregistre.status).toBe("consumed");
+    const recu = enregistre.result?.content ?? "";
+    const files = deposes(args.filename);
+    expect(files).toHaveLength(1);
+    expect(recu).toContain(`fileId: ${files[0]?.id}`);
+    const writes = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+
+    const neuf = redemarrer();
+    const rendus: string[] = [];
+    await neuf.service.resume(aliceId, request.id, {
+      validate: (action) =>
+        neuf.service.validateReentry(action, () => neuf.execute(action)),
+      execute: neuf.execute,
+      continue: async ({ result }) => {
+        rendus.push(result.content);
+      },
+    });
+    expect(rendus).toEqual([recu]);
+    expect((await approvals.get(aliceId, request.id)).status).toBe("completed");
+    // Le même appel, rejoué dans le processus neuf, retrouve le même reçu.
+    const replay = await neuf.callIn(aliceId, continuation);
+    expect(replay.isError).toBe(false);
+    expect(vendorAnswer(replay)).toBe(recu);
+    // Une reprise de plus ne rend rien de nouveau.
+    await neuf.service.resume(aliceId, request.id, {
+      validate: (action) =>
+        neuf.service.validateReentry(action, () => neuf.execute(action)),
+      execute: neuf.execute,
+      continue: async ({ result }) => {
+        rendus.push(result.content);
+      },
+    });
+    expect(rendus).toHaveLength(1);
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.tokenRequests).toHaveLength(tokens);
+    expect(fake.storageRequests).toHaveLength(storage + 1);
+    expect(deposes(args.filename)).toHaveLength(1);
+  });
+
+  test("arrêté entre l'écriture et l'enregistrement du reçu : issue inconnue, jamais de second dépôt", async () => {
+    const { args, continuation, request } = await valider(
+      "redemarrage-avant-recu.txt",
+    );
+    const storage = fake.storageRequests.length;
+    // Le premier processus dépose, puis ne rend plus la main : il s'est arrêté avant d'enregistrer.
+    let depose = false;
+    let liberer: () => void = () => undefined;
+    const fige = new Promise<void>((resolve) => {
+      liberer = resolve;
+    });
+    const premiers: string[] = [];
+    const premier = settled(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: async (action) => {
+          const output = await executeApproved(action);
+          depose = true;
+          await fige;
+          return output;
+        },
+        continue: async ({ result }) => {
+          premiers.push(result.content);
+        },
+      }),
+    );
+    for (let attente = 0; !depose && attente < 200; attente += 1)
+      await Bun.sleep(25);
+    expect(depose).toBe(true);
+    expect(deposes(args.filename)).toHaveLength(1);
+    const avant = await approvals.get(aliceId, request.id);
+    expect(avant.status).toBe("consumed");
+    expect(avant.result).toBeFalsy();
+    const writes = fake.requests.length;
+
+    const neuf = redemarrer();
+    try {
+      // Avant que la reprise ne passe : le rejeu ne redépose pas.
+      const tot = await settled(neuf.callIn(aliceId, continuation));
+      expect(tot.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      const rendus: string[] = [];
+      await neuf.service.resume(aliceId, request.id, {
+        validate: (action) =>
+          neuf.service.validateReentry(action, () => neuf.execute(action)),
+        execute: neuf.execute,
+        continue: async ({ result }) => {
+          rendus.push(result.content);
+        },
+      });
+      expect(rendus).toEqual([OUTCOME_UNKNOWN]);
+      const replay = await settled(neuf.callIn(aliceId, continuation));
+      expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect((replay.error as Error).message).toBe(OUTCOME_UNKNOWN);
+    } finally {
+      // Le premier processus, s'il revenait, n'écrase pas la réponse et ne reprend pas le fil.
+      liberer();
+      await premier;
+    }
+    expect(premiers).toEqual([]);
+    expect((await approvals.get(aliceId, request.id)).result).toMatchObject({
+      error: OUTCOME_UNKNOWN,
+    });
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.storageRequests).toHaveLength(storage + 1);
+    expect(deposes(args.filename)).toHaveLength(1);
+  });
+
+  test("après un redémarrage, le retrait d'accès arrête la restitution du reçu, sans requête à Fichiers", async () => {
+    const { args, continuation, request } = await valider(
+      "redemarrage-retrait.txt",
+    );
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async () => undefined,
+    });
+    const files = deposes(args.filename);
+    expect(files).toHaveLength(1);
+    const file = files[0];
+    if (!file) throw new Error("Fichier déposé absent.");
+    const writes = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    const storage = fake.storageRequests.length;
+    const neuf = redemarrer();
+
+    // Le droit du collègue IA retiré : refusé.
+    const ref = `${serverId}/upload_file`;
+    await neuf.store.revoke("mcp", ref, botId, aliceId);
+    try {
+      const denied = await settled(neuf.callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+    } finally {
+      await neuf.store.grant("mcp", ref, botId, aliceId);
+    }
+    // La connexion de la personne retirée : refusé, le reçu n'est pas rendu.
+    const active = (await vaultRowsOf(aliceId)).find((row) => !row.revokedAt);
+    if (!active) throw new Error("Connexion de test absente.");
+    await createCredentialStore(database).revoke(active.id);
+    try {
+      const denied = await settled(neuf.callIn(aliceId, continuation));
+      expect(denied.error).toBeInstanceOf(PluginRefusedError);
+      expect(String(denied.error)).toContain("reçu");
+    } finally {
+      await neuf.store.recordConnection({
+        serverId,
+        userId: aliceId,
+        refreshToken: fake.issueRefreshToken("alice"),
+        scope: "openid offline_access",
+      });
+    }
+    // Ni lecture, ni jeton, ni envoi pendant ces rejeux.
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.tokenRequests).toHaveLength(tokens);
+    expect(fake.storageRequests).toHaveLength(storage);
+
+    // L'accès retiré dans Fichiers : à la racine, le reçu atteste le dépôt initial sans
+    // interroger Fichiers (limite documentée) ; la lecture du fichier, elle, est refusée.
+    const readers = file.readers;
+    const editors = file.editors;
+    file.readers = [];
+    file.editors = [];
+    try {
+      const replay = await neuf.callIn(aliceId, continuation);
+      expect(replay.isError).toBe(false);
+      expect(replay.text).toContain(file.id);
+      expect(fake.requests).toHaveLength(writes);
+      const read = await neuf.store.callTool({
+        ref: `${serverId}/read_file`,
+        args: { fileId: file.id },
+        botId,
+        actorId: aliceId,
+      });
+      expect(read.isError).toBe(true);
+      expect(read.text).not.toContain(args.content);
+    } finally {
+      file.readers = readers;
+      file.editors = editors;
+    }
+    expect(fake.storageRequests).toHaveLength(storage);
+    expect(deposes(args.filename)).toHaveLength(1);
   });
 });

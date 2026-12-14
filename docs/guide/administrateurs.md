@@ -3857,10 +3857,14 @@ il n’y a pas de lecture automatique avant la carte. Si le nom doit être uniqu
 jusqu’au bout et suspendez le dépôt au moindre doute.
 
 **Après une interruption.** Si Escouade a enregistré le reçu du dépôt, la reprise du même appel
-peut le retrouver sans renvoyer le fichier. Au premier niveau, Escouade vérifie le droit du
-collègue IA et la connexion de la personne dans Escouade, sans interroger Fichiers. Le reçu
-atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
-dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
+peut le retrouver sans renvoyer le fichier, y compris quand le serveur a redémarré entre le dépôt
+et le retour du résultat au fil (#1085). Au premier niveau, Escouade vérifie le droit du
+collègue IA et la connexion de la personne dans Escouade, sans interroger Fichiers : si l'un des
+deux a été retiré, le reçu n'est pas rendu. Le reçu atteste le dépôt initial. Il ne garantit pas
+que le fichier est encore accessible. Si le serveur s'est arrêté après le dépôt, mais avant
+d'enregistrer le reçu, la reprise dit que l'action a commencé sans qu'on sache si elle a abouti,
+et ne la relance pas : le fichier peut déjà être dans Fichiers. Si l’issue du dépôt reste
+inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
 
 **Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
 que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
