@@ -959,7 +959,10 @@ lien vers la source. Les outils habituels sont alors disponibles. Si vous modifi
 la demande proposée, ils peuvent servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
-Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
+Vérifiez qui valide un extrait et qui peut le recevoir. Vérifiez aussi le motif donné
+à une proposition écartée : le brouillon peut présenter comme sa raison une remarque
+faite plus tôt. Avant toute diffusion, confirmez ou retirez un motif que la réunion
+n'a pas dit expressément. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
 Idriss doit vérifier les horaires de correspondance sans date fixée (`01:08`).
 Zoé peut recevoir un extrait après validation, mais le passage ne précise pas
 qui doit le valider (`01:36`).
