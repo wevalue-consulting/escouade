@@ -349,9 +349,13 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   `confirme`, `aucun` ou `inconnu`. Les adresses lues dans Docs ne sont ni gardées en base, ni
   inscrites au registre, ni rendues au navigateur : elles ne servent qu'à la comparaison, en mémoire.
   Cette lecture n'a pas de ligne au registre, comme celle de `users/me/` au retour d'un
-  consentement. « aucun » n'est rendu que si c'est sûr : lien restreint, et liste complète vue par
-  la propriétaire sans accès d'équipe, ou un seul accès sur le document et ses ancêtres, le sien.
-  Rien n'est bloqué : la personne décide sur la carte.
+  consentement. « aucun » se lit sur ce que Docs montre : lien restreint, et liste complète vue
+  par la propriétaire sans accès d'équipe, ou un seul accès sur le document et ses ancêtres, le
+  sien. Deux limites : une invitation Docs en attente (destinataire jamais connecté à Docs) n'est
+  pas un accès, et l'accès qu'ouvre sa première connexion peut rester invisible jusqu'à la fin du
+  cache du nombre d'accès de Docs (`DOCUMENT_NB_ACCESSES_CACHE_TIMEOUT`, 600 s par défaut). Une
+  réponse Outlook (`replyToMessageId`) ne part qu'à l'expéditeur du message d'origine : rien n'est
+  lu chez Docs, et la réponse dit `incomplet`. Rien n'est bloqué : la personne décide sur la carte.
 - **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341, #464)** : la personne se
   déconnecte elle-même, un administrateur révoque son jeton dans **Identifiants**, la retire
   d'Escouade, ou retire le connecteur. Escouade révoque d'abord le jeton de

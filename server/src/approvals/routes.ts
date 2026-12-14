@@ -88,12 +88,15 @@ export function createApprovalRoutes(
     const actorId = context.var.actor.id;
     const cible = await service.docsAVerifier(actorId, context.req.param("id"));
     if (!cible) return context.json({ destinataires: [], incomplet: false });
-    const lu = await accesDocs?.({
-      actorId,
-      documentIds: cible.documentIds,
-      adresses: cible.adresses,
-      signal: context.req.raw.signal,
-    });
+    // Sans adresse à comparer (une réponse Outlook), rien n'est lu chez Docs.
+    const lu = cible.adresses.length
+      ? await accesDocs?.({
+          actorId,
+          documentIds: cible.documentIds,
+          adresses: cible.adresses,
+          signal: context.req.raw.signal,
+        })
+      : undefined;
     return context.json({
       destinataires: cible.adresses.map((adresse) => ({
         adresse,

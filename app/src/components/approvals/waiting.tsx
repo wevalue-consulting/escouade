@@ -206,7 +206,7 @@ function motAcces(acces: "confirme" | "aucun" | "inconnu") {
   return acces === "confirme"
     ? t("peut ouvrir le document dans Docs", "can open the document in Docs")
     : acces === "aucun"
-      ? t("n'a pas accès dans Docs", "has no access in Docs")
+      ? t("aucun accès dans Docs", "no access in Docs")
       : t("accès inconnu", "access unknown");
 }
 
@@ -237,44 +237,58 @@ export function AccesDocsDestinataires({
       </p>
     );
   const { destinataires, incomplet } = lu.data;
-  if (!destinataires.length) return null;
+  // Une réponse Outlook n'a aucune adresse à comparer : seule la mention « pas vérifiés » reste.
+  if (!destinataires.length && !incomplet) return null;
   const sansAcces = destinataires.some(({ acces }) => acces === "aucun");
   return (
     <div className="space-y-1 text-sm">
-      <p>
-        {t(
-          "Accès dans Docs, lu à l'ouverture de la carte :",
-          "Access in Docs, read when this card opened:",
-        )}
-      </p>
-      <ul className="list-disc space-y-0.5 ps-5 [overflow-wrap:anywhere]">
-        {destinataires.map(({ adresse, acces }) => (
-          <li key={adresse}>
-            <bdi>{adresse}</bdi>
-            {t(" : ", ": ")}
-            {motAcces(acces)}
-          </li>
-        ))}
-      </ul>
+      {destinataires.length > 0 && (
+        <>
+          <p>
+            {t(
+              "Accès dans Docs, lu à l'ouverture de la carte :",
+              "Access in Docs, read when this card opened:",
+            )}
+          </p>
+          <ul className="list-disc space-y-0.5 ps-5 [overflow-wrap:anywhere]">
+            {destinataires.map(({ adresse, acces }) => (
+              <li key={adresse}>
+                <bdi>{adresse}</bdi>
+                {t(" : ", ": ")}
+                {motAcces(acces)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {incomplet && (
         <p>
-          {t(
-            "Certains destinataires ou documents n'ont pas été vérifiés. Vérifiez-les dans Docs.",
-            "Some recipients or documents were not checked. Check them in Docs.",
-          )}
+          {destinataires.length
+            ? t(
+                "Certains destinataires ou documents n'ont pas été vérifiés. Vérifiez-les dans Docs.",
+                "Some recipients or documents were not checked. Check them in Docs.",
+              )
+            : t(
+                "Les destinataires n'ont pas été vérifiés. Vérifiez leur accès dans Docs.",
+                "Recipients were not checked. Check their access in Docs.",
+              )}
         </p>
       )}
       {sansAcces && (
         <p className="font-medium">
           {brouillonEnregistre
             ? t(
-                "Un destinataire sans accès ne pourra pas ouvrir le lien. Partagez le document dans Docs avant d'envoyer le brouillon, ou retirez le lien.",
-                "A recipient without access will not be able to open the link. Share the document in Docs before sending the draft, or remove the link.",
+                "Sans accès dans Docs, un destinataire ne pourra pas ouvrir le lien. Partagez le document dans Docs avant d'envoyer le brouillon, ou retirez le lien.",
+                "Without access in Docs, a recipient will not be able to open the link. Share the document in Docs before sending the draft, or remove the link.",
               )
             : t(
-                "Un destinataire sans accès ne pourra pas ouvrir le lien. Refusez pour garder le document privé, ou partagez-le dans Docs avant de valider.",
-                "A recipient without access will not be able to open the link. Decline to keep the document private, or share it in Docs before approving.",
-              )}
+                "Sans accès dans Docs, un destinataire ne pourra pas ouvrir le lien. Refusez pour garder le document privé, ou partagez-le dans Docs avant de valider.",
+                "Without access in Docs, a recipient will not be able to open the link. Decline to keep the document private, or share it in Docs before approving.",
+              )}{" "}
+          {t(
+            "Une invitation envoyée depuis Docs ne compte qu'après la première connexion du destinataire à Docs.",
+            "An invitation sent from Docs only counts once the recipient first signs in to Docs.",
+          )}
         </p>
       )}
     </div>

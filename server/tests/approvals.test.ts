@@ -1820,6 +1820,13 @@ test("#1151 · l'accès des destinataires aux documents Docs cités, sur la seul
   });
   const reponse = await open("microsoft-365/create_draft", {
     replyToMessageId: "AB12",
+    to: ["ines@atlas.test"],
+    cc: ["zoe@atlas.test"],
+    body: corps,
+  });
+  const neuf = await open("microsoft-365/create_draft", {
+    replyToMessageId: null,
+    to: ["ines@atlas.test"],
     body: corps,
   });
   const lus: unknown[] = [];
@@ -1878,8 +1885,25 @@ test("#1151 · l'accès des destinataires aux documents Docs cités, sur la seul
       { acces: "inconnu" },
     ],
   });
-  // Une réponse Outlook va aussi à un expéditeur que les arguments ne nomment pas.
-  expect(await service.docsAVerifier("owner", reponse.id)).toBeNull();
+  /*
+   * Une réponse Outlook ne part qu'à l'expéditeur du message d'origine (`createReply` ignore `to`
+   * et `cc`) : aucune adresse n'est comparée, rien n'est lu chez Docs (`lus` reste à un appel), et
+   * la carte dit que les destinataires n'ont pas été vérifiés.
+   */
+  expect(
+    await (await lu().request(`/${reponse.id}/acces-docs`)).json(),
+  ).toEqual({ destinataires: [], incomplet: true });
+  expect(await service.docsAVerifier("owner", reponse.id)).toEqual({
+    documentIds: [premier, second],
+    adresses: [],
+    incomplet: true,
+  });
+  // `replyToMessageId: null` est un message neuf, comme pour le connecteur.
+  expect(await service.docsAVerifier("owner", neuf.id)).toEqual({
+    documentIds: [premier, second],
+    adresses: ["ines@atlas.test"],
+    incomplet: false,
+  });
   expect(await service.docsAVerifier("owner", sansLien.id)).toBeNull();
   expect(
     (await lu("intruder").request(`/${brouillon.id}/acces-docs`)).status,

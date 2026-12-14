@@ -924,18 +924,23 @@ export function createApprovalService(
       )
         return null;
       const documentIds = documentsCites(action, options.docsOrigin);
-      const adresses = destinatairesDe(action);
-      if (!documentIds.length || !adresses.length) return null;
+      if (!documentIds.length) return null;
+      /*
+       * Une réponse Outlook ne part qu'à l'expéditeur du message d'origine : `createReply` ne lit
+       * ni `to` ni `cc`, et les arguments ne nomment pas cet expéditeur. Rien à comparer : la carte
+       * dit que les destinataires n'ont pas été vérifiés.
+       */
+      const reponse = estUneReponse(action);
+      const adresses = reponse ? [] : destinatairesDe(action);
+      if (!reponse && !adresses.length) return null;
       return {
         documentIds: documentIds.slice(0, MAX_DOCUMENTS_VERIFIES),
         adresses: adresses.slice(0, MAX_DESTINATAIRES_VERIFIES),
         // Ce qui n'a pas été lu reste à vérifier à la main : la carte le dit.
         incomplet:
+          reponse ||
           documentIds.length > MAX_DOCUMENTS_VERIFIES ||
-          adresses.length > MAX_DESTINATAIRES_VERIFIES ||
-          (typeof action.args === "object" &&
-            action.args !== null &&
-            Object.hasOwn(action.args, "replyToMessageId")),
+          adresses.length > MAX_DESTINATAIRES_VERIFIES,
       };
     },
     async inbox(ownerUserId: string) {
@@ -1469,9 +1474,19 @@ function documentsCites(action: ApprovalAction, origin: string | undefined) {
 }
 
 /**
+ * #1151 : une réponse Outlook, à la même condition que le connecteur (`microsoft-graph.ts`) :
+ * `replyToMessageId` présent et non nul. `null` est un message neuf.
+ */
+function estUneReponse(action: ApprovalAction) {
+  const reponseA = (action.args as { replyToMessageId?: unknown } | null)
+    ?.replyToMessageId;
+  return reponseA !== undefined && reponseA !== null;
+}
+
+/**
  * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans
- * doublon. Une réponse Outlook (`replyToMessageId`) va aussi à l'expéditeur du message d'origine,
- * que les arguments ne nomment pas : la carte le dit à part.
+ * doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message d'origine
+ * ({@link estUneReponse}).
  */
 function destinatairesDe(action: ApprovalAction) {
   const args = (action.args ?? {}) as { to?: unknown; cc?: unknown };

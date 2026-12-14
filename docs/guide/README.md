@@ -46,15 +46,18 @@ vers un document de votre instance Docs. Escouade n’ouvre pas le lien pour ce 
 indirect peut passer inaperçu et une règle peut permettre de créer un brouillon sans carte.
 
 Sous ce rappel, la carte dit ce que Docs indique pour chaque destinataire, lu avec votre compte
-Docs à l’ouverture de la carte : **peut ouvrir le document dans Docs**, **n’a pas accès dans
+Docs à l’ouverture de la carte : **peut ouvrir le document dans Docs**, **aucun accès dans
 Docs** ou **accès inconnu**. Un accès inconnu ne bloque rien : vérifiez-le dans Docs. Si un
-destinataire n’a pas accès, refusez pour garder le document privé, ou partagez-le dans Docs avant
-de valider. Escouade ne modifie jamais les accès du document. Pour un document partagé, la
+destinataire n’a aucun accès, refusez pour garder le document privé, ou partagez-le dans Docs
+avant de valider. Une invitation envoyée depuis Docs à une personne qui ne s’y est jamais
+connectée ne devient un accès qu’à sa première connexion, et la carte peut mettre quelques
+minutes à le voir. Escouade ne modifie jamais les accès du document. Pour un document partagé, la
 vérification nominative demande que l’exploitant de Docs ouvre la liste des accès à Escouade
 ([Docs](administrateurs.md)) ; sans elle, Escouade ne sait conclure que pour un document public
-ou que personne d’autre que vous ne peut ouvrir. Une réponse Outlook va aussi à l’expéditeur du
-message d’origine, que la carte ne vérifie pas. Au-delà de cinq documents ou de vingt
-destinataires, la carte dit que la vérification est partielle.
+ou que personne d’autre que vous ne peut ouvrir. Une réponse Outlook ne part qu’à l’expéditeur du
+message d’origine : la carte ne la vérifie pas, et dit que les destinataires n’ont pas été
+vérifiés. Au-delà de cinq documents ou de vingt destinataires, la carte dit que la vérification
+est partielle.
 
 Après l’enregistrement du brouillon, le rappel reste visible dans votre fil, même si les
 détails sont repliés, tant que la demande figure parmi vos 100 dernières demandes de validation.
