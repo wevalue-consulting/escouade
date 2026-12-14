@@ -15,6 +15,9 @@
  * groupe et non ses valeurs non vides, ne laisse pas rejouer un 429, et cherche chez les producteurs
  * « service public » par défaut.
  *
+ * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
+ * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -200,6 +203,54 @@ const MUTANTS: Mutant[] = [
     from: "                    components={replyMarkdownComponents}\n",
     to: "                    components={markdownComponents}\n",
     suites: [ECRAN],
+  },
+  {
+    name: "un fichier se lit sur un autre hôte que celui des fichiers",
+    group: "fichiers",
+    file: OUTILS,
+    from: "    lue.origin !== hotes.fichiers ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier se lit hors de /resources/",
+    group: "fichiers",
+    file: OUTILS,
+    from: '    !lue.pathname.startsWith("/resources/")\n',
+    to: "    false\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la requête et le fragment de l'adresse d'une fiche partent",
+    group: "fichiers",
+    file: OUTILS,
+    from: "  return new URL(lue.pathname, hotes.fichiers);\n",
+    to: "  return lue;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un lien vers un autre site est suivi comme un fichier hébergé",
+    group: "fichiers",
+    file: OUTILS,
+    from: '  if (f.hebergement !== "file")\n',
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier annoncé au-delà de 2 Mo est téléchargé",
+    group: "fichiers",
+    file: OUTILS,
+    from: "  if (f.taille !== undefined && f.taille > MAX_OCTETS)\n",
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la lecture des octets accepte une autre origine",
+    group: "fichiers",
+    file: ACCES,
+    from: "    !ORIGINES_DES_FICHIERS.includes(adresse.origin) ||\n",
+    to: "",
+    suites: [APPLICATION],
   },
 ];
 

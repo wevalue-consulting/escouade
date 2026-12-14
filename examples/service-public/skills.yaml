@@ -326,8 +326,9 @@ skills:
       Un chiffre qu'une donnée publique peut donner (une population, un budget, un nombre
       d'établissements, une subvention, un taux) se cherche avec les outils des données ouvertes
       avant de répondre : search_datasets sur le sujet, get_dataset pour choisir le fichier,
-      describe_table pour le nom exact des colonnes, puis query_table ou count_table. Ne donne
-      jamais un tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne trouve
+      describe_table pour le nom exact des colonnes, puis query_table ou count_table ; read_file
+      pour un fichier qui n'est pas un tableau (un PDF, un document, un JSON). Ne donne jamais un
+      tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne trouve
       rien, dis-le et dis ce que tu as cherché.
 
       Cherche des catégories et des sujets, jamais une personne nommée, une adresse ou un dossier :
@@ -346,3 +347,4 @@ skills:
       - donnees-ouvertes/describe_table
       - donnees-ouvertes/query_table
       - donnees-ouvertes/count_table
+      - donnees-ouvertes/read_file

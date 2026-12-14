@@ -875,6 +875,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "query_table",
       "describe_table",
       "count_table",
+      "read_file",
     ]),
     docsUrl: "https://guides.data.gouv.fr/",
   },

@@ -4790,9 +4790,9 @@ applications branchées par la personne elle-même. Ce que voit l'agent : le gui
 
 ### L'application « Données ouvertes »
 
-**Disponible** (#874, spec 29 §1 à §3). **Administration → Applications**, ajout de **Données
+**Disponible** (#874, #877, spec 29 §1 à §3). **Administration → Applications**, ajout de **Données
 ouvertes** (sans adresse ni clé), puis accordez ses outils sur la page du collègue IA (Veille ou
-Documentation, par exemple). Ses sept outils sont des lectures : le collègue IA s'en sert sans carte
+Documentation, par exemple). Ses huit outils sont des lectures : le collègue IA s'en sert sans carte
 de validation, même sous la Vigilance renforcée.
 
 | Outil | Ce qu'il fait |
@@ -4804,16 +4804,21 @@ de validation, même sous la Vigilance renforcée.
 | `query_table` | Lire un tableau : filtres, tri, colonnes, 50 lignes par page, et le nombre de lignes retenues. |
 | `describe_table` | Décrire un tableau : ses colonnes, leur type, quelques valeurs fréquentes, son nombre de lignes. |
 | `count_table` | Compter, sommer, faire une moyenne, un minimum ou un maximum, par groupe et après filtres. |
+| `read_file` | Lire un fichier que data.gouv.fr héberge et qui n'est pas un tableau (#877) : un PDF page par page, un document ou un classeur (Word, Excel, OpenDocument), un texte (JSON, CSV, XML…), ou les noms des fichiers d'une archive ZIP, jamais décompressée. 2 Mo au plus. |
 
 Ce qu'il faut savoir :
 
-- **Ce qui part**, du serveur d'Escouade vers `www.data.gouv.fr` (le catalogue) et
-  `tabular-api.data.gouv.fr` (l'API tabulaire), et vers aucun autre hôte : des lectures (GET), avec
-  les mots de recherche, les filtres et les identifiants de jeux et de fichiers, sans clé ni rien de
-  la personne. Les deux adresses sont écrites dans le code : aucune ne vient du modèle ni d'une
-  réponse, et une redirection n'est pas suivie. Le détail est dans le guide du RSSI, ligne
+- **Ce qui part**, du serveur d'Escouade vers `www.data.gouv.fr` (le catalogue),
+  `tabular-api.data.gouv.fr` (l'API tabulaire) et `static.data.gouv.fr` (les fichiers hébergés,
+  #877), et vers aucun autre hôte : des lectures (GET), avec les mots de recherche, les filtres et
+  les identifiants de jeux et de fichiers, sans clé ni rien de la personne. Les trois hôtes sont
+  écrits dans le code et aucune adresse ne vient du modèle. Celle d'un fichier hébergé vient de sa
+  fiche : `read_file` ne la prend que sur `static.data.gouv.fr`, en https, sous `/resources/`, sans
+  sa requête ; un fichier qui n'est qu'un lien vers un autre site n'est jamais appelé. Une
+  redirection n'est pas suivie. Le détail est dans le guide du RSSI, ligne
   « Données ouvertes de l'État, par l'application ».
-- **Les bornes** : 15 secondes et 2 Mo par requête ; 10 requêtes par seconde vers data.gouv.fr pour
+- **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est
+  pas lu, le collègue IA donne le lien de la page du jeu) ; 10 requêtes par seconde vers data.gouv.fr pour
   tout le serveur, dont 2 pour les calculs, comptées par processus. Si data.gouv.fr limite les appels
   (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
 - **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
@@ -4824,9 +4829,13 @@ Ce qu'il faut savoir :
   à la page du jeu sur data.gouv.fr.
 - **Le registre** garde chaque appel : l'outil, les jeux, le fichier, le nombre de lignes rendues.
   Jamais les mots de recherche, les filtres ni le contenu rendu.
+- **Les fichiers lus** (#877) passent par le lecteur des pièces jointes, isolé dans un processus à
+  part : un PDF scanné, sans texte, n'est pas lu (l'OCR n'est pas appelé), ni un document protégé
+  par un mot de passe ou dans un ancien format (.doc, .xls). Une coupe est dite dans le texte, avant
+  la référence, pour que la mention « Lu à la source » reste posée.
 - **Pour un essai**, `DONNEES_OUVERTES_ENVIRONNEMENT=demo` fait appeler les hôtes d'essai de l'équipe
-  de data.gouv.fr (`demo.data.gouv.fr` et `tabular-api.preprod.data.gouv.fr`), qui n'ont pas les mêmes
-  données. Toute autre valeur, ou rien : la production.
+  de data.gouv.fr (`demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr` et
+  `demo-static.data.gouv.fr`), qui n'ont pas les mêmes données. Toute autre valeur, ou rien : la production.
 - **La mention « Lu à la source »**, sur la page d'une conversation, marque chaque lien de la réponse
   vers un jeu ou une API que l'application a rendu dans ce fil (#874). Escouade la pose en comparant
   l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
@@ -4836,8 +4845,7 @@ Ce qu'il faut savoir :
   qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
   [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
   accordez-les sur leur page.
-- **Ce qui manque encore** : la lecture des fichiers hors tableau, PDF, JSON ou ZIP (#877), l'appel
-  des API ouvertes de l'État (#876).
+- **Ce qui manque encore** : l'appel des API ouvertes de l'État (#876).
 
 ### Le serveur MCP de data.gouv.fr
 

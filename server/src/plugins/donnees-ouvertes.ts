@@ -32,8 +32,26 @@ import {
   ligneDesSourcesLues,
   type SourceLue,
 } from "@openbot/shared/sources-lues";
+import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
-import { cleanText } from "../documents/pdf-text";
+import {
+  claimsToBeOffice,
+  extractOfficeText,
+  officeCutNote,
+  officeFileRefusal,
+} from "../documents/office-text";
+import {
+  cleanText,
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+} from "../documents/pdf-text";
+import {
+  hasCompoundFileSignature,
+  hasZipSignature,
+  openZip,
+  ZipRefusal,
+} from "../documents/zip-archive";
 import { avecArret } from "./arret-des-appels";
 import {
   CALCULS_PAR_SECONDE,
@@ -41,8 +59,11 @@ import {
   hotesDonneesOuvertes,
   type Lecture,
   lireJson,
+  lireOctets,
+  MAX_OCTETS,
 } from "./donnees-ouvertes-acces";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import { decodeTextFile } from "./text-lines";
 
 /** Le nom qui figure dans les phrases d'un appel arrêté. */
 const FOURNISSEUR = "data.gouv.fr";
@@ -55,6 +76,7 @@ export const OUTILS_DONNEES_OUVERTES = Object.freeze({
   lireTableau: "query_table",
   decrireTableau: "describe_table",
   compterTableau: "count_table",
+  lireFichier: "read_file",
 } as const);
 
 /** Jeux, producteurs ou API par page de recherche. */
@@ -296,6 +318,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           items: filtreSchema,
         },
       },
+      required: ["resource"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.lireFichier,
+    description:
+      "Read a file hosted by data.gouv.fr that query_table cannot query: a PDF (text, page by page), a Word, Excel or OpenDocument file, a text file (JSON, CSV, XML…), or a ZIP archive (its file names only, never unpacked). Files of 2 MB at most; a link to another site is not followed. Returns the text and the reference to cite.",
+    inputSchema: {
+      type: "object",
+      properties: { resource: RESOURCE },
       required: ["resource"],
       additionalProperties: false,
     },
@@ -580,6 +613,14 @@ type Fichier = {
   miseAJour?: string;
   tableau: boolean;
   jeu: FicheJeu;
+  /** Escouade (#877) : `file` pour un fichier que data.gouv.fr héberge, `remote` pour un lien. */
+  hebergement?: string;
+  /** L'adresse du fichier, telle que sa fiche la donne : jamais appelée sans vérification. */
+  adresse?: string;
+  /** Le type annoncé par la fiche. */
+  mime?: string;
+  /** La taille annoncée par la fiche, en octets. */
+  taille?: number;
 };
 
 const FICHES_EN_MEMOIRE_MS = 10 * 60_000;
@@ -669,6 +710,18 @@ async function fichier(
   const titre = ligne(ressource.title, 200);
   const format = ligne(ressource.format, 20);
   const miseAJour = dateEnFrancais(ressource.last_modified);
+  const hebergement = ligne(ressource.filetype, 20);
+  const adresse =
+    typeof ressource.url === "string" && ressource.url.length <= 2_000
+      ? ressource.url
+      : undefined;
+  const mime = ligne(ressource.mime, 100);
+  const tailleAnnoncee =
+    typeof ressource.filesize === "number" &&
+    Number.isFinite(ressource.filesize) &&
+    ressource.filesize >= 0
+      ? ressource.filesize
+      : undefined;
   const lu2: Fichier = {
     rid,
     ...(titre ? { titre } : {}),
@@ -676,6 +729,10 @@ async function fichier(
     ...(miseAJour ? { miseAJour } : {}),
     tableau: estUnTableau(ressource),
     jeu,
+    ...(hebergement ? { hebergement } : {}),
+    ...(adresse ? { adresse } : {}),
+    ...(mime ? { mime } : {}),
+    ...(tailleAnnoncee !== undefined ? { taille: tailleAnnoncee } : {}),
   };
   garder(cle, lu2);
   return lu2;
@@ -684,7 +741,7 @@ async function fichier(
 /** Le refus d'un fichier que l'API tabulaire ne couvre pas, avec son lien. */
 function pasUnTableau(f: Fichier): McpCallResult {
   return echec(
-    `Le fichier « ${f.titre ?? f.rid} »${f.format ? ` (${f.format})` : ""} ne s'interroge pas comme un tableau : data.gouv.fr ne le couvre pas par son API tabulaire (trop grand, ou pas un tableau : PDF, JSON, ZIP…). Il se consulte sur la page du jeu, ${f.jeu.lien}.`,
+    `Le fichier « ${f.titre ?? f.rid} »${f.format ? ` (${f.format})` : ""} ne s'interroge pas comme un tableau : data.gouv.fr ne le couvre pas par son API tabulaire (trop grand, ou pas un tableau : PDF, JSON, ZIP…). read_file le lit s'il est hébergé par data.gouv.fr et fait 2 Mo au plus ; sinon, il se consulte sur la page du jeu, ${f.jeu.lien}.`,
     { dataset: f.jeu.id, resource: f.rid },
   );
 }
@@ -1600,12 +1657,241 @@ async function compterTableau(
   );
 }
 
+// --- Les fichiers hors tableau (#877, spec 29 §3) -----------------------------------------------
+
+/** Les formats lus comme du texte : leurs octets doivent en être, sans octet nul. */
+const FORMATS_TEXTE: ReadonlySet<string> = new Set([
+  "json",
+  "geojson",
+  "jsonld",
+  "ndjson",
+  "csv",
+  "tsv",
+  "txt",
+  "xml",
+  "md",
+  "yaml",
+  "yml",
+]);
+
+/** Les types annoncés lus comme du texte. */
+const MIME_TEXTE =
+  /^(?:text\/(?:plain|csv|tab-separated-values|markdown|xml)|application\/(?:json|geo\+json|ld\+json|x-ndjson|xml|yaml|x-yaml))$/;
+
+/** Ce que read_file rend du texte d'un fichier, au plus : la référence et la partie structurée suivent. */
+const TEXTE_DU_FICHIER_MAX = MAX_RESULT_CHARS - 4_000;
+
+/** Les entrées d'une archive ZIP au plus, et celles dont le nom est rendu. */
+const ZIP_ENTREES_MAX = 10_000;
+const ZIP_NOMS_RENDUS = 100;
+
+/**
+ * L'adresse d'un fichier hébergé, reprise sur l'hôte des fichiers de ce déploiement : https, sans
+ * identifiants, sous `/resources/`, sans requête ni fragment. Null pour toute autre adresse, que la
+ * fiche ait été écrite par erreur ou par malveillance.
+ */
+function adresseDuFichier(
+  hotes: HotesDonneesOuvertes,
+  brute: string | undefined,
+): URL | null {
+  if (!brute) return null;
+  let lue: URL;
+  try {
+    lue = new URL(brute);
+  } catch {
+    return null;
+  }
+  if (
+    lue.protocol !== "https:" ||
+    lue.origin !== hotes.fichiers ||
+    lue.username ||
+    lue.password ||
+    !lue.pathname.startsWith("/resources/")
+  )
+    return null;
+  return new URL(lue.pathname, hotes.fichiers);
+}
+
+/** Le nom du fichier pour une phrase, et l'extension qui le classe. */
+function nomDuFichier(f: Fichier): string {
+  return f.titre ?? f.rid;
+}
+
+/** Le texte d'un fichier, ou la phrase qui dit pourquoi il n'a pas été lu. */
+async function texteDuFichier(
+  f: Fichier,
+  octets: Uint8Array,
+  lecteur: string | undefined,
+): Promise<{ ok: true; lignes: string[] } | { ok: false; raison: string }> {
+  const nom = nomDuFichier(f);
+  const format = f.format?.toLowerCase();
+  if (hasPdfSignature(octets)) {
+    const lu = await extractPdfText(octets, {
+      maxCharacters: TEXTE_DU_FICHIER_MAX,
+      ...(lecteur ? { reader: lecteur } : {}),
+    });
+    if (!lu.ok) return { ok: false, raison: pdfFileRefusal(lu.reason, nom) };
+    const { text, pages } = lu.value;
+    const note = pdfCutNote(lu.value, {
+      maxCharacters: TEXTE_DU_FICHIER_MAX,
+    });
+    return {
+      ok: true,
+      lignes: [
+        `(PDF, ${pages} page${pages > 1 ? "s" : ""})`,
+        "",
+        text,
+        ...(note ? ["", note] : []),
+      ],
+    };
+  }
+  if (hasCompoundFileSignature(octets))
+    return { ok: false, raison: officeFileRefusal("legacy", nom) };
+  if (hasZipSignature(octets)) {
+    if (claimsToBeOffice(f.mime, `fichier.${format ?? ""}`)) {
+      const lu = await extractOfficeText(octets, {
+        maxCharacters: TEXTE_DU_FICHIER_MAX,
+        ...(lecteur ? { reader: lecteur } : {}),
+      });
+      if (!lu.ok)
+        return { ok: false, raison: officeFileRefusal(lu.reason, nom) };
+      const note = officeCutNote(lu.value, {
+        maxCharacters: TEXTE_DU_FICHIER_MAX,
+      });
+      return {
+        ok: true,
+        lignes: [lu.value.text, ...(note ? ["", note] : [])],
+      };
+    }
+    // Une archive n'est pas décompressée : comme une pièce jointe, qu'Escouade ne lit pas, elle est
+    // seulement décrite, par les noms de son répertoire central.
+    let noms: readonly string[];
+    try {
+      noms = openZip(octets, {
+        maxEntries: ZIP_ENTREES_MAX,
+        maxEntryBytes: 0,
+        maxTotalBytes: 0,
+      }).names;
+    } catch (error) {
+      return {
+        ok: false,
+        raison:
+          error instanceof ZipRefusal && error.reason === "encrypted"
+            ? `L'archive « ${nom} » est chiffrée : rien n'en a été lu.`
+            : error instanceof ZipRefusal && error.reason === "too-large"
+              ? `L'archive « ${nom} » compte plus de ${ENTIER.format(ZIP_ENTREES_MAX)} fichiers : rien n'en a été lu.`
+              : `L'archive « ${nom} » est endommagée ou mal formée : rien n'en a été lu.`,
+      };
+    }
+    const rendus = noms
+      .slice(0, ZIP_NOMS_RENDUS)
+      .map((n) => `- ${ligne(n, 200) ?? "(nom illisible)"}`);
+    const reste = noms.length - rendus.length;
+    return {
+      ok: true,
+      lignes: [
+        `(Archive ZIP de ${ENTIER.format(noms.length)} fichier${noms.length > 1 ? "s" : ""}. Escouade ne la décompresse pas : voici les noms qu'elle contient.)`,
+        "",
+        ...rendus,
+        ...(reste > 0 ? [`… et ${ENTIER.format(reste)} autres.`] : []),
+      ],
+    };
+  }
+  const enTexte =
+    (format !== undefined && FORMATS_TEXTE.has(format)) ||
+    MIME_TEXTE.test((f.mime ?? "").toLowerCase());
+  if (!enTexte || octets.includes(0))
+    return {
+      ok: false,
+      raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document ou un classeur (.docx, .odt, .xlsx, .ods), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
+    };
+  const decode = decodeTextFile(octets);
+  if (decode.kind === "legacy-office")
+    return { ok: false, raison: officeFileRefusal("legacy", nom) };
+  const texte = cleanText(decode.text);
+  const coupe = texte.length > TEXTE_DU_FICHIER_MAX;
+  return {
+    ok: true,
+    lignes: [
+      coupe ? cutAtCodeUnits(texte, TEXTE_DU_FICHIER_MAX) : texte,
+      ...(coupe
+        ? [
+            "",
+            `[Fichier coupé : limite de ${ENTIER.format(TEXTE_DU_FICHIER_MAX)} caractères atteinte. La suite n'a pas été lue.]`,
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * read_file : un fichier que data.gouv.fr héberge et que l'API tabulaire ne couvre pas (PDF,
+ * document, JSON, ZIP…), lu comme une pièce jointe, sous les bornes du §1 : 2 Mo, 15 s.
+ */
+async function lireFichier(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+  lecteur?: string,
+): Promise<McpCallResult> {
+  const rid =
+    typeof args.resource === "string" ? args.resource.trim().toLowerCase() : "";
+  if (!RID.test(rid))
+    return echec(
+      "resource est l'identifiant d'un fichier (rid), que get_dataset liste : rien n'est parti.",
+    );
+  const f = await fichier(hotes, rid, arret);
+  if (estUneLecture(f))
+    return f.ok
+      ? echec("Le fichier ne se lit pas.")
+      : echecDeLecture(f, { resource: rid });
+  const ids = { dataset: f.jeu.id, resource: f.rid };
+  const nom = nomDuFichier(f);
+  if (f.tableau)
+    return echec(
+      `Le fichier « ${nom} » est un tableau : l'interroger avec describe_table puis query_table.`,
+      ids,
+    );
+  if (f.hebergement !== "file")
+    return echec(
+      `Le fichier « ${nom} » n'est pas hébergé par data.gouv.fr : c'est un lien vers un autre site, qu'Escouade n'appelle pas. Il se consulte depuis la page du jeu, ${f.jeu.lien}.`,
+      ids,
+    );
+  if (f.taille !== undefined && f.taille > MAX_OCTETS)
+    return echec(
+      `Le fichier « ${nom} » fait ${taille(f.taille) ?? "plus de 2 Mo"} : au-delà de 2 Mo, il n'est pas lu. Il se consulte sur la page du jeu, ${f.jeu.lien}.`,
+      ids,
+    );
+  const adresse = adresseDuFichier(hotes, f.adresse);
+  if (!adresse)
+    return echec(
+      `L'adresse du fichier « ${nom} » n'est pas sur l'hôte des fichiers de data.gouv.fr : rien n'est parti. Il se consulte depuis la page du jeu, ${f.jeu.lien}.`,
+      ids,
+    );
+  const lu = await lireOctets(adresse, { arret });
+  if (!lu.ok) return echecDeLecture(lu, ids);
+  const texte = await texteDuFichier(f, lu.octets, lecteur);
+  if (!texte.ok) return echec(texte.raison, ids);
+  const tailleLue = taille(lu.octets.byteLength);
+  return rendu(
+    [
+      `Fichier « ${nom} »${f.format ? ` (${f.format}${tailleLue ? `, ${tailleLue}` : ""})` : ""}, du jeu « ${f.jeu.titre} »`,
+      ...texte.lignes,
+    ],
+    reference(f.jeu, f),
+    ids,
+    [sourceDuJeu(f.jeu, f)],
+  );
+}
+
 // --- L'appel ------------------------------------------------------------------------------------
 
 type Connection = {
   url: string;
   /** L'arrêt du tour (`arret-des-appels.ts`). */
   signal?: AbortSignal;
+  /** La personne de l'appel : la voie de ses lectures de PDF et de documents (#877). */
+  actorId?: string;
 };
 
 const OUTILS: Readonly<
@@ -1615,6 +1901,7 @@ const OUTILS: Readonly<
       hotes: HotesDonneesOuvertes,
       args: Record<string, unknown>,
       arret: AbortSignal | undefined,
+      lecteur?: string,
     ) => Promise<McpCallResult>
   >
 > = Object.freeze({
@@ -1623,6 +1910,7 @@ const OUTILS: Readonly<
   [OUTILS_DONNEES_OUVERTES.chercherProducteurs]: chercherProducteurs,
   [OUTILS_DONNEES_OUVERTES.chercherApi]: chercherApi,
   [OUTILS_DONNEES_OUVERTES.lireTableau]: lireTableau,
+  [OUTILS_DONNEES_OUVERTES.lireFichier]: lireFichier,
   [OUTILS_DONNEES_OUVERTES.decrireTableau]: decrireTableau,
   [OUTILS_DONNEES_OUVERTES.compterTableau]: compterTableau,
 });
@@ -1644,6 +1932,6 @@ export async function callTool(
   if (!outil) return echec(`Données ouvertes n'a pas d'outil ${toolName}.`);
   const hotes = hotesDonneesOuvertes();
   return await avecArret(connection.signal, FOURNISSEUR, true, () =>
-    outil(hotes, args ?? {}, connection.signal),
+    outil(hotes, args ?? {}, connection.signal, connection.actorId),
   );
 }

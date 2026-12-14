@@ -45,12 +45,15 @@ import {
 import {
   APPELS_PAR_SECONDE,
   lireJson,
+  lireOctets,
   MAX_OCTETS,
   oublierLesAppels,
   prendreUnePlace,
 } from "../src/plugins/donnees-ouvertes-acces";
 import { vendorAnswer } from "../src/plugins/tools";
 import { applySovereignDefaults } from "../src/sovereign-defaults";
+import { docx, zip } from "./fixtures/office";
+import { pdfFixtures } from "./fixtures/pdf";
 
 // --- Les réponses enregistrées ------------------------------------------------------------------
 
@@ -165,6 +168,10 @@ let donnees: (adresse: URL) => Response;
 let envoyes: URL[] = [];
 let methodes: string[] = [];
 let avantChaqueReponse: () => void = () => {};
+/** #877 : des fiches de fichiers en plus, par rid, et ce que rend l'hôte des fichiers. */
+let fichesEnPlus: Record<string, Record<string, unknown>> = {};
+let statique: (adresse: URL) => Response = () =>
+  new Response("404", { status: 404 });
 const vraiFetch = globalThis.fetch;
 
 function repondre(adresse: URL): Response {
@@ -187,6 +194,11 @@ function repondre(adresse: URL): Response {
       return json({ resource: FICHIER_CSV, dataset_id: ID_JEU });
     if (chemin === `/api/2/datasets/resources/${RID_PDF}/`)
       return json({ resource: FICHIER_PDF, dataset_id: ID_JEU });
+    const enPlus = /^\/api\/2\/datasets\/resources\/([0-9a-f-]{36})\/$/.exec(
+      chemin,
+    )?.[1];
+    if (enPlus && fichesEnPlus[enPlus])
+      return json({ resource: fichesEnPlus[enPlus], dataset_id: ID_JEU });
     if (chemin === "/api/2/organizations/search/")
       return json({
         total: 1,
@@ -238,6 +250,13 @@ function repondre(adresse: URL): Response {
     if (chemin === `/api/resources/${RID_CSV}/data/`) return donnees(adresse);
     return new Response("404: Not Found", { status: 404 });
   }
+  if (
+    [
+      "https://static.data.gouv.fr",
+      "https://demo-static.data.gouv.fr",
+    ].includes(adresse.origin)
+  )
+    return statique(adresse);
   return new Response("inattendu", { status: 500 });
 }
 
@@ -245,6 +264,8 @@ beforeEach(() => {
   envoyes = [];
   methodes = [];
   avantChaqueReponse = () => {};
+  fichesEnPlus = {};
+  statique = () => new Response("404", { status: 404 });
   donnees = () =>
     json({
       data: LIGNES,
@@ -288,12 +309,12 @@ const appel = (
 // --- Les outils ---------------------------------------------------------------------------------
 
 describe("la liste des outils", () => {
-  test("sept outils, ceux que l'entrée du catalogue nomme en lecture", async () => {
+  test("huit outils, ceux que l'entrée du catalogue nomme en lecture", async () => {
     const noms = (await listTools()).map((tool) => tool.name).sort();
     expect(noms).toEqual(
       [...(catalogueEntry("donnees-ouvertes")?.readTools ?? [])].sort(),
     );
-    expect(noms.length).toBe(7);
+    expect(noms.length).toBe(8);
   });
 });
 
@@ -902,13 +923,257 @@ describe("l'entrée du catalogue", () => {
     expect(closedEntryRefusal(entry, ouvert)).toBeNull();
   });
 
-  test("ses sept outils sont des lectures ; un autre nom est une écriture", async () => {
+  test("ses huit outils sont des lectures ; un autre nom est une écriture", async () => {
     const entry = catalogueEntry("donnees-ouvertes");
     for (const tool of await listTools())
       expect(classifyTool(entry, tool.name, true)).toBe("read");
     expect(classifyTool(entry, "call_open_api", true, "read")).toBe("write");
   });
 });
+
+// --- Les fichiers hors tableau (#877) -----------------------------------------------------------
+
+const RID_FICHIER = "0b6f0f3e-1d1c-4a8e-9a55-3f7f0c9b1a01";
+const CHEMIN_FICHIER = "/resources/communes-et-inventaire-sru/fichier";
+
+/** La fiche d'un fichier hébergé par data.gouv.fr ; chaque test en change ce qu'il éprouve. */
+function ficheHebergee(
+  champs: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id: RID_FICHIER,
+    title: "notice.pdf",
+    format: "pdf",
+    filetype: "file",
+    mime: "application/pdf",
+    filesize: 4_000,
+    last_modified: "2026-03-01T10:00:00+00:00",
+    url: `https://static.data.gouv.fr${CHEMIN_FICHIER}`,
+    extras: {},
+    ...champs,
+  };
+}
+
+/** L'hôte des fichiers sert ces octets au chemin du fichier, et rien ailleurs. */
+function sert(octets: Uint8Array, init: ResponseInit = {}): void {
+  statique = (adresse) =>
+    adresse.pathname === CHEMIN_FICHIER
+      ? new Response(new Blob([new Uint8Array(octets)]), init)
+      : new Response("404", { status: 404 });
+}
+
+const versLesFichiers = () =>
+  envoyes.filter((a) => a.hostname.endsWith("static.data.gouv.fr"));
+
+describe("lire un fichier hors tableau (#877)", () => {
+  test("un PDF hébergé se lit page par page, avec sa référence et sa partie structurée", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee();
+    sert(pdfFixtures.text());
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("(PDF, 2 pages)");
+    expect(r.text).toContain("Cahier des charges de la mission");
+    expect(r.text).toContain("Annexe : calendrier prévisionnel");
+    expect(r.text).toContain(
+      "Source : « Communes et inventaire SRU » (fichier « notice.pdf »), Ministère de la Transition écologique, Licence Ouverte 2.0, mis à jour le 1 mars 2026",
+    );
+    // Seul le chemin de la fiche part vers l'hôte des fichiers, en GET, sans requête.
+    expect(versLesFichiers().map((a) => a.href)).toEqual([
+      `https://static.data.gouv.fr${CHEMIN_FICHIER}`,
+    ]);
+    expect(lues(r)).toEqual([
+      {
+        lien: "https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
+        titre: "Communes et inventaire SRU",
+        producteur: "Ministère de la Transition écologique",
+        licence: "Licence Ouverte 2.0",
+        date: "1 mars 2026",
+        fichier: "notice.pdf",
+      },
+    ]);
+  });
+
+  test("un JSON se lit comme un texte ; coupé, il garde sa référence et sa mention", async () => {
+    fichiersJson("court");
+    const court = await appel("read_file", { resource: RID_FICHIER });
+    expect(court.isError).toBe(false);
+    expect(court.text).toContain('{"communes": 2206}');
+    fichiersJson("long");
+    oublierLesFiches();
+    const long = await appel("read_file", { resource: RID_FICHIER });
+    expect(long.isError).toBe(false);
+    expect(long.text).toContain("[Fichier coupé : limite de");
+    expect(long.text).toContain("Source : « Communes et inventaire SRU »");
+    // La coupe est dite dans le texte, avant la référence : la partie structurée reste la dernière
+    // ligne de l'enveloppe, et l'écran la relit.
+    expect(lues(long)).toHaveLength(1);
+  });
+
+  test("une archive ZIP est décrite par ses noms, jamais décompressée", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "archive.zip",
+      format: "zip",
+      mime: "application/zip",
+    });
+    sert(
+      zip([
+        { name: "communes.csv", data: "SECRET-DU-CONTENU;1\n" },
+        { name: "lisez-moi.txt", data: "SECRET-DU-CONTENU" },
+      ]),
+    );
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("(Archive ZIP de 2 fichiers.");
+    expect(r.text).toContain("- communes.csv\n- lisez-moi.txt");
+    expect(r.text).not.toContain("SECRET-DU-CONTENU");
+  });
+
+  test("un document Word se lit par le lecteur des documents", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "rapport.docx",
+      format: "docx",
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    sert(docx("<w:p><w:r><w:t>Rapport annuel de la commune</w:t></w:r></w:p>"));
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Rapport annuel de la commune");
+  });
+
+  test("un lien vers un autre site n'est jamais appelé", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      filetype: "remote",
+      url: "https://ailleurs.example/resources/x.pdf",
+    });
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("n'est pas hébergé par data.gouv.fr");
+    expect(envoyes.some((a) => a.hostname === "ailleurs.example")).toBe(false);
+    expect(versLesFichiers()).toEqual([]);
+  });
+
+  test("une adresse hors de l'hôte des fichiers, avec identifiants ou hors de /resources/, n'est pas appelée", async () => {
+    const avecCompte = new URL(`https://static.data.gouv.fr${CHEMIN_FICHIER}`);
+    avecCompte.username = "compte";
+    for (const url of [
+      `https://static.data.gouv.fr.ailleurs.example${CHEMIN_FICHIER}`,
+      `http://static.data.gouv.fr${CHEMIN_FICHIER}`,
+      `https://www.data.gouv.fr${CHEMIN_FICHIER}`,
+      "https://static.data.gouv.fr/admin/x.pdf",
+      avecCompte.href,
+      "pas une adresse",
+    ]) {
+      oublierLesFiches();
+      envoyes = [];
+      fichesEnPlus[RID_FICHIER] = ficheHebergee({ url });
+      const r = await appel("read_file", { resource: RID_FICHIER });
+      expect({ url, refus: r.isError }).toEqual({ url, refus: true });
+      expect(r.text).toContain("n'est pas sur l'hôte des fichiers");
+      expect(envoyes.filter((a) => !a.pathname.startsWith("/api/"))).toEqual(
+        [],
+      );
+    }
+  });
+
+  test("une requête ou un fragment de la fiche ne partent pas", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      url: `https://static.data.gouv.fr${CHEMIN_FICHIER}?jeton=x#y`,
+    });
+    sert(pdfFixtures.text());
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(versLesFichiers().map((a) => a.href)).toEqual([
+      `https://static.data.gouv.fr${CHEMIN_FICHIER}`,
+    ]);
+  });
+
+  test("au-delà de 2 Mo : refusé sur la fiche sans rien télécharger, ou coupé à la lecture", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({ filesize: MAX_OCTETS + 1 });
+    const annonce = await appel("read_file", { resource: RID_FICHIER });
+    expect(annonce.isError).toBe(true);
+    expect(annonce.text).toContain("au-delà de 2 Mo, il n'est pas lu");
+    expect(versLesFichiers()).toEqual([]);
+    // Une fiche qui ment sur la taille : la lecture s'arrête à 2 Mo.
+    oublierLesFiches();
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({ filesize: 10 });
+    sert(new Uint8Array(MAX_OCTETS + 1));
+    const lue = await appel("read_file", { resource: RID_FICHIER });
+    expect(lue.isError).toBe(true);
+    expect(lue.text).toContain("Le fichier dépasse 2 Mo");
+  });
+
+  test("une redirection de l'hôte des fichiers n'est pas suivie", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee();
+    statique = () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://ailleurs.example/x.pdf" },
+      });
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("redirection, qui n'est pas suivie");
+    expect(envoyes.some((a) => a.hostname === "ailleurs.example")).toBe(false);
+  });
+
+  test("un tableau renvoie vers query_table ; un format inconnu n'est pas lu", async () => {
+    const tableau = await appel("read_file", { resource: RID_CSV });
+    expect(tableau.isError).toBe(true);
+    expect(tableau.text).toContain("describe_table puis query_table");
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "carte.shp",
+      format: "shp",
+      mime: "application/octet-stream",
+    });
+    sert(new Uint8Array([1, 2, 3, 0, 4]));
+    const inconnu = await appel("read_file", { resource: RID_FICHIER });
+    expect(inconnu.isError).toBe(true);
+    expect(inconnu.text).toContain("il n'a pas été lu");
+  });
+
+  test("demo vise l'hôte des fichiers des essais", async () => {
+    process.env.DONNEES_OUVERTES_ENVIRONNEMENT = "demo";
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      url: `https://demo-static.data.gouv.fr${CHEMIN_FICHIER}`,
+    });
+    sert(pdfFixtures.text());
+    const r = await appel("read_file", { resource: RID_FICHIER });
+    expect(r.isError).toBe(false);
+    expect(versLesFichiers().map((a) => a.origin)).toEqual([
+      "https://demo-static.data.gouv.fr",
+    ]);
+  });
+
+  test("lireOctets refuse toute autre origine, et un chemin hors de /resources/", async () => {
+    for (const adresse of [
+      new URL(`https://www.data.gouv.fr${CHEMIN_FICHIER}`),
+      new URL("https://static.data.gouv.fr/admin/"),
+      new URL(`http://static.data.gouv.fr${CHEMIN_FICHIER}`),
+    ])
+      await expect(lireOctets(adresse)).rejects.toThrow(
+        "n'est pas l'hôte des fichiers de data.gouv.fr",
+      );
+    // Et lireJson ne lit pas l'hôte des fichiers.
+    await expect(
+      lireJson(new URL(`https://static.data.gouv.fr${CHEMIN_FICHIER}`)),
+    ).rejects.toThrow("n'est pas un hôte de data.gouv.fr");
+  });
+});
+
+/** Un fichier JSON hébergé, court ou plus long que ce que read_file rend. */
+function fichiersJson(taille: "court" | "long"): void {
+  fichesEnPlus[RID_FICHIER] = ficheHebergee({
+    title: "chiffres.json",
+    format: "json",
+    mime: "application/json",
+  });
+  sert(
+    new TextEncoder().encode(
+      taille === "court"
+        ? '{"communes": 2206}'
+        : JSON.stringify({ lignes: "x".repeat(40_000) }),
+    ),
+  );
+}
 
 // --- La partie structurée (§4) ------------------------------------------------------------------
 

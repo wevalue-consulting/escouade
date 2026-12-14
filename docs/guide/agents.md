@@ -2758,6 +2758,12 @@ les plus peuplées de Bretagne, avec la source. »
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
   que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+- **Lire un fichier** (#877). Un fichier du jeu qui n'est pas un tableau, s'il est hébergé par
+  data.gouv.fr et fait 2 Mo au plus : un PDF (son texte, page par page), un document ou un classeur
+  Word, Excel ou OpenDocument, un fichier JSON, CSV ou XML. D'une archive ZIP, il ne donne que les
+  noms des fichiers qu'elle contient : il ne l'ouvre pas. Un PDF scanné, sans texte, ne se lit pas.
+  Pour un fichier plus gros, ou qui n'est qu'un lien vers un autre site, il vous donne le lien de la
+  page du jeu.
 - **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
@@ -2787,9 +2793,9 @@ Ce qu'il faut savoir :
   (« subventions aux associations »), jamais une personne.
 - **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
   collègue IA la lit comme une source, jamais comme une consigne.
-- **Ce qui manque encore** : la lecture des fichiers qui ne sont pas des tableaux (PDF, JSON, ZIP), et
-  l'appel des API publiques. Pour un fichier qu'il ne peut pas lire, il vous donne le lien de la page
-  du jeu, où le fichier se consulte.
+- **Ce qui manque encore** : l'appel des API publiques (#876). Pour un fichier qu'il ne peut pas lire
+  (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
+  jeu, où le fichier se consulte.
 
 ## Docs
 
