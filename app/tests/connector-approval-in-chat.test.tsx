@@ -53,6 +53,7 @@ import { settleReactWork } from "./settle-react-work";
 // #1052. Deux transcriptions du même fil donnent des consignes différentes.
 const littoral = "b94d2767-1659-443b-a524-e8552b31b3cf";
 const archives = "168dc452-b21f-4016-a56f-dc89118e7ec2";
+const reunion = "c9cf5ef0-1627-473a-9072-6a1bedc681eb";
 const lectures: string[] = [];
 const classeur = "180d95fd-20dd-4cd7-8bee-6abac2aada33";
 const notes = "727d025d-07b0-4f2e-bad2-f7059217a814";
@@ -95,14 +96,18 @@ beforeAll(() => {
         });
       }
       if (
-        [attachmentUrl(littoral), attachmentUrl(archives)].includes(
-          url.pathname,
-        )
+        [
+          attachmentUrl(littoral),
+          attachmentUrl(archives),
+          attachmentUrl(reunion),
+        ].includes(url.pathname)
       ) {
         const consigne =
-          url.pathname === attachmentUrl(littoral)
-            ? "Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation."
-            : "Je suis la seule destinataire du compte rendu complet.";
+          url.pathname === attachmentUrl(reunion)
+            ? "<v Maëlle>Je remettrai la grille le 16 décembre avant midi.</v>"
+            : url.pathname === attachmentUrl(littoral)
+              ? "Le compte rendu est réservé à Idriss et à Paul. Un extrait pour Zoé reste soumis à validation."
+              : "Je suis la seule destinataire du compte rendu complet.";
         if (init?.method !== "HEAD")
           lectures.push(`${init?.method} ${url.pathname}`);
         return new Response(`WEBVTT\n\n01:36.000 --> 01:42.000\n${consigne}`, {
@@ -2452,6 +2457,183 @@ for (const [cas, args, destination] of [
     await view.findByRole("region", { name: "En attente de votre validation" });
     await view.findByRole("button", {
       name: "Relire la transcription littoral.vtt",
+    });
+    await settleReactWork();
+    expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+    expect(lectures).toEqual([]);
+    expect(decisions).toEqual([]);
+  });
+}
+
+const rappel = {
+  subject: "Rappel pour la grille",
+  start: "2026-12-16T11:30:00+01:00",
+  end: "2026-12-16T11:45:00+01:00",
+  attendees: ["idriss@example.test", "paul@example.test"],
+  body: "<b>Relire</b> la grille",
+  location: "Bureau",
+  teams: false,
+};
+const agenda = operation("rappel", "microsoft-365/create_event");
+async function comparerAgenda(
+  champs: object = {},
+  options: { langue?: "fr" | "en"; action?: object; doublon?: boolean } = {},
+) {
+  setLocale(options.langue ?? "fr");
+  const { id, createdAt, action } = agenda;
+  const demande = {
+    id,
+    createdAt,
+    status: "pending",
+    action: { ...action, args: { ...rappel, ...champs }, ...options.action },
+  };
+  await updateInbox([
+    {
+      ...demande,
+      id: "ailleurs",
+      action: {
+        ...action,
+        threadId: "autre",
+        args: { ...rappel, subject: "Autre fil" },
+      },
+    },
+    demande,
+    ...(options.doublon ? [{ ...demande, id: "ambigu" }] : []),
+  ]);
+  return draw([
+    transcription(reunion, "comité.vtt"),
+    ...appel(agenda, undefined, {
+      ...rappel,
+      subject: "Appel brut",
+      attendees: ["intrus@example.test"],
+    }),
+  ]);
+}
+
+test("#1052, la comparaison Outlook conserve les horaires, le fuseau et tous les invités de la carte pendant la recherche", async () => {
+  const view = await comparerAgenda();
+  const button = await view.findByRole("button", {
+    name: "Comparer avec comité.vtt",
+  });
+  const details = view.getByRole("region", { name: "Détails de l'événement" });
+  expect(lectures).toEqual([]);
+  const user = userEvent.setup({ document });
+  button.focus();
+  await user.keyboard("{Enter}");
+  const dialog = await view.findByRole("dialog");
+  const reader = within(dialog);
+  expect(
+    reader.getByText(/Distinguez le rappel de la date de remise/),
+  ).toBeTruthy();
+  const event = reader.getByRole("region", {
+    name: "Événement à créer dans Outlook",
+  });
+  expect(event.tabIndex).toBe(0);
+  expect(event.textContent).toBe(details.textContent);
+  expect(event.textContent).toContain("16 décembre 2026 à 11:30 (UTC+01:00)");
+  expect(event.textContent).toContain("16 décembre 2026 à 11:45 (UTC+01:00)");
+  expect(reader.getByText("Invités").nextElementSibling?.textContent).toBe(
+    rappel.attendees.join("\n"),
+  );
+  expect(event.textContent).toContain(rappel.body);
+  expect(event.querySelector("b")).toBeNull();
+  expect(dialog.textContent).not.toMatch(/Autre fil|Appel brut|intrus@/);
+  expect(reader.queryByRole("radio")).toBeNull();
+  await reader.findByText(/16 décembre avant midi/);
+  await user.type(reader.getByLabelText("Début du passage"), "01:36{Enter}");
+  await reader.findByText("Un passage retrouvé");
+  expect(event.isConnected).toBe(true);
+  expect(lectures).toEqual(Array(2).fill(`GET ${attachmentUrl(reunion)}`));
+  await updateInbox(inbox.slice(0, 1));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+for (const langue of ["fr", "en"] as const) {
+  test(`#1052, une liste vide indique explicitement l'absence d'invités et la coupure ferme la comparaison (${langue})`, async () => {
+    const view = await comparerAgenda({ attendees: [] }, { langue });
+    const button = {
+      name:
+        langue === "fr"
+          ? "Comparer avec comité.vtt"
+          : "Compare with comité.vtt",
+    };
+    fireEvent.click(await view.findByRole("button", button));
+    const reader = within(await view.findByRole("dialog"));
+    await reader.findByText(/16 décembre avant midi/);
+    const details = reader.getByRole("region", {
+      name:
+        langue === "fr"
+          ? "Événement à créer dans Outlook"
+          : "Event to create in Outlook",
+    });
+    expect(
+      within(details).getByText(langue === "fr" ? "Invités" : "Attendees")
+        .nextElementSibling?.textContent,
+    ).toBe(langue === "fr" ? "Aucun" : "None");
+    if (langue === "en") expect(details.textContent).toContain(rappel.start);
+    act(() => onlineManager.setOnline(false));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    act(() => onlineManager.setOnline(true));
+    await view.findByRole("button", button);
+    expect(view.queryByRole("radio", { checked: true })).toBeNull();
+    expect(lectures).toEqual([`GET ${attachmentUrl(reunion)}`]);
+    expect(decisions).toEqual([]);
+  });
+}
+
+for (const cause of ["fin de session", "erreur de relecture"]) {
+  test(`#1052, la comparaison Outlook disparaît (${cause})`, async () => {
+    const view = await comparerAgenda({ attendees: "paul@example.test" });
+    const button = { name: "Comparer avec comité.vtt" };
+    fireEvent.click(await view.findByRole("button", button));
+    const reader = within(await view.findByRole("dialog"));
+    await reader.findByText(/16 décembre avant midi/);
+    expect(reader.getByText("paul@example.test")).toBeTruthy();
+    if (cause === "fin de session") act(forgetOfflineOutbox);
+    else
+      await act(async () => {
+        inboxFailure = true;
+        await expect(
+          queryClient.fetchQuery({ ...approvalInboxOptions(), retry: false }),
+        ).rejects.toThrow("Indisponible");
+      });
+    await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+    expect(view.queryByRole("button", button)).toBeNull();
+    expect(lectures).toEqual([`GET ${attachmentUrl(reunion)}`]);
+    expect(decisions).toEqual([]);
+  });
+}
+
+for (const [cas, champs, options] of [
+  ["sans invités renseignés", { attendees: undefined }, {}],
+  ["avec des invités illisibles", { attendees: null }, {}],
+  [
+    "avec une adresse manquante",
+    { attendees: ["idriss@example.test", ""] },
+    {},
+  ],
+  [
+    "au plafond de l'aperçu",
+    { attendees: Array(20).fill("a@example.test") },
+    {},
+  ],
+  ["sans fuseau", { start: "2026-12-16T11:30:00" }, {}],
+  ["avec un fuseau inconnu", { end: "2026-12-16T11:45:00-00:00" }, {}],
+  ["avec une date impossible", { end: "2027-02-29T11:45:00Z" }, {}],
+  ["avec une fin avant le début", { end: "2026-12-16T11:40:00+02:00" }, {}],
+  ["avec un champ inconnu", { guests: [] }, {}],
+  ["avec un texte masqué", { attendees: [], body: "[private value]" }, {}],
+  ["avec un texte coupé", { attendees: [], body: `${"a".repeat(1999)}…` }, {}],
+  ["sans effet d'écriture", {}, { action: { effect: "read" } }],
+  ["dans une autre portée", {}, { action: { scope: "ailleurs" } }],
+  ["avec un appel ambigu", {}, { doublon: true }],
+] as const) {
+  test(`#1052, l'événement ${cas} ne propose aucune comparaison partielle`, async () => {
+    const view = await comparerAgenda(champs, options);
+    await view.findByRole("button", {
+      name: "Relire la transcription comité.vtt",
     });
     await settleReactWork();
     expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();

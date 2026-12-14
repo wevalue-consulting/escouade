@@ -542,7 +542,10 @@ export function RelireTranscription({
   reponse,
   diffusion,
 }: TranscriptionJointe & {
-  diffusion?: { adresses: Lignes; envoi?: Lignes } | { document: Lignes };
+  diffusion?:
+    | { adresses: Lignes; envoi?: Lignes }
+    | { document: Lignes }
+    | { evenement: Lignes };
   reponse?: string;
 }) {
   const [ouverte, ouvrir] = useState(false);
@@ -557,6 +560,7 @@ export function RelireTranscription({
   for (const { debut } of reperes ?? [])
     occurrences.set(debut, (occurrences.get(debut) ?? 0) + 1);
   const docs = diffusion && "document" in diffusion;
+  const agenda = diffusion && "evenement" in diffusion;
   const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
   return (
     <Dialog open={ouverte} onOpenChange={ouvrir}>
@@ -644,7 +648,9 @@ export function RelireTranscription({
       )}
       <DialogContent
         className="max-w-xl"
-        initialFocus={debut || docs ? titre : diffusion ? champ : undefined}
+        initialFocus={
+          debut || docs || agenda ? titre : diffusion ? champ : undefined
+        }
       >
         <DialogHeader>
           <DialogTitle
@@ -657,20 +663,25 @@ export function RelireTranscription({
           </DialogTitle>
           {diffusion ? (
             <DialogDescription>
-              {docs
+              {agenda
                 ? t(
-                    "Faites défiler le document pour le comparer à la transcription. En cas d'erreur, refusez la création puis demandez une correction dans le fil.",
-                    "Scroll through the document to compare it with the transcript. If anything is wrong, decline the request and ask for a correction in the chat.",
+                    "Vérifiez la date, l'heure, le fuseau et les invités. Distinguez le rappel de la date de remise.",
+                    "Check the date, time, time zone and guests. Distinguish the reminder from the deadline.",
                   )
-                : envoi
+                : docs
                   ? t(
-                      "Vérifiez les décisions et les destinataires. En cas d'erreur, refusez l'envoi puis demandez la correction dans le fil.",
-                      "Check the decisions and recipients. If anything is wrong, decline the send request and ask for a correction in the chat.",
+                      "Faites défiler le document pour le comparer à la transcription. En cas d'erreur, refusez la création puis demandez une correction dans le fil.",
+                      "Scroll through the document to compare it with the transcript. If anything is wrong, decline the request and ask for a correction in the chat.",
                     )
-                  : t(
-                      "Comparez les adresses du brouillon avec les consignes de diffusion.",
-                      "Check the draft addresses against the distribution instructions.",
-                    )}
+                  : envoi
+                    ? t(
+                        "Vérifiez les décisions et les destinataires. En cas d'erreur, refusez l'envoi puis demandez la correction dans le fil.",
+                        "Check the decisions and recipients. If anything is wrong, decline the send request and ask for a correction in the chat.",
+                      )
+                    : t(
+                        "Comparez les adresses du brouillon avec les consignes de diffusion.",
+                        "Check the draft addresses against the distribution instructions.",
+                      )}
             </DialogDescription>
           ) : (
             <DialogDescription>
@@ -684,18 +695,32 @@ export function RelireTranscription({
         {diffusion && (
           <section
             aria-label={
-              docs
-                ? t("Document à créer dans Docs", "Document to create in Docs")
-                : envoi
-                  ? t("Adresses de l'envoi", "Email addresses")
-                  : t("Adresses du brouillon", "Draft addresses")
+              agenda
+                ? t(
+                    "Événement à créer dans Outlook",
+                    "Event to create in Outlook",
+                  )
+                : docs
+                  ? t(
+                      "Document à créer dans Docs",
+                      "Document to create in Docs",
+                    )
+                  : envoi
+                    ? t("Adresses de l'envoi", "Email addresses")
+                    : t("Adresses du brouillon", "Draft addresses")
             }
             // biome-ignore lint/a11y/noNoninteractiveTabindex: les détails de la carte peuvent défiler au clavier.
             tabIndex={0}
             className="max-h-[18svh] shrink-0 overflow-y-auto rounded-md bg-muted px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
           >
             <LignesDeLaCarte
-              lignes={docs ? diffusion.document : diffusion.adresses}
+              lignes={
+                agenda
+                  ? diffusion.evenement
+                  : docs
+                    ? diffusion.document
+                    : diffusion.adresses
+              }
             />
           </section>
         )}
