@@ -696,6 +696,12 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
   écrites `2027-03-01`, les pourcentages avec leur lecture (`0.15 (15 %)`).
+- **Un nombre est lu comme le classeur le montre**, à 15 chiffres au plus, avec un point décimal
+  (#1374). Excel enregistre un montant saisi `2316758,05` sous la forme `2316758.0499999998` ; le
+  collègue IA lit `2316758.05`, et c'est ce qu'il cite. Si la valeur enregistrée est un autre nombre
+  que celui qui est montré, elle suit : `0.3 (valeur enregistrée : 0.30000000000000004)` pour le
+  résultat de `=0.1+0.2`. Un entier, une date, un texte et un nombre de 15 chiffres ou moins sont
+  lus tels qu'ils sont enregistrés.
 - Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de

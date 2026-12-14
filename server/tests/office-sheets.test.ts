@@ -816,6 +816,152 @@ describe("un classeur OpenDocument", () => {
   });
 });
 
+describe("un nombre rendu comme le classeur le montre, à 15 chiffres (#1374)", () => {
+  // Excel enregistre un nombre décimal sur 17 chiffres : `2316758,05` saisi dans Excel pour le web
+  // devient `<v>2316758.0499999998</v>` (relevé de l'essai réel de #653). Écrits à la main, ces
+  // classeurs reprennent le XML tel qu'Excel l'écrit.
+  const EXECUTION = xlsx(
+    [
+      {
+        name: "Exécution",
+        rows: [
+          xrow(
+            2,
+            [
+              '<c r="H2"><v>2316758.0499999998</v></c>',
+              '<c r="I2"><f>H2*1</f><v>2316758.0499999998</v></c>',
+              '<c r="J2"><f>0.1+0.2</f><v>0.30000000000000004</v></c>',
+              '<c r="K2"><v>-1234.5599999999999</v></c>',
+              '<c r="L2"><v>-0.30000000000000004</v></c>',
+              '<c r="M2"><v>2.9999999999999996</v></c>',
+            ].join(""),
+          ),
+          xrow(
+            3,
+            [
+              '<c r="A3"><v>1.2345678901234567E-7</v></c>',
+              '<c r="B3"><v>2.2204460492503131E-16</v></c>',
+              '<c r="C3"><v>1.2345678901234568E+19</v></c>',
+              '<c r="D3"><v>0.1234567890123456</v></c>',
+            ].join(""),
+          ),
+          xrow(
+            4,
+            [
+              // Ce qui a 15 chiffres ou moins, un entier, une date, un texte : tels qu'écrits.
+              '<c r="A4"><v>123456789012345</v></c>',
+              '<c r="B4"><v>12345678901234567890</v></c>',
+              '<c r="C4"><v>0.123456789012345</v></c>',
+              '<c r="D4"><v>1.5E-7</v></c>',
+              '<c r="E4"><v>35.25</v></c>',
+              '<c r="F4"><v>2316758.05000000000</v></c>',
+              '<c r="G4" s="1"><v>46447.000000000007</v></c>',
+              '<c r="H4" t="str"><v>2316758.0499999998</v></c>',
+              '<c r="I4" s="3"><v>0.15000000000000002</v></c>',
+              '<c r="J4" s="3"><v>0.15</v></c>',
+              // Au format date mais hors du calendrier : rendu comme un nombre, à 15 chiffres.
+              '<c r="K4" s="1"><v>-0.30000000000000004</v></c>',
+            ].join(""),
+          ),
+        ].join(""),
+      },
+    ],
+    { styles: XLSX_STYLES },
+  );
+
+  test("Excel : 2316758.0499999998 se lit 2316758.05, à sa cellule ; la valeur enregistrée suit quand elle désigne un autre nombre", async () => {
+    // Les deux écritures désignent le même nombre binaire : rendre 2316758.05 seul ne perd rien. Le
+    // résultat de 0.1+0.2, lui, n'est pas 0.3 : sa valeur enregistrée suit.
+    expect(Number("2316758.05")).toBe(Number("2316758.0499999998"));
+    expect(Number("0.3")).not.toBe(Number("0.30000000000000004"));
+    expect((await textOf(EXECUTION)).split("\n\n")[1]).toBe(
+      [
+        "Exécution!H2 = 2316758.05",
+        "Exécution!I2 = 2316758.05 (formule : =H2*1)",
+        "Exécution!J2 = 0.3 (valeur enregistrée : 0.30000000000000004) (formule : =0.1+0.2)",
+        "Exécution!K2 = -1234.56",
+        "Exécution!L2 = -0.3 (valeur enregistrée : -0.30000000000000004)",
+        "Exécution!M2 = 3 (valeur enregistrée : 2.9999999999999996)",
+        "Exécution!A3 = 1.23456789012346E-7 (valeur enregistrée : 1.2345678901234567E-7)",
+        "Exécution!B3 = 2.22044604925031E-16 (valeur enregistrée : 2.2204460492503131E-16)",
+        "Exécution!C3 = 1.23456789012346E+19 (valeur enregistrée : 1.2345678901234568E+19)",
+        "Exécution!D3 = 0.123456789012346 (valeur enregistrée : 0.1234567890123456)",
+        "Exécution!A4 = 123456789012345",
+        "Exécution!B4 = 12345678901234567890",
+        "Exécution!C4 = 0.123456789012345",
+        "Exécution!D4 = 1.5E-7",
+        "Exécution!E4 = 35.25",
+        "Exécution!F4 = 2316758.05000000000",
+        "Exécution!G4 = 2027-03-01",
+        "Exécution!H4 = « 2316758.0499999998 »",
+        "Exécution!I4 = 0.15 (15 %) (valeur enregistrée : 0.15000000000000002)",
+        "Exécution!J4 = 0.15 (15 %)",
+        "Exécution!K4 = -0.3 (valeur enregistrée : -0.30000000000000004)",
+      ].join("\n"),
+    );
+  });
+
+  test("Excel : la suite lue à partir d'une cellule rend le nombre de la même façon", async () => {
+    const read = await extractOfficeText(EXECUTION, {
+      start: { index: 1, cell: "H2" },
+    });
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toContain("Exécution!H2 = 2316758.05\n");
+    expect(read.value.text).not.toContain("0499999998\n");
+  });
+
+  test("OpenDocument : nombre, montant et pourcentage de même ; une valeur sans nombre enregistré reste telle qu'écrite", async () => {
+    const cell = (attributes: string, shown = "") =>
+      `<table:table-cell ${attributes}>${shown ? `<text:p>${shown}</text:p>` : ""}</table:table-cell>`;
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Exécution">',
+          "<table:table-row>",
+          cell(
+            'office:value-type="float" office:value="2316758.0499999998"',
+            "2316758,05",
+          ),
+          cell(
+            'office:value-type="currency" office:currency="EUR" office:value="-2316758.0499999998"',
+            "-2 316 758,05 €",
+          ),
+          cell(
+            'office:value-type="percentage" office:value="0.15000000000000002"',
+            "15 %",
+          ),
+          cell(
+            'table:formula="of:=0.1+0.2" office:value-type="float" office:value="0.30000000000000004"',
+            "0,3",
+          ),
+          cell(
+            'office:value-type="float" office:value="1.2345678901234567E-7"',
+            "1,23E-07",
+          ),
+          cell(
+            'office:value-type="float" office:value="123456789012345"',
+            "123456789012345",
+          ),
+          cell('office:value-type="float"', "1 234,50"),
+          "</table:table-row>",
+          "</table:table>",
+        ].join(""),
+      ),
+    );
+    expect(text.split("\n\n")[1]).toBe(
+      [
+        "Exécution!A1 = 2316758.05",
+        "Exécution!B1 = -2316758.05 EUR",
+        "Exécution!C1 = 0.15 (15 %) (valeur enregistrée : 0.15000000000000002)",
+        "Exécution!D1 = 0.3 (valeur enregistrée : 0.30000000000000004) (formule : =0.1+0.2)",
+        "Exécution!E1 = 1.23456789012346E-7 (valeur enregistrée : 1.2345678901234567E-7)",
+        "Exécution!F1 = 123456789012345",
+        "Exécution!G1 = 1 234,50",
+      ].join("\n"),
+    );
+  });
+});
+
 describe("la coupe d'un classeur", () => {
   const rows = (count: number, sheet: string) =>
     Array.from({ length: count }, (_, row) =>
