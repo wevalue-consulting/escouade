@@ -422,14 +422,15 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
       .filter(({ id }) => id !== "general-assistant" && id !== "accueil")
       .map((agent) => ({
         de: agent.name,
-        pour: renvois(sectionDe(agent), integres).find(
-          ({ vers }) => vers === "Accueil",
-        )?.pour,
+        pour:
+          renvois(sectionDe(agent), integres).find(
+            ({ vers }) => vers === "Accueil",
+          )?.pour ?? null,
       }));
     expect(versAccueil.sort((a, b) => a.de.localeCompare(b.de))).toEqual([
       { de: "Contrôle interne", pour: "préparer l'arrivée d'un nouvel agent" },
-      { de: "Courrier", pour: undefined },
-      { de: "Documentation", pour: undefined },
+      { de: "Courrier", pour: null },
+      { de: "Documentation", pour: null },
       { de: "Subventions", pour: "préparer l'arrivée d'un nouvel agent" },
       { de: "Veille", pour: "préparer l'arrivée d'un nouvel agent" },
     ]);

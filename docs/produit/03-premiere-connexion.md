@@ -11,8 +11,9 @@ les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
 de vérification d'accessibilité.
 
 Spec 16 (7 décembre 2026, décision de Yacine confirmée par Félix le même jour) : l'accueil ne met plus de chef
-d'équipe en tête. Il suit l'ordre du paquet, et le paquet par défaut place « Chef d'équipe » en
-premier. Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+d'équipe en tête. Il suit l'ordre du paquet. Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+Depuis la décision D12 (14 décembre 2026, #1346), le paquet par défaut place l'Assistant général en
+premier et ne livre plus « Chef d'équipe ».
 
 Étape : v1. Lot : hors lot.
 
