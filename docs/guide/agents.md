@@ -780,6 +780,14 @@ WebVTT et les étiquettes « Participant 1 » des exports SRT de Transcript appa
 aucun nom n'est repris du passage précédent. Pour vérifier le libellé et les marques
 du fichier, ouvrez **Texte original** sous le passage lorsque la présentation a changé.
 
+Pour corriger votre brouillon, choisissez **Copier le passage**. La copie en texte brut
+reprend le repère de début exact du fichier, les paroles affichées et les noms de voix
+s'ils figurent dans ce passage. Vous obtenez par exemple
+`[00:01:27.000] Luc. Aucun changement d'horaire n'est adopté.`
+Le résultat s'affiche et un lecteur d'écran l'annonce. Après **Copié**, collez la citation
+où vous le souhaitez. La copie n'envoie rien. Si vous lisez **Échec de la copie**,
+sélectionnez le texte et copiez-le à la main.
+
 La recherche reste dans votre navigateur. À chaque recherche, Escouade vérifie à nouveau
 votre accès à la copie jointe. Si la lecture échoue, vérifiez votre accès au fil et votre
 connexion. Si un passage manque ou si la copie semble incomplète, vérifiez le fichier

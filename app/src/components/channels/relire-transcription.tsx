@@ -151,6 +151,25 @@ function Resultats({
   const [lecture, afficher] = useState<Awaited<
     ReturnType<typeof relire>
   > | null>(null);
+  const tentative = useRef(0);
+  const [copie, signaler] = useState<{
+    numero: number;
+    succes: boolean;
+  } | null>(null);
+  async function copier({ numero, debut, paroles }: Passage) {
+    const demande = ++tentative.current;
+    signaler(null);
+    const texte = paroles
+      .map(({ voix, texte }) => (voix ? `${voix} : ${texte}` : texte))
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(`[${debut}] ${texte}`);
+      if (demande === tentative.current) signaler({ numero, succes: true });
+    } catch {
+      if (demande === tentative.current) signaler({ numero, succes: false });
+    }
+  }
+
   useEffect(() => {
     const controle = new AbortController();
     const { signal } = controle;
@@ -243,6 +262,29 @@ function Resultats({
                 {p.debut} – {p.fin}
               </p>
               <Paroles passage={p} />
+              {p.paroles.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="px-0"
+                    aria-label={t(
+                      `Copier le passage à ${p.debut}`,
+                      `Copy passage at ${p.debut}`,
+                    )}
+                    onClick={() => copier(p)}
+                  >
+                    {t("Copier le passage", "Copy passage")}
+                  </Button>
+                  <span role="status">
+                    {copie?.numero === p.numero &&
+                      (copie.succes
+                        ? t("Copié", "Copied")
+                        : t("Échec de la copie", "Copy failed"))}
+                  </span>
+                </div>
+              )}
             </li>
           ))}
         </ol>
