@@ -347,6 +347,39 @@ test("les écritures Docs et Fichiers gardent chacune leur ligne, même après r
   expect(rangs(new Map())).toEqual(lignes);
 });
 
+test("le résumé français nomme une application comme le catalogue, jamais par sa clé (#1390)", () => {
+  const langue = locale();
+  try {
+    setLocale("fr");
+    const resume = (nom: string) =>
+      summarise([call("o", nom, { query: "budget" }, '"x"')].map(stepDetails));
+    expect(resume("mcp__donnees-ouvertes__search_datasets")).toBe(
+      "Utilisé Données ouvertes",
+    );
+    expect(resume("mcp__datagouv-mcp__search_datasets")).toBe(
+      "Utilisé data.gouv.fr (serveur MCP)",
+    );
+    // La ligne de l'appel, une fois dépliée, nomme l'application de la même façon.
+    expect(
+      stepDetails(
+        call(
+          "o",
+          "mcp__donnees-ouvertes__query_table",
+          { query: "budget" },
+          '"x"',
+        ),
+      ),
+    ).toMatchObject({ detail: "Données ouvertes" });
+    expect(
+      stepDetails(
+        call("d", "mcp__datagouv-mcp__get_metrics", { query: "budget" }, '"x"'),
+      ),
+    ).toMatchObject({ detail: "data.gouv.fr (serveur MCP)" });
+  } finally {
+    setLocale(langue);
+  }
+});
+
 test("les lectures du dossier conservent le nom de Docs dans le résumé français", () => {
   const langue = locale();
   try {
