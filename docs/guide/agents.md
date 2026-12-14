@@ -2876,6 +2876,16 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
+  nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
+  créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
+  document existant, et n'en crée pas d'autre sous un titre voisin sans que vous le demandiez.
+  Ouvrez-le pour le compléter, ou demandez un autre titre (avec la date, par exemple) si vous voulez
+  vraiment un second document. Une reprise après une coupure ou un refus ne recrée donc pas un
+  compte rendu déjà déposé. La casse ne compte pas, une barre `/` vaut un tiret, et un titre qui
+  finit par `.md` compte aussi. Si Docs n'a pas laissé lire toute la liste (plus de 1 000 documents
+  au même endroit, ou un service indisponible), la carte l'annonce en tête, sous **Vérification du
+  titre** : vérifiez dans Docs avant d'autoriser.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
   titre du document qu'il vient de créer, au moment de le créer.
 

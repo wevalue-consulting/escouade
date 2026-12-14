@@ -3752,7 +3752,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    `"document_access": {"enabled": True, "actions": ["list"]}` à `EXTERNAL_API`. Escouade n'y
    appelle que cette liste, jamais un ajout, une modification ou une suppression d'accès. Sans elle,
    l'accès d'un destinataire reste « inconnu », sauf pour un document public ou que seule la
-   personne peut ouvrir.
+   personne peut ouvrir. Avant chaque création, Escouade lit la liste des documents là où le nouveau
+   serait créé, pour ne pas en créer un second au même titre (#1413) : sous un parent, l'action
+   `children` qui sert à créer ; à la racine, l'action `list` des documents, ouverte par défaut.
+   Fermée, la création n'est pas arrêtée, mais la carte dit que la vérification est partielle.
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash

@@ -9,6 +9,8 @@ import {
   MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
   readBeforeApproval,
+  refusDocumentHomonyme,
+  VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
 import {
   CORPS_A_ADRESSE,
@@ -659,7 +661,8 @@ describe("créer, au nom de la personne", () => {
    * aussi, une fois le document renommé.
    */
   test("POINT 8 (#381) : la carte montre le titre que Docs écrit (`Compte rendu 2026/12`)", async () => {
-    const title = "  Compte rendu\t2026/12  ";
+    // #1413 : « Compte rendu 2026-12 » existe déjà à la racine (plus haut) : un autre titre ici.
+    const title = "  Point d'étape\t2026/12  ";
     const carte = await readBeforeApproval(
       "create_document",
       { title, content: "- Go" },
@@ -667,7 +670,7 @@ describe("créer, au nom de la personne", () => {
       ENVIRONMENT,
     );
     expect(carte).toEqual({
-      args: { title: "Compte rendu 2026-12", content: "- Go" },
+      args: { title: "Point d'étape 2026-12", content: "- Go" },
     });
     const montre = carte && "args" in carte ? carte.args : { title };
     // Avec un contenu : créé avec le titre de la carte suivi de `.md`, puis renommé (#637) au titre
@@ -675,24 +678,25 @@ describe("créer, au nom de la personne", () => {
     expect(
       (await callTool(alice(), "create_document", montre, ENVIRONMENT)).isError,
     ).toBe(false);
-    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12.md");
+    expect(fake.created.at(-1)?.title).toBe("Point d'étape 2026-12.md");
     expect(fake.documents.get(String(fake.created.at(-1)?.id))?.title).toBe(
-      "Compte rendu 2026-12",
+      "Point d'étape 2026-12",
     );
-    // Sans contenu : le titre écrit est exactement celui de la carte.
+    // Sans contenu : le titre écrit est exactement celui de la carte. Un autre titre, puisque
+    // « Point d'étape 2026-12 » vient d'être créé au même endroit (#1413).
     const vide = await readBeforeApproval(
       "create_document",
-      { title },
+      { title: "  Ordre du jour\t2026/12  " },
       async () => alice(),
       ENVIRONMENT,
     );
     const montreVide = vide && "args" in vide ? vide.args : { title };
-    expect(montreVide).toEqual({ title: "Compte rendu 2026-12" });
+    expect(montreVide).toEqual({ title: "Ordre du jour 2026-12" });
     expect(
       (await callTool(alice(), "create_document", montreVide, ENVIRONMENT))
         .isError,
     ).toBe(false);
-    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12");
+    expect(fake.created.at(-1)?.title).toBe("Ordre du jour 2026-12");
     // Un titre que Docs refuserait (trop long) reste tel quel sur la carte, et l'appel le refuse.
     const long = "Compte rendu/".repeat(100);
     const carteLongue = await readBeforeApproval(
@@ -1372,5 +1376,194 @@ describe("Docs injoignable : le message du runtime (#381, point 7)", () => {
       expect((await injoignable(message)).text).toBe(
         "Docs could not be reached.",
       );
+  });
+});
+
+/*
+ * Escouade (#1413) : un document de même titre là où celui-ci serait créé arrête la création avant la
+ * carte. Une doublure à part, qui pagine par un document, pour suivre les pages jusqu'à la limite.
+ */
+describe("#1413 · un document de même titre au même endroit", () => {
+  const PARENT = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
+  const enfant = (n: number, title: string) => ({
+    id: `eeeeeeee-2222-4222-8222-${String(n).padStart(12, "0")}`,
+    title,
+    content: "x",
+    readers: ["alice"],
+    editors: ["alice"],
+    parentId: PARENT,
+  });
+  const pages = startFakeLaSuite({
+    maxPageSize: 1,
+    documents: [
+      {
+        id: PARENT,
+        title: "Comités",
+        content: null,
+        readers: ["alice"],
+        editors: ["alice"],
+      },
+      enfant(1, "Comité 1"),
+      enfant(2, "Comité 2"),
+      // Un renommage refusé laisse « .md » (#637) : le document compte aussi.
+      enfant(3, "Comité Atlas.md"),
+      // Écrit dans Docs avec une barre, que le titre proposé change en tiret.
+      enfant(4, "Comité 2026/12"),
+      enfant(5, "Comité 5"),
+      enfant(6, "Comité 6"),
+      {
+        id: "eeeeeeee-3333-4333-8333-eeeeeeeeeeee",
+        title: "Relevé de Bruno",
+        content: "x",
+        readers: ["bruno", "alice"],
+        editors: ["bruno"],
+      },
+      // Une sous-page qu'Alice a créée sous le document de Carole, qu'elle ne lit plus : Docs la
+      // liste à sa racine, de profondeur 2. Elle n'est pas à la racine.
+      {
+        id: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
+        title: "Budget de Carole",
+        content: "x",
+        readers: ["carole"],
+        editors: ["carole"],
+      },
+      {
+        id: "eeeeeeee-5555-4555-8555-eeeeeeeeeeee",
+        title: "Annexe",
+        content: "x",
+        readers: ["alice"],
+        editors: ["alice"],
+        parentId: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
+      },
+    ],
+  });
+  const env = pages.environment();
+  const elle = () => ({
+    url: pages.docsApiUrl,
+    token: pages.issueAccessToken("alice"),
+  });
+  const lire = (args: Record<string, unknown>, connexion = elle) =>
+    readBeforeApproval("create_document", args, async () => connexion(), env);
+  afterAll(() => pages.stop());
+
+  test("sous le parent, trouvé à la troisième page, avec « .md » : refusé avant la carte, avec son lien", async () => {
+    const avant = pages.requests.length;
+    expect(
+      await lire({
+        title: " Comité  Atlas ",
+        content: "- a",
+        parentId: PARENT,
+      }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000003/`,
+      ),
+    });
+    const lues = pages.requests.slice(avant);
+    // Le parent, puis ses enfants page après page : le titre n'est jamais envoyé en filtre.
+    expect(lues.map(({ path, query }) => ({ path, query }))).toEqual([
+      { path: `/external_api/v1.0/documents/${PARENT}/`, query: {} },
+      ...[1, 2, 3].map((page) => ({
+        path: `/external_api/v1.0/documents/${PARENT}/children/`,
+        query: { page_size: "200", page: String(page) },
+      })),
+    ]);
+    expect(pages.created).toEqual([]);
+  });
+
+  test("la casse et la barre oblique ne font pas un autre titre", async () => {
+    expect(
+      await lire({ title: "COMITÉ atlas", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000003/`,
+      ),
+    });
+    expect(
+      await lire({ title: "Comité 2026-12", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000004/`,
+      ),
+    });
+  });
+
+  test("à la racine, une sous-page listée par Docs (profondeur 2) n'est pas un homonyme", async () => {
+    const avant = pages.requests.length;
+    expect(await lire({ title: "Annexe" })).toEqual({
+      args: { title: "Annexe" },
+    });
+    // La sous-page était bien dans la liste (deux pages d'un document : « Comités », puis
+    // « Annexe ») : c'est sa profondeur qui l'écarte.
+    expect(pages.requests.slice(avant).map(({ query }) => query.page)).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  test("une personne que Docs ne reconnaît pas : refusé avant la carte, avec la phrase de Docs", async () => {
+    const inconnue = () => ({ url: pages.docsApiUrl, token: "jeton-inconnu" });
+    const lu = await lire({ title: "Compte rendu" }, inconnue);
+    expect(lu && "refusal" in lu ? lu.refusal : lu).toContain(
+      "Docs did not accept this person's sign-in",
+    );
+  });
+
+  test("au-delà de cinq pages sans homonyme : la carte dit que la vérification est partielle", async () => {
+    expect(
+      await lire({ title: "Comité 7", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      args: {
+        title: "Comité 7",
+        content: "- a",
+        parentId: PARENT,
+        parentTitle: "Comités",
+        parentAccess: expect.any(String),
+        titleCheck: VERIFICATION_TITRE_PARTIELLE,
+      },
+    });
+  });
+
+  test("à la racine : seuls les documents que la personne a créés comptent", async () => {
+    // « Relevé de Bruno » est partagé avec Alice, mais créé par Bruno : il n'est pas à sa racine.
+    expect(await lire({ title: "Relevé de Bruno" })).toEqual({
+      args: { title: "Relevé de Bruno" },
+    });
+    // Bruno, lui, l'a créé à sa racine.
+    const lui = () => ({
+      url: pages.docsApiUrl,
+      token: pages.issueAccessToken("bruno"),
+    });
+    expect(await lire({ title: "Relevé de Bruno" }, lui)).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-3333-4333-8333-eeeeeeeeeeee/`,
+      ),
+    });
+  });
+
+  test("une création déjà répondue ne cherche pas d'homonyme d'elle-même, et garde sa carte", async () => {
+    const avant = pages.requests.length;
+    const deja = (partial: boolean) => () => ({
+      ...elle(),
+      answeredCreation: { partial },
+    });
+    expect(
+      await lire({ title: "Comité Atlas", parentId: PARENT }, deja(false)),
+    ).toEqual({
+      args: {
+        title: "Comité Atlas",
+        parentId: PARENT,
+        parentTitle: "Comités",
+        parentAccess: expect.any(String),
+      },
+    });
+    expect(
+      await lire({ title: "Comité Atlas", parentId: PARENT }, deja(true)),
+    ).toMatchObject({ args: { titleCheck: VERIFICATION_TITRE_PARTIELLE } });
+    // Seul le parent est relu, pour les droits et l'empreinte.
+    expect(pages.requests.slice(avant).map(({ path }) => path)).toEqual([
+      `/external_api/v1.0/documents/${PARENT}/`,
+      `/external_api/v1.0/documents/${PARENT}/`,
+    ]);
   });
 });
