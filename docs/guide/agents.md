@@ -2780,6 +2780,14 @@ service avant de choisir une autre destination. En cas de doublon, ouvrez d'abor
 fichier existant. Si les deux versions sont nécessaires, indiquez un nom distinct pour
 la nouvelle copie.
 
+**Dépôt impossible** apparaît aussi quand le stockage de Fichiers refuse le fichier, par
+exemple faute de place. Le détail le dit en français. Aucune copie n'est déposée et
+Escouade ne relance rien. Prévenez la personne responsable du stockage de Fichiers. Une
+fois le stockage rétabli, vérifiez que la destination ne montre pas de copie, puis
+redemandez le dépôt : une nouvelle carte vous sera présentée. Dans un dossier, Fichiers
+peut ajouter un suffixe au nom de la nouvelle copie, par exemple `releve_01.txt`. Dépliez
+la ligne **Fichier déposé** : elle donne le nom retenu, avec le lien vers la copie.
+
 **Dépôt à vérifier** signifie que la confirmation finale manque, qu'elle désigne un autre
 fichier que celui préparé, ou que la destination d'un dépôt précédent ne peut plus être
 vérifiée. La copie peut déjà être dans Fichiers. Escouade ne propose alors aucun lien.

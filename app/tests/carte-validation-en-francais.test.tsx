@@ -11,6 +11,7 @@ import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import {
   INVITATION_REASON,
@@ -1929,3 +1930,91 @@ for (const [cas, creer, texte, titre] of [
     }
   });
 }
+
+test("#1253, le refus du stockage s'explique en français, sans le confondre avec un dépôt à vérifier", async () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const erreur = (motif: string) =>
+    "The vendor reported an error:\n" +
+    enveloppe(motif).replaceAll("connector result", "connector error");
+  const view = draw(
+    <>
+      <ServerToolLine name={name} result={REFUS_STOCKAGE.plein} />
+      <ServerToolLine name={name} result={erreur(REFUS_STOCKAGE.plein)} />
+      <ServerToolLine name={name} result={erreur(REFUS_STOCKAGE.refus)} />
+      <ServerToolLine name={name} result={enveloppe(REFUS_STOCKAGE.plein)} />
+      <ServerToolLine
+        name={name}
+        result={`${erreur(REFUS_STOCKAGE.plein)} autre contenu`}
+      />
+      <ServerToolLine
+        name="mcp__lasuite-docs__create_document"
+        result={REFUS_STOCKAGE.plein}
+      />
+    </>,
+  );
+  const lignes = view.getAllByText("Dépôt impossible");
+  expect(lignes).toHaveLength(3);
+  expect(view.queryAllByText("Dépôt à vérifier")).toHaveLength(0);
+  const user = userEvent.setup({ document });
+  for (const [index, ligne] of lignes.entries()) {
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.open).toBe(true);
+    expect(volet.textContent).toContain(
+      index < 2 ? REFUS_STOCKAGE.plein : REFUS_STOCKAGE.refus,
+    );
+    expect(volet.textContent).not.toMatch(/507|X-Amz|vendor|storage/i);
+    expect(volet.querySelectorAll("a")).toHaveLength(0);
+  }
+  expect(view.getByText("Créer un document")).toBeTruthy();
+});
+
+test("#1253, un dépôt renommé par Fichiers reste « Fichier déposé », avec le nom retenu une fois déplié", async () => {
+  const recu =
+    enveloppe(`Uploaded [releve_01.txt](http://localhost:8072/explorer/items/files/${itemId}/)
+fileId: ${itemId}
+in folder: ${parentId}
+Drive checks new files before it serves them: it opens in Drive once that check is done.`);
+  const demande = accordSuite("renomme", false);
+  serving([
+    {
+      ...demande,
+      action: {
+        ...demande.action,
+        args: {
+          filename: "releve.txt",
+          content: "Relevé.",
+          folderId: parentId,
+        },
+      },
+    },
+  ]);
+  const name = "mcp__lasuite-drive__upload_file";
+  const tools = new Map([["renomme", name]]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={{ threadId: "atlas", tools }}>
+      <InlineApproval
+        toolCallId="renomme"
+        toolResult={JSON.stringify(recu)}
+        fallback={(confirmation) => (
+          <ServerToolLine
+            name={name}
+            confirmation={confirmation}
+            result={JSON.stringify(recu)}
+          />
+        )}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Fichier déposé");
+  const volet = ligne.closest("details")!;
+  expect(volet.querySelector("summary")?.textContent).not.toContain("releve");
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  expect(volet.open).toBe(true);
+  const lien = within(volet).getByRole("link", { name: "releve_01.txt" });
+  expect(lien.getAttribute("href")).toBe(
+    `http://localhost:8072/explorer/items/files/${itemId}/`,
+  );
+  expect(volet.textContent).not.toContain("releve.txt");
+});
