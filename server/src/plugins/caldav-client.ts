@@ -10,6 +10,7 @@ import {
   hrefIn,
   hrefsIn,
   multistatus,
+  parseXml,
   xmlEscape,
 } from "./caldav-xml";
 
@@ -460,9 +461,22 @@ export type Depot =
   | { cree: true; etag?: string }
   | {
       cree: false;
-      raison: "existe" | "uid" | "droits" | "acces" | "autre";
+      raison: "existe" | "uid" | "droits" | "acces" | "condition" | "autre";
       statut: number;
+      /** La précondition CalDAV que le serveur nomme (`max-date-time`…), pour `condition`. */
+      condition?: string;
     };
+
+/**
+ * La précondition CalDAV qu'une réponse d'erreur nomme (`<D:error><C:max-date-time/></D:error>`,
+ * RFC 4791, 5.3.2.1), ou `undefined`. Un nom de 64 caractères au plus, lettres, chiffres et tirets.
+ */
+function preconditionCalDav(corps: string): string | undefined {
+  const racine = parseXml(corps);
+  if (!racine || racine.ns !== DAV || racine.name !== "error") return undefined;
+  const nom = racine.children.find((c) => c.ns === CALDAV)?.name;
+  return nom && /^[a-z0-9-]{1,64}$/i.test(nom) ? nom : undefined;
+}
 
 /**
  * Déposer un objet NOUVEAU : `If-None-Match: *`, toujours. Un objet déjà là (une reprise) n'est
@@ -488,10 +502,24 @@ export async function deposer(
   if (reponse.status === 401)
     return { cree: false, raison: "acces", statut: 401 };
   if (reponse.status === 403 || reponse.status === 409) {
-    // RFC 4791, 5.3.2.1 : un UID déjà présent sous une autre ressource.
-    if (/no-uid-conflict/.test(reponse.body))
+    /*
+     * RFC 4791, 5.3.2.1 : une précondition que le serveur nomme. `no-uid-conflict`, un UID déjà
+     * présent sous une autre ressource ; une autre (`max-date-time`, `max-attendees-per-instance`,
+     * `valid-calendar-data`…) refuse CETTE entrée, pas l'agenda : ce n'est pas un manque de droits.
+     */
+    const condition = preconditionCalDav(reponse.body);
+    if (condition === "no-uid-conflict")
       return { cree: false, raison: "uid", statut: reponse.status };
-    return { cree: false, raison: "droits", statut: reponse.status };
+    if (condition)
+      return {
+        cree: false,
+        raison: "condition",
+        statut: reponse.status,
+        condition,
+      };
+    // Un 403 sans précondition : le serveur refuse d'écrire dans cet agenda.
+    if (reponse.status === 403)
+      return { cree: false, raison: "droits", statut: 403 };
   }
   return { cree: false, raison: "autre", statut: reponse.status };
 }

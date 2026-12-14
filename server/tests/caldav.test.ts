@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 import { configurationAgenda } from "../src/plugins/agenda-config";
+import { deposer } from "../src/plugins/caldav-client";
 import {
   accesAgendaLuSurEntree,
   accesAgendaRefuse,
@@ -522,5 +523,59 @@ describe("une redirection vers une autre origine", () => {
       serveur.arreter();
       installerLecteurAgenda(null);
     }
+  });
+});
+
+describe("le refus d'un dépôt, selon ce que le serveur nomme (RFC 4791, 5.3.2.1)", () => {
+  const depotRepondu = (status: number, corps = "") =>
+    deposer(
+      {
+        base: new URL("https://agenda.essai.example/"),
+        autorisation: "Basic x",
+        fetch: (async () =>
+          new Response(corps, {
+            status,
+            headers: { "content-type": "application/xml" },
+          })) as unknown as typeof fetch,
+      },
+      new URL("https://agenda.essai.example/alice/travail/u.ics"),
+      "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+    );
+  const erreurCalDav = (nom: string, prefixe = "C") =>
+    `<?xml version="1.0"?><D:error xmlns:D="DAV:" xmlns:${prefixe}="urn:ietf:params:xml:ns:caldav"><${prefixe}:${nom}/></D:error>`;
+
+  test("une précondition sur l'entrée n'est pas un manque de droits", async () => {
+    expect(await depotRepondu(403, erreurCalDav("max-date-time"))).toEqual({
+      cree: false,
+      raison: "condition",
+      statut: 403,
+      condition: "max-date-time",
+    });
+    expect(
+      await depotRepondu(409, erreurCalDav("valid-calendar-data", "cal")),
+    ).toMatchObject({ raison: "condition", condition: "valid-calendar-data" });
+  });
+
+  test("un UID déjà présent ailleurs ; un 403 nu ; un 409 nu", async () => {
+    expect(
+      await depotRepondu(403, erreurCalDav("no-uid-conflict")),
+    ).toMatchObject({ raison: "uid" });
+    expect(await depotRepondu(403)).toEqual({
+      cree: false,
+      raison: "droits",
+      statut: 403,
+    });
+    expect(await depotRepondu(409)).toEqual({
+      cree: false,
+      raison: "autre",
+      statut: 409,
+    });
+    // Un élément d'un autre espace ne passe pas pour une précondition CalDAV.
+    expect(
+      await depotRepondu(
+        403,
+        `<D:error xmlns:D="DAV:"><X:max-date-time xmlns:X="urn:autre"/></D:error>`,
+      ),
+    ).toMatchObject({ raison: "droits" });
   });
 });

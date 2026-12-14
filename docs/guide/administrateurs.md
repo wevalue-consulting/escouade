@@ -4475,8 +4475,10 @@ lu par ce connecteur : le collègue IA dit que la disponibilité y est inconnue.
 La carte montre l'agenda, l'objet, les invités, le début et la fin avec leur décalage, le lieu et la
 description. L'heure doit être écrite avec le décalage du fuseau de l'agenda à cette date : un
 rendez-vous de 10 h le 2 novembre écrit `+02:00` (l'heure d'été) est refusé avant la carte, avec
-l'heure qu'il désignerait vraiment. Le collègue IA a pour consigne de demander une précision quand
-l'échéance n'a pas de date claire ou pas de responsable, et de ne rien inventer.
+l'heure qu'il désignerait vraiment. Le collègue IA a pour consigne de ne rien inventer : il demande
+le jour, l'heure, la durée ou l'agenda qui manque, et, pour l'échéance d'une autre personne qui n'est
+pas nommée, qui en est responsable, sans la chercher dans l'agenda. Un rappel que l'agent se donne
+est le sien.
 
 **Sans doublon.** Chaque entrée porte une référence (UID) tirée de l'agent, de l'agenda, des heures,
 de l'objet et des invités, et elle est déposée sans jamais écraser (`If-None-Match: *`). Une reprise

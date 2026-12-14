@@ -179,17 +179,15 @@ describe("la vie privée", () => {
         "2026-12-17T00:00Z",
         "2026-12-18T00:00Z",
       ).occurrences;
+      if (!o) throw new Error(`aucune occurrence pour ${ligne}`);
       expect(o).toMatchObject({
         private: true,
         start: Date.parse("2026-12-17T08:00Z"),
       });
-      expect(
-        o?.summary ??
-          o?.location ??
-          o?.description ??
-          o?.organizer ??
-          o?.attendees,
-      ).toBeUndefined();
+      // Ni objet, ni lieu, ni description, ni participants : les clés mêmes sont absentes.
+      expect(Object.keys(o)).not.toContain("summary");
+      for (const champ of ["location", "description", "organizer", "attendees"])
+        expect(Object.keys(o)).not.toContain(champ);
     }
   });
 

@@ -112,8 +112,14 @@ const WRITE_FIELDS = {
   },
 } as const;
 
+/*
+ * #1051 : demander plutôt qu'inventer. Mesuré le 14 décembre 2026 avec le modèle du pilote (série
+ * `agenda-caldav-1051`) : avec « et qui est responsable » pour tout appel, il demandait un
+ * responsable pour le rappel personnel que la personne venait de dicter, et cherchait dans l'agenda
+ * qui est responsable d'un marché. Le responsable n'est demandé que pour l'échéance d'un autre.
+ */
 const ASK_FIRST =
-  "Only call it when the person confirmed the day, the time, the duration and the calendar, and who is responsible. If the deadline has no clear date, or nobody is named as responsible, ask the person: never pick a date, a time or a person yourself.";
+  "Only call it once the person has given the day, the time, the duration and the calendar; if one is missing or unclear, ask: never pick a date or a time yourself. When the person asks for their own reminder or their own deadline, they are the one responsible. When the deadline or the meeting is someone else's and that person is not named, ask who: never pick a person yourself, and do not look for one in the calendar, which does not say who is responsible for what.";
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -965,6 +971,10 @@ async function creer(
   if (depot.raison === "acces")
     return erreur(
       "L'agenda a refusé l'accès de cette personne (identifiant ou secret refusé, révoqué ou expiré). Rien n'a été inscrit. L'exploitant remplace l'accès dans le coffre.",
+    );
+  if (depot.raison === "condition")
+    return erreur(
+      `L'agenda a refusé cette entrée (${depot.statut}, condition CalDAV « ${depot.condition} »). Rien n'a été inscrit. Ce refus porte sur l'entrée, pas sur les droits de l'agenda : la revoir avec la personne (dates, invités, texte) avant de la proposer à nouveau.`,
     );
   if (depot.raison === "droits")
     return aImporter(

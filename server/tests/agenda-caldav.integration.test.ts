@@ -363,4 +363,29 @@ describe("l'agenda dans le magasin (#1051)", () => {
     expect(await cardsFor(continuation)).toEqual([]);
     expect(puts()).toBe(avantPuts);
   });
+
+  test("l'agenda retiré par l'administrateur : l'accès d'Alice est révoqué dans le coffre", async () => {
+    const avant = await database
+      .select({ revokedAt: credentials.revokedAt })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.provider, COFFRE_AGENDA.provider),
+          eq(credentials.keyId, aliceId),
+        ),
+      );
+    expect(avant).toEqual([{ revokedAt: null }]);
+    await store.removeServer(serverId, "admin@example.test");
+    const apres = await database
+      .select({ revokedAt: credentials.revokedAt })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.provider, COFFRE_AGENDA.provider),
+          eq(credentials.keyId, aliceId),
+        ),
+      );
+    expect(apres).toHaveLength(1);
+    expect(apres[0]?.revokedAt).toBeInstanceOf(Date);
+  });
 });
