@@ -97,6 +97,7 @@ const FICHIER_PDF = {
   id: RID_PDF,
   title: "notice.pdf",
   format: "pdf",
+  filetype: "file",
   filesize: 120_000,
   last_modified: "2026-03-01T10:00:00+00:00",
   extras: {},
@@ -399,7 +400,7 @@ describe("lire la fiche d'un jeu", () => {
       `- « donnees-sru-data-gouv-2026.csv » : rid ${RID_CSV} ; csv ; 355,8 ko ; modifié le 11 août 2026 ; s'interroge comme un tableau (query_table)`,
     );
     expect(r.text).toContain(
-      `rid ${RID_PDF} ; pdf ; 120 ko ; modifié le 1 mars 2026 ; pas interrogeable comme un tableau`,
+      `rid ${RID_PDF} ; pdf ; 120 ko ; modifié le 1 mars 2026 ; pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus`,
     );
     expect(r.text.endsWith(`\n\n${REFERENCE_JEU}\n${STRUCTUREE_JEU}`)).toBe(
       true,
@@ -1050,6 +1051,15 @@ describe("lire un fichier hors tableau (#877)", () => {
     expect(r.text).toContain("n'est pas hébergé par data.gouv.fr");
     expect(envoyes.some((a) => a.hostname === "ailleurs.example")).toBe(false);
     expect(versLesFichiers()).toEqual([]);
+    // Une fiche qui ne dit rien de l'hébergement : pas lu non plus, et la phrase le dit tel quel.
+    oublierLesFiches();
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({ filetype: undefined });
+    const muette = await appel("read_file", { resource: RID_FICHIER });
+    expect(muette.isError).toBe(true);
+    expect(muette.text).toContain(
+      "ne dit pas qu'il est hébergé par data.gouv.fr",
+    );
+    expect(versLesFichiers()).toEqual([]);
   });
 
   test("une adresse hors de l'hôte des fichiers, avec identifiants ou hors de /resources/, n'est pas appelée", async () => {
@@ -1128,6 +1138,17 @@ describe("lire un fichier hors tableau (#877)", () => {
     const inconnu = await appel("read_file", { resource: RID_FICHIER });
     expect(inconnu.isError).toBe(true);
     expect(inconnu.text).toContain("il n'a pas été lu");
+    // Un JSON en UTF-16 : ses octets nuls le font refuser, et la phrase dit pourquoi.
+    oublierLesFiches();
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "chiffres.json",
+      format: "json",
+      mime: "application/json",
+    });
+    sert(new Uint8Array(Buffer.from('{"a":1}', "utf16le")));
+    const utf16 = await appel("read_file", { resource: RID_FICHIER });
+    expect(utf16.isError).toBe(true);
+    expect(utf16.text).toContain("contient des octets nuls");
   });
 
   test("demo vise l'hôte des fichiers des essais", async () => {

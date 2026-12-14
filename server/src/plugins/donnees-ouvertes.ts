@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#874, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes de
- * l'État lues à la source.
+ * Escouade (#874, #877, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes
+ * de l'État lues à la source.
  *
- * SEPT OUTILS, EN LECTURE. Chercher dans tout le catalogue de data.gouv.fr (`search_datasets`), lire
+ * HUIT OUTILS, EN LECTURE. Chercher dans tout le catalogue de data.gouv.fr (`search_datasets`), lire
  * la fiche d'un jeu (`get_dataset`), trouver un producteur (`search_organizations`) ou une API
- * publique (`search_apis`), et interroger un tableau sans le télécharger, par l'API tabulaire :
- * le lire (`query_table`), le décrire (`describe_table`), compter ou sommer par groupe
- * (`count_table`). Rien ne s'écrit nulle part.
+ * publique (`search_apis`), interroger un tableau sans le télécharger, par l'API tabulaire : le lire
+ * (`query_table`), le décrire (`describe_table`), compter ou sommer par groupe (`count_table`) ; et
+ * lire un fichier hébergé qui n'est pas un tableau (`read_file`, #877). Rien ne s'écrit nulle part.
  *
- * CE QUI SORT, ET VERS OÙ. Voir `./donnees-ouvertes-acces.ts` : deux hôtes écrits dans le code, des
+ * CE QUI SORT, ET VERS OÙ. Voir `./donnees-ouvertes-acces.ts` : trois hôtes écrits dans le code, des
  * GET bornés (15 s, 2 Mo, 10 par seconde). Chaque identifiant que le modèle donne est vérifié avant
  * d'entrer dans une adresse (un jeu : 24 caractères hexadécimaux ou un slug ; un fichier : un UUID ;
- * une colonne : sans `__` ni virgule), et chaque adresse est composée ici : aucune adresse lue dans
- * une réponse (lien de page suivante, adresse d'un fichier) n'est jamais appelée.
+ * une colonne : sans `__` ni virgule). Les adresses du catalogue et de l'API tabulaire sont
+ * composées ici : aucune adresse lue dans une réponse (un lien de page suivante, par exemple) n'y
+ * est appelée. Une seule exception, l'adresse d'un fichier hébergé, que seule sa fiche donne :
+ * `read_file` n'en garde que le chemin, sous `/resources/`, sur l'hôte des fichiers de ce
+ * déploiement (`adresseDuFichier`), sans sa requête ni son fragment. Un fichier qui n'est qu'un lien
+ * vers un autre site n'est jamais appelé.
  *
  * CE QUE LIT LE MODÈLE. Un texte court, pensé pour la citation, pas le JSON de data.gouv.fr. Il se
  * termine par sa référence : « Source : « Titre du jeu », Producteur, licence, mis à jour le … —
@@ -948,7 +952,11 @@ async function lireJeu(
         : undefined,
       estUnTableau(r)
         ? "s'interroge comme un tableau (query_table)"
-        : "pas interrogeable comme un tableau",
+        : r.filetype === "file"
+          ? "pas interrogeable comme un tableau, se lit par read_file s'il fait 2 Mo au plus"
+          : r.filetype === "remote"
+            ? "pas interrogeable comme un tableau, lien vers un autre site"
+            : "pas interrogeable comme un tableau",
     ].filter(Boolean);
     lignes.push(
       `- « ${ligne(r.title, 200) ?? "sans titre"} » : ${morceaux.join(" ; ")}`,
@@ -1773,14 +1781,13 @@ async function texteDuFichier(
         maxTotalBytes: 0,
       }).names;
     } catch (error) {
+      // Seul le répertoire central est lu : une entrée chiffrée ne lève qu'à sa lecture, jamais ici.
       return {
         ok: false,
         raison:
-          error instanceof ZipRefusal && error.reason === "encrypted"
-            ? `L'archive « ${nom} » est chiffrée : rien n'en a été lu.`
-            : error instanceof ZipRefusal && error.reason === "too-large"
-              ? `L'archive « ${nom} » compte plus de ${ENTIER.format(ZIP_ENTREES_MAX)} fichiers : rien n'en a été lu.`
-              : `L'archive « ${nom} » est endommagée ou mal formée : rien n'en a été lu.`,
+          error instanceof ZipRefusal && error.reason === "too-large"
+            ? `L'archive « ${nom} » compte plus de ${ENTIER.format(ZIP_ENTREES_MAX)} fichiers : rien n'en a été lu.`
+            : `L'archive « ${nom} » est endommagée ou mal formée : rien n'en a été lu.`,
       };
     }
     const rendus = noms
@@ -1800,10 +1807,15 @@ async function texteDuFichier(
   const enTexte =
     (format !== undefined && FORMATS_TEXTE.has(format)) ||
     MIME_TEXTE.test((f.mime ?? "").toLowerCase());
-  if (!enTexte || octets.includes(0))
+  if (!enTexte)
     return {
       ok: false,
       raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document ou un classeur (.docx, .odt, .xlsx, .ods), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
+    };
+  if (octets.includes(0))
+    return {
+      ok: false,
+      raison: `Le fichier « ${nom} » contient des octets nuls : ce n'est pas un texte en UTF-8 ni en Windows-1252 (c'est peut-être de l'UTF-16). Il n'a pas été lu.`,
     };
   const decode = decodeTextFile(octets);
   if (decode.kind === "legacy-office")
@@ -1854,7 +1866,9 @@ async function lireFichier(
     );
   if (f.hebergement !== "file")
     return echec(
-      `Le fichier « ${nom} » n'est pas hébergé par data.gouv.fr : c'est un lien vers un autre site, qu'Escouade n'appelle pas. Il se consulte depuis la page du jeu, ${f.jeu.lien}.`,
+      f.hebergement === "remote"
+        ? `Le fichier « ${nom} » n'est pas hébergé par data.gouv.fr : c'est un lien vers un autre site, qu'Escouade n'appelle pas. Il se consulte depuis la page du jeu, ${f.jeu.lien}.`
+        : `La fiche du fichier « ${nom} » ne dit pas qu'il est hébergé par data.gouv.fr : il n'est pas lu. Il se consulte depuis la page du jeu, ${f.jeu.lien}.`,
       ids,
     );
   if (f.taille !== undefined && f.taille > MAX_OCTETS)
