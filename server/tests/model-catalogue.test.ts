@@ -819,22 +819,38 @@ describe("keeping the list current without a release", () => {
       [MODELS_DEV]: await fixture("models-dev-api.json"),
     });
     let clock = 1_000_000_000_000;
+    const logs: string[] = [];
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
       environment: { ...OPENAI_DIRECT },
       fetch: site.fetcher,
       now: () => clock,
-      log: () => undefined,
+      log: (line) => logs.push(line),
     });
     return {
       site,
       listing,
       catalogue,
+      /** How many early refreshes a refusal started, said at once, before the listing is read. */
+      early: () =>
+        logs.filter((line) => line.includes("model-list-refresh-early")).length,
       advance: (ms: number) => {
         clock += ms;
       },
     };
+  }
+
+  /**
+   * Escouade (#1332) : attend qu'une condition tienne, deux secondes au plus. Une relecture lancée
+   * par un refus de modèle tourne en arrière-plan, sans promesse à attendre.
+   */
+  async function until(
+    condition: () => boolean | Promise<boolean>,
+    ms = 2_000,
+  ): Promise<void> {
+    const deadline = Date.now() + ms;
+    while (!(await condition()) && Date.now() < deadline) await Bun.sleep(5);
   }
 
   test("a run or a picker never asks the provider: one read at the start, then only the schedule", async () => {
@@ -938,40 +954,87 @@ describe("keeping the list current without a release", () => {
   });
 
   test("a provider refusing a model refreshes at once, at most once a minute", async () => {
-    const { site, listing, catalogue, advance } = await provider();
-    await catalogue.read();
-    expect(site.asked(LISTING)).toBe(1);
-    site.set(LISTING, {
-      ...listing,
-      data: listing.data.filter(
-        (model: { id: string }) => model.id !== "gpt-6.1-sol",
-      ),
-    });
+    const { site, listing, catalogue, early, advance } = await provider();
+    // Escouade (#1332) : started, as the server starts its catalogue at boot. Only a started catalogue
+    // listens for refusals, and the test no longer calls `refresh()` itself, which read the listing
+    // again whether or not the refusal had.
+    const stop = catalogue.start();
+    try {
+      await catalogue.read();
+      expect(site.asked(LISTING)).toBe(1);
+      site.set(LISTING, {
+        ...listing,
+        data: listing.data.filter(
+          (model: { id: string }) => model.id !== "gpt-6.1-sol",
+        ),
+      });
 
-    expect(
-      isModelUnavailableMessage(
-        "Error code: 400 - {'detail': \"The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.\"}",
-      ),
-    ).toBe(true);
-    expect(
-      isModelUnavailableMessage(
-        "The model `gpt-6.1-sol` does not exist or you do not have access to it.",
-      ),
-    ).toBe(true);
-    expect(isModelUnavailableMessage("Rate limit reached")).toBe(false);
+      expect(
+        isModelUnavailableMessage(
+          "Error code: 400 - {'detail': \"The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.\"}",
+        ),
+      ).toBe(true);
+      expect(
+        isModelUnavailableMessage(
+          "The model `gpt-6.1-sol` does not exist or you do not have access to it.",
+        ),
+      ).toBe(true);
+      expect(isModelUnavailableMessage("Rate limit reached")).toBe(false);
 
-    reportModelRejected();
-    reportModelRejected();
-    await catalogue.refresh();
-    expect(site.asked(LISTING)).toBe(2);
-    expect(
-      (await catalogue.read()).models.map((model) => model.id),
-    ).not.toContain("gpt-6.1-sol");
+      reportModelRejected();
+      reportModelRejected();
+      expect(early()).toBe(1);
+      const offered = async () =>
+        (await catalogue.read()).models.map((model) => model.id);
+      await until(async () => !(await offered()).includes("gpt-6.1-sol"));
+      expect(await offered()).not.toContain("gpt-6.1-sol");
+      expect(site.asked(LISTING)).toBe(2);
 
-    advance(61_000);
-    reportModelRejected();
-    await catalogue.refresh();
-    expect(site.asked(LISTING)).toBeGreaterThanOrEqual(3);
+      // Within the minute, another refusal reads nothing.
+      reportModelRejected();
+      expect(early()).toBe(1);
+
+      advance(61_000);
+      reportModelRejected();
+      expect(early()).toBe(2);
+      await until(() => site.asked(LISTING) === 3);
+      expect(site.asked(LISTING)).toBe(3);
+    } finally {
+      stop();
+    }
+  });
+
+  /*
+   * Escouade (#1332) : un catalogue que personne n'a démarré, ou qu'on a arrêté, n'écoute pas les
+   * refus de modèle. Celui d'un banc de test fini relisait sinon sa liste, à une adresse fermée que le
+   * faux serveur d'un autre test pouvait avoir reprise : en CI, un GET /models sans corps est arrivé
+   * au faux agent de provider-refusal.test.ts. Le témoin, démarré en dernier, est prévenu en dernier
+   * par le même chemin : quand il a relu, les deux autres l'auraient fait aussi.
+   */
+  test("un catalogue jamais démarré, ou arrêté, ne relit rien quand un modèle est refusé", async () => {
+    const jamaisDemarre = await provider();
+    await jamaisDemarre.catalogue.read();
+    const arrete = await provider();
+    const arreter = arrete.catalogue.start();
+    await arrete.catalogue.read();
+    arreter();
+    const temoin = await provider();
+    const arreterTemoin = temoin.catalogue.start();
+    try {
+      await temoin.catalogue.read();
+      const lectures = () =>
+        [jamaisDemarre, arrete, temoin].map(({ site }) => site.asked(LISTING));
+      expect(lectures()).toEqual([1, 1, 1]);
+
+      reportModelRejected();
+      await until(() => temoin.site.asked(LISTING) === 2);
+      expect(lectures()).toEqual([1, 1, 2]);
+      expect([jamaisDemarre.early(), arrete.early(), temoin.early()]).toEqual([
+        0, 0, 1,
+      ]);
+    } finally {
+      arreterTemoin();
+    }
   });
 
   test("a stale list is refreshed in the background while it keeps answering", async () => {
