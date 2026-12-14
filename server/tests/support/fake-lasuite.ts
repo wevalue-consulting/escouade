@@ -11,7 +11,10 @@
  * - une personne ne voit que les documents auxquels elle a accès ; un document qu'elle ne peut pas
  *   ouvrir répond 403, un document inconnu 404 ;
  * - une liste est paginée (`{count, next, previous, results}`) et ne montre que les documents de
- *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ;
+ *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ; Escouade
+ *   (#1413) : `?is_creator_me=true` ne garde que ceux que la personne a créés, et `page_size` (20 par
+ *   défaut, `maxPageSize` au plus) et `page` découpent la liste en pages, avec `next`. Sans l'un ni
+ *   l'autre, toute la liste tient dans une page, comme avant ;
  * - créer avec un fichier : l'extension doit être `.md` ou `.docx`, et le titre du document est le
  *   nom du fichier, extension comprise ; sans fichier, le titre envoyé ;
  * - sous un parent, il faut pouvoir modifier le parent, et l'enfant hérite de ses accès ;
@@ -98,6 +101,8 @@ export function startFakeLaSuite(input: {
    * accès. Une personne absente n'a pas d'adresse connue : `users/me` répond 404, comme avant.
    */
   emails?: Record<string, string>;
+  /** #1413 : le plus grand `page_size` accepté, 200 comme dans Docs v6.1.1. */
+  maxPageSize?: number;
 }) {
   const emails = input.emails ?? {};
   /**
@@ -172,13 +177,30 @@ export function startFakeLaSuite(input: {
     created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
     updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
   });
-  const page = (items: FakeDocument[]) =>
-    json(200, {
+  const page = (items: FakeDocument[], url?: URL) => {
+    const asked = url?.searchParams;
+    if (!asked || (!asked.has("page_size") && !asked.has("page")))
+      return json(200, {
+        count: items.length,
+        next: null,
+        previous: null,
+        results: items.map(summary),
+      });
+    const size = Math.min(
+      Number(asked.get("page_size") ?? 20) || 20,
+      input.maxPageSize ?? 200,
+    );
+    const number = Number(asked.get("page") ?? 1) || 1;
+    const shown = items.slice((number - 1) * size, number * size);
+    const following = new URL(url.toString());
+    following.searchParams.set("page", String(number + 1));
+    return json(200, {
       count: items.length,
-      next: null,
+      next: number * size < items.length ? following.toString() : null,
       previous: null,
-      results: items.map(summary),
+      results: shown.map(summary),
     });
+  };
 
   const docs = Bun.serve({
     port: 0,
@@ -244,11 +266,13 @@ export function startFakeLaSuite(input: {
         segments[0] === "documents"
       ) {
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
+        const mine = url.searchParams.get("is_creator_me") === "true";
         const visible = [...documents.values()]
           .filter((document) => !document.parentId && canRead(document))
+          .filter((document) => !mine || document.readers[0] === owner)
           .filter((document) => document.title.toLowerCase().includes(title))
           .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-        return page(visible);
+        return page(visible, url);
       }
 
       // POST /documents/ et POST /documents/{id}/children/
@@ -553,6 +577,7 @@ export function startFakeLaSuite(input: {
             [...documents.values()].filter(
               (child) => child.parentId === document.id && canRead(child),
             ),
+            url,
           );
         }
       }

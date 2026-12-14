@@ -2854,7 +2854,15 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Si le contenu ne peut pas être montré en entier, la création est refusée. Vous pouvez alors
   déposer vous-même le texte relu dans Docs sous le parent choisi.
   Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
-  pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
+  pas proposé.
+  **Pas de second document au même titre** (#1413). Si un document porte déjà ce titre là où le
+  nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous avez
+  créés), aucune carte n'est présentée et rien n'est créé : le collègue IA vous donne le lien du
+  document existant. Ouvrez-le pour le compléter, ou demandez un autre titre (avec la date, par
+  exemple) si vous voulez vraiment un second document. Une reprise après une coupure ou un refus ne
+  recrée donc pas un compte rendu déjà déposé. Un document dont le titre finit par `.md` compte
+  aussi. Si Docs n'a pas laissé lire toute la liste (plus de 1 000 documents au même endroit), la
+  carte l'annonce en tête, sous **Vérification du titre** : vérifiez dans Docs avant d'autoriser. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
   le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
   par `.md` : le collègue IA vous le dit, et vous pouvez le renommer dans Docs. Un titre qu'il

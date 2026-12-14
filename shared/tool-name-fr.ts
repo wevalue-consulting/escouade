@@ -221,6 +221,8 @@ export const SUITE_WRITES_FR: ReadonlyMap<
       nameKey: "title",
       container: "parent",
       labels: new Map([
+        // #1413 : en tête, pour que la vérification partielle se lise avant le reste.
+        ["titleCheck", "Vérification du titre"],
         ["parentTitle", "Document parent"],
         ["parentAccess", "Accès au document parent"],
         ["parentId", "Identifiant du document parent"],

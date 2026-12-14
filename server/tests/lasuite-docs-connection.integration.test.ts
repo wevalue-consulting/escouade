@@ -39,6 +39,7 @@ import {
 import { approvalFields, shownWholeInChat } from "../src/delivery/opentag";
 import { createServiceDirectory } from "../src/identity/services";
 import { catalogueEntry } from "../src/plugins/catalogue";
+import { refusDocumentHomonyme } from "../src/plugins/lasuite-docs";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import {
   createServerPluginStore,
@@ -878,9 +879,26 @@ describe("créer un document passe par la personne, à chaque fois", () => {
     };
     const { error } = await settled(callIn(aliceId, continuation));
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
-    // Rien n'est parti : ni échange de jeton, ni requête à Docs, ni document.
-    expect(fake.tokenRequests.length).toBe(before.idp);
-    expect(fake.requests.length).toBe(before.docs);
+    // #1413 : avant la carte, une seule lecture, avec le jeton d'Alice : les documents de premier
+    // niveau qu'elle a créés, pour y chercher le même titre. Le titre n'y est pas envoyé. Rien de créé.
+    expect(fake.tokenRequests.length).toBe(before.idp + 1);
+    expect(
+      fake.requests
+        .slice(before.docs)
+        .map(({ method, path, query, owner }) => ({
+          method,
+          path,
+          query,
+          owner,
+        })),
+    ).toEqual([
+      {
+        method: "GET",
+        path: "/external_api/v1.0/documents/",
+        query: { is_creator_me: "true", page_size: "200", page: "1" },
+        owner: "alice",
+      },
+    ]);
     expect(fake.created).toEqual([]);
 
     const [request] = (await approvals.list(aliceId)).filter(
@@ -952,19 +970,64 @@ describe("créer un document passe par la personne, à chaque fois", () => {
       expect(written).not.toContain("Compte rendu Pivot");
       expect(written).not.toContain("lancer le pilote");
     }
+    // #1413 : le même appel, rejoué, ne se prend pas pour un doublon du document qu'il a créé, et
+    // ne crée rien de plus.
+    const rejeu = await settled(callIn(aliceId, continuation));
+    expect(rejeu.error).toBeUndefined();
+    expect(rejeu.value?.isError).toBe(false);
+    expect(JSON.stringify(rejeu.value)).toContain(
+      `/docs/${fake.created[0]?.id}/`,
+    );
+    expect(fake.created).toHaveLength(1);
   });
 
   test("la création suivante est soumise de nouveau, même après une validation", async () => {
-    // Dans la conversation même où la création précédente a été validée.
+    // Dans la conversation même où la création précédente a été validée. Un autre titre : le même
+    // est arrêté avant la carte (#1413, test suivant).
     expect(approvedThreadId).toBeDefined();
     const { error } = await settled(
       callIn(
         aliceId,
-        inConversation("create_document", REPORT, approvedThreadId),
+        inConversation(
+          "create_document",
+          { ...REPORT, title: "Compte rendu Pivot, suite" },
+          approvedThreadId,
+        ),
       ),
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.created).toHaveLength(1);
+  });
+
+  test("#1413 · le même titre au même endroit est arrêté avant la carte, avec le lien du premier", async () => {
+    const continuation = inConversation(
+      "create_document",
+      REPORT,
+      approvedThreadId,
+    );
+    const avant = (await trail()).length;
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain(
+      refusDocumentHomonyme(`${fake.docsOrigin}/docs/${fake.created[0]?.id}/`),
+    );
+    // Aucune carte, rien de créé, et le refus au registre.
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    expect(fake.created).toHaveLength(1);
+    expect(
+      (await trail())
+        .slice(avant)
+        .filter(
+          (row) =>
+            row.eventType === "mcp.call_rejected" &&
+            (row.payload as { refusal?: string }).refusal ===
+              "before_approval_read",
+        ),
+    ).toHaveLength(1);
   });
 
   test("sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {
@@ -1008,7 +1071,13 @@ describe("créer un document passe par la personne, à chaque fois", () => {
     );
     expect(read.isError).toBe(false);
     const { error } = await settled(
-      callIn(aliceId, inConversation("create_document", REPORT)),
+      callIn(
+        aliceId,
+        inConversation("create_document", {
+          ...REPORT,
+          title: "Compte rendu Pivot, annexe",
+        }),
+      ),
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.created).toHaveLength(1);
@@ -1050,10 +1119,12 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     };
     const { error } = await settled(callIn(aliceId, continuation));
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
-    // Une seule requête avant la carte : la lecture du parent, avec le jeton d'Alice. Rien de créé.
+    // Avant la carte : la lecture du parent, puis de ses enfants pour y chercher le même titre
+    // (#1413), avec le jeton d'Alice. Rien de créé.
     const sent = fake.requests.slice(before.docs);
     expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
       `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
     ]);
     expect(sent[0]?.owner).toBe("alice");
     expect(fake.tokenRequests.length).toBe(before.idp + 1);
@@ -1114,10 +1185,11 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       content,
     });
     /*
-     * La reprise vérifie l'appel (une lecture), puis l'exécute (une lecture, puis la création). Le
-     * jeton ouvert pour la seconde lecture sert aussi à la création : deux échanges, pas trois.
-     * #637 : la création se termine par le renommage du document créé, jamais du parent, avec le
-     * même jeton.
+     * La reprise vérifie l'appel (le parent et ses enfants), puis l'exécute (les mêmes lectures, puis
+     * la création). Le jeton ouvert pour la seconde lecture sert aussi à la création : deux
+     * échanges, pas trois. #1413 : chaque lecture cherche le même titre parmi les enfants, et le
+     * document n'existe pas encore. #637 : la création se termine par le renommage du document
+     * créé, jamais du parent, avec le même jeton.
      */
     expect(fake.tokenRequests.length).toBe(resumeFrom.idp + 2);
     expect(
@@ -1126,7 +1198,9 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
         .map(({ method, path }) => `${method} ${path}`),
     ).toEqual([
       `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
       `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
       `POST /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
       `PATCH /external_api/v1.0/documents/${fake.created[1]?.id}/`,
     ]);
@@ -1140,6 +1214,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
   test("#1284 · refuser le long compte rendu ne crée rien, même à la reprise", async () => {
     const continuation = inConversation("create_document", {
       ...SUMMARY,
+      // #1413 : « Relevé de décisions » vient d'être créé sous ce parent (test précédent).
+      title: "Relevé de décisions, version longue",
       content: "x".repeat(2_001),
       parentId: SHARED_PARENT,
     });
@@ -1243,7 +1319,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
         "Visible de 1 accès nommé (une personne ou une équipe), et de lui seul.",
     });
 
-    // Au premier niveau aussi : ni lecture, ni ligne inventée.
+    // Au premier niveau aussi : aucune ligne inventée. La seule lecture est la liste des documents
+    // de la personne, pour le même titre (#1413).
     const before = fake.requests.length;
     const top = inConversation("create_document", {
       ...SUMMARY,
@@ -1253,7 +1330,11 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       HeadlessToolSuspension,
     );
     expect((await requestFor(top))?.action.args).toEqual(SUMMARY);
-    expect(fake.requests.length).toBe(before);
+    expect(
+      fake.requests
+        .slice(before)
+        .map(({ method, path }) => `${method} ${path}`),
+    ).toEqual(["GET /external_api/v1.0/documents/"]);
   });
 
   test("un parent dont la carte masquerait le titre est refusé avant elle", async () => {
@@ -1375,5 +1456,55 @@ describe("l'accès des destinataires, lu avec la connexion Docs de la personne",
     ).toBeUndefined();
     expect(fake.requests.length).toBe(requetes);
     expect((await trail()).length).toBe(lignes);
+  });
+});
+
+/*
+ * Escouade (#1413) : sous un parent, un enfant de même titre arrête la création avant la carte. Un
+ * enfant dont le renommage a été refusé garde « .md » (#637) : il compte aussi.
+ */
+describe("#1413 · sous le parent, un document de même titre", () => {
+  test("arrête la création avant la carte, sans rien créer, avec le lien de l'enfant", async () => {
+    const ENFANT = "cccccccc-9999-4999-8999-cccccccccccc";
+    fake.documents.set(ENFANT, {
+      id: ENFANT,
+      title: "Relevé hebdomadaire.md",
+      content: "Relevé de la semaine.",
+      readers: ["alice", "bruno", "carole"],
+      editors: ["alice"],
+      parentId: SHARED_PARENT,
+    });
+    try {
+      const continuation = inConversation("create_document", {
+        title: "Relevé hebdomadaire",
+        content: "Relevé de la semaine, repris.",
+        parentId: SHARED_PARENT,
+      });
+      const avant = {
+        docs: fake.requests.length,
+        created: fake.created.length,
+      };
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain(
+        refusDocumentHomonyme(`${fake.docsOrigin}/docs/${ENFANT}/`),
+      );
+      expect(
+        fake.requests
+          .slice(avant.docs)
+          .map(({ method, path }) => `${method} ${path}`),
+      ).toEqual([
+        `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+        `GET /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
+      ]);
+      expect(fake.created.length).toBe(avant.created);
+      expect(
+        (await approvals.list(aliceId)).filter(
+          (row) => row.action.toolCallId === continuation.toolCallId,
+        ),
+      ).toEqual([]);
+    } finally {
+      fake.documents.delete(ENFANT);
+    }
   });
 });

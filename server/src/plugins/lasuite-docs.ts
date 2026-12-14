@@ -189,7 +189,18 @@ const TOOLS: readonly McpTool[] = Object.freeze([
  * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celle d'avant la carte
  * comprise, jamais la création (`write`, voir `docs`) : voir `arret-des-appels.ts`.
  */
-type Connection = { url: string; token?: string; signal?: AbortSignal };
+type Connection = {
+  url: string;
+  token?: string;
+  signal?: AbortSignal;
+  /**
+   * Escouade (#1413) : cet appel de création a déjà une réponse enregistrée. La lecture d'avant la
+   * carte repasse alors par les droits et l'empreinte sans chercher d'homonyme : le document que cet
+   * appel a créé n'est pas un doublon de lui-même. `partial` redit la vérification partielle de la
+   * carte, pour que l'empreinte reste la même.
+   */
+  answeredCreation?: { partial: boolean };
+};
 type Environment = Record<string, string | undefined>;
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
@@ -812,6 +823,69 @@ function renameNote(status: number | undefined, detail = ""): string {
   return `Note: the document was created, but ${what}. Docs names a document created with content after its Markdown file. The person can rename it in Docs. Do not create it again: it already exists.`;
 }
 
+/**
+ * Escouade (#1413) : un document de même titre au même endroit arrête la création avant la carte,
+ * comme un homonyme dans un dossier de Fichiers (#1081). Une reprise ou une demande répétée ne crée
+ * donc pas un second compte rendu à côté du premier. Les titres sont comparés tels que Docs les
+ * écrit (`documentTitle`), et un document dont le renommage a échoué garde « .md » (`renameNote`) :
+ * il compte aussi.
+ */
+export function refusDocumentHomonyme(lien: string): string {
+  return `Un document porte déjà ce titre à cet endroit dans Docs : ${lien}. Aucun document créé. Ouvrez-le pour le compléter, ou demandez un autre titre si un second document est voulu.`;
+}
+
+/** Escouade (#1413) : la carte le dit quand la recherche d'un homonyme n'a pas pu aller au bout. */
+export const VERIFICATION_TITRE_PARTIELLE =
+  "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d’autoriser la création.";
+
+/** Docs 6.1.1 pagine par 20, jusqu'à 200 avec `page_size` (`core/api/viewsets.py`, `Pagination`). */
+const HOMONYME_PAGE = 200;
+/** Au-delà, la vérification est dite partielle sur la carte. */
+const HOMONYME_PAGES = 5;
+
+/**
+ * Escouade (#1413) : le document de même titre parmi ceux que liste `path`, ou `partial` quand la
+ * liste n'a pas pu être lue en entier. Le titre proposé n'est jamais envoyé à Docs en filtre avant
+ * l'accord, comme pour Fichiers : la liste est lue, et comparée ici.
+ */
+async function homonyme(
+  connection: Connection,
+  environment: Environment,
+  path: string,
+  query: Record<string, string>,
+  titre: string,
+): Promise<{ id: string | null; partial: boolean }> {
+  for (let page = 1; page <= HOMONYME_PAGES; page += 1) {
+    const read = await docs(connection, environment, "GET", path, {
+      query: {
+        ...query,
+        page_size: String(HOMONYME_PAGE),
+        page: String(page),
+      },
+    });
+    if (!read.ok) return { id: null, partial: true };
+    for (const document of listedDocuments(read.body)) {
+      const listed =
+        typeof document.title === "string"
+          ? surUneLigne(document.title).trim()
+          : null;
+      if (listed === titre || listed === `${titre}.md`) {
+        const id = documentIdSegment(document.id);
+        if (id) return { id, partial: false };
+      }
+    }
+    const next =
+      read.body !== null &&
+      typeof read.body === "object" &&
+      !Array.isArray(read.body)
+        ? (read.body as { next?: unknown }).next
+        : null;
+    if (typeof next !== "string" || next === "")
+      return { id: null, partial: false };
+  }
+  return { id: null, partial: true };
+}
+
 /** Les seules clés que `create_document` lit, dans l'ordre où la carte les montre. */
 const CREATE_KEYS = ["title", "content", "parentId"] as const;
 
@@ -863,7 +937,9 @@ export function parentAccessLine(parent: {
  *
  * Refusé avant la carte, pour que la personne ne valide jamais ce que Docs refuserait ensuite : un
  * parent qui ne se lit pas (supprimé, sans accès, identifiant mal formé), ou sous lequel elle ne peut
- * pas créer (`abilities.children_create`). La connexion n'est ouverte que s'il y a un parent à lire.
+ * pas créer (`abilities.children_create`). Refusé aussi quand un document de même titre est déjà là
+ * où celui-ci serait créé (#1413, `sansHomonyme`) : sous le parent, ou à la racine parmi les documents
+ * que la personne a créés. La connexion s'ouvre donc pour toute création au titre valable.
  */
 export async function readBeforeApproval(
   toolName: string,
@@ -889,12 +965,26 @@ export async function readBeforeApproval(
     const ecrit = documentTitle(sansEchappementMarkdown(shown.title));
     if (ecrit !== null) shown.title = ecrit;
   }
+  const titre =
+    typeof shown.title === "string" ? documentTitle(shown.title) : null;
   if (
     args.parentId === undefined ||
     args.parentId === null ||
     args.parentId === ""
-  )
-    return { args: shown };
+  ) {
+    if (titre === null) return { args: shown };
+    // Escouade (#1413) : à la racine, parmi les documents de premier niveau que la personne a créés.
+    // La connexion s'ouvre donc aussi à la racine, pour cette seule lecture.
+    const ouverte = await connection();
+    return await sansHomonyme(
+      ouverte,
+      environment,
+      shown,
+      "/documents/",
+      { is_creator_me: "true" },
+      titre,
+    );
+  }
   const parentId = documentIdSegment(args.parentId);
   if (!parentId)
     return {
@@ -938,6 +1028,46 @@ export async function readBeforeApproval(
       : "") || "(sans titre)";
   shown.parentTitle = title;
   shown.parentAccess = parentAccessLine(parent);
+  if (titre === null) return { args: shown };
+  return await sansHomonyme(
+    ouverte,
+    environment,
+    shown,
+    `/documents/${parentId}/children/`,
+    {},
+    titre,
+  );
+}
+
+/**
+ * Escouade (#1413) : la carte, sauf si un document de même titre est déjà là où celui-ci serait créé.
+ * Une liste qui n'a pas pu être lue en entier n'arrête rien : la carte le dit (`titleCheck`). Une
+ * réponse déjà enregistrée pour cet appel ne cherche pas d'homonyme (`answeredCreation`).
+ */
+async function sansHomonyme(
+  ouverte: Connection,
+  environment: Environment,
+  shown: Record<string, unknown>,
+  path: string,
+  query: Record<string, string>,
+  titre: string,
+): Promise<{ args: Record<string, unknown> } | { refusal: string }> {
+  if (ouverte.answeredCreation) {
+    if (ouverte.answeredCreation.partial)
+      shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
+    return { args: shown };
+  }
+  const trouve = await homonyme(ouverte, environment, path, query, titre);
+  if (ouverte.signal?.aborted) return { refusal: phraseAppelArrete("Docs") };
+  if (trouve.id) {
+    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+    return {
+      refusal: refusDocumentHomonyme(
+        origin ? documentLink(origin, trouve.id) : `documentId ${trouve.id}`,
+      ),
+    };
+  }
+  if (trouve.partial) shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
   return { args: shown };
 }
 
