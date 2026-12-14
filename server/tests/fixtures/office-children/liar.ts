@@ -126,6 +126,43 @@ const answers: Record<string, unknown> = {
     truncated: false,
     restriction: { state: "active", kinds: ["read-only"] },
   },
+  // Escouade (#1434) : le texte de recherche d'un document Word, absent, trop long, mal typé, ou
+  // rendu sans avoir été demandé.
+  searchTextMissing: {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+  },
+  searchTextLong: {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+    searchText: {
+      accepted: "x".repeat(limits.maxCharacters + 1),
+      original: "x",
+      complete: true,
+    },
+  },
+  searchTextType: {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+    searchText: { accepted: "x", original: "x", complete: "oui" },
+  },
+  searchTextGood: {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+    searchText: { accepted: "a", original: "o", complete: true },
+  },
 };
 await Bun.write(Bun.stdout, JSON.stringify(answers[lie] ?? {}));
 

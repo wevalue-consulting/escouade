@@ -2064,6 +2064,16 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
+- **Le texte de recherche d'un document Word** (#1434). L'inventaire d'un traitement par lot y
+  cherche la mention avant de dire « à traiter ». Le même processus isolé le lit, dans la même
+  lecture des mêmes octets, sous les mêmes limites, et seulement quand l'appel le demande : rien ne
+  change pour une pièce jointe ni pour le texte rendu au modèle, et ce texte ne va jamais au modèle.
+  Il réunit le corps, chacun des en-têtes et pieds de page, les commentaires et les notes, texte
+  masqué compris, sans marque, en deux vues (modifications suivies acceptées, ou refusées), chacune
+  bornée par la limite de caractères. Le serveur ne le reprend que demandé, d'un document Word, et
+  revérifié (deux chaînes bornées, un booléen) : demandé et absent ou mal formé, la lecture échoue.
+  Une vue coupée à la limite, ou une partie annoncée par une relation qui manque, le rendent
+  incomplet, et l'absence de la mention n'est alors pas prouvée : le document est écarté.
 
 ### Les classeurs
 
@@ -2231,11 +2241,13 @@ joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
 Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
-fiches fictives rangées dans le faux Fichiers, #1401), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+fiches fictives rangées dans le faux Fichiers, #1401), `texte-de-recherche.test.ts` (le texte où
+l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, modifications suivies,
+#1434), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
-modification, droits sur la source, inventaire d'un lot) :
+modification, droits sur la source, inventaire d'un lot, texte de recherche) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations

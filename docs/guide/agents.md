@@ -765,10 +765,14 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
 2. **La copie modifiée n'est pas permise** : vos droits sur le fichier source, sa protection contre
    la modification, un fichier illisible (section précédente), ou un format autre que le document
    Word (`.docx`), seul pris en charge.
-3. **La mention figure déjà** dans le document. Elle est reconnue malgré les signes que Word met
-   de lui-même à la place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”,
-   tiret long, points de suspension, espaces insécables. Un document lu en partie est écarté aussi :
-   l'absence de la mention n'y est pas vérifiable.
+3. **La mention figure déjà** dans le document : dans son texte, mais aussi dans ses en-têtes et
+   pieds de page (tous, de chaque section), ses commentaires, ses notes et son texte masqué (#1434).
+   Elle est reconnue même ajoutée en modification suivie en plusieurs morceaux, ou coupée par
+   l'ancrage d'un commentaire ou d'une note, et malgré les signes que Word met de lui-même à la
+   place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”, tiret moyen ou long,
+   points de suspension, espaces insécables. Un document lu en partie est écarté aussi : l'absence
+   de la mention n'y est pas vérifiable (un document trop long, ou dont un en-tête, un pied de page
+   ou les notes annoncés manquent).
 4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
    différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
    n'est traité qu'une fois.
@@ -779,14 +783,9 @@ pièges (mention déjà présente, numéro manquant, doublon, fichier protégé,
 charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, 5
 écartés, aucun original modifié.
 
-Limites :
-
-- **La mention n'est cherchée que dans le texte qu'Escouade lit** : pas encore dans les en-têtes,
-  les pieds de page ni le texte masqué (#1434). Elle n'est pas vue non plus quand elle a été ajoutée
-  en modification suivie en plusieurs morceaux, ou qu'un commentaire ou une note est ancré en son
-  milieu. Dans ces cas, le document sort « à traiter » : relisez-les avant de valider.
-- Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
-  présente : le document est écarté.
+Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
+présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
+IA lit du document.
 
 ## Joindre un classeur Excel ou OpenDocument
 

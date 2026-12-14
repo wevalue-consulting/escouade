@@ -26,12 +26,14 @@
  *     Les noms sont comparés sous la même forme Unicode (NFC) et sans les espaces autour : un nom
  *     venu d'un Mac (NFD) retrouve sa ligne.
  *
- * LIMITE : la mention n'est cherchée que dans le texte que rend le lecteur des documents, qui ne lit
- * ni les en-têtes, ni les pieds de page, ni le texte masqué (`office-markdown.ts`). Une mention qui
- * n'est que là n'est pas vue (#1434). Il en va de même d'une mention ajoutée en révision suivie en
- * plusieurs morceaux, ou coupée par la marque d'un commentaire ou d'une note : le lecteur rend ces
- * morceaux à part. Une mention qui n'est que dans un commentaire, ou retirée par une révision suivie,
- * compte comme présente : le document est écarté, du côté sûr.
+ * OÙ LA MENTION EST CHERCHÉE (#1434) : dans le texte rendu au modèle, et dans le texte de recherche
+ * que le lecteur isolé rend, dans la même lecture des mêmes octets (`OfficeText.searchText`) : le
+ * corps, tous les en-têtes et pieds de page, les commentaires et les notes, texte masqué compris,
+ * sans marque de commentaire, de note ou de modification. Une mention ajoutée en plusieurs morceaux,
+ * ou coupée par une marque, s'y lit d'un tenant. Il a deux vues : les modifications suivies
+ * acceptées, et les mêmes refusées ; une mention trouvée dans l'une ou l'autre écarte le document,
+ * du côté sûr (une mention qu'une révision retire compte comme présente). Un texte de recherche
+ * absent, incomplet (trop long, une partie annoncée qui manque) ne prouve pas l'absence.
  *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
@@ -135,7 +137,7 @@ function texteEcart(
     case "mention-deja-presente":
       return "Écarté : la mention figure déjà dans ce document. Rien n'y est ajouté.";
     case "mention-non-verifiable":
-      return "Écarté : le texte de ce document n'a été lu qu'en partie, donc l'absence de la mention n'a pas pu être vérifiée.";
+      return "Écarté : le texte de ce document n'a été lu qu'en partie (il est trop long, ou une de ses parties, en-tête, pied de page ou notes, manque), donc l'absence de la mention n'a pas pu être vérifiée.";
     case "numero-manquant":
       return "Écarté : la table ne donne pas de numéro de dossier pour ce document. Aucune référence n'est inventée.";
     case "numero-ambigu":
@@ -231,7 +233,10 @@ export async function inventaireAvantTraitement(
 
     // 2. La porte des copies modifiées : droits, lecture, format, restriction.
     const verification: VerificationCopieModifiee =
-      await verifierAvantCopieModifiee(source, options);
+      await verifierAvantCopieModifiee(source, {
+        ...options,
+        texteDeRecherche: true,
+      });
     const { decision, lecture } = verification;
     if (decision.copie === "suspendue") {
       // Un fichier que le lecteur ne reconnaît pas, ou d'un ancien format : sa copie n'est pas
@@ -275,14 +280,26 @@ export async function inventaireAvantTraitement(
       continue;
     }
 
-    // 3. La mention, dans le texte lu. Un texte lu en partie ne prouve pas son absence.
-    if (texteComparable(lecture.value.text).includes(mention)) {
+    // 3. La mention, dans le texte lu et dans les deux vues du texte de recherche. Un texte lu en
+    // partie, ou un texte de recherche absent ou incomplet, ne prouve pas son absence.
+    const recherche = lecture.value.searchText;
+    const textes = [
+      lecture.value.text,
+      ...(recherche === undefined
+        ? []
+        : [recherche.accepted, recherche.original]),
+    ];
+    if (textes.some((texte) => texteComparable(texte).includes(mention))) {
       decisions.push(
         ecarte("mention-deja-presente", texteEcart("mention-deja-presente")),
       );
       continue;
     }
-    if (lecture.value.truncated) {
+    if (
+      lecture.value.truncated ||
+      recherche === undefined ||
+      !recherche.complete
+    ) {
       decisions.push(
         ecarte("mention-non-verifiable", texteEcart("mention-non-verifiable")),
       );

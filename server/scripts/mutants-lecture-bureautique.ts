@@ -45,7 +45,12 @@
  *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
  *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ;
  *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
- *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter ».
+ *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter » ;
+ *  - le texte de recherche d'un document Word (#1434) : chaque en-tête et pied de page est lu, pas
+ *    seulement le premier ; un ajout suivi va à la vue acceptée, un retrait à la vue d'origine ; une
+ *    partie annoncée qui manque, ou une vue trop longue, le rendent incomplet ; le serveur ne le
+ *    reprend que demandé et bien formé ; l'inventaire y cherche la mention, et un texte incomplet ne
+ *    prouve pas son absence.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -88,6 +93,7 @@ const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
 const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
 const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
 const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
+const TEXTE_RECHERCHE_SUITE = "server/tests/texte-de-recherche.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -150,7 +156,7 @@ const MUTANTS: Mutant[] = [
     name: "l'enfant qui inonde sa sortie n'est pas tué au plafond",
     group: "temps",
     file: OFFICE_TEXT,
-    from: "      if (received > outputCeiling(limits)) {",
+    from: "      if (received > outputCeiling(limits, search)) {",
     to: "      if (false) {",
     suites: [OFFICE_TEXT_SUITE],
   },
@@ -1202,16 +1208,16 @@ const MUTANTS: Mutant[] = [
     name: "la mention déjà présente n'est pas cherchée",
     group: "inventaire",
     file: INVENTAIRE,
-    from: "    if (texteComparable(lecture.value.text).includes(mention)) {",
-    to: "    if ((false as boolean) && texteComparable(lecture.value.text).includes(mention)) {",
+    from: "    if (textes.some((texte) => texteComparable(texte).includes(mention))) {",
+    to: "    if ((false as boolean) && textes.some((texte) => texteComparable(texte).includes(mention))) {",
     suites: [INVENTAIRE_SUITE],
   },
   {
     name: "un texte lu en partie passe pour un texte sans la mention",
     group: "inventaire",
     file: INVENTAIRE,
-    from: "    if (lecture.value.truncated) {",
-    to: "    if ((false as boolean) && lecture.value.truncated) {",
+    from: "      lecture.value.truncated ||",
+    to: "      (false as boolean) ||",
     suites: [INVENTAIRE_SUITE],
   },
   {
@@ -1309,6 +1315,102 @@ const MUTANTS: Mutant[] = [
     from: '    .replace(/…/g, "...")',
     to: "",
     suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "le texte de recherche ne lit pas les en-têtes",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: 'new Set([\n  "header",\n',
+    to: "new Set([\n",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "le texte de recherche ne lit pas les pieds de page",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: '  "header",\n  "footer",\n  "comments",',
+    to: '  "header",\n  "comments",',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "le texte de recherche ne lit que le premier en-tête et le premier pied de page",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: "  for (const relation of readRelations(zip, mainName))",
+    to: '  for (const relation of [...readRelationships(zip, mainName)].map(([type, target]) => ({ id: "", type, target })))',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un ajout suivi va à la vue d'origine",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: '    return this.added > 0 ? "accepted" : "both";',
+    to: '    return this.added > 0 ? "original" : "both";',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un retrait suivi va à la vue acceptée",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: '    this.add(text, this.inText === "deleted" ? "original" : this.view());',
+    to: '    this.add(text, this.inText === "deleted" ? "accepted" : this.view());',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une partie annoncée qui manque laisse le texte de recherche complet",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: "      complete = false;\n      return;",
+    to: "      return;",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un texte de recherche coupé à la limite passe pour complet",
+    group: "texte de recherche",
+    file: OFFICE_MARKDOWN,
+    from: "    complete: complete && !reader.full,",
+    to: "    complete,",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "le serveur reprend le texte de recherche sans l'avoir demandé",
+    group: "texte de recherche",
+    file: OFFICE_TEXT,
+    from: '  if (search && value.format === "docx") {',
+    to: '  if (value.format === "docx") {',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "le serveur croit un texte de recherche absent ou mal formé",
+    group: "texte de recherche",
+    file: OFFICE_TEXT,
+    from: '    if (searchText === null) return { ok: false, reason: "failed" };',
+    to: "    if (searchText === null) return { ok: true, value };",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "la porte des copies ne demande pas le texte de recherche",
+    group: "texte de recherche",
+    file: COPIE_MODIFIEE,
+    from: "          ...(options.texteDeRecherche === true ? { searchText: true } : {}),",
+    to: "",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "l'inventaire ne cherche pas la mention dans le texte de recherche",
+    group: "texte de recherche",
+    file: INVENTAIRE,
+    from: "        : [recherche.accepted, recherche.original]),",
+    to: "        : []),",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un texte de recherche incomplet prouve l'absence de la mention",
+    group: "texte de recherche",
+    file: INVENTAIRE,
+    from: "      !recherche.complete",
+    to: "      false",
+    suites: [TEXTE_RECHERCHE_SUITE],
   },
 ];
 

@@ -240,6 +240,21 @@ export type OfficeText = {
    * la restriction n'est pas vérifiée.
    */
   restriction?: WordEditRestriction;
+  /**
+   * Escouade (#1434) : le texte de recherche d'un document Word, seulement quand l'appel le demande
+   * (`searchText: true`) : le corps, tous les en-têtes et pieds de page, les commentaires et les
+   * notes, texte masqué compris, sans marque, en deux vues (modifications suivies acceptées, ou
+   * refusées). `complete` est faux si une vue a dépassé la limite de caractères ou si une partie
+   * manque. Il ne sert qu'à chercher une mention (`inventaire-lot.ts`) : il ne va jamais au modèle.
+   */
+  searchText?: OfficeSearchText;
+};
+
+/** Escouade (#1434) : le texte de recherche d'un document Word (voir `OfficeText`). */
+export type OfficeSearchText = {
+  accepted: string;
+  original: string;
+  complete: boolean;
 };
 
 export type OfficeRefusal =
@@ -273,9 +288,30 @@ const CHILD_REFUSALS: ReadonlySet<string> = new Set([
 
 const FORMATS: ReadonlySet<string> = new Set(Object.keys(OFFICE_FORMAT_MIME));
 
-/** La sortie de l'enfant au plus : 6 octets par caractère échappé en JSON, plus l'enveloppe. */
-function outputCeiling(limits: OfficeReaderLimits): number {
-  return limits.maxCharacters * 6 + 4096;
+/**
+ * La sortie de l'enfant au plus : 6 octets par caractère échappé en JSON, plus l'enveloppe. Avec le
+ * texte de recherche (#1434), ses deux vues s'ajoutent au texte, chacune sous la même limite.
+ */
+function outputCeiling(limits: OfficeReaderLimits, search: boolean): number {
+  return limits.maxCharacters * 6 * (search ? 3 : 1) + 4096;
+}
+
+/** Escouade (#1434) : le texte de recherche revérifié, ou `null` s'il ne tient pas. */
+function searchTextOf(
+  value: unknown,
+  limits: OfficeReaderLimits,
+): OfficeSearchText | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { accepted, original, complete } = value as Record<string, unknown>;
+  if (
+    typeof accepted !== "string" ||
+    typeof original !== "string" ||
+    typeof complete !== "boolean" ||
+    accepted.length > limits.maxCharacters ||
+    original.length > limits.maxCharacters
+  )
+    return null;
+  return { accepted, original, complete };
 }
 
 const MEMORY_POLL_MS = 50;
@@ -308,6 +344,7 @@ function childAnswer(
   answer: unknown,
   limits: OfficeReaderLimits,
   start: SheetStartRequest | null,
+  search: boolean,
 ): OfficeExtraction {
   if (typeof answer !== "object" || answer === null)
     return { ok: false, reason: "failed" };
@@ -364,6 +401,13 @@ function childAnswer(
   // devient un doute, jamais « aucune » ; le texte, lui, reste lu.
   if (value.format === "docx")
     value.restriction = checkedRestriction(reply.restriction);
+  // Escouade (#1434) : le texte de recherche n'est repris que s'il a été demandé, et seulement
+  // d'un document Word. Demandé et absent, ou mal formé, la lecture échoue : rien n'en tient lieu.
+  if (search && value.format === "docx") {
+    const searchText = searchTextOf(reply.searchText, limits);
+    if (searchText === null) return { ok: false, reason: "failed" };
+    value.searchText = searchText;
+  }
   // Le départ d'un classeur : le compte de ses feuilles, que la note répète, est un entier borné.
   if (start !== null && isSpreadsheet(value.format)) {
     const { sheets } = reply;
@@ -389,6 +433,7 @@ async function runChild(
   limits: OfficeReaderLimits,
   childScript: string,
   start: SheetStartRequest | null,
+  search: boolean,
 ): Promise<OfficeExtraction> {
   const child = Bun.spawn(
     [
@@ -403,6 +448,7 @@ async function runChild(
         maxEntryBytes: limits.maxEntryBytes,
         maxTotalBytes: limits.maxTotalBytes,
         ...(start === null ? {} : { start }),
+        ...(search ? { search: true } : {}),
       }),
     ],
     {
@@ -442,7 +488,7 @@ async function runChild(
       const { done, value } = await reader.read();
       if (done) break;
       received += value.byteLength;
-      if (received > outputCeiling(limits)) {
+      if (received > outputCeiling(limits, search)) {
         kill("failed");
         break;
       }
@@ -462,6 +508,7 @@ async function runChild(
       JSON.parse(Buffer.concat(chunks).toString("utf8")),
       limits,
       start,
+      search,
     );
   } catch {
     return { ok: false, reason: "failed" };
@@ -478,6 +525,11 @@ export type OfficeReadOptions = {
   maxCharacters?: number;
   reader?: string;
   start?: SheetStartRequest;
+  /**
+   * Escouade (#1434) : rendre aussi le texte de recherche d'un document Word (`OfficeText`). Sans
+   * effet sur le texte rendu, ni sur les autres formats.
+   */
+  searchText?: boolean;
 };
 
 export type OfficeExtractor = (
@@ -503,13 +555,14 @@ export function createOfficeExtractor(
     bytes: Uint8Array,
     call: OfficeReaderLimits,
     start: SheetStartRequest | null,
+    search: boolean,
   ): Promise<OfficeExtraction> => {
     if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
     // Toute erreur devient « failed » : un enfant qui ne se lance pas ne fait ni échouer le tour
     // qui relit un document de l'historique, ni répondre 500 à l'envoi.
     const outcome = await queue.add(async (): Promise<OfficeExtraction> => {
       try {
-        return await runChild(bytes, call, childScript, start);
+        return await runChild(bytes, call, childScript, start, search);
       } catch {
         return { ok: false, reason: "failed" };
       }
@@ -541,7 +594,8 @@ export function createOfficeExtractor(
     if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
 
     const reader = options.reader;
-    if (reader === undefined) return enqueue(bytes, call, start);
+    const search = options.searchText === true;
+    if (reader === undefined) return enqueue(bytes, call, start, search);
     const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
     if (lane.pending >= limits.maxPerReader)
       return { ok: false, reason: "busy" };
@@ -553,7 +607,7 @@ export function createOfficeExtractor(
     if (behind) waitingInLanes++;
     const turn = lane.tail.then(() => {
       if (behind) waitingInLanes--;
-      return enqueue(bytes, call, start);
+      return enqueue(bytes, call, start, search);
     });
     lane.tail = turn.catch(() => undefined);
     try {
