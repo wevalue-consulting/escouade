@@ -1371,6 +1371,11 @@ const pluginStore = withPersonalDefaults(
   createServerPluginStore({
     singleUser: config.singleUser,
     sourceServicesOf: serviceDirectory.servicesOf,
+    unaskedOwnAccount: (
+      owner,
+      bot,
+    ): Promise<((ref: string) => Promise<boolean>) | null> =>
+      teamBots.unaskedOwnAccount(owner, bot),
     sourceGroupOfThread: groupScopeOfThread,
     declaredSourceServices: config.services,
     prepareComputerFile: preparerDepotSurOrdinateur({

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
 import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
@@ -14,6 +15,7 @@ import {
   type MeetingTitle,
   meetingTitleOf,
   sameRoomNote,
+  splitLongPassages,
   transcriptOf,
   transcriptPart,
 } from "./lasuite-docs-transcription";
@@ -28,6 +30,21 @@ import {
 import type { McpCallResult, McpTool } from "./mcp";
 
 export { documentIdSegment };
+
+// #1327. Seul le transport natif peut attester la lecture. Ni le Markdown,
+// ni le résultat d'un autre outil ne peuvent construire cette association.
+export type DocsReading = {
+  documentId: string;
+  fingerprint: string;
+  first: number;
+  last: number;
+  title: string;
+  passages: ReturnType<typeof splitLongPassages>;
+};
+const readings = new WeakMap<object, DocsReading>();
+export function docsReadingOf(result: object) {
+  return readings.get(result);
+}
 
 /**
  * Docs (La Suite numérique) par son API externe : le serveur d'outils du connecteur, dans le
@@ -994,10 +1011,28 @@ async function appeler(
           `This transcription has ${part.beyond} passages: fromPassage ${fromPassage} is past its end, so there is nothing more to read.`,
         );
       lines.push(part.text);
-      return {
+      const answer = {
         ...asResult(lines.join("\n")),
         identifiers: { documentId: id },
       };
+      if (
+        document.id === id &&
+        !answer.truncated &&
+        !transcript.noSpeech &&
+        part.last >= fromPassage
+      ) {
+        readings.set(answer, {
+          documentId: id,
+          fingerprint: createHash("sha256")
+            .update(JSON.stringify([title, document.content]))
+            .digest("hex"),
+          title: surUneLigne(title),
+          first: fromPassage,
+          last: part.last,
+          passages: splitLongPassages(transcript.passages),
+        });
+      }
+      return answer;
     }
     if (fromPassage > 1)
       return failure(

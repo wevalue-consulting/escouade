@@ -37,6 +37,12 @@ import {
   verifierTranscription,
 } from "./transcription";
 
+import {
+  LecteurDocs,
+  reperesDocs,
+  type SourceDocs,
+} from "./transcription-docs";
+
 type Recherche = { citation: string; debut: string; page: number };
 const parPage = 8;
 
@@ -538,9 +544,12 @@ export function RechercheTranscription({
 }
 
 export type TranscriptionJointe = { source: Source; nom: string };
-export type PieceAComparer = { source: SourceAComparer; nom: string };
+export type PieceAComparer = {
+  source: SourceAComparer | SourceDocs;
+  nom: string;
+};
 export const TranscriptionsDuFil = createContext<
-  readonly PieceAComparer[] | undefined
+  ReadonlyMap<string, readonly PieceAComparer[]> | undefined
 >(undefined);
 
 type Lignes = readonly { label: string; value: string }[];
@@ -657,6 +666,7 @@ export function RelireTranscription({
   source,
   nom,
   reponse,
+  choixSource,
   diffusion,
 }: PieceAComparer & {
   diffusion?:
@@ -664,6 +674,7 @@ export function RelireTranscription({
     | { document: Lignes }
     | { evenement: Lignes };
   reponse?: string;
+  choixSource?: boolean;
 }) {
   const [ouverte, ouvrir] = useState(false);
   const [choix, placer] = useState<CitationDuBrouillon>();
@@ -676,7 +687,13 @@ export function RelireTranscription({
   const champ = useRef<HTMLInputElement>(null);
   if (!useSessionView()) return null;
   const reperes =
-    reponse === undefined ? undefined : citationsDuBrouillon(reponse);
+    reponse === undefined
+      ? undefined
+      : choixSource
+        ? []
+        : source.type === "docs"
+          ? reperesDocs(reponse, source.hasTimestamps)
+          : citationsDuBrouillon(reponse);
   const occurrences = new Map<string, number>();
   for (const { debut } of reperes ?? [])
     occurrences.set(debut, (occurrences.get(debut) ?? 0) + 1);
@@ -712,15 +729,19 @@ export function RelireTranscription({
       ) : reperes ? (
         <div className="flex flex-wrap items-center gap-1 py-1 text-sm text-muted-foreground">
           <span className="w-full sm:w-auto">
-            {t("Relire dans la transcription", "Read in transcript")}
+            {choixSource
+              ? null
+              : t("Relire dans la transcription", "Read in transcript")}
           </span>
           {reperes.map((repere) => {
             const { debut, citation } = repere;
             const extrait = occurrences.get(debut) === 1 ? undefined : citation;
-            const libelle = t(
-              `Relire à ${debut} dans ${nom}`,
-              `Read at ${debut} in ${nom}`,
-            );
+            const libelle = debut.startsWith("[")
+              ? t(`Relire ${debut} dans ${nom}`, `Read ${debut} in ${nom}`)
+              : t(
+                  `Relire à ${debut} dans ${nom}`,
+                  `Read at ${debut} in ${nom}`,
+                );
             return (
               <DialogTrigger
                 key={`${debut}|${citation ?? ""}`}
@@ -749,7 +770,7 @@ export function RelireTranscription({
             onClick={() => placer(undefined)}
             render={<Button type="button" size="sm" variant="outline" />}
           >
-            {t("Rechercher", "Search")}
+            {choixSource ? nom : t("Rechercher", "Search")}
           </DialogTrigger>
         </div>
       ) : (
@@ -783,7 +804,7 @@ export function RelireTranscription({
             : "max-w-xl"
         }
         initialFocus={
-          debut || docs || agenda
+          debut || docs || agenda || source.type === "docs"
             ? titre
             : diffusion || reperes
               ? champ
@@ -823,10 +844,15 @@ export function RelireTranscription({
             </DialogDescription>
           ) : reperes ? (
             <DialogDescription className="[@media(max-height:30rem)]:sr-only">
-              {t(
-                "Comparez la réponse à la transcription. Sélectionnez une citation soulignée pour rechercher ses mots.",
-                "Compare the reply with the transcript. Select an underlined quote to search for its words.",
-              )}
+              {source.type === "docs"
+                ? t(
+                    "Comparez la réponse aux mots prononcés. Recherchez un passage ou quelques mots pour vérifier le contexte.",
+                    "Compare the reply with what was said. Search for a passage or a few words to check the context.",
+                  )
+                : t(
+                    "Comparez la réponse à la transcription. Sélectionnez une citation soulignée pour rechercher ses mots.",
+                    "Compare the reply with the transcript. Select an underlined quote to search for its words.",
+                  )}
             </DialogDescription>
           ) : (
             <DialogDescription>
@@ -882,7 +908,7 @@ export function RelireTranscription({
           </section>
         )}
         <DialogBody
-          key={extrait?.tour}
+          key={source.type === "docs" ? undefined : extrait?.tour}
           className={
             avecReponse ? "[@media(max-height:30rem)]:flex-none" : undefined
           }
@@ -902,14 +928,21 @@ export function RelireTranscription({
               </section>
             </details>
           )}
-          {ouverte && (
-            <RechercheTranscription
-              source={source}
-              debutInitial={extrait ? "" : debut}
-              citationInitiale={extrait?.citation ?? citation}
-              champ={champ}
-            />
-          )}
+          {ouverte &&
+            (source.type === "docs" ? (
+              <LecteurDocs
+                source={source}
+                initial={extrait?.citation ?? debut ?? ""}
+                champ={champ}
+              />
+            ) : (
+              <RechercheTranscription
+                source={source}
+                debutInitial={extrait ? "" : debut}
+                citationInitiale={extrait?.citation ?? citation}
+                champ={champ}
+              />
+            ))}
         </DialogBody>
       </DialogContent>
     </Dialog>

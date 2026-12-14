@@ -693,7 +693,7 @@ function texteAComparer(action: ApprovalRequest["action"]) {
 }
 
 function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
-  const pieces = useContext(TranscriptionsDuFil);
+  const pieces = useContext(TranscriptionsDuFil)?.get(action.toolCallId ?? "");
   if (!pieces?.length) return null;
   const diffusion = texteAComparer(action);
   if (!diffusion) return null;
