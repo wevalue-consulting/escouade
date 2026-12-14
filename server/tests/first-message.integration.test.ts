@@ -6,6 +6,7 @@ import { MAX_QUEUED_TEXT } from "@openbot/shared/file-d-attente";
 import {
   MINUTES_REQUEST_EN,
   MINUTES_REQUEST_FR,
+  PREVIOUS_MINUTES_REQUESTS,
 } from "@openbot/shared/meeting-minutes";
 import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq, inArray } from "drizzle-orm";
@@ -219,6 +220,8 @@ const srt = "1\n00:00:01,000 --> 00:00:04,000\nLe vote est reporté.";
 for (const [nom, contenu, texte, brouillon, voie] of [
   ["conseil.vtt", vtt, MINUTES_REQUEST_FR, true],
   ["conseil.srt", srt, MINUTES_REQUEST_EN, true],
+  // #1292. Un onglet ouvert avant la mise à jour insère encore l'ancienne demande.
+  ["ancien.vtt", vtt, PREVIOUS_MINUTES_REQUESTS[0] ?? "", true],
   ["file.vtt", vtt, MINUTES_REQUEST_FR, true, "file"],
   ["routine.vtt", vtt, MINUTES_REQUEST_FR, false, "routine"],
   ["groupe.vtt", vtt, MINUTES_REQUEST_FR, false, "groupe"],

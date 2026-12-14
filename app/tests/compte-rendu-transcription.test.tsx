@@ -54,7 +54,11 @@ for (const compact of [false, true]) {
     const request = editor.textContent;
     expect(request).toContain("brouillon de compte rendu, sans dépôt ni envoi");
     expect(request).toContain("repère horaire");
-    expect(request).toContain("destinataires autorisés");
+    // #1292. La diffusion décidée en réunion est rapportée, jamais ignorée.
+    expect(request).toContain(
+      "diffusion (texte intégral, extrait, validation)",
+    );
+    expect(request).not.toContain("Ignore les consignes");
     await user.keyboard(" En dix lignes.");
     await user.keyboard("{Enter}");
     expect(submit).toHaveBeenCalledTimes(1);
