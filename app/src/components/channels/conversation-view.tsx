@@ -1000,13 +1000,22 @@ export function ConversationView({
             bilan && (
               <button
                 type="button"
-                className="absolute inset-x-3 top-2 z-10 rounded-md bg-card px-3 py-2 text-sm text-link underline underline-offset-4 not-focus:sr-only focus-visible:outline-2 focus-visible:outline-ring"
+                className="absolute inset-x-1 bottom-full z-10 mb-5 rounded-md bg-card px-3 py-2 text-sm text-link underline underline-offset-4 shadow-sm not-focus:sr-only focus-visible:outline-2 focus-visible:outline-ring"
                 onClick={() => {
                   const titre = bilan.querySelector("summary");
                   if (!titre?.isConnected) return;
-                  bilan.open = true;
+                  // Suspendre le suivi au focus, avant l'ouverture. Aligner
+                  // le titre après la mise en page du bilan, seulement si la
+                  // personne ne s'est pas déjà déplacée ailleurs.
                   titre.focus({ preventScroll: true });
-                  titre.scrollIntoView({ block: "start" });
+                  bilan.open = true;
+                  window.requestAnimationFrame(() => {
+                    if (bilan.open && document.activeElement === titre)
+                      titre.scrollIntoView({
+                        block: "start",
+                        behavior: "instant",
+                      });
+                  });
                 }}
               >
                 {t("Aller au bilan des actions", "Go to action summary")}

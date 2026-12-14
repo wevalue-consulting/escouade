@@ -2993,14 +2993,29 @@ test("#1322, Tab puis Entrée mène du brouillon au bilan du seul sujet courant"
   const bilan = titre.closest("details")!;
   const message = view.getByRole("textbox", { name: "Message" });
   expect(bilan.open).toBe(false);
+  const defilements: (string | null | undefined)[] = [];
+  titre.scrollIntoView = () => {
+    defilements.push(
+      titre.closest("[data-following]")?.getAttribute("data-following"),
+    );
+  };
   message.focus();
   await user.tab();
   expect(document.activeElement).toBe(bouton);
   await user.keyboard("{Enter}");
   expect(bilan.open).toBe(true);
   expect(document.activeElement).toBe(titre);
+  await waitFor(() => expect(defilements).toEqual(["false"]));
   await user.tab();
   expect(document.activeElement).toBe(within(bilan).getByRole("button"));
+  // Si le focus est déjà reparti, ne plus ramener la personne au bilan.
+  fireEvent.click(bouton);
+  message.focus();
+  await new Promise<void>((resolve) =>
+    window.requestAnimationFrame(() => resolve()),
+  );
+  expect(defilements).toEqual(["false"]);
+  expect(document.activeElement).toBe(message);
   expect(message.textContent).toContain("Compléter le compte rendu");
   expect(envois).toBe(0);
   expect(decisions).toEqual([]);

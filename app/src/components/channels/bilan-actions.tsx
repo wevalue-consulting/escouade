@@ -175,14 +175,11 @@ export function BilanActions({
   });
   if (!lines.length) return null;
   return (
-    <details
-      ref={panneauRef}
-      className="my-2 min-w-0 text-sm"
-      onToggle={(event) => {
-        if (event.currentTarget.open) onRead();
-      }}
-    >
-      <summary className="scroll-mt-2 cursor-pointer rounded-sm py-2 font-medium focus-visible:outline-2 focus-visible:outline-ring">
+    <details ref={panneauRef} className="my-2 min-w-0 text-sm">
+      <summary
+        className="scroll-mt-2 cursor-pointer rounded-sm py-2 font-medium focus-visible:outline-2 focus-visible:outline-ring"
+        onFocusCapture={onRead}
+      >
         {t("Bilan des actions", "Action summary")} ({lines.length})
       </summary>
       <p className="text-muted-foreground">
