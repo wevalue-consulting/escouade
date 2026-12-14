@@ -1974,8 +1974,8 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   processus, avec une phrase qui le dit.
 - **Injection.** Le texte d'un document joint arrive au modèle dans l'enveloppe des contenus non
   fiables (`<untrusted_data source="document attachment">`) ; l'en-tête qui nomme le fichier et la
-  note de coupe sont hors de l'enveloppe. Lu par un connecteur, il arrive comme tout résultat de
-  connecteur, enveloppé. Ses caractères de contrôle et ses caractères invisibles sont retirés par la
+  note de coupe sont hors de l'enveloppe. Lu par un connecteur, son texte arrive comme tout résultat
+  de connecteur, enveloppé, et sa note de coupe suit l'enveloppe (#658). Ses caractères de contrôle et ses caractères invisibles sont retirés par la
   même règle que ceux d'un PDF (`cleanText`). Le budget de chaque tour compte une partie document
   comme une partie PDF : le plus grand de ses octets et de 120 000.
 - **Un refus est définitif** pour les relances des connecteurs (`definitive`) : un document dont le

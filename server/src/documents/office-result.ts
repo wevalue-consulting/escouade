@@ -14,8 +14,9 @@
  *  3. le texte doit tenir dans un résultat d'outil (`MAX_RESULT_CHARS`) : la lecture s'arrête
  *     avant, de quoi laisser la place à l'en-tête et à la note de coupe, et le dit.
  * Un refus devient une phrase en français pour le modèle (`officeFileRefusal`), rendue avec
- * `isError`, comme pour un PDF. Le résultat entier, en-tête compris, passe ensuite dans l'enveloppe
- * des contenus non fiables (`plugins/tools.ts`), comme tout résultat de connecteur.
+ * `isError`, comme pour un PDF. Le texte du résultat, en-tête compris, passe ensuite dans l'enveloppe
+ * des contenus non fiables (`plugins/tools.ts`), comme tout résultat de connecteur. La note de coupe,
+ * elle, n'y est pas : elle suit l'enveloppe (plus bas, « LA NOTE EST HORS DE L'ENVELOPPE »).
  *
  * LA SUITE D'UN CLASSEUR (#658). Un grand classeur ne tient pas dans un résultat d'outil : la note
  * de coupe dit la feuille (par son rang) et la cellule où la lecture s'arrête. Les trois connecteurs
@@ -49,7 +50,10 @@ import {
 
 export { readBytesAtMost };
 
-/** Caractères lus au plus pour un résultat d'outil : la place d'un résultat, moins l'en-tête et la note. */
+/**
+ * Caractères lus au plus pour un résultat d'outil : la place d'un résultat, moins l'en-tête. La note,
+ * hors du texte (#658), garde ainsi sa place dans le résultat que lit le modèle.
+ */
 export const OFFICE_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
 
 /**
