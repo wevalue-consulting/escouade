@@ -262,7 +262,9 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
 - **Les propositions de première tâche restent dans le travail de leur collègue.** « Retrouver un
   dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Rassembler
   les documents d'accueil » dans celui d'Accueil (« préparer l'arrivée d'un nouvel agent »),
-  « Synthétiser un texte publié » dans celui de Veille (« leur synthèse »).
+  « Synthétiser un texte publié » dans celui de Veille (« leur synthèse »), « Trouver un chiffre
+  public » aussi (« les chiffres publics »), « Trouver une donnée publique » dans celui de
+  Documentation (« les données ouvertes de l'État »).
 - **L'Assistant général consulte au lieu de renvoyer (#1346).** Seul collègue du paquet à avoir des
   droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
   et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence.
@@ -291,6 +293,29 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   n'est hors du périmètre de son collègue, qu'une section qui dit « à moitié » dit aussi « sans
   commencer le travail », qu'aucune consigne ne nomme un collègue distant, et qu'aucune ligne de
   consignes n'est écrite en capitales.
+
+**Les données ouvertes de l'État dans le paquet (#875).** Veille et Documentation lisent les chiffres
+et les jeux publics de l'application « Données ouvertes » ([Ouvrir les données ouvertes de
+l'État](#ouvrir-les-données-ouvertes-de-létat)) :
+
+- **Leurs consignes.** Veille ne donne de mémoire ni un texte ni un chiffre public, qu'elle lit dans
+  les données ouvertes ; son travail dit « les chiffres publics ». Documentation répond d'après les
+  documents de l'administration « et les données ouvertes de l'État ». Pour tenir dans les
+  1 000 caractères, leurs consignes ont été resserrées, sans changer leur sens.
+- **La compétence `cite-open-data`** (« Citer une donnée publique »), accordée aux deux : chercher le
+  chiffre avec les outils de l'application avant de répondre, jamais de mémoire ; chercher des
+  catégories, jamais une personne, une adresse ou un dossier, car les mots de la recherche sortent
+  du déploiement ; recopier la ligne « Source : » de l'outil et son lien tel quel, ce qui donne la
+  mention « Lu à la source » ; dire la date d'une donnée de plus d'un an ; dire un résultat partiel.
+  Ses consignes sont en français. Comme toute compétence, elles ne partent au modèle que quand la
+  personne la choisit avec `/` : les consignes permanentes des deux collègues portent donc l'essentiel.
+- **Leurs propositions de première tâche.** « Trouver un chiffre public » pour Veille, « Trouver une
+  donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
+  (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
+  `server/tests/accueil-propositions.test.ts` le vérifie.
+- **Le paquet n'accorde aucun outil.** La spec 29 propose qu'une source publique sans clé, en lecture
+  seule, soit accordée par le paquet (question 3, ouverte) : ce n'est pas fait. Vous accordez les
+  outils de l'application à Veille et à Documentation sur leur page, comme pour Grist.
 
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
@@ -4792,9 +4817,12 @@ Ce qu'il faut savoir :
   l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
   l'application ; le modèle ne la pose pas. Rien de plus ne sort : elle se calcule dans le navigateur,
   à partir de ce que le fil contient déjà.
-- **Ce qui manque encore** : la compétence de citation et la proposition de départ du paquet (#875),
-  la lecture des fichiers hors tableau, PDF, JSON ou ZIP (#877), l'appel des API ouvertes de l'État
-  (#876).
+- **Veille et Documentation** portent la compétence `cite-open-data` et une proposition de départ
+  qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
+  [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
+  accordez-les sur leur page.
+- **Ce qui manque encore** : la lecture des fichiers hors tableau, PDF, JSON ou ZIP (#877), l'appel
+  des API ouvertes de l'État (#876).
 
 ### Le serveur MCP de data.gouv.fr
 

@@ -312,3 +312,37 @@ skills:
       save_bot once, at the end. It is not a way to show a draft: it puts a card in front of the
       person and nothing is created unless they press the button.
     tools: []
+
+  # Escouade (#875, spec 29 §4) : citer une donnée publique de l'État, lue par l'application
+  # « Données ouvertes » (#874). Écrite pour Escouade, ses consignes sont en français, comme celles
+  # des collègues IA. Accordée à Veille et à Documentation, elle n'accorde aucun outil : le paquet
+  # n'accorde pas une source publique (question 3 de la spec 29, ouverte), et l'administrateur
+  # accorde ceux de l'application sur la page du collègue, comme pour Grist. Le lien recopié tel que
+  # l'outil l'écrit est ce qui donne la mention « Lu à la source » à l'écran.
+  - slug: cite-open-data
+    title: Citer une donnée publique
+    summary: Cherche un chiffre dans les données ouvertes de l'État et le cite avec sa source.
+    instructions: >-
+      Un chiffre qu'une donnée publique peut donner (une population, un budget, un nombre
+      d'établissements, une subvention, un taux) se cherche avec les outils des données ouvertes
+      avant de répondre : search_datasets sur le sujet, get_dataset pour choisir le fichier,
+      describe_table pour le nom exact des colonnes, puis query_table ou count_table. Ne donne
+      jamais un tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne trouve
+      rien, dis-le et dis ce que tu as cherché.
+
+      Cherche des catégories et des sujets, jamais une personne nommée, une adresse ou un dossier :
+      les mots de la recherche sortent du déploiement et data.gouv.fr les garde.
+
+      Cite chaque chiffre avec la ligne « Source : » que l'outil a rendue : son titre, son
+      producteur, sa licence et sa date tels quels, et son lien en lien Markdown, recopié tel que
+      l'outil l'a écrit, sans le raccourcir ni le reconstruire : l'écran ne marque que ce lien comme
+      lu à la source. Ne recopie pas la ligne « Partie structurée », qui est pour l'écran. Quand la
+      donnée a été mise à jour il y a plus d'un an, dis sa date à côté du chiffre. Quand count_table
+      dit que le résultat est partiel, dis-le et propose le filtre qui le compléterait.
+    tools:
+      - donnees-ouvertes/search_datasets
+      - donnees-ouvertes/get_dataset
+      - donnees-ouvertes/search_organizations
+      - donnees-ouvertes/describe_table
+      - donnees-ouvertes/query_table
+      - donnees-ouvertes/count_table

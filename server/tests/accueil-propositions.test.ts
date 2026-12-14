@@ -189,15 +189,81 @@ describe("au chargement : seules les lectures relues", () => {
     const carriers = (
       loaded.agents as { id: string; starterSuggestions?: unknown[] }[]
     ).filter((agent) => (agent.starterSuggestions?.length ?? 0) > 0);
-    // Dr Éclosion (#851), Courrier, Subventions, Veille, Accueil (#1346) et l'Assistant général
-    // (#1347) : aucune n'a été écartée.
+    // Dr Éclosion (#851), Courrier, Subventions, Veille, Accueil (#1346), l'Assistant général (#1347)
+    // et Documentation (#875) : aucune n'a été écartée.
     expect(carriers.map(({ id }) => id).sort()).toEqual([
       "accueil",
       "courrier",
       "dr-eclosion",
       "general-assistant",
+      "knowledge",
       "subventions",
       "veille",
+    ]);
+  });
+});
+
+/*
+ * Escouade (#875) : les propositions du paquet qui lisent les données ouvertes de l'État ne sont
+ * offertes que quand l'application est ouverte (`OPENBOT_PUBLIC_SOURCES`, fermée par défaut) et ses
+ * outils accordés au collègue. Le paquet n'accorde aucun outil (question 3 de la spec 29) : sur une
+ * instance neuve, elles restent cachées.
+ */
+describe("les propositions des données ouvertes (#875)", () => {
+  test("cachées tant que l'application est fermée ou ses outils non accordés, offertes sinon", async () => {
+    quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const paquet = (
+      loaded.agents as {
+        id: string;
+        starterSuggestions?: StarterSuggestion[];
+      }[]
+    )
+      .filter(({ id }) => id === "veille" || id === "knowledge")
+      .map(({ id, starterSuggestions }) => ({ id, starterSuggestions }));
+    const refs = [
+      ...new Set(
+        paquet.flatMap(({ starterSuggestions }) =>
+          (starterSuggestions ?? []).flatMap(({ tools }) => tools),
+        ),
+      ),
+    ];
+    // Chacune nomme des outils de l'application, et rien d'autre.
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.filter((ref) => !ref.startsWith("donnees-ouvertes/"))).toEqual(
+      [],
+    );
+    const retenues = async (ouverte: boolean, grantedTo: string[]) =>
+      titres(
+        (
+          await createAccueil({
+            paquet,
+            collegues: async () => [profil("veille"), profil("knowledge")],
+            // Une application intégrée, sans clé : décrite comme `listServers` la rend.
+            serveurs: async () => [
+              {
+                id: "donnees-ouvertes",
+                hasCredential: false,
+                ownCredential: false,
+                tools: refs.map((ref) => ({
+                  ref,
+                  reviewedRead: true,
+                  grantedTo,
+                })),
+              },
+            ],
+            connexions: async () => new Set<string>(),
+            ouverte: () => ouverte,
+          }).pour(PERSONNE)
+        ).retenues,
+      );
+    const sansDonnees = ["veille: Synthétiser un texte publié"];
+    expect(await retenues(false, ["veille", "knowledge"])).toEqual(sansDonnees);
+    expect(await retenues(true, [])).toEqual(sansDonnees);
+    expect(await retenues(true, ["veille", "knowledge"])).toEqual([
+      "veille: Synthétiser un texte publié",
+      "veille: Trouver un chiffre public",
+      "knowledge: Trouver une donnée publique",
     ]);
   });
 });
