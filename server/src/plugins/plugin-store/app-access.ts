@@ -54,6 +54,7 @@ import {
   catalogueOffered,
   classifyTool,
   closedEntryRefusal,
+  laSuiteDriveFor,
   laSuiteFor,
   offeredCatalogue,
 } from "../catalogue";
@@ -900,6 +901,10 @@ export function appAccessMethods(context: StoreContext) {
             ...(state === "not_connected" &&
             app.entry?.transport === "lasuite-docs"
               ? { docsOrigin: laSuiteFor()?.docsOrigin }
+              : {}),
+            ...(state === "not_connected" &&
+            app.entry?.transport === "lasuite-drive"
+              ? { driveOrigin: laSuiteDriveFor()?.driveOrigin }
               : {}),
             displayName: app.title,
             logo: app.logo,

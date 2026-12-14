@@ -2946,9 +2946,14 @@ opérations du sujet, ouvrez le [bilan des actions](#retrouver-les-actions-aprè
 
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
 besoin, une carte vous propose de connecter votre compte Fichiers, même si vous avez déjà connecté
-Docs : vous passez par l'écran de connexion habituel de votre administration. Vous devez vous être
-déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite que les fichiers et les
-dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
+Docs : vous passez par l'écran de connexion habituel de votre administration. Si vous n'avez jamais
+utilisé Fichiers, ouvrez-le avec votre compte de travail. Le lien **Ouvrir Fichiers**, s'il est
+proposé, ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade,
+cliquez sur **Connecter** et validez l'accès avec ce même compte. Si vous connectez Fichiers avant de
+l'avoir ouvert, la page **Connexions** vous dit qu'il n'a pas reconnu votre compte et que rien n'a
+été enregistré : ouvrez Fichiers une fois, puis connectez-le de nouveau (#1415). Le collègue IA ne
+voit ensuite que les fichiers et les dossiers que vous pouvez ouvrir, et Escouade vérifie que le
+compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier et lit un fichier texte (texte, Markdown, CSV, JSON) en plusieurs fois. Il reprend

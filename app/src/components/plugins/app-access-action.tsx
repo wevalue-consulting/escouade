@@ -7,9 +7,11 @@ import {
   useConnectInNewTab,
 } from "@/components/plugins/connect-in-new-tab";
 import {
-  firstDocsConnectionHint,
-  OpenDocsLink,
-} from "@/components/plugins/docs-first-connection";
+  firstSuiteConnectionHint,
+  OpenSuiteLink,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
@@ -89,12 +91,15 @@ export function appAccessSentence(
           `Ready to use with your own ${name} account. You'll be asked to allow it the first time.`,
         );
       return t("Prêt à l'emploi.", "Ready to use.");
-    case "not_connected":
-      if (access.key === "lasuite-docs") return firstDocsConnectionHint();
+    case "not_connected": {
+      // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
+      const suite = suiteFirstVisit(access.key);
+      if (suite) return firstSuiteConnectionHint(suite);
       return t(
         `Vous n'avez pas encore connecté votre compte ${name}.`,
         `You haven't connected your ${name} account yet.`,
       );
+    }
     case "reconnect":
       return owners
         ? t(
@@ -674,6 +679,7 @@ function ConnectAction({
       ? t("Reconnecter", "Reconnect")
       : t("Connecter", "Connect");
   const { waiting, stopWaiting } = tab;
+  const suite = suiteFirstVisit(access.key);
 
   /*
    * WATCHING THE SERVER WHILE A CONSENT IS OPEN in the other tab, because the return trip proves
@@ -754,10 +760,8 @@ function ConnectAction({
           )}
         </p>
       ) : null}
-      {access.state === "not_connected" &&
-      access.key === "lasuite-docs" &&
-      !waiting ? (
-        <OpenDocsLink origin={access.docsOrigin} />
+      {access.state === "not_connected" && suite && !waiting ? (
+        <OpenSuiteLink app={suite} origin={suiteOrigin(suite, access)} />
       ) : null}
       <Button
         // Named for the app while it is idle; otherwise the visible words say what is happening.

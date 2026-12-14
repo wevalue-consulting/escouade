@@ -502,6 +502,64 @@ describe("Escouade : l'écran des connecteurs sans OPENBOT_WEB_RESEARCH_VENDORS"
   });
 });
 
+/**
+ * #1211, #1415 : Docs et Fichiers ne créent le compte d'une personne qu'à sa première visite. Le
+ * catalogue rend l'origine de chacun, celle de la configuration, pour le lien « Ouvrir Docs » ou
+ * « Ouvrir Fichiers » des écrans de connexion. Aucune autre entrée n'en porte.
+ */
+describe("Escouade : l'origine de Docs et de Fichiers dans le catalogue", () => {
+  const SUITE = {
+    LASUITE_DOCS_URL: "https://docs.ministere.test",
+    LASUITE_DRIVE_URL: "https://fichiers.ministere.test",
+    LASUITE_OIDC_AUTHORIZATION_URL: "https://idp.ministere.test/realms/x/auth",
+    LASUITE_OIDC_TOKEN_URL: "https://idp.ministere.test/realms/x/token",
+  };
+  const before: Record<string, string | undefined> = {};
+  beforeAll(() => {
+    for (const [name, value] of Object.entries(SUITE)) {
+      before[name] = process.env[name];
+      process.env[name] = value;
+    }
+  });
+  afterAll(() => {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  test("Docs porte son origine, Fichiers la sienne, et rien d'autre", async () => {
+    const app = createApp(
+      loadConfig(testEnvironment()),
+      {
+        handler: () => new Response(null, { status: 204 }),
+        api: { getSession: async () => ({ user: ADMIN }) },
+      } as never,
+      { rolesForUser: async () => ["admin"] },
+      ...UP_TO_PLUGIN_STORE,
+      pluginStore({ listServers: async () => [], listSkills: async () => [] }),
+    );
+    const response = await app.request("http://openbot.test/api/plugins");
+    const body = (await response.json()) as {
+      catalogue: { key: string; docsOrigin?: string; driveOrigin?: string }[];
+    };
+    const docs = body.catalogue.find((entry) => entry.key === "lasuite-docs");
+    const drive = body.catalogue.find((entry) => entry.key === "lasuite-drive");
+    expect(docs?.docsOrigin).toBe("https://docs.ministere.test");
+    expect(docs).not.toHaveProperty("driveOrigin");
+    expect(drive?.driveOrigin).toBe("https://fichiers.ministere.test");
+    expect(drive).not.toHaveProperty("docsOrigin");
+    const others = body.catalogue.filter(
+      (entry) => entry.key !== "lasuite-docs" && entry.key !== "lasuite-drive",
+    );
+    expect(others.length).toBeGreaterThan(0);
+    for (const entry of others) {
+      expect(entry).not.toHaveProperty("docsOrigin");
+      expect(entry).not.toHaveProperty("driveOrigin");
+    }
+  });
+});
+
 describe("what the Plugins page says each app is", () => {
   // Escouade : la recherche web n'est offerte que nommée dans OPENBOT_WEB_RESEARCH_VENDORS.
   const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
