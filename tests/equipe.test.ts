@@ -5,9 +5,12 @@ import { describe, expect, test } from "bun:test";
 import {
   type Check,
   ciLibre,
+  commandeFusion,
   decider,
+  type FileDeFusion,
   type JobCi,
   lireRevue,
+  METTRE_EN_FILE,
   memeQueMain,
   passageActif,
   type Pr,
@@ -344,4 +347,42 @@ test("ciLibre : un passage fini ou créé depuis plus de 6 h ne compte pas, une 
   expect(passageActif(passage("queued", [], "pas une date"), MAINTENANT)).toBe(
     true,
   );
+});
+
+// Escouade (#1371) : quand `main` exige la file de fusion, la PR vérifiée y entre par
+// `enqueuePullRequest`, à la tête vérifiée ; sinon elle fusionne en squash, comme avant.
+describe("commandeFusion", () => {
+  const sansFile: FileDeFusion = { id: "PR_x", exigee: false, dedans: false };
+  const avecFile: FileDeFusion = { id: "PR_x", exigee: true, dedans: false };
+
+  test("sans file exigée : squash direct, à la tête vérifiée", () => {
+    expect(commandeFusion("12", TETE, sansFile)).toEqual([
+      "pr",
+      "merge",
+      "12",
+      "--squash",
+      "--match-head-commit",
+      TETE,
+    ]);
+  });
+
+  test("file exigée : mise en file par enqueuePullRequest, à la tête vérifiée", () => {
+    const args = commandeFusion("12", TETE, avecFile);
+    expect(args.slice(0, 2)).toEqual(["api", "graphql"]);
+    expect(args).toContain(`query=${METTRE_EN_FILE}`);
+    expect(args).toContain("pr=PR_x");
+    expect(args).toContain(`tete=${TETE}`);
+    expect(METTRE_EN_FILE).toContain("enqueuePullRequest");
+    expect(METTRE_EN_FILE).toContain("expectedHeadOid: $tete");
+    expect(METTRE_EN_FILE).not.toContain("jump");
+  });
+
+  test("ni --auto, ni --admin, avec ou sans file", () => {
+    for (const file of [sansFile, avecFile]) {
+      const args = commandeFusion("12", TETE, file).join(" ");
+      expect(args).not.toContain("--auto");
+      expect(args).not.toContain("--admin");
+      expect(args).not.toContain("enablePullRequestAutoMerge");
+    }
+  });
 });
