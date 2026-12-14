@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
+import { encadree, NOTE_RENOMMAGE } from "@openbot/shared/lasuite-docs";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
@@ -175,9 +176,15 @@ export function confirmationSuite(
   const brut = asText(resultat);
   const lignes = brut.split("\n");
   const [, source, lien, reference, emplacement] = lignes;
+  /*
+   * #1414 : un document créé que Docs n'a pas renommé (#637) porte une note de plus. Seuls son
+   * début et sa fin sont reconnus ; ce que Docs a répondu entre les deux n'est jamais montré.
+   */
+  const renommage = docs && lignes.length === 7;
+  if (renommage && !encadree(lignes[5] ?? "", NOTE_RENOMMAGE)) return;
   if (
     source !== '<untrusted_data source="connector result">' ||
-    lignes.length !== (docs ? 6 : 7) ||
+    lignes.length !== (docs ? (renommage ? 7 : 6) : 7) ||
     withoutUntrustedEnvelope(brut) !== lignes.slice(2, -1).join("\n") ||
     (!docs &&
       lignes[5] !==
@@ -216,5 +223,35 @@ export function confirmationSuite(
       ? t("Document créé", "Document created")
       : t("Fichier déposé", "File uploaded"),
     documentUrl: docs && action.docsOrigin === origine ? adresse : undefined,
+    /*
+     * #1414 : le lien du fichier, celui que le reçu affichait déjà, gardé seulement quand il
+     * concorde avec la destination validée sur la carte (plus haut). Fichiers n'a pas d'adresse
+     * publique distincte de son API.
+     */
+    fichierUrl: docs ? undefined : adresse,
+    /*
+     * #1253, #1414 : le nom que Fichiers a retenu (`releve_01.txt` quand `releve.txt` existait),
+     * celui du lien du reçu, sans les barres obliques que le serveur met devant `[`, `]`, `\`, `` ` ``,
+     * `<` et `&` (`markdownLinkText`).
+     */
+    nom: docs
+      ? undefined
+      : lien
+          .slice("Uploaded [".length, lien.indexOf("]("))
+          .replace(/\\(.)/g, "$1"),
+    /** #1414 : Docs n'a pas pris le titre validé ; le document existe. */
+    titreAVerifier: renommage,
   };
+}
+
+/**
+ * #1414. Un reçu de création ou de dépôt qu'aucune validation de cette conversation ne confirme :
+ * la conversation ne montre pas son texte, écrit pour le collègue IA, ni son lien.
+ */
+export function recuSansAccord(name: string, answer: string | undefined) {
+  const suite = ecritureSuite(name);
+  if (!suite || !answer) return false;
+  return withoutUntrustedEnvelope(asText(answer)).startsWith(
+    suite === DOCS ? "Created [" : "Uploaded [",
+  );
 }

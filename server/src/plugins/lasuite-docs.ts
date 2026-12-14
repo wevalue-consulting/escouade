@@ -2,6 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
+import {
+  NOTE_RENOMMAGE,
+  PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
+  SOUS_PARENT_INTERDIT,
+} from "@openbot/shared/lasuite-docs";
 import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
@@ -822,7 +828,8 @@ function renameNote(status: number | undefined, detail = ""): string {
       : status === 403
         ? `Docs refused to rename it (403${said ? `: ${said}` : ""}), so its title in Docs ends in .md. This Docs instance probably does not open renaming to its external API: to name documents created with content without .md, the Docs administrator adds partial_update to the documents actions of EXTERNAL_API`
         : `Docs did not rename it (it answered ${answered}), so its title in Docs ends in .md`;
-  return `Note: the document was created, but ${what}. Docs names a document created with content after its Markdown file. The person can rename it in Docs. Do not create it again: it already exists.`;
+  // #1414 : la conversation reconnaît cette note à son début et à sa fin (`shared/lasuite-docs.ts`).
+  return `${NOTE_RENOMMAGE.debut}${what}${NOTE_RENOMMAGE.fin}`;
 }
 
 /**
@@ -1006,11 +1013,7 @@ export async function readBeforeApproval(
     );
   }
   const parentId = documentIdSegment(args.parentId);
-  if (!parentId)
-    return {
-      refusal:
-        "parentId must be the documentId of an existing document, from a search or a list. Nothing was asked or created.",
-    };
+  if (!parentId) return { refusal: PARENT_INVALIDE };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
   const ouverte = await connection();
@@ -1024,7 +1027,7 @@ export async function readBeforeApproval(
     return { refusal: phraseAppelArrete("Docs") };
   if (!read.ok)
     return {
-      refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list. Ask the person before changing the destination.`,
+      refusal: `${PARENT_ILLISIBLE.debut}${read.message}${PARENT_ILLISIBLE.fin}`,
     };
   const parent = (read.body ?? {}) as {
     title?: unknown;
@@ -1033,10 +1036,7 @@ export async function readBeforeApproval(
     abilities?: { children_create?: unknown };
   };
   if (parent.abilities?.children_create === false)
-    return {
-      refusal:
-        "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Ask the person before changing the destination.",
-    };
+    return { refusal: SOUS_PARENT_INTERDIT };
   /*
    * Le titre du parent, écrit par qui l'a créé, sur la carte que la personne valide : sur une ligne et
    * sans caractère invisible (`surUneLigne`, #346 point 2), comme le nom d'un dossier de Fichiers.

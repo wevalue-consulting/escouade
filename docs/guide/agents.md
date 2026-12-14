@@ -3008,6 +3008,16 @@ Lisez les deux lignes du fil séparément. **Document créé** confirme la créa
 **Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
 pour retrouver le lien du compte rendu.
 
+Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
+- **Document créé** et **Fichier déposé** donnent le lien vers le document ou la copie, quand
+  votre accord sur la carte les confirme. Si Docs n'a pas pris le titre validé, la ligne le dit :
+  son titre peut finir par `.md`, renommez-le dans Docs, sans le recréer.
+- **Créer un document** ou **Déposer un fichier**, sans ce libellé de confirmation, ne donne
+  aucun lien : aucune validation de cette conversation ne confirme la création. Vérifiez dans Docs
+  ou dans Fichiers si elle existe avant de la redemander.
+- **Bloqué : Créer un document** dit pourquoi rien n'a été demandé ni créé : un document parent
+  introuvable, illisible avec votre compte, ou sous lequel vous ne pouvez pas créer.
+
 **Dépôt impossible** peut apparaître même après votre accord. Si vous pouvez encore
 ouvrir le dossier sans pouvoir y ajouter de fichier, demandez au responsable du dossier
 de vérifier vos droits. Si le dossier est introuvable, confirmez son chemin avec votre
