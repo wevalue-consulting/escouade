@@ -1013,11 +1013,44 @@ describe("les plafonds", () => {
       "shape",
       "sheet",
       "sheetIndex",
+      "nextCell",
+      "nextIndex",
+      "nextAndSheet",
     ]) {
       const read = await extract(
         new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),
       );
       expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
+    }
+  });
+
+  test("réponse : le compte des feuilles d'une lecture partie d'une cellule (#658) n'est cru que s'il est un entier borné", async () => {
+    const extract = createOfficeExtractor(
+      { maxCharacters: 1_000 },
+      child("office-children", "liar"),
+    );
+    for (const lie of ["sheetsMissing", "sheetsNegative", "sheetsText"]) {
+      const read = await extract(
+        new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),
+        { start: { index: 2, cell: "A1" } },
+      );
+      expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
+    }
+  });
+
+  test("départ (#658) : un rang ou une cellule qui n'en sont pas sont refusés avant l'enfant", async () => {
+    for (const start of [
+      { index: 0, cell: "A1" },
+      { index: 1.5, cell: "A1" },
+      { index: 1, cell: "Budget!A1" },
+      { index: 1, cell: "a1" },
+      { index: 1, cell: "XFE1" },
+    ]) {
+      const read = await extractOfficeText(docx(wp("x")), { start });
+      expect({ start, reason: refusal(read) }).toEqual({
+        start,
+        reason: "failed",
+      });
     }
   });
 
