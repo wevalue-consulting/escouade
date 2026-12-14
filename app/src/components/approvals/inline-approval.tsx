@@ -447,7 +447,8 @@ function MailReview({ request }: { request: ApprovalRequest }) {
 
 function reviewedEvent(request: ApprovalRequest) {
   return (
-    request.status === "completed" && request.action.toolRef === MICROSOFT_EVENT
+    request.action.toolRef === MICROSOFT_EVENT &&
+    (request.status === "completed" || !!eventReceipt(request).created)
   );
 }
 
@@ -487,7 +488,9 @@ export function eventDecision({
 
 export function eventReceipt(request: ApprovalRequest) {
   // #1270. Le texte du collègue et le résultat brut ne sont pas un reçu.
+  // #1326. Le serveur enregistre le reçu avant de terminer la réponse du collègue.
   const attempted =
+    (request.status === "consumed" || request.status === "completed") &&
     request.action.scope === "microsoft-365" &&
     request.action.effect === "write" &&
     request.decision === "allow_once" &&

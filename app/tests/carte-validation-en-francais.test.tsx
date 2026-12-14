@@ -893,13 +893,17 @@ const recuOutlook = {
 };
 
 for (const groupe of [false, true]) {
-  test.each(["fr", "en"] as const)(
-    `#1270 %s, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`,
-    async (language) => {
+  test.each([
+    ["fr", "completed"],
+    ["en", "completed"],
+    ["fr", "consumed"],
+  ] as const)(
+    `#1270 #1326 %s %s, le créneau confirmé se rouvre sans déplier la carte (${groupe ? "groupe" : "fil"})`,
+    async (language, status) => {
       setLocale(language);
       try {
         const fr = language === "fr";
-        serving([recuOutlook]);
+        serving([{ ...recuOutlook, status }]);
         const view = draw(
           <ApprovalScopeContext.Provider value={eventScope}>
             {groupe ? (
@@ -955,9 +959,9 @@ test("#1270, une création confirmée sans lien ne demande pas de recommencer", 
   expect(view.queryByText(/réessayer/)).toBeNull();
 });
 
-test("#1270, seules les créations confirmées du bon fil ont un lien", async () => {
+test("#1270 #1326, seules les créations confirmées du bon fil ont un lien", async () => {
   const refus = { ...recuOutlook, decision: "deny", consumedAt: null };
-  const variations = [
+  const invalides = [
     refus,
     { ...recuOutlook, consumedAt: null },
     { ...recuOutlook, result: { ...recuOutlook.result, error: "Incertain" } },
@@ -965,6 +969,12 @@ test("#1270, seules les créations confirmées du bon fil ont un lien", async ()
     { ...recuOutlook, result: { event: { id: "" } } },
     { ...recuOutlook, action: { ...recuOutlook.action, scope: "autre" } },
     { ...recuOutlook, action: { ...recuOutlook.action, effect: "read" } },
+  ];
+  const variations = [
+    ...invalides,
+    ...invalides.map((r) => ({ ...r, status: "consumed" })),
+    { ...accordAgenda, status: "consumed" },
+    { ...recuOutlook, status: "approved" },
   ];
   const scope = {
     ...eventScope,

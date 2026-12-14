@@ -69,11 +69,10 @@ function etat(
     return { label: t("En attente du résultat", "Awaiting result") };
   if (mail && (status === "completed" || status === "consumed"))
     return mailWords(mailReceipt(request)?.outcome);
+  if (action.toolRef === MICROSOFT_EVENT && eventReceipt(request).created)
+    return { label: t("Événement créé", "Event created") };
   if (status !== "completed") return;
-  const label =
-    action.toolRef === MICROSOFT_EVENT
-      ? eventReceipt(request).created && t("Événement créé", "Event created")
-      : recuSuite(request, step.result);
+  const label = recuSuite(request, step.result);
   return { label: label || t("À vérifier", "Check the outcome") };
 }
 
