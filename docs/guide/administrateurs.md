@@ -639,6 +639,16 @@ interroge le modèle lui-même (`GET …/models/<modèle>`), comme avant. Derri�
 compatible avec Anthropic (`ANTHROPIC_BASE_URL` qui n'est pas `api.anthropic.com`), rien ne peut être
 demandé : la ligne reste « Non vérifié » et nomme l'hôte.
 
+### Ce que la liste dit de chaque modèle
+
+**Disponible.** Le dialogue « Modèles autorisés » nomme chaque modèle de son nom propre quand l'équipe
+l'a essayé dans Escouade (« GLM-5.4 », « Mistral Small 4 »), avec la ligne d'usage tirée des essais,
+puis son nom complet (`openai/zai-glm-5-4`), le modèle par défaut, les niveaux de réflexion et le
+lieu de service (#1063). Un modèle que personne n'a essayé dit « Capacités non vérifiées dans
+Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité par capacité, et la façon
+d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
+modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a

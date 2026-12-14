@@ -961,7 +961,7 @@ test("a deployment requiring the European Union lets no model served elsewhere b
     ancien().getAttribute("aria-describedby") as string,
   );
   expect(raison?.textContent).toBe(
-    "anthropic/claude-ancien · Outside the European Union · Refused: this deployment requires the European Union",
+    "Capabilities not checked in Escouade · anthropic/claude-ancien · Outside the European Union · Refused: this deployment requires the European Union",
   );
   expect(ancien().getAttribute("aria-checked")).toBe("true");
   fireEvent.click(ancien());
@@ -1042,4 +1042,31 @@ test("a listed model the deployment refuses can't be ticked", async () => {
     view.getByRole("checkbox", { name: "Allow GPT-5.6 Terra" });
   expect(terra().getAttribute("aria-checked")).toBe("true");
   expect(terra().getAttribute("aria-disabled")).not.toBe("true");
+});
+
+// Escouade (#1063) : un modèle essayé porte, dans « Modèles autorisés », son nom propre et sa ligne
+// d'usage avant son nom complet ; un modèle que personne n'a essayé le dit.
+test("#1063 : the allowlist names a tried model by its own name, with what was tried and its full name", async () => {
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "openai/zai-glm-5-4"],
+    },
+  };
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  await view.findByRole("dialog");
+  const glm = await view.findByRole("checkbox", { name: "Allow GLM-5.4" });
+  const describedBy = document.getElementById(
+    glm.getAttribute("aria-describedby") as string,
+  );
+  expect(describedBy?.textContent).toStartWith(
+    "Tried on meeting minutes, appointments and attached spreadsheets. Can think at length. · openai/zai-glm-5-4",
+  );
+  const sol = view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  expect(
+    document.getElementById(sol.getAttribute("aria-describedby") as string)
+      ?.textContent,
+  ).toStartWith("Capabilities not checked in Escouade · openai/gpt-6-sol");
 });

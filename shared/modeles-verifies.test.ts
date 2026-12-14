@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { describe, expect, test } from "bun:test";
+import {
+  CAPACITES,
+  MODELES_VERIFIES,
+  modeleVerifie,
+  NOMS_DES_CAPACITES,
+  NOMS_DES_ETATS,
+} from "./modeles-verifies";
+
+/*
+ * Escouade (#1063) : le registre des essais ne dit que ce qui a été essayé, preuve à l'appui, pour un
+ * identifiant exact.
+ */
+
+const PREUVE =
+  /^https:\/\/github\.com\/wevalue-consulting\/escouade\/(issues|pull)\/\d+#issuecomment-\d+$/;
+
+describe("le registre des essais (#1063)", () => {
+  test("chaque modèle a ses identifiants exacts, jamais un alias qui bouge, et aucun n'est pris deux fois", () => {
+    const ids = MODELES_VERIFIES.flatMap((modele) => modele.ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect([id, /latest$/i.test(id)]).toEqual([id, false]);
+      // `mistral-large`, `mistral-small` : les alias sans version de Mistral.
+      expect([id, /^mistral-(large|small|medium)$/.test(id)]).toEqual([
+        id,
+        false,
+      ]);
+      expect(id).toBe(id.trim());
+    }
+  });
+
+  test("chaque modèle dit l'état de chaque capacité, une fois, dans l'ordre du guide", () => {
+    for (const modele of MODELES_VERIFIES)
+      expect([
+        modele.nom,
+        modele.verifications.map((verification) => verification.capacite),
+      ]).toEqual([modele.nom, [...CAPACITES]]);
+    expect(Object.keys(NOMS_DES_CAPACITES)).toEqual([...CAPACITES]);
+  });
+
+  test("un essai a sa date, sa version et sa preuve publique ; ce qui n'est pas essayé n'en a pas", () => {
+    for (const modele of MODELES_VERIFIES)
+      for (const verification of modele.verifications) {
+        const essaye =
+          verification.etat === "verifiee" || verification.etat === "limite";
+        const quoi = `${modele.nom} · ${verification.capacite}`;
+        if (essaye) {
+          expect([
+            quoi,
+            /^\d{4}-\d{2}-\d{2}$/.test(verification.le ?? ""),
+          ]).toEqual([quoi, true]);
+          expect([quoi, Boolean(verification.version)]).toEqual([quoi, true]);
+          expect([quoi, PREUVE.test(verification.preuve ?? "")]).toEqual([
+            quoi,
+            true,
+          ]);
+        } else {
+          expect([quoi, verification.le, verification.preuve]).toEqual([
+            quoi,
+            undefined,
+            undefined,
+          ]);
+        }
+        expect([quoi, verification.detail.fr.length > 0]).toEqual([quoi, true]);
+        expect([quoi, verification.detail.en.length > 0]).toEqual([quoi, true]);
+      }
+  });
+
+  test("la ligne d'usage ne promet ni vitesse ni qualité", () => {
+    for (const modele of MODELES_VERIFIES) {
+      expect([
+        modele.nom,
+        /rapide|vite|meilleur|excellent|puissant|performant|fiable|parfait/i.test(
+          modele.usage.fr,
+        ),
+      ]).toEqual([modele.nom, false]);
+      expect([
+        modele.nom,
+        /fast|quick|best|excellent|powerful|reliable|perfect/i.test(
+          modele.usage.en,
+        ),
+      ]).toEqual([modele.nom, false]);
+    }
+  });
+
+  test("un modèle se trouve par son identifiant exact, pas par un alias ni un autre modèle", () => {
+    expect(modeleVerifie("zai-glm-5-4")?.nom).toBe("GLM-5.4");
+    expect(modeleVerifie(" mistral-small-2603 ")?.nom).toBe("Mistral Small 4");
+    expect(modeleVerifie("mistral-small-4-0-26-03")?.nom).toBe(
+      "Mistral Small 4",
+    );
+    expect(modeleVerifie("mistral-large-4-0")?.nom).toBe("Mistral Large 4");
+    for (const autre of [
+      "mistral-small-latest",
+      "mistral-large",
+      "mistralai/mistral-large-4-0",
+      "zai-glm-5-3",
+      "",
+    ])
+      expect([autre, modeleVerifie(autre)]).toEqual([autre, undefined]);
+  });
+});
+
+test("#1063 : la page du guide dit, pour chaque modèle, l'état de chaque capacité comme le registre", async () => {
+  const page = await Bun.file(
+    new URL("../docs/guide/modeles.md", import.meta.url),
+  ).text();
+  for (const modele of MODELES_VERIFIES) {
+    const debut = page.indexOf(`### ${modele.nom}\n`);
+    expect([modele.nom, debut >= 0]).toEqual([modele.nom, true]);
+    const suite = page.indexOf("\n### ", debut + 1);
+    const section = page.slice(debut, suite < 0 ? undefined : suite);
+    expect(section).toContain(`« ${modele.usage.fr} »`);
+    for (const id of modele.ids) expect(section).toContain(`\`${id}\``);
+    for (const verification of modele.verifications) {
+      const ligne = `| ${NOMS_DES_CAPACITES[verification.capacite].fr} | ${NOMS_DES_ETATS[verification.etat].fr} |`;
+      expect([modele.nom, section.includes(ligne)]).toEqual([modele.nom, true]);
+      if (verification.preuve)
+        expect(section).toContain(`(${verification.preuve})`);
+      expect(section).toContain(verification.detail.fr);
+    }
+  }
+});

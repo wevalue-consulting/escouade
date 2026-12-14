@@ -326,6 +326,19 @@ Les boutons de la dernière réponse sont toujours visibles. Ceux des réponses 
 quand la souris passe sur la réponse ou quand le clavier les atteint (touche Tab), pour ne pas
 charger la conversation. Sur un écran tactile, ils sont toujours visibles.
 
+### Choisir le modèle d'un sujet
+
+**Disponible.** Quand l'administrateur autorise plusieurs modèles, le bouton du processeur, sous la
+zone de saisie, ouvre la liste des modèles. Chaque ligne donne le nom propre du modèle, puis ce sur
+quoi il a été essayé dans Escouade, et son identifiant exact (#1063). Un modèle que personne n'a
+essayé dit « Capacités non vérifiées dans Escouade ». Choisissez d'après votre tâche : le détail des
+essais, modèle par modèle, est dans [Modèles : ce qui est vérifié](modeles.md).
+
+La liste se manie au clavier : flèches haut et bas, Entrée pour choisir, Échap pour fermer. Après
+le choix, le curseur revient dans la zone de saisie. Sur un écran étroit, les niveaux de réflexion
+d'un modèle qui en a passent sous la liste des modèles. Un modèle retiré de la liste depuis votre
+choix n'est plus utilisé : le sujet repart sur le modèle par défaut, et le bouton le montre.
+
 ### Quand le modèle ne répond pas
 
 **Disponible.** Quand le fournisseur du modèle est en panne, refuse la demande ou s'arrête en
