@@ -652,8 +652,8 @@ export function RelireTranscription({
             <DialogDescription>
               {docs
                 ? t(
-                    "Comparez le document à la transcription. En cas d'erreur, refusez la création puis demandez une correction dans le fil.",
-                    "Compare the document with the transcript. If anything is wrong, decline the creation request and ask for a correction in the chat.",
+                    "Faites défiler le document pour le comparer à la transcription. En cas d'erreur, refusez la création puis demandez une correction dans le fil.",
+                    "Scroll through the document to compare it with the transcript. If anything is wrong, decline the request and ask for a correction in the chat.",
                   )
                 : envoi
                   ? t(
