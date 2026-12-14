@@ -2408,6 +2408,11 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
 groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Elle trouve tous les collègues IA que vous pouvez utiliser, ceux de **Collègues IA**, même sans
+sujet ni épingle (#1421) : leur ligne dit « Aucun sujet pour l'instant », et son clic ouvre l'accueil
+d'un nouveau sujet, sans rien créer avant votre premier message. Un collègue IA dont le partage vous
+est retiré n'est plus trouvé, tout de suite ; s'il a des sujets avec vous, sa ligne reste, et ses
+sujets s'ouvrent en lecture.
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
 trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
 comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne
