@@ -149,7 +149,7 @@ export function ModelChoiceSection() {
   const available = useQuery(availableModelsQueryOptions());
   return (
     <ControlsSection
-      description={() => {
+      description={(overview) => {
         const data = available.data;
         if (!data)
           return t(
@@ -158,10 +158,17 @@ export function ModelChoiceSection() {
           );
         /*
          * Escouade (#1422) : le niveau de réflexion n'est dit que si l'un des modèles proposés en
-         * offre un. Sur l'instance pilote, aucun des trois n'en a : la phrase en promettait un.
+         * offre un. Sur l'instance pilote, aucun des trois n'en a : la phrase en promettait un. La
+         * liste du fournisseur précède la liste d'autorisation : en équipe, seuls comptent les
+         * modèles autorisés, et le modèle par défaut, toujours proposé.
          */
+        const autorises = overview.settings.modelAllowlist.models;
         const reflexion = data.models.some(
-          (model) => (model.efforts?.length ?? 0) > 0,
+          (model) =>
+            (model.efforts?.length ?? 0) > 0 &&
+            (data.exposure === "all" ||
+              model.id === data.default ||
+              autorises.includes(`${data.provider}/${model.id}`)),
         );
         return data.exposure === "all"
           ? reflexion

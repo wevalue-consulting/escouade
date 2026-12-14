@@ -835,6 +835,34 @@ test("the conversation sentence speaks of a thinking level only when a model off
 });
 
 /*
+ * Escouade (#1422) : la liste du fournisseur précède la liste d'autorisation. Un modèle listé mais
+ * pas autorisé n'est pas proposé : son niveau de réflexion ne fait pas promettre la phrase.
+ */
+test("in a team, only an allowed model's thinking levels make the sentence speak of them", async () => {
+  modelesListes = [
+    {
+      id: "gpt-6-sol",
+      label: "GPT-6 Sol",
+      vendor: "openai",
+      efforts: ["low", "medium", "high"],
+    },
+    { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
+    { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
+  ];
+  settings = {
+    ...settings,
+    modelAllowlist: { enabled: true, models: ["openai/gpt-4o"] },
+  };
+  const view = await draw(ProvidersPage);
+  expect(
+    await view.findByText(
+      /^People pick among the models you allow below in each conversation\./,
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/thinking level/)).toBeNull();
+});
+
+/*
  * Escouade (#54) : la porte ne connaît le modèle d'un collègue IA distant qu'à la fin de son flux
  * (`governRun`, `server/src/admin/gate.ts`). L'écran disait ce modèle « vérifié aussi », et laissait
  * croire, liste désactivée, qu'une liste activée le refuserait : il dit maintenant ce qui se passe.
