@@ -560,6 +560,109 @@ export function lireObjet(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Les disponibilités seules (#1330).
+// ---------------------------------------------------------------------------------------------
+
+/** Une période occupée d'un agenda en disponibilités seules, en millisecondes UTC. */
+export type PeriodeOccupee = {
+  start: number;
+  end: number;
+  /** `FBTYPE` : occupé (défaut, ou valeur inconnue), provisoire, indisponible. */
+  genre: "busy" | "tentative" | "unavailable";
+};
+
+/** Au-delà, la réponse n'est pas lue : la disponibilité est dite inconnue. */
+export const MAX_PERIODES = 5_000;
+
+/**
+ * Les périodes occupées d'une réponse `free-busy-query` (RFC 4791, 7.10 ; RFC 5545, 3.6.4 et
+ * 3.8.2.6), coupées à [debut, fin[. Seules les propriétés `FREEBUSY` sont lues : rien d'autre du
+ * serveur (commentaire, organisateur, extension `X-`) n'est rendu. `FBTYPE=FREE` ne compte pas ; un
+ * type absent ou inconnu compte comme occupé (RFC 5545, 3.2.9). Une période se lit `début/fin` ou
+ * `début/durée`, plusieurs par ligne.
+ *
+ * `null`, jamais « libre », quand la réponse ne se lit pas : pas d'objet iCalendar, aucun
+ * `VFREEBUSY`, une heure qui n'est pas en UTC (la RFC l'exige ; une heure flottante serait devinée),
+ * une période vide ou à rebours, trop de périodes, ou une plage (`DTSTART`, `DTEND`) qui ne couvre
+ * pas toute la période demandée : sa fin passerait pour libre (revue de la PR 1361).
+ */
+export function lireDisponibilites(
+  ics: string,
+  debut: number,
+  fin: number,
+): PeriodeOccupee[] | null {
+  let racine: ICAL.Component;
+  try {
+    racine = new ICAL.Component(ICAL.parse(ics));
+  } catch {
+    return null;
+  }
+  if (racine.name !== "vcalendar") return null;
+  const composants = racine.getAllSubcomponents("vfreebusy");
+  if (!composants.length) return null;
+  const periodes: PeriodeOccupee[] = [];
+  try {
+    // La plage que le serveur dit couvrir, à la seconde près comme la requête (`dateCalDav`).
+    const bornes = (nom: "dtstart" | "dtend") =>
+      composants.flatMap((c) => {
+        const valeur = c.getFirstPropertyValue(nom);
+        if (valeur === null || valeur === undefined) return [];
+        if (!(valeur instanceof ICAL.Time) || valeur.zone?.tzid !== "UTC")
+          return [Number.NaN];
+        return [valeur.toUnixTime() * 1000];
+      });
+    const debuts = bornes("dtstart");
+    const fins = bornes("dtend");
+    if (
+      debuts.some(Number.isNaN) ||
+      fins.some(Number.isNaN) ||
+      (debuts.length &&
+        Math.min(...debuts) > Math.floor(debut / 1000) * 1000) ||
+      (fins.length && Math.max(...fins) < Math.floor(fin / 1000) * 1000)
+    )
+      return null;
+    for (const vfreebusy of composants)
+      for (const propriete of vfreebusy.getAllProperties("freebusy")) {
+        const type = String(propriete.getParameter("fbtype") ?? "BUSY")
+          .trim()
+          .toUpperCase();
+        for (const valeur of propriete.getValues()) {
+          if (!(valeur instanceof ICAL.Period)) return null;
+          const jusqua = valeur.getEnd();
+          if (
+            valeur.start.zone?.tzid !== "UTC" ||
+            jusqua.zone?.tzid !== "UTC" ||
+            valeur.duration?.isNegative
+          )
+            return null;
+          const start = valeur.start.toUnixTime() * 1000;
+          const end = jusqua.toUnixTime() * 1000;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+            return null;
+          if (type === "FREE") continue;
+          if (periodes.length >= MAX_PERIODES) return null;
+          const s = Math.max(start, debut);
+          const e = Math.min(end, fin);
+          if (e <= s) continue;
+          periodes.push({
+            start: s,
+            end: e,
+            genre:
+              type === "BUSY-TENTATIVE"
+                ? "tentative"
+                : type === "BUSY-UNAVAILABLE"
+                  ? "unavailable"
+                  : "busy",
+          });
+        }
+      }
+  } catch {
+    return null;
+  }
+  return periodes.sort((a, b) => a.start - b.start);
+}
+
+// ---------------------------------------------------------------------------------------------
 // L'écriture.
 // ---------------------------------------------------------------------------------------------
 

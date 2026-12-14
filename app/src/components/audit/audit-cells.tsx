@@ -34,7 +34,7 @@ import { outcomeForPerson } from "@/lib/i18n/server-words";
 import { inFolder } from "@/lib/i18n/tool-words";
 import { atStart } from "@/lib/manage-paths";
 import { mailWords, SEND_MAIL } from "@/lib/plugins/recu-courriel";
-import { depotAVerifier } from "@/lib/plugins/recu-suite";
+import { depotAVerifier, refusDuStockage } from "@/lib/plugins/recu-suite";
 import { cn } from "@/lib/utils";
 
 /** One row as the API returns it. */
@@ -568,7 +568,10 @@ function permissionSetting(payload: Record<string, unknown>): string {
 
 function depotDecision(event: AuditEvent) {
   if (event.targetType === "mcp_tool" && event.eventType === "mcp.call_failed")
-    return depotAVerifier(event.targetId, event.payload?.failure);
+    return (
+      refusDuStockage(event.targetId, event.payload?.failure) ??
+      depotAVerifier(event.targetId, event.payload?.failure)
+    );
 }
 
 function mailDecision(event: AuditEvent) {

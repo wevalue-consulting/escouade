@@ -678,6 +678,9 @@ const rappel = z.strictObject({
   location: texteEntier.optional(),
   description: texteEntier.optional(),
   overlapAccepted: z.boolean().optional(),
+  // #1330 : les agendas en disponibilités seules où le chevauchement a aussi
+  // été cherché. Vingt au plus côté serveur.
+  checkCalendars: z.array(champRequis).max(20).optional(),
 });
 const invitation = rappel.extend({
   attendees: z

@@ -3885,6 +3885,18 @@ collègue IA et la connexion de la personne dans Escouade, sans interroger Fichi
 atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
 dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
 
+**Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
+l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le
+détail distingue le manque de place (statut 507) des autres refus. Le registre garde
+l'identifiant de l'élément réservé, jamais l'adresse de transfert, le jeton ni la réponse du
+stockage. Fichiers garde cet élément en attente : il n'apparaît dans aucune liste. Escouade ne
+renvoie rien et ne touche ni à l'élément réservé ni aux fichiers existants. La cause se vérifie
+côté stockage objet : place libre, quota du seau, droits de l'adresse pré-signée. Une fois le
+stockage rétabli, la personne refait une demande, qui repasse par une nouvelle carte. Dans un
+dossier, l'élément en attente garde son nom : Fichiers v1.2.0 donne alors à la nouvelle copie le
+suffixe suivant (`releve_01.txt`). Le résultat enregistré du dépôt et la ligne du fil, une fois
+dépliée, portent ce nom ; la carte portait le nom demandé.
+
 **Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
 que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
 du fichier réservé. Cette erreur ne prouve pas l'absence du fichier. Vérifiez le dossier,
@@ -4521,10 +4533,22 @@ aucun créneau n'est alors proposé.
 `CONFIDENTIAL`, ou une classe inconnue) ne remonte qu'en créneau occupé : ni objet, ni lieu, ni
 description, ni participants. Cela vaut aussi pour les événements privés de l'agent lui-même : le
 collègue IA n'en lit que l'heure. Un objet marqué à accès restreint tout entier
-(`X-CALENDARSERVER-ACCESS`, à la manière d'Apple) l'est pour chacun de ses événements. Un agenda dont
-l'agent ne voit que les disponibilités n'est pas lu par ce connecteur : le collègue IA lit que la
-disponibilité y est inconnue, et, si aucun agenda ne se lit, il ne reçoit ni liste vide ni créneau
-libre, mais ce refus.
+(`X-CALENDARSERVER-ACCESS`, à la manière d'Apple) l'est pour chacun de ses événements.
+
+**Les agendas en disponibilités seules.** Quand l'agent ne voit que les disponibilités d'un agenda
+(le droit CalDAV `read-free-busy` seul : l'agenda partagé d'un collègue, celui d'une salle), le
+connecteur lui demande ses seules périodes occupées (`free-busy-query`, RFC 4791 § 7.10) : le
+serveur ne rend rien d'autre, ni objet, ni lieu, ni participants. `list_calendars` le dit ;
+`list_events` montre ces périodes en « occupé », sans détail ; `find_free_slots` les compte, une
+période provisoire comme occupée, une période libre non. Par défaut, ces deux lectures prennent
+tous les agendas de l'agent, ceux-là compris ; le collègue IA peut n'en nommer que certains. Si le
+serveur ne rend pas ces disponibilités (refus, réponse illisible, heure qui n'est pas en UTC, plage
+plus courte que la période), le collègue IA lit qu'elles sont inconnues. Pris avec tous les autres,
+un tel agenda n'est alors qu'une note : les créneaux sont proposés sans lui. Nommé, il empêche de
+proposer un créneau. Un agenda dont l'agent ne
+voit ni les événements ni les disponibilités n'est pas lu : le collègue IA lit que la disponibilité
+y est inconnue, et, si aucun agenda ne se lit, il ne reçoit ni liste vide ni créneau libre, mais ce
+refus.
 
 **Ce que le collègue IA inscrit**, toujours après une carte fermée (« Autoriser une fois » ou
 « Refuser »), en entier, en français :
@@ -4555,7 +4579,12 @@ refus sur la carte n'écrit rien.
 **Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent, dans un agenda que le
 connecteur lit, est refusée avant la carte, avec les heures en cause et leur agenda, sans leur objet
 (ce refus peut être gardé au registre) : le collègue IA les lit s'il doit dire de quoi il s'agit,
-puis l'agent choisit un autre créneau ou accepte le chevauchement, que la carte montre alors. Si un événement apparaît sur le créneau entre
+puis l'agent choisit un autre créneau ou accepte le chevauchement, que la carte montre alors. Les
+agendas en disponibilités seules ne comptent ici que si l'agent les nomme (par exemple « vérifie
+aussi l'agenda de la salle ») : un collègue occupé ne gêne pas un rappel que l'agent se donne. La
+carte montre alors ces agendas, sous « Disponibilités aussi consultées ». Si l'un d'eux ne rend pas
+ses disponibilités, le refus le dit ; un chevauchement que l'agent accepte vaut aussi pour cette
+disponibilité inconnue. Si un événement apparaît sur le créneau entre
 la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
 
 **Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
@@ -4565,8 +4594,8 @@ l'entrée au format `.ics`, à importer lui-même dans son agenda.
 inscrit, et l'exploitant remplace l'accès.
 
 **Essai local rejouable.** `cd server && bash scripts/essai-agenda-caldav.sh` lance un Radicale
-jetable (un conteneur, 128 Mo, sur `127.0.0.1`, données en mémoire), y dépose deux agendas fictifs
-et joue les cas ci-dessus (`tests/caldav-live.test.ts`). Les mêmes cas tournent à chaque passage de
+jetable (un conteneur, 128 Mo, sur `127.0.0.1`, données en mémoire), y dépose trois agendas fictifs,
+dont un en disponibilités seules, et joue les cas ci-dessus (`tests/caldav-live.test.ts`). Les mêmes cas tournent à chaque passage de
 la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.integration.test.ts`).
 
 **Limites connues.**
@@ -4576,8 +4605,12 @@ la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.in
 - Aucune modification, suppression ni réponse à une invitation : ces outils n'existent pas.
 - Une entrée dure 7 jours au plus et s'écrit en heures précises ; une journée entière n'est pas
   proposée.
-- Les disponibilités d'un collègue (`free-busy`) et les agendas en disponibilités seules ne sont pas
-  lus.
+- Les périodes d'un agenda en disponibilités seules sont calculées par son serveur et relayées
+  telles quelles. Radicale 3.9.3 a été mesuré faux sur une série qui traverse le changement d'heure :
+  il la décale d'une heure et n'en retire ni les dates exclues ni les occurrences déplacées. OX et
+  Calendars n'ont pas encore été mesurés.
+- Seuls les agendas partagés que le serveur range dans le dossier de l'agent sont lus. La demande
+  de disponibilités à la messagerie d'un collègue (boîte d'envoi, RFC 6638) n'est pas faite.
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même.
 - La carte nomme l'agenda par son identifiant (celui de `list_calendars`), pas par son nom affiché.
 

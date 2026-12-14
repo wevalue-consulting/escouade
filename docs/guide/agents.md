@@ -989,6 +989,11 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
+le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
+Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
+la carte le montre alors sous **Disponibilités aussi consultées**.
+
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
 la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
@@ -2782,6 +2787,14 @@ de vérifier vos droits. Si le dossier est introuvable, confirmez son chemin ave
 service avant de choisir une autre destination. En cas de doublon, ouvrez d'abord le
 fichier existant. Si les deux versions sont nécessaires, indiquez un nom distinct pour
 la nouvelle copie.
+
+**Dépôt impossible** apparaît aussi quand le stockage de Fichiers refuse le fichier, par
+exemple faute de place. Le détail le dit en français. Aucune copie n'est déposée et
+Escouade ne relance rien. Prévenez la personne responsable du stockage de Fichiers. Une
+fois le stockage rétabli, vérifiez que la destination ne montre pas de copie, puis
+redemandez le dépôt : une nouvelle carte vous sera présentée. Dans un dossier, Fichiers
+peut ajouter un suffixe au nom de la nouvelle copie, par exemple `releve_01.txt`. Dépliez
+la ligne **Fichier déposé** : elle donne le nom retenu, avec le lien vers la copie.
 
 **Dépôt à vérifier** signifie que la confirmation finale manque, qu'elle désigne un autre
 fichier que celui préparé, ou que la destination d'un dépôt précédent ne peut plus être

@@ -14,6 +14,10 @@ import { join } from "node:path";
  *
  * Ce qu'il ne fait pas : filtrer par période (il rend tous les objets d'un agenda, le connecteur
  * filtre lui-même), envoyer des invitations.
+ *
+ * #1330 : un agenda en disponibilités seules refuse (403) ses événements, par `calendar-query` comme
+ * par `GET`, et répond au `free-busy-query` par l'objet `VFREEBUSY` que le test lui donne. Un agenda
+ * sans aucun droit refuse les deux.
  */
 
 export const OBJETS_FICTIFS = join(
@@ -34,6 +38,13 @@ export type AgendaDeTest = {
   ecriture: boolean;
   /** Seulement `read-free-busy` : ses événements ne se lisent pas. */
   disponibilitesSeules?: boolean;
+  /** Aucun droit : ni ses événements, ni ses disponibilités. */
+  sansDroit?: boolean;
+  /**
+   * La réponse au `free-busy-query` : un objet `VFREEBUSY` (200, `text/calendar`), ou un autre
+   * statut. Par défaut, un `VFREEBUSY` sans période.
+   */
+  disponibilites?: { statut?: number; corps?: string };
   /** Son adresse rendue sans « / » final, comme certains serveurs le font. */
   sansBarre?: boolean;
   /** Le nom de la ressource (`x.ics`) et son contenu. */
@@ -43,7 +54,12 @@ export type AgendaDeTest = {
 export type ServeurCalDavDeTest = {
   url: string;
   agendas: Map<string, AgendaDeTest>;
-  requetes: { methode: string; chemin: string; autorisation: string | null }[];
+  requetes: {
+    methode: string;
+    chemin: string;
+    autorisation: string | null;
+    corps: string;
+  }[];
   secret: { valeur: string };
   arreter: () => void;
 };
@@ -106,13 +122,15 @@ export function demarrerCalDavDeTest(options: {
       },
     );
   const privileges = (a: AgendaDeTest) =>
-    a.disponibilitesSeules
-      ? `<${d}current-user-privilege-set><${d}privilege><${c}read-free-busy /></${d}privilege></${d}current-user-privilege-set>`
-      : `<${d}current-user-privilege-set><${d}privilege><${d}read /></${d}privilege><${d}privilege><${c}read-free-busy /></${d}privilege>${
-          a.ecriture
-            ? `<${d}privilege><${d}all /></${d}privilege><${d}privilege><${d}write /></${d}privilege><${d}privilege><${d}write-content /></${d}privilege>`
-            : ""
-        }</${d}current-user-privilege-set>`;
+    a.sansDroit
+      ? `<${d}current-user-privilege-set></${d}current-user-privilege-set>`
+      : a.disponibilitesSeules
+        ? `<${d}current-user-privilege-set><${d}privilege><${c}read-free-busy /></${d}privilege></${d}current-user-privilege-set>`
+        : `<${d}current-user-privilege-set><${d}privilege><${d}read /></${d}privilege><${d}privilege><${c}read-free-busy /></${d}privilege>${
+            a.ecriture
+              ? `<${d}privilege><${d}all /></${d}privilege><${d}privilege><${d}write /></${d}privilege><${d}privilege><${d}write-content /></${d}privilege>`
+              : ""
+          }</${d}current-user-privilege-set>`;
   const echapper = (t: string) =>
     t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -123,7 +141,8 @@ export function demarrerCalDavDeTest(options: {
       const url = new URL(requete.url);
       const chemin = decodeURIComponent(url.pathname);
       const autorisation = requete.headers.get("authorization");
-      requetes.push({ methode: requete.method, chemin, autorisation });
+      const corps = await requete.text();
+      requetes.push({ methode: requete.method, chemin, autorisation, corps });
       const attendu = `Basic ${Buffer.from(`${identifiant}:${secret.valeur}`).toString("base64")}`;
       if (chemin === "/.well-known/caldav") {
         const cible =
@@ -138,7 +157,6 @@ export function demarrerCalDavDeTest(options: {
           status: 401,
           headers: { "WWW-Authenticate": 'Basic realm="Essai"' },
         });
-      const corps = await requete.text();
       if (requete.method === "PROPFIND") {
         if (chemin === "/" || chemin === `${racine}/`)
           return style === "radicale" || chemin === `${racine}/`
@@ -185,6 +203,23 @@ export function demarrerCalDavDeTest(options: {
       if (!chemin.startsWith(dossier) || !agenda)
         return new Response("Not Found", { status: 404 });
       const ressource = morceaux[1] ?? "";
+      const interdit = () =>
+        new Response("Access to the requested resource forbidden.", {
+          status: 403,
+        });
+      if (requete.method === "REPORT" && corps.includes("free-busy-query")) {
+        if (agenda.sansDroit) return interdit();
+        const reponseFb = agenda.disponibilites ?? {};
+        return new Response(
+          reponseFb.corps ??
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Essai//FR\r\nBEGIN:VFREEBUSY\r\nDTSTAMP:20261201T080000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n",
+          {
+            status: reponseFb.statut ?? 200,
+            headers: { "Content-Type": "text/calendar; charset=utf-8" },
+          },
+        );
+      }
+      if (agenda.disponibilitesSeules || agenda.sansDroit) return interdit();
       if (requete.method === "REPORT") {
         const uid = corps.match(/<c:text-match[^>]*>([^<]*)</)?.[1];
         const lignes = [...agenda.objets]
