@@ -148,7 +148,7 @@ Ce qui change le cap s'écrit dans `docs/decisions.md` avant de s'appliquer : le
 
    Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge. Il ne juge qu'avec la copie de `origin/main` : lancé depuis une branche qui le change ou qui est en retard, il refuse et donne la commande qui lance celle de `main`. Une PR qui change le script est donc jugée par l'ancien.
 
-À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel, l'image, l'image de l'ordinateur et celle du serveur Judilibre (construites, jamais publiées), le banc Docker du superviseur et celui de la sortie réseau des ordinateurs. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
+À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel en trois jobs (navigateurs des Bots, navigateur d'une personne, app), l'image, l'image de l'ordinateur et celle du serveur Judilibre (construites, jamais publiées), le banc Docker du superviseur et celui de la sortie réseau des ordinateurs. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
 
 Quand la CI a fini :
 
@@ -167,7 +167,7 @@ La branche distante est supprimée à la fusion (réglage du dépôt). La sessio
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
-Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est tenu vert : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session qui le pose vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est tenu vert : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi sur `main` après les fusions, sans jamais arrêter un passage en cours : un seul attend derrière lui, et une fusion qui arrive pendant qu'il attend prend sa place. La fusion intermédiaire n'a alors plus son propre passage : le suivant, sur un commit qui la contient, la couvre (#1369). Le commit d'un journal des versions garde le sien, que rien n'annule : avant de poser un tag, la session qui le pose vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
 
 ### Versions
 
