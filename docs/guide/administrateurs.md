@@ -3942,6 +3942,16 @@ pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation
 il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
 jusqu’au bout et suspendez le dépôt au moindre doute.
 
+**Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
+100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
+le dépôt reste possible si la personne l’autorise. Fichiers v1.2.0 ne remplace pas alors le fichier
+existant : il donne à la nouvelle copie le suffixe suivant (`archive_01.txt`), et le reçu porte ce
+nom. Le même renommage s’applique quand un dépôt précédent est resté en attente dans le dossier,
+après un refus du stockage ou une coupure : Fichiers ne liste pas l’élément en attente, le contrôle
+ne le voit donc pas, et chaque nouveau dépôt du même nom devient `_01`, puis `_02`, sans refus
+« doublon ». Ce renommage n’existe que dans un dossier : au premier niveau, Fichiers accepte deux
+fichiers du même nom.
+
 **Après une interruption.** Un dépôt validé n'est jamais refait après une interruption.
 
 - **Le serveur redémarre pendant le dépôt, ou pendant le tour qui le suit.** La reprise est dite
