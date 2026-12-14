@@ -265,7 +265,8 @@ Les mots de l'interface suivent le
 | Agent, la personne | La personne, agent public ou salarié, qui utilise Escouade. « La personne » est un synonyme, employé quand « agent » prête à confusion. Jamais un programme, sauf dans « sous-agent », « agent externe » et les noms du code (`agent`, `agent-computer`). | `user`, `person` |
 | Agent externe | Un programme d'un autre éditeur, branché par adresse, auquel Escouade passe des demandes. | |
 | Collègue IA | Un assistant configuré dans Escouade : rôle, consignes, outils, modèle. | `Bot`, `agent` |
-| Chef d'équipe | Le collègue IA du paquet par défaut qui répartit une demande entre les spécialistes et en fait la synthèse. Ce n'est plus un rôle marqué (spec 16). | `chef-equipe` (paquet) |
+| Assistant général | Le premier collègue IA du paquet par défaut. Il fait le travail courant et consulte les spécialistes au lieu de renvoyer vers eux (décision D12, #1346). | `general-assistant` (paquet) |
+| Chef d'équipe | L'ancien collègue IA du paquet par défaut qui répartissait une demande entre les spécialistes. Ce n'est plus un rôle marqué (spec 16), et le paquet par défaut ne le livre plus (décision D12, #1346). | `chef-equipe` (ancien paquet) |
 | Spécialiste | Un collègue IA qu'un autre consulte. | |
 | Équipe | Les collègues IA qu'un collègue IA peut solliciter, c'est-à-dire ses droits `bot`. | droits `bot` (`botsReachableFrom`) |
 | Passage de relais | Un collègue IA en fait intervenir un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |

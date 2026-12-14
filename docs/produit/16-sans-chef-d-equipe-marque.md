@@ -16,6 +16,14 @@ Félix : une décision produit de Yacine seul n'est pas appliquée d'office
 (règle de pilotage de l'équipe, hors de ce dépôt). Les références au code sont relues sur `main` au
 commit `df46afb`.
 
+Décision D12 (14 décembre 2026, Yacine, confirmée par Félix ;
+[#1346](https://github.com/wevalue-consulting/escouade/issues/1346)) : écart avec les questions 3 et
+12. Le paquet par défaut ne garde plus de collègue « Chef d'équipe » : l'Assistant général vient en
+tête, c'est lui que l'accueil ouvre, et c'est lui qui a les droits `bot` (Courrier, Subventions,
+Veille, Accueil, Documentation). Une instance qui avait `chef-equipe` le garde au redéploiement, avec
+ses sujets ; le paquet lui reprend ses droits. Le reste de la spec vaut toujours : la consultation
+par le seul droit `bot`, sans marqueur.
+
 Étape (questions 1 à 5) : v1, en tête de la liste. Lot : hors lot.
 
 ## Pourquoi

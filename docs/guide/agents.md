@@ -52,7 +52,11 @@ renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande.
 **Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente jusqu'à quatre collègues
 avec leur rôle. Vous y retrouvez l'Assistant général et, si votre administration en a installé,
-des collègues du catalogue. Le bouton au-dessus de la liste permet de voir tous vos collègues.
+des collègues du catalogue. Avec le paquet par défaut, l'Assistant général est le premier, et c'est
+à lui que le bouton propose d'écrire : il fait le travail courant et consulte lui-même les
+spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subventions, Veille, Accueil
+(les nouveaux arrivants) et Documentation (#1346). Le bouton au-dessus de la liste permet de voir
+tous vos collègues.
 Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
 
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
@@ -977,6 +981,11 @@ d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
 proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
 jamais une création.
 
+Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
+le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
+Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
+la carte le montre alors sous **Disponibilités aussi consultées**.
+
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
 la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
@@ -1428,10 +1437,12 @@ ordinaire.
 **Disponible.** Un collègue IA qui peut solliciter d'autres collègues IA (section **Collègues IA qu'il
 peut solliciter** de sa page, réglée par un administrateur) peut leur passer le relais, et aussi les
 consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
-défaut, c'est le collègue « Chef d'équipe » qui consulte les quatre spécialistes : un collègue
-ordinaire, qui ne porte aucune marque particulière. Il ne fait pas leur travail : il répartit votre
-demande. Pour « Où en est la demande de subvention de la commune, et qu'avons-nous reçu
-d'elle ? » :
+défaut, c'est l'Assistant général qui consulte Courrier, Subventions, Veille, Accueil et
+Documentation (#1346) : vous lui écrivez, et il interroge pour vous ceux dont votre demande touche
+le travail. Le paquet ne livre plus de collègue « Chef d'équipe » ; une instance qui l'avait le
+garde, avec ses sujets. Pour une demande qui touche le travail des spécialistes, l'Assistant
+général ne fait pas ce travail à leur place : il répartit votre demande. Pour « Où en est la demande
+de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
 2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
@@ -1475,7 +1486,7 @@ proposition, jamais comme une action faite.
 **Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
 nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
 **Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
-avec un texte déjà écrit dans la zone de saisie, par exemple : « Chef d'équipe vous a consulté
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Assistant général vous a consulté
 pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » Le texte nomme le
 collègue IA qui a consulté ; quand la carte ne le connaît pas, il dit « Un collègue IA vous a
 consulté… ». **Rien n'est
@@ -2769,6 +2780,14 @@ service avant de choisir une autre destination. En cas de doublon, ouvrez d'abor
 fichier existant. Si les deux versions sont nécessaires, indiquez un nom distinct pour
 la nouvelle copie.
 
+**Dépôt impossible** apparaît aussi quand le stockage de Fichiers refuse le fichier, par
+exemple faute de place. Le détail le dit en français. Aucune copie n'est déposée et
+Escouade ne relance rien. Prévenez la personne responsable du stockage de Fichiers. Une
+fois le stockage rétabli, vérifiez que la destination ne montre pas de copie, puis
+redemandez le dépôt : une nouvelle carte vous sera présentée. Dans un dossier, Fichiers
+peut ajouter un suffixe au nom de la nouvelle copie, par exemple `releve_01.txt`. Dépliez
+la ligne **Fichier déposé** : elle donne le nom retenu, avec le lien vers la copie.
+
 **Dépôt à vérifier** signifie que la confirmation finale manque, qu'elle désigne un autre
 fichier que celui préparé, ou que la destination d'un dépôt précédent ne peut plus être
 vérifiée. La copie peut déjà être dans Fichiers. Escouade ne propose alors aucun lien.
@@ -2880,7 +2899,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   **Événement créé** indique qu'Outlook a confirmé la création avec une référence.
   Si le lien correspond à ce même événement, utilisez **Ouvrir dans Outlook** dans le
   fil. Vérifiez le créneau dans le nouvel onglet avec le compte qui l'a créé. Le lien
-  n'envoie aucune invitation. Sans lien, cherchez l'événement par son objet et sa date.
+  est celui qu'Outlook donne pour cet événement ; s'il n'affiche que la semaine, ouvrez
+  le créneau depuis la grille. Le lien n'envoie aucune invitation. Sans lien, cherchez
+  l'événement par son objet et sa date.
   Si la création reste incertaine, vérifiez l'agenda avant de recommencer.
 
   Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de

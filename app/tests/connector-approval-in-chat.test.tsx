@@ -2997,7 +2997,8 @@ test("#1326, le reçu privé arrive avant la réponse du collègue dans le fil e
   await updateInbox([confirmation]);
   await view.findByText("Agenda Microsoft · Événement créé");
   expect(view.getByText("Événement créé.")).toBeTruthy();
-  const url = "https://outlook.office365.com/calendar/item/AAMkAA%3D%3D";
+  const url =
+    "https://outlook.office365.com/owa/?itemid=AAMkAA%3D%3D&exvsurl=1&path=/calendar/item";
   expect(view.getByRole("link", lien).getAttribute("href")).toBe(url);
   await updateInbox([{ ...confirmation, status: "completed" }]);
   view.rerender(conversation([piece, ...appel(demande, "Event created.")]));
@@ -3616,6 +3617,23 @@ for (const [outil, region] of [
   });
 }
 
+test("#1330, la comparaison CalDAV montre les disponibilités aussi consultées", async () => {
+  const view = await comparerCalDav("invitation", {
+    checkCalendars: ["collegue", "salle-12"],
+  });
+  fireEvent.click(
+    await view.findByRole("button", { name: "Comparer avec comité.vtt" }),
+  );
+  const reader = within(await view.findByRole("dialog"));
+  const details = reader.getByRole("region", {
+    name: "Invitation à créer dans l'agenda",
+  });
+  expect(
+    within(details).getByText("Disponibilités aussi consultées")
+      .nextElementSibling?.textContent,
+  ).toBe("collegue\nsalle-12");
+});
+
 test("#1331, en anglais, la comparaison CalDAV garde le décalage écrit", async () => {
   const view = await comparerCalDav("rappel", {}, { langue: "en" });
   fireEvent.click(
@@ -3653,6 +3671,12 @@ for (const [cas, outil, champs, options] of [
     {},
   ],
   ["un rappel avec un champ inconnu", "rappel", { guests: [] }, {}],
+  [
+    "un rappel avec un agenda vérifié vide",
+    "rappel",
+    { checkCalendars: [" "] },
+    {},
+  ],
   [
     "un rappel au texte coupé",
     "rappel",

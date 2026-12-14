@@ -27,3 +27,14 @@ export const REFUS_DEPOT = {
   recuInaccessible:
     "Impossible de vérifier à nouveau la destination de cette demande. Vérifiez le dépôt précédent dans Fichiers avant toute nouvelle demande.",
 } as const;
+
+/**
+ * #1253. Le stockage objet de Fichiers refuse le contenu après la réservation : rien n'est déposé,
+ * et l'entrée réservée reste en attente, hors des listes. Motifs fixes, sans code ni adresse.
+ */
+export const REFUS_STOCKAGE = {
+  plein:
+    "Le stockage de Fichiers manque de place. Aucun fichier déposé. Prévenez la personne responsable du stockage, puis vérifiez la destination dans Fichiers avant toute nouvelle demande.",
+  refus:
+    "Le stockage de Fichiers a refusé le fichier. Aucun fichier déposé. Prévenez la personne responsable du stockage, puis vérifiez la destination dans Fichiers avant toute nouvelle demande.",
+} as const;

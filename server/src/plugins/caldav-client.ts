@@ -405,6 +405,28 @@ export async function objets(
   return objetsDe(cx, reponse, "les événements de cet agenda");
 }
 
+/**
+ * #1330 : les disponibilités d'un agenda dont la personne n'a que `read-free-busy` (RFC 4791, 7.10,
+ * `free-busy-query`). Le serveur rend un objet iCalendar (200, `text/calendar`) qui ne porte que des
+ * périodes occupées, jamais un événement : `caldav-ics.ts` (`lireDisponibilites`) le lit.
+ *
+ * `null` quand le serveur ne les donne pas (refus, absence, réponse inattendue) : la disponibilité y
+ * est alors inconnue, jamais libre. Un accès refusé (401), un délai, une coupure ou un arrêt restent
+ * des échecs de tout l'appel, comme pour une lecture d'événements.
+ */
+export async function disponibilites(
+  cx: Connexion,
+  agenda: URL,
+  debut: number,
+  fin: number,
+): Promise<string | null> {
+  const corps = `<?xml version="1.0" encoding="utf-8"?>
+<c:free-busy-query xmlns:c="urn:ietf:params:xml:ns:caldav"><c:time-range start="${dateCalDav(debut)}" end="${dateCalDav(fin)}"/></c:free-busy-query>`;
+  const reponse = await requete(cx, "REPORT", agenda, { depth: "1", corps });
+  refusSiAcces(reponse);
+  return reponse.status === 200 ? reponse.body : null;
+}
+
 function objetsDe(cx: Connexion, reponse: Reponse, quoi: string): Objet[] {
   const lu = multistatusOuEchec(reponse, quoi);
   if (lu.length > MAX_OBJETS)

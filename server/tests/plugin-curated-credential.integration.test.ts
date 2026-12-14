@@ -262,6 +262,8 @@ describe("every curated entry is asked which credential it takes", () => {
       // Escouade (#11) : les collections Albert n'existent qu'avec l'adresse et la clé des modèles.
       OPENAI_BASE_URL: "https://albert.ministere.example/v1",
       OPENAI_API_KEY: "cle-albert-de-test",
+      // Escouade (#873) : le serveur MCP de data.gouv.fr, ouvert par sa source publique.
+      OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes",
     };
     const before = Object.fromEntries(
       Object.keys(opened).map((name) => [name, process.env[name]]),

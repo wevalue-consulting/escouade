@@ -14,6 +14,13 @@ marqueur, de l'équipe d'un chef d'équipe, de la section `team_lead`, du refus 
 d'équipe consulte », de l'avertissement de #151 et du texte de « Demander à » ne vaut plus. Voir la
 [spec 16](16-sans-chef-d-equipe-marque.md).
 
+Décision D12 (14 décembre 2026, Yacine, confirmée par Félix ;
+[#1346](https://github.com/wevalue-consulting/escouade/issues/1346)) : le paquet par défaut ne livre
+plus le collègue « Chef d'équipe ». L'Assistant général, en tête du paquet, consulte Courrier,
+Subventions, Veille, Accueil et Documentation par ses droits `bot`. Ce que cette spec dit du chef
+d'équipe du paquet par défaut (`chef-equipe`, ses consignes, sa place en tête) ne vaut plus pour ce
+paquet ; la méthode de consultation (§1 et §2) est celle que suit l'Assistant général.
+
 [#152](https://github.com/wevalue-consulting/escouade/issues/152) (propositions adoptées par Félix le
 5 décembre 2026, sans objection de Yacine) : la consigne « reconsulte une fois » (§1), les consignes du
 spécialiste consulté et la description de `run_subagent` pour un collègue qui consulte (§2), et

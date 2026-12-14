@@ -1,0 +1,16 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Essai Escouade//Agenda fictif//FR
+BEGIN:VEVENT
+UID:essai-collegue-reunion
+DTSTAMP:20261201T080000Z
+DTSTART;TZID=Europe/Paris:20261216T100000
+DTEND;TZID=Europe/Paris:20261216T113000
+CLASS:PUBLIC
+SUMMARY:Réunion budgétaire du collègue
+LOCATION:Salle Condorcet
+DESCRIPTION:Arbitrages du service, à ne pas diffuser.
+ORGANIZER:mailto:bruno@essai.example
+ATTENDEE:mailto:claire@essai.example
+END:VEVENT
+END:VCALENDAR
