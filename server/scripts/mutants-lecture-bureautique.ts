@@ -1042,6 +1042,30 @@ const MUTANTS: Mutant[] = [
     to: "  SOURCES_LUES.set(source, rendue);",
     suites: [DROITS_SOURCE_SUITE],
   },
+  {
+    name: "Fichiers suit une redirection de l'adresse du contenu",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: '      redirect: "manual",\n      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),\n    });\n    if (!response.ok) {',
+    to: '      redirect: "follow",\n      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),\n    });\n    if (!response.ok) {',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "Google Drive télécharge un contenu sans limite de taille",
+    group: "droits-source",
+    file: GOOGLE_DRIVE,
+    from: "    const octets = await readBytesAtMost(content.response, MAX_OFFICE_BYTES);",
+    to: "    const octets = await readBytesAtMost(content.response, Number.POSITIVE_INFINITY);",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "la vérification rend les octets de l'objet rendu, que l'appelant a pu réécrire",
+    group: "droits-source",
+    file: COPIE_MODIFIEE,
+    from: "        ? new Uint8Array(lu.contenu.octets)\n        : null,",
+    to: "        ? source.contenu.ok\n          ? source.contenu.octets\n          : null\n        : null,",
+    suites: [DROITS_SOURCE_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, {

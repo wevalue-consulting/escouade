@@ -444,6 +444,25 @@ describe("une source lue ne se modifie pas après coup", () => {
     expect(lecture.ok).toBe(true);
   });
 
+  test("la vérification rend les octets vérifiés, et eux seuls servent à la copie", async () => {
+    const lue = await lireSourceFichiers(alice(), ID, environment);
+    if (!lue.contenu.ok) throw new Error("contenu attendu");
+    // Réécrits en place après la lecture : la vérification rend quand même les octets lus.
+    lue.contenu.octets.fill(0);
+    const premiere = await verifierAvantCopieModifiee(lue);
+    expect(premiere.decision.copie).toBe("permise");
+    expect(premiere.octets).toEqual(fiche());
+    // Une copie neuve à chaque vérification : la réécrire ne change pas la suivante.
+    premiere.octets?.fill(0);
+    expect((await verifierAvantCopieModifiee(lue)).octets).toEqual(fiche());
+    // Une copie suspendue ne rend aucun octet.
+    const partage = await lireSourceFichiers(alice(), PARTAGE, environment);
+    expect((await verifierAvantCopieModifiee(partage)).octets).toBeNull();
+    expect(
+      (await verifierAvantCopieModifiee({ ...lue } as SourceLue)).octets,
+    ).toBeNull();
+  });
+
   test("ses droits et son contenu sont figés, jusque dans leurs champs", async () => {
     const partage = await lireSourceFichiers(alice(), PARTAGE, environment);
     const modifiable = await lireSourceFichiers(alice(), ID, environment);
@@ -453,12 +472,11 @@ describe("une source lue ne se modifie pas après coup", () => {
     expect(() =>
       Object.assign(partage.contenu, { octets: new Uint8Array() }),
     ).toThrow(TypeError);
-    if (!partage.contenu.ok || !modifiable.contenu.ok)
-      throw new Error("contenus attendus");
-    // Les mêmes octets copiés d'une source dans l'autre : rien ne change pour la décision.
-    modifiable.contenu.octets.set(partage.contenu.octets.subarray(0, 4));
     expect((await verifierAvantCopieModifiee(partage)).decision.cause).toBe(
       "source-en-consultation",
+    );
+    expect((await verifierAvantCopieModifiee(modifiable)).decision.cause).toBe(
+      "aucune-restriction",
     );
   });
 });
@@ -512,10 +530,13 @@ describe("le contenu de Fichiers : bornes et adresse", () => {
   });
 
   test("une redirection du contenu n'est pas suivie", async () => {
-    fake.mediaRedirectsTo("http://127.0.0.1:9");
+    fake.mediaRedirectsTo(fake.elsewhereOrigin);
+    const ailleurs = fake.elsewhereRequests.length;
     const lue = await lireSourceFichiers(alice(), PETIT, environment);
     expect(lue.droits.etat).toBe("modifiable");
     expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
+    // Suivie, la redirection aurait atteint l'autre serveur, qui répond : il n'a rien reçu.
+    expect(fake.elsewhereRequests.length).toBe(ailleurs);
   });
 
   test("une adresse du contenu hors de la route de Fichiers n'est pas appelée", async () => {
@@ -775,6 +796,20 @@ describe("lireSourceGoogleDrive, contre un Google Drive simulé", () => {
     ).toEqual([null]);
   });
 
+  test("au-delà de la limite d'un document, le contenu est refusé", async () => {
+    drive({
+      gros: {
+        body: { capabilities: { canModifyContent: true } },
+        media: { octets: new Uint8Array(MAX_OFFICE_BYTES + 1) },
+      },
+    });
+    const lue = await lireSourceGoogleDrive(connection, "gros");
+    expect(lue.contenu).toEqual({ ok: false, refus: "too-large" });
+    expect((await verifierAvantCopieModifiee(lue)).decision.cause).toBe(
+      "lecture-impossible",
+    );
+  });
+
   test("une redirection du contenu n'est pas suivie", async () => {
     const { options } = drive({
       f1: {
@@ -795,8 +830,8 @@ describe("seuls les connecteurs fabriquent une source lue", () => {
     for await (const chemin of new Bun.Glob("**/*.ts").scan(racine)) {
       // Le code seul, sans les commentaires : un import renommé (`sourceLue as …`) compte aussi.
       const code = (await Bun.file(`${racine}${chemin}`).text()).replace(
-        /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-        "",
+        /\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g,
+        "$1",
       );
       if (/\bsourceLue\b/.test(code)) fabriquent.push(chemin);
     }

@@ -284,6 +284,13 @@ function decisionRestrictionFichier(
 export type VerificationCopieModifiee = {
   decision: DecisionCopieModifiee;
   lecture: OfficeExtraction;
+  /**
+   * Les octets vérifiés (#1400), seulement quand la copie est permise, sinon `null` : une copie
+   * neuve de ce que la source a gardé à sa lecture, celle qui a été lue et décidée. C'est sur eux,
+   * et sur eux seuls, que le lot prépare sa copie, jamais sur `source.contenu`, que l'appelant a pu
+   * réécrire en place après la lecture.
+   */
+  octets: Uint8Array | null;
 };
 
 /**
@@ -303,6 +310,7 @@ export async function verifierAvantCopieModifiee(
     return {
       decision: SOURCE_NON_LIEE,
       lecture: { ok: false, reason: "failed" },
+      octets: null,
     };
   // La copie gardée à la lecture, jamais l'objet rendu, qu'un appelant a pu modifier.
   const lecture: OfficeExtraction = lu.contenu.ok
@@ -311,5 +319,14 @@ export async function verifierAvantCopieModifiee(
         options.reader === undefined ? {} : { reader: options.reader },
       )
     : { ok: false, reason: lu.contenu.refus };
-  return { decision: decisionCopieModifiee(lecture, lu.droits), lecture };
+  const decision = decisionCopieModifiee(lecture, lu.droits);
+  return {
+    decision,
+    lecture,
+    // Une copie neuve de la copie gardée : rien de ce qu'un lecteur ou un appelant a pu toucher.
+    octets:
+      decision.copie === "permise" && lu.contenu.ok
+        ? new Uint8Array(lu.contenu.octets)
+        : null,
+  };
 }

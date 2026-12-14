@@ -2052,7 +2052,8 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   suivre de redirection, ni appeler une adresse hors de la route de Fichiers ; au-delà, ou refusé,
   la copie est suspendue. La décision ne lit que la copie que la source a gardée à sa lecture
   (droits figés, octets recopiés) : modifier ensuite l'objet rendu, même en profondeur, n'y change
-  rien. Une source recopiée ou mêlée (les droits d'un fichier, le contenu d'un autre) n'est pas
+  rien. Une copie permise rend avec elle une copie neuve des octets vérifiés : c'est sur eux, et non
+  sur l'objet rendu, que le lot préparera sa copie. Une source recopiée ou mêlée (les droits d'un fichier, le contenu d'un autre) n'est pas
   reconnue : la copie est suspendue, et `droits-source.test.ts` refuse tout autre module du serveur
   qui fabriquerait une source, même sous un autre nom.
   « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
