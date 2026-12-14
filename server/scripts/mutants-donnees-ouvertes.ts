@@ -44,6 +44,7 @@ const CATALOGUE = "server/src/plugins/catalogue.ts";
 const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
 const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
 const SOURCES_LUES = "shared/sources-lues.ts";
+const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
 
 const MUTANTS: Mutant[] = [
   {
@@ -191,6 +192,14 @@ const MUTANTS: Mutant[] = [
     from: "    if (!SITES_DONNEES_OUVERTES.includes(new URL(lien).origin)) continue;\n",
     to: "",
     suites: [PARTIE_STRUCTUREE],
+  },
+  {
+    name: "la page d'une conversation rend la réponse sans la mention",
+    group: "mention",
+    file: TRANSCRIPT,
+    from: "                    components={replyMarkdownComponents}\n",
+    to: "                    components={markdownComponents}\n",
+    suites: [ECRAN],
   },
 ];
 

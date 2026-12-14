@@ -19,11 +19,17 @@ import {
   ligneDesSourcesLues,
   MARQUE_SOURCES_LUES,
 } from "@openbot/shared/sources-lues";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { BOT_MESSAGE_VIEW } from "../src/components/channels/bot-chat-view";
-import { ServerToolLine } from "../src/components/channels/chat-transcript";
+import {
+  ChatTranscript,
+  ServerToolLine,
+} from "../src/components/channels/chat-transcript";
 import { setLocale } from "../src/lib/i18n";
 import { sourcesDesMessages } from "../src/lib/sources-lues";
+import { queryClient } from "../src/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -90,7 +96,18 @@ const reponses = (racine: ParentNode) =>
     .map((r) => r.textContent ?? "")
     .join("\n");
 
-async function page(messages: Message[]) {
+/** La page d'un collègue IA : la vue des messages du SDK, comme `bot-chat-view`. */
+const pageDuCollegue = (messages: Message[]) => (
+  <CopilotChatConfigurationProvider threadId="fil-874">
+    <CopilotChatMessageView
+      messages={messages}
+      isRunning={false}
+      {...BOT_MESSAGE_VIEW}
+    />
+  </CopilotChatConfigurationProvider>
+);
+
+async function page(contenu: ReactNode) {
   const fetchAvant = globalThis.fetch;
   // Le fournisseur demande au runtime ce qu'il sert : une réponse vide suffit, rien ne sort.
   globalThis.fetch = Object.assign(
@@ -108,13 +125,7 @@ async function page(messages: Message[]) {
       runtimeUrl="http://localhost/api/copilotkit"
       enableInspector={false}
     >
-      <CopilotChatConfigurationProvider threadId="fil-874">
-        <CopilotChatMessageView
-          messages={messages}
-          isRunning={false}
-          {...BOT_MESSAGE_VIEW}
-        />
-      </CopilotChatConfigurationProvider>
+      <QueryClientProvider client={queryClient}>{contenu}</QueryClientProvider>
     </CopilotKitProvider>,
   );
   return {
@@ -140,7 +151,9 @@ describe("la mention « Lu à la source »", () => {
 
   test("sur la page d'un collègue IA : le seul lien lu la porte, avec son détail pour un lecteur d'écran", async () => {
     setLocale("fr");
-    const { vue, fin } = await page(fil("mcp__donnees-ouvertes__get_dataset"));
+    const { vue, fin } = await page(
+      pageDuCollegue(fil("mcp__donnees-ouvertes__get_dataset")),
+    );
     try {
       expect(reponses(vue.container)).toContain("2 206 communes");
       const mentions = vue.getAllByRole("button", { name: "Lu à la source" });
@@ -164,7 +177,9 @@ describe("la mention « Lu à la source »", () => {
 
   test("un jeu rendu par un autre serveur ne donne aucune mention", async () => {
     setLocale("fr");
-    const { vue, fin } = await page(fil("mcp__datagouv-mcp__get_dataset_info"));
+    const { vue, fin } = await page(
+      pageDuCollegue(fil("mcp__datagouv-mcp__get_dataset_info")),
+    );
     try {
       expect(reponses(vue.container)).toContain("2 206 communes");
       expect(vue.queryAllByRole("button", { name: "Lu à la source" })).toEqual(
@@ -172,6 +187,43 @@ describe("la mention « Lu à la source »", () => {
       );
     } finally {
       await fin();
+    }
+  });
+
+  test("sur la page d'une conversation : la même mention, et la ligne de l'outil sans la partie structurée", async () => {
+    setLocale("fr");
+    for (const [outil, attendues] of [
+      ["mcp__donnees-ouvertes__get_dataset", 1],
+      ["mcp__datagouv-mcp__get_dataset_info", 0],
+    ] as const) {
+      const { vue, fin } = await page(
+        <ChatTranscript messages={fil(outil)} restoring={false} />,
+      );
+      try {
+        expect(vue.container.textContent ?? "").toContain("2 206 communes");
+        const mentions = vue.queryAllByRole("button", {
+          name: "Lu à la source",
+        });
+        expect({ outil, mentions: mentions.length }).toEqual({
+          outil,
+          mentions: attendues,
+        });
+        if (attendues === 0) continue;
+        const mention = mentions[0] as HTMLElement;
+        const lien = mention.previousElementSibling as HTMLAnchorElement;
+        expect(lien.getAttribute("href")).toBe(`${JEU.lien}/`);
+        expect(
+          document.getElementById(
+            mention.getAttribute("aria-describedby") ?? "",
+          )?.textContent,
+        ).toStartWith("Lu sur data.gouv.fr : « Communes et inventaire SRU »");
+        // La ligne de l'outil, dans le même fil, ne montre pas la partie structurée.
+        expect(vue.container.textContent ?? "").not.toContain(
+          MARQUE_SOURCES_LUES,
+        );
+      } finally {
+        await fin();
+      }
     }
   });
 
