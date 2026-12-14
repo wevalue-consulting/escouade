@@ -287,6 +287,10 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   expect(lignes[1]).toContain("Mail");
   // Ici, le bouton continue : aucune conversation ne s'ouvre depuis « Découvrir ».
   expect(view.queryByRole("button", { name: "Message Team Lead" })).toBeNull();
+  // Ni les cases pour garder des collègues dans la barre (#1055) : Découvrir n'épingle rien.
+  expect(
+    view.queryByRole("group", { name: "Keep in your sidebar" }),
+  ).toBeNull();
   raconte(
     "Étape 2 : « Your Bots », Team Lead (chef d'équipe) puis Mail, chacun avec son rôle ; le bouton dit « Continue », pas « Écrire à Team Lead ».",
   );

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
 import { Button } from "@/components/ui/button";
 import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
@@ -10,6 +10,12 @@ import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { t } from "@/lib/i18n";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
+
+/**
+ * Escouade (#1055) : combien de collègues la personne peut garder dans sa barre de gauche depuis
+ * l'accueil. « Deux ou trois », dit l'issue ; au-delà, la recherche et **Collègues IA** les trouvent.
+ */
+export const KEPT_MAX = 3;
 
 // #1055, #895. Garder la cible, le choix et l'assistant. Réserver ensuite
 // une place au catalogue, si possible à un collègue qui a une première tâche.
@@ -57,8 +63,11 @@ export function useColleaguesStep({
 }: {
   /** « Découvrir » présente les collègues sans ouvrir de conversation. */
   preview?: boolean;
-  /** Termine l'accueil, puis ouvre une conversation avec `agentId`, ou la page d'accueil sans lui. */
-  finish: (agentId?: string) => void;
+  /**
+   * Termine l'accueil, puis ouvre une conversation avec `agentId`, ou la page d'accueil sans lui.
+   * `kept` : les collègues que la personne garde dans sa barre (#1055), épinglés avant la fin.
+   */
+  finish: (agentId?: string, kept?: readonly string[]) => void;
   /** L'accueil est terminé : l'application s'ouvre. */
   finished: boolean;
   /** La fin de l'accueil est en cours d'enregistrement. */
@@ -69,6 +78,8 @@ export function useColleaguesStep({
   const accueil = useQuery(accueilQueryOptions());
   const [choice, setChoice] = useState<string>();
   const [expanded, setExpanded] = useState(false);
+  // Escouade (#1055) : les collègues à garder dans la barre, dans l'ordre où la personne les coche.
+  const [kept, setKept] = useState<readonly string[]>([]);
   const collegues = accueil.data?.collegues ?? [];
   const cible = accueil.isError
     ? undefined
@@ -80,6 +91,11 @@ export function useColleaguesStep({
   const shortened = selection.length < collegues.length;
   const shown = expanded ? collegues : selection;
   const name = cible ? nomCollegue(cible) : null;
+  // Un collègue coché reste proposé quand la liste se réduit : la case ne disparaît pas sous la main.
+  const keepable = collegues.filter(
+    (collegue) =>
+      shown.some(({ id }) => id === collegue.id) || kept.includes(collegue.id),
+  );
   return {
     id: "colleagues",
     title: t("Vos collègues IA", "Your Bots"),
@@ -122,6 +138,14 @@ export function useColleaguesStep({
           disabled={pending || finished}
           onSelect={preview ? undefined : setChoice}
         />
+        {!preview && !accueil.isError && keepable.length > 1 ? (
+          <KeepInSidebar
+            collegues={keepable}
+            kept={kept}
+            disabled={pending || finished}
+            onChange={setKept}
+          />
+        ) : null}
       </>
     ),
     primaryLabel: finished
@@ -132,11 +156,84 @@ export function useColleaguesStep({
     primaryDone: finished,
     primaryPending: pending,
     primaryDisabled: finished,
-    onPrimary: () => finish(cible?.id),
+    onPrimary: () =>
+      finish(
+        cible?.id,
+        kept.filter((id) => collegues.some((collegue) => collegue.id === id)),
+      ),
     onSkip: () => finish(),
     skipDisabled: pending || finished,
     notice,
   };
+}
+
+/**
+ * Escouade (#1055) : garder deux ou trois collègues dans sa barre de gauche, en les épinglant.
+ *
+ * Un groupe de cases à part, sous la liste, plutôt qu'une case dans chaque ligne : la ligne est déjà
+ * l'étiquette du bouton radio qui choisit à qui écrire, et une case à l'intérieur d'une étiquette
+ * en brouillerait le sens. `fieldset` et `legend` nomment le groupe ; la limite est dite dans
+ * l'aide, liée par `aria-describedby`, et les cases restantes se désactivent une fois la limite
+ * atteinte (Modern Web Guidance, « forms »). Chaque ligne offre une cible d'au moins 44 px de haut,
+ * et une case désactivée se voit : opacité réduite et curseur interdit (guide « checkbox »). Rien
+ * n'est coché d'avance, et rien n'est épinglé avant le bouton de l'étape : « Passer » n'épingle rien.
+ */
+function KeepInSidebar({
+  collegues,
+  kept,
+  disabled,
+  onChange,
+}: {
+  collegues: Accueil["collegues"];
+  kept: readonly string[];
+  disabled: boolean;
+  onChange: (kept: readonly string[]) => void;
+}) {
+  const helpId = useId();
+  const full = kept.length >= KEPT_MAX;
+  return (
+    <fieldset
+      aria-describedby={helpId}
+      className="mt-4 rounded-xl border border-border px-4 py-3"
+      data-onboarding-keep=""
+    >
+      <legend className="px-1 font-medium text-sm">
+        {t("Garder dans votre barre de gauche", "Keep in your sidebar")}
+      </legend>
+      <p className="text-muted-foreground text-sm" id={helpId}>
+        {t(
+          `${KEPT_MAX} collègues IA au plus. Ils restent en tête de votre barre, avec leurs sujets ; vous pourrez les désépingler à tout moment.`,
+          `${KEPT_MAX} Bots at most. They stay at the top of your sidebar with their topics; you can unpin them at any time.`,
+        )}
+      </p>
+      <ul className="mt-2 flex flex-col">
+        {collegues.map((collegue) => {
+          const checked = kept.includes(collegue.id);
+          return (
+            <li key={collegue.id}>
+              <label className="flex min-h-11 items-center gap-2 text-sm has-enabled:cursor-pointer has-disabled:cursor-not-allowed has-disabled:opacity-60">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-primary"
+                  value={collegue.id}
+                  checked={checked}
+                  disabled={disabled || (full && !checked)}
+                  onChange={() =>
+                    onChange(
+                      checked
+                        ? kept.filter((id) => id !== collegue.id)
+                        : [...kept, collegue.id],
+                    )
+                  }
+                />
+                {nomCollegue(collegue)}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
 }
 
 /**

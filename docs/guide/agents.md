@@ -64,6 +64,15 @@ sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui o
 sans envoyer de message.
 Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
 
+**Garder dans votre barre de gauche** (#1055). Sous la liste, cochez jusqu'à trois collègues IA à
+garder sous la main : rien n'est coché d'avance. Quand vous pressez **Écrire à…**, ils sont
+épinglés en tête de votre barre de gauche, avec leurs sujets, comme avec **Épingler** (voir
+[La barre de gauche](#la-barre-de-gauche)). **Passer** n'épingle rien. Les autres se retrouvent par
+la recherche de la barre ou dans **Collègues IA**, et **Désépingler**, sur la ligne d'un collègue,
+le retire de la tête de la barre sans rien perdre de ses sujets. Si l'épinglage échoue, l'écran le
+dit et reste ouvert : réessayez, ou passez et épinglez-les plus tard. Ceux déjà épinglés avant
+l'échec le restent ; **Désépingler** les retire. **Découvrir** ne propose pas ces cases.
+
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
 collègues IA ouvre la page d'accueil, sans conversation. Tout se fait au clavier, et les animations

@@ -16,6 +16,7 @@ import {
 } from "@/components/onboarding/onboarding-wizard";
 import { welcomeStep } from "@/components/onboarding/welcome-step";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
+import { setColleaguePinnedMutationOptions } from "@/lib/channels/mutations";
 import { t } from "@/lib/i18n";
 import {
   advanceOnboardingMutationOptions,
@@ -198,7 +199,18 @@ function RouteComponent() {
    * nouveau sujet quand il n'y en a pas encore ; ou la page d'accueil (`""`).
    */
   const [leaving, setLeaving] = React.useState<string | null>(null);
-  const finish = async (agentId?: string) => {
+  /*
+   * Escouade (#1055) : les collègues que la personne garde dans sa barre sont épinglés d'abord,
+   * comme depuis la barre ou **Collègues IA** (une épingle déjà posée n'écrit rien). Un échec arrête
+   * là : l'étape le dit, et le bouton peut être pressé de nouveau. L'accueil n'est terminé qu'ensuite.
+   */
+  const pin = useMutation(setColleaguePinnedMutationOptions(queryClient));
+  const finish = async (agentId?: string, kept: readonly string[] = []) => {
+    // Une épingle en échec, puis « Passer » : son message ne doit pas rester, ni masquer celui de la
+    // fin de l'accueil.
+    pin.reset();
+    // L'un après l'autre : trois au plus, et l'erreur affichée est celle qui a arrêté.
+    for (const id of kept) await pin.mutateAsync({ agentId: id, pinned: true });
     await complete.mutateAsync(undefined);
     setFinished(true);
     await new Promise((resolve) => setTimeout(resolve, reduced ? 150 : 600));
@@ -230,7 +242,14 @@ function RouteComponent() {
     checklist?.rows.find((row) => row.id === "computer")?.status ===
     "needs_setup";
 
-  const finishFailed = complete.error ? (
+  const finishFailed = pin.error ? (
+    <p className="text-sm text-left text-destructive" role="alert">
+      {t(
+        "Impossible de garder ces collègues IA dans votre barre. Réessayez, ou passez : vous pourrez les épingler plus tard.",
+        "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+      )}
+    </p>
+  ) : complete.error ? (
     <p className="text-sm text-left text-destructive" role="alert">
       {t(
         "Impossible de terminer la configuration. Réessayez.",
@@ -240,9 +259,10 @@ function RouteComponent() {
   ) : undefined;
 
   const colleagues = useColleaguesStep({
-    finish: (agentId) => void finish(agentId).catch(() => undefined),
+    finish: (agentId, kept) =>
+      void finish(agentId, kept).catch(() => undefined),
     finished,
-    pending: complete.isPending,
+    pending: complete.isPending || pin.isPending,
     notice: finishFailed,
   });
 
