@@ -3345,7 +3345,7 @@ test("#1327, relire Visio à chaque ouverture et chercher dans les passages de c
   const lecteur = within(await view.findByRole("dialog"));
   await lecteur.findByText("Comité du 14");
   expect(lecteur.getByText("Léa")).toBeTruthy();
-  expect(lecteur.getByText(/ne donne pas d’heure/)).toBeTruthy();
+  expect(lecteur.getByText(/ne donne pas d'heure/)).toBeTruthy();
   for (const p of passagesDocs) expect(lecteur.getByText(p.text)).toBeTruthy();
   const champ = lecteur.getByLabelText("Passage, repère ou mots prononcés");
   await user.clear(champ);
@@ -3494,7 +3494,7 @@ test("#1327, une lecture ambiguë, une adresse dans le texte ou une autre demand
   expect(autre.queryByText("Relire dans la transcription")).toBeNull();
 });
 
-test("#1327, une validation qui précède la lecture dans la même ligne n’en hérite pas", async () => {
+test("#1327, une validation qui précède la lecture dans la même ligne n'en hérite pas", async () => {
   setLocale("fr");
   transcriptionDocs = () =>
     Response.json({

@@ -174,7 +174,7 @@ function PassagesDocs({
       {!avecTemps && (
         <p className="text-sm text-muted-foreground">
           {t(
-            "Cette transcription ne donne pas d’heure pour les passages.",
+            "Cette transcription ne donne pas d'heure pour les passages.",
             "This transcript has no passage timestamps.",
           )}
         </p>
