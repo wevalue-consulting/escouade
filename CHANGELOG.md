@@ -5273,6 +5273,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Le travail se range par besoin, fonction et tâche (sous-issues), sous un horizon : les sessions ne
   prennent que les cartes « Maintenant » et celles du palier A. L'horizon remplace l'étape de #1343
   pour la file : le champ Étape reste lisible et ne décide plus de rien (#1345).
+- Si Fichiers confirme un dépôt sous un autre identifiant que celui réservé, le fil et le
+  registre indiquent « Dépôt à vérifier », gardent la référence réservée et ne proposent aucun
+  lien vers l'autre fichier (#1246).
+- Agenda Microsoft : le lien **Ouvrir dans Outlook** d'un événement créé prend la forme que
+  Microsoft Graph publie pour cet événement (`webLink`, `/owa/?itemid=…&exvsurl=1&path=/calendar/item`),
+  reconstruite depuis le reçu, aux paramètres fixes. La forme `/calendar/item/…`, mesurée sur
+  v0.2.28, n'ouvrait que la semaine. Un reçu déjà gardé prend le nouveau lien sans nouvelle
+  création (#1270).
+- Dans un fil qui contient une transcription (pièce SRT ou VTT, ou lecture dans Docs), les
+  réponses finies et les cartes qui proposent de comparer ne se redessinent plus à chaque mot de
+  la réponse en cours. Une relecture Docs refusée parce que sa portée a changé s'inscrit au
+  registre comme un refus, et non plus comme un échec (#1338).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
