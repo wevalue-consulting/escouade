@@ -205,10 +205,31 @@ projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont de
 non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
-s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Dr Éclosion,
-Courrier, Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français.
-Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet,
-copiez ce dossier.
+s'appelle Escouade et livre, dans cet ordre, les collègues IA d'administration que présente le site :
+Assistant général, Dr Éclosion, Courrier, Subventions, Veille, Accueil et Documentation, dont les
+consignes imposent le français. Contrôle interne et le collègue choisi à l'installation s'y ajoutent
+quand leur adresse est écrite. Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à
+`tete-24`). Pour votre propre paquet, copiez ce dossier.
+
+**L'Assistant général en tête, plus de Chef d'équipe (#1346, décision D12).** L'accueil ouvre le
+premier collègue du paquet : c'est l'Assistant général. Il fait le travail courant et consulte
+lui-même les spécialistes ([Une équipe de collègues IA](#une-équipe-de-collègues-ia)). **Accueil**
+(« Nouveaux arrivants », tête `tete-04`, celle de la maquette du site) prépare l'arrivée d'un nouvel
+agent : il rassemble les documents d'accueil avec la compétence `find-a-document`, puis rédige le
+livret dans Docs. La création du livret, comme tout envoi, partage ou invitation, passe par la carte
+de validation. Chef d'équipe n'est plus livré : un paquet peut toujours déclarer un collègue qui
+consulte les autres ([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)).
+
+**Un collègue qui sort du paquet.** Au redéploiement, un collègue que le paquet ne déclare plus,
+comme Chef d'équipe sur une instance qui l'avait, n'est ni supprimé ni caché. Il garde son nom, sa
+tête, ses consignes telles qu'au dernier démarrage, sa place dans la liste des collègues IA et ses
+sujets, que chacun relit comme avant. L'accueil ne le propose plus : il ne montre que les collègues du
+paquet et ceux installés depuis le catalogue. Le paquet lui reprend les droits qu'il lui donnait (ses
+droits `bot`, ses compétences) : Chef d'équipe ne peut donc plus consulter personne. Pour le garder
+en service, un administrateur lui rend les collègues qu'il peut solliciter, dans la section
+**Collègues IA qu'il peut solliciter** de sa page. Il reste un collègue du paquet : sa page ne le
+modifie ni ne le supprime. Seul un collègue distant laissé sans adresse est mis de côté au
+démarrage, ses sujets restant lisibles.
 
 **Dr Éclosion crée les collègues IA (#851).** C'est lui, et lui seul, qui porte les compétences
 `bot-creator` et `skill-creator` : elles font offrir à son tour les outils qui créent un collègue IA
@@ -221,8 +242,8 @@ l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
 paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
 création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
-**Ce que chaque collègue ne fait pas (#852).** Les consignes de Chef d'équipe, de l'Assistant
-général, de Courrier, Subventions, Veille, Documentation et Contrôle interne finissent par un
+**Ce que chaque collègue ne fait pas (#852).** Les consignes de l'Assistant général, de Courrier,
+Subventions, Veille, Accueil, Documentation et Contrôle interne finissent par un
 paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle : rien ne les affiche.
 Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
 convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
@@ -239,15 +260,15 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   large reviendrait d'où il part : une invitation à rédiger n'est pas une réponse à un courrier, et
   Courrier la renverrait à l'Assistant général.
 - **Les propositions de première tâche restent dans le travail de leur collègue.** « Retrouver un
-  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Découvrir
-  l'équipe » dans celui de Chef d'équipe (« présenter l'équipe »), « Synthétiser un texte publié »
-  dans celui de Veille (« leur synthèse »).
-- **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
-  il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
-  l'Assistant général.
-- **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
-  clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour répartir une
-  demande entre les spécialistes), ou la création d'un collègue IA, à Dr Éclosion.
+  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Rassembler
+  les documents d'accueil » dans celui d'Accueil (« préparer l'arrivée d'un nouvel agent »),
+  « Synthétiser un texte publié » dans celui de Veille (« leur synthèse »).
+- **L'Assistant général consulte au lieu de renvoyer (#1346).** Seul collègue du paquet à avoir des
+  droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
+  et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence.
+- **Accueil.** Subventions, Veille et Contrôle interne renvoient vers lui « pour préparer l'arrivée
+  d'un nouvel agent ». Faute de place, Courrier et Documentation ne le nomment pas : ils renvoient
+  le reste à l'Assistant général, qui le consulte.
 - **1 000 caractères au plus.** Les consignes d'un collègue livré tiennent dans la limite du
   formulaire d'un collègue IA, avec leur section. Pour faire la place, les consignes de l'Assistant
   général et de Documentation ne répètent plus les règles qu'Escouade donne déjà à chaque collègue
@@ -280,9 +301,9 @@ le datacenter du ministère : voir [Déploiement](../deployment.md).
 Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solliciter :
 
 ```yaml
-- id: chef-equipe
+- id: general-assistant
   type: built-in
-  can_ask: [courrier, subventions, veille, knowledge]
+  can_ask: [courrier, subventions, veille, accueil, knowledge]
 ```
 
 - `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
@@ -297,12 +318,13 @@ Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solli
   (`{"type":"package-field-ignored","field":"team_lead","agent":"chef-equipe",…}`). Retirez-la de
   votre paquet.
 
-Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
-solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
-c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni
-Dr Éclosion, ni les collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a
-ni application ni compétence. Ce qu'il fait des collègues qu'il peut solliciter :
-[Une équipe de collègues IA](#une-équipe-de-collègues-ia).
+Le paquet par défaut donne ces droits à l'Assistant général, en premier, qui peut solliciter
+Courrier, Subventions, Veille, Accueil et Documentation (#1346). C'est le seul collègue du paquet
+par défaut qui a des droits `bot`. Ni Dr Éclosion ni les collègues distants (`risk-analyst`,
+`picked-harness`) n'en font partie. Le paquet ne livre plus `chef-equipe` : sur une instance qui
+l'avait, voir « Un collègue qui sort du paquet » dans
+[Installer pour un essai](#installer-pour-un-essai). Ce que l'Assistant général fait
+des collègues qu'il peut solliciter : [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
 l'écran ajoute :
@@ -338,8 +360,8 @@ trois propositions, montrées dans la première conversation d'une personne :
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre quatre : Chef d'équipe (présenter l'équipe), Courrier (Docs),
-Subventions (Grist) et Veille (un texte collé).
+Le paquet par défaut en livre cinq : Dr Éclosion (deux, sans application), Courrier (Docs),
+Subventions (Grist), Veille (un texte joint ou collé) et Accueil (Docs).
 
 Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
 compétence.
@@ -2110,8 +2132,8 @@ coordination dans une section `consultation` de son prompt, juste après son rô
 consulter ces collègues IA : », la liste relue à chaque tour, puis la méthode. Un collègue sans droit
 `bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
 garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
-l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
-`bot`, donc seul lui la lit. La méthode lui dit de reconsulter une fois un collègue dont la réponse
+l'instant. » à la place de la liste. Dans le paquet par défaut, seul l'Assistant général a des
+droits `bot`, donc seul lui la lit (#1346). La méthode lui dit de reconsulter une fois un collègue dont la réponse
 est vide, sans source ou contredite par une autre, en lui écrivant ce qu'il a dit et ce qui manque ou
 se contredit : le collègue reconsulté ne voit pas sa première réponse. Puis de dire, dans sa
 synthèse, les contradictions qui restent
@@ -2229,8 +2251,9 @@ pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant 
 la consultation écrit sa ligne avant le retrait de secours des demandes encore ouvertes.
 Un échec de ce retrait ne la prive pas de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
-**Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
-paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
+**Avant de donner une application à un collègue qui en consulte d'autres.** Dans le paquet par
+défaut, c'est l'Assistant général qui consulte (#1346), et c'est souvent à lui qu'on donne des
+applications. Si vous en donnez à un collègue qui a des droits `bot`, ses
 écritures suivent ses propres règles d'action, comme pour tout collègue IA. Mais un contenu piégé
 qu'un collègue consulté a lu peut alors pousser une écriture : gardez-lui des règles qui demandent
 une validation. Sa page le rappelle, pour tout collègue qui a une application et un droit `bot` :

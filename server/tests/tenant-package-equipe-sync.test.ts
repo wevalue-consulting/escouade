@@ -4,7 +4,13 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createDatabase } from "../src/db/client";
-import { agents, deploymentPackages, pluginGrants } from "../src/db/schema";
+import {
+  agentProfiles,
+  agents,
+  deploymentPackages,
+  localThreads,
+  pluginGrants,
+} from "../src/db/schema";
 import {
   type LoadedTenantPackage,
   synchronizeTenantPackage,
@@ -21,7 +27,14 @@ const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const createdAgentIds: string[] = [];
 const createdTenantIds: string[] = [];
 
+const createdThreadIds: string[] = [];
+
 afterEach(async () => {
+  const threads = createdThreadIds.splice(0);
+  if (threads.length > 0)
+    await database
+      .delete(localThreads)
+      .where(inArray(localThreads.id, threads));
   const ids = createdAgentIds.splice(0);
   if (ids.length > 0)
     await database.delete(agents).where(inArray(agents.id, ids));
@@ -297,5 +310,75 @@ describe("les clés du marqueur de chef d'équipe, d'avant la spec 16", () => {
     expect(await configurationOf(ids.a)).toEqual({
       endpoint: "http://distant:4000",
     });
+  });
+});
+
+/*
+ * Escouade (#1346, décision D12) : le paquet par défaut ne livre plus Chef d'équipe. Une instance qui
+ * l'avait ne perd rien au redéploiement : la synchronisation ne supprime ni ne met de côté un
+ * collègue que le paquet ne déclare plus. Sa ligne, sa fiche, ses consignes et ses sujets restent ;
+ * seuls les droits que le paquet lui avait donnés sont repris, comme pour tout droit qu'il ne déclare
+ * plus (plus haut). Le guide le dit (administrateurs, « Un collègue qui sort du paquet »).
+ */
+describe("un collègue qui sort du paquet", () => {
+  test("garde sa ligne, sa fiche, ses consignes et ses sujets, et perd les droits du paquet", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    // Un sujet avec le chef, écrit comme le runner local l'écrit (`local_threads`).
+    const threadId = `sujet-${randomUUID()}`;
+    createdThreadIds.push(threadId);
+    const messages = [
+      { id: "m1", role: "user", content: "Répartissez cette demande." },
+      { id: "m2", role: "assistant", content: "Voici la synthèse." },
+    ];
+    const now = new Date();
+    await database.insert(localThreads).values({
+      id: threadId,
+      ownerId: "une-personne",
+      agentId: ids.chef,
+      messages,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Le redéploiement : le paquet ne déclare plus le chef.
+    await synchronizeTenantPackage(database, {
+      ...loaded,
+      checksum: randomUUID(),
+      agents: loaded.agents.filter(({ id }) => id !== ids.chef),
+    });
+
+    const [ligne] = await database
+      .select({ id: agents.id, configuration: agents.configuration })
+      .from(agents)
+      .where(eq(agents.id, ids.chef));
+    expect(ligne).toEqual({
+      id: ids.chef,
+      configuration: { systemPrompt: "Aide." },
+    });
+    const [fiche] = await database
+      .select({
+        deletedAt: agentProfiles.deletedAt,
+        visibility: agentProfiles.visibility,
+      })
+      .from(agentProfiles)
+      .where(eq(agentProfiles.agentId, ids.chef));
+    // Toujours dans la liste des collègues : rien ne le met de côté.
+    expect(fiche).toEqual({ deletedAt: null, visibility: "public" });
+    const [sujet] = await database
+      .select({
+        agentId: localThreads.agentId,
+        messages: localThreads.messages,
+      })
+      .from(localThreads)
+      .where(eq(localThreads.id, threadId));
+    expect(sujet).toEqual({ agentId: ids.chef, messages });
+    // Les droits `bot` que le paquet lui donnait sont repris ; les autres collègues restent.
+    expect(await botGrantsOf(ids.chef)).toEqual([]);
+    const restants = await database
+      .select({ id: agentProfiles.agentId, deletedAt: agentProfiles.deletedAt })
+      .from(agentProfiles)
+      .where(inArray(agentProfiles.agentId, [ids.a, ids.b]));
+    expect(restants.map(({ deletedAt }) => deletedAt)).toEqual([null, null]);
   });
 });

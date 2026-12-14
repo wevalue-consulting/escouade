@@ -151,8 +151,13 @@ describe("le format du paquet : can_ask, et team_lead ignoré", () => {
   });
 });
 
-describe("le chef d'équipe du paquet par défaut", () => {
-  test("chef-equipe vient en premier et peut solliciter Courrier, Subventions, Veille et Documentation, sans team_lead", async () => {
+/*
+ * Escouade (#1346, décision D12) : le paquet par défaut ne livre plus de chef d'équipe. L'Assistant
+ * général vient en tête, et c'est lui qui consulte les spécialistes intégrés. La fonction d'équipe
+ * reste : un paquet peut toujours déclarer un chef (plus haut).
+ */
+describe("qui consulte, dans le paquet par défaut", () => {
+  test("l'Assistant général vient en premier et peut solliciter Courrier, Subventions, Veille, Accueil et Documentation, sans team_lead", async () => {
     const lignes: Record<string, unknown>[] = [];
     const warn = spyOn(console, "warn").mockImplementation((line) => {
       try {
@@ -165,33 +170,29 @@ describe("le chef d'équipe du paquet par défaut", () => {
     } finally {
       warn.mockRestore();
     }
-    // Le paquet par défaut ne déclare plus team_lead : rien d'ignoré au journal.
+    // Le paquet par défaut ne déclare pas team_lead : rien d'ignoré au journal.
     expect(
       lignes.filter((ligne) => ligne.type === "package-field-ignored"),
     ).toEqual([]);
-    // Spec 16, question 12 : l'accueil suit l'ordre du paquet, chef-equipe en tête.
-    expect(loaded.agents[0]?.id).toBe("chef-equipe");
-    const chef = loaded.agents.find(({ id }) => id === "chef-equipe");
-    expect(chef).toBeDefined();
-    expect(chef?.name).toBe("Chef d'équipe");
-    expect(chef?.title).toBe("Coordination de l'équipe");
-    expect(chef?.avatarSeed).toBe("tete-19");
-    expect(chef?.type).toBe("built_in");
-    expect(chef).not.toHaveProperty("teamLead");
-    expect(chef?.canAsk).toEqual([
+    // Spec 16, question 12 : l'accueil suit l'ordre du paquet, l'Assistant général en tête.
+    expect(loaded.agents[0]?.id).toBe("general-assistant");
+    expect(loaded.agents.map(({ id }) => id)).not.toContain("chef-equipe");
+    const assistant = loaded.agents[0];
+    expect(assistant?.name).toBe("Assistant général");
+    expect(assistant?.type).toBe("built_in");
+    expect(assistant).not.toHaveProperty("teamLead");
+    expect(assistant?.canAsk).toEqual([
       "courrier",
       "subventions",
       "veille",
+      "accueil",
       "knowledge",
     ]);
-    // Ni application ni `bot-creator` : il répartit et fait la synthèse.
-    expect(chef?.skills).toEqual([]);
-    expect(String(chef?.configuration.systemPrompt)).toContain(
-      "toujours en français",
-    );
+    // Ni `bot-creator` ni `skill-creator` : c'est le travail de Dr Éclosion (#851).
+    expect(assistant?.skills).toEqual([]);
   });
 
-  test("l'équipe par défaut ne contient aucun collègue distant, ni l'Assistant général", async () => {
+  test("l'équipe par défaut ne contient aucun collègue distant, ni Dr Éclosion", async () => {
     // Les adresses des collègues distants sont renseignées, pour qu'ils soient chargés : l'équipe
     // ne doit pas les compter même quand ils tournent.
     const saved = {
@@ -205,15 +206,15 @@ describe("le chef d'équipe du paquet par défaut", () => {
       const byId = new Map(loaded.agents.map((agent) => [agent.id, agent]));
       expect(byId.get("risk-analyst")?.type).toBe("remote_ag_ui");
       expect(byId.has("picked-harness")).toBe(true);
-      const team = byId.get("chef-equipe")?.canAsk ?? [];
-      expect(team).not.toContain("general-assistant");
+      const team = byId.get("general-assistant")?.canAsk ?? [];
+      expect(team).not.toContain("dr-eclosion");
       for (const id of team) {
         expect(byId.get(id)?.type).toBe("built_in");
       }
-      // Aucun autre collègue du paquet n'a de droit `bot` : seul chef-equipe consulte.
+      // Aucun autre collègue du paquet n'a de droit `bot` : seul l'Assistant général consulte.
       for (const agent of loaded.agents) {
         expect(agent).not.toHaveProperty("teamLead");
-        if (agent.id === "chef-equipe") continue;
+        if (agent.id === "general-assistant") continue;
         expect(agent).not.toHaveProperty("canAsk");
       }
     } finally {
