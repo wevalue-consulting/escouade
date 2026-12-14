@@ -21,9 +21,10 @@ import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import { forgetOfficeTexts } from "../src/channels/office-attachments";
 import {
   type DecisionCopieModifiee,
-  decisionCopieModifiee,
-  verifierAvantCopieModifiee,
+  decisionCopieModifiee as decisionAvecDroits,
+  verifierAvantCopieModifiee as verifierAvecDroits,
 } from "../src/documents/copie-modifiee";
+import type { DroitsSource } from "../src/documents/droits-source";
 import {
   type OfficeLimits,
   readOfficeDocument,
@@ -34,6 +35,7 @@ import {
   extractOfficeText,
   OFFICE_LIMITS,
   type OfficeExtraction,
+  type OfficeExtractor,
   type OfficeRefusal,
   officeCutNote,
 } from "../src/documents/office-text";
@@ -59,6 +61,21 @@ import {
 } from "./fixtures/office";
 
 afterEach(() => forgetOfficeTexts());
+
+/**
+ * #1381 : la décision demande aussi les droits sur la source. Ici, elle est modifiable : seule la
+ * restriction que porte le fichier décide (#1077). Les droits ont leurs tests (`droits-source.test.ts`).
+ */
+const SOURCE_MODIFIABLE: DroitsSource = {
+  etat: "modifiable",
+  service: "fichiers",
+};
+const decisionCopieModifiee = (lecture: OfficeExtraction) =>
+  decisionAvecDroits(lecture, SOURCE_MODIFIABLE);
+const verifierAvantCopieModifiee = (
+  octets: Uint8Array,
+  options: { extract?: OfficeExtractor } = {},
+) => verifierAvecDroits(octets, { droits: SOURCE_MODIFIABLE, ...options });
 
 const LIMITS: OfficeLimits = {
   maxCharacters: OFFICE_LIMITS.maxCharacters,

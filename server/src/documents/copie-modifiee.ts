@@ -22,9 +22,14 @@
  * Aucune protection n'est retirée : la lecture ne fait que la constater. La lecture du texte, elle,
  * reste permise dans tous les cas où le lecteur l'a rendue.
  *
+ * LES DROITS SUR LA SOURCE (#1381) se vérifient d'abord : une copie modifiée n'est permise que si le
+ * service où le fichier est rangé dit que la personne peut le modifier (`droits-source.ts`). Une
+ * consultation seule, ou des droits qu'il ne dit pas, la suspendent, quel que soit le fichier.
+ *
  * LE MOTIF est une phrase en français, faite de codes revérifiés (`restriction-modification.ts`) :
  * rien du fichier n'y passe, pas même son nom, que le bilan écrit à côté.
  */
+import { type DroitsSource, droitsSourceTexte } from "./droits-source";
 import {
   extractOfficeText,
   isSpreadsheet,
@@ -53,7 +58,11 @@ export type CopieModifieeCause =
   /** Le fichier n'est pas un document Word : sa restriction n'est pas vérifiée. */
   | "format-non-verifie"
   /** Le fichier n'a pas pu être lu : sa restriction n'a pas pu être vérifiée. */
-  | "lecture-impossible";
+  | "lecture-impossible"
+  /** #1381 : le service ne permet à la personne que de consulter le fichier source. */
+  | "source-en-consultation"
+  /** #1381 : le service n'a pas dit si la personne peut modifier le fichier source. */
+  | "droits-source-indetermines";
 
 export type DecisionCopieModifiee =
   | {
@@ -93,10 +102,29 @@ const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
 };
 
 /**
- * La décision, d'après la lecture du fichier par `extractOfficeText`. Pure : la même lecture donne
- * toujours la même décision.
+ * La décision, d'après les droits de la personne sur la source (#1381) puis la lecture du fichier par
+ * `extractOfficeText`. Pure : les mêmes droits et la même lecture donnent toujours la même décision.
+ * `droits` n'a pas de valeur par défaut : un appelant ne peut pas les oublier. Quand les deux
+ * suspendent, les droits sur la source se disent d'abord : ils viennent du service, avant le fichier.
  */
 export function decisionCopieModifiee(
+  lecture: OfficeExtraction,
+  droits: DroitsSource,
+): DecisionCopieModifiee {
+  if (droits.etat !== "modifiable")
+    return {
+      copie: "suspendue",
+      cause:
+        droits.etat === "consultation-seule"
+          ? "source-en-consultation"
+          : "droits-source-indetermines",
+      motif: `${SUSPENDUE} : ${droitsSourceTexte(droits)}. ${lecture.ok ? "Le document peut être lu. " : ""}Rien n'est modifié, et aucun droit n'est élargi.`,
+    };
+  return decisionRestrictionFichier(lecture);
+}
+
+/** La décision d'après la seule restriction que porte le fichier (#1077). */
+function decisionRestrictionFichier(
   lecture: OfficeExtraction,
 ): DecisionCopieModifiee {
   if (!lecture.ok)
@@ -158,16 +186,18 @@ export type VerificationCopieModifiee = {
 
 /**
  * Lit le fichier (le lecteur isolé du serveur, dans la voie de la personne si `reader` la nomme),
- * puis décide. À appeler juste avant de préparer chaque copie modifiée, jamais une fois pour un
- * lot entier : une décision ne se garde pas d'un passage à l'autre. Les octets ne sont pas modifiés.
+ * puis décide, avec les droits de la personne sur la source que le connecteur vient de lire
+ * (`lireDroitsSourceFichiers`, `lireDroitsSourceGoogleDrive`, `DROITS_MICROSOFT_365`). À appeler
+ * juste avant de préparer chaque copie modifiée, jamais une fois pour un lot entier : une décision ne
+ * se garde pas d'un passage à l'autre, et les droits non plus. Les octets ne sont pas modifiés.
  */
 export async function verifierAvantCopieModifiee(
   octets: Uint8Array,
-  options: { extract?: OfficeExtractor; reader?: string } = {},
+  options: { droits: DroitsSource; extract?: OfficeExtractor; reader?: string },
 ): Promise<VerificationCopieModifiee> {
   const lecture = await (options.extract ?? extractOfficeText)(
     octets,
     options.reader === undefined ? {} : { reader: options.reader },
   );
-  return { decision: decisionCopieModifiee(lecture), lecture };
+  return { decision: decisionCopieModifiee(lecture, options.droits), lecture };
 }

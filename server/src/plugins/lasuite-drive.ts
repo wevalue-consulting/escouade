@@ -18,6 +18,11 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
+  type DroitsSource,
+  droitsFichiers,
+  droitsIllisibles,
+} from "../documents/droits-source";
+import {
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
@@ -1745,4 +1750,26 @@ async function appeler(
   }
 
   return failure(`Drive has no tool called ${toolName}.`);
+}
+
+/**
+ * Escouade (#1381) : les droits de la personne sur un fichier de Fichiers, avant une copie modifiée
+ * (`documents/droits-source.ts`). Une lecture de l'élément (`GET /items/{id}/`, l'action `retrieve`,
+ * ouverte par défaut), avec le jeton de la personne, par la même porte que les autres lectures : seul
+ * `abilities.update` en est retenu. Un identifiant qui n'en est pas un, un refus ou une réponse
+ * illisible donnent un doute, jamais un droit de modifier. Le traitement par lot (#1059) l'appellera
+ * juste avant chaque copie ; rien ne l'appelle encore.
+ */
+export async function lireDroitsSourceFichiers(
+  connection: Connection,
+  fileId: string,
+  environment: Environment = process.env,
+): Promise<DroitsSource> {
+  const id = documentIdSegment(fileId);
+  if (id === null || id !== fileId) return droitsIllisibles("fichiers");
+  const read = await drive(connection, environment, "GET", `/items/${id}/`);
+  if (!read.ok) return droitsIllisibles("fichiers");
+  const item = read.body as { id?: unknown } | null;
+  if (item?.id !== id) return droitsFichiers(null);
+  return droitsFichiers(item);
 }
