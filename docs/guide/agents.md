@@ -2781,8 +2781,9 @@ Ce qu'il faut savoir :
   **Utilisé data.gouv.fr (serveur MCP)** pour le serveur de l'équipe de data.gouv.fr. Dépliée, chaque
   ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
-  registre et les cartes de validation (#1390). En français, l'application du produit garde le nom
-  de la navigation, **Tâches programmées**.
+  registre et les cartes de validation (#1390). En français, la conversation et les cartes de
+  validation nomment l'application du produit comme la navigation, **Tâches programmées** ; le
+  registre dit encore **Routines**.
 
 ## Docs
 

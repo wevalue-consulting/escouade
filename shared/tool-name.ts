@@ -94,15 +94,6 @@ export function readToolName(
 const ROUTINES_APP = "routines";
 
 /**
- * Escouade (#196) : une application par son nom, dans la langue de l'interface : celle du produit
- * se dit « Tâches programmées » en français, comme la navigation la nomme. Les autres gardent le
- * leur ({@link connectorName}).
- */
-function appNameIn(app: string, language: ToolLanguage): string {
-  return connectorName(app, language);
-}
-
-/**
  * Escouade (#1390) : le nom d'une application du catalogue, ou undefined pour une autre clé.
  * Celui de l'administration ({@link NOMS_DU_CATALOGUE}), sauf l'application du produit, « Tâches
  * programmées » en français (#196).
@@ -361,7 +352,7 @@ function approvalParts(
     if (routinesActionFr(app, tool, language))
       return {
         action: words,
-        place: appNameIn(app, language),
+        place: connectorName(app, language),
         joiner: "on",
         placeSaid: true,
       };
@@ -369,7 +360,7 @@ function approvalParts(
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: suite?.place ?? appNameIn(app, language),
+      place: suite?.place ?? connectorName(app, language),
       joiner:
         suite || action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE
           ? "in"
@@ -750,7 +741,7 @@ export function ruleTitle(
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: any.app(appNameIn(app, language)), place: named };
+      return { title: any.app(connectorName(app, language)), place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
     // Escouade (#196) : la phrase de la carte, « Créer une tâche programmée » comme « Send email sur Gmail ».
     return {
