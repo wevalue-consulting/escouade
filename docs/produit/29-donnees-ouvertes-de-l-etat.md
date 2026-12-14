@@ -404,6 +404,11 @@ s'ajoute à elle pour ce qui lui manque (question 8).
 4. **Quelles API appeler ?** Proposé : `open` et producteur badgé « service public » ou
    « collectivité territoriale ». Ou toutes les
    `open` ? Ou une liste tenue dans le code (une douzaine d'API utiles) ?
+   **Arbitrée le 14 décembre 2026 vers 21 h 20 UTC** par la session de pilotage, à qui Félix a
+   confié les cartes `attend-felix` ce soir-là (commentaire sur #876) : la réponse proposée. Toutes
+   les `open` ouvriraient des hôtes privés lus dans un catalogue que personne ne relit ; une liste
+   dans le code serait à tenir à chaque nouvelle API publique. Livrée par #876, qui ne l'inscrit pas
+   dans `docs/decisions.md` (laissé à la session de pilotage).
 5. **Les comptes et sommes** quand data.gouv.fr n'a pas activé les agrégations : calculés par
    Escouade jusqu'à 5 000 lignes (proposé), ou refusés ?
 6. **L'ordre avec la spec 25.** La variable `OPENBOT_PUBLIC_SOURCES` et la mention « Lu à la
