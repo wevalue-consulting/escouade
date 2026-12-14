@@ -4038,9 +4038,10 @@ caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'
 (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
 `.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
-RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
-le nom, le type, la taille et le lien.
+RSSI, « Les documents Word et OpenDocument joints »). Depuis #1407, un `.pptx` ou un `.odp` l'est
+aussi, diapositive par diapositive, avec ses notes de l'orateur. Le collègue IA sait où la lecture
+s'est arrêtée. Les autres fichiers (les images, par exemple) sont décrits, pas lus : le collègue IA
+en donne le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -4359,7 +4360,8 @@ lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
 un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
-(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+(depuis #571), une présentation PowerPoint ou OpenDocument aussi (depuis #1407). Un PDF ou une image
+déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.

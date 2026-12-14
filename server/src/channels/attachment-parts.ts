@@ -8,6 +8,7 @@ import {
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
   isSpreadsheet,
+  OFFICE_FORMAT_FEMININE,
   OFFICE_FORMAT_LABEL,
   OFFICE_LIMITS,
   type OfficeExtraction,
@@ -874,7 +875,9 @@ async function officePart(
     };
   }
   const label = OFFICE_FORMAT_LABEL[read.value.format];
-  const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint « ${name} »`;
+  // Escouade (#1407) : « Présentation PowerPoint jointe », « elle ne contient aucun texte ».
+  const feminine = OFFICE_FORMAT_FEMININE[read.value.format];
+  const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint${feminine ? "e" : ""} « ${name} »`;
   if (read.value.text.trim() === "") {
     // Escouade (#1077) : vide, un document Word protégé dit quand même sa restriction.
     const rights = read.value.restriction
@@ -882,7 +885,7 @@ async function officePart(
       : "";
     return {
       type: "text",
-      text: `${heading} : il ne contient aucun texte.${rights ? `\n\n${rights}` : ""}`,
+      text: `${heading} : ${feminine ? "elle" : "il"} ne contient aucun texte.${rights ? `\n\n${rights}` : ""}`,
     };
   }
   // Escouade (#1316) : un classeur que ce tour peut relire dit comment lire la suite.

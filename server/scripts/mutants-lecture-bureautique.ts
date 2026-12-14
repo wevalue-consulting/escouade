@@ -36,7 +36,12 @@
  *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
  *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
  *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
- *    en lecture seule compte ; un raccourci se juge sur sa cible.
+ *    en lecture seule compte ; un raccourci se juge sur sa cible ;
+ *  - les présentations (#1407) : une forme masquée, un pied de page, une date ou un numéro de
+ *    diapositive ne sont pas lus ; une diapositive masquée est dite masquée ; le contenu de repli
+ *    n'est pas lu en double ; une diapositive hors de la liste, ou nommée deux fois, n'est pas lue
+ *    (ou l'est une fois) ; les notes de l'orateur sont dites comme telles ; une page ou une forme
+ *    OpenDocument masquées sont dites ou tues ; l'ancien PowerPoint est refusé sur son type.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -76,6 +81,7 @@ const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
 const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
 const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
 const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
+const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1008,6 +1014,79 @@ const MUTANTS: Mutant[] = [
     from: "  if (item?.id !== id) return droitsFichiers(null);",
     to: "",
     suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "une forme masquée d'une diapositive PowerPoint est lue",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "        if (this.shapes.length > 0 && ooxmlTrue(attributes.hidden)) {",
+    to: "        if ((false as boolean) && ooxmlTrue(attributes.hidden)) {",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "un pied de page, une date ou un numéro de diapositive sont lus",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "        if (SKIPPED_PLACEHOLDERS.has(shape.placeholder))\n          this.closedAt = this.shapes.length;",
+    to: "        if ((false as boolean) && shape.placeholder)\n          this.closedAt = this.shapes.length;",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une diapositive PowerPoint masquée n'est pas dite masquée",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "      this.sink.add(slideHeading(index, count, ooxmlFalse(attributes.show)));",
+    to: "      this.sink.add(slideHeading(index, count, false));",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "le contenu de repli d'une diapositive (mc:Fallback) est lu en double",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: 'const SLIDE_SKIPPED: ReadonlySet<string> = new Set([\n  "mc:Fallback",',
+    to: "const SLIDE_SKIPPED: ReadonlySet<string> = new Set([",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une diapositive que p:sldIdLst nomme deux fois est lue deux fois",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "      if (!entry || seen.has(entry)) return;",
+    to: "      if (!entry) return;",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "les notes de l'orateur arrivent sans dire qu'elles en sont",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    sink.add({ text: `Notes de l'orateur : ${notes}`, list: false });",
+    to: "    sink.add({ text: notes, list: false });",
+    suites: [PRESENTATIONS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "une page OpenDocument masquée n'est pas dite masquée",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '      attributes["presentation:visibility"] === "hidden"',
+    to: '      attributes["presentation:visibility"] === "jamais"',
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: 'une forme OpenDocument draw:display="none" est lue',
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '      if (attributes["draw:display"] === "none") {',
+    to: '      if (attributes["draw:display"] === "jamais") {',
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "l'ancien PowerPoint n'est pas reconnu à son type",
+    group: "présentations",
+    file: OFFICE_TEXT,
+    from: '  // Escouade (#1407) : l\'ancien PowerPoint (`.ppt`).\n  "application/vnd.ms-powerpoint",',
+    to: "  // Escouade (#1407) : l'ancien PowerPoint (`.ppt`).",
+    suites: [PRESENTATIONS_SUITE, GRAPH_SUITE],
   },
 ];
 

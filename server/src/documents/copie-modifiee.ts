@@ -32,7 +32,9 @@
 import { type DroitsSource, droitsSourceTexte } from "./droits-source";
 import {
   extractOfficeText,
+  isPresentation,
   isSpreadsheet,
+  OFFICE_FORMAT_FEMININE,
   OFFICE_FORMAT_LABEL,
   OFFICE_LIMITS,
   type OfficeExtraction,
@@ -89,7 +91,7 @@ const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
   "not-office":
     "ce n'est pas un document Word (.docx), ni un document ou un classeur lisible",
   legacy:
-    "il est dans un ancien format de Word ou d'Excel (.doc, .xls), ou protégé par un mot de passe",
+    "il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), ou protégé par un mot de passe",
   encrypted: "il est protégé par un mot de passe",
   "unzipped-too-large": "une fois décompressé, il est trop volumineux",
   malformed: "il est endommagé ou mal formé",
@@ -135,11 +137,16 @@ function decisionRestrictionFichier(
     };
   const { format } = lecture.value;
   if (format !== "docx") {
-    const sorte = isSpreadsheet(format) ? "Ce classeur" : "Ce document";
+    const sorte = isSpreadsheet(format)
+      ? "Ce classeur"
+      : isPresentation(format)
+        ? "Cette présentation"
+        : "Ce document";
+    const article = OFFICE_FORMAT_FEMININE[format] ? "une" : "un";
     return {
       copie: "suspendue",
       cause: "format-non-verifie",
-      motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est un ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu ; sa copie modifiée reste à préparer à la main.`,
+      motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est ${article} ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu${OFFICE_FORMAT_FEMININE[format] ? "e" : ""} ; sa copie modifiée reste à préparer à la main.`,
     };
   }
   // Un document Word lu sans restriction (un lecteur injecté, une lecture gardée d'avant #1077) :

@@ -358,12 +358,22 @@ describe("les documents Word et OpenDocument", () => {
     ).toBe("office");
   });
 
-  test("ni l'ancien format, ni une présentation, ni une archive ne le sont", () => {
+  test("les présentations PowerPoint et OpenDocument le sont aussi (#1407)", () => {
+    expect(
+      classifyAttachment(
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).toBe("office");
+    expect(
+      classifyAttachment("application/vnd.oasis.opendocument.presentation"),
+    ).toBe("office");
+  });
+
+  test("ni l'ancien format, ni une archive ne le sont", () => {
     for (const other of [
       "application/msword",
       "application/vnd.ms-excel",
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      "application/vnd.oasis.opendocument.presentation",
+      "application/vnd.ms-powerpoint",
       "application/zip",
     ])
       expect(classifyAttachment(other)).toBe("unsupported");

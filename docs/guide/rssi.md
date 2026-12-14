@@ -1938,8 +1938,10 @@ plus haut) : `messagerie.integration.test.ts`.
 Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`), et un
 classeur, Excel (`.xlsx`) ou OpenDocument (`.ods`), joint à une conversation ou lu par un connecteur
 (`read_file` de Microsoft 365, la lecture d'un fichier de Fichiers, `read_file_content` de Google
-Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Il suit l'enveloppe du
-PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « Les classeurs ».
+Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Depuis #1407, une
+présentation, PowerPoint (`.pptx`) ou OpenDocument (`.odp`), l'est aussi. Il suit l'enveloppe du
+PDF, point par point. Ce qui est propre aux classeurs et aux présentations est dit plus bas, dans
+« Les classeurs » et « Les présentations ».
 
 - **Un processus à part, sans secret ni réseau.** Chaque lecture lance un processus Bun distinct
   (`office-text-child.ts`), sans aucune variable du serveur : sa seule variable est `DO_NOT_TRACK=1`.
@@ -2003,7 +2005,8 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   archive ZIP est refusé. Un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
   `application/octet-stream`, `application/zip`) est envoyé à la lecture s'il a cette signature : son
   nom le fait lire, jamais accepter. Le type rangé en base est celui que la lecture a trouvé dans l'archive
-  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`), et
+  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`,
+  `.ppt`), et
   l'enveloppe d'un document Office chiffré, qui a la même signature, sont refusés sans lancer de
   processus, avec une phrase qui le dit.
 - **Injection.** Le texte d'un document joint arrive au modèle dans l'enveloppe des contenus non
@@ -2192,6 +2195,53 @@ par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants 
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
 modification, droits sur la source) :
 `server/scripts/mutants-lecture-bureautique.ts`.
+
+### Les présentations
+
+Depuis #1407, une présentation passe par le même processus, les mêmes limites et la même enveloppe
+qu'un document (`server/src/documents/office-markdown.ts`, « Les présentations »). Ce qui lui est
+propre :
+
+- **Diapositive par diapositive**, dans l'ordre de la présentation (`p:sldIdLst` de PowerPoint,
+  l'ordre des `draw:page` d'OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la
+  diapositive, le texte de ses zones, ses listes et ses tableaux. Une diapositive que la liste ne
+  nomme pas n'est pas lue ; nommée deux fois, elle l'est une fois. Les puces et la numérotation que
+  la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules
+  les zones de corps et de contenu sont tenues pour des listes, sauf `a:buNone`.
+- **Les notes de l'orateur et les commentaires** suivent le texte de leur diapositive, chacun sous
+  son titre, jamais mêlés à lui. PowerPoint : la page de notes reliée à la diapositive (sa zone de
+  corps ; ni l'image de la diapositive ni son numéro), les commentaires d'avant 2018 (`p:cm`) et les
+  « modernes » (`p188:cm`, avec leurs réponses), et la liste de leurs auteurs. OpenDocument :
+  `presentation:notes`, `officeooo:annotation` (LibreOffice) et `office:annotation` (ODF 1.3). Tout
+  est dans l'enveloppe des contenus non fiables, notes et commentaires compris.
+- **Une diapositive masquée est lue**, et dite « (diapositive masquée) » (`show="0"` de PowerPoint ;
+  un style de page `presentation:visibility="hidden"`) : la personne la voit dans son éditeur, comme
+  une feuille masquée d'un classeur.
+- **Une forme masquée n'est pas lue**, comme un texte masqué : `p:cNvPr hidden="1"` (le volet de
+  sélection de PowerPoint), d'une forme ou d'un groupe, et `draw:display="none"` d'OpenDocument. Le
+  texte masqué d'OpenDocument (`text:display="none"`) suit la règle des documents. La fin du texte
+  dit combien de formes et de passages masqués n'ont pas été lus. Limite : une forme placée hors de
+  la diapositive, ou couverte par une autre, n'est pas masquée au sens du format, et elle est lue ;
+  une forme seulement masquée par un calque de LibreOffice Draw l'est aussi.
+- **Jamais lus** : l'en-tête, le pied de page, la date et le numéro de diapositive (zones réservées
+  `hdr`, `ftr`, `dt`, `sldNum` ; cadres `header`, `footer`, `date-time`, `page-number`), le contenu
+  de repli `mc:Fallback` (qui doublerait le texte du choix), les animations et les transitions.
+- **Jamais ouverts** : les images, les vidéos et les sons, les graphiques et les SmartArt (leur texte
+  est dans des parties à part), les objets incorporés ou liés (`p:oleObj`, `draw:object`,
+  `draw:plugin`), le masque et les dispositions, la macro d'un `.pptm` (`vbaProject.bin`) et les
+  modules Basic d'un `.odp`. Seules sont ouvertes la présentation, ses diapositives, leurs pages de
+  notes, leurs commentaires et la liste de leurs auteurs, et seulement si ce sont des parties XML.
+  Une relation `TargetMode="External"` n'est jamais suivie : un test fait lire une présentation qui
+  désigne un serveur local (image, vidéo, page de notes, commentaires, auteurs) et vérifie qu'aucune
+  requête n'y arrive ; un autre range des parties illisibles là où sont ces contenus, et la lecture
+  réussit, donc rien ne les a ouvertes.
+- **Coupe** : au-delà de 120 000 caractères (environ 19 000 par un connecteur), la note dit la part
+  des diapositives lue, hors de l'enveloppe.
+
+Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
+`office-attachments.test.ts`, `office-attachments-routes.test.ts` et
+`microsoft-graph-office.test.ts`. Les mutants : le groupe « présentations » du banc
+`mutants-lecture-bureautique.ts`.
 
 ## Grist
 
@@ -4603,9 +4653,6 @@ le serveur complet, n'est pas rejoué par mutant.
   et SMTP (disponible en test) : envoi soumis à validation, refus de tout destinataire extérieur à
   l'organisation. Aujourd'hui, Microsoft 365 est disponible en test, sans envoi. Un écran où l'agent
   pose lui-même l'accès à sa messagerie, aujourd'hui posé par l'exploitant.
-- Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
-  Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
-  et les classeurs Word, Excel et OpenDocument sont lus.
 - Sortie réseau de l'image tout-en-un fermée sans règle de la plateforme : aujourd'hui, seule la
   composition avec le serveur dedans ferme celle des ordinateurs (#550).
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons

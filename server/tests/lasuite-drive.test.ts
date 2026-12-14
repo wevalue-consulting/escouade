@@ -135,13 +135,12 @@ const fake = startFakeLaSuiteDrive({
     },
     {
       id: ALICE_SHEET,
-      // Escouade (#571, tableur) : une présentation, que le connecteur décrit sans la lire (un
-      // classeur, lui, est lu depuis #571).
-      title: "budget.pptx",
+      // Escouade (#571, tableur) : un format que le connecteur décrit sans le lire (un classeur est
+      // lu depuis #571, une présentation depuis #1407 ; un dessin Visio, jamais).
+      title: "plan.vsdx",
       type: "file",
       content: "PK\u0003\u0004binaire",
-      mimetype:
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      mimetype: "application/vnd.ms-visio.drawing",
       readers: ["alice"],
       editors: ["alice"],
     },
