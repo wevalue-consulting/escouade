@@ -1165,6 +1165,9 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
   "albert-collections": false,
   // Escouade (#1051) : l'agenda dit un statut ou une cause écrite ici, jamais le corps du serveur.
   caldav: false,
+  // Escouade (#874) : les données ouvertes disent une cause écrite ici ; le corps d'une erreur de
+  // data.gouv.fr n'est jamais recopié (il nomme parfois une table interne).
+  "donnees-ouvertes": false,
 };
 
 /**

@@ -8,6 +8,12 @@
  * source (`closedEntryRefusal`, `publicSourceRefusal`) ; ses dix outils relus sont des lectures, et
  * tout autre outil qu'il annoncerait reste une écriture.
  *
+ * Puis l'application « Données ouvertes » (#874, spec 29 §1 à §3), derrière le même interrupteur :
+ * elle n'appelle que les origines écrites dans le code, ne suit pas une redirection, ne lit pas plus
+ * de 2 Mo, dit un 429 avec son délai, ne laisse entrer dans une adresse ni une colonne ni une valeur
+ * que l'API tabulaire couperait autrement, écrit ses agrégateurs sans `=`, et cherche chez les
+ * producteurs « service public » par défaut.
+ *
  *   bun server/scripts/mutants-donnees-ouvertes.ts         # depuis la racine
  *   bun server/scripts/mutants-donnees-ouvertes.ts 2 3     # seulement ces numéros
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-donnees-ouvertes.ts   # avec l'intégration
@@ -24,9 +30,12 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const UNIT = "server/tests/donnees-ouvertes-serveur-mcp.test.ts";
 const LIGNES = "server/tests/donnees-ouvertes-serveur-mcp.integration.test.ts";
 const RECHERCHE = "server/tests/web-research-closed.test.ts";
+const APPLICATION = "server/tests/donnees-ouvertes.test.ts";
 
-// Le fichier muté.
+// Les fichiers mutés.
 const CATALOGUE = "server/src/plugins/catalogue.ts";
+const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
+const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -57,9 +66,81 @@ const MUTANTS: Mutant[] = [
     name: "sans la liste relue, un outil que l'instance ajouterait passe pour une lecture",
     group: "outils",
     file: CATALOGUE,
-    from: '    readTools: Object.freeze([\n      "search_datasets",\n',
-    to: '    readTools: undefined && Object.freeze([\n      "search_datasets",\n',
+    from: '    readTools: Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
+    to: '    readTools: undefined && Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
     suites: [UNIT],
+  },
+  {
+    name: "l'application est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
+    group: "application",
+    file: CATALOGUE,
+    from: '  ["donnees-ouvertes", "donnees-ouvertes"],\n',
+    to: "",
+    suites: [APPLICATION, RECHERCHE],
+  },
+  {
+    name: "une origine qui n'est pas écrite dans le code est appelée",
+    group: "application",
+    file: ACCES,
+    from: "    !ORIGINES_DONNEES_OUVERTES.includes(adresse.origin) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une redirection est suivie",
+    group: "application",
+    file: ACCES,
+    from: '      redirect: "manual",\n',
+    to: '      redirect: "follow",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une réponse de plus de 2 Mo est lue en entier",
+    group: "application",
+    file: ACCES,
+    from: "    if (taille > MAX_OCTETS) {\n",
+    to: "    if (false) {\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un 429 est dit comme une erreur quelconque, sans le délai à attendre",
+    group: "application",
+    file: ACCES,
+    from: "  if (response.status === 429) {\n",
+    to: "  if (false) {\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne qui porte `__`, une virgule, un guillemet, `&` ou `=` entre dans l'adresse",
+    group: "application",
+    file: OUTILS,
+    from: '  if (/__|[,"&=]/.test(nom)) return null;\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une valeur qui porte `&` ou `=` entre dans l'adresse",
+    group: "application",
+    file: OUTILS,
+    from: "  return texte.length > VALEUR_MAX || /[&=]/.test(texte) ? null : texte;\n",
+    to: "  return texte.length > VALEUR_MAX ? null : texte;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un agrégateur s'écrit avec `=`, que l'API tabulaire lirait comme un filtre",
+    group: "application",
+    file: OUTILS,
+    from: "        ? encodeURIComponent(cle)\n",
+    to: '        ? encodeURIComponent(cle) + "="\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "la recherche porte sur tout le catalogue par défaut",
+    group: "application",
+    file: OUTILS,
+    from: '  const producteurs = args.producers ?? "public-service";\n',
+    to: '  const producteurs = args.producers ?? "all";\n',
+    suites: [APPLICATION],
   },
 ];
 

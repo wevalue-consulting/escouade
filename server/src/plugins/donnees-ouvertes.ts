@@ -1,0 +1,1574 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#874, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes de
+ * l'État lues à la source.
+ *
+ * SEPT OUTILS, EN LECTURE. Chercher dans tout le catalogue de data.gouv.fr (`search_datasets`), lire
+ * la fiche d'un jeu (`get_dataset`), trouver un producteur (`search_organizations`) ou une API
+ * publique (`search_apis`), et interroger un tableau sans le télécharger, par l'API tabulaire :
+ * le lire (`query_table`), le décrire (`describe_table`), compter ou sommer par groupe
+ * (`count_table`). Rien ne s'écrit nulle part.
+ *
+ * CE QUI SORT, ET VERS OÙ. Voir `./donnees-ouvertes-acces.ts` : deux hôtes écrits dans le code, des
+ * GET bornés (15 s, 2 Mo, 10 par seconde). Chaque identifiant que le modèle donne est vérifié avant
+ * d'entrer dans une adresse (un jeu : 24 caractères hexadécimaux ou un slug ; un fichier : un UUID ;
+ * une colonne : sans `__` ni virgule), et chaque adresse est composée ici : aucune adresse lue dans
+ * une réponse (lien de page suivante, adresse d'un fichier) n'est jamais appelée.
+ *
+ * CE QUE LIT LE MODÈLE. Un texte court, pensé pour la citation, pas le JSON de data.gouv.fr. Il se
+ * termine par sa référence : « Source : « Titre du jeu », Producteur, licence, mis à jour le … —
+ * lien ». Le titre, le producteur, la licence et la date viennent de la fiche, jamais du modèle ; la
+ * date est celle du fichier lu, ou du jeu quand aucun fichier n'est lu. Les descriptions et les
+ * cellules sont écrites par des producteurs, parfois par n'importe quel compte : du contenu
+ * extérieur, que `vendorAnswer` (`./tools.ts`) enveloppe comme tel et coupe à 20 000 caractères.
+ *
+ * LE REGISTRE. Chaque appel y laisse ses identifiants (`identifiers`) : jeux, fichier, nombre de
+ * lignes rendues. Jamais les mots de recherche ni les filtres, jamais le contenu rendu.
+ */
+import { cutAtCodeUnits } from "../channels/text";
+import { cleanText } from "../documents/pdf-text";
+import { avecArret } from "./arret-des-appels";
+import {
+  CALCULS_PAR_SECONDE,
+  type HotesDonneesOuvertes,
+  hotesDonneesOuvertes,
+  type Lecture,
+  lireJson,
+} from "./donnees-ouvertes-acces";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+
+/** Le nom qui figure dans les phrases d'un appel arrêté. */
+const FOURNISSEUR = "data.gouv.fr";
+
+export const OUTILS_DONNEES_OUVERTES = Object.freeze({
+  chercherJeux: "search_datasets",
+  lireJeu: "get_dataset",
+  chercherProducteurs: "search_organizations",
+  chercherApi: "search_apis",
+  lireTableau: "query_table",
+  decrireTableau: "describe_table",
+  compterTableau: "count_table",
+} as const);
+
+/** Jeux, producteurs ou API par page de recherche. */
+export const PAR_PAGE = 10;
+/** Lignes d'un tableau par page : la borne de l'API tabulaire. */
+export const LIGNES_PAR_PAGE = 50;
+/** Fichiers d'un jeu listés par page de sa fiche. */
+export const FICHIERS_PAR_PAGE = 50;
+/** La page la plus loin d'une recherche. */
+export const PAGE_MAX = 50;
+/** La description d'une fiche, au plus. */
+export const DESCRIPTION_MAX = 2_000;
+/** Les lignes qu'Escouade lit elle-même pour un calcul que data.gouv.fr ne fait pas. */
+export const CALCUL_LIGNES_MAX = 5_000;
+/** La durée d'un calcul, sous la borne de 60 s d'un appel d'outil. */
+export const CALCUL_DUREE_MS = 50_000;
+/** Une requête, pas un document. */
+export const REQUETE_MAX = 400;
+
+const OPERATEURS = Object.freeze([
+  "exact",
+  "differs",
+  "contains",
+  "in",
+  "less",
+  "greater",
+  "strictly_less",
+  "strictly_greater",
+  "isnull",
+  "isnotnull",
+] as const);
+type Operateur = (typeof OPERATEURS)[number];
+const SANS_VALEUR: ReadonlySet<Operateur> = new Set(["isnull", "isnotnull"]);
+
+const CALCULS = Object.freeze(["count", "sum", "avg", "min", "max"] as const);
+type Calcul = (typeof CALCULS)[number];
+
+const PRODUCTEURS = Object.freeze({
+  "public-service": "public-service",
+  "local-authority": "local-authority",
+  all: null,
+} as const);
+
+const TRIS = Object.freeze({
+  relevance: null,
+  last_update: "-last_update",
+  reuses: "-reuses",
+} as const);
+
+const FILTRES_MAX = 10;
+const COLONNES_MAX = 30;
+const VALEURS_IN_MAX = 50;
+const VALEUR_MAX = 200;
+const CELLULE_MAX = 200;
+
+const filtreSchema = {
+  type: "object",
+  properties: {
+    column: { type: "string", description: "The exact column name." },
+    op: { type: "string", enum: [...OPERATEURS] },
+    value: {
+      description:
+        "The value to compare with. A list of values for `in`. Leave it out for `isnull` and `isnotnull`.",
+    },
+  },
+  required: ["column", "op"],
+  additionalProperties: false,
+};
+
+const RESOURCE = {
+  type: "string",
+  description:
+    "The file's identifier (`rid`, a UUID), as get_dataset lists it with the files of a dataset.",
+};
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: OUTILS_DONNEES_OUVERTES.chercherJeux,
+    description:
+      "Search the whole catalogue of data.gouv.fr, the French State's open data platform. Returns up to 10 datasets per page, each with its identifier, title, producer, licence, last update, number of files and link, and the total found. By default only producers badged as public services; producers=local-authority for local authorities, all for the whole catalogue. Search categories and topics, never a person.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: `What to search for, as a short query in French (at most ${REQUETE_MAX} characters).`,
+        },
+        producers: {
+          type: "string",
+          enum: Object.keys(PRODUCTEURS),
+          description:
+            "Which producers to search: public-service (default), local-authority, or all.",
+        },
+        organization: {
+          type: "string",
+          description:
+            "Only datasets of this producer: its identifier, from search_organizations.",
+        },
+        tag: { type: "string", description: "Only datasets with this tag." },
+        format: {
+          type: "string",
+          description: "Only datasets with a file in this format, such as csv.",
+        },
+        geozone: {
+          type: "string",
+          description:
+            "Only datasets covering this zone, as data.gouv.fr names it, such as fr:departement:69.",
+        },
+        sort: {
+          type: "string",
+          enum: Object.keys(TRIS),
+          description: "relevance (default), last_update or reuses.",
+        },
+        page: { type: "integer", minimum: 1, maximum: PAGE_MAX },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.lireJeu,
+    description:
+      "Read a dataset's record on data.gouv.fr: description, producer, licence, update frequency, coverage, last update, and its files with their identifier (rid), format, size, last change, and whether each can be queried as a table with query_table.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dataset: {
+          type: "string",
+          description:
+            "The dataset's identifier or slug, from search_datasets.",
+        },
+        files_page: {
+          type: "integer",
+          minimum: 1,
+          description: `Which page of its files, ${FICHIERS_PAR_PAGE} per page (default 1).`,
+        },
+      },
+      required: ["dataset"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.chercherProducteurs,
+    description:
+      "Find a producer on data.gouv.fr (a ministry, an agency, a local authority) and its identifier, to search its datasets with search_datasets.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "The producer's name." },
+        page: { type: "integer", minimum: 1, maximum: PAGE_MAX },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.chercherApi,
+    description:
+      "Search the catalogue of public APIs on data.gouv.fr. Returns each API with its access (open, free key, or authorisation), producer, base address and documentation. This application does not call the APIs themselves.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What the API is about." },
+        page: { type: "integer", minimum: 1, maximum: PAGE_MAX },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.lireTableau,
+    description:
+      "Query a table published on data.gouv.fr without downloading it: filter, sort, choose columns. Returns up to 50 rows as a text table, the number of rows matching the filters, the column names and the reference to cite. Call describe_table first to know the exact column names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        resource: RESOURCE,
+        filters: {
+          type: "array",
+          maxItems: FILTRES_MAX,
+          items: filtreSchema,
+        },
+        columns: {
+          type: "array",
+          maxItems: COLONNES_MAX,
+          items: { type: "string" },
+          description: "Only these columns, by exact name.",
+        },
+        sort: {
+          type: "object",
+          properties: {
+            column: { type: "string" },
+            direction: { type: "string", enum: ["asc", "desc"] },
+          },
+          required: ["column"],
+          additionalProperties: false,
+        },
+        page: { type: "integer", minimum: 1 },
+      },
+      required: ["resource"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.decrireTableau,
+    description:
+      "Describe a table published on data.gouv.fr: its columns in order, the type detected for each, a few frequent values, and its number of rows. Use it before filtering with query_table or count_table.",
+    inputSchema: {
+      type: "object",
+      properties: { resource: RESOURCE },
+      required: ["resource"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.compterTableau,
+    description: `Count rows, or sum, average, minimum or maximum a column, in a table published on data.gouv.fr, optionally per group of another column and after filters. data.gouv.fr computes it when it can; otherwise this application reads up to ${CALCUL_LIGNES_MAX} rows itself and says when the result is partial.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        resource: RESOURCE,
+        operation: {
+          type: "string",
+          enum: [...CALCULS],
+          description: "count (default), sum, avg, min or max.",
+        },
+        column: {
+          type: "string",
+          description:
+            "The column to sum, average, or take the minimum or maximum of. Not needed to count.",
+        },
+        group_by: {
+          type: "string",
+          description: "One result per value of this column.",
+        },
+        filters: {
+          type: "array",
+          maxItems: FILTRES_MAX,
+          items: filtreSchema,
+        },
+      },
+      required: ["resource"],
+      additionalProperties: false,
+    },
+  },
+]);
+
+/** La liste est ce fichier : aucun identifiant n'est nécessaire pour la connaître. */
+export const listNeedsCredential = false;
+
+/** Ramenée à jour à chaque démarrage, comme celle de SearXNG. */
+export const listIsThisCode = true;
+
+export async function listTools(): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({
+    ...tool,
+    inputSchema: structuredClone(tool.inputSchema),
+  }));
+}
+
+// --- Petits outils de texte ----------------------------------------------------------------------
+
+function echec(
+  message: string,
+  identifiers?: McpCallResult["identifiers"],
+): McpCallResult {
+  return {
+    text: message,
+    isError: true,
+    truncated: false,
+    ...(identifiers ? { identifiers } : {}),
+  };
+}
+
+/** Une ligne lisible : sans caractères de contrôle ni invisibles, espaces resserrés, bornée. */
+export function ligne(valeur: unknown, max: number): string | undefined {
+  if (typeof valeur !== "string") return undefined;
+  const visible = cleanText(valeur.replace(/\p{Cc}+/gu, " "));
+  const serre = visible.replace(/\s+/g, " ").trim();
+  if (!serre) return undefined;
+  return serre.length > max ? `${cutAtCodeUnits(serre, max)}…` : serre;
+}
+
+/** Des mots de recherche : ce qui part dans l'adresse, sans rien d'invisible. */
+function motsDeRecherche(valeur: unknown): string | null | "trop long" {
+  if (typeof valeur !== "string") return null;
+  const mots = valeur
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "")
+    .replace(/[\p{Cc}\p{Z}]+/gu, " ")
+    .trim();
+  if (!mots) return null;
+  return mots.length > REQUETE_MAX ? "trop long" : mots;
+}
+
+const ID_JEU = /^[0-9a-f]{24}$/;
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,198}[a-z0-9])?$/;
+const RID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const FORMAT = /^[a-z0-9][a-z0-9.+-]{0,19}$/;
+const TAG = /^[\p{L}\p{N}][\p{L}\p{N} _.'-]{0,99}$/u;
+const ZONE = /^[A-Za-z0-9][A-Za-z0-9:@_.-]{1,99}$/;
+
+/** Le numéro de page demandé, entre 1 et `max`, ou 1. */
+function page(valeur: unknown, max: number): number | null {
+  if (valeur === undefined) return 1;
+  if (typeof valeur !== "number" || !Number.isInteger(valeur)) return null;
+  return valeur >= 1 && valeur <= max ? valeur : null;
+}
+
+const MOIS = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "Europe/Paris",
+});
+
+/** « 3 décembre 2026 », ou undefined si la date ne se lit pas. */
+export function dateEnFrancais(valeur: unknown): string | undefined {
+  if (typeof valeur !== "string") return undefined;
+  const instant = Date.parse(valeur);
+  return Number.isNaN(instant) ? undefined : MOIS.format(new Date(instant));
+}
+
+const LICENCES: Readonly<Record<string, string>> = Object.freeze({
+  lov2: "Licence Ouverte 2.0",
+  "fr-lo": "Licence Ouverte 1.0",
+  "odc-odbl": "ODbL",
+  "odc-by": "ODC-BY",
+  "odc-pddl": "ODC-PDDL",
+  "cc-by": "CC BY",
+  "cc-by-sa": "CC BY-SA",
+  "cc-zero": "CC0",
+  "other-at": "autre licence (attribution)",
+  "other-open": "autre licence ouverte",
+  "other-pd": "domaine public",
+  notspecified: "licence non précisée",
+});
+
+/** Le nom d'une licence de data.gouv.fr. */
+export function licence(valeur: unknown): string {
+  if (typeof valeur !== "string" || !valeur) return "licence non précisée";
+  return Object.hasOwn(LICENCES, valeur)
+    ? (LICENCES[valeur] as string)
+    : (ligne(valeur, 60) ?? "licence non précisée");
+}
+
+const FREQUENCES: Readonly<Record<string, string>> = Object.freeze({
+  continuous: "en continu",
+  hourly: "toutes les heures",
+  fourTimesADay: "quatre fois par jour",
+  threeTimesADay: "trois fois par jour",
+  semidaily: "deux fois par jour",
+  daily: "quotidienne",
+  fourTimesAWeek: "quatre fois par semaine",
+  threeTimesAWeek: "trois fois par semaine",
+  semiweekly: "deux fois par semaine",
+  weekly: "hebdomadaire",
+  biweekly: "toutes les deux semaines",
+  threeTimesAMonth: "trois fois par mois",
+  semimonthly: "deux fois par mois",
+  monthly: "mensuelle",
+  bimonthly: "tous les deux mois",
+  quarterly: "trimestrielle",
+  threeTimesAYear: "trois fois par an",
+  semiannual: "semestrielle",
+  annual: "annuelle",
+  biennial: "tous les deux ans",
+  triennial: "tous les trois ans",
+  quinquennial: "tous les cinq ans",
+  irregular: "irrégulière",
+  punctual: "ponctuelle",
+  unknown: "inconnue",
+});
+
+/** La fréquence de mise à jour d'un jeu, en français. */
+function frequence(valeur: unknown): string | undefined {
+  if (typeof valeur !== "string" || !valeur) return undefined;
+  return Object.hasOwn(FREQUENCES, valeur)
+    ? FREQUENCES[valeur]
+    : ligne(valeur, 40);
+}
+
+const OCTETS = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+const ENTIER = new Intl.NumberFormat("fr-FR");
+
+function taille(valeur: unknown): string | undefined {
+  if (typeof valeur !== "number" || !Number.isFinite(valeur) || valeur < 0)
+    return undefined;
+  if (valeur < 1_000) return `${valeur} o`;
+  if (valeur < 1_000_000) return `${OCTETS.format(valeur / 1_000)} ko`;
+  if (valeur < 1_000_000_000) return `${OCTETS.format(valeur / 1_000_000)} Mo`;
+  return `${OCTETS.format(valeur / 1_000_000_000)} Go`;
+}
+
+function nombre(valeur: unknown): string {
+  return typeof valeur === "number" && Number.isFinite(valeur)
+    ? ENTIER.format(valeur)
+    : "?";
+}
+
+function objet(valeur: unknown): Record<string, unknown> {
+  return valeur && typeof valeur === "object" && !Array.isArray(valeur)
+    ? (valeur as Record<string, unknown>)
+    : {};
+}
+
+function liste(valeur: unknown): unknown[] {
+  return Array.isArray(valeur) ? valeur : [];
+}
+
+/** Un identifiant rendu par data.gouv.fr, gardé seulement s'il a la forme attendue. */
+function idSur(valeur: unknown, forme: RegExp): string | undefined {
+  return typeof valeur === "string" && forme.test(valeur) ? valeur : undefined;
+}
+
+// --- La référence --------------------------------------------------------------------------------
+
+/** Ce que la référence d'un jeu tire de sa fiche. */
+export type FicheJeu = {
+  id: string;
+  titre: string;
+  producteur: string;
+  licence: string;
+  /** La dernière mise à jour du jeu, en français. */
+  miseAJour?: string;
+  lien: string;
+};
+
+/** Le lien d'un jeu, composé ici sur l'hôte du site, jamais lu dans la réponse. */
+function lienDuJeu(
+  hotes: HotesDonneesOuvertes,
+  slug: unknown,
+  id: string,
+): string {
+  const nom = idSur(slug, SLUG) ?? id;
+  return `${hotes.site}/datasets/${nom}`;
+}
+
+function producteurDe(fiche: Record<string, unknown>): string {
+  return (
+    ligne(objet(fiche.organization).name, 200) ??
+    ligne(
+      [objet(fiche.owner).first_name, objet(fiche.owner).last_name]
+        .filter((part) => typeof part === "string")
+        .join(" "),
+      200,
+    ) ??
+    "producteur non précisé"
+  );
+}
+
+export function ficheDuJeu(
+  corps: unknown,
+  hotes: HotesDonneesOuvertes,
+): FicheJeu | null {
+  const fiche = objet(corps);
+  const id = idSur(fiche.id, ID_JEU);
+  if (!id) return null;
+  const miseAJour = dateEnFrancais(fiche.last_update);
+  return {
+    id,
+    titre: ligne(fiche.title, 300) ?? "jeu sans titre",
+    producteur: producteurDe(fiche),
+    licence: licence(fiche.license),
+    ...(miseAJour ? { miseAJour } : {}),
+    lien: lienDuJeu(hotes, fiche.slug, id),
+  };
+}
+
+/**
+ * La référence à recopier : « Source : « Titre », Producteur, licence, mis à jour le … — lien ».
+ * `fichier` nomme le fichier lu, dont la date remplace alors celle du jeu.
+ */
+export function reference(
+  jeu: FicheJeu,
+  fichier?: { titre?: string; miseAJour?: string },
+): string {
+  const quoi = fichier?.titre
+    ? `« ${jeu.titre} » (fichier « ${fichier.titre} »)`
+    : `« ${jeu.titre} »`;
+  const date = fichier ? fichier.miseAJour : jeu.miseAJour;
+  const quand = date
+    ? `, mis à jour le ${date}`
+    : ", date de mise à jour non précisée";
+  return `Source : ${quoi}, ${jeu.producteur}, ${jeu.licence}${quand} — ${jeu.lien}`;
+}
+
+/** Ce qu'il faut savoir d'un fichier pour l'interroger et le citer. */
+type Fichier = {
+  rid: string;
+  titre?: string;
+  format?: string;
+  miseAJour?: string;
+  tableau: boolean;
+  jeu: FicheJeu;
+};
+
+const FICHES_EN_MEMOIRE_MS = 10 * 60_000;
+const FICHES_MAX = 500;
+const fiches = new Map<string, { quand: number; valeur: Fichier | FicheJeu }>();
+
+/** Pour les tests : oublie les fiches gardées. */
+export function oublierLesFiches(): void {
+  fiches.clear();
+}
+
+function enMemoire<T extends Fichier | FicheJeu>(cle: string): T | undefined {
+  const garde = fiches.get(cle);
+  if (!garde) return undefined;
+  if (Date.now() - garde.quand > FICHES_EN_MEMOIRE_MS) {
+    fiches.delete(cle);
+    return undefined;
+  }
+  return garde.valeur as T;
+}
+
+function garder(cle: string, valeur: Fichier | FicheJeu): void {
+  if (fiches.size >= FICHES_MAX) {
+    const premiere = fiches.keys().next().value;
+    if (premiere !== undefined) fiches.delete(premiere);
+  }
+  fiches.set(cle, { quand: Date.now(), valeur });
+}
+
+/** Si data.gouv.fr a préparé ce fichier pour l'API tabulaire. */
+function estUnTableau(fichier: Record<string, unknown>): boolean {
+  return (
+    typeof objet(fichier.extras)["analysis:parsing:parsing_table"] === "string"
+  );
+}
+
+/** La fiche d'un jeu, par son identifiant : de la mémoire, ou de data.gouv.fr. */
+async function ficheParId(
+  hotes: HotesDonneesOuvertes,
+  id: string,
+  arret: AbortSignal | undefined,
+): Promise<FicheJeu | Lecture> {
+  const cle = `${hotes.site}|jeu|${id}`;
+  const gardee = enMemoire<FicheJeu>(cle);
+  if (gardee) return gardee;
+  const lu = await lireJson(new URL(`/api/2/datasets/${id}/`, hotes.site), {
+    arret,
+  });
+  if (!lu.ok) return lu;
+  const fiche = ficheDuJeu(lu.corps, hotes);
+  if (!fiche) return { ok: false, raison: "La fiche du jeu ne se lit pas." };
+  garder(cle, fiche);
+  return fiche;
+}
+
+function estUneLecture(valeur: unknown): valeur is Lecture {
+  return typeof valeur === "object" && valeur !== null && "ok" in valeur;
+}
+
+/** Un fichier et la fiche de son jeu, pour l'interroger et le citer. */
+async function fichier(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  arret: AbortSignal | undefined,
+): Promise<Fichier | Lecture> {
+  const cle = `${hotes.site}|fichier|${rid}`;
+  const gardee = enMemoire<Fichier>(cle);
+  if (gardee) return gardee;
+  const lu = await lireJson(
+    new URL(`/api/2/datasets/resources/${rid}/`, hotes.site),
+    { arret },
+  );
+  if (!lu.ok)
+    return lu.statut === 404
+      ? {
+          ok: false,
+          raison: `Aucun fichier ${rid} sur data.gouv.fr. Prendre l'identifiant (rid) que get_dataset liste avec les fichiers d'un jeu.`,
+        }
+      : lu;
+  const corps = objet(lu.corps);
+  const ressource = objet(corps.resource);
+  const idDuJeu = idSur(corps.dataset_id, ID_JEU);
+  if (!idDuJeu)
+    return { ok: false, raison: "Le jeu de ce fichier ne se lit pas." };
+  const jeu = await ficheParId(hotes, idDuJeu, arret);
+  if (estUneLecture(jeu)) return jeu;
+  const titre = ligne(ressource.title, 200);
+  const format = ligne(ressource.format, 20);
+  const miseAJour = dateEnFrancais(ressource.last_modified);
+  const lu2: Fichier = {
+    rid,
+    ...(titre ? { titre } : {}),
+    ...(format ? { format } : {}),
+    ...(miseAJour ? { miseAJour } : {}),
+    tableau: estUnTableau(ressource),
+    jeu,
+  };
+  garder(cle, lu2);
+  return lu2;
+}
+
+/** Le refus d'un fichier que l'API tabulaire ne couvre pas, avec son lien. */
+function pasUnTableau(f: Fichier): McpCallResult {
+  return echec(
+    `Le fichier « ${f.titre ?? f.rid} »${f.format ? ` (${f.format})` : ""} ne s'interroge pas comme un tableau : data.gouv.fr ne le couvre pas par son API tabulaire (trop grand, ou pas un tableau : PDF, JSON, ZIP…). Il se consulte sur la page du jeu, ${f.jeu.lien}.`,
+    { dataset: f.jeu.id, resource: f.rid },
+  );
+}
+
+/** Coupe un texte rendu sous le plafond de ce que lit le modèle, en gardant sa référence. */
+function rendu(
+  corps: string[],
+  source: string,
+  identifiers: McpCallResult["identifiers"],
+  coupe = false,
+): McpCallResult {
+  const fin = `\n\n${source}`;
+  let texte = corps.join("\n");
+  let tronque = coupe;
+  const place = MAX_RESULT_CHARS - fin.length - 40;
+  if (texte.length > place) {
+    texte = `${cutAtCodeUnits(texte, place)}\n[…coupé]`;
+    tronque = true;
+  }
+  return {
+    text: `${texte}${fin}`,
+    isError: false,
+    truncated: tronque,
+    ...(identifiers ? { identifiers } : {}),
+  };
+}
+
+// --- Le catalogue (partie 1, §2) ----------------------------------------------------------------
+
+async function chercherJeux(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const mots = motsDeRecherche(args.query);
+  if (mots === null) return echec("Une recherche a besoin de mots à chercher.");
+  if (mots === "trop long")
+    return echec(
+      `La recherche dépasse ${REQUETE_MAX} caractères : rien n'est parti. Chercher par quelques mots, pas par un passage de texte.`,
+    );
+  const producteurs = args.producers ?? "public-service";
+  if (typeof producteurs !== "string" || !(producteurs in PRODUCTEURS))
+    return echec(
+      "producers vaut public-service, local-authority ou all : rien n'est parti.",
+    );
+  const tri = args.sort ?? "relevance";
+  if (typeof tri !== "string" || !(tri in TRIS))
+    return echec(
+      "sort vaut relevance, last_update ou reuses : rien n'est parti.",
+    );
+  const numero = page(args.page, PAGE_MAX);
+  if (numero === null)
+    return echec(`page va de 1 à ${PAGE_MAX} : rien n'est parti.`);
+
+  const adresse = new URL("/api/2/datasets/search/", hotes.site);
+  adresse.searchParams.set("q", mots);
+  const badge = PRODUCTEURS[producteurs as keyof typeof PRODUCTEURS];
+  if (badge) adresse.searchParams.set("organization_badge", badge);
+  const ordre = TRIS[tri as keyof typeof TRIS];
+  if (ordre) adresse.searchParams.set("sort", ordre);
+  for (const [nom, forme, champ] of [
+    ["organization", ID_JEU, "organization"],
+    ["format", FORMAT, "format"],
+    ["tag", TAG, "tag"],
+    ["geozone", ZONE, "geozone"],
+  ] as const) {
+    const valeur = args[nom];
+    if (valeur === undefined) continue;
+    const texte =
+      typeof valeur === "string"
+        ? nom === "format"
+          ? valeur.trim().toLowerCase()
+          : valeur.trim()
+        : "";
+    if (!forme.test(texte))
+      return echec(
+        nom === "organization"
+          ? "organization est l'identifiant d'un producteur (24 caractères), que search_organizations donne : rien n'est parti."
+          : `${nom} ne se lit pas : rien n'est parti.`,
+      );
+    adresse.searchParams.set(champ, texte);
+  }
+  adresse.searchParams.set("page", String(numero));
+  adresse.searchParams.set("page_size", String(PAR_PAGE));
+
+  const lu = await lireJson(adresse, { arret });
+  if (!lu.ok) return echec(lu.raison);
+  const corps = objet(lu.corps);
+  const total = corps.total;
+  const jeux: string[] = [];
+  const lignes: string[] = [];
+  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+    const fiche = ficheDuJeu(brut, hotes);
+    if (!fiche) continue;
+    jeux.push(fiche.id);
+    const nbFichiers = objet(objet(brut).resources).total;
+    lignes.push(
+      `${jeux.length}. « ${fiche.titre} » — ${fiche.producteur} ; ${fiche.licence} ; ${fiche.miseAJour ? `mis à jour le ${fiche.miseAJour}` : "date non précisée"} ; ${typeof nbFichiers === "number" ? `${nbFichiers} fichier${nbFichiers > 1 ? "s" : ""}` : "fichiers non comptés"} ; identifiant ${fiche.id} ; ${fiche.lien}`,
+    );
+  }
+  const quels =
+    producteurs === "all"
+      ? "dans tout le catalogue"
+      : producteurs === "local-authority"
+        ? "parmi les collectivités territoriales"
+        : "parmi les producteurs « service public »";
+  const tete =
+    lignes.length === 0
+      ? `Aucun jeu trouvé ${quels}${numero > 1 ? ` à la page ${numero}` : ""}. Essayer d'autres mots, ou producers=all.`
+      : `${nombre(total)} jeu${total === 1 ? "" : "x"} trouvé${total === 1 ? "" : "s"} ${quels} ; page ${numero}, ${lignes.length} ci-dessous. Les formats des fichiers sont dans get_dataset.`;
+  return rendu(
+    [tete, ...lignes],
+    `Source : catalogue de data.gouv.fr, ${hotes.site}`,
+    { datasets: jeux },
+  );
+}
+
+async function lireJeu(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const nom = typeof args.dataset === "string" ? args.dataset.trim() : "";
+  if (!ID_JEU.test(nom) && !SLUG.test(nom))
+    return echec(
+      "dataset est l'identifiant ou le slug d'un jeu, que search_datasets donne : rien n'est parti.",
+    );
+  const numero = page(args.files_page, 1_000);
+  if (numero === null)
+    return echec("files_page commence à 1 : rien n'est parti.");
+
+  const lu = await lireJson(new URL(`/api/2/datasets/${nom}/`, hotes.site), {
+    arret,
+  });
+  if (!lu.ok)
+    return echec(
+      lu.statut === 404
+        ? `Aucun jeu « ${nom} » sur data.gouv.fr. Prendre l'identifiant que search_datasets donne.`
+        : lu.raison,
+    );
+  const brut = objet(lu.corps);
+  const jeu = ficheDuJeu(brut, hotes);
+  if (!jeu) return echec("La fiche du jeu ne se lit pas.");
+  garder(`${hotes.site}|jeu|${jeu.id}`, jeu);
+
+  const adresse = new URL(`/api/2/datasets/${jeu.id}/resources/`, hotes.site);
+  adresse.searchParams.set("page", String(numero));
+  adresse.searchParams.set("page_size", String(FICHIERS_PAR_PAGE));
+  const lus = await lireJson(adresse, { arret });
+  if (!lus.ok) return echec(lus.raison, { dataset: jeu.id });
+  const ressources = objet(lus.corps);
+
+  const lignes: string[] = [
+    `« ${jeu.titre} »`,
+    `Producteur : ${jeu.producteur}`,
+    `Licence : ${jeu.licence}`,
+  ];
+  const rythme = frequence(brut.frequency);
+  if (rythme) lignes.push(`Fréquence de mise à jour : ${rythme}`);
+  const couverture = objet(brut.temporal_coverage);
+  const debut = dateEnFrancais(couverture.start);
+  const finCouverture = dateEnFrancais(couverture.end);
+  if (debut || finCouverture)
+    lignes.push(`Période couverte : ${debut ?? "?"} – ${finCouverture ?? "?"}`);
+  const granularite = ligne(objet(brut.spatial).granularity, 60);
+  if (granularite) lignes.push(`Granularité géographique : ${granularite}`);
+  lignes.push(
+    `Dernière mise à jour : ${jeu.miseAJour ?? "non précisée"}`,
+    `Identifiant : ${jeu.id}`,
+  );
+  const description = ligne(brut.description, DESCRIPTION_MAX);
+  if (description)
+    lignes.push("", "Description (écrite par le producteur) :", description);
+
+  const totalFichiers = ressources.total;
+  const fichiers = liste(ressources.data);
+  lignes.push(
+    "",
+    fichiers.length === 0
+      ? "Aucun fichier sur cette page."
+      : `Fichiers : ${nombre(totalFichiers)} au total ; page ${numero}, ${fichiers.length} ci-dessous.`,
+  );
+  const rids: string[] = [];
+  for (const f of fichiers) {
+    const r = objet(f);
+    const rid = idSur(r.id, RID);
+    if (!rid) continue;
+    rids.push(rid);
+    const morceaux = [
+      `rid ${rid}`,
+      ligne(r.format, 20) ?? "format non précisé",
+      taille(r.filesize),
+      dateEnFrancais(r.last_modified)
+        ? `modifié le ${dateEnFrancais(r.last_modified)}`
+        : undefined,
+      estUnTableau(r)
+        ? "s'interroge comme un tableau (query_table)"
+        : "pas interrogeable comme un tableau",
+    ].filter(Boolean);
+    lignes.push(
+      `- « ${ligne(r.title, 200) ?? "sans titre"} » : ${morceaux.join(" ; ")}`,
+    );
+  }
+  return rendu(lignes, reference(jeu), { dataset: jeu.id, resources: rids });
+}
+
+const BADGES: Readonly<Record<string, string>> = Object.freeze({
+  "public-service": "service public",
+  "local-authority": "collectivité territoriale",
+  certified: "certifié",
+});
+
+async function chercherProducteurs(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const mots = motsDeRecherche(args.query);
+  if (mots === null)
+    return echec("Une recherche a besoin d'un nom à chercher.");
+  if (mots === "trop long")
+    return echec(
+      `La recherche dépasse ${REQUETE_MAX} caractères : rien n'est parti.`,
+    );
+  const numero = page(args.page, PAGE_MAX);
+  if (numero === null)
+    return echec(`page va de 1 à ${PAGE_MAX} : rien n'est parti.`);
+  const adresse = new URL("/api/2/organizations/search/", hotes.site);
+  adresse.searchParams.set("q", mots);
+  adresse.searchParams.set("page", String(numero));
+  adresse.searchParams.set("page_size", String(PAR_PAGE));
+  const lu = await lireJson(adresse, { arret });
+  if (!lu.ok) return echec(lu.raison);
+  const corps = objet(lu.corps);
+  const ids: string[] = [];
+  const lignes: string[] = [];
+  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+    const o = objet(brut);
+    const id = idSur(o.id, ID_JEU);
+    if (!id) continue;
+    ids.push(id);
+    const sigle = ligne(o.acronym, 30);
+    const badges = liste(o.badges)
+      .map((b) => String(objet(b).kind))
+      .filter((kind) => Object.hasOwn(BADGES, kind))
+      .map((kind) => BADGES[kind]);
+    const lien = `${hotes.site}/organizations/${idSur(o.slug, SLUG) ?? id}`;
+    lignes.push(
+      `${ids.length}. ${ligne(o.name, 200) ?? "sans nom"}${sigle ? ` (${sigle})` : ""}${badges.length ? ` — ${badges.join(", ")}` : ""} ; identifiant ${id} ; ${lien}`,
+    );
+  }
+  const tete =
+    lignes.length === 0
+      ? "Aucun producteur trouvé. Essayer un autre nom, ou son sigle."
+      : `${nombre(corps.total)} producteur${corps.total === 1 ? "" : "s"} trouvé${corps.total === 1 ? "" : "s"} ; page ${numero}. Pour ses jeux : search_datasets avec organization=<identifiant>.`;
+  return rendu(
+    [tete, ...lignes],
+    `Source : catalogue de data.gouv.fr, ${hotes.site}`,
+    { organizations: ids },
+  );
+}
+
+const ACCES: Readonly<Record<string, string>> = Object.freeze({
+  open: "ouverte, sans clé",
+  open_with_account: "ouverte avec une clé gratuite",
+  restricted: "sur habilitation",
+});
+
+/** Une adresse https rendue par le catalogue, affichée seulement, jamais appelée. */
+function adresseAffichee(valeur: unknown): string | undefined {
+  if (typeof valeur !== "string" || valeur.length > 500) return undefined;
+  try {
+    const url = new URL(valeur);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    if (url.username || url.password) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+async function chercherApi(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const mots = motsDeRecherche(args.query);
+  if (mots === null) return echec("Une recherche a besoin de mots à chercher.");
+  if (mots === "trop long")
+    return echec(
+      `La recherche dépasse ${REQUETE_MAX} caractères : rien n'est parti.`,
+    );
+  const numero = page(args.page, PAGE_MAX);
+  if (numero === null)
+    return echec(`page va de 1 à ${PAGE_MAX} : rien n'est parti.`);
+  const adresse = new URL("/api/2/dataservices/search/", hotes.site);
+  adresse.searchParams.set("q", mots);
+  adresse.searchParams.set("page", String(numero));
+  adresse.searchParams.set("page_size", String(PAR_PAGE));
+  const lu = await lireJson(adresse, { arret });
+  if (!lu.ok) return echec(lu.raison);
+  const corps = objet(lu.corps);
+  const ids: string[] = [];
+  const lignes: string[] = [];
+  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+    const a = objet(brut);
+    const id = idSur(a.id, ID_JEU);
+    if (!id) continue;
+    ids.push(id);
+    const acces =
+      typeof a.access_type === "string" && Object.hasOwn(ACCES, a.access_type)
+        ? a.access_type
+        : "";
+    const doc =
+      adresseAffichee(a.technical_documentation_url) ??
+      adresseAffichee(a.machine_documentation_url);
+    const debit = ligne(String(a.rate_limiting ?? "").split("\n")[0], 160);
+    const morceaux = [
+      `accès : ${ACCES[acces] ?? "non précisé"}`,
+      `producteur : ${producteurDe(a)}`,
+      adresseAffichee(a.base_api_url)
+        ? `adresse : ${adresseAffichee(a.base_api_url)}`
+        : undefined,
+      doc ? `documentation : ${doc}` : undefined,
+      debit ? `limite : ${debit}` : undefined,
+      `identifiant ${id}`,
+      `${hotes.site}/dataservices/${idSur(a.slug, SLUG) ?? id}`,
+    ].filter(Boolean);
+    let ligneApi = `${ids.length}. « ${ligne(a.title, 200) ?? "API sans titre"} » — ${morceaux.join(" ; ")}`;
+    if (acces === "restricted") {
+      const demande = adresseAffichee(a.authorization_request_url);
+      ligneApi += `. Escouade ne l'appelle pas : elle demande une habilitation${demande ? `, à demander sur ${demande}` : ""}.`;
+    }
+    lignes.push(ligneApi);
+  }
+  const tete =
+    lignes.length === 0
+      ? "Aucune API trouvée. Essayer d'autres mots."
+      : `${nombre(corps.total)} API trouvée${corps.total === 1 ? "" : "s"} ; page ${numero}. Cette application ne les appelle pas elle-même.`;
+  return rendu(
+    [tete, ...lignes],
+    `Source : catalogue des API de data.gouv.fr, ${hotes.site}/dataservices`,
+    { apis: ids },
+  );
+}
+
+// --- Les tableaux (partie 1, §3) ----------------------------------------------------------------
+
+/** Un nom de colonne recevable dans une adresse de l'API tabulaire. */
+function colonne(valeur: unknown): string | null {
+  if (typeof valeur !== "string") return null;
+  const nom = valeur;
+  if (!nom.trim() || nom.length > 200) return null;
+  // L'API tabulaire décode l'adresse avant de la couper sur `&` et `=`, lit l'opérateur après `__`,
+  // et sépare les colonnes de `columns` par des virgules : aucun de ces signes ne passe.
+  if (/__|[,"&=]/.test(nom)) return null;
+  if (/[\p{Cc}\p{Cf}]/u.test(nom)) return null;
+  return nom;
+}
+
+function valeurSimple(valeur: unknown): string | null {
+  if (typeof valeur === "number" && Number.isFinite(valeur))
+    return String(valeur);
+  if (typeof valeur === "boolean") return String(valeur);
+  if (typeof valeur !== "string") return null;
+  const texte = valeur.replace(/[\p{Cc}]+/gu, " ");
+  // Décodée avant d'être coupée, une valeur qui porte `&` ou `=` ne se lirait pas.
+  return texte.length > VALEUR_MAX || /[&=]/.test(texte) ? null : texte;
+}
+
+type Filtre = { colonne: string; op: Operateur; valeur?: string };
+
+/** Les filtres du modèle, vérifiés, ou la phrase qui dit lequel ne va pas. */
+function filtres(valeur: unknown): Filtre[] | string {
+  if (valeur === undefined) return [];
+  if (!Array.isArray(valeur))
+    return "filters est une liste de { column, op, value }.";
+  if (valeur.length > FILTRES_MAX) return `${FILTRES_MAX} filtres au plus.`;
+  const lus: Filtre[] = [];
+  for (const [i, brut] of valeur.entries()) {
+    const f = objet(brut);
+    const nom = colonne(f.column);
+    if (nom === null)
+      return `Le filtre ${i + 1} : la colonne ne se lit pas (ni « __ », ni virgule, guillemet, & ou =).`;
+    const op = f.op;
+    if (
+      typeof op !== "string" ||
+      !(OPERATEURS as readonly string[]).includes(op)
+    )
+      return `Le filtre ${i + 1} : op vaut ${OPERATEURS.join(", ")}.`;
+    const operateur = op as Operateur;
+    if (SANS_VALEUR.has(operateur)) {
+      lus.push({ colonne: nom, op: operateur });
+      continue;
+    }
+    if (operateur === "in") {
+      const valeurs = Array.isArray(f.value) ? f.value : [f.value];
+      if (valeurs.length === 0 || valeurs.length > VALEURS_IN_MAX)
+        return `Le filtre ${i + 1} : in prend de 1 à ${VALEURS_IN_MAX} valeurs.`;
+      const textes = valeurs.map(valeurSimple);
+      if (textes.some((t) => t === null || t.includes(",")))
+        return `Le filtre ${i + 1} : chaque valeur de in est un texte ou un nombre, sans virgule, & ni =.`;
+      lus.push({ colonne: nom, op: operateur, valeur: textes.join(",") });
+      continue;
+    }
+    const texte = valeurSimple(f.value);
+    if (texte === null)
+      return `Le filtre ${i + 1} : value est un texte (${VALEUR_MAX} caractères au plus, sans & ni =), un nombre ou un booléen. Pour un texte qui en porte, filtrer par contains sur une partie.`;
+    lus.push({ colonne: nom, op: operateur, valeur: texte });
+  }
+  return lus;
+}
+
+/** Un paramètre de l'API tabulaire : `clé=valeur`, ou `clé` seule (un agrégateur, `isnull`). */
+type Parametre = readonly [cle: string, valeur: string | null];
+
+function parametresDesFiltres(lus: Filtre[]): Parametre[] {
+  return lus.map((f) => [
+    `${f.colonne}__${f.op}`,
+    SANS_VALEUR.has(f.op) ? null : (f.valeur ?? ""),
+  ]);
+}
+
+/**
+ * L'adresse des lignes d'un fichier, composée ici. Pas par `URLSearchParams` : un agrégateur s'écrit
+ * sans `=` (`colonne__groupby`), que l'API lit comme un filtre s'il en porte un, et une espace
+ * s'encode en `%20`, pas en `+`.
+ */
+function adresseDesDonnees(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  parametres: Parametre[],
+): URL {
+  const adresse = new URL(`/api/resources/${rid}/data/`, hotes.tabulaire);
+  adresse.search = parametres
+    .map(([cle, valeur]) =>
+      valeur === null
+        ? encodeURIComponent(cle)
+        : `${encodeURIComponent(cle)}=${encodeURIComponent(valeur)}`,
+    )
+    .join("&");
+  return adresse;
+}
+
+/** Une cellule d'un tableau texte : une ligne, bornée, sans barre verticale qui casserait le tableau. */
+function cellule(valeur: unknown): string {
+  if (valeur === null || valeur === undefined) return "";
+  const texte =
+    typeof valeur === "string"
+      ? valeur
+      : typeof valeur === "number" || typeof valeur === "boolean"
+        ? String(valeur)
+        : JSON.stringify(valeur);
+  return (ligne(texte, CELLULE_MAX) ?? "").replace(/\|/g, "\\|");
+}
+
+function tableauTexte(
+  colonnes: string[],
+  lignes: Record<string, unknown>[],
+): string[] {
+  const tete = `| ${colonnes.map(cellule).join(" | ")} |`;
+  const filet = `| ${colonnes.map(() => "---").join(" | ")} |`;
+  return [
+    tete,
+    filet,
+    ...lignes.map(
+      (l) => `| ${colonnes.map((c) => cellule(l[c])).join(" | ")} |`,
+    ),
+  ];
+}
+
+/** Le refus d'une lecture de l'API tabulaire, dit pour ce fichier. */
+function refusTabulaire(
+  lu: Extract<Lecture, { ok: false }>,
+  f: Fichier,
+): McpCallResult {
+  const ids = { dataset: f.jeu.id, resource: f.rid };
+  if (lu.statut === 404) return pasUnTableau(f);
+  if (lu.statut === 400)
+    return echec(
+      "data.gouv.fr a refusé la demande : une colonne n'existe pas, ou un filtre ne va pas avec son type. Lire les noms exacts avec describe_table, puis réessayer.",
+      ids,
+    );
+  return echec(lu.raison, ids);
+}
+
+async function lireTableau(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const rid =
+    typeof args.resource === "string" ? args.resource.trim().toLowerCase() : "";
+  if (!RID.test(rid))
+    return echec(
+      "resource est l'identifiant d'un fichier (rid), que get_dataset liste : rien n'est parti.",
+    );
+  const lus = filtres(args.filters);
+  if (typeof lus === "string") return echec(`${lus} Rien n'est parti.`);
+  let choisies: string[] | undefined;
+  if (args.columns !== undefined) {
+    if (!Array.isArray(args.columns) || args.columns.length > COLONNES_MAX)
+      return echec(
+        `columns est une liste de ${COLONNES_MAX} noms au plus : rien n'est parti.`,
+      );
+    const noms = args.columns.map(colonne);
+    if (noms.some((n) => n === null))
+      return echec(
+        "Une colonne de columns ne se lit pas (ni « __ », ni virgule, guillemet, & ou =) : rien n'est parti.",
+      );
+    choisies = noms as string[];
+  }
+  let tri: { colonne: string; sens: "asc" | "desc" } | undefined;
+  if (args.sort !== undefined) {
+    const s = objet(args.sort);
+    const nom = colonne(s.column);
+    const sens = s.direction ?? "asc";
+    if (nom === null || (sens !== "asc" && sens !== "desc"))
+      return echec(
+        "sort est { column, direction: asc ou desc } : rien n'est parti.",
+      );
+    tri = { colonne: nom, sens };
+  }
+  const numero = page(args.page, Number.MAX_SAFE_INTEGER);
+  if (numero === null) return echec("page commence à 1 : rien n'est parti.");
+
+  const f = await fichier(hotes, rid, arret);
+  if (estUneLecture(f))
+    return f.ok
+      ? echec("Le fichier ne se lit pas.")
+      : echec(f.raison, { resource: rid });
+  if (!f.tableau) return pasUnTableau(f);
+
+  const adresse = adresseDesDonnees(hotes, rid, [
+    ...parametresDesFiltres(lus),
+    ...(choisies?.length ? [["columns", choisies.join(",")] as const] : []),
+    ...(tri ? [[`${tri.colonne}__sort`, tri.sens] as const] : []),
+    ["page", String(numero)],
+    ["page_size", String(LIGNES_PAR_PAGE)],
+  ]);
+  const lu = await lireJson(adresse, { arret });
+  if (!lu.ok) return refusTabulaire(lu, f);
+  const corps = objet(lu.corps);
+  const lignes = liste(corps.data).slice(0, LIGNES_PAR_PAGE).map(objet);
+  const total = objet(corps.meta).total;
+  const colonnes = choisies?.length
+    ? choisies
+    : Object.keys(lignes[0] ?? {}).filter((c) => c !== "__id");
+  const premier = (numero - 1) * LIGNES_PAR_PAGE + 1;
+  const identifiers = {
+    dataset: f.jeu.id,
+    resource: rid,
+    rows: String(lignes.length),
+  };
+  const morceaux =
+    lignes.length === 0
+      ? [
+          `Aucune ligne${lus.length ? " ne répond aux filtres" : ""}${numero > 1 ? ` à la page ${numero}` : ""} (${nombre(total)} au total).`,
+        ]
+      : [
+          `${nombre(total)} ligne${total === 1 ? "" : "s"} ${lus.length ? "répondent aux filtres" : "au total"} ; lignes ${nombre(premier)} à ${nombre(premier + lignes.length - 1)} ci-dessous${typeof total === "number" && premier + lignes.length - 1 < total ? ` (page suivante : page=${numero + 1})` : ""}.`,
+          `Colonnes : ${colonnes.map((c) => ligne(c, 120) ?? "").join(", ")}`,
+          "",
+          ...tableauTexte(colonnes, lignes),
+        ];
+  return rendu(
+    morceaux,
+    reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour }),
+    identifiers,
+  );
+}
+
+async function decrireTableau(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const rid =
+    typeof args.resource === "string" ? args.resource.trim().toLowerCase() : "";
+  if (!RID.test(rid))
+    return echec(
+      "resource est l'identifiant d'un fichier (rid), que get_dataset liste : rien n'est parti.",
+    );
+  const f = await fichier(hotes, rid, arret);
+  if (estUneLecture(f))
+    return f.ok
+      ? echec("Le fichier ne se lit pas.")
+      : echec(f.raison, { resource: rid });
+  if (!f.tableau) return pasUnTableau(f);
+  const lu = await lireJson(
+    new URL(`/api/resources/${rid}/profile/`, hotes.tabulaire),
+    { arret },
+  );
+  if (!lu.ok) return refusTabulaire(lu, f);
+  const profil = objet(objet(lu.corps).profile);
+  const colonnesTypees = objet(profil.columns);
+  const details = objet(profil.profile);
+  const entete = liste(profil.header).filter(
+    (c): c is string => typeof c === "string",
+  );
+  const noms = entete.length ? entete : Object.keys(colonnesTypees);
+  const lignes = [
+    `${nombre(profil.total_lines)} ligne${profil.total_lines === 1 ? "" : "s"} ; ${noms.length} colonne${noms.length > 1 ? "s" : ""}, dans l'ordre :`,
+  ];
+  for (const nom of noms.slice(0, 200)) {
+    const type = objet(colonnesTypees[nom]);
+    const genre =
+      ligne(type.format, 40) ??
+      ligne(type.python_type, 40) ??
+      "type non détecté";
+    const tops = liste(objet(details[nom]).tops)
+      .slice(0, 3)
+      .map((t) => cellule(objet(t).value))
+      .filter(Boolean)
+      .map((v) => `« ${cutAtCodeUnits(v, 60)} »`);
+    lignes.push(
+      `- ${ligne(nom, 200) ?? "?"} (${genre})${tops.length ? ` ; valeurs fréquentes : ${tops.join(", ")}` : ""}`,
+    );
+  }
+  return rendu(
+    lignes,
+    reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour }),
+    {
+      dataset: f.jeu.id,
+      resource: rid,
+    },
+  );
+}
+
+/** Un nombre lu dans une cellule : nombre, ou texte « 1 234,5 ». */
+function enNombre(valeur: unknown): number | null {
+  if (typeof valeur === "number")
+    return Number.isFinite(valeur) ? valeur : null;
+  if (typeof valeur !== "string") return null;
+  const texte = valeur.replace(/[\s  ]/g, "").replace(",", ".");
+  if (!/^[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(texte)) return null;
+  const n = Number(texte);
+  return Number.isFinite(n) ? n : null;
+}
+
+type Groupe = {
+  cle: string;
+  n: number;
+  somme: number;
+  min?: number;
+  max?: number;
+  valeur?: number;
+};
+
+const NOMBRE_RESULTAT = new Intl.NumberFormat("fr-FR", {
+  maximumFractionDigits: 4,
+});
+
+function valeurDuGroupe(g: Groupe, calcul: Calcul): number | undefined {
+  if (g.valeur !== undefined) return g.valeur;
+  switch (calcul) {
+    case "count":
+      return g.n;
+    case "sum":
+      return g.somme;
+    case "avg":
+      return g.n ? g.somme / g.n : undefined;
+    case "min":
+      return g.min;
+    case "max":
+      return g.max;
+  }
+}
+
+const NOMS_DES_CALCULS: Readonly<Record<Calcul, string>> = Object.freeze({
+  count: "nombre de lignes",
+  sum: "somme",
+  avg: "moyenne",
+  min: "minimum",
+  max: "maximum",
+});
+
+async function compterTableau(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const debutDuCalcul = Date.now();
+  const limite = debutDuCalcul + CALCUL_DUREE_MS;
+  const rid =
+    typeof args.resource === "string" ? args.resource.trim().toLowerCase() : "";
+  if (!RID.test(rid))
+    return echec(
+      "resource est l'identifiant d'un fichier (rid), que get_dataset liste : rien n'est parti.",
+    );
+  const operation = args.operation ?? "count";
+  if (
+    typeof operation !== "string" ||
+    !(CALCULS as readonly string[]).includes(operation)
+  )
+    return echec(`operation vaut ${CALCULS.join(", ")} : rien n'est parti.`);
+  const calcul = operation as Calcul;
+  const cible = args.column === undefined ? undefined : colonne(args.column);
+  if (cible === null) return echec("column ne se lit pas : rien n'est parti.");
+  if (calcul !== "count" && !cible)
+    return echec(
+      `${calcul} a besoin de column, la colonne à calculer : rien n'est parti.`,
+    );
+  const groupe =
+    args.group_by === undefined ? undefined : colonne(args.group_by);
+  if (groupe === null)
+    return echec("group_by ne se lit pas : rien n'est parti.");
+  const lus = filtres(args.filters);
+  if (typeof lus === "string") return echec(`${lus} Rien n'est parti.`);
+
+  const f = await fichier(hotes, rid, arret);
+  if (estUneLecture(f))
+    return f.ok
+      ? echec("Le fichier ne se lit pas.")
+      : echec(f.raison, { resource: rid });
+  if (!f.tableau) return pasUnTableau(f);
+  const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
+  const quoi = `${NOMS_DES_CALCULS[calcul]}${cible && calcul !== "count" ? ` de « ${ligne(cible, 120)} »` : ""}${groupe ? ` par « ${ligne(groupe, 120)} »` : ""}${lus.length ? ", après les filtres" : ""}`;
+
+  // Compter sans groupe : le total que l'API rend avec une seule ligne.
+  if (calcul === "count" && !groupe) {
+    const adresse = adresseDesDonnees(hotes, rid, [
+      ...parametresDesFiltres(lus),
+      ["page_size", "1"],
+    ]);
+    const lu = await lireJson(adresse, { arret });
+    if (!lu.ok) return refusTabulaire(lu, f);
+    const total = objet(objet(lu.corps).meta).total;
+    return rendu(
+      [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
+      source,
+      { dataset: f.jeu.id, resource: rid, rows: "1" },
+    );
+  }
+
+  // D'abord, le calcul par data.gouv.fr.
+  const groupes = new Map<string, Groupe>();
+  const nomCalcule = `${cible ?? groupe}__${calcul}`;
+  let pages = 0;
+  let parDataGouv = true;
+  let complet = true;
+  for (let numero = 1; ; numero++) {
+    if (Date.now() >= limite || pages >= CALCUL_LIGNES_MAX / LIGNES_PAR_PAGE) {
+      complet = false;
+      break;
+    }
+    const adresse = adresseDesDonnees(hotes, rid, [
+      ...parametresDesFiltres(lus),
+      ...(groupe ? [[`${groupe}__groupby`, null] as const] : []),
+      [nomCalcule, null],
+      ["page", String(numero)],
+      ["page_size", String(LIGNES_PAR_PAGE)],
+    ]);
+    const lu = await lireJson(adresse, { arret, calcul: true, limite });
+    pages++;
+    if (!lu.ok) {
+      if (lu.agregationRefusee && numero === 1) {
+        parDataGouv = false;
+        break;
+      }
+      if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+      complet = false;
+      break;
+    }
+    const corps = objet(lu.corps);
+    for (const brut of liste(corps.data)) {
+      const l = objet(brut);
+      const cle = groupe ? cellule(l[groupe]) : "";
+      const v = enNombre(l[nomCalcule]);
+      if (v === null) continue;
+      groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
+    }
+    if (!objet(corps.links).next) break;
+  }
+
+  // Sinon, Escouade lit les lignes elle-même, sous ses bornes.
+  let lignesLues = 0;
+  let totalDesLignes: unknown;
+  let ignorees = 0;
+  if (!parDataGouv) {
+    groupes.clear();
+    complet = true;
+    const colonnesLues = [groupe, cible].filter((c): c is string => Boolean(c));
+    for (let numero = 1; ; numero++) {
+      if (Date.now() >= limite || lignesLues >= CALCUL_LIGNES_MAX) {
+        complet = false;
+        break;
+      }
+      const adresse = adresseDesDonnees(hotes, rid, [
+        ...parametresDesFiltres(lus),
+        ...(colonnesLues.length
+          ? [["columns", [...new Set(colonnesLues)].join(",")] as const]
+          : []),
+        ["page", String(numero)],
+        ["page_size", String(LIGNES_PAR_PAGE)],
+      ]);
+      const lu = await lireJson(adresse, { arret, calcul: true, limite });
+      if (!lu.ok) {
+        if (lu.arretee || numero === 1) return refusTabulaire(lu, f);
+        complet = false;
+        break;
+      }
+      const corps = objet(lu.corps);
+      totalDesLignes ??= objet(corps.meta).total;
+      const lignes = liste(corps.data);
+      for (const brut of lignes) {
+        const l = objet(brut);
+        lignesLues++;
+        const cle = groupe ? cellule(l[groupe]) : "";
+        const g = groupes.get(cle) ?? { cle, n: 0, somme: 0 };
+        if (calcul === "count") g.n++;
+        else {
+          const v = enNombre(l[cible ?? ""]);
+          if (v === null) {
+            ignorees++;
+          } else {
+            g.n++;
+            g.somme += v;
+            g.min = g.min === undefined ? v : Math.min(g.min, v);
+            g.max = g.max === undefined ? v : Math.max(g.max, v);
+          }
+        }
+        groupes.set(cle, g);
+      }
+      if (lignes.length < LIGNES_PAR_PAGE || !objet(corps.links).next) break;
+    }
+  }
+
+  const resultats = [...groupes.values()]
+    .map((g) => ({ cle: g.cle, valeur: valeurDuGroupe(g, calcul) }))
+    .filter((r): r is { cle: string; valeur: number } => r.valeur !== undefined)
+    .sort((a, b) => b.valeur - a.valeur);
+  const comment = parDataGouv
+    ? "Calculé par data.gouv.fr."
+    : `Calculé par Escouade sur ${nombre(lignesLues)} ligne${lignesLues > 1 ? "s" : ""} lue${lignesLues > 1 ? "s" : ""}${typeof totalDesLignes === "number" ? ` sur ${nombre(totalDesLignes)}` : ""}${ignorees ? ` ; ${nombre(ignorees)} valeur${ignorees > 1 ? "s" : ""} non numérique${ignorees > 1 ? "s" : ""} laissée${ignorees > 1 ? "s" : ""} de côté` : ""}.`;
+  const partiel = complet
+    ? []
+    : [
+        `Résultat PARTIEL : le calcul s'est arrêté avant la fin (${parDataGouv ? `${pages} pages de résultats lues` : `${nombre(lignesLues)} lignes lues`}, bornes de ${nombre(CALCUL_LIGNES_MAX)} lignes et de ${CALCUL_DUREE_MS / 1_000} s, ${CALCULS_PAR_SECONDE} requêtes par seconde). Ajouter un filtre pour un résultat complet.`,
+      ];
+  const identifiers = {
+    dataset: f.jeu.id,
+    resource: rid,
+    rows: String(parDataGouv ? resultats.length : lignesLues),
+  };
+  if (!groupe) {
+    const seul = resultats[0];
+    return rendu(
+      [
+        seul === undefined
+          ? `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : aucune valeur.`
+          : `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${NOMBRE_RESULTAT.format(seul.valeur)}.`,
+        comment,
+        ...partiel,
+      ],
+      source,
+      identifiers,
+    );
+  }
+  const montres = resultats.slice(0, LIGNES_PAR_PAGE);
+  return rendu(
+    [
+      `${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(resultats.length)} groupe${resultats.length > 1 ? "s" : ""}${resultats.length > montres.length ? `, les ${montres.length} plus grands ci-dessous` : ""}.`,
+      comment,
+      ...partiel,
+      "",
+      `| ${cellule(groupe)} | ${NOMS_DES_CALCULS[calcul]} |`,
+      "| --- | --- |",
+      ...montres.map(
+        (r) => `| ${r.cle || "(vide)"} | ${NOMBRE_RESULTAT.format(r.valeur)} |`,
+      ),
+    ],
+    source,
+    identifiers,
+  );
+}
+
+// --- L'appel ------------------------------------------------------------------------------------
+
+type Connection = {
+  url: string;
+  /** L'arrêt du tour (`arret-des-appels.ts`). */
+  signal?: AbortSignal;
+};
+
+const OUTILS: Readonly<
+  Record<
+    string,
+    (
+      hotes: HotesDonneesOuvertes,
+      args: Record<string, unknown>,
+      arret: AbortSignal | undefined,
+    ) => Promise<McpCallResult>
+  >
+> = Object.freeze({
+  [OUTILS_DONNEES_OUVERTES.chercherJeux]: chercherJeux,
+  [OUTILS_DONNEES_OUVERTES.lireJeu]: lireJeu,
+  [OUTILS_DONNEES_OUVERTES.chercherProducteurs]: chercherProducteurs,
+  [OUTILS_DONNEES_OUVERTES.chercherApi]: chercherApi,
+  [OUTILS_DONNEES_OUVERTES.lireTableau]: lireTableau,
+  [OUTILS_DONNEES_OUVERTES.decrireTableau]: decrireTableau,
+  [OUTILS_DONNEES_OUVERTES.compterTableau]: compterTableau,
+});
+
+/**
+ * Un appel d'outil.
+ *
+ * De `connection`, seul l'arrêt du tour est lu : ni son adresse (`builtin://donnees-ouvertes`, jamais
+ * composée), ni la personne, le collègue IA ou la conversation (rien de tout cela ne part). Le droit
+ * d'appeler a été décidé avant ce module, comme pour tout connecteur ; l'ouverture par l'exploitant
+ * (`OPENBOT_PUBLIC_SOURCES`) aussi, par `closedEntryRefusal`.
+ */
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  const outil = Object.hasOwn(OUTILS, toolName) ? OUTILS[toolName] : undefined;
+  if (!outil) return echec(`Données ouvertes n'a pas d'outil ${toolName}.`);
+  const hotes = hotesDonneesOuvertes();
+  return await avecArret(connection.signal, FOURNISSEUR, true, () =>
+    outil(hotes, args ?? {}, connection.signal),
+  );
+}
