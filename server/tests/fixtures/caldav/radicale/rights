@@ -13,6 +13,11 @@ user: alice
 collection: alice/service(/.*)?
 permissions: r
 
+[collegue-disponibilites]
+user: alice
+collection: alice/collegue(/.*)?
+permissions: f
+
 [principal]
 user: .+
 collection: {user}

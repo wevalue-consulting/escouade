@@ -17,7 +17,11 @@ export function isAgendaEvent(toolRef: string | undefined): boolean {
   return toolRef === AGENDA_REMINDER || toolRef === AGENDA_INVITATION;
 }
 
-/** L'ordre de #1087 : l'agenda, l'objet, les invités, le début puis la fin, le lieu, le texte. */
+/**
+ * L'ordre de #1087 : l'agenda, l'objet, les invités, le début puis la fin, le lieu, le texte. Puis
+ * les agendas en disponibilités seules où le chevauchement a aussi été cherché (#1330), et l'accord
+ * pour un chevauchement.
+ */
 const fields = new Map([
   ["calendar", "Agenda"],
   ["title", "Objet"],
@@ -26,6 +30,7 @@ const fields = new Map([
   ["end", "Fin"],
   ["location", "Lieu"],
   ["description", "Description"],
+  ["checkCalendars", "Disponibilités aussi consultées"],
   ["overlapAccepted", "Chevauchement accepté"],
 ]);
 
@@ -34,7 +39,7 @@ function fieldText(key: string, value: unknown): string {
     return key === "start" || key === "end" ? eventTime(value) : value;
   if (typeof value === "boolean") return value ? "Oui" : "Non";
   if (
-    key === "attendees" &&
+    (key === "attendees" || key === "checkCalendars") &&
     Array.isArray(value) &&
     value.every((guest) => typeof guest === "string" && guest.trim())
   )
