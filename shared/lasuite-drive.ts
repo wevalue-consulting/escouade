@@ -26,6 +26,9 @@ export const REFUS_DEPOT = {
     "Un élément porte déjà ce nom dans le dossier. Aucun fichier déposé. Vérifiez la version existante et choisissez un autre nom si vous souhaitez une nouvelle copie.",
   recuInaccessible:
     "Impossible de vérifier à nouveau la destination de cette demande. Vérifiez le dépôt précédent dans Fichiers avant toute nouvelle demande.",
+  /** #1080. Un dépôt réservé à des personnes précises, dans un dossier : qui le lira n'est pas vérifiable. */
+  diffusionRestreinte:
+    "Ce fichier est réservé à des personnes précises, mais qui pourra le lire dans ce dossier ne peut pas être vérifié. Aucun fichier déposé. Faites vérifier le partage du dossier dans Fichiers, puis dites au collègue IA qu'il est vérifié. Vous pouvez aussi demander un dépôt au premier niveau et partager le fichier vous-même.",
 } as const;
 
 /**

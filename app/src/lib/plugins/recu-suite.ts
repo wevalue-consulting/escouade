@@ -37,6 +37,8 @@ const refusEnAnglais = {
     "An item with this name already exists in the folder. No file was uploaded. Check the existing version and choose another name if you want a new copy.",
   [REFUS_DEPOT.recuInaccessible]:
     "The destination could not be verified again. Check the previous upload in Files before trying again.",
+  [REFUS_DEPOT.diffusionRestreinte]:
+    "This file is meant for specific people only, but who will be able to read it in this folder cannot be checked. No file was uploaded. Have the folder's sharing checked in Files, then tell the Bot it has been checked. You can also ask for an upload at the top level and share the file yourself.",
 };
 
 /** #1057. Comparer la réponse entière, avant de déballer le contenu d'un fichier. */

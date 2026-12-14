@@ -1310,7 +1310,11 @@ test("#1057, le fil distingue les refus de dépôt d'une copie précédente à v
       )),
     ),
   );
-  expect(view.getAllByText("Dépôt impossible")).toHaveLength(20);
+  // #1080 : compté sur les motifs, pour qu'un motif ajouté soit vérifié comme les autres.
+  expect(motifs).toContain(REFUS_DEPOT.diffusionRestreinte);
+  expect(view.getAllByText("Dépôt impossible")).toHaveLength(
+    4 * (motifs.length - 1),
+  );
   expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(4);
   for (const motif of motifs) {
     const lignes = view.getAllByText(motif);
