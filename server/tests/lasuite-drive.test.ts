@@ -14,6 +14,7 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
+  accountOf,
   callTool,
   contentUrlAdmitted,
   listTools,
@@ -224,6 +225,45 @@ afterAll(() => {
   for (const sent of fake.storageRequests) {
     expect(sent.headers.authorization).toBeUndefined();
   }
+});
+
+/**
+ * #1415 : le compte de la personne, lu au retour d'un consentement. Fichiers refuse (401) le jeton
+ * d'une personne qu'il ne connaît pas encore : il ne crée son compte qu'à sa première visite.
+ */
+describe("le compte de la personne (#74, #1415)", () => {
+  test("une personne que Fichiers connaît : son adresse", async () => {
+    expect(await accountOf(alice(), ENVIRONMENT)).toEqual([
+      "alice@ministere.test",
+    ]);
+  });
+
+  test("un jeton que Fichiers refuse : la personne lui est inconnue", async () => {
+    expect(
+      await accountOf(
+        { url: fake.driveApiUrl, token: "jeton-inconnu", actorId: "alice" },
+        ENVIRONMENT,
+      ),
+    ).toBe("unknown_to_vendor");
+  });
+
+  test("un autre refus, ou le 401 qui demande une session du navigateur (#355), ne le dit pas", async () => {
+    try {
+      for (const refusal of [
+        { status: 403, body: { type: "client_error", errors: [] } },
+        { status: 500, body: {} },
+        {
+          status: 401,
+          body: { error: "the authentication session has expired" },
+        },
+      ]) {
+        fake.refuseWith(refusal);
+        expect(await accountOf(alice(), ENVIRONMENT)).toBeNull();
+      }
+    } finally {
+      fake.refuseWith(null);
+    }
+  });
 });
 
 describe("la liste des outils", () => {
@@ -1280,7 +1320,7 @@ describe("déposer un fichier", () => {
 
   test("uploadFileName : extensions de texte seulement, barres remplacées, contrôles retirés", () => {
     expect(uploadFileName("a/b\\c.MD")).toBe("a-b-c.MD");
-    expect(uploadFileName("note\u0000‮.txt")).toBe("note .txt");
+    expect(uploadFileName("note\u0000�.txt")).toBe("note .txt");
     expect(uploadFileName("tableau.csv")).toBe("tableau.csv");
     for (const bad of ["x.pdf", "x.docx", "x.html", "x", "", 42, ".txt"]) {
       expect(uploadFileName(bad)).toBeNull();
@@ -1303,12 +1343,12 @@ describe("déposer un fichier", () => {
     // Le piège est armé : un remplissage hangul fait un nom qui s'affiche « rapport.md », et une
     // suite de sélecteurs de variante y porte un message.
     const cache = cacheDans(0xe0100, "budget 2027");
-    expect(avant("rapportㅤ.md")).toBe("rapportㅤ.md");
+    expect(avant("rapport�.md")).toBe("rapport�.md");
     expect(avant(`notes${cache}.md`)).toBe(`notes${cache}.md`);
-    expect(uploadFileName("rapportㅤ.md")).toBe("rapport.md");
+    expect(uploadFileName("rapport�.md")).toBe("rapport.md");
     expect(uploadFileName(`notes${cache}.md`)).toBe("notes.md");
     expect(uploadFileName("note͏ᅟ᠋.txt")).toBe("note.txt");
-    expect(uploadFileName("ㅤ.md")).toBeNull();
+    expect(uploadFileName("�.md")).toBeNull();
     // Sur tout Unicode, seuls les ignorables par défaut qui ne sont pas des caractères de format
     // changent : ceux que la règle d'avant gardait.
     expect(

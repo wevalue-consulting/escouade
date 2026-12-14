@@ -22,7 +22,11 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
-import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
+import {
+  SuiteFirstConnection,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { GrantList } from "@/components/plugins/grant-list";
 import { RoutinesConnectionPage } from "@/components/routines/routines-connection-page";
 import { Button } from "@/components/ui/button";
@@ -670,7 +674,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     );
   }
 
-  const firstDocsConnection = enabled && !connection && key === "lasuite-docs";
+  // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
+  const firstSuiteVisit = enabled && !connection ? suiteFirstVisit(key) : null;
   return (
     <PageShell
       backButton={back}
@@ -711,14 +716,15 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageSection>
         <PageRows className="mt-0">
           <Item size="sm">
-            <ItemContent
-              className={firstDocsConnection ? "basis-60" : undefined}
-            >
+            <ItemContent className={firstSuiteVisit ? "basis-60" : undefined}>
               {/* Not "Connect your account": the row is also the connected state, and a title has to
                   read for both. */}
               <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-              {firstDocsConnection ? (
-                <DocsFirstConnection origin={entry.docsOrigin} />
+              {firstSuiteVisit ? (
+                <SuiteFirstConnection
+                  app={firstSuiteVisit}
+                  origin={suiteOrigin(firstSuiteVisit, entry)}
+                />
               ) : (
                 <ItemDescription>
                   {!enabled
@@ -738,9 +744,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                 </ItemDescription>
               )}
             </ItemContent>
-            <ItemActions
-              className={firstDocsConnection ? "ml-auto" : undefined}
-            >
+            <ItemActions className={firstSuiteVisit ? "ml-auto" : undefined}>
               {connection ? (
                 /*
                  * A state and a menu, not a switch. Connected is a fact about a grant that lives at

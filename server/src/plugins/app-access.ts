@@ -144,6 +144,8 @@ export type AppProvider = BrokerProvider | "catalogue" | "custom";
 export type AppAccess = {
   /** Origine de navigation de Docs, si configurée. */
   docsOrigin?: string;
+  /** #1415 : origine de navigation de Fichiers, si configurée. */
+  driveOrigin?: string;
   /** The server id the app has, or the one enabling it would mint. What a request names. */
   key: string;
   /**

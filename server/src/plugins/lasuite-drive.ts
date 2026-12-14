@@ -65,6 +65,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import type { AccountOfAnswer } from "./transport";
 import {
   MAX_START_LINE,
   readLines,
@@ -497,13 +498,22 @@ async function drive(
  * Escouade (#74) : l'adresse du compte Fichiers auquel ce jeton appartient (`GET users/me/`, action
  * `get_me`, ouverte par défaut), ou null quand Fichiers ne la dit pas. Lue au retour d'un
  * consentement, avant de ranger le jeton, comme pour Docs.
+ *
+ * Escouade (#1415) : un 401 rend `unknown_to_vendor`. Le jeton vient d'être délivré à la personne par
+ * le fournisseur d'identité de Fichiers ; Fichiers le refuse quand il ne connaît pas encore cette
+ * personne, qui ne l'a jamais ouvert (`refusalFor` lit le 401 de la même façon). La personne lit
+ * alors d'ouvrir Fichiers une fois, puis de reconnecter. Le 401 qui demande une session du
+ * navigateur (#355) n'en est pas : la personne est connue.
  */
 export async function accountOf(
   connection: Connection,
   environment: Environment = process.env,
-): Promise<readonly string[] | null> {
+): Promise<AccountOfAnswer> {
   const answer = await drive(connection, environment, "GET", "/users/me/");
-  if (!answer.ok) return null;
+  if (!answer.ok)
+    return answer.status === 401 && !answer.browserSessionOnly
+      ? "unknown_to_vendor"
+      : null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }

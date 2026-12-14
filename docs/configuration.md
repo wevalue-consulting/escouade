@@ -760,8 +760,13 @@ pas lire le contenu.
 Quatre comportements de Fichiers à connaître :
 
 - **Une personne doit s'être connectée une fois à Fichiers** avant que son collègue IA puisse
-  l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, la connexion de Fichiers
-  est refusée dès le retour du consentement (`mcp.account_refused`, `account_unknown`).
+  l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, Fichiers répond 401 à
+  `users/me/`, et la connexion de Fichiers est refusée dès le retour du consentement
+  (`mcp.account_refused`, `account_unknown`, sans révocation). La personne revient sur **Connexions**
+  (`?connected=first-visit-lasuite-drive`), où elle lit d'ouvrir Fichiers une fois avec son compte de
+  travail, puis de le connecter de nouveau, avec le lien **Ouvrir Fichiers** vers l'origine de
+  `LASUITE_DRIVE_URL`. Ses écrans de connexion donnent la même aide avant (#1415). Un autre refus
+  de Fichiers, ou une panne, garde l'échec ordinaire.
 - **Un fichier déposé est analysé avant d'être servi** (antivirus de Fichiers) : tant que l'analyse
   dure, il est listé mais pas lisible.
 - **Un dépôt interrompu laisse un élément inachevé** (`pending`), que Fichiers ne liste pas et que
