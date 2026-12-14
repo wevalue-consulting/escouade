@@ -1246,6 +1246,93 @@ test("une seule transcription confirmée sur la demande ouvre des raccourcis en 
   client.clear();
 });
 
+test("#1315, rechercher deux citations sans horaire au clavier puis raccourcir la seconde", async () => {
+  const client = new QueryClient();
+  const brouillon =
+    '« Décision reportée. » puis "L\u2019essai continue demain." et « https://exemple.fr »';
+  envoyer = () => reponse(vtt, VTT_MIME);
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={{ id, type: VTT_MIME }}
+        nom="Atlas.vtt"
+        reponse={brouillon}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  const ouvrir = vue.getByRole("button", { name: "Rechercher dans Atlas.vtt" });
+  ouvrir.focus();
+  expect(vue.queryByRole("button", { name: /Décision reportée/ })).toBeNull();
+  await user.keyboard("{Enter}");
+  await vue.findByText("3 passages");
+  const zone = vue.getByRole("region", { name: "Réponse du collègue" });
+  expect(zone.textContent).toBe(brouillon);
+  expect(zone.querySelector("a")).toBeNull();
+  const boutons = within(zone).getAllByRole("button");
+  expect(boutons).toHaveLength(2);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      vue.getByLabelText("Citation ou extrait"),
+    ),
+  );
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(boutons[1]);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(boutons[0]);
+  zone.scrollTop = 42;
+  await user.keyboard("{Enter}");
+  await vue.findByText(/2 passages possibles/);
+  expect(document.activeElement).toBe(boutons[0]);
+  expect(zone.scrollTop).toBe(42);
+  expect(vue.getByDisplayValue("Décision reportée.")).toBeTruthy();
+  await user.tab();
+  await user.keyboard(" ");
+  await vue.findByText(/Citation introuvable/);
+  const champ = vue.getByDisplayValue("L\u2019essai continue demain.");
+  await user.clear(champ);
+  await user.type(champ, "L\u2019essai continue{Enter}");
+  await vue.findByText("Un passage retrouvé");
+  expect(vue.getByText(/^00:00:12\.000 –/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(ouvrir));
+  expect(appels.map((a) => [a.url, a.init?.method])).toEqual(
+    Array(4).fill([url, "GET"]),
+  );
+  client.clear();
+});
+
+test("#1315, une citation SRT remplace l'heure ouverte et revérifie l'accès même au second clic", async () => {
+  envoyer = () => reponse();
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={source}
+        nom="Accueil.srt"
+        reponse="Le comité à 00:04. Puis « Je préparerai la note »."
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(vue.getByRole("button", { name: /^Relire à 00:04/ }));
+  await vue.findByText(/Le comité retient/);
+  const citation = vue.getByRole("button", {
+    name: "Rechercher « Je préparerai la note » dans la transcription",
+  });
+  fireEvent.click(citation);
+  await vue.findByText("Participant 2");
+  expect(
+    (vue.getByLabelText("Début du passage") as HTMLInputElement).value,
+  ).toBe("");
+  expect(vue.queryByText(/Le début indiqué/)).toBeNull();
+  envoyer = () => reponse("", SRT_MIME, 404);
+  fireEvent.click(citation);
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByText("Participant 2")).toBeNull();
+  expect(appels).toHaveLength(3);
+  client.clear();
+});
+
 test("sans repère dans la réponse, on peut chercher des mots au clavier sans remonter à la pièce", async () => {
   const client = new QueryClient();
   envoyer = () => reponse(vtt, VTT_MIME);
