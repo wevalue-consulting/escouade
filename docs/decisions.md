@@ -13,8 +13,9 @@ pas, ce qui passe en tête du Project, un gel, la fermeture de cartes en nombre,
   décide pas : elle propose, et peut inscrire la décision d'une personne en citant sa source
   (message, réunion, QCM). Les autres contributeurs proposent, par une issue.
 - **Quand elle vaut.** Une décision vaut quand elle est écrite ici, sur `main`. La plus récente
-  l'emporte : son entrée dit ce qu'elle remplace, et la PR qui l'ajoute mentionne les autres
-  décideurs.
+  l'emporte : son entrée dit ce qu'elle remplace, et les autres décideurs en
+  sont prévenus : demandés en relecture de la PR qui l'ajoute, cités avec @, ou par un message.
+  Les 48 heures courent de là.
 - **Contester.** Sous 48 heures, par un commentaire sur la PR qui l'a ajoutée, ou par une PR qui
   passe son état à « contestée » avec la raison. Sans accord 48 heures plus tard, un appel de quinze
   minutes tranche ; à défaut, la décision précédente revient. Une contestation qui touche la sécurité
@@ -41,7 +42,7 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Qui** : proposée par Félix, à arbitrer avec Yacine · **Source** : séance de questions du 14 décembre 2026 (question 6 du troisième tour)
 - **Décision** : proposition : pas d'homologation (#12), pas de cloisonnement au-delà de l'existant, pas de travail sur les specs 24 à 26, ni sur le bac à sable public, ni sur les têtes vivantes, et les cartes du palier D en « Plus tard ». Les failles du palier A passent toujours.
 - **Pourquoi** : garder le temps des sessions pour les besoins à l'horizon « Maintenant » (D5).
-- **Remplace** : « Rien n'est gelé » (cap du 7 décembre 2026).
+- **Remplace** : « Rien n'est gelé » (cap du 7 décembre 2026, consigne privée de la session de pilotage).
 - **État** : à arbitrer
 
 ## Décisions
@@ -62,9 +63,9 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 
 ### 2026-12-14 · D3 · Le cap en cinq lignes
 - **Qui** : Félix · **Source** : séance de questions du 14 décembre 2026 (troisième tour, question 3)
-- **Décision** : `docs/cap.md`, « En cinq lignes ». L'agent public reste la cible ; avant le premier client, les premiers utilisateurs sont les Valuers, pour leur propre travail.
-- **Pourquoi** : le produit se construisait plus vite qu'il n'était utilisé ; les premiers retours réels (11 décembre) le trouvaient « très tech ».
-- **Remplace** : « l'utilisateur visé est l'agent du client ; le Valuer installe et accompagne » (cap du 7 décembre 2026), pour les premiers utilisateurs seulement.
+- **Décision** : `docs/cap.md`, « En cinq lignes ». L'agent public reste la cible ; pour commencer, les premiers utilisateurs sont les Valuers, pour leur propre travail.
+- **Pourquoi** : le produit se construisait plus vite qu'il n'était utilisé ; une preuve par de vraies personnes, sur leur propre travail, dit mieux ce qui sert.
+- **Remplace** : « l'utilisateur visé est l'agent du client ; le Valuer installe et accompagne » (cap du 7 décembre 2026, consigne privée de la session de pilotage), pour les premiers utilisateurs seulement.
 - **État** : en vigueur
 
 ### 2026-12-14 · D4 · L'indicateur : des parcours réussis sans aide
@@ -105,7 +106,7 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 ### 2026-12-14 · D9 · Des comptes de test avant un service de l'État réel
 - **Qui** : Félix · **Source** : QCM de Félix du 14 décembre 2026, question 4 (#1043)
 - **Décision** : les parcours s'éprouvent d'abord sur des comptes de test (ProConnect en intégration, La Suite numérique de test), pas encore dans un service de l'État réel.
-- **Pourquoi** : aucun client n'est encore en vue.
+- **Pourquoi** : des comptes de test se recréent à volonté et ne touchent aucune donnée réelle.
 - **Remplace** : rien.
 - **État** : en vigueur
 
@@ -118,7 +119,7 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 
 ### 2026-12-14 · D11 · Les besoins de départ
 - **Qui** : Félix · **Source** : séance de questions du 14 décembre 2026 (quatrième tour, question 2)
-- **Décision** : treize besoins. À l'horizon « Maintenant » : « Après la réunion » (#1052), « Traitement par lot » (#1059), « Un décideur public comprend en cinq minutes ce que fait Escouade » (#1348). À l'horizon « Ensuite » : « Avant la réunion » (#1053), « Conversion » (#1056), « Gardien de l'information » (#1057), « Coordination » (#1058), « Veille » (#1060), « L'agent démarre sans aide » (#1349), « L'agent se connecte avec son compte de l'État » (#1350), « Le RSSI accepte la mise en service » (#1351), « L'exploitant ouvre une instance en une semaine » (#1352), « Les données d'un service restent dans son service » (#1353). #1043 est fermée : ses parcours sont devenus des besoins.
+- **Décision** : treize besoins. À l'horizon « Maintenant » : « Après la réunion » (#1052), « Traitement par lot » (#1059), « Un décideur public comprend en cinq minutes ce que fait Escouade » (#1348). À l'horizon « Ensuite » : « Avant la réunion » (#1053), « Conversion » (#1056), « Gardien de l'information » (#1057), « Coordination » (#1058), « Veille » (#1060), « L'agent démarre sans aide » (#1349), « L'agent se connecte avec son compte de l'État » (#1350), « Le RSSI accepte la mise en service » (#1351), « L'exploitant ouvre une instance en une semaine » (#1352), « Les données d'un service restent dans son service » (#1353). #1043 est fermée : ses parcours sont devenus des besoins. Le bac à sable public (#1355) sert « L'agent démarre sans aide » (#1349) : il vient après les paris.
 - **Pourquoi** : partir des personnes qui se servent d'Escouade, et de celles qui décident de sa mise en service.
 - **Remplace** : #1043, « réussir sept parcours métier ».
 - **État** : en vigueur

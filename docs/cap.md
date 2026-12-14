@@ -11,7 +11,7 @@ Cap posé le 14 décembre 2026 (décisions D1 à D11 du journal).
 
 ## En cinq lignes
 
-1. **Pour qui.** L'agent public. Avant le premier client, les premiers utilisateurs sont les Valuers,
+1. **Pour qui.** L'agent public. Pour commencer, les premiers utilisateurs sont les Valuers,
    sur la première instance, pour leur propre travail.
 2. **Le problème.** Relier réunions, documents et tableaux se fait à la main. Les IA grand public
    n'ont ni le droit ni l'accès pour le faire dans les outils de l'État.
@@ -41,7 +41,7 @@ Un **pari** est un besoin à l'horizon « Maintenant ». Il y en a trois :
 | Besoin | Preuve attendue |
 |---|---|
 | #1052 · Après la réunion | Trois personnes réussissent sans aide, sur leurs propres réunions, le parcours qui va de la transcription au compte rendu déposé, au courriel validé et aux échéances. |
-| #1059 · Traitement par lot | Un essai sur des documents réels, en mission : vingt fichiers modifiés, copies contrôlées, originaux intacts. |
+| #1059 · Traitement par lot | Un essai sur des documents réels : vingt fichiers modifiés, copies contrôlées, originaux intacts. |
 | #1348 · Un décideur public comprend en cinq minutes ce que fait Escouade | Un scénario de cinq minutes, rejouable, sur un modèle souverain : les données ouvertes de l'État, la sortie de réunion, et un accueil réduit à l'Assistant général et à deux ou trois collègues IA nommés. |
 
 À l'horizon « Ensuite » : avant la réunion (#1053), conversion (#1056), gardien de l'information
