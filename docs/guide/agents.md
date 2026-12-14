@@ -758,7 +758,8 @@ mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinatai
 exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
 Dans **Réponse du collègue**, sélectionnez une citation soulignée pour retrouver ses mots
-dans la transcription, même sans horaire. Au clavier, utilisez Tab puis Entrée. Si vous ne
+dans la transcription, même sans horaire. Depuis le champ de recherche, Maj+Tab revient
+à la dernière citation. Appuyez sur Entrée ou Espace pour la rechercher. Si vous ne
 trouvez pas la phrase, raccourcissez-la dans **Citation ou extrait** et relancez la recherche.
 Vérifiez qui parle et ce qui a été décidé avant de reprendre le passage.
 
