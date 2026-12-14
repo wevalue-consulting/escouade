@@ -210,11 +210,18 @@ export function repere(valeur: string) {
 const horaire =
   /(?<![\d:])(?:\d{1,6}:)?\d{1,2}:\d{2}(?:[.,]\d{2,3})?(?![\d:]|[.,]\d)/u
     .source;
-const citationAvant = /«([^«»\r\n]+)»\*{0,2}[\p{Zs}\t]*(?:[-–—][\p{Zs}\t]*)?/u
-  .source;
-const intervalle = /[\p{Zs}\t]*[-–—à][\p{Zs}\t]*/u.source;
+const intervalle = /[\p{Zs}\t]*(?:-->|[-–—à])[\p{Zs}\t]*/u.source;
+const finFacultative = `(?:${intervalle}${horaire})?`;
+const citationAvant = /(«[^«»\r\n]+»|"[^"\r\n]+")\*{0,2}[\p{Zs}\t]*/u.source;
+const avantFermeture = String.raw`${horaire}${finFacultative}\)`;
+const plage = `${horaire}${intervalle}${horaire}`;
+const memeLigne = String.raw`\((?=${avantFermeture})|(?:[-–—→][\p{Zs}\t]*)?(?=${plage})`;
+// #1311. Sur la ligne suivante, le repère doit être seul. S'il ouvre une
+// nouvelle intervention, ne pas lui attribuer les mots de la précédente.
+const finDeLigne = /[\p{Zs}\t*.,;:!?…]*(?:\r?\n|$)/u.source;
+const ligneSuivante = String.raw`\r?\n[\p{Zs}\t]*\*{0,2}(?:\((?=${avantFermeture}${finDeLigne})|→[\p{Zs}\t]*(?=${plage}${finDeLigne}))`;
 const reperesDuTexte = new RegExp(
-  String.raw`https?:\/\/[^\s)]+|(?:${citationAvant})?(${horaire})${intervalle}${horaire}|${horaire}`,
+  String.raw`https?:\/\/[^\s)]+|(?:${citationAvant}(?:${memeLigne}|${ligneSuivante}))?(${horaire})${finFacultative}`,
   "dgiu",
 );
 
@@ -228,10 +235,9 @@ export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
   const resultats: CitationDuBrouillon[] = [];
   const vus = new Set<string>();
   for (const occurrence of texte.matchAll(reperesDuTexte)) {
-    const [valeur, extrait, plage] = occurrence;
-    const debut = plage ?? valeur;
-    if (!repere(debut)) continue;
-    const citation = extrait?.trim();
+    const [, extrait, debut] = occurrence;
+    if (!debut || !repere(debut)) continue;
+    const citation = extrait?.slice(1, -1).trim();
     const cle = `${debut}|${citation ?? ""}`;
     if (vus.has(cle)) continue;
     vus.add(cle);
