@@ -23,7 +23,9 @@ d'Administration > Fournisseurs, montrent pour chaque modèle :
   fixée par la configuration (#1422). Dans « Modèles autorisés », il porte le préfixe du point
   d'accès (`openai/zai-glm-5-4`) : `openai/` dit que le fournisseur répond comme l'API d'OpenAI, pas
   que le modèle vient d'OpenAI. La section « Utilisation » d'Administration > Fournisseurs compte, exécution
-  par exécution, le nom tel que la liste l'écrit, avec ce préfixe, et le montre sous le nom propre.
+  par exécution, le modèle d'un collègue IA intégré sous le nom tel que la liste l'écrit, avec ce
+  préfixe, et celui d'un collègue IA distant sous le nom que sa réponse donne. Elle montre ce nom
+  sous le nom propre.
 
 Un modèle que personne n'a essayé dit « Capacités non vérifiées dans Escouade ». Il n'est ni bon ni
 mauvais : il n'a pas été essayé ici. Rien de cette page ne change le modèle par défaut ni

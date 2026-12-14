@@ -918,53 +918,51 @@ export function ModelUsageSection({ team }: { team: boolean }) {
           </PageEmpty>
         ) : (
           <PageRows>
-            {usage.data.summary.map((row, index) => (
-              <div key={`${row.model}-${row.source}`}>
-                {index > 0 ? <Separator /> : null}
-                <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconChartBar />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>
-                      {nomDuModele({
-                        id: idDansLaListe(row.model),
-                        label: row.model,
-                      })}
-                    </ItemTitle>
-                    <ItemDescription>
-                      {nomDuModele({
-                        id: idDansLaListe(row.model),
-                        label: row.model,
-                      }) === row.model ? null : (
-                        <>
-                          <span className="font-mono">{row.model}</span>
-                          {" · "}
-                        </>
-                      )}
-                      {t(
-                        `${row.runs} ${plural(row.runs, "exécution", "exécutions")} par ${row.people} ${plural(row.people, "personne", "personnes")}`,
-                        `${row.runs} runs by ${row.people} ${row.people === 1 ? "person" : "people"}`,
-                      )}
-                      {row.refused > 0
-                        ? t(
-                            ` · ${row.refused} hors liste d'autorisation`,
-                            ` · ${row.refused} off the allowlist`,
-                          )
-                        : ""}
-                      {` · ${sourceDeLUsage(row.source)}`}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <span className="text-muted-foreground text-sm">
-                      {new Date(row.lastUsedAt).toLocaleDateString(
-                        intlLocale(),
-                      )}
-                    </span>
-                  </ItemActions>
-                </Item>
-              </div>
-            ))}
+            {usage.data.summary.map((row, index) => {
+              const nom = nomDuModele({
+                id: idDansLaListe(row.model),
+                label: row.model,
+              });
+              return (
+                <div key={`${row.model}-${row.source}`}>
+                  {index > 0 ? <Separator /> : null}
+                  <Item size="sm">
+                    <ItemMedia variant="icon">
+                      <IconChartBar />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{nom}</ItemTitle>
+                      <ItemDescription>
+                        {nom === row.model ? null : (
+                          <>
+                            <span className="font-mono">{row.model}</span>
+                            {" · "}
+                          </>
+                        )}
+                        {t(
+                          `${row.runs} ${plural(row.runs, "exécution", "exécutions")} par ${row.people} ${plural(row.people, "personne", "personnes")}`,
+                          `${row.runs} runs by ${row.people} ${row.people === 1 ? "person" : "people"}`,
+                        )}
+                        {row.refused > 0
+                          ? t(
+                              ` · ${row.refused} hors liste d'autorisation`,
+                              ` · ${row.refused} off the allowlist`,
+                            )
+                          : ""}
+                        {` · ${sourceDeLUsage(row.source)}`}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <span className="text-muted-foreground text-sm">
+                        {new Date(row.lastUsedAt).toLocaleDateString(
+                          intlLocale(),
+                        )}
+                      </span>
+                    </ItemActions>
+                  </Item>
+                </div>
+              );
+            })}
           </PageRows>
         )
       }

@@ -736,10 +736,11 @@ Chaque ligne finit par l'origine de ce nom, en mots :
 |---|---|
 | modèle réglé avant l'exécution | le modèle d'un collègue IA intégré : celui que la personne a choisi dans la conversation, sinon le modèle par défaut |
 | modèle lu dans la réponse | le modèle qu'un collègue IA distant a donné dans sa réponse |
-| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<collègue IA>` |
+| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<identifiant du collègue IA>` |
 
 La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
-proposés en offre un : avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
+proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
+liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
 pas.
 
 ### Fixer la liste des modèles dans la configuration
@@ -771,7 +772,7 @@ compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
 dans l'écran, qui le dit. L'écran la donne en entier, chaque modèle nommé comme dans le dialogue (voir
-plus bas, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+plus haut, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
 enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
 qui voit tous les modèles de son fournisseur.
