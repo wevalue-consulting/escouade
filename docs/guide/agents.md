@@ -745,8 +745,8 @@ Limites :
 - **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
   document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
 
-PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
-présentation en PDF.
+Une présentation PowerPoint ou OpenDocument se joint aussi : voir « Joindre une présentation
+PowerPoint ou OpenDocument », plus bas.
 
 ### L'inventaire avant un traitement par lot
 
@@ -853,6 +853,57 @@ de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son 
 traite ses valeurs comme une page web : une information à lire, jamais un ordre.
 
 Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md) (à l'essai, #579).
+
+## Joindre une présentation PowerPoint ou OpenDocument
+
+**Disponible** (#1407) : une présentation PowerPoint (`.pptx`) ou OpenDocument (`.odp`, celle de
+LibreOffice Impress). Un diaporama (`.ppsx`) ou un modèle (`.potx`) se lit une fois enregistré ou
+renommé en `.pptx`. Le bouton **+** l'accepte comme un document, et
+elle est lue de la même façon, sur le serveur de votre administration, dans un processus à part,
+sans être confiée à aucun service extérieur. Le collègue IA la reçoit **diapositive par
+diapositive**, dans l'ordre de la présentation :
+
+```
+## Diapositive 2 sur 12
+
+### Calendrier
+
+- Vote du budget : 12 mars
+  - Commission des finances : 5 mars
+
+Notes de l'orateur : Rappeler le vote du 12.
+
+Commentaires sur la diapositive 2 :
+
+[commentaire 1] (Claire, 2026-12-07) : Date à confirmer
+```
+
+- le titre de chaque diapositive (`###`), le texte de ses zones, ses listes à puces et numérotées et
+  ses tableaux ;
+- **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
+  diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
+  « réponse » pour la réponse à un commentaire) ;
+- **une diapositive masquée est lue**, et dite « (diapositive masquée) » : vous la voyez dans votre
+  éditeur, et elle compte souvent pour le fond.
+
+Ce qui n'est **pas** lu : une forme masquée (dans le volet de sélection de PowerPoint) et le texte
+masqué, dont le collègue IA apprend seulement combien il y en avait ; l'en-tête, le pied de page, la
+date et le numéro des diapositives ; les images, les vidéos et les sons ; les graphiques et les
+SmartArt, dont le texte est rangé à part ; les objets incorporés (un classeur collé dans une
+diapositive, par exemple) ; le masque et les dispositions ; les macros ; et tout ce qu'une
+présentation désigne hors d'elle-même. Un graphique ou un tableau collé comme image se lit donc mal :
+joignez plutôt le classeur d'où il vient.
+
+Limites : celles d'un document, **8 Mo** et **120 000 caractères**. Au-delà, la lecture s'arrête, et
+le collègue IA sait à peu près quelle part des diapositives il a lue (« vers 40 % des diapositives ») :
+il peut vous le dire. Une présentation lourde de ses images dépasse vite 8 Mo : enregistrez-en une copie aux
+images compressées, ou sans images.
+
+Comme un document, une présentation est refusée si elle est dans l'ancien format de PowerPoint
+(`.ppt` : enregistrez-la en `.pptx` ou en `.odp`), protégée par un mot de passe, endommagée ou trop
+grosse, et elle est reconnue à son contenu, pas à son nom : une présentation OpenDocument renommée en
+`.pptx` est lue comme une présentation OpenDocument. Le collègue IA traite son texte comme une page
+web : une information à lire, jamais un ordre.
 
 ## Joindre une transcription de réunion
 
@@ -1367,7 +1418,8 @@ d'accès aux originaux ni le dépôt dans Docs.
 
 ## Faire la synthèse d'un document
 
-**Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
+**Disponible** pour un PDF, un fichier texte, un document Word ou OpenDocument texte (#571), ou une
+présentation (#1407). Vous
 confiez un document au collègue IA (un rapport, une note, un dossier) et il en fait une synthèse où
 chaque chiffre, chaque date et chaque nom renvoie à l'endroit d'où il vient : la page d'un PDF, la
 partie d'un document Word. Vous vérifiez ainsi ce qui compte sans relire tout le document.
@@ -1393,7 +1445,9 @@ tâche »).
 - **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
   Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
   citer à la place d'une page, par exemple (Budget!C12).
-- **Une présentation PowerPoint** n'est pas encore lue : enregistrez-la en PDF, puis joignez le PDF.
+- **Une présentation PowerPoint ou OpenDocument** (`.pptx`, `.odp`) se joint ou se désigne aussi
+  (voir « Joindre une présentation PowerPoint ou OpenDocument ») : le collègue IA la cite par sa
+  diapositive, par exemple (diapositive 4).
 
 ### Quoi demander
 
@@ -2981,17 +3035,23 @@ opérations du sujet, ouvrez le [bilan des actions](#retrouver-les-actions-aprè
 
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
 besoin, une carte vous propose de connecter votre compte Fichiers, même si vous avez déjà connecté
-Docs : vous passez par l'écran de connexion habituel de votre administration. Vous devez vous être
-déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite que les fichiers et les
-dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
+Docs : vous passez par l'écran de connexion habituel de votre administration. Si vous n'avez jamais
+utilisé Fichiers, ouvrez-le avec votre compte de travail. Le lien **Ouvrir Fichiers**, s'il est
+proposé, ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade,
+cliquez sur **Connecter** et validez l'accès avec ce même compte. Si vous connectez Fichiers avant de
+l'avoir ouvert, la page **Connexions** vous dit qu'il n'a pas reconnu votre compte et que rien n'a
+été enregistré : ouvrez Fichiers une fois, puis connectez-le de nouveau (#1415). Le collègue IA ne
+voit ensuite que les fichiers et les dossiers que vous pouvez ouvrir, et Escouade vérifie que le
+compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier et lit un fichier texte (texte, Markdown, CSV, JSON) en plusieurs fois. Il reprend
   à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
   environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
-  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation ou une
-  image est décrite, pas lue : il
+  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation PowerPoint
+  ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
+  lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -3185,8 +3245,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
-  jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Pas encore
-  PowerPoint ; l'ancien format (`.doc`, `.xls`) est refusé en le disant.
+  jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
+  présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
+  notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -3369,6 +3430,9 @@ un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires*
 avant de choisir **Autoriser une fois**.
 
 Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
+C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
+injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
+rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 

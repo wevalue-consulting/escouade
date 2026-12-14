@@ -172,7 +172,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille, les présentations PowerPoint et OpenDocument diapositive par diapositive avec leurs notes. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
     inputSchema: {
       type: "object",
       properties: {

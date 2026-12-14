@@ -314,6 +314,9 @@ const ODF_NS = [
   'xmlns:xlink="http://www.w3.org/1999/xlink"',
   'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"',
   'xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0"',
+  // Escouade (#1407) : les présentations, et les commentaires qu'y écrit LibreOffice.
+  'xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"',
+  'xmlns:officeooo="http://openoffice.org/2009/office"',
 ].join(" ");
 
 export type OdtParts = {
@@ -552,4 +555,214 @@ export function ods(body: string, parts: OdsParts = {}): Uint8Array {
     },
     ...(parts.files ?? []),
   ]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Escouade (#1407) : les présentations PowerPoint et OpenDocument.
+// ---------------------------------------------------------------------------------------------
+
+const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const P188 = "http://schemas.microsoft.com/office/powerpoint/2018/8/main";
+const MS_REL = "http://schemas.microsoft.com/office/2018/10/relationships";
+const PPTX_MAIN =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
+const PPTX_NS = `xmlns:p="${P}" xmlns:a="${A}" xmlns:r="${R}"`;
+
+export type PptxSlide = {
+  /** Les formes de la diapositive : le contenu de `p:spTree`, après son en-tête de groupe. */
+  shapes: string;
+  /** Des attributs de `p:sld`, tels quels (`show="0"` : la diapositive est masquée). */
+  attributes?: string;
+  /** Les formes de sa page de notes. */
+  notes?: string;
+  /** Le contenu de `p:cmLst` : ses commentaires d'avant 2018. */
+  comments?: string;
+  /** Le contenu de `p188:cmLst` : ses commentaires « modernes ». */
+  modernComments?: string;
+  /** Des relations de plus pour la diapositive, telles quelles. */
+  relationships?: string;
+  /** Les octets de la diapositive à écrire tels quels (une partie qu'on ne doit jamais ouvrir). */
+  raw?: Uint8Array;
+};
+
+export type PptxParts = {
+  /** L'ordre de `p:sldIdLst`, en rangs de `slides` à partir de 0 ; par défaut, celui de `slides`. */
+  order?: number[];
+  /** Le contenu de `p:cmAuthorLst`. */
+  commentAuthors?: string;
+  /** Le contenu de `p188:authorLst`. */
+  authors?: string;
+  /** Des relations de plus pour `ppt/presentation.xml`, telles quelles. */
+  relationships?: string;
+  files?: ZipFile[];
+  /** Des surcharges de plus dans `[Content_Types].xml`. */
+  overrides?: string;
+  /** Le type de la partie principale (un diaporama, un modèle, une présentation à macros…). */
+  mainType?: string;
+};
+
+/** Un paragraphe de DrawingML, avec ses propriétés (`<a:pPr …/>`) telles quelles. */
+export const ap = (text: string, properties = ""): string =>
+  `<a:p>${properties}<a:r><a:rPr lang="fr-FR" dirty="0"/><a:t>${text}</a:t></a:r></a:p>`;
+
+/**
+ * Une forme de diapositive avec son texte. `placeholder` : sa zone réservée (`title`, `body`, `ftr`…),
+ * `"obj"` pour une zone de contenu sans type, comme PowerPoint l'écrit ; `hidden` : masquée dans le
+ * volet de sélection.
+ */
+export function psp(
+  paragraphs: string,
+  options: { placeholder?: string; hidden?: boolean; name?: string } = {},
+): string {
+  const { placeholder, hidden, name = "Zone" } = options;
+  const ph =
+    placeholder === undefined
+      ? ""
+      : placeholder === "obj"
+        ? '<p:ph idx="1"/>'
+        : `<p:ph type="${placeholder}"/>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="2" name="${name}"${hidden ? ' hidden="1"' : ""}/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+}
+
+/** Un tableau de DrawingML dans son cadre ; chaque cellule est un texte, ou un `a:tc` déjà écrit. */
+export function ptable(rows: readonly (readonly string[])[]): string {
+  const cell = (text: string) =>
+    text.startsWith("<a:tc")
+      ? text
+      : `<a:tc><a:txBody><a:bodyPr/>${ap(text)}</a:txBody></a:tc>`;
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Tableau"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid/>${rows.map((row) => `<a:tr h="370840">${row.map(cell).join("")}</a:tr>`).join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+}
+
+/** Une présentation PowerPoint, une diapositive par entrée de `slides`. */
+export function pptx(
+  slides: readonly PptxSlide[],
+  parts: PptxParts = {},
+): Uint8Array {
+  const order = parts.order ?? slides.map((_, index) => index);
+  const files: ZipFile[] = [];
+  const presentationRelations: string[] = [];
+  slides.forEach((slide, index) => {
+    const n = index + 1;
+    presentationRelations.push(
+      `<Relationship Id="rIdS${n}" Type="${REL}/slide" Target="slides/slide${n}.xml"/>`,
+    );
+    const slideRelations: string[] = [];
+    if (slide.notes !== undefined) {
+      slideRelations.push(
+        `<Relationship Id="rIdN" Type="${REL}/notesSlide" Target="../notesSlides/notesSlide${n}.xml"/>`,
+      );
+      files.push({
+        name: `ppt/notesSlides/notesSlide${n}.xml`,
+        data: `${xmlHead}<p:notes ${PPTX_NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${slide.notes}</p:spTree></p:cSld></p:notes>`,
+      });
+    }
+    if (slide.comments !== undefined) {
+      slideRelations.push(
+        `<Relationship Id="rIdC" Type="${REL}/comments" Target="../comments/comment${n}.xml"/>`,
+      );
+      files.push({
+        name: `ppt/comments/comment${n}.xml`,
+        data: `${xmlHead}<p:cmLst ${PPTX_NS}>${slide.comments}</p:cmLst>`,
+      });
+    }
+    if (slide.modernComments !== undefined) {
+      slideRelations.push(
+        `<Relationship Id="rIdM" Type="${MS_REL}/comments" Target="../comments/modernComment_${n}.xml"/>`,
+      );
+      files.push({
+        name: `ppt/comments/modernComment_${n}.xml`,
+        data: `${xmlHead}<p188:cmLst xmlns:p188="${P188}" xmlns:a="${A}">${slide.modernComments}</p188:cmLst>`,
+      });
+    }
+    files.push(
+      slide.raw
+        ? { name: `ppt/slides/slide${n}.xml`, data: "x", raw: slide.raw }
+        : {
+            name: `ppt/slides/slide${n}.xml`,
+            data: `${xmlHead}<p:sld ${PPTX_NS}${slide.attributes ? ` ${slide.attributes}` : ""}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${slide.shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+          },
+      {
+        name: `ppt/slides/_rels/slide${n}.xml.rels`,
+        data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdL" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>${slideRelations.join("")}${slide.relationships ?? ""}</Relationships>`,
+      },
+    );
+  });
+  if (parts.commentAuthors !== undefined) {
+    presentationRelations.push(
+      `<Relationship Id="rIdCA" Type="${REL}/commentAuthors" Target="commentAuthors.xml"/>`,
+    );
+    files.push({
+      name: "ppt/commentAuthors.xml",
+      data: `${xmlHead}<p:cmAuthorLst ${PPTX_NS}>${parts.commentAuthors}</p:cmAuthorLst>`,
+    });
+  }
+  if (parts.authors !== undefined) {
+    presentationRelations.push(
+      `<Relationship Id="rIdAU" Type="${MS_REL}/authors" Target="authors.xml"/>`,
+    );
+    files.push({
+      name: "ppt/authors.xml",
+      data: `${xmlHead}<p188:authorLst xmlns:p188="${P188}">${parts.authors}</p188:authorLst>`,
+    });
+  }
+  return zip([
+    {
+      name: "[Content_Types].xml",
+      data: `${xmlHead}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="${parts.mainType ?? PPTX_MAIN}"/>${parts.overrides ?? ""}</Types>`,
+    },
+    {
+      name: "_rels/.rels",
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+    },
+    {
+      name: "ppt/presentation.xml",
+      data: `${xmlHead}<p:presentation ${PPTX_NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster"/></p:sldMasterIdLst><p:sldIdLst>${order.map((index, k) => `<p:sldId id="${256 + k}" r:id="rIdS${index + 1}"/>`).join("")}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+    },
+    {
+      name: "ppt/_rels/presentation.xml.rels",
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdMaster" Type="${REL}/slideMaster" Target="slideMasters/slideMaster1.xml"/>${presentationRelations.join("")}${parts.relationships ?? ""}</Relationships>`,
+    },
+    ...files,
+    ...(parts.files ?? []),
+  ]);
+}
+
+export type OdpParts = {
+  automaticStyles?: string;
+  styles?: string;
+  manifest?: string;
+  files?: ZipFile[];
+  mimetype?: string;
+};
+
+/** Une présentation OpenDocument, dont `body` est le contenu de `office:presentation`. */
+export function odp(body: string, parts: OdpParts = {}): Uint8Array {
+  const mimetype =
+    parts.mimetype ?? "application/vnd.oasis.opendocument.presentation";
+  return zip([
+    { name: "mimetype", data: mimetype, method: 0 },
+    {
+      name: "META-INF/manifest.xml",
+      data: `${xmlHead}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="${mimetype}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>${parts.manifest ?? ""}</manifest:manifest>`,
+    },
+    {
+      name: "content.xml",
+      data: `${xmlHead}<office:document-content ${ODF_NS} office:version="1.3"><office:automatic-styles>${parts.automaticStyles ?? ""}</office:automatic-styles><office:body><office:presentation>${body}</office:presentation></office:body></office:document-content>`,
+    },
+    {
+      name: "styles.xml",
+      data: `${xmlHead}<office:document-styles ${ODF_NS} office:version="1.3"><office:styles>${parts.styles ?? ""}</office:styles></office:document-styles>`,
+    },
+    ...(parts.files ?? []),
+  ]);
+}
+
+/** Un cadre de texte d'une page OpenDocument, avec son rôle (`title`, `outline`, `footer`…). */
+export function odpFrame(
+  content: string,
+  role?: string,
+  attributes = "",
+): string {
+  return `<draw:frame${role ? ` presentation:class="${role}"` : ""}${attributes ? ` ${attributes}` : ""} svg:width="20cm" svg:height="3cm"><draw:text-box>${content}</draw:text-box></draw:frame>`;
 }

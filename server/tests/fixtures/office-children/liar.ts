@@ -12,7 +12,8 @@ const answers: Record<string, unknown> = {
     text: "x".repeat(limits.maxCharacters + 1),
     truncated: false,
   },
-  format: { ok: true, format: "pptx", text: "x", truncated: false },
+  // Escouade (#1407) : `pptx` est lu depuis ; l'ancien `ppt`, jamais.
+  format: { ok: true, format: "ppt", text: "x", truncated: false },
   // Escouade (#571, tableur) : une cellule qui n'en est pas une, ou un nom de feuille glissé dans la
   // note de coupe, qui est hors de l'enveloppe des contenus non fiables.
   sheet: {

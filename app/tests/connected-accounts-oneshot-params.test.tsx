@@ -47,12 +47,12 @@ afterAll(async () => {
 
 type TestRouter = { state: { location: { search: unknown; href: string } } };
 
-function renderScreen(search: string) {
+function renderScreen(search: string, catalogue: unknown[] = []) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   // Seeded rather than fetched: this screen's data is not what is under test here.
-  queryClient.setQueryData(pluginKeys.page(), { servers: [], catalogue: [] });
+  queryClient.setQueryData(pluginKeys.page(), { servers: [], catalogue });
   queryClient.setQueryData(pluginKeys.connections(), { connections: [] });
   queryClient.setQueryData(identityKeys.links(), []);
   queryClient.setQueryData(identityKeys.providers(), {
@@ -180,6 +180,75 @@ test("an other-account code this build does not know draws nothing, not a borrow
     await waitFor(() => expect(searchOf(router)).toEqual({}));
     expect(view.queryByText(/isn't at your .* address/)).toBeNull();
     expect(view.queryByText(/account your identity provider/)).toBeNull();
+    cleanup();
+  }
+});
+
+/*
+ * Escouade (#1415) : Fichiers ne connaît une personne qu'après sa première visite. Le retour le dit
+ * par son propre code ; la phrase dit d'ouvrir Fichiers une fois, puis de reconnecter, avec le lien
+ * vers l'instance que le catalogue rend.
+ */
+const FICHIERS = {
+  key: "lasuite-drive",
+  title: "Fichiers",
+  vendor: "La Suite numérique",
+  summary: "Vos fichiers.",
+  auth: "user-oauth",
+  driveOrigin: "https://fichiers.ministere.test",
+};
+
+test("?connected=first-visit-lasuite-drive dit d'ouvrir Fichiers une fois, avec le lien, puis de reconnecter", async () => {
+  setLocale("fr");
+  try {
+    const { view, router } = renderScreen(
+      "?connected=first-visit-lasuite-drive",
+      [FICHIERS],
+    );
+    const notice = await view.findByRole("alert");
+    const text = notice.textContent ?? "";
+    expect(text).toContain("Fichiers n'a pas reconnu votre compte");
+    expect(text).toContain("rien n'a été enregistré");
+    expect(text).toContain(
+      "Si vous n'avez jamais utilisé Fichiers, ouvrez-le une fois avec votre compte de travail",
+    );
+    expect(text).toContain("connectez de nouveau Fichiers");
+    const link = await view.findByRole("link", { name: /Ouvrir Fichiers/ });
+    expect(notice.contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    // Une seule phrase : pas l'échec ordinaire en plus.
+    expect(view.queryByText(/Impossible de connecter ce compte/)).toBeNull();
+    await waitFor(() => expect(searchOf(router)).toEqual({}));
+    // La phrase survit au nettoyage de l'adresse.
+    expect(
+      view.queryByText(/Fichiers n'a pas reconnu votre compte/),
+    ).not.toBeNull();
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("sans l'adresse de Fichiers dans le catalogue, la phrase seule, sans lien inventé", async () => {
+  const { view } = renderScreen("?connected=first-visit-lasuite-drive", [
+    { ...FICHIERS, driveOrigin: undefined },
+  ]);
+  await view.findByText(/Drive didn't recognize your account/);
+  expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+});
+
+test("un code de première visite que cette version ne connaît pas ne dessine rien", async () => {
+  for (const code of [
+    "first-visit-lasuite-docs",
+    "first-visit-ailleurs",
+    "toString",
+    "__proto__",
+  ]) {
+    const { view, router } = renderScreen(`?connected=${code}`, [FICHIERS]);
+    await waitFor(() => expect(searchOf(router)).toEqual({}));
+    expect(view.queryByText(/didn't recognize your account/)).toBeNull();
+    expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
     cleanup();
   }
 });

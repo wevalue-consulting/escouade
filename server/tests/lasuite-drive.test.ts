@@ -14,6 +14,7 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
+  accountOf,
   callTool,
   contentUrlAdmitted,
   listTools,
@@ -135,13 +136,12 @@ const fake = startFakeLaSuiteDrive({
     },
     {
       id: ALICE_SHEET,
-      // Escouade (#571, tableur) : une présentation, que le connecteur décrit sans la lire (un
-      // classeur, lui, est lu depuis #571).
-      title: "budget.pptx",
+      // Escouade (#571, tableur) : un format que le connecteur décrit sans le lire (un classeur est
+      // lu depuis #571, une présentation depuis #1407 ; un dessin Visio, jamais).
+      title: "plan.vsdx",
       type: "file",
       content: "PK\u0003\u0004binaire",
-      mimetype:
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      mimetype: "application/vnd.ms-visio.drawing",
       readers: ["alice"],
       editors: ["alice"],
     },
@@ -224,6 +224,45 @@ afterAll(() => {
   for (const sent of fake.storageRequests) {
     expect(sent.headers.authorization).toBeUndefined();
   }
+});
+
+/**
+ * #1415 : le compte de la personne, lu au retour d'un consentement. Fichiers refuse (401) le jeton
+ * d'une personne qu'il ne connaît pas encore : il ne crée son compte qu'à sa première visite.
+ */
+describe("le compte de la personne (#74, #1415)", () => {
+  test("une personne que Fichiers connaît : son adresse", async () => {
+    expect(await accountOf(alice(), ENVIRONMENT)).toEqual([
+      "alice@ministere.test",
+    ]);
+  });
+
+  test("un jeton que Fichiers refuse : la personne lui est inconnue", async () => {
+    expect(
+      await accountOf(
+        { url: fake.driveApiUrl, token: "jeton-inconnu", actorId: "alice" },
+        ENVIRONMENT,
+      ),
+    ).toBe("unknown_to_vendor");
+  });
+
+  test("un autre refus, ou le 401 qui demande une session du navigateur (#355), ne le dit pas", async () => {
+    try {
+      for (const refusal of [
+        { status: 403, body: { type: "client_error", errors: [] } },
+        { status: 500, body: {} },
+        {
+          status: 401,
+          body: { error: "the authentication session has expired" },
+        },
+      ]) {
+        fake.refuseWith(refusal);
+        expect(await accountOf(alice(), ENVIRONMENT)).toBeNull();
+      }
+    } finally {
+      fake.refuseWith(null);
+    }
+  });
 });
 
 describe("la liste des outils", () => {

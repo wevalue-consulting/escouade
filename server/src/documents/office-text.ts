@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Escouade (#571) : lire le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), dans le
- * conteneur, sans rien envoyer nulle part.
+ * conteneur, sans rien envoyer nulle part ; et, par la même porte, un classeur (`.xlsx`, `.ods`) ou
+ * une présentation (`.pptx`, `.odp`, #1407).
  *
  * `extractOfficeText` est la seule porte, comme `extractPdfText` pour le PDF : la pièce jointe d'une
  * conversation (`channels/attachments.ts`, `channels/attachment-parts.ts`), `read_file` de
@@ -49,8 +50,10 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   mediaTypeOf,
+  ODP_MIME,
   ODS_MIME,
   ODT_MIME,
+  PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import {
@@ -69,7 +72,7 @@ import {
 } from "./restriction-modification";
 import { hasCompoundFileSignature, hasZipSignature } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods" | "pptx" | "odp";
 
 /** Le type MIME rangé pour chaque format, celui que la lecture a trouvé dans l'archive. */
 export const OFFICE_FORMAT_MIME: Readonly<Record<OfficeFormat, string>> = {
@@ -77,6 +80,8 @@ export const OFFICE_FORMAT_MIME: Readonly<Record<OfficeFormat, string>> = {
   odt: ODT_MIME,
   xlsx: XLSX_MIME,
   ods: ODS_MIME,
+  pptx: PPTX_MIME,
+  odp: ODP_MIME,
 };
 
 /** Comment le format se dit, au modèle comme à la personne. */
@@ -85,11 +90,31 @@ export const OFFICE_FORMAT_LABEL: Readonly<Record<OfficeFormat, string>> = {
   odt: "document OpenDocument",
   xlsx: "classeur Excel",
   ods: "classeur OpenDocument",
+  pptx: "présentation PowerPoint",
+  odp: "présentation OpenDocument",
+};
+
+/**
+ * Escouade (#1407) : le nom du format est féminin (« une présentation »), pour accorder les phrases
+ * qui le reprennent (« jointe », « elle »).
+ */
+export const OFFICE_FORMAT_FEMININE: Readonly<Record<OfficeFormat, boolean>> = {
+  docx: false,
+  odt: false,
+  xlsx: false,
+  ods: false,
+  pptx: true,
+  odp: true,
 };
 
 /** Un classeur, dont les valeurs sont rendues avec leur feuille et leur cellule. */
 export function isSpreadsheet(format: OfficeFormat): boolean {
   return format === "xlsx" || format === "ods";
+}
+
+/** Escouade (#1407) : une présentation, lue diapositive par diapositive. */
+export function isPresentation(format: OfficeFormat): boolean {
+  return format === "pptx" || format === "odp";
 }
 
 /** Où la lecture d'un classeur s'est arrêtée : la feuille (rang sur le nombre) et la cellule. */
@@ -554,7 +579,7 @@ export function claimsToBeOffice(
   return (
     (ACCEPTED_OFFICE_MIME as readonly string[]).includes(
       mediaTypeOf(claimedType ?? ""),
-    ) || /\.(?:docx|odt|xlsx|ods)$/i.test(name)
+    ) || /\.(?:docx|odt|xlsx|ods|pptx|odp)$/i.test(name)
   );
 }
 
@@ -579,16 +604,19 @@ const LEGACY_MIME: ReadonlySet<string> = new Set([
   "application/vnd.ms-word",
   "application/vnd.ms-excel",
   "application/x-msexcel",
+  // Escouade (#1407) : l'ancien PowerPoint (`.ppt`).
+  "application/vnd.ms-powerpoint",
+  "application/mspowerpoint",
 ]);
 
-/** Un fichier qui se dit dans l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`). */
+/** Un fichier qui se dit dans l'ancien format binaire de Word, d'Excel ou de PowerPoint (`.doc`, `.xls`, `.ppt`). */
 export function claimsToBeLegacyOffice(
   claimedType: string | undefined,
   name: string,
 ): boolean {
   return (
     LEGACY_MIME.has(mediaTypeOf(claimedType ?? "")) ||
-    /\.(?:doc|xls)$/i.test(name)
+    /\.(?:doc|xls|ppt)$/i.test(name)
   );
 }
 
@@ -713,6 +741,13 @@ function officeTextCutNote(
   }
   if (read.truncated === false) return "";
   const { readPercent } = read.truncated;
+  // Escouade (#1407) : une présentation se lit diapositive par diapositive, chacune avec ses notes et
+  // ses commentaires ; la part lue se compte en diapositives.
+  if (isPresentation(read.format)) {
+    if (readPercent >= 100)
+      return `[Présentation coupée : limite de ${limits.maxCharacters} caractères atteinte. Toutes les diapositives ont été lues, avec leurs notes et leurs commentaires ; seule la note de fin sur ce qui est masqué peut manquer.]`;
+    return `[Présentation coupée : limite de ${limits.maxCharacters} caractères atteinte vers ${readPercent} % des diapositives. La suite n'a pas été lue, ni les notes de l'orateur et les commentaires des diapositives qui suivent.]`;
+  }
   if (readPercent >= 100) {
     return `[Document coupé : limite de ${limits.maxCharacters} caractères atteinte. Le texte a été lu en entier, mais la fin de ses commentaires, modifications suivies ou notes manque.]`;
   }
@@ -727,8 +762,8 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
   const unread = `${productName()} n'a pas lu « ${name} »`;
   const cause: Record<OfficeRefusal, string> = {
     "too-large": `${unread} : il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo pour un document.`,
-    "not-office": `${unread} : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible.`,
-    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt (un classeur en .xlsx ou en .ods), il pourrait l'être.`,
+    "not-office": `${unread} : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx), une présentation PowerPoint (.pptx) ni un document, un classeur ou une présentation OpenDocument (.odt, .ods, .odp) lisible.`,
+    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt (un classeur en .xlsx ou en .ods, une présentation en .pptx ou en .odp), il pourrait l'être.`,
     encrypted: `${unread} : ce document est protégé par un mot de passe.`,
     "unzipped-too-large": `${unread} : une fois décompressé, il est trop volumineux pour être lu.`,
     malformed: `${unread} : ce document est endommagé ou mal formé.`,
