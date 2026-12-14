@@ -3591,6 +3591,9 @@ for (const [outil, region] of [
       name: "Comparer avec comité.vtt",
     });
     expect(lectures).toEqual([]);
+    expect(
+      view.getByRole("region", { name: "Détails de l'événement" }).textContent,
+    ).toContain(echeance.title);
     fireEvent.click(button);
     const reader = within(await view.findByRole("dialog"));
     await reader.findByText(/16 décembre avant midi/);
@@ -3711,13 +3714,20 @@ test("#1331, le bilan distingue l'attente, le refus et l'accord CalDAV sans croi
   const refus = calDav("refus", "agenda/create_invitation", refusee);
   const accord = calDav("accord", "agenda/create_reminder");
   const attente = calDav("attente", "agenda/create_reminder", enAttente);
-  await updateInbox([refus, accord, attente]);
+  // Accord donné, appel pas encore exécuté.
+  const approuve = calDav("approuve", "agenda/create_invitation", {
+    status: "approved",
+    consumedAt: null,
+    result: null,
+  });
+  await updateInbox([refus, accord, attente, approuve]);
   const view = draw([
     piece,
     ...appel(refus, "The person declined this action."),
     ...appel(accord, inscrit),
     { id: "dit", role: "assistant", content: "Le rappel est inscrit." },
     ...appel(attente),
+    ...appel(approuve),
   ]);
   const titre = await view.findByText(/Bilan des actions/);
   fireEvent.click(titre);
@@ -3726,6 +3736,7 @@ test("#1331, le bilan distingue l'attente, le refus et l'accord CalDAV sans croi
     "Agenda · Invitation refusée",
     "Agenda · Rappel autorisé · À vérifier dans l'agenda",
     "Agenda · Rappel en attente de validation",
+    "Agenda · Invitation autorisée · À vérifier dans l'agenda",
   ]);
   expect(titre.closest("details")!.textContent).not.toMatch(
     /créé|inscrit|@|grille|travail/i,
@@ -3759,9 +3770,13 @@ test("#1331, depuis le bilan, retrouver au clavier le rappel CalDAV d'un groupe 
   const accord = calDav("accord", "agenda/create_reminder");
   await updateInbox([accord]);
   const messages = [piece, ...listeCalendriers, ...appel(accord, inscrit)];
-  for (const _ of ["première ouverture", "après rechargement"]) {
+  for (const fois of ["première ouverture", "après rechargement"]) {
+    // Après rechargement, rien en cache : la boîte des validations est relue.
+    if (fois === "après rechargement") act(() => queryClient.clear());
+    const lu = inboxReads;
     const view = draw(messages);
     const titre = await view.findByText(/Bilan des actions/);
+    if (fois === "après rechargement") expect(inboxReads).toBeGreaterThan(lu);
     fireEvent.click(titre);
     const bouton = within(titre.closest("details")!).getByRole("button", {
       name: "Agenda · Rappel autorisé · À vérifier dans l'agenda",
@@ -3865,5 +3880,34 @@ test("#1331, un .ics proposé après l'accord, quand le serveur refuse l'écritu
     );
     view.unmount();
   }
+  expect(decisions).toEqual([]);
+});
+
+test("#1331, le résultat d'une écriture CalDAV se lit tel quel dans le groupe, et son étape mène à la carte", async () => {
+  setLocale("fr");
+  const accord = calDav("accord", "agenda/create_reminder");
+  await updateInbox([accord]);
+  const sortie = `${inscrit} [Ouvrir l'agenda](https://agenda.example.test/travail)`;
+  const view = draw([piece, ...listeCalendriers, ...appel(accord, sortie)]);
+  await view.findByText(/Bilan des actions/);
+  // Pendant la reprise, seule l'étape peut être dessinée : le bilan y mène.
+  const etape = view.container.querySelector<HTMLElement>(
+    '[data-action-step="accord"]',
+  );
+  if (!etape) throw new Error("étape absente");
+  fireEvent.click(etape.querySelector("summary")!);
+  const texte = await within(etape).findByText(sortie);
+  expect(texte.tagName).toBe("PRE");
+  expect(
+    view.container.querySelector('a[href^="https://agenda.example.test"]'),
+  ).toBeNull();
+  view.unmount();
+  // Seul sur sa ligne, l'appel montre aussi le texte brut, sans lien.
+  const seul = draw([piece, ...appel(accord, sortie)]);
+  const ligne = await seul.findByText(sortie);
+  expect(ligne.tagName).toBe("P");
+  expect(
+    seul.container.querySelector('a[href^="https://agenda.example.test"]'),
+  ).toBeNull();
   expect(decisions).toEqual([]);
 });

@@ -965,7 +965,10 @@ choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitat
 peut partir chez les personnes indiquées dès que vous autorisez sa création. Si
 l'agenda choisi est en lecture seule, aucune carte n'apparaît : le collègue IA vous
 propose un fichier `.ics` à importer vous-même. Rien n'est inscrit tant que vous
-ne l'avez pas importé, et ce fichier n'est pas une action du bilan.
+ne l'avez pas importé, et ce fichier n'est pas une action du bilan. Si le serveur
+d'agenda refuse l'écriture après votre accord, le collègue IA peut aussi vous
+proposer ce fichier : le bilan indique alors **autorisé · À vérifier dans l'agenda**,
+jamais une création.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
 la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
@@ -995,9 +998,10 @@ accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de 
 sur une opération, consultez directement l'application concernée.
 
 Pour un rappel ou une invitation dans **Agenda**, le bilan indique **en attente
-de validation**, **refusé** ou **autorisé · À vérifier dans l'agenda**. Agenda ne
-renvoie à Escouade aucune confirmation : ni votre accord, ni le texte du collègue IA
-ne prouvent l'inscription ou l'envoi d'une invitation. Après un accord, ouvrez
+de validation**, **refusé** ou **autorisé · À vérifier dans l'agenda**. Le connecteur
+relit l'entrée après l'avoir déposée, mais Escouade n'en garde aucun reçu : ni votre
+accord, ni le texte du collègue IA ne prouvent l'inscription ou l'envoi d'une
+invitation. Après un accord, ouvrez
 l'agenda indiqué sur la carte et cherchez l'objet à la date prévue avant toute
 nouvelle demande. La même demande, autorisée une seconde fois, ne crée pas de
 deuxième entrée.
