@@ -5301,6 +5301,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   `donnees-ouvertes` dans la nouvelle variable `OPENBOT_PUBLIC_SOURCES`, ouverte dans le profil
   souverain ; un connecteur déjà en base est refusé à l'appel sans rien envoyer. Guides du RSSI
   et des administrateurs, matrice des flux (F58) (#873).
+- Agenda (CalDAV) : un agenda dont l'agent ne voit que les disponibilités (celui d'un collègue, d'une
+  salle) est lu par un `free-busy-query` ; ses périodes occupées, sans aucun détail, apparaissent dans
+  `list_events` et comptent dans `find_free_slots`. Le chevauchement avant une inscription les compte
+  quand l'agent les nomme (`checkCalendars`, montré sur la carte). Une réponse que le serveur ne donne
+  pas ou qui ne se lit pas rend la disponibilité inconnue, jamais libre : nommé, l'agenda empêche
+  de proposer un créneau ; pris par défaut, il n'est qu'une note (#1330).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
