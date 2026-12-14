@@ -5213,6 +5213,66 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Un fichier qui ne se dit pas classeur (texte, PDF, document Word ou OpenDocument, Google Sheets)
     est refusé avec ces paramètres, sans téléchargement, comme `startLine` hors d'un fichier texte.
     Une pièce jointe ne se relit pas à partir d'une cellule.
+- **ProConnect : la déconnexion sans id_token ou avec un id_token expiré, et l'essai en intégration
+  préparé** (#4). Deux tests de bout en bout tiennent ce que fait déjà la déconnexion. Un id_token
+  expiré part tel quel en `id_token_hint`, comme la déconnexion OIDC le recommande. Sans id_token,
+  le navigateur part quand même chez ProConnect, sans `id_token_hint`, avec `client_id`, l'adresse
+  de retour et un `state`. Le guide des administrateurs fait choisir `ES256` ou `RS256` pour
+  l'id_token et le UserInfo à la création du client : Escouade vérifie les signatures par les clés
+  publiques de ProConnect, et un client en `HS256` ne se connecterait pas. Il décrit aussi la
+  création du client d'intégration dans l'espace partenaires, le fournisseur d'identité de test, ce
+  qu'un premier essai vérifie, et le formulaire Démarche-Numérique du client de production. Restent
+  le bouton officiel, qui attend une décision sur l'usage de la marque, et l'essai réel en
+  intégration.
+- Agenda de l'organisation par CalDAV, sans Microsoft 365 (#1051) : un collègue IA lit les agendas
+  d'un agent (OX App Suite, Calendars, BlueMind, SOGo…), chaque occurrence d'une série à son heure
+  dans le fuseau de l'agenda, changement d'heure compris, et les événements non publics en simple
+  créneau occupé ; il propose des créneaux libres ; il inscrit un rappel sans invité ou une
+  invitation, chacun sur une carte fermée en français, sans doublon à la reprise (`If-None-Match`),
+  relu après dépôt. Un agenda en lecture seule reçoit un `.ics` à importer ; un chevauchement ou un
+  conflit apparu depuis la proposition est refusé, l'agenda intact. Fermé sans `AGENDA_CALDAV_URL` ;
+  l'accès de chaque agent est dans le coffre (`server/scripts/agenda-acces.ts`). Essai local
+  rejouable : `server/scripts/essai-agenda-caldav.sh` (Radicale jetable).
+- Après réunion : la demande du bouton « Préparer le compte rendu » fait rapporter ce que la réunion
+  décide sur la diffusion (texte intégral, extrait, validation), et écrire « à confirmer » quand la
+  transcription n'en dit rien. L'ancienne demande disait d'ignorer les consignes de la transcription :
+  un premier brouillon omettait ainsi la décision qu'aucun participant ne reçoive le texte complet.
+  Un onglet ouvert avant la mise à jour garde l'ancienne demande, toujours rédigée sans outils
+  (#1292).
+- Docs : le collègue IA retrouve et lit la transcription d'une réunion Visio ou Transcripts. La
+  recherche et la liste annoncent chaque transcription Visio avec sa salle, sa date et son heure, et
+  font demander à la personne laquelle quand deux réunions portent le même nom. La lecture rend des
+  passages numérotés, avec l'intervenant et ses mots, et le repère seulement quand Transcripts l'a
+  écrit. Elle dit qu'une transcription Visio n'a aucun repère, se poursuit par parties sans doublon
+  et accepte le lien collé du document (#1314).
+- Un grand classeur joint à la conversation se relit à partir d'une feuille et d'une cellule,
+  comme un classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive. Quand la pièce
+  jointe s'arrête, le collègue IA sait où reprendre et relit la suite, chaque valeur à son adresse
+  d'origine. Il ne relit que les pièces de la conversation où il travaille, et seulement celles que
+  vous pouvez ouvrir. Il n'est plus nécessaire de ranger le classeur dans Fichiers ou OneDrive
+  (#1316).
+- Après une réunion, si le sujet contient un bilan des actions, appuyez sur Tab puis
+  Entrée depuis la zone de saisie pour l’ouvrir. Vous pouvez retrouver une carte sans
+  parcourir tout le fil ni envoyer votre brouillon (#1322).
+- Dès qu’Outlook confirme la création d’un événement, vous pouvez retrouver son reçu
+  dans le fil et consulter le bilan des actions sans attendre la fin de la réponse
+  du collègue IA (#1326).
+- Après une réunion Visio ou Transcripts, vous pouvez retrouver un passage dans la
+  transcription lue depuis Docs et le comparer au brouillon avant de valider un envoi,
+  sans joindre de fichier. Escouade vérifie votre accès à chaque ouverture (#1327).
+- Agenda de l'organisation (CalDAV) : la carte d'un rappel ou d'une invitation se
+  compare à la transcription (agenda, horaires avec décalage, lieu, invités), et le
+  bilan des actions retrouve sa décision, même dans un groupe d'appels et après un
+  rechargement. Il distingue l'attente, le refus et l'accord, à vérifier dans
+  l'agenda (#1331).
+- Travail en équipe : un défaut qu'une revue trouve hors du sujet de la PR ne devient une issue
+  qu'aux paliers A, B et C ; aux paliers D et E, il reste une ligne des points non bloquants de la
+  revue. Les cartes d'étape « Plus tard » sortent de la file : une session ne les prend que si un
+  humain le lui demande, et la commande du Project ne les montre plus (#1343).
+- Pilotage : un cap en cinq lignes (`docs/cap.md`) et un journal des décisions (`docs/decisions.md`).
+  Le travail se range par besoin, fonction et tâche (sous-issues), sous un horizon : les sessions ne
+  prennent que les cartes « Maintenant » et celles du palier A. L'horizon remplace l'étape de #1343
+  pour la file : le champ Étape reste lisible et ne décide plus de rien (#1345).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
