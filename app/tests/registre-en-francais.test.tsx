@@ -9,7 +9,10 @@ import {
   auditFiltersFromParams,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords as sharedTypeWords } from "@openbot/shared/audit-words";
-import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+} from "@openbot/shared/lasuite-drive";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -543,6 +546,27 @@ test("#1244, le registre recommande de vérifier le dépôt seulement si la conf
     { ...event, eventType: "mcp.call_succeeded" },
     { ...event, targetId: "lasuite-docs/create_document" },
     { ...event, payload: { failure: "Dépôt refusé" } },
+  ])
+    expect(decisionText(autre)).not.toBe("Dépôt à vérifier");
+});
+
+test("#1246, le registre garde le conseil de vérification quand la confirmation nomme un autre fichier", () => {
+  const event = row(
+    "contredit",
+    22,
+    "mcp.call_failed",
+    "mcp_tool",
+    { failure: DEPOT_CONTREDIT, identifiers: { fileId: "id-reserve" } },
+    "lasuite-drive/upload_file",
+  );
+  for (const admin of [true, false]) {
+    expect(decisionText(event, admin)).toBe("Dépôt à vérifier");
+    expect(decisionDetails(event, admin)).toEqual([DEPOT_CONTREDIT]);
+  }
+  for (const autre of [
+    { ...event, eventType: "mcp.call_succeeded" },
+    { ...event, targetId: "lasuite-docs/create_document" },
+    { ...event, payload: { failure: `${DEPOT_CONTREDIT} ` } },
   ])
     expect(decisionText(autre)).not.toBe("Dépôt à vérifier");
 });
