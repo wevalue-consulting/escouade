@@ -329,6 +329,8 @@ export function callMethods(context: StoreContext) {
       // #1196. L'outil peut avoir attendu dans la file après l'admission du tour.
       // Aucun détail de la base ni des arguments ne sort en cas de panne.
       let actorRefusal: PluginRefusedError | undefined;
+      /** #1338. La relecture d'une transcription Docs dont la portée a changé, déjà inscrite en refus. */
+      let scopeRefusal: PluginRefusedError | undefined;
       const verifyActor = async () => {
         if (!options.actorAccess) return;
         let allowed: boolean | undefined;
@@ -1096,7 +1098,8 @@ export function callMethods(context: StoreContext) {
       const recordCallFailed = async (error: unknown) => {
         if (
           error instanceof OtherServiceError ||
-          (actorRefusal && error === actorRefusal)
+          (actorRefusal && error === actorRefusal) ||
+          (scopeRefusal && error === scopeRefusal)
         )
           return;
         await recordAuditEvent(auditStore, {
@@ -1882,11 +1885,17 @@ export function callMethods(context: StoreContext) {
           docs.credentialId === oauthCredentialId
             ? docs.scope
             : undefined;
-        if (input.reviewDocs && (!scope || scope !== input.reviewDocs.scope))
-          throw new PluginRefusedError(
-            "Cette transcription n’est plus disponible.",
-            null,
+        if (input.reviewDocs && (!scope || scope !== input.reviewDocs.scope)) {
+          // #1338. Rien n'est parti vers Docs : un refus, pas un échec. Le
+          // catch ne l'inscrit pas une seconde fois en `mcp.call_failed`.
+          const raison = "Cette transcription n’est plus disponible.";
+          await recordAuditEvent(
+            auditStore,
+            refusedRow("docs_scope_changed", raison),
           );
+          scopeRefusal = new PluginRefusedError(raison, null);
+          throw scopeRefusal;
+        }
         const vendor =
           injectedVendor ?? transportFor(access.transport).callTool;
         /*

@@ -3924,6 +3924,12 @@ du fichier réservé. Cette erreur ne prouve pas l'absence du fichier. Vérifiez
 le contenu et les droits avec le compte prévu. Une nouvelle demande avec un nouvel accord
 pourrait déposer une deuxième copie.
 
+Le même avertissement apparaît si Fichiers confirme le dépôt sous un autre identifiant que
+celui réservé (#1246). Fichiers v1.1.1 et v1.2.0 renvoient l'élément de l'adresse appelée :
+une telle réponse se contredit, par exemple derrière un intermédiaire mal réglé. Escouade garde
+l'identifiant réservé dans le registre et n'affiche ni le nom ni le lien de l'autre élément.
+Une confirmation sans identifiant reste un dépôt réussi.
+
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),

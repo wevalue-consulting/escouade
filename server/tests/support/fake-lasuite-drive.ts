@@ -28,7 +28,8 @@
  *   adresse pré-signée du stockage objet, qui signe `content-length`, `host` et `x-amz-acl` ;
  * - le stockage objet refuse un PUT dont la taille ou l'ACL ne sont pas celles signées ;
  * - `upload-ended` vérifie que l'objet reçu a la taille réservée, puis passe l'élément `ready` (Drive
- *   l'analyse d'abord ; le faux saute cette étape) ;
+ *   l'analyse d'abord ; le faux saute cette étape) et le rend, avec l'`id` de l'adresse appelée
+ *   (`ItemSerializer`, v1.1.1 et v1.2.0) ;
  * - la route d'un fichier ne sert son contenu qu'à un jeton qui a le droit de le lire, quand la
  *   lecture par jeton est ouverte (`media_auth`) ; sinon 403, comme la configuration livrée par Drive.
  *
@@ -105,6 +106,11 @@ export function startFakeLaSuiteDrive(input: {
   const tokenRequests: URLSearchParams[] = [];
   let minted = 0;
   let cutUploadAnswer = false;
+  /**
+   * #1246. Le corps de la confirmation de dépôt, une fois le dépôt fait côté service : celui de
+   * Fichiers (`undefined`), ou un autre, pour une réponse qui se contredit ou se tait.
+   */
+  let uploadAnswer: ((summary: Record<string, unknown>) => unknown) | undefined;
   let searchOpen = true;
   /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
   let indexedSearch = false;
@@ -439,7 +445,8 @@ export function startFakeLaSuiteDrive(input: {
             ],
           });
         minted += 1;
-        const id = `00000000-0000-4000-8000-${String(minted).padStart(12, "0")}`;
+        // Des lettres dans l'identifiant, pour qu'une casse différente se voie (#1246).
+        const id = `00000000-0000-4000-a000-${String(minted).padStart(12, "0")}`;
         const item: FakeItem = {
           id,
           title: asked.filename,
@@ -492,6 +499,7 @@ export function startFakeLaSuiteDrive(input: {
             : "text/plain";
         // #1244. Le dépôt est confirmé côté service, mais la réponse est coupée.
         if (cutUploadAnswer) return new Response('{"id":');
+        if (uploadAnswer) return json(200, uploadAnswer(summary(item)));
         return json(200, summary(item));
       }
 
@@ -642,6 +650,11 @@ export function startFakeLaSuiteDrive(input: {
     issueRefreshToken,
     cutUploadAnswer(cut: boolean) {
       cutUploadAnswer = cut;
+    },
+    answerUploadWith(
+      answer: ((summary: Record<string, unknown>) => unknown) | undefined,
+    ) {
+      uploadAnswer = answer;
     },
     setSearchOpen(open: boolean) {
       searchOpen = open;

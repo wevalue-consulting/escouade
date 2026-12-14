@@ -2813,8 +2813,9 @@ service avant de choisir une autre destination. En cas de doublon, ouvrez d'abor
 fichier existant. Si les deux versions sont nécessaires, indiquez un nom distinct pour
 la nouvelle copie.
 
-**Dépôt à vérifier** signifie que la confirmation finale manque ou que la destination
-d'un dépôt précédent ne peut plus être vérifiée. La copie peut déjà être dans Fichiers.
+**Dépôt à vérifier** signifie que la confirmation finale manque, qu'elle désigne un autre
+fichier que celui préparé, ou que la destination d'un dépôt précédent ne peut plus être
+vérifiée. La copie peut déjà être dans Fichiers. Escouade ne propose alors aucun lien.
 Rouvrez le même sujet et vérifiez le dossier indiqué sur la carte, ou le
 premier niveau si vous aviez choisi la racine. Si le fichier est là, ouvrez-le ou
 téléchargez-le pour comparer le texte. Si le contenu correspond, vous avez terminé.
@@ -2923,7 +2924,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   **Événement créé** indique qu'Outlook a confirmé la création avec une référence.
   Si le lien correspond à ce même événement, utilisez **Ouvrir dans Outlook** dans le
   fil. Vérifiez le créneau dans le nouvel onglet avec le compte qui l'a créé. Le lien
-  n'envoie aucune invitation. Sans lien, cherchez l'événement par son objet et sa date.
+  est celui qu'Outlook donne pour cet événement ; s'il n'affiche que la semaine, ouvrez
+  le créneau depuis la grille. Le lien n'envoie aucune invitation. Sans lien, cherchez
+  l'événement par son objet et sa date.
   Si la création reste incertaine, vérifiez l'agenda avant de recommencer.
 
   Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de

@@ -695,6 +695,59 @@ describe("chacun ses documents, avec son propre jeton", () => {
       });
     });
   });
+  /*
+   * #1338. La route ne relit qu'une preuve de la portée actuelle, mais la portée peut changer entre
+   * ce filtre et l'ouverture du jeton (nouvelle connexion, collègue retiré). Ce refus vient avant
+   * Docs : c'est un refus au registre, pas un échec de l'appel.
+   */
+  test("#1338 · une relecture dont la portée a changé est un refus au registre, sans échec ni appel à Docs", async () => {
+    await withTranscript(async ({ documentId, read, threadId, list }) => {
+      await callIn(aliceId, read);
+      expect(await (await list()).json()).toEqual({
+        sources: [{ toolCallId: read.toolCallId, hasTimestamps: false }],
+      });
+      const lignes = async (eventType: string, refusal?: string) =>
+        (await trail()).filter(
+          (row) =>
+            row.eventType === eventType &&
+            (row.payload as { tool?: string }).tool === "read_document" &&
+            (refusal === undefined ||
+              (row.payload as { refusal?: string }).refusal === refusal),
+        ).length;
+      const avant = {
+        echecs: await lignes("mcp.call_failed"),
+        refus: await lignes("mcp.call_rejected", "docs_scope_changed"),
+        docs: fake.requests.length,
+      };
+      let recu = false;
+      const { error } = await settled(
+        store.callTool({
+          ref: `${serverId}/read_document`,
+          args: { documentId },
+          botId,
+          actorId: aliceId,
+          threadId,
+          reviewDocs: {
+            scope: "portee-d-avant-la-nouvelle-connexion",
+            receive: () => {
+              recu = true;
+            },
+          },
+        }),
+      );
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).toBe(
+        "Cette transcription n’est plus disponible.",
+      );
+      expect(recu).toBe(false);
+      expect(fake.requests.length).toBe(avant.docs);
+      expect(await lignes("mcp.call_failed")).toBe(avant.echecs);
+      expect(await lignes("mcp.call_rejected", "docs_scope_changed")).toBe(
+        avant.refus + 1,
+      );
+    });
+  });
+
   test("#1327 · une preuve qui ne s'enregistre pas laisse la lecture réussie, sans échec au registre", async () => {
     await withTranscript(async ({ read, threadId, list }) => {
       const failed = async () =>

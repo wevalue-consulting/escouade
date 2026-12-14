@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
-import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+} from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
 import {
@@ -54,6 +58,14 @@ export function depotDansFil(name: string, answer: string | undefined) {
   };
 }
 
+/** #1244, #1246. Les dépôts dont l'issue reste à vérifier dans Fichiers. */
+const aVerifierEnAnglais: Record<string, string> = {
+  [DEPOT_A_VERIFIER]:
+    "The upload confirmation did not arrive. Check the folder in Files before uploading another copy.",
+  [DEPOT_CONTREDIT]:
+    "Files confirmed the upload under a different identifier than the one reserved. Check the folder in Files before uploading another copy.",
+};
+
 /**
  * #1244. Le résultat après accord et le registre portent le message du
  * connecteur tel quel. Un appel direct le place dans une enveloppe d'erreur.
@@ -64,22 +76,19 @@ export function depotAVerifier(
   answer: unknown,
 ) {
   if (ref !== FICHIERS || typeof answer !== "string") return;
-  if (answer !== DEPOT_A_VERIFIER) {
+  let motif = answer;
+  if (!Object.hasOwn(aVerifierEnAnglais, motif)) {
     const prefix = "The vendor reported an error:\n";
     if (!answer.startsWith(prefix)) return;
     const wrapped = answer.slice(prefix.length);
-    if (
-      wrapped.split("\n")[1] !== '<untrusted_data source="connector error">' ||
-      withoutUntrustedEnvelope(wrapped) !== DEPOT_A_VERIFIER
-    )
+    if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
       return;
+    motif = withoutUntrustedEnvelope(wrapped);
+    if (!Object.hasOwn(aVerifierEnAnglais, motif)) return;
   }
   return {
     label: t("Dépôt à vérifier", "Check the upload"),
-    detail: t(
-      DEPOT_A_VERIFIER,
-      "The upload confirmation did not arrive. Check the folder in Files before uploading another copy.",
-    ),
+    detail: t(motif, aVerifierEnAnglais[motif] ?? motif),
   };
 }
 
