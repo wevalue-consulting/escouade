@@ -4617,6 +4617,56 @@ joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qu
 attendus de l'instance (dont le journal d'accès coupé) :
 [Recherche sur le web public](../web-research.md).
 
+## Ouvrir les données ouvertes de l'État
+
+**Disponible, par le serveur MCP officiel de data.gouv.fr** (#873, spec 29 §7). Un collègue IA
+cherche dans tout le catalogue de data.gouv.fr (jeux de données, producteurs, API publiques), lit la
+fiche d'un jeu et la liste de ses ressources, et interroge un tableau sans le télécharger (filtres,
+tri, colonnes). Le serveur est celui que l'équipe de data.gouv.fr héberge, sans clé : Escouade ne fait
+que l'appeler, au nom du déploiement.
+
+L'exploitant ouvre la source dans `.env` (le profil souverain le fait déjà) :
+
+```bash
+OPENBOT_PUBLIC_SOURCES=donnees-ouvertes
+```
+
+Puis **Administration → Applications**, ajout de **data.gouv.fr (serveur MCP)** (sans adresse ni
+clé), et accordez ses outils sur la page du collègue IA (Veille ou Documentation, par exemple). Ses
+dix outils sont des lectures, relus dans le code du serveur à sa version 1.0.3 : le collègue IA s'en
+sert sans carte de validation, même sous la Vigilance renforcée. Chaque appel est inscrit au
+registre, sans les mots de recherche. Elle sert en conversation et dans une routine, pas dans un
+check-in, qui ne lit que les applications branchées par la personne elle-même.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `search_datasets` | Chercher des jeux de données par mots-clés. |
+| `get_dataset_info` | Lire la fiche d'un jeu : description, producteur, licence, mise à jour. |
+| `list_dataset_resources` | Lister les fichiers d'un jeu. |
+| `get_resource_info` | Lire la fiche d'un fichier, et dire s'il s'interroge comme un tableau. |
+| `query_resource_data` | Interroger un tableau : filtres, tri, colonnes, par pages. |
+| `search_organizations` | Trouver un producteur (un ministère, une collectivité) et son identifiant. |
+| `search_dataservices` | Chercher une API publique dans le catalogue des API. |
+| `get_dataservice_info` | Lire la fiche d'une API : adresse, accès, limite de débit. |
+| `get_dataservice_openapi_spec` | Lire la documentation d'une API, résumée. Escouade n'appelle pas l'API elle-même. |
+| `get_metrics` | Lire les statistiques de visite et de téléchargement d'un jeu ou d'un fichier. |
+
+Ce qu'il faut savoir :
+
+- **Ce qui part**, vers le serveur de l'équipe de data.gouv.fr : les mots de recherche, les filtres et
+  les identifiants. Ce serveur journalise chaque appel avec ses arguments. Demandez aux collègues IA
+  de chercher des catégories (« subventions aux associations »), jamais des personnes. Le détail est
+  dans le guide du RSSI, ligne « Données ouvertes de l'État ».
+- **Un outil nouveau** que l'instance hébergée ajouterait compte comme une écriture : il demande une
+  validation, jusqu'à ce qu'une nouvelle relecture le nomme.
+- **Sans `donnees-ouvertes`** dans `OPENBOT_PUBLIC_SOURCES`, l'application n'est pas proposée, et un
+  connecteur déjà ajouté est refusé à l'appel : « data.gouv.fr (serveur MCP) est fermé sur ce
+  déploiement : l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a
+  été envoyé. »
+- **Ce qui manque encore** : la référence de chaque chiffre posée par Escouade (titre, producteur,
+  licence, date) et la mention « Lu à la source », l'appel des API ouvertes de l'État et les bornes
+  propres à Escouade. Ils viennent avec l'application « Données ouvertes » (#874).
+
 ## Ce que coupe le bouton Stop
 
 Si plusieurs appels attendent leur tour, **Stop** empêche ceux qui sont encore dans la file ou
