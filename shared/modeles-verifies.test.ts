@@ -90,12 +90,11 @@ describe("le registre des essais (#1063)", () => {
   test("un modèle se trouve par son identifiant exact, pas par un alias ni un autre modèle", () => {
     expect(modeleVerifie("zai-glm-5-4")?.nom).toBe("GLM-5.4");
     expect(modeleVerifie(" mistral-small-2603 ")?.nom).toBe("Mistral Small 4");
-    expect(modeleVerifie("mistral-small-4-0-26-03")?.nom).toBe(
-      "Mistral Small 4",
-    );
     expect(modeleVerifie("mistral-large-4-0")?.nom).toBe("Mistral Large 4");
     for (const autre of [
       "mistral-small-latest",
+      // Même version que `mistral-small-2603` selon Mistral, mais jamais essayé sous ce nom.
+      "mistral-small-4-0-26-03",
       "mistral-large",
       "mistralai/mistral-large-4-0",
       "zai-glm-5-3",

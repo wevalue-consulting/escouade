@@ -40,9 +40,11 @@ Les essais ne valent que pour l'identifiant essayé. Un alias qui change de mod�
 
 ## Les modèles essayés
 
-Les trois modèles ont été essayés servis par Mistral en région UE. L'inventaire complet, avec les
-essais qui ne prouvent rien d'un modèle mis à part, est sur
-[#1063](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547).
+Les essais retenus ici sont ceux où le modèle était servi par Mistral en région UE. L'inventaire
+complet, avec les essais qui ne prouvent rien d'un modèle mis à part, est sur
+[#1063](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547). Pour
+les essais du 4 décembre, cet inventaire est le résumé public d'un relevé de l'instance de test qui
+n'est pas publié.
 
 ### GLM-5.4
 
@@ -61,7 +63,7 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur les comptes rendus, 
 
 ### Mistral Small 4
 
-Identifiants : `mistral-small-2603`, `mistral-small-4-0-26-03`. Ligne d'usage : « Essayé pour choisir le collègue IA qui répond. Ses comptes rendus sont à reprendre. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -80,7 +82,7 @@ Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé le 4 décembre seu
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
-| Répondre en français | Essayée, avec une limite | 4 décembre 2026, v0.2.1, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Répond, en 1,4 à 7,8 secondes sur des réponses courtes, une fois 39 secondes. |
+| Répondre en français | Vérifiée | 4 décembre 2026, v0.2.1, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Répond en français, servi par Mistral en direct. |
 | Utiliser les applications (appels d'outils) | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Banc en cinq étapes juste 15 fois sur 15, appels d'outil parallèles, refus d'une validation respecté. |
 | Raisonner avant de répondre | Vérifiée | 4 décembre 2026, v0.2.2, [preuve](https://github.com/wevalue-consulting/escouade/issues/1063#issuecomment-7711531547) | Raisonne à chaque question. L'affichage de son raisonnement n'a pas été revérifié depuis. |
 | Niveau de réflexion réglable | Non testée |  | Les niveaux que Mistral publie pour ce modèle n'ont pas été relevés. |
@@ -104,6 +106,8 @@ ligne d'usage du sélecteur dit la même chose.
   n'a donné aucun brouillon juste sur six réunions.
 - **Prendre un rendez-vous, lire un classeur joint.** Essayés avec GLM-5.4 seulement, sur un ou
   deux cas, avec la validation attendue.
+- **Traiter un lot de documents.** Essayé avec Mistral Small 4 seulement : un lot de 20 pièces juste
+  9 fois sur 9, sans niveau de réflexion comme avec.
 - **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
   justesse sur une même question courte.
 

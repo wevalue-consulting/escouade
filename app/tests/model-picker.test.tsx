@@ -764,7 +764,7 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
-    "Tried on picking the Bot that answers. Its minutes need rework. · mistral-small-2603",
+    "Tried on batch processing of documents. Its minutes need rework. · mistral-small-2603",
   );
   // Son nom est son identifiant : il ne se répète pas.
   const autre = within(popup).getByRole("option", {
@@ -785,7 +785,7 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
         within(popup).getByRole("option", { name: "Mistral Small 4" }),
       ),
     ).toBe(
-      "Essayé pour choisir le collègue IA qui répond. Ses comptes rendus sont à reprendre. · mistral-small-2603",
+      "Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre. · mistral-small-2603",
     );
     expect(
       description(

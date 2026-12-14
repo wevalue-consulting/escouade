@@ -219,11 +219,11 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ],
   },
   {
-    ids: ["mistral-small-2603", "mistral-small-4-0-26-03"],
+    ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé pour choisir le collègue IA qui répond. Ses comptes rendus sont à reprendre.",
-      en: "Tried on picking the Bot that answers. Its minutes need rework.",
+      fr: "Essayé sur un traitement par lot de documents. Ses comptes rendus sont à reprendre.",
+      en: "Tried on batch processing of documents. Its minutes need rework.",
     },
     verifications: [
       {
@@ -306,13 +306,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     verifications: [
       {
         capacite: "reponse",
-        etat: "limite",
+        etat: "verifiee",
         le: "2026-12-04",
         version: "v0.2.1",
         preuve: INVENTAIRE,
         detail: {
-          fr: "Répond, en 1,4 à 7,8 secondes sur des réponses courtes, une fois 39 secondes.",
-          en: "Answers, in 1.4 to 7.8 seconds on short answers, once 39 seconds.",
+          fr: "Répond en français, servi par Mistral en direct.",
+          en: "Answers in French, served by Mistral directly.",
         },
       },
       {
