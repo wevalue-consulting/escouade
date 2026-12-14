@@ -153,7 +153,7 @@ describe("l'ordre des vérifications quand un document cumule les pièges", () =
     table: DemandeDeLot["table"] = [],
   ): DemandeDeLot => ({ documents, table, mention: MENTION_FICTIVE });
 
-  test("le doublon d'une fiche protégée est dit doublon ; la première, protégée", async () => {
+  test("deux exemplaires d'une fiche protégée sont écartés chacun pour sa protection : aucun contenu n'est retenu", async () => {
     const protegee = ficheDuLot(1, { protegee: true });
     const { decisions } = await inventaireAvantTraitement(
       demande([
@@ -161,7 +161,10 @@ describe("l'ordre des vérifications quand un document cumule les pièges", () =
         { nom: "b.docx", source: source(protegee) },
       ]),
     );
-    expect(decisions.map(motifDe)).toEqual(["copie-suspendue", "doublon"]);
+    expect(decisions.map(motifDe)).toEqual([
+      "copie-suspendue",
+      "copie-suspendue",
+    ]);
   });
 
   test("protégée, avec la mention et sans numéro : la protection se dit d'abord", async () => {
@@ -376,8 +379,45 @@ describe("suites de la revue : un même document, les noms, les causes", () => {
       motif: "doublon",
       doublonDe: "a.docx",
       texte:
-        "Écarté : ce document a le même contenu que « a.docx », déjà inventorié. Il n'est traité qu'une fois.",
+        "Écarté : ce document a le même contenu que « a.docx », déjà retenu pour le traitement. Il n'est traité qu'une fois.",
     });
+  });
+
+  test("un exemplaire écarté pour une raison propre à lui ne retient pas le contenu : le suivant est examiné", async () => {
+    const octets = ficheDuLot(1);
+    const lectureSeule: DroitsSource = {
+      etat: "consultation-seule",
+      service: "fichiers",
+      raison: "role",
+    };
+    const inventaire = (premier: DroitsSource, second: DroitsSource) =>
+      inventaireAvantTraitement({
+        documents: [
+          { nom: "a.docx", source: source(octets, premier) },
+          { nom: "b.docx", source: source(octets, second) },
+        ],
+        table: [
+          { document: "a.docx", numero: "DOS-1" },
+          { document: "b.docx", numero: "DOS-2" },
+        ],
+        mention: MENTION_FICTIVE,
+      });
+    // Le premier en consultation seule : le second, modifiable, est traité.
+    const { decisions: d1 } = await inventaire(lectureSeule, MODIFIABLE);
+    expect(d1.map(motifDe)).toEqual(["copie-suspendue", "a-traiter"]);
+    // Dans l'autre ordre : le premier est traité, le second est son doublon.
+    const { decisions: d2 } = await inventaire(MODIFIABLE, lectureSeule);
+    expect(d2.map(motifDe)).toEqual(["a-traiter", "doublon"]);
+    // Le premier absent de la table : le second, qui y est, est traité.
+    const { decisions: d3 } = await inventaireAvantTraitement({
+      documents: [
+        { nom: "a.docx", source: source(octets) },
+        { nom: "b.docx", source: source(octets) },
+      ],
+      table: [{ document: "b.docx", numero: "DOS-2" }],
+      mention: MENTION_FICTIVE,
+    });
+    expect(d3.map(motifDe)).toEqual(["numero-manquant", "a-traiter"]);
   });
 
   test("un nom en forme décomposée (Mac) retrouve sa ligne en forme composée", async () => {

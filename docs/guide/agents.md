@@ -759,7 +759,9 @@ chaque document, par son nom, à son numéro de dossier, et le libellé exact de
 document reçoit une décision : **à traiter**, avec son numéro, ou **écarté**, avec un motif. Quand
 un document cumule plusieurs raisons, la première de cette liste est celle qui est dite :
 
-1. **Un doublon** : le même contenu qu'un document déjà inventorié. Il n'est traité qu'une fois.
+1. **Un doublon** : le même contenu qu'un document déjà retenu pour le traitement. Un même contenu
+   n'est traité qu'une fois. Si un premier exemplaire est écarté pour une raison qui ne tient qu'à
+   lui (vos droits sur ce fichier, son nom absent de la table), le suivant est examiné à son tour.
 2. **La copie modifiée n'est pas permise** : vos droits sur le fichier source, sa protection contre
    la modification, un fichier illisible (section précédente), ou un format autre que le document
    Word (`.docx`), seul pris en charge.
@@ -779,9 +781,11 @@ charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 �
 Limites :
 
 - **La mention n'est cherchée que dans le texte qu'Escouade lit** : pas encore dans les en-têtes,
-  les pieds de page ni le texte masqué (#1434). Une mention qui n'est que là n'est pas vue, et le
-  document sort « à traiter ». Relisez ces documents avant de valider.
-- Une mention qui n'est que dans un commentaire compte comme présente : le document est écarté.
+  les pieds de page ni le texte masqué (#1434). Elle n'est pas vue non plus quand elle a été ajoutée
+  en modification suivie en plusieurs morceaux, ou qu'un commentaire ou une note est ancré en son
+  milieu. Dans ces cas, le document sort « à traiter » : relisez-les avant de valider.
+- Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
+  présente : le document est écarté.
 
 ## Joindre un classeur Excel ou OpenDocument
 

@@ -1194,8 +1194,8 @@ const MUTANTS: Mutant[] = [
     name: "un doublon (les mêmes octets) est inventorié deux fois",
     group: "inventaire",
     file: INVENTAIRE,
-    from: "      if (premier !== undefined) {",
-    to: "      if ((false as boolean) && premier !== undefined) {",
+    from: "    if (retenu !== undefined) {",
+    to: "    if ((false as boolean) && retenu !== undefined) {",
     suites: [INVENTAIRE_SUITE],
   },
   {
@@ -1268,6 +1268,22 @@ const MUTANTS: Mutant[] = [
     file: INVENTAIRE,
     from: '    .replace(/[\\p{Cc}\\u2028\\u2029]+/gu, " ")',
     to: '    .replace(/[\\u2028\\u2029]+/gu, " ")',
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un exemplaire écarté retient le contenu : le suivant, traitable, passe pour son doublon",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    const retenu = empreinte === null ? undefined : retenus.get(empreinte);",
+    to: "    const retenu = empreinte === null ? undefined : retenus.get(empreinte);\n    if (empreinte !== null && !retenus.has(empreinte)) retenus.set(empreinte, nom);",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un nom porté par deux documents de contenus différents n'est pas ambigu",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (numero === null || (contenusParNom.get(cle)?.size ?? 0) > 1) {",
+    to: "    if (numero === null) {",
     suites: [INVENTAIRE_SUITE],
   },
 ];

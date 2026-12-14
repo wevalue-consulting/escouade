@@ -12,8 +12,10 @@
  *
  * L'ORDRE DES VÉRIFICATIONS, quand un document en cumule plusieurs, est celui de la sûreté : le
  * premier motif rencontré est celui qui est dit.
- *  1. un doublon (les mêmes octets qu'un document déjà inventorié) : le premier seul compte, et le
- *     même document n'est jamais traité deux fois ;
+ *  1. un doublon : les mêmes octets qu'un document déjà retenu pour le traitement. Un même contenu
+ *     n'est jamais traité deux fois. Un exemplaire écarté pour une raison qui ne tient qu'à lui (les
+ *     droits sur ce fichier, son nom absent de la table) ne retient pas le contenu : l'exemplaire
+ *     suivant est examiné à son tour ;
  *  2. la porte des copies modifiées (`copie-modifiee.ts`) : les droits sur la source (#1381), un
  *     contenu illisible, un format dont la copie n'est pas prise en charge (seul le `.docx` l'est,
  *     #1077), la restriction de modification du document ;
@@ -26,8 +28,10 @@
  *
  * LIMITE : la mention n'est cherchée que dans le texte que rend le lecteur des documents, qui ne lit
  * ni les en-têtes, ni les pieds de page, ni le texte masqué (`office-markdown.ts`). Une mention qui
- * n'est que là n'est pas vue (#1434). Une mention qui n'est que dans un commentaire compte comme
- * présente : le document est écarté, du côté sûr.
+ * n'est que là n'est pas vue (#1434). Il en va de même d'une mention ajoutée en révision suivie en
+ * plusieurs morceaux, ou coupée par la marque d'un commentaire ou d'une note : le lecteur rend ces
+ * morceaux à part. Une mention qui n'est que dans un commentaire, ou retirée par une révision suivie,
+ * compte comme présente : le document est écarté, du côté sûr.
  *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
@@ -186,7 +190,8 @@ export async function inventaireAvantTraitement(
     contenus.add(empreintesLues[i] ?? `illisible-${i}`);
     contenusParNom.set(cle, contenus);
   });
-  const premierPorteur = new Map<string, string>();
+  // Les contenus déjà retenus pour le traitement, et le nom du document qui les porte.
+  const retenus = new Map<string, string>();
   const decisions: DecisionInventaire[] = [];
 
   for (const [i, { nom, source }] of demande.documents.entries()) {
@@ -204,22 +209,19 @@ export async function inventaireAvantTraitement(
       ...precision,
     });
 
-    // 1. Un doublon : les mêmes octets qu'un document déjà vu. Un contenu illisible n'a pas
+    // 1. Un doublon : les mêmes octets qu'un document déjà retenu. Un contenu illisible n'a pas
     // d'empreinte ; la porte des copies l'écarte ensuite.
     const empreinte = empreintesLues[i] ?? null;
-    if (empreinte !== null) {
-      const premier = premierPorteur.get(empreinte);
-      if (premier !== undefined) {
-        decisions.push(
-          ecarte(
-            "doublon",
-            `Écarté : ce document a le même contenu que « ${nomAffiche(premier)} », déjà inventorié. Il n'est traité qu'une fois.`,
-            { doublonDe: premier },
-          ),
-        );
-        continue;
-      }
-      premierPorteur.set(empreinte, nom);
+    const retenu = empreinte === null ? undefined : retenus.get(empreinte);
+    if (retenu !== undefined) {
+      decisions.push(
+        ecarte(
+          "doublon",
+          `Écarté : ce document a le même contenu que « ${nomAffiche(retenu)} », déjà retenu pour le traitement. Il n'est traité qu'une fois.`,
+          { doublonDe: retenu },
+        ),
+      );
+      continue;
     }
 
     // 2. La porte des copies modifiées : droits, lecture, format, restriction.
@@ -293,6 +295,8 @@ export async function inventaireAvantTraitement(
       decisions.push(ecarte("numero-ambigu", texteEcart("numero-ambigu")));
       continue;
     }
+    // Le contenu est retenu : un autre exemplaire, plus loin, sera un doublon.
+    if (empreinte !== null) retenus.set(empreinte, nom);
     decisions.push({ nom, fichier, statut: "a-traiter", numero });
   }
 
