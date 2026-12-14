@@ -13,11 +13,17 @@ import { callTool, readBeforeApproval } from "../src/plugins/caldav";
  * pose `CALDAV_LIVE_URL` et l'arrête à la fin. Sans cette variable, rien ne tourne : la CI n'a pas
  * de serveur CalDAV, et `caldav.test.ts` y joue les mêmes cas contre un serveur simulé.
  *
- * Deux agendas fictifs d'`alice` : `travail` (lecture et écriture) et `service` (lecture seule,
- * droits de Radicale). Les cas de l'issue : série et occurrence, changement d'heure à l'automne et
- * au printemps, exception déplacée, date retirée, événement annulé, journée entière, événement privé
- * d'un tiers, agenda en lecture seule, chevauchement, conflit apparu depuis la proposition, reprise
- * sans doublon, invitation, perte d'accès.
+ * Trois agendas fictifs d'`alice` : `travail` (lecture et écriture), `service` (lecture seule,
+ * droits de Radicale) et `collegue`, dont elle ne voit que les disponibilités (droit `f` de Radicale,
+ * #1330). Les cas de l'issue : série et occurrence, changement d'heure à l'automne et au printemps,
+ * exception déplacée, date retirée, événement annulé, journée entière, événement privé d'un tiers,
+ * agenda en lecture seule, chevauchement, conflit apparu depuis la proposition, reprise sans doublon,
+ * invitation, perte d'accès ; puis les disponibilités seules.
+ *
+ * Mesuré sur Radicale 3.9.3 (#1330) : son `free-busy-query` déplie une série sans suivre le
+ * changement d'heure, et n'y retire ni la date d'un EXDATE ni l'heure d'origine d'une occurrence
+ * déplacée. Ces créneaux sont calculés par le serveur et relayés tels quels : les cas ci-dessous
+ * portent donc sur un événement seul, en décembre.
  */
 
 const live = process.env.CALDAV_LIVE_URL?.trim();
@@ -108,6 +114,9 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
     expect(
       await admin("MKCALENDAR", "/alice/service/", mkcalendar("Service")),
     ).toBe(201);
+    expect(
+      await admin("MKCALENDAR", "/alice/collegue/", mkcalendar("Collègue")),
+    ).toBe(201);
     for (const f of [
       "serie-hebdo.ics",
       "serie-printemps.ics",
@@ -117,6 +126,7 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
       expect(await deposerFictif("travail", f)).toBe(201);
     for (const f of ["prive-tiers.ics", "comite.ics"])
       expect(await deposerFictif("service", f)).toBe(201);
+    expect(await deposerFictif("collegue", "collegue.ics")).toBe(201);
   });
   afterAll(() => installerLecteurAgenda(null));
 
@@ -126,6 +136,70 @@ describe.skipIf(!live)("l'agenda CalDAV contre Radicale (#1051)", () => {
     expect(r.text).toContain("Europe/Paris");
     expect(r.text).toMatch(/- service · Service · read only/);
     expect(r.text).toMatch(/- travail · Travail · read and write/);
+    expect(r.text).toContain(
+      "- collegue · Collègue · free/busy only: only its busy times are read, without any detail",
+    );
+  });
+
+  test("disponibilités seules : ses heures occupées, sans rien d'autre (#1330)", async () => {
+    // Radicale refuse bien les événements eux-mêmes à alice.
+    const brut = await fetch(new URL("/alice/collegue/collegue.ics", live), {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`alice:${secret}`).toString("base64")}`,
+      },
+    });
+    await brut.text();
+    expect(brut.status).toBe(403);
+    const r = await appel("list_events", {
+      start: "2026-12-16T00:00:00+01:00",
+      end: "2026-12-17T00:00:00+01:00",
+    });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(
+      "- 2026-12-16T10:00+01:00 → 2026-12-16T11:30+01:00 · busy (free/busy only: no details) · calendar collegue",
+    );
+    for (const mot of [
+      "Réunion budgétaire",
+      "Condorcet",
+      "Arbitrages",
+      "bruno@",
+      "claire@",
+    ])
+      expect(r.text).not.toContain(mot);
+    expect(r.text).not.toContain("was not read");
+    const libres = await appel("find_free_slots", {
+      start: "2026-12-16T09:00:00+01:00",
+      end: "2026-12-16T12:30:00+01:00",
+      durationMinutes: 60,
+    });
+    expect(libres.isError).toBe(false);
+    expect(libres.text).toContain(
+      "- 2026-12-16T09:00+01:00 → 2026-12-16T10:00+01:00",
+    );
+    expect(libres.text).not.toContain("- 2026-12-16T10:");
+    expect(libres.text).not.toContain("- 2026-12-16T11:00");
+    expect(libres.text).toContain(
+      "- 2026-12-16T11:30+01:00 → 2026-12-16T12:30+01:00",
+    );
+  });
+
+  test("disponibilités seules : le chevauchement ne les compte que nommées (#1330)", async () => {
+    const creneau = {
+      calendar: "travail",
+      title: "Préparer la note",
+      start: "2026-12-16T11:00:00+01:00",
+      end: "2026-12-16T12:00:00+01:00",
+    };
+    expect(await avant("create_reminder", creneau)).toBeNull();
+    const refus = await avant("create_reminder", {
+      ...creneau,
+      checkCalendars: ["collegue"],
+    });
+    expect(refus?.refusal).toContain("chevauche");
+    expect(refus?.refusal).toContain(
+      "- 2026-12-16T11:00+01:00 → 2026-12-16T11:30+01:00 · busy · calendar collegue",
+    );
+    expect(refus?.refusal).not.toContain("Réunion");
   });
 
   test("une série à l'automne : chaque occurrence à 10 h, l'exception déplacée, la date retirée", async () => {

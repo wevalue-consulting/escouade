@@ -265,6 +265,31 @@ describe("les arguments d'une écriture", () => {
       ),
     ).toContain("true or false");
   });
+
+  test("checkCalendars : des identifiants d'agenda, sans doublon, vingt au plus (#1330)", () => {
+    for (const faux of ["collegue", [""], ["a\nb"], [3], Array(21).fill("x")])
+      expect(
+        ecritureDe(
+          "reminder",
+          { ...RAPPEL, checkCalendars: faux },
+          "Europe/Paris",
+        ),
+      ).toContain("checkCalendars must list");
+    expect(
+      ecritureDe(
+        "invitation",
+        {
+          ...RAPPEL,
+          attendees: ["b@ex.example"],
+          checkCalendars: [" collegue ", "collegue", "salle"],
+        },
+        "Europe/Paris",
+      ),
+    ).toMatchObject({ checkCalendars: ["collegue", "salle"] });
+    expect(ecritureDe("reminder", RAPPEL, "Europe/Paris")).toMatchObject({
+      checkCalendars: [],
+    });
+  });
 });
 
 describe.each(["radicale", "sabre"] as const)(
@@ -598,14 +623,14 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
   afterAll(() => installerLecteurAgenda(null));
   beforeAll(() => lecteur());
 
-  test("aucun agenda lisible : ni « aucun événement », ni une période libre", async () => {
+  test("aucun agenda consultable : ni « aucun événement », ni une période libre", async () => {
     const serveur = demarrerCalDavDeTest({
       agendas: [
         {
           id: "collegue",
           nom: "Collègue",
           ecriture: false,
-          disponibilitesSeules: true,
+          sansDroit: true,
           objets: new Map([["comite.ics", objetFictif("comite")]]),
         },
       ],
@@ -613,7 +638,7 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
     try {
       const appel = appelDans(serveur);
       expect((await appel("list_calendars")).text).toContain(
-        "- collegue · Collègue · free/busy only",
+        "- collegue · Collègue · not readable",
       );
       const periode = {
         start: "2026-12-17T00:00:00+01:00",
@@ -630,6 +655,8 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
         expect(r.text).not.toContain("No event");
         expect(r.text).not.toContain("Free slots");
       }
+      // Rien n'a été demandé à cet agenda.
+      expect(serveur.requetes.some((q) => q.methode === "REPORT")).toBe(false);
     } finally {
       serveur.arreter();
     }
@@ -643,7 +670,7 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
           id: "collegue",
           nom: "Collègue",
           ecriture: false,
-          disponibilitesSeules: true,
+          sansDroit: true,
           objets: new Map(),
         },
       ],
@@ -657,7 +684,7 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
       expect(r.isError).toBe(false);
       expect(r.text).toContain("Free slots of 30 minutes");
       expect(r.text).toContain(
-        "calendar collegue (free/busy only: its events cannot be read by this connector) was not read: availability there is unknown.",
+        "calendar collegue (not readable) was not read: availability there is unknown.",
       );
     } finally {
       serveur.arreter();
@@ -713,3 +740,299 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
     }
   });
 });
+
+describe.each(["radicale", "sabre"] as const)(
+  "les agendas en disponibilités seules (#1330, %s)",
+  (style) => {
+    afterAll(() => installerLecteurAgenda(null));
+    beforeAll(() => lecteur());
+
+    // Le 21 décembre : occupé de 9 h à 10 h 30, provisoire de 14 h à 15 h, libre de 11 h à 12 h.
+    const DISPONIBILITES = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Essai//Disponibilites//FR",
+      "BEGIN:VFREEBUSY",
+      "DTSTAMP:20261201T080000Z",
+      "ORGANIZER:mailto:bruno@essai.example",
+      "COMMENT:Entretien individuel confidentiel",
+      "X-LIEU:Bureau 204",
+      "FREEBUSY:20261221T080000Z/20261221T093000Z",
+      "FREEBUSY;FBTYPE=BUSY-TENTATIVE:20261221T130000Z/PT1H",
+      "FREEBUSY;FBTYPE=FREE:20261221T100000Z/PT1H",
+      "END:VFREEBUSY",
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n");
+
+    const demarrer = (disponibilites?: { statut?: number; corps?: string }) =>
+      demarrerCalDavDeTest({
+        style,
+        agendas: [
+          ...agendasFictifs(),
+          {
+            id: "collegue",
+            nom: "Collègue",
+            ecriture: false,
+            disponibilitesSeules: true,
+            // Le serveur refuse de les rendre : le connecteur ne doit jamais les demander.
+            objets: new Map([["prive-tiers.ics", objetFictif("prive-tiers")]]),
+            disponibilites: disponibilites ?? { corps: DISPONIBILITES },
+          },
+        ],
+      });
+    const LUNDI = {
+      start: "2026-12-21T08:00:00+01:00",
+      end: "2026-12-21T16:00:00+01:00",
+    };
+    const sansDetail = (texte: string) => {
+      for (const mot of [
+        "Entretien",
+        "Bureau 204",
+        "bruno@",
+        "Motif personnel",
+      ])
+        expect(texte).not.toContain(mot);
+    };
+
+    test("list_calendars le dit ; list_events montre ses périodes occupées, sans rien d'autre", async () => {
+      const serveur = demarrer();
+      try {
+        const appel = appelDans(serveur);
+        expect((await appel("list_calendars")).text).toContain(
+          "- collegue · Collègue · free/busy only: only its busy times are read, without any detail",
+        );
+        const r = await appel("list_events", LUNDI);
+        expect(r.isError).toBe(false);
+        expect(r.text).toContain(
+          "- 2026-12-21T09:00+01:00 → 2026-12-21T10:30+01:00 · busy (free/busy only: no details) · calendar collegue",
+        );
+        expect(r.text).toContain(
+          "- 2026-12-21T14:00+01:00 → 2026-12-21T15:00+01:00 · busy (free/busy only: no details) · calendar collegue · tentative",
+        );
+        expect(r.text).not.toContain("11:00+01:00 → 2026-12-21T12:00");
+        expect(r.text).not.toContain("was not read");
+        sansDetail(r.text);
+        // Un seul échange avec cet agenda : le free-busy-query, sur la période demandée.
+        const vers = serveur.requetes.filter((q) =>
+          q.chemin.includes("/collegue"),
+        );
+        expect(vers.map((q) => q.methode)).toEqual(["REPORT"]);
+        expect(vers[0]?.corps).toContain("free-busy-query");
+        expect(vers[0]?.corps).toContain(
+          '<c:time-range start="20261221T070000Z" end="20261221T150000Z"/>',
+        );
+        // Nommé seul, il se lit de même.
+        const seul = await appel("list_events", {
+          ...LUNDI,
+          calendar: "collegue",
+        });
+        expect(seul.isError).toBe(false);
+        expect(seul.text).toContain("in calendars collegue.");
+        expect(seul.text).toContain("09:00+01:00 → 2026-12-21T10:30+01:00");
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    test("find_free_slots compte ses périodes occupées, provisoires comprises, pas les libres", async () => {
+      const serveur = demarrer();
+      try {
+        const appel = appelDans(serveur);
+        for (const args of [
+          { ...LUNDI, durationMinutes: 60 },
+          { ...LUNDI, durationMinutes: 60, calendars: ["collegue"] },
+        ]) {
+          const r = await appel("find_free_slots", args);
+          expect(r.isError).toBe(false);
+          expect(r.text).toContain(
+            "- 2026-12-21T08:00+01:00 → 2026-12-21T09:00+01:00",
+          );
+          expect(r.text).not.toContain("- 2026-12-21T09:");
+          expect(r.text).not.toContain("- 2026-12-21T10:00+01:00");
+          expect(r.text).toContain(
+            "- 2026-12-21T10:30+01:00 → 2026-12-21T11:30+01:00",
+          );
+          expect(r.text).not.toContain("- 2026-12-21T13:30+01:00");
+          expect(r.text).not.toContain("- 2026-12-21T14:");
+          expect(r.text).toContain(
+            "- 2026-12-21T15:00+01:00 → 2026-12-21T16:00+01:00",
+          );
+          expect(r.text).not.toContain("not read");
+        }
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    for (const [cas, disponibilites] of [
+      ["un refus (403)", { statut: 403, corps: "Forbidden" }],
+      ["une réponse illisible", { corps: "<html>erreur</html>" }],
+      [
+        "une plage plus courte que la période",
+        {
+          corps: DISPONIBILITES.replace(
+            "DTSTAMP:20261201T080000Z",
+            "DTSTAMP:20261201T080000Z\r\nDTSTART:20261221T070000Z\r\nDTEND:20261221T120000Z",
+          ),
+        },
+      ],
+      [
+        "une heure flottante",
+        {
+          corps: DISPONIBILITES.replace(
+            "20261221T080000Z/",
+            "20261221T080000/",
+          ),
+        },
+      ],
+    ] as const)
+      test(`${cas} : par défaut une note, nommé aucun créneau (revue de la PR 1361)`, async () => {
+        const serveur = demarrer(disponibilites);
+        try {
+          const appel = appelDans(serveur);
+          // Pris avec tous les agendas : les créneaux de la personne sont proposés, l'agenda muet
+          // est nommé et n'est pas compté.
+          const defaut = await appel("find_free_slots", {
+            ...LUNDI,
+            durationMinutes: 60,
+          });
+          expect(defaut.isError).toBe(false);
+          expect(defaut.text).toContain("Free slots of 60 minutes");
+          expect(defaut.text).toContain(
+            "- 2026-12-21T09:00+01:00 → 2026-12-21T10:00+01:00",
+          );
+          expect(defaut.text).toContain(
+            "Note: the server did not give the busy times of calendar collegue (free/busy only): its availability is unknown; it was not counted in these slots.",
+          );
+          // Nommé par la personne : aucun créneau n'est dit libre.
+          const r = await appel("find_free_slots", {
+            ...LUNDI,
+            durationMinutes: 60,
+            calendars: ["travail", "collegue"],
+          });
+          expect(r.isError).toBe(true);
+          expect(r.definitive).toBeUndefined();
+          expect(r.text).toContain(
+            "the server did not give the busy times of calendar collegue (free/busy only)",
+          );
+          expect(r.text).toContain("Do not propose a time.");
+          expect(r.text).not.toContain("Free slots");
+          const liste = await appel("list_events", {
+            ...LUNDI,
+            calendar: "collegue",
+          });
+          expect(liste.text).not.toContain("No event in this period.");
+          expect(liste.text).toContain(
+            "Note: the server did not give the busy times of calendar collegue",
+          );
+        } finally {
+          serveur.arreter();
+        }
+      });
+
+    test("le chevauchement ne compte un agenda en disponibilités seules que nommé", async () => {
+      const serveur = demarrer();
+      try {
+        const avant = avantDans(serveur);
+        const appel = appelDans(serveur);
+        // Le collègue est occupé de 9 h à 10 h 30 ; le rappel de la personne n'en est pas gêné.
+        expect(await avant("create_reminder", RAPPEL)).toBeNull();
+        const nomme = { ...RAPPEL, checkCalendars: ["collegue"] };
+        const refus = await avant("create_reminder", nomme);
+        expect(refus?.refusal).toContain("chevauche");
+        expect(refus?.refusal).toContain(
+          "- 2026-12-21T09:00+01:00 → 2026-12-21T09:30+01:00 · busy · calendar collegue",
+        );
+        sansDetail(refus?.refusal ?? "");
+        expect(
+          await avant("create_reminder", { ...nomme, overlapAccepted: true }),
+        ).toBeNull();
+        // Un autre créneau, libre chez le collègue, passe.
+        expect(
+          await avant("create_reminder", {
+            ...nomme,
+            start: "2026-12-21T11:00:00+01:00",
+            end: "2026-12-21T11:30:00+01:00",
+          }),
+        ).toBeNull();
+        // Au moment d'écrire aussi : rien n'est déposé.
+        const r = await appel("create_reminder", nomme);
+        expect(r.isError).toBe(true);
+        expect(r.text).toContain("busy · calendar collegue");
+        expect(serveur.requetes.some((q) => q.methode === "PUT")).toBe(false);
+        // Un agenda inconnu est refusé, jamais ignoré.
+        expect(
+          (
+            await avant("create_reminder", {
+              ...RAPPEL,
+              checkCalendars: ["inconnu"],
+            })
+          )?.refusal,
+        ).toContain("No calendar of the person has the id inconnu");
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    test("seul agenda, et muet : aucun créneau, même par défaut (revue de la PR 1361)", async () => {
+      const serveur = demarrerCalDavDeTest({
+        style,
+        agendas: [
+          {
+            id: "collegue",
+            nom: "Collègue",
+            ecriture: false,
+            disponibilitesSeules: true,
+            objets: new Map(),
+            disponibilites: { statut: 403, corps: "Forbidden" },
+          },
+        ],
+      });
+      try {
+        const r = await appelDans(serveur)("find_free_slots", {
+          ...LUNDI,
+          durationMinutes: 60,
+        });
+        expect(r.isError).toBe(true);
+        expect(r.text).toContain("Do not propose a time.");
+        expect(r.text).not.toContain("Free slots");
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    test("pris par défaut, l'agenda muet n'est pas nommé parmi ceux des créneaux", async () => {
+      const serveur = demarrer({ statut: 403, corps: "Forbidden" });
+      try {
+        const r = await appelDans(serveur)("find_free_slots", {
+          ...LUNDI,
+          durationMinutes: 60,
+        });
+        expect(r.text).toContain(
+          "Free slots of 60 minutes in calendars travail, service, times in",
+        );
+        expect(r.identifiers).toEqual({ calendars: ["travail", "service"] });
+      } finally {
+        serveur.arreter();
+      }
+    });
+
+    test("nommé pour le chevauchement mais muet : le créneau n'est pas dit libre", async () => {
+      const serveur = demarrer({ statut: 403, corps: "Forbidden" });
+      try {
+        const refus = await avantDans(serveur)("create_reminder", {
+          ...RAPPEL,
+          start: "2026-12-21T11:00:00+01:00",
+          end: "2026-12-21T11:30:00+01:00",
+          checkCalendars: ["collegue"],
+        });
+        expect(refus?.refusal).toContain(
+          "the server did not give the busy times of calendar collegue",
+        );
+      } finally {
+        serveur.arreter();
+      }
+    });
+  },
+);
