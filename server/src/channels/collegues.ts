@@ -12,6 +12,8 @@
  *   seul, la conversation d'une tâche confiée comprise ; et un collègue IA qu'elle a épinglé, ou qui
  *   lui est assigné, même sans sujet, s'il est encore là et qu'elle peut l'utiliser. Un collègue IA
  *   masqué dans `/bots` n'en a pas, sauf si l'une de ces conversations a un message non lu.
+ * - **Ce que trouve la recherche** (#1421) : en plus, tout collègue IA qu'elle peut utiliser, même
+ *   sans sujet ni épingle, et les masqués : ceux que montre Collègues IA (`/bots`).
  * - **Épinglée** : le collègue IA est épinglé, lui est assigné, ou l'une de ses conversations l'est.
  * - **Ce qu'elle dit**, tous sujets confondus : il travaille si l'une travaille (un tour en cours,
  *   un relais, une tâche programmée) ; il attend si une validation attend dans l'une d'elles ; les
@@ -85,12 +87,16 @@ export type ColleagueRow = {
 };
 
 /**
- * Les lignes, dans l'ordre de la barre. `includeHidden` garde les collègues IA masqués sans non-lu :
- * la recherche les trouve par leur nom.
+ * Les lignes, dans l'ordre de la barre. `includeHidden` garde les collègues IA masqués sans non-lu, et
+ * `withoutSubject` ceux qu'elle peut utiliser sans sujet ni épingle : la recherche les trouve par
+ * leur nom (#1421).
  */
 export function colleagueRows(
   facts: ColleagueFacts,
-  { includeHidden = false }: { includeHidden?: boolean } = {},
+  {
+    includeHidden = false,
+    withoutSubject = false,
+  }: { includeHidden?: boolean; withoutSubject?: boolean } = {},
 ): ColleagueRow[] {
   const byAgent = new Map<string, AloneConversation[]>();
   for (const conversation of facts.conversations) {
@@ -102,8 +108,11 @@ export function colleagueRows(
   const rows: ColleagueRow[] = [];
   for (const [agentId, profile] of facts.profiles) {
     const conversations = byAgent.get(agentId) ?? [];
-    const kept = profile.pinned || profile.assigned;
-    // Sans conversation, seul un collègue IA épinglé ou assigné, et qu'elle peut encore utiliser.
+    const kept = profile.pinned || profile.assigned || withoutSubject;
+    /*
+     * Sans conversation, seul un collègue IA épinglé ou assigné, et qu'elle peut encore utiliser. À la
+     * recherche, tout collègue IA qu'elle peut utiliser : jamais celui qu'elle ne peut plus utiliser.
+     */
     if (conversations.length === 0 && !(kept && profile.active)) continue;
     const unread = conversations
       .filter((conversation) => conversation.unseen)

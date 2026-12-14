@@ -853,6 +853,75 @@ describe("la recherche, sur le serveur", () => {
     ]);
   });
 
+  test("un collègue IA sans sujet se trouve par un mot de son nom, sans qu'aucune conversation se crée (#1421)", async () => {
+    const owner = await createUser();
+    // Un nom propre au test : un collègue IA public laissé par un autre fichier ne s'y mêle pas.
+    const word = `relecture${randomUUID().slice(0, 8)}`;
+    const relecture = await createAgent(owner, `${word} de livrable`);
+    const masque = await createAgent(owner, `${word} archivée`);
+    await profileStore.setHidden(owner, masque, true);
+    // La barre ne le montre pas : ni sujet, ni épingle.
+    expect(await rowOf(owner, relecture)).toBeUndefined();
+
+    const found = await search(owner, word.toUpperCase());
+    expect(found.colleagues.map((row) => row.agentId).sort()).toEqual(
+      [relecture, masque].sort(),
+    );
+    expect(
+      found.colleagues.find((row) => row.agentId === relecture),
+    ).toMatchObject({
+      name: `${word} de livrable`,
+      active: true,
+      pinned: false,
+      currentChannelId: null,
+      title: null,
+      lastMessageAt: null,
+      unread: [],
+    });
+    // Chercher ne crée rien : le premier envoi crée le sujet, comme depuis la ligne de la barre.
+    const memberships = await database
+      .select({ channelId: channelMemberships.channelId })
+      .from(channelMemberships)
+      .where(eq(channelMemberships.userId, owner.id));
+    expect(memberships).toEqual([]);
+    expect(await rowOf(owner, relecture)).toBeUndefined();
+  });
+
+  test("la recherche garde les droits : un collègue IA dont le partage est retiré n'est plus trouvé (#1421)", async () => {
+    const owner = await createUser();
+    const member = await createUser("user", ["relecture"]);
+    const stranger = await createUser();
+    const admin = await createUser("admin");
+    const word = `partage${randomUUID().slice(0, 8)}`;
+    const shared = await createAgent(owner, `${word} commun`);
+    const secret = await createAgent(owner, `${word} privé`);
+    await teamBots.publish(owner, shared, {
+      audience: "people",
+      emails: [],
+      groups: ["relecture"],
+    });
+
+    // Partagé avec son groupe, sans sujet : trouvé. Le privé d'une autre personne : jamais.
+    expect(
+      (await search(member, word)).colleagues.map((row) => row.agentId),
+    ).toEqual([shared]);
+    expect((await search(stranger, word)).colleagues).toEqual([]);
+
+    // Le partage retiré, il n'est plus trouvé, tout de suite.
+    await teamBots.unpublish(owner, shared);
+    expect((await search(member, word)).colleagues).toEqual([]);
+
+    // L'administrateur trouve ce que Collègues IA lui montre (`/bots`) : tous les collègues IA.
+    expect(
+      (await search(admin, word)).colleagues.map((row) => row.agentId).sort(),
+    ).toEqual([shared, secret].sort());
+    // Un collègue IA supprimé, sans sujet, n'est plus trouvé, même par l'administrateur.
+    await profileStore.softDelete(owner, secret);
+    expect(
+      (await search(admin, word)).colleagues.map((row) => row.agentId),
+    ).toEqual([shared]);
+  });
+
   test("un signe de la recherche se lit tel quel, et une recherche vide est refusée", async () => {
     const owner = await createUser();
     const albertine = await createAgent(owner);
