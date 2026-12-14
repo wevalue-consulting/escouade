@@ -302,8 +302,8 @@ réponse :
 
 ### 6. Ouvrir, accorder, voir
 
-- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, qui ouvre l'entrée du
-  §7 puis l'application. Fermée dans le code (règle du fork, spec 08) ; ouverte dans
+- **L'exploitant** ouvre la source : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, qui ouvre l'application
+  (et ouvrait l'entrée du §7, retirée par #879). Fermée dans le code (règle du fork, spec 08) ; ouverte dans
   `.env.souverain.example`, avec une ligne qui dit ce qui sort
   et vers qui ; ouverte sur la première instance (dépôt privé de l'instance). Un seul interrupteur
   ouvre tout le catalogue : décision de Yacine.

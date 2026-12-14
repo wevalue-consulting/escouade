@@ -11,6 +11,11 @@
  * l'écran des applications la liste encore ; et l'administrateur la retire, avec ses outils et leurs
  * accords.
  *
+ * Il tient aussi la porte des sources publiques sur le chemin réel, pour l'entrée qui reste, l'application
+ * « Données ouvertes » : sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, l'appel d'un de ses outils
+ * est refusé avec la phrase qui nomme la source, noté au registre, et rien ne part ; la relecture de ses
+ * outils aussi, et l'administrateur lit la phrase.
+ *
  * Chemins réels : le vrai magasin de connecteurs et la vraie table d'audit. Seul le fournisseur est
  * remplacé, par une fonction qui note chaque appel.
  */
@@ -23,16 +28,25 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
-import { agents, mcpServers, mcpTools, pluginGrants } from "../src/db/schema";
+import {
+  agents,
+  auditEvents,
+  mcpServers,
+  mcpTools,
+  pluginGrants,
+} from "../src/db/schema";
 import {
   catalogueEntry,
   PUBLIC_SOURCES_VARIABLE,
 } from "../src/plugins/catalogue";
-import { CatalogueEntryUnknownError } from "../src/plugins/plugin-store/model";
+import {
+  CatalogueEntryUnknownError,
+  PluginRefusedError,
+} from "../src/plugins/plugin-store/model";
 import { createPluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -45,6 +59,10 @@ const APP = "datagouv-mcp";
 const TOOL = "search_datasets";
 const MOTS = "subventions versées aux associations";
 const REFUS = "datagouv-mcp is not a server this deployment will connect to.";
+/** L'entrée qui reste, et la phrase de sa porte fermée. */
+const APPLICATION = "donnees-ouvertes";
+const FERMEE =
+  "Données ouvertes est fermé sur ce déploiement : l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé.";
 
 const vendorCalls: string[] = [];
 const plugins = createPluginStore({
@@ -88,11 +106,34 @@ async function ligneRestee() {
     .values({ kind: "mcp", ref: `${APP}/${TOOL}`, agentId: BOT });
 }
 
+/** La ligne de l'application « Données ouvertes », ajoutée par un administrateur. */
+async function ligneApplication() {
+  await database.delete(mcpServers).where(eq(mcpServers.id, APPLICATION));
+  await database.insert(mcpServers).values({
+    id: APPLICATION,
+    title: "Données ouvertes",
+    vendor: "data.gouv.fr",
+    url: "builtin://donnees-ouvertes",
+    provenance: "first-party",
+  });
+  await database.insert(mcpTools).values({
+    serverId: APPLICATION,
+    name: TOOL,
+    vendorName: TOOL,
+    inputSchema: {},
+    effect: null,
+  });
+  await database
+    .insert(pluginGrants)
+    .values({ kind: "mcp", ref: `${APPLICATION}/${TOOL}`, agentId: BOT });
+}
+
 beforeAll(async () => {
   await database
     .insert(agents)
     .values({ id: BOT, name: BOT, type: "built_in", configuration: {} });
   await ligneRestee();
+  await ligneApplication();
 });
 
 afterEach(() => {
@@ -102,6 +143,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await database.delete(mcpServers).where(eq(mcpServers.id, APP));
+  await database.delete(mcpServers).where(eq(mcpServers.id, APPLICATION));
   await database.delete(agents).where(eq(agents.id, BOT));
   await database.$client.close();
 });
@@ -113,6 +155,38 @@ const call = () =>
     botId: BOT,
     actorId: ACTOR,
   });
+
+/** Remplace `fetch` le temps de `run`, et rend chaque adresse demandée : aucune n'est attendue. */
+async function sansReseau(run: () => Promise<unknown>) {
+  const asked: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url instanceof Request ? url.url : url));
+    throw new Error("aucun appel réseau n'était attendu");
+  }) as unknown as typeof fetch;
+  let error: unknown;
+  try {
+    error = await run().then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  return { asked, error };
+}
+
+async function trail(eventType: string) {
+  return database
+    .select()
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.eventType, eventType),
+        sql`${auditEvents.payload} ->> 'bot' = ${BOT}`,
+      ),
+    );
+}
 
 const echec = <T>(promise: Promise<T>) =>
   promise.then(
@@ -157,7 +231,9 @@ describe("une ligne du serveur MCP de data.gouv.fr restée en base", () => {
 
   test("le collègue IA qui en tenait les outils démarre encore : l'outil reste dans sa liste jusqu'au retrait, et son appel est refusé", async () => {
     const { tools } = await plugins.listForAgent(BOT);
-    expect(tools.map((tool) => tool.ref)).toEqual([`${APP}/${TOOL}`]);
+    expect(
+      tools.map((tool) => tool.ref).filter((ref) => ref.startsWith(`${APP}/`)),
+    ).toEqual([`${APP}/${TOOL}`]);
   });
 
   test("l'écran des applications la liste encore, puis l'administrateur la retire, avec ses outils et leurs accords", async () => {
@@ -189,5 +265,45 @@ describe("une ligne du serveur MCP de data.gouv.fr restée en base", () => {
     };
     expect(restants).toEqual({ lignes: [], outils: [], accords: [] });
     expect(vendorCalls).toEqual([]);
+  });
+});
+
+describe("la porte des sources publiques, sur le chemin réel, pour l'application « Données ouvertes »", () => {
+  test("fermée : l'appel est refusé avec la phrase, noté au registre, et rien ne part chez data.gouv.fr", async () => {
+    delete process.env[PUBLIC_SOURCES_VARIABLE];
+    const { asked, error } = await sansReseau(() =>
+      plugins.callTool({
+        ref: `${APPLICATION}/${TOOL}`,
+        args: { query: MOTS },
+        botId: BOT,
+        actorId: ACTOR,
+      }),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect((error as Error).message).toBe(FERMEE);
+    expect(asked).toEqual([]);
+    expect(vendorCalls).toEqual([]);
+    const refus = (await trail("mcp.call_rejected"))
+      .filter((row) => row.targetId === `${APPLICATION}/${TOOL}`)
+      .map((row) => (row.payload as { refusal?: string }).refusal);
+    expect(refus).toEqual(["vendor_closed"]);
+  });
+
+  test("fermée : la relecture de ses outils n'envoie rien, l'administrateur lit la phrase, les outils restent", async () => {
+    delete process.env[PUBLIC_SOURCES_VARIABLE];
+    const { asked } = await sansReseau(() =>
+      plugins.refreshTools(APPLICATION, ACTOR),
+    );
+    expect(asked).toEqual([]);
+    const [ligne] = await database
+      .select({ lastError: mcpServers.lastError })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, APPLICATION));
+    expect(ligne?.lastError).toBe(FERMEE);
+    const outils = await database
+      .select({ name: mcpTools.name })
+      .from(mcpTools)
+      .where(eq(mcpTools.serverId, APPLICATION));
+    expect(outils.map((outil) => outil.name)).toEqual([TOOL]);
   });
 });
