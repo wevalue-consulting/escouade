@@ -780,6 +780,13 @@ WebVTT et les étiquettes « Participant 1 » des exports SRT de Transcript appa
 aucun nom n'est repris du passage précédent. Pour vérifier le libellé et les marques
 du fichier, ouvrez **Texte original** sous le passage lorsque la présentation a changé.
 
+Si une réponse dit « seulement ce paragraphe », relisez la question pour savoir à qui
+il est destiné. **Voir le contexte** apparaît uniquement sur les résultats filtrés.
+À l'ouverture, Escouade vérifie votre accès à la pièce jointe et affiche jusqu'à deux
+interventions avant et deux après la citation, avec leurs repères et les voix indiquées.
+Ces passages ne changent ni le nombre de résultats ni le contenu de **Copier le passage**.
+Choisissez **Masquer le contexte** pour retrouver la citation seule.
+
 Pour corriger votre brouillon, choisissez **Copier le passage**. La copie en texte brut
 reprend le repère de début exact du fichier et les paroles affichées. Une ligne vide
 sépare les interventions. Si le fichier indique une voix, son étiquette précède les mots,
