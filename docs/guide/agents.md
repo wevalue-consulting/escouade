@@ -900,6 +900,23 @@ texte entier et les adresses dans votre messagerie avant l'envoi. Pour un envoi
 direct, refusez en cas de doute. Si le message contient un lien vers Docs,
 contrôlez aussi les droits de chaque lecteur dans Docs.
 
+### Vérifier une échéance avant de créer un événement dans Outlook
+
+Dans la carte de création de l'événement, choisissez la transcription SRT ou VTT
+de la réunion. Comparez les horaires, le fuseau et les invités avec les engagements
+pris. Si la comparaison n'apparaît pas, ouvrez la pièce dans le fil. Relire la
+transcription ne crée aucun événement.
+
+Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
+la grille le 16 décembre 2026 **avant midi**. Un rappel à 11 h 30 est un choix
+personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
+n'a fixé aucune date.
+
+Pour garder un rappel personnel, si la carte indique un invité, fermez la fenêtre,
+choisissez **Refuser** et confirmez. Demandez dans le même fil « Rappelez-moi la
+remise de la grille le 16 décembre à 11 h 30, heure de Paris, sans invité. »
+Vérifiez la nouvelle proposition avant de l'autoriser.
+
 ### Retrouver les actions après une coupure
 
 Rouvrez le même sujet privé et dépliez **Bilan des actions** sous la dernière

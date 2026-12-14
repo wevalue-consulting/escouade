@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { z } from "zod";
 import {
   ApprovalBubble,
   focusApprovalChoice,
@@ -460,11 +461,63 @@ function EventReview({ request }: { request: ApprovalRequest }) {
 
 const creationDocs = "lasuite-docs/create_document";
 
+// #1052. Le connecteur vérifie déjà les heures avant la validation. Ne
+// comparer qu'un aperçu complet, avec un décalage connu et des invités
+// explicites. Une carte sans invité peut encore comporter un texte coupé.
+const horaire = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (valeur) =>
+      !valeur.startsWith("0000-") &&
+      !valeur.endsWith("-00:00") &&
+      new Date(valeur).getUTCMilliseconds() === 0,
+  );
+const texteEntier = z
+  .string()
+  .max(2_000)
+  .refine(
+    // À la coupure de l'aperçu, le serveur ajoute une ellipse et peut
+    // avoir écarté la moitié d'une paire UTF-16 en fin de texte.
+    (valeur) =>
+      !valeur.includes("[private value]") &&
+      !(valeur.length >= 1_999 && valeur.endsWith("…")),
+  );
+const evenement = z
+  .strictObject({
+    subject: texteEntier.refine((valeur) => Boolean(valeur.trim())),
+    attendees: z.union([
+      z.email(),
+      z.array(z.email()).max(APPROVAL_CARD_ENTRIES - 1),
+    ]),
+    start: horaire,
+    end: horaire,
+    location: texteEntier.optional(),
+    teams: z.boolean().optional(),
+    body: texteEntier.optional(),
+  })
+  .refine(({ start, end }) => Date.parse(end) > Date.parse(start));
+
 // #1052, #1297. Seule la boîte de validations fournit le texte à comparer.
 // Les arguments de l'appel du modèle ne font pas foi.
 function texteAComparer(action: ApprovalRequest["action"]) {
   const { args, toolRef } = action;
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  if (toolRef === MICROSOFT_EVENT) {
+    if (action.scope !== "microsoft-365" || action.effect !== "write")
+      return null;
+    const carte = evenement.safeParse(args);
+    if (!carte.success) return null;
+    const { attendees } = carte.data;
+    return {
+      evenement: approvalDetails(
+        {
+          ...carte.data,
+          attendees: attendees.length ? attendees : t("Aucun", "None"),
+        },
+        toolRef,
+      ),
+    };
+  }
   const champs = new Map(Object.entries(args));
   if (toolRef === creationDocs) {
     // Le serveur fournit ce lien uniquement après vérification du parent.
@@ -543,15 +596,20 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
   return (
     <div className="space-y-1 px-4 pb-3 text-sm">
       <p>
-        {diffusion.document
+        {diffusion.evenement
           ? t(
-              "Comparer le document avec une transcription du fil",
-              "Compare the document with a transcript in this conversation",
+              "Comparer l'événement avec une transcription du fil",
+              "Compare the event with a transcript in this conversation",
             )
-          : t(
-              "Comparer les destinataires avec une transcription du fil",
-              "Compare recipients with a transcript in this conversation",
-            )}
+          : diffusion.document
+            ? t(
+                "Comparer le document avec une transcription du fil",
+                "Compare the document with a transcript in this conversation",
+              )
+            : t(
+                "Comparer les destinataires avec une transcription du fil",
+                "Compare recipients with a transcript in this conversation",
+              )}
       </p>
       <div className="flex flex-wrap gap-2">
         {pieces.map(({ source, nom }, index) => (
@@ -835,6 +893,8 @@ export function InlineApproval({
                   !approvalId &&
                   (isMailDraft(request.action.toolRef) ||
                     request.action.toolRef === SEND_MAIL ||
+                    (request.action.toolRef === MICROSOFT_EVENT &&
+                      !inbox.isError) ||
                     request.action.toolRef === creationDocs) &&
                   scope?.tools.get(toolCallId) ===
                     `mcp__${request.action.toolRef.replace("/", "__")}` ? (
