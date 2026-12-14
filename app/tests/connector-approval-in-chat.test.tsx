@@ -3838,3 +3838,32 @@ test("#1331, la comparaison CalDAV vaut aussi pour une transcription lue dans Do
   expect(details.textContent).toContain("16 décembre 2026 à 11:30 (UTC+01:00)");
   expect(decisions).toEqual([]);
 });
+
+test("#1331, un .ics proposé après l'accord, quand le serveur refuse l'écriture, reste à vérifier dans l'agenda", async () => {
+  setLocale("fr");
+  const ics =
+    "The calendar server refused to write in calendar travail (403): the person may only read it. Nothing was written in calendar travail. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:\n\n```ics\nBEGIN:VCALENDAR\nEND:VCALENDAR\n```";
+  for (const result of [{}, { error: ics }]) {
+    const apres = calDav("apres", "agenda/create_reminder", { result });
+    await updateInbox([apres]);
+    const view = draw([piece, ...listeCalendriers, ...appel(apres, ics)]);
+    const titre = await view.findByText(/Bilan des actions/);
+    fireEvent.click(titre);
+    expect(
+      within(titre.closest("details")!)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Agenda · Rappel autorisé · À vérifier dans l'agenda"]);
+    const carte = view.container.querySelector<HTMLElement>(
+      '[data-action-card="apres"]',
+    );
+    expect(carte?.textContent).toContain(
+      "Vérifiez votre agenda avant de réessayer.",
+    );
+    expect(view.container.textContent).not.toMatch(
+      /Événement créé|Rappel créé|Ouvrir dans/,
+    );
+    view.unmount();
+  }
+  expect(decisions).toEqual([]);
+});
