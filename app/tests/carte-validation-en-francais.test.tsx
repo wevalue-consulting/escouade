@@ -1968,3 +1968,53 @@ test("#1253, le refus du stockage s'explique en français, sans le confondre ave
   }
   expect(view.getByText("Créer un document")).toBeTruthy();
 });
+
+test("#1253, un dépôt renommé par Fichiers reste « Fichier déposé », avec le nom retenu une fois déplié", async () => {
+  const recu =
+    enveloppe(`Uploaded [releve_01.txt](http://localhost:8072/explorer/items/files/${itemId}/)
+fileId: ${itemId}
+in folder: ${parentId}
+Drive checks new files before it serves them: it opens in Drive once that check is done.`);
+  const demande = accordSuite("renomme", false);
+  serving([
+    {
+      ...demande,
+      action: {
+        ...demande.action,
+        args: {
+          filename: "releve.txt",
+          content: "Relevé.",
+          folderId: parentId,
+        },
+      },
+    },
+  ]);
+  const name = "mcp__lasuite-drive__upload_file";
+  const tools = new Map([["renomme", name]]);
+  const view = draw(
+    <ApprovalScopeContext.Provider value={{ threadId: "atlas", tools }}>
+      <InlineApproval
+        toolCallId="renomme"
+        toolResult={JSON.stringify(recu)}
+        fallback={(confirmation) => (
+          <ServerToolLine
+            name={name}
+            confirmation={confirmation}
+            result={JSON.stringify(recu)}
+          />
+        )}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Fichier déposé");
+  const volet = ligne.closest("details")!;
+  expect(volet.querySelector("summary")?.textContent).not.toContain("releve");
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  expect(volet.open).toBe(true);
+  const lien = within(volet).getByRole("link", { name: "releve_01.txt" });
+  expect(lien.getAttribute("href")).toBe(
+    `http://localhost:8072/explorer/items/files/${itemId}/`,
+  );
+  expect(volet.textContent).not.toContain("releve.txt");
+});

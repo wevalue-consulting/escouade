@@ -2774,8 +2774,8 @@ exemple faute de place. Le détail le dit en français. Aucune copie n'est dépo
 Escouade ne relance rien. Prévenez la personne responsable du stockage de Fichiers. Une
 fois le stockage rétabli, vérifiez que la destination ne montre pas de copie, puis
 redemandez le dépôt : une nouvelle carte vous sera présentée. Dans un dossier, Fichiers
-peut ajouter un suffixe au nom de la nouvelle copie, par exemple `releve_01.txt` : la
-ligne **Fichier déposé** donne le nom retenu.
+peut ajouter un suffixe au nom de la nouvelle copie, par exemple `releve_01.txt`. Dépliez
+la ligne **Fichier déposé** : elle donne le nom retenu, avec le lien vers la copie.
 
 **Dépôt à vérifier** signifie que la confirmation finale manque, qu'elle désigne un autre
 fichier que celui préparé, ou que la destination d'un dépôt précédent ne peut plus être

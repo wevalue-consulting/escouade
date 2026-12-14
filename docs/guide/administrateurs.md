@@ -3871,7 +3871,8 @@ renvoie rien et ne touche ni à l'élément réservé ni aux fichiers existants.
 côté stockage objet : place libre, quota du seau, droits de l'adresse pré-signée. Une fois le
 stockage rétabli, la personne refait une demande, qui repasse par une nouvelle carte. Dans un
 dossier, l'élément en attente garde son nom : Fichiers v1.2.0 donne alors à la nouvelle copie le
-suffixe suivant (`releve_01.txt`), et le reçu porte ce nom.
+suffixe suivant (`releve_01.txt`). Le résultat enregistré du dépôt et la ligne du fil, une fois
+dépliée, portent ce nom ; la carte portait le nom demandé.
 
 **Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
 que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
