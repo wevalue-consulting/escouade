@@ -9,7 +9,11 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
-import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+} from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
@@ -1680,7 +1684,23 @@ async function appeler(
         identifiers,
       };
     }
-    const done = ended.body as { title?: unknown };
+    const done = ended.body as { id?: unknown; title?: unknown };
+    /*
+     * #1246. Fichiers v1.1.1 et v1.2.0 rendent l'élément de l'adresse appelée (`upload_ended`,
+     * `ItemSerializer`) : son `id` est celui réservé. Une confirmation sans `id` ne dit rien de plus
+     * et reste un succès ; un autre `id` contredit la réservation. Le reçu garde alors la référence
+     * réservée, sans lien ni nom tirés de cette réponse, et rien n'est redéposé.
+     */
+    if (
+      done !== null &&
+      typeof done === "object" &&
+      !Array.isArray(done) &&
+      done.id !== undefined &&
+      done.id !== null &&
+      documentIdSegment(done.id) !== id
+    ) {
+      return { ...failure(DEPOT_CONTREDIT), identifiers };
+    }
     const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
     const title = cleanName(done.title, filename);
     return {

@@ -5,6 +5,13 @@
 export const DEPOT_A_VERIFIER =
   "La confirmation du dépôt n'est pas arrivée. Vérifiez le dossier dans Fichiers avant de déposer une autre copie.";
 
+/**
+ * #1246. Fichiers confirme le dépôt, mais pour un autre identifiant que celui réservé. Le reçu garde
+ * la référence réservée, sans lien vers l'autre élément.
+ */
+export const DEPOT_CONTREDIT =
+  "Fichiers a confirmé le dépôt sous un autre identifiant que celui réservé. Vérifiez le dossier dans Fichiers avant de déposer une autre copie.";
+
 /** #1057. Motifs fixes du contrôle avant réservation, sans texte fourni par Fichiers. */
 export const REFUS_DEPOT = {
   dossierIndisponible:

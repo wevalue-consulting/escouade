@@ -549,7 +549,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     const lien =
       cree.text.match(/^Event created: <([^>]+)> \(id: /)?.[1] ?? "(absent)";
     expect(lien).toBe(
-      `https://outlook.office365.com/calendar/item/${fake.createdEvents.at(-1)?.id}`,
+      `https://outlook.office365.com/owa/?itemid=${fake.createdEvents.at(-1)?.id}&exvsurl=1&path=/calendar/item`,
     );
     expect(liensDe(cree.text)).toEqual([{ url: lien, texte: lien }]);
   });

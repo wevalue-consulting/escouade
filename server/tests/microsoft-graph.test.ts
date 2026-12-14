@@ -626,9 +626,7 @@ describe("l'agenda", () => {
         });
       const result = await create();
       expect(eventOf(result)).toEqual({ id, host });
-      expect(result.text).toBe(
-        `Event created: <https://${host}/calendar/item/${encodeURIComponent(id)}> (id: ${id}).`,
-      );
+      expect(result.text).toBe(`Event created: <${webLink}> (id: ${id}).`);
       expect(eventOf(JSON.parse(JSON.stringify(result)))).toBeUndefined();
       for (status of [200, 202, 302]) {
         const unknown = await create();
