@@ -694,15 +694,20 @@ export async function demarrerMessagerieDeTest(
         const from = session.envelope.mailFrom;
         // Une messagerie qui garde elle-même la copie de ce qu'on lui soumet (#1402).
         if (options.envoyes?.copieParLeServeur) {
-          const client = await ouvrir();
           try {
-            await client.append(
-              `${espace.prefixe}${options.envoyes.nom ?? "Sent"}`,
-              Buffer.concat(morceaux),
-              ["\\Seen"],
-            );
-          } finally {
-            await client.logout();
+            const client = await ouvrir();
+            try {
+              await client.append(
+                `${espace.prefixe}${options.envoyes.nom ?? "Sent"}`,
+                Buffer.concat(morceaux),
+                ["\\Seen"],
+              );
+            } finally {
+              await client.logout();
+            }
+          } catch (erreur) {
+            // Le test échoue net, au lieu d'attendre le délai de l'envoi.
+            return callback(erreur as Error);
           }
         }
         recus.push({

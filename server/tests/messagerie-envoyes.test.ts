@@ -220,6 +220,29 @@ describe("pas de copie, et l'envoi accepté reste accepté", () => {
   });
 });
 
+describe("jamais dans une boîte d'envoi ni dans la corbeille, même déclarée \\Sent", () => {
+  for (const nom of ["Outbox", "Corbeille"])
+    test(`« ${nom} » déclaré \\Sent : aucune copie, aucun dépôt`, async () => {
+      // Une boîte d'envoi (Courier-IMAP et son OUTBOX) enverrait de nouveau, sans carte, ce qu'on y
+      // dépose ; la corbeille reviendrait à supprimer. La règle de `move_mail`.
+      await avecBoite({ envoyes: { nom } }, async (boite) => {
+        const ajout = spyOn(ImapFlow.prototype, "append");
+        try {
+          const resultat = await envoyer(boite);
+          expect(resultat.isError).toBe(false);
+          expect(boite.recus).toHaveLength(1);
+          expect(ajout).not.toHaveBeenCalled();
+          expect(resultat.identifiers).toMatchObject({
+            sentCopy: "no_folder",
+          });
+        } finally {
+          ajout.mockRestore();
+        }
+        expect(await messagesDe(boite, nom)).toEqual([]);
+      });
+    });
+});
+
 describe("un envoi qui n'est pas accepté n'a pas de copie", () => {
   test("toutes les adresses refusées : rien dans les envoyés", async () => {
     await avecBoite({ envoyes: {} }, async (boite) => {

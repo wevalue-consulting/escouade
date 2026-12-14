@@ -3273,9 +3273,9 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
   messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA
   peut l'y chercher. Ce dossier est celui que votre messagerie déclare comme tel, sinon un dossier
-  `Sent`, `Sent Items`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la racine de votre
-  boîte. Un envoi refusé ou incertain n'y a pas de copie. Si le collègue IA dit qu'aucune copie n'a
-  été déposée, le courriel est tout de même parti : ne le renvoyez pas.
+  `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la
+  racine de votre boîte. Un envoi refusé ou incertain n'y a pas de copie. Si le collègue IA dit
+  qu'aucune copie n'a été déposée, le courriel est tout de même parti : ne le renvoyez pas.
 
 ### Courriel et coupure de réseau
 
@@ -3287,7 +3287,9 @@ demande en attente ou choisissez **Refuser**. L'envoi du lien ne donne aucun dro
 
 Si la coupure survient **après votre confirmation**, le serveur a pu recevoir votre accord.
 Vérifiez le reçu dans le fil et votre dossier des messages envoyés avant toute nouvelle
-tentative : un envoi accepté y a sa copie. Un envoi au résultat incertain n'en a pas. Demandez
+tentative : un envoi accepté y a en principe sa copie, mais son absence ne prouve pas que rien
+n'est parti (copie coupée par l'exploitant, boîte sans dossier des envoyés, dépôt qui a échoué :
+le collègue IA le dit). Un envoi au résultat incertain n'a pas de copie. Demandez
 alors à un destinataire s'il l'a reçu, ou à l'exploitant, qui retrouve son identifiant
 (Message-ID) au registre et le cherche dans le journal du serveur d'envoi.
 

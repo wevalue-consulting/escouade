@@ -2122,8 +2122,13 @@ async function deposerCopie(
           if (!chemin || !dossier || destinationRefusee(dossier))
             return { etat: "no_folder" };
           await client.mailboxOpen(chemin, { readOnly: true });
+          // Bornée aux messages arrivés depuis la veille : la copie qu'une messagerie garde d'elle-même
+          // vient d'arriver, et un gros dossier des envoyés n'est pas parcouru en entier.
           const deja = await client.search(
-            { header: { "message-id": messageId } },
+            {
+              header: { "message-id": messageId },
+              since: new Date(Date.now() - 86_400_000),
+            },
             { uid: true },
           );
           if (deja && deja.length > 0)
