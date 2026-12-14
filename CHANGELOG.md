@@ -5293,6 +5293,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   reste au redéploiement avec ses sujets, et le paquet lui reprend ses droits `bot`. Un test et deux
   mutants (`mutants-chef-equipe.ts`) tiennent qu'un collègue sorti du paquet n'est ni supprimé ni
   mis de côté, et un test que les consignes de chaque collègue livré tiennent en 1 000 caractères.
+- Données ouvertes de l'État : une entrée revue au catalogue pour le serveur MCP officiel de
+  data.gouv.fr (`datagouv-mcp`, `https://mcp.data.gouv.fr/mcp`, sans clé). Ses dix outils, relus
+  dans son code à la v1.0.3, sont des lectures : un collègue IA cherche dans tout le catalogue, lit
+  la fiche d'un jeu et interroge un tableau sans carte de validation ; un outil que l'instance
+  hébergée ajouterait reste une écriture. Fermée tant que l'exploitant ne nomme pas
+  `donnees-ouvertes` dans la nouvelle variable `OPENBOT_PUBLIC_SOURCES`, ouverte dans le profil
+  souverain ; un connecteur déjà en base est refusé à l'appel sans rien envoyer. Guides du RSSI
+  et des administrateurs, matrice des flux (F58) (#873).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
