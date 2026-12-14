@@ -461,7 +461,7 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     ).toEqual([]);
   });
 
-  test("sans id_token gardé, la déconnexion part quand même chez ProConnect, avec client_id à la place d'id_token_hint (#4)", async () => {
+  test("sans id_token gardé, la déconnexion part quand même chez ProConnect, sans id_token_hint mais avec client_id (#4)", async () => {
     const { jar, userId } = await signIn(
       agent("quentin", "11000000000021", "fi-quentin"),
     );
@@ -478,15 +478,14 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       proconnect.endSessionEndpoint,
     );
     expect(logout.searchParams.get("id_token_hint")).toBeNull();
-    // Ce que la documentation de ProConnect demande quand l'id_token ne peut être fourni.
+    // Par lui que ProConnect reconnaît Escouade quand l'id_token ne peut être fourni (sa
+    // documentation). Better Auth l'envoie à chaque déconnexion, avec ou sans id_token.
     expect(logout.searchParams.get("client_id")).toBe(CLIENT_ID);
     // `state` et `post_logout_redirect_uri` restent : ProConnect les exige.
     expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
       `${APP}/sign`,
     );
-    expect(
-      (logout.searchParams.get("state") ?? "").length,
-    ).toBeGreaterThanOrEqual(22);
+    expect(logout.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{32}$/);
     // La session d'ici est fermée, avec ou sans id_token.
     const left = await database
       .select({ id: sessions.id })
@@ -502,9 +501,10 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     const { exp } = decodeJwt(idToken);
     if (typeof exp !== "number") throw new Error("l'id_token porte son exp");
     /*
-     * Une heure après l'expiration. La déconnexion OIDC (RP-Initiated Logout 1.0, § 2) demande au
-     * fournisseur d'accepter un id_token_hint même passé son `exp` : l'écarter, ou exiger un jeton
-     * frais, ferait partir presque toute déconnexion sans lui.
+     * Une heure après l'expiration. La déconnexion OIDC (RP-Initiated Logout 1.0, § 2) recommande
+     * au fournisseur (SHOULD) d'accepter un id_token_hint même passé son `exp`, tant que la session
+     * y est en cours ou récente : l'écarter ici, ou exiger un jeton frais, ferait partir presque
+     * toute déconnexion sans lui.
      */
     setSystemTime(new Date((exp + 3600) * 1000));
     try {
@@ -514,6 +514,7 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
         proconnect.endSessionEndpoint,
       );
       expect(logout.searchParams.get("id_token_hint")).toBe(idToken);
+      expect(logout.searchParams.get("client_id")).toBe(CLIENT_ID);
       expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
         `${APP}/sign`,
       );

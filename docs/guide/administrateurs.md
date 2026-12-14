@@ -1320,11 +1320,11 @@ connexion d'Escouade porte le bouton **S'identifier avec ProConnect**. Le parcou
    - après la déconnexion : `<adresse de l'application>/sign`. L'adresse de l'application est
      `OPENBOT_APP_URL`, à défaut la première de `TRUSTED_ORIGINS`, à défaut `OPENBOT_PUBLIC_URL`, à
      défaut `BETTER_AUTH_URL`, sans barre finale. Exemple : `https://escouade.ministere.fr/sign`.
-3. Choisissez les algorithmes de signature. Pour l'id_token : `ES256` ou `RS256`. Pour le
-   UserInfo : `ES256`, `RS256`, ou aucun, et ProConnect le rend alors en JSON au lieu d'un JWT
-   signé. Escouade lit les deux formes. Jamais `HS256` : Escouade vérifie les signatures avec les
-   clés publiques que ProConnect publie (`jwks_uri` de sa découverte), et une signature `HS256` ne
-   s'y vérifie pas. La connexion échouerait.
+3. Choisissez les algorithmes de signature : `ES256` ou `RS256`, pour l'id_token comme pour le
+   UserInfo. Sans algorithme pour le UserInfo, ProConnect le rend en JSON au lieu d'un JWT signé ;
+   Escouade l'accepte, mais un UserInfo signé vaut mieux. Jamais `HS256` : Escouade vérifie les
+   signatures avec les clés publiques que ProConnect publie (`jwks_uri` de sa découverte), et une
+   signature `HS256` ne s'y vérifie pas. La connexion échouerait.
 4. Dans `.env` :
 
 ```bash
@@ -1351,17 +1351,19 @@ Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
 Options : `PROCONNECT_SCOPES` (par défaut `openid,email,given_name,usual_name,uid,siret,idp_id`) et
 `PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification. Les scopes d'un client ne se
 règlent pas dans l'espace partenaires : si ProConnect en refuse un, demandez-le à son support
-(`support.partenaires@mail.proconnect.gouv.fr`).
+(adresse sur la page « Créer et modifier un client OIDC » de l'espace partenaires).
 
-**Essai en intégration.** Sur la page de ProConnect, une adresse en `@test.proconnect.gouv.fr` (par
-exemple `marie.durand@test.proconnect.gouv.fr`) mène au fournisseur d'identité de test de ProConnect,
-sans mot de passe : il laisse choisir l'adresse, le SIRET et le niveau d'authentification (ACR) qu'il
-renverra. Un premier essai vérifie quatre points :
+**Essai en intégration.** Sur la page de ProConnect, n'importe quelle adresse du domaine
+`test.proconnect.gouv.fr` mène au fournisseur d'identité de test de ProConnect. Il laisse choisir
+l'adresse, le SIRET et le niveau d'authentification (ACR) qu'il renverra. Un premier essai vérifie :
 
 - la connexion revient sur Escouade, et la personne est connectée ;
-- la ligne `session.signed_in` du registre porte le `siret` et l'`idp_id` choisis ;
-- la déconnexion ramène sur la page de connexion d'Escouade sans page d'erreur de ProConnect ;
-- une nouvelle connexion repasse par la page de ProConnect : sa session a bien été fermée.
+- la ligne `session.signed_in` du registre porte le `siret` choisi et l'`idp_id` du fournisseur de
+  test ;
+- une déconnexion faite plusieurs minutes après la connexion, avec un id_token expiré, ramène sur la
+  page de connexion d'Escouade sans page d'erreur de ProConnect ;
+- une nouvelle connexion repasse par la page de ProConnect : sa session a bien été fermée ;
+- le UserInfo reçu a la forme attendue : un JWT signé, ou du JSON sans algorithme (point 3).
 
 **Déconnexion.** Se déconnecter d'Escouade ferme aussi la session ProConnect de l'agent. La session
 d'Escouade est fermée d'abord ; le navigateur part ensuite vers ProConnect, avec l'id_token de la
@@ -1372,10 +1374,12 @@ pour cela dans la base, chiffré, dans le compte ProConnect de l'agent (table `a
 chaque connexion) ; il n'est écrit ni dans les journaux ni au registre, et ne passe par le
 navigateur que dans l'adresse de déconnexion (voir le
 [guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Il part même expiré : la
-déconnexion OIDC demande au fournisseur de l'accepter passé son terme. Sans id_token lisible (colonne
-vide, ou chiffré par un ancien `BETTER_AUTH_SECRET`), le navigateur part quand même, avec
-l'identifiant du client (`client_id`) à sa place, comme ProConnect le prévoit. L'essai en
-intégration doit confirmer que ProConnect accepte ces deux cas. Le `state`
+déconnexion OIDC recommande au fournisseur de l'accepter passé son terme, tant que la session y est
+en cours ou récente. Sans id_token lisible (colonne vide, ou chiffré par un ancien
+`BETTER_AUTH_SECRET`), le navigateur part quand même, sans `id_token_hint` : ProConnect reconnaît
+alors Escouade à l'identifiant du client (`client_id`), envoyé à chaque déconnexion, comme sa
+documentation le prévoit. L'essai en intégration doit confirmer que ProConnect accepte ces deux cas.
+Le `state`
 n'est pas vérifié au retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit
 pas. Avec Microsoft Entra, Google, Okta ou un fournisseur SSO enregistré, se déconnecter ne ferme que
 la session d'Escouade, comme avant. Si la page n'a pas rejoint ProConnect au bout de dix secondes
