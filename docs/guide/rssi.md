@@ -2239,7 +2239,16 @@ propre :
   requête n'y arrive ; un autre range des parties illisibles là où sont ces contenus, et la lecture
   réussit, donc rien ne les a ouvertes.
 - **Coupe** : au-delà de 120 000 caractères (environ 19 000 par un connecteur), la note dit la part
-  des diapositives lue, hors de l'enveloppe.
+  des diapositives lue, hors de l'enveloppe. Pour un `.pptx`, elle se compte en diapositives ; pour
+  un `.odp`, en octets de `content.xml` (styles automatiques compris) : la part dite est approchée.
+- **Formats acceptés** : `.pptx` et `.odp`, et leurs deux types. Un diaporama (`.ppsx`), un modèle
+  (`.potx`) ou une présentation à macros (`.pptm`) ne passent pas les portes d'entrée (pièce jointe,
+  connecteurs) ; renommés en `.pptx`, ils sont reconnus au contenu de l'archive et lus, macro jamais
+  ouverte.
+- **Limites** : les réponses des anciens commentaires en fil (PowerPoint 2013 à 2019, `p:cm` avec
+  `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ». Les
+  fichiers des tests sont écrits par programme ; ceux de Word, Excel, PowerPoint et LibreOffice
+  viennent avec #1406 et #1408.
 
 Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
 `office-attachments.test.ts`, `office-attachments-routes.test.ts` et

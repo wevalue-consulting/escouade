@@ -89,7 +89,7 @@ const ORIGINAL =
 const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
   "too-large": `il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo d'un document`,
   "not-office":
-    "ce n'est pas un document Word (.docx), ni un document ou un classeur lisible",
+    "ce n'est pas un document Word (.docx), ni un document, un classeur ou une présentation lisible",
   legacy:
     "il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), ou protégé par un mot de passe",
   encrypted: "il est protégé par un mot de passe",

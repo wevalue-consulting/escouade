@@ -820,8 +820,9 @@ Pour comparer deux exercices et retrouver les montants dans le classeur, suivez 
 
 ## Joindre une présentation PowerPoint ou OpenDocument
 
-**Disponible** (#1407) : une présentation PowerPoint (`.pptx`, et ses diaporamas et modèles) ou
-OpenDocument (`.odp`, celle de LibreOffice Impress). Le bouton **+** l'accepte comme un document, et
+**Disponible** (#1407) : une présentation PowerPoint (`.pptx`) ou OpenDocument (`.odp`, celle de
+LibreOffice Impress). Un diaporama (`.ppsx`) ou un modèle (`.potx`) se lit une fois enregistré ou
+renommé en `.pptx`. Le bouton **+** l'accepte comme un document, et
 elle est lue de la même façon, sur le serveur de votre administration, dans un processus à part,
 sans être confiée à aucun service extérieur. Le collègue IA la reçoit **diapositive par
 diapositive**, dans l'ordre de la présentation :
@@ -858,8 +859,8 @@ présentation désigne hors d'elle-même. Un graphique ou un tableau collé comm
 joignez plutôt le classeur d'où il vient.
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**. Au-delà, la lecture s'arrête, et
-le collègue IA sait quelle part des diapositives il a lue (« vers 40 % des diapositives ») : il peut
-vous le dire. Une présentation lourde de ses images dépasse vite 8 Mo : enregistrez-en une copie aux
+le collègue IA sait à peu près quelle part des diapositives il a lue (« vers 40 % des diapositives ») :
+il peut vous le dire. Une présentation lourde de ses images dépasse vite 8 Mo : enregistrez-en une copie aux
 images compressées, ou sans images.
 
 Comme un document, une présentation est refusée si elle est dans l'ancien format de PowerPoint
