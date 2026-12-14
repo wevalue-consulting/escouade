@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { ImapFlow } from "imapflow";
 import {
   CATALOGUE,
   catalogueEntry,
@@ -19,6 +20,7 @@ import {
   readBeforeApproval,
   refusalBeforeApproval,
 } from "../src/plugins/messagerie";
+import * as coffre from "../src/plugins/messagerie-coffre";
 import {
   accesLuSurEntree,
   accesRefuse,
@@ -390,6 +392,56 @@ describe("les dossiers où move_mail ne dépose rien", () => {
     ])
       expect(destinationRefusee(ordinaire)).toBeNull();
   });
+});
+
+test("#1309 · un APPEND sans confirmation se distingue d'un succès sans UID", async () => {
+  const adresse = "alice@ministere.example";
+  const acces = spyOn(coffre, "accesMessagerieDe").mockResolvedValue({
+    identifiant: adresse,
+    motDePasse: "fictif",
+    adresse,
+  });
+  const client = ImapFlow.prototype;
+  const connexion = spyOn(client, "connect").mockResolvedValue(undefined);
+  const fermeture = spyOn(client, "logout").mockResolvedValue(undefined);
+  const liste = spyOn(client, "list").mockResolvedValue([
+    {
+      name: "Drafts",
+      path: "Drafts",
+      pathAsListed: "Drafts",
+      delimiter: "/",
+      parent: [],
+      parentPath: "",
+      flags: new Set(["\\Drafts"]),
+      listed: true,
+      subscribed: true,
+    },
+  ]);
+  const ajout = spyOn(client, "append").mockResolvedValue(false);
+  const creer = () =>
+    callTool(
+      { url: "builtin://messagerie", actorId: "alice" },
+      "create_draft",
+      { to: ["bob@ministere.example"], subject: "Séance", body: "Bonjour." },
+      POSEE,
+    );
+  try {
+    const incertain = await creer();
+    expect(ajout).toHaveBeenCalledTimes(1);
+    expect(incertain.isError).toBe(true);
+    expect(incertain.text).toContain("Vérifiez votre boîte");
+    expect(incertain.identifiers).toBeUndefined();
+
+    ajout.mockResolvedValue({ destination: "Drafts" });
+    const enregistre = await creer();
+    expect(ajout).toHaveBeenCalledTimes(2);
+    expect(enregistre.isError).toBe(false);
+    expect(enregistre.identifiers?.folder).toBe("Drafts");
+    expect(enregistre.identifiers).not.toHaveProperty("uid");
+  } finally {
+    for (const espion of [ajout, liste, fermeture, connexion, acces])
+      espion.mockRestore();
+  }
 });
 
 describe("le dossier où create_draft écrit (#310, #335)", () => {

@@ -259,7 +259,13 @@ function forCall(
 // #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
 // ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
 export function draftReceipt(request: ApprovalRequest): {
-  outcome: "pending" | "awaiting" | "declined" | "saved" | "uncertain";
+  outcome:
+    | "pending"
+    | "awaiting"
+    | "handled"
+    | "declined"
+    | "saved"
+    | "uncertain";
   label: string;
   detail?: string;
   docsWarning?: boolean;
@@ -269,6 +275,14 @@ export function draftReceipt(request: ApprovalRequest): {
     return {
       outcome: "pending",
       label: t("En attente de validation", "Awaiting approval"),
+    };
+  if (decision === "handled")
+    return {
+      outcome: "handled",
+      label: t(
+        "Vous avez traité le brouillon vous-même",
+        "You handled the draft yourself",
+      ),
     };
   if (
     decision === "deny" &&
@@ -284,7 +298,13 @@ export function draftReceipt(request: ApprovalRequest): {
     decision === "allow_once" ||
     decision === "allow_always" ||
     decision === "allow_conversation";
-  if (allowed && (status === "approved" || status === "consumed") && !result)
+  // Le résultat peut déjà être en base pendant la reprise du fil. Le reçu
+  // privé n'est publié qu'à la clôture de la demande.
+  if (
+    allowed &&
+    ((status === "approved" && !result) ||
+      (status === "consumed" && result?.error === undefined))
+  )
     return {
       outcome: "awaiting",
       label: t("En attente du résultat", "Awaiting result"),

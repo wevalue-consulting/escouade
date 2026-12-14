@@ -3166,6 +3166,35 @@ test("#1309, retrouver au clavier le brouillon refusé et celui enregistré à l
   expect(decisions).toEqual([]);
 });
 
+test("#1309, le fil et le bilan conservent la prise en charge du brouillon par la personne", async () => {
+  setLocale("fr");
+  const demande = operation("manuel", "messagerie/create_draft");
+  const prise = {
+    ...demande,
+    decision: "handled",
+    consumedAt: null,
+    action: { ...demande.action, policy: { behaviour: "hand_off" } },
+  };
+  await updateInbox([{ ...prise, status: "approved", result: null }]);
+  const view = draw([piece, ...appel(demande, "Brouillon enregistré")]);
+  const titre = await view.findByText(/Bilan des actions/);
+  fireEvent.click(titre);
+  const bilan = titre.closest("details")!;
+  const label = "Vous avez traité le brouillon vous-même";
+  function verifierPriseEnCharge() {
+    const carte = view.container.querySelector('[data-action-card="manuel"]');
+    expect(carte?.textContent).toBe(label);
+    expect(within(bilan).getByRole("button").textContent).toBe(
+      `Messagerie · ${label}`,
+    );
+    expect(bilan.textContent).not.toMatch(/réessayer|enregistré|à vérifier/);
+  }
+  verifierPriseEnCharge();
+  await updateInbox([prise]);
+  verifierPriseEnCharge();
+  expect(decisions).toEqual([]);
+});
+
 test("#1309, le bilan Microsoft 365 exige le reçu privé même si le fil annonce un succès", async () => {
   setLocale("en");
   const accord = operation("outlook", "microsoft-365/create_draft");
@@ -3180,6 +3209,14 @@ test("#1309, le bilan Microsoft 365 exige le reçu privé même si le fil annonc
   expect(bilan.getByRole("button").textContent).toBe(
     "Microsoft 365 · Draft · Awaiting result",
   );
+  // saveResult a répondu, mais la reprise du fil n'est pas encore terminée.
+  await updateInbox([{ ...accord, status: "consumed" }]);
+  expect(bilan.getByRole("button").textContent).toBe(
+    "Microsoft 365 · Draft · Awaiting result",
+  );
+  expect(
+    view.container.querySelector('[data-action-card="outlook"]')?.textContent,
+  ).toBe("Awaiting result");
   await updateInbox([accord]);
   expect(bilan.getByRole("button").textContent).toBe(
     "Microsoft 365 · Check draft",
