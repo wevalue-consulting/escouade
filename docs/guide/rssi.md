@@ -2058,8 +2058,9 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   rien. Une copie permise rend avec elle une copie neuve des octets vérifiés : c'est sur eux, et non
   sur l'objet rendu, que le lot préparera sa copie. Une source recopiée ou mêlée (les droits d'un
   fichier, le contenu d'un autre) n'est pas reconnue : la copie est suspendue, et
-  `droits-source.test.ts` refuse tout autre module du serveur qui fabriquerait une source, même sous
-  un autre nom.
+  `droits-source.test.ts` refuse tout autre module du serveur qui nomme `sourceLue`, même importé
+  sous un autre nom (un accès par une clé calculée lui échapperait ; la garde à l'exécution, elle,
+  suspend toute source qu'elle n'a pas fabriquée).
   « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
@@ -2229,11 +2230,12 @@ isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts
 joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
-Drive simulé, #1381), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
+fiches fictives rangées dans le faux Fichiers, #1401), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
-modification, droits sur la source) :
+modification, droits sur la source, inventaire d'un lot) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations

@@ -748,6 +748,46 @@ Limites :
 Une présentation PowerPoint ou OpenDocument se joint aussi : voir « Joindre une présentation
 PowerPoint ou OpenDocument », plus bas.
 
+### L'inventaire avant un traitement par lot
+
+**Brique prête, pas encore proposée** (#1401). Le traitement par lot (#1059) n'existe pas encore ;
+quand il viendra, il commencera par cet inventaire, que vous relirez avant de valider. Il ne prépare
+aucune copie et ne modifie rien : il dit, document par document, ce que le lot ferait et pourquoi.
+
+Il reçoit les documents (lus dans Fichiers ou Google Drive avec vos droits), la table qui associe
+chaque document, par son nom, à son numéro de dossier, et le libellé exact de la mention. Chaque
+document reçoit une décision : **à traiter**, avec son numéro, ou **écarté**, avec un motif. Quand
+un document cumule plusieurs raisons, la première de cette liste est celle qui est dite :
+
+1. **Un doublon** : le même contenu qu'un document déjà retenu pour le traitement. Un même contenu
+   n'est traité qu'une fois. Si un premier exemplaire est écarté pour une raison qui ne tient qu'à
+   lui (vos droits sur ce fichier, son nom absent de la table), le suivant est examiné à son tour.
+2. **La copie modifiée n'est pas permise** : vos droits sur le fichier source, sa protection contre
+   la modification, un fichier illisible (section précédente), ou un format autre que le document
+   Word (`.docx`), seul pris en charge.
+3. **La mention figure déjà** dans le document. Elle est reconnue malgré les signes que Word met
+   de lui-même à la place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”,
+   tiret long, points de suspension, espaces insécables. Un document lu en partie est écarté aussi :
+   l'absence de la mention n'y est pas vérifiable.
+4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
+   différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
+   n'est traité qu'une fois.
+
+Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre, puis le nombre de
+documents à traiter et écartés. Un essai reproductible, sur vingt fiches fictives et leurs cinq
+pièges (mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en
+charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, 5
+écartés, aucun original modifié.
+
+Limites :
+
+- **La mention n'est cherchée que dans le texte qu'Escouade lit** : pas encore dans les en-têtes,
+  les pieds de page ni le texte masqué (#1434). Elle n'est pas vue non plus quand elle a été ajoutée
+  en modification suivie en plusieurs morceaux, ou qu'un commentaire ou une note est ancré en son
+  milieu. Dans ces cas, le document sort « à traiter » : relisez-les avant de valider.
+- Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
+  présente : le document est écarté.
+
 ## Joindre un classeur Excel ou OpenDocument
 
 **Disponible** (#571) : un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`, celui de

@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#1401) : l'inventaire avant traitement d'un lot de documents (#1059). Avant toute copie,
+ * il dit, document par document, ce que le lot fera et pourquoi : « à traiter », avec son numéro de
+ * dossier, ou « écarté », avec un motif en français. Il n'écrit rien, ne prépare aucune copie et ne
+ * modifie aucun original : c'est la liste que la personne relit avant de valider le périmètre.
+ *
+ * CE QUE LE LOT REÇOIT : les documents, chacun lu par le connecteur de son service (`SourceLue`, les
+ * droits et le contenu du même fichier, #1400) ; la table qui associe chaque document, par son nom,
+ * à son numéro de dossier ; le libellé exact de la mention à ajouter.
+ *
+ * L'ORDRE DES VÉRIFICATIONS, quand un document en cumule plusieurs, est celui de la sûreté : le
+ * premier motif rencontré est celui qui est dit.
+ *  1. un doublon : les mêmes octets qu'un document déjà retenu pour le traitement. Un même contenu
+ *     n'est jamais traité deux fois. Un exemplaire écarté pour une raison qui ne tient qu'à lui (les
+ *     droits sur ce fichier, son nom absent de la table) ne retient pas le contenu : l'exemplaire
+ *     suivant est examiné à son tour ;
+ *  2. la porte des copies modifiées (`copie-modifiee.ts`) : les droits sur la source (#1381), un
+ *     contenu illisible, un format dont la copie n'est pas prise en charge (seul le `.docx` l'est,
+ *     #1077), la restriction de modification du document ;
+ *  3. la mention déjà présente dans le texte lu, ou un texte lu en partie, où son absence ne se
+ *     vérifie pas ;
+ *  4. la table : un document qu'elle ne nomme pas (numéro manquant), ou qu'elle nomme avec deux
+ *     numéros, ou dont le nom est porté par deux documents de contenus différents (numéro ambigu).
+ *     Les noms sont comparés sous la même forme Unicode (NFC) et sans les espaces autour : un nom
+ *     venu d'un Mac (NFD) retrouve sa ligne.
+ *
+ * LIMITE : la mention n'est cherchée que dans le texte que rend le lecteur des documents, qui ne lit
+ * ni les en-têtes, ni les pieds de page, ni le texte masqué (`office-markdown.ts`). Une mention qui
+ * n'est que là n'est pas vue (#1434). Il en va de même d'une mention ajoutée en révision suivie en
+ * plusieurs morceaux, ou coupée par la marque d'un commentaire ou d'une note : le lecteur rend ces
+ * morceaux à part. Une mention qui n'est que dans un commentaire, ou retirée par une révision suivie,
+ * compte comme présente : le document est écarté, du côté sûr.
+ *
+ * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
+ * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
+ * des sources lues juste avant : il ne garde rien d'une fois sur l'autre.
+ */
+import { createHash } from "node:crypto";
+import {
+  type CopieModifieeCause,
+  type SourceLue,
+  type VerificationCopieModifiee,
+  verifierAvantCopieModifiee,
+} from "./copie-modifiee";
+import type { OfficeExtractor } from "./office-text";
+
+/** Un document du lot : le nom que la table et le bilan lui donnent, et sa source lue. */
+export type DocumentDuLot = { nom: string; source: SourceLue };
+
+/** Une ligne de la table : le nom d'un document et son numéro de dossier. */
+export type LigneDeTable = { document: string; numero: string };
+
+export type DemandeDeLot = {
+  documents: readonly DocumentDuLot[];
+  table: readonly LigneDeTable[];
+  /** Le libellé exact de la mention, tel que le service le fournit. */
+  mention: string;
+};
+
+export const MOTIFS_ECART = [
+  "doublon",
+  "format-non-pris-en-charge",
+  "copie-suspendue",
+  "mention-deja-presente",
+  "mention-non-verifiable",
+  "numero-manquant",
+  "numero-ambigu",
+] as const;
+export type MotifEcart = (typeof MOTIFS_ECART)[number];
+
+export type DecisionInventaire =
+  | { nom: string; fichier: string; statut: "a-traiter"; numero: string }
+  | {
+      nom: string;
+      fichier: string;
+      statut: "ecarte";
+      motif: MotifEcart;
+      /** La phrase du bilan, en français. */
+      texte: string;
+      /** Pour un écart venu de la porte des copies : sa cause exacte (`copie-modifiee.ts`). */
+      cause?: CopieModifieeCause;
+      /** Pour un doublon : le nom du document dont il répète le contenu. */
+      doublonDe?: string;
+    };
+
+export type Inventaire = {
+  /** Une décision par document reçu, dans l'ordre reçu. */
+  decisions: DecisionInventaire[];
+  recapitulatif: {
+    total: number;
+    aTraiter: number;
+    ecartes: number;
+    parMotif: Record<MotifEcart, number>;
+  };
+};
+
+/**
+ * Un texte comparable : formes Unicode composées, espaces (insécables comprises) réduites à une
+ * seule, et les signes que Word remplace de lui-même en écrivant ramenés à ceux qu'on tape :
+ * apostrophes typographiques, guillemets (« » avec leurs espaces intérieures, ou “ ”), tirets
+ * demi-cadratin et cadratin, points de suspension.
+ */
+export function texteComparable(texte: string): string {
+  return texte
+    .normalize("NFC")
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/«\s*|\s*»|[“”„]/gu, '"')
+    .replace(/[–—]/g, "-")
+    .replace(/…/g, "...")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/** Un nom tel qu'il s'écrit sur une ligne du bilan : sans saut de ligne ni caractère de contrôle. */
+export function nomAffiche(nom: string): string {
+  return nom
+    .normalize("NFC")
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
+    .trim();
+}
+
+/** La clé d'un nom, pour la table : même forme Unicode, sans les espaces autour. */
+const cleDeNom = (nom: string) => nom.normalize("NFC").trim();
+
+/** La phrase d'un écart qui ne vient pas de la porte des copies, ni d'un doublon. */
+function texteEcart(
+  motif: Exclude<
+    MotifEcart,
+    "copie-suspendue" | "format-non-pris-en-charge" | "doublon"
+  >,
+): string {
+  switch (motif) {
+    case "mention-deja-presente":
+      return "Écarté : la mention figure déjà dans ce document. Rien n'y est ajouté.";
+    case "mention-non-verifiable":
+      return "Écarté : le texte de ce document n'a été lu qu'en partie, donc l'absence de la mention n'a pas pu être vérifiée.";
+    case "numero-manquant":
+      return "Écarté : la table ne donne pas de numéro de dossier pour ce document. Aucune référence n'est inventée.";
+    case "numero-ambigu":
+      return "Écarté : la table ne permet pas de savoir quel numéro de dossier va à ce document (deux numéros pour ce nom, ou deux documents de ce nom).";
+  }
+}
+
+/** Un fichier qui n'est pas un document Word lisible : la copie modifiée n'est pas prise en charge. */
+const FORMAT_NON_PRIS: Readonly<Record<"not-office" | "legacy", string>> = {
+  "not-office":
+    "Écarté : la copie modifiée n'est prise en charge que pour un document Word (.docx), et ce fichier n'en est pas un. Il n'est pas modifié.",
+  legacy:
+    "Écarté : la copie modifiée n'est prise en charge que pour un document Word (.docx), et ce fichier est dans un ancien format de Word ou d'Excel, ou protégé par un mot de passe. Il n'est pas modifié.",
+};
+
+/** Le numéro de chaque nom de document, ou `null` quand la table est ambiguë pour lui. */
+function numerosParNom(
+  table: readonly LigneDeTable[],
+): Map<string, string | null> {
+  const numeros = new Map<string, string | null>();
+  for (const ligne of table) {
+    const nom = cleDeNom(ligne.document);
+    const numero = ligne.numero.normalize("NFC").trim();
+    if (nom === "" || numero === "") continue;
+    const deja = numeros.get(nom);
+    numeros.set(nom, deja === undefined || deja === numero ? numero : null);
+  }
+  return numeros;
+}
+
+/**
+ * L'inventaire du lot. Chaque document passe par la porte des copies modifiées
+ * (`verifierAvantCopieModifiee`, une lecture isolée par document), dans l'ordre reçu. `extract` et
+ * `reader` vont à cette porte : le lecteur du serveur, dans la voie de la personne.
+ */
+export async function inventaireAvantTraitement(
+  demande: DemandeDeLot,
+  options: { extract?: OfficeExtractor; reader?: string } = {},
+): Promise<Inventaire> {
+  const mention = texteComparable(demande.mention);
+  // Une mention vide se trouverait dans tout document : la demande est incomplète.
+  if (mention === "")
+    throw new RangeError("Le libellé de la mention est vide.");
+  const numeros = numerosParNom(demande.table);
+  // L'empreinte de chaque document lisible ; un contenu illisible n'en a pas.
+  const empreintesLues = demande.documents.map(({ source }) =>
+    source.contenu.ok
+      ? createHash("sha256").update(source.contenu.octets).digest("hex")
+      : null,
+  );
+  // Pour chaque nom, les contenus différents qui le portent : le même document reçu deux fois n'en
+  // compte qu'un, et reste traité une fois ; deux contenus sous un même nom rendent la table ambiguë.
+  const contenusParNom = new Map<string, Set<string>>();
+  demande.documents.forEach(({ nom }, i) => {
+    const cle = cleDeNom(nom);
+    const contenus = contenusParNom.get(cle) ?? new Set<string>();
+    contenus.add(empreintesLues[i] ?? `illisible-${i}`);
+    contenusParNom.set(cle, contenus);
+  });
+  // Les contenus déjà retenus pour le traitement, et le nom du document qui les porte.
+  const retenus = new Map<string, string>();
+  const decisions: DecisionInventaire[] = [];
+
+  for (const [i, { nom, source }] of demande.documents.entries()) {
+    const fichier = source.fichier;
+    const ecarte = (
+      motif: MotifEcart,
+      texte: string,
+      precision: { cause?: CopieModifieeCause; doublonDe?: string } = {},
+    ): DecisionInventaire => ({
+      nom,
+      fichier,
+      statut: "ecarte",
+      motif,
+      texte,
+      ...precision,
+    });
+
+    // 1. Un doublon : les mêmes octets qu'un document déjà retenu. Un contenu illisible n'a pas
+    // d'empreinte ; la porte des copies l'écarte ensuite.
+    const empreinte = empreintesLues[i] ?? null;
+    const retenu = empreinte === null ? undefined : retenus.get(empreinte);
+    if (retenu !== undefined) {
+      decisions.push(
+        ecarte(
+          "doublon",
+          `Écarté : ce document a le même contenu que « ${nomAffiche(retenu)} », déjà retenu pour le traitement. Il n'est traité qu'une fois.`,
+          { doublonDe: retenu },
+        ),
+      );
+      continue;
+    }
+
+    // 2. La porte des copies modifiées : droits, lecture, format, restriction.
+    const verification: VerificationCopieModifiee =
+      await verifierAvantCopieModifiee(source, options);
+    const { decision, lecture } = verification;
+    if (decision.copie === "suspendue") {
+      // Un fichier que le lecteur ne reconnaît pas, ou d'un ancien format : sa copie n'est pas
+      // prise en charge, et le bilan le dit sans parler d'une protection qu'il n'a pas.
+      const pasUnDocx =
+        decision.cause === "lecture-impossible" &&
+        !lecture.ok &&
+        (lecture.reason === "not-office" || lecture.reason === "legacy")
+          ? lecture.reason
+          : null;
+      const cause = { cause: decision.cause };
+      if (pasUnDocx !== null)
+        decisions.push(
+          ecarte(
+            "format-non-pris-en-charge",
+            FORMAT_NON_PRIS[pasUnDocx],
+            cause,
+          ),
+        );
+      else if (decision.cause === "format-non-verifie")
+        decisions.push(
+          ecarte(
+            "format-non-pris-en-charge",
+            `Écarté. ${decision.motif}`,
+            cause,
+          ),
+        );
+      else
+        decisions.push(
+          ecarte("copie-suspendue", `Écarté. ${decision.motif}`, cause),
+        );
+      continue;
+    }
+    // Une copie permise vient toujours d'une lecture réussie d'un document Word.
+    if (!lecture.ok) {
+      decisions.push(
+        ecarte("copie-suspendue", `Écarté. ${decision.motif}`, {
+          cause: decision.cause,
+        }),
+      );
+      continue;
+    }
+
+    // 3. La mention, dans le texte lu. Un texte lu en partie ne prouve pas son absence.
+    if (texteComparable(lecture.value.text).includes(mention)) {
+      decisions.push(
+        ecarte("mention-deja-presente", texteEcart("mention-deja-presente")),
+      );
+      continue;
+    }
+    if (lecture.value.truncated) {
+      decisions.push(
+        ecarte("mention-non-verifiable", texteEcart("mention-non-verifiable")),
+      );
+      continue;
+    }
+
+    // 4. La table.
+    const cle = cleDeNom(nom);
+    const numero = numeros.get(cle);
+    if (numero === undefined) {
+      decisions.push(ecarte("numero-manquant", texteEcart("numero-manquant")));
+      continue;
+    }
+    if (numero === null || (contenusParNom.get(cle)?.size ?? 0) > 1) {
+      decisions.push(ecarte("numero-ambigu", texteEcart("numero-ambigu")));
+      continue;
+    }
+    // Le contenu est retenu : un autre exemplaire, plus loin, sera un doublon.
+    if (empreinte !== null) retenus.set(empreinte, nom);
+    decisions.push({ nom, fichier, statut: "a-traiter", numero });
+  }
+
+  const parMotif = Object.fromEntries(
+    MOTIFS_ECART.map((motif) => [motif, 0]),
+  ) as Record<MotifEcart, number>;
+  for (const decision of decisions)
+    if (decision.statut === "ecarte") parMotif[decision.motif] += 1;
+  const aTraiter = decisions.filter((d) => d.statut === "a-traiter").length;
+  return {
+    decisions,
+    recapitulatif: {
+      total: decisions.length,
+      aTraiter,
+      ecartes: decisions.length - aTraiter,
+      parMotif,
+    },
+  };
+}
+
+/** Le récapitulatif en français, une ligne par document, puis les comptes. */
+export function recapitulatifTexte(inventaire: Inventaire): string {
+  const lignes = inventaire.decisions.map((decision) =>
+    decision.statut === "a-traiter"
+      ? `- ${nomAffiche(decision.nom)} : à traiter, dossier ${nomAffiche(decision.numero)}.`
+      : `- ${nomAffiche(decision.nom)} : ${decision.texte}`,
+  );
+  const { total, aTraiter, ecartes } = inventaire.recapitulatif;
+  return [
+    ...lignes,
+    "",
+    `${total} document${total > 1 ? "s" : ""} : ${aTraiter} à traiter, ${ecartes} écarté${ecartes > 1 ? "s" : ""}. Aucun document n'a été modifié.`,
+  ].join("\n");
+}

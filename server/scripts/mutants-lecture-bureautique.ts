@@ -43,7 +43,9 @@
  *    n'est pas lu en double ; une diapositive hors de la liste, ou nommée deux fois, n'est pas lue
  *    (ou l'est une fois) ; les notes de l'orateur sont dites comme telles ; une page ou une forme
  *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
- *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type.
+ *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ;
+ *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
+ *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter ».
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -69,6 +71,7 @@ const RESTRICTION = "server/src/documents/restriction-modification.ts";
 const COPIE_MODIFIEE = "server/src/documents/copie-modifiee.ts";
 const COPILOT = "server/src/copilot.ts";
 const DROITS_SOURCE = "server/src/documents/droits-source.ts";
+const INVENTAIRE = "server/src/documents/inventaire-lot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -84,6 +87,7 @@ const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
 const RESTRICTION_SUITE = "server/tests/restriction-modification.test.ts";
 const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
 const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
+const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1185,6 +1189,126 @@ const MUTANTS: Mutant[] = [
     from: '      if (name === "p188:reply" && comment) {',
     to: '      if (name === "p188:reply" && !comment) {',
     suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "un doublon (les mêmes octets) est inventorié deux fois",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (retenu !== undefined) {",
+    to: "    if ((false as boolean) && retenu !== undefined) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "la mention déjà présente n'est pas cherchée",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (texteComparable(lecture.value.text).includes(mention)) {",
+    to: "    if ((false as boolean) && texteComparable(lecture.value.text).includes(mention)) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un texte lu en partie passe pour un texte sans la mention",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (lecture.value.truncated) {",
+    to: "    if ((false as boolean) && lecture.value.truncated) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "deux numéros pour un même nom : le dernier est pris",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    numeros.set(nom, deja === undefined || deja === numero ? numero : null);",
+    to: "    numeros.set(nom, deja === undefined || deja === numero || true ? numero : null);",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "une ligne sans numéro vaut un numéro vide",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    if (nom === "" || numero === "") continue;',
+    to: '    if (nom === "") continue;',
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "une mention vide passe, et se trouve dans tout document",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '  if (mention === "")\n    throw new RangeError("Le libellé de la mention est vide.");',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un ancien format (ou un mot de passe) passe pour une copie suspendue ordinaire",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '        (lecture.reason === "not-office" || lecture.reason === "legacy")',
+    to: '        lecture.reason === "not-office"',
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les noms ne sont pas ramenés à la même forme Unicode",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: 'const cleDeNom = (nom: string) => nom.normalize("NFC").trim();',
+    to: "const cleDeNom = (nom: string) => nom.trim();",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "le même document reçu deux fois rend la table ambiguë, et n'est traité aucune fois",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    contenus.add(empreintesLues[i] ?? ",
+    to: "    contenus.add(String(i) + ",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un saut de ligne dans un nom fabrique une ligne du récapitulatif",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    .replace(/[\\p{Cc}\\u2028\\u2029]+/gu, " ")',
+    to: '    .replace(/[\\u2028\\u2029]+/gu, " ")',
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un exemplaire écarté retient le contenu : le suivant, traitable, passe pour son doublon",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    const retenu = empreinte === null ? undefined : retenus.get(empreinte);",
+    to: "    const retenu = empreinte === null ? undefined : retenus.get(empreinte);\n    if (empreinte !== null && !retenus.has(empreinte)) retenus.set(empreinte, nom);",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "un nom porté par deux documents de contenus différents n'est pas ambigu",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    if (numero === null || (contenusParNom.get(cle)?.size ?? 0) > 1) {",
+    to: "    if (numero === null) {",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les guillemets que Word écrit ne sont pas ramenés au guillemet droit",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    .replace(/«\\s*|\\s*»|[“”„]/gu, '\"')",
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les tirets que Word écrit ne sont pas ramenés au trait d'union",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    .replace(/[–—]/g, "-")',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les points de suspension que Word écrit ne sont pas ramenés à trois points",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    .replace(/…/g, "...")',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
   },
 ];
 
