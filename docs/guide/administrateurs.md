@@ -3862,6 +3862,15 @@ collègue IA et la connexion de la personne dans Escouade, sans interroger Fichi
 atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
 dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
 
+**Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
+l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le
+détail distingue le manque de place (statut 507) des autres refus. Le registre garde
+l'identifiant de l'élément réservé, jamais l'adresse de transfert, le jeton ni la réponse du
+stockage. Fichiers garde cet élément en attente : il n'apparaît dans aucune liste. Escouade ne
+renvoie rien et ne touche ni à l'élément réservé ni aux fichiers existants. La cause se vérifie
+côté stockage objet : place libre, quota du seau, droits de l'adresse pré-signée. Une fois le
+stockage rétabli, la personne refait une demande, qui repasse par une nouvelle carte.
+
 **Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
 que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
 du fichier réservé. Cette erreur ne prouve pas l'absence du fichier. Vérifiez le dossier,

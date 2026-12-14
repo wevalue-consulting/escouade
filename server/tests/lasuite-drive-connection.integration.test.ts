@@ -7,6 +7,7 @@ import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -896,6 +897,91 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       for (const file of files) fake.items.delete(file.id);
       fake.items.delete(folderId);
     }
+  });
+
+  test("le stockage plein : le fil le dit en français, puis une nouvelle demande dépose une seule copie (#1253)", async () => {
+    const filename = "releve-stockage-plein.txt";
+    const args = {
+      filename,
+      content: "Relevé du comité.",
+      folderId: SHARED_FOLDER,
+    };
+    const continuation = inConversation("upload_file", args);
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    const before = fake.requests.length;
+    const storage = fake.storageRequests.length;
+    await service.decide(aliceId, request.id, "allow_once");
+    validees.push(request.id);
+    fake.storageRefusesWith(507);
+    const answers: string[] = [];
+    try {
+      await service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          answers.push(result.content);
+        },
+      });
+      expect(answers).toEqual([REFUS_STOCKAGE.plein]);
+      // Rien dans Fichiers : l'entrée réservée reste en attente, hors des listes.
+      expect(uploaded().filter((item) => item.title === filename)).toEqual([]);
+      const pending = [...fake.items.values()].filter(
+        (item) => item.title === filename,
+      );
+      expect(pending.map((item) => item.uploadState)).toEqual(["pending"]);
+      const reserved = pending[0];
+      if (!reserved) throw new Error("Entrée réservée absente.");
+      const failed = (await trail()).findLast(
+        (row) => row.eventType === "mcp.call_failed",
+      )?.payload;
+      expect(failed).toMatchObject({
+        failure: REFUS_STOCKAGE.plein,
+        identifiers: { fileId: reserved.id, folderId: SHARED_FOLDER },
+      });
+      // Ni adresse de transfert, ni jeton, ni réponse du stockage dans le registre.
+      expect(JSON.stringify(failed)).not.toMatch(
+        /X-Amz|127\.0\.0\.1|XMinio|Bearer|access-/,
+      );
+      // Le sujet rouvert, par un service neuf : le même motif, et le rejeu ne renvoie rien.
+      const restored = createApprovalService(createApprovalStore(database));
+      const receipt = (await restored.inbox(aliceId)).requests.find(
+        (row) => row.id === request.id,
+      );
+      expect(receipt).toMatchObject({
+        status: "completed",
+        result: { error: REFUS_STOCKAGE.plein },
+      });
+      const replay = await settled(callIn(aliceId, continuation));
+      expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect((replay.error as Error).message).toBe(REFUS_STOCKAGE.plein);
+      expect(fake.storageRequests).toHaveLength(storage + 1);
+      expect(
+        fake.requests.slice(before).filter((r) => r.method === "POST"),
+      ).toHaveLength(1);
+      fake.items.delete(reserved.id);
+    } finally {
+      fake.storageRefusesWith(null);
+    }
+
+    // Le stockage rétabli, une nouvelle demande, validée de nouveau, dépose une seule copie.
+    const nouvelle = inConversation("upload_file", args);
+    const suspended = await settled(callIn(aliceId, nouvelle));
+    expect(suspended.error).toBeInstanceOf(HeadlessToolSuspension);
+    await approveOnce(aliceId, nouvelle.toolCallId, executeApproved);
+    const files = uploaded().filter((item) => item.title === filename);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.parentId).toBe(SHARED_FOLDER);
+    expect(new TextDecoder().decode(files[0]?.content as Uint8Array)).toBe(
+      args.content,
+    );
+    expect(fake.storageRequests).toHaveLength(storage + 2);
+    if (files[0]) fake.items.delete(files[0].id);
   });
 
   test("dans un dossier partagé, la carte nomme le dossier et qui le voit", async () => {

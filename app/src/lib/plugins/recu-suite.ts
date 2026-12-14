@@ -5,6 +5,7 @@ import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
@@ -48,7 +49,10 @@ export function depotDansFil(name: string, answer: string | undefined) {
       answer === notDoneOnRecheck(m) ||
       answer === `${REFUSAL_MARKER} ${notDoneOnRecheck(m)}`,
   );
-  if (!motif) return depotAVerifier(FICHIERS, answer);
+  if (!motif)
+    return (
+      refusDuStockage(FICHIERS, answer) ?? depotAVerifier(FICHIERS, answer)
+    );
   return {
     label:
       motif === REFUS_DEPOT.recuInaccessible
@@ -89,6 +93,39 @@ export function depotAVerifier(
   return {
     label: t("Dépôt à vérifier", "Check the upload"),
     detail: t(motif, aVerifierEnAnglais[motif] ?? motif),
+  };
+}
+
+const stockageEnAnglais: Record<string, string> = {
+  [REFUS_STOCKAGE.plein]:
+    "Files storage is out of space. No file was uploaded. Tell the person in charge of storage, then check the destination in Files before trying again.",
+  [REFUS_STOCKAGE.refus]:
+    "Files storage refused the file. No file was uploaded. Tell the person in charge of storage, then check the destination in Files before trying again.",
+};
+
+/**
+ * #1253. Le stockage de Fichiers a refusé le contenu : le message du connecteur,
+ * tel quel après accord ou dans l'enveloppe d'erreur d'un appel direct. Jamais
+ * dans le nom ou le contenu d'un fichier.
+ */
+export function refusDuStockage(
+  ref: string | null | undefined,
+  answer: unknown,
+) {
+  if (ref !== FICHIERS || typeof answer !== "string") return;
+  let motif: string | undefined = answer;
+  const prefix = "The vendor reported an error:\n";
+  if (answer.startsWith(prefix)) {
+    const wrapped = answer.slice(prefix.length);
+    motif =
+      wrapped.split("\n")[1] === '<untrusted_data source="connector error">'
+        ? withoutUntrustedEnvelope(wrapped)
+        : undefined;
+  }
+  if (motif === undefined || !Object.hasOwn(stockageEnAnglais, motif)) return;
+  return {
+    label: t("Dépôt impossible", "Upload blocked"),
+    detail: t(motif, stockageEnAnglais[motif] ?? motif),
   };
 }
 

@@ -122,6 +122,8 @@ export function startFakeLaSuiteDrive(input: {
   let redirectEverythingTo: string | null = null;
   /** Quand une adresse est posée, le stockage répond à un envoi par une redirection qui y mène. */
   let storageRedirectTo: string | null = null;
+  /** #1253. Quand un statut est posé, le stockage refuse chaque envoi avec ce statut, sans rien garder. */
+  let storageRefusal: number | null = null;
   /** Quand une adresse est posée, la route d'un fichier répond par une redirection qui y mène. */
   let mediaRedirectTo: string | null = null;
   /**
@@ -566,6 +568,13 @@ export function startFakeLaSuiteDrive(input: {
             status: 307,
             headers: { location: `${storageRedirectTo}${url.pathname}` },
           });
+        if (storageRefusal !== null)
+          return new Response(
+            storageRefusal === 507
+              ? "<Error><Code>XMinioStorageFull</Code><Message>Storage backend has reached its minimum free drive threshold.</Message></Error>"
+              : "<Error><Code>InternalError</Code></Error>",
+            { status: storageRefusal },
+          );
         if (request.method !== "PUT" || !url.pathname.startsWith(`${BUCKET}/`))
           return new Response("<Error><Code>MethodNotAllowed</Code></Error>", {
             status: 405,
@@ -679,6 +688,9 @@ export function startFakeLaSuiteDrive(input: {
     },
     storageRedirectsTo(origin: string | null) {
       storageRedirectTo = origin;
+    },
+    storageRefusesWith(status: number | null) {
+      storageRefusal = status;
     },
     mediaRedirectsTo(origin: string | null) {
       mediaRedirectTo = origin;

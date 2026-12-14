@@ -11,6 +11,7 @@ import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import {
   INVITATION_REASON,
@@ -1929,3 +1930,41 @@ for (const [cas, creer, texte, titre] of [
     }
   });
 }
+
+test("#1253, le refus du stockage s'explique en français, sans le confondre avec un dépôt à vérifier", async () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const erreur = (motif: string) =>
+    "The vendor reported an error:\n" +
+    enveloppe(motif).replaceAll("connector result", "connector error");
+  const view = draw(
+    <>
+      <ServerToolLine name={name} result={REFUS_STOCKAGE.plein} />
+      <ServerToolLine name={name} result={erreur(REFUS_STOCKAGE.plein)} />
+      <ServerToolLine name={name} result={erreur(REFUS_STOCKAGE.refus)} />
+      <ServerToolLine name={name} result={enveloppe(REFUS_STOCKAGE.plein)} />
+      <ServerToolLine
+        name={name}
+        result={`${erreur(REFUS_STOCKAGE.plein)} autre contenu`}
+      />
+      <ServerToolLine
+        name="mcp__lasuite-docs__create_document"
+        result={REFUS_STOCKAGE.plein}
+      />
+    </>,
+  );
+  const lignes = view.getAllByText("Dépôt impossible");
+  expect(lignes).toHaveLength(3);
+  expect(view.queryAllByText("Dépôt à vérifier")).toHaveLength(0);
+  const user = userEvent.setup({ document });
+  for (const [index, ligne] of lignes.entries()) {
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.open).toBe(true);
+    expect(volet.textContent).toContain(
+      index < 2 ? REFUS_STOCKAGE.plein : REFUS_STOCKAGE.refus,
+    );
+    expect(volet.textContent).not.toMatch(/507|X-Amz|vendor|storage/i);
+    expect(volet.querySelectorAll("a")).toHaveLength(0);
+  }
+  expect(view.getByText("Créer un document")).toBeTruthy();
+});
