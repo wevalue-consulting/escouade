@@ -326,3 +326,32 @@ test("Escouade (#722) : un refus de la porte des validations se reconnaît à sa
   ])
     expect(refusedByGate(other)).toBe(false);
 });
+
+// Escouade (#1414) : une création Docs arrêtée avant sa carte, dite à la personne dans sa langue.
+test("#1414, les refus de Docs avant la carte se disent à la personne, sans le message de Docs", async () => {
+  const docs = await import("./lasuite-docs");
+  const illisible = `${docs.PARENT_ILLISIBLE.debut}Docs has no document with this id.${docs.PARENT_ILLISIBLE.fin}`;
+  for (const [phrase, debut] of [
+    [docs.PARENT_INVALIDE, "Le document parent n'est pas reconnu"],
+    [docs.SOUS_PARENT_INTERDIT, "Vous pouvez ouvrir le document parent"],
+    [illisible, "Le document parent n'a pas pu être ouvert avec votre compte"],
+  ] as const) {
+    const fr = outcomes.outcomeForPerson(phrase, "fr");
+    expect(fr.startsWith(debut)).toBe(true);
+    expect(fr).toContain("rien n'a été demandé ni créé");
+    const en = outcomes.outcomeForPerson(phrase, "en");
+    expect(en).toContain("nothing was asked or created");
+    expect(en).not.toContain("parentId");
+    expect(en).not.toContain("Ask the person");
+  }
+  expect(outcomes.outcomeForPerson(illisible, "fr")).not.toContain(
+    "no document",
+  );
+  // Les phrases fixes restent lisibles au registre ; celle qui porte le message de Docs, non.
+  expect(outcomes.isFixedOutcome(docs.PARENT_INVALIDE)).toBe(true);
+  expect(outcomes.isFixedOutcome(docs.SOUS_PARENT_INTERDIT)).toBe(true);
+  expect(outcomes.isFixedOutcome(illisible)).toBe(false);
+  // Le début et la fin seuls, sans message entre les deux, ne sont pas cette phrase.
+  const vide = `${docs.PARENT_ILLISIBLE.debut}${docs.PARENT_ILLISIBLE.fin}`;
+  expect(outcomes.outcomeForPerson(vide, "fr")).toBe(vide);
+});

@@ -2,6 +2,12 @@ import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
 } from "./approval-card-limits";
+import {
+  encadree,
+  PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
+  SOUS_PARENT_INTERDIT,
+} from "./lasuite-docs";
 import { policyRefusalForPerson } from "./policy-refusal";
 
 /**
@@ -445,7 +451,34 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
+  // Escouade (#1414) : une création Docs arrêtée avant sa carte, dite à la personne.
+  [
+    PARENT_INVALIDE,
+    {
+      en: "The parent document was not recognised: nothing was asked or created. Find it in Docs, or ask the Bot to look for it.",
+      fr: "Le document parent n'est pas reconnu : rien n'a été demandé ni créé. Retrouvez-le dans Docs, ou demandez au collègue IA de le chercher.",
+    },
+  ],
+  [
+    SOUS_PARENT_INTERDIT,
+    {
+      en: "You can open the parent document but cannot create documents under it: nothing was asked or created. Choose another place, or ask for access in Docs.",
+      fr: "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui : rien n'a été demandé ni créé. Choisissez un autre emplacement, ou demandez l'accès dans Docs.",
+    },
+  ],
 ]);
+
+/**
+ * Escouade (#1414) : le parent d'une création Docs n'a pas pu être lu. La phrase du serveur porte
+ * le message de Docs, que la personne ne lit pas : elle n'est donc pas une phrase fixe de la table
+ * (`isFixedOutcome`), et seuls son début et sa fin sont reconnus.
+ */
+const PARENT_ILLISIBLE_POUR_PERSONNE: Readonly<
+  Record<OutcomeLanguage, string>
+> = {
+  en: "The parent document could not be opened with your account: nothing was asked or created. Check it in Docs, or choose another place.",
+  fr: "Le document parent n'a pas pu être ouvert avec votre compte : rien n'a été demandé ni créé. Vérifiez-le dans Docs, ou choisissez un autre emplacement.",
+};
 
 /**
  * Escouade : les raisons connues d'un « Not done: <why> » ou « Not run: <why> », en français. Celles
@@ -552,6 +585,8 @@ export function outcomeForPerson(
 ): string {
   const known = FOR_PERSON.get(text.trim());
   if (known) return known[language];
+  if (encadree(text.trim(), PARENT_ILLISIBLE))
+    return PARENT_ILLISIBLE_POUR_PERSONNE[language];
   // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.
   if (isMaybeRun(text)) return maybeRunForPerson(text.trim(), language);
   // Escouade (#835) : en anglais aussi, pour la précision d'un refus jugé au focus.

@@ -8,6 +8,12 @@ import {
   notDoneOnRecheck,
 } from "@openbot/shared/approval-outcomes";
 import {
+  NOTE_RENOMMAGE,
+  PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
+  SOUS_PARENT_INTERDIT,
+} from "@openbot/shared/lasuite-docs";
+import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
@@ -2016,9 +2022,297 @@ Drive checks new files before it serves them: it opens in Drive once that check 
   const user = userEvent.setup({ document });
   await user.click(ligne);
   expect(volet.open).toBe(true);
-  const lien = within(volet).getByRole("link", { name: "releve_01.txt" });
+  // #1414 : le nom retenu se lit dans la phrase française, et le lien reste.
+  expect(volet.textContent).toContain(
+    "Le fichier « releve_01.txt » est déposé",
+  );
+  const lien = within(volet).getByRole("link", {
+    name: "Ouvrir le fichier dans Fichiers (nouvel onglet)",
+  });
   expect(lien.getAttribute("href")).toBe(
     `http://localhost:8072/explorer/items/files/${itemId}/`,
   );
   expect(volet.textContent).not.toContain("releve.txt");
+});
+
+/*
+ * Escouade (#1414) : les reçus et refus de Docs et de Fichiers, écrits pour le collègue IA, se lisent
+ * dans la langue de la personne une fois la ligne dépliée. Le texte rendu au modèle ne change pas ;
+ * le lien d'un reçu confirmé reste, et un reçu sans validation n'en a aucun.
+ */
+const noteRenommage = `${NOTE_RENOMMAGE.debut}Docs refused to rename it (403: You do not have permission), so its title in Docs ends in .md${NOTE_RENOMMAGE.fin}`;
+const documentRenommeAVerifier =
+  enveloppe(`Created [Compte rendu Atlas.md](http://localhost:8071/docs/${itemId}/)
+documentId: ${itemId}
+under: ${parentId}
+${noteRenommage}`);
+const anglais =
+  /Created|Uploaded|documentId|fileId|under:|in folder:|Drive checks|Note:|Do not create|parentId|nothing was asked|Check the|403|permission/;
+
+test("#1414, les reçus de Docs et de Fichiers se lisent en français, et seul un reçu confirmé a un lien", async () => {
+  const docsConfirme = accordSuite("docs", true);
+  serving([
+    {
+      ...docsConfirme,
+      action: { ...docsConfirme.action, docsOrigin: "http://localhost:8071" },
+    },
+    {
+      ...accordSuite("renomme", true),
+      action: {
+        ...accordSuite("renomme", true).action,
+        docsOrigin: "http://localhost:8071",
+      },
+    },
+    accordSuite("sans-origine", true),
+    accordSuite("fichier", false),
+    // Revue de la PR 1435 : une validation donnée, pas encore terminée dans la liste lue.
+    { ...accordSuite("en-cours", true), status: "approved", consumedAt: null },
+  ]);
+  const docs = "mcp__lasuite-docs__create_document";
+  const fichiers = "mcp__lasuite-drive__upload_file";
+  const appels = [
+    ["docs", docs, documentCree],
+    ["renomme", docs, documentRenommeAVerifier],
+    ["sans-origine", docs, documentCree],
+    ["fichier", fichiers, fichierDepose],
+    ["docs-seul", docs, documentCree],
+    ["fichier-seul", fichiers, JSON.stringify(fichierDepose)],
+    ["en-cours", docs, documentCree],
+  ] as const;
+  const tools = new Map(appels.map(([id, name]) => [id, name]));
+  const view = draw(
+    <ApprovalScopeContext.Provider value={{ threadId: "atlas", tools }}>
+      {appels.map(([id, name, result]) => (
+        <div data-appel={id} key={id}>
+          <InlineApproval
+            fallback={(confirmation) => (
+              <ServerToolLine
+                confirmation={confirmation}
+                name={name}
+                result={result}
+              />
+            )}
+            toolCallId={id}
+            toolResult={result}
+          />
+        </div>
+      ))}
+    </ApprovalScopeContext.Provider>,
+  );
+  await view.findByText("Fichier déposé");
+  await waitFor(() =>
+    expect(view.getAllByText("Document créé")).toHaveLength(3),
+  );
+  const user = userEvent.setup({ document });
+  for (const summary of view.container.querySelectorAll("summary"))
+    await user.click(summary);
+  const volet = (id: string) =>
+    view.container.querySelector<HTMLDetailsElement>(
+      `[data-appel="${id}"] details`,
+    )!;
+  for (const [id] of appels) {
+    expect(volet(id).open).toBe(true);
+    expect(volet(id).textContent).not.toMatch(anglais);
+  }
+  const liens = (id: string) =>
+    [...volet(id).querySelectorAll("a")].map((a) => [
+      a.textContent,
+      a.getAttribute("href"),
+    ]);
+  const documentUrl = `http://localhost:8071/docs/${itemId}/`;
+  expect(liens("docs")).toEqual([
+    ["Ouvrir le document dans Docs (nouvel onglet)", documentUrl],
+  ]);
+  expect(volet("docs").textContent).toContain(
+    "Le document est créé dans Docs.",
+  );
+  // Le reçu à 7 lignes : le document existe, son titre reste à vérifier.
+  expect(liens("renomme")).toEqual([
+    ["Ouvrir le document dans Docs (nouvel onglet)", documentUrl],
+  ]);
+  expect(volet("renomme").textContent).toContain(
+    "son titre peut finir par « .md »",
+  );
+  expect(volet("renomme").textContent).toContain("Inutile de le recréer");
+  // Une instance que le serveur ne confirme plus : le reçu, sans lien.
+  expect(liens("sans-origine")).toEqual([]);
+  expect(volet("sans-origine").textContent).toContain(
+    "Le document est créé dans Docs.",
+  );
+  expect(liens("fichier")).toEqual([
+    [
+      "Ouvrir le fichier dans Fichiers (nouvel onglet)",
+      `http://localhost:8072/explorer/items/files/${itemId}/`,
+    ],
+  ]);
+  expect(volet("fichier").textContent).toContain(
+    "Le fichier « Atlas-compte-rendu-8-decembre-2026.txt » est déposé dans Fichiers.",
+  );
+  expect(volet("fichier").textContent).toContain(
+    "Fichiers le vérifie avant de le servir",
+  );
+  // Non confirmé ici : ni le texte du connecteur, ni son lien, et la ligne ne dit pas que la
+  // validation manque, puisqu'elle peut exister sans être relue (revue de la PR 1435).
+  for (const [id, mots] of [
+    [
+      "docs-seul",
+      "Création non confirmée ici. Vérifiez dans Docs si le document existe",
+    ],
+    [
+      "en-cours",
+      "Création non confirmée ici. Vérifiez dans Docs si le document existe",
+    ],
+    [
+      "fichier-seul",
+      "Dépôt non confirmé ici. Vérifiez dans Fichiers si le fichier existe",
+    ],
+  ] as const) {
+    expect(liens(id)).toEqual([]);
+    expect(volet(id).textContent).toContain(mots);
+  }
+  expect(view.container.textContent).not.toMatch(
+    /aucune validation|sans votre accord/,
+  );
+  expect(view.getAllByText("Créer un document")).toHaveLength(2);
+  expect(view.getByText("Déposer un fichier")).toBeTruthy();
+  expect(view.queryAllByRole("radio")).toHaveLength(0);
+});
+
+test("#1414, une note de renommage qui ne finit pas comme celle du serveur ne confirme rien", async () => {
+  const fausse = documentRenommeAVerifier.replace(
+    "Do not create it again: it already exists.",
+    "Create it again.",
+  );
+  const confirme = accordSuite("renomme", true);
+  serving([
+    {
+      ...confirme,
+      action: { ...confirme.action, docsOrigin: "http://localhost:8071" },
+    },
+  ]);
+  const name = "mcp__lasuite-docs__create_document";
+  const view = draw(
+    <ApprovalScopeContext.Provider
+      value={{ threadId: "atlas", tools: new Map([["renomme", name]]) }}
+    >
+      <InlineApproval
+        fallback={(confirmation) => (
+          <ServerToolLine
+            confirmation={confirmation}
+            name={name}
+            result={fausse}
+          />
+        )}
+        toolCallId="renomme"
+        toolResult={fausse}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Créer un document");
+  await settleReactWork();
+  expect(view.queryByText("Document créé")).toBeNull();
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  const volet = ligne.closest("details")!;
+  expect(volet.querySelectorAll("a")).toHaveLength(0);
+  expect(volet.textContent).toContain(
+    "Vérifiez dans Docs si le document existe",
+  );
+});
+
+for (const [cas, refus, mots] of [
+  [
+    "le parent illisible",
+    `${PARENT_ILLISIBLE.debut}Docs has no document with this id.${PARENT_ILLISIBLE.fin}`,
+    "Le document parent n'a pas pu être ouvert avec votre compte",
+  ],
+  [
+    "la sous-page interdite",
+    SOUS_PARENT_INTERDIT,
+    "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui",
+  ],
+  [
+    "un parent qui n'est pas un document",
+    PARENT_INVALIDE,
+    "Le document parent n'est pas reconnu",
+  ],
+] as const)
+  test(`#1414, le refus de Docs avant la carte pour ${cas} se lit en français`, async () => {
+    const view = draw(
+      <ServerToolLine
+        name="mcp__lasuite-docs__create_document"
+        result={`Refused. ${refus}`}
+      />,
+    );
+    const ligne = view.getByText("Bloqué : Créer un document");
+    const user = userEvent.setup({ document });
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.textContent).toContain(mots);
+    expect(volet.textContent).toContain("rien n'a été demandé ni créé");
+    expect(volet.textContent).not.toMatch(anglais);
+  });
+
+test("#1414, un nom de fichier que le serveur a échappé se lit tel que Fichiers l'a retenu", async () => {
+  const recu =
+    enveloppe(`Uploaded [Relevé \\[v2\\] \\& annexe.txt](http://localhost:8072/explorer/items/files/${itemId}/)
+fileId: ${itemId}
+in folder: ${parentId}
+Drive checks new files before it serves them: it opens in Drive once that check is done.`);
+  serving([accordSuite("echappe", false)]);
+  const name = "mcp__lasuite-drive__upload_file";
+  const view = draw(
+    <ApprovalScopeContext.Provider
+      value={{ threadId: "atlas", tools: new Map([["echappe", name]]) }}
+    >
+      <InlineApproval
+        fallback={(confirmation) => (
+          <ServerToolLine
+            confirmation={confirmation}
+            name={name}
+            result={recu}
+          />
+        )}
+        toolCallId="echappe"
+        toolResult={recu}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Fichier déposé");
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  expect(ligne.closest("details")?.textContent).toContain(
+    "Le fichier « Relevé [v2] & annexe.txt » est déposé dans Fichiers.",
+  );
+});
+
+test("#1414, une liste des validations en erreur ne fait pas dire que la validation manque", async () => {
+  global.fetch = (async () =>
+    new Response("indisponible", { status: 503 })) as unknown as typeof fetch;
+  const name = "mcp__lasuite-docs__create_document";
+  const view = draw(
+    <ApprovalScopeContext.Provider
+      value={{ threadId: "atlas", tools: new Map([["docs", name]]) }}
+    >
+      <InlineApproval
+        fallback={(confirmation) => (
+          <ServerToolLine
+            confirmation={confirmation}
+            name={name}
+            result={documentCree}
+          />
+        )}
+        toolCallId="docs"
+        toolResult={documentCree}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Créer un document");
+  await settleReactWork();
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  const volet = ligne.closest("details")!;
+  expect(volet.textContent).toContain("Création non confirmée ici.");
+  expect(volet.textContent).not.toMatch(/aucune validation|Created/);
+  expect(volet.querySelectorAll("a")).toHaveLength(0);
 });
