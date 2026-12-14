@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { configurationAgenda } from "../src/plugins/agenda-config";
+import {
+  accesAgendaLuSurEntree,
+  accesAgendaRefuse,
+  entreeAgendaRefusee,
+  installerLecteurAgenda,
+} from "../src/plugins/agenda-coffre";
+import {
+  callTool,
+  ecritureDe,
+  listTools,
+  readBeforeApproval,
+} from "../src/plugins/caldav";
+import {
+  catalogueEntry,
+  catalogueOffered,
+  closedEntryRefusal,
+} from "../src/plugins/catalogue";
+import { PluginRefusedError } from "../src/plugins/plugin-store/model";
+import {
+  agendasFictifs,
+  demarrerCalDavDeTest,
+  type ServeurCalDavDeTest,
+} from "./support/caldav-de-test";
+
+/**
+ * #1051 : le transport de l'agenda CalDAV, contre un serveur simulé dans le processus (réponses de
+ * Radicale enregistrées, ou écrites comme SabreDAV). Les mêmes cas tournent contre un vrai Radicale
+ * dans `caldav-live.test.ts` (`scripts/essai-agenda-caldav.sh`).
+ */
+
+const ALICE = "personne-alice";
+
+const lecteur = (secret = "essai-alice") =>
+  installerLecteurAgenda(async (personne) =>
+    personne === ALICE
+      ? {
+          identifiant: "alice",
+          motDePasse: secret,
+          adresse: "alice@essai.example",
+        }
+      : null,
+  );
+
+function environnement(serveur: ServeurCalDavDeTest) {
+  return { AGENDA_CALDAV_URL: serveur.url, MCP_ALLOWED_HOSTS: "127.0.0.1" };
+}
+
+const appelDans =
+  (serveur: ServeurCalDavDeTest) =>
+  (
+    outil: string,
+    args: Record<string, unknown> = {},
+    actorId: string | undefined = ALICE,
+  ) =>
+    callTool(
+      { url: "builtin://agenda", ...(actorId ? { actorId } : {}) },
+      outil,
+      args,
+      environnement(serveur),
+    );
+
+const avantDans =
+  (serveur: ServeurCalDavDeTest) =>
+  (outil: string, args: Record<string, unknown>) =>
+    readBeforeApproval(
+      outil,
+      args,
+      async () => ({ url: "builtin://agenda", actorId: ALICE }),
+      environnement(serveur),
+    );
+
+const RAPPEL = {
+  calendar: "travail",
+  title: "Rendre l'avis sur le marché de nettoyage",
+  start: "2026-12-21T09:00:00+01:00",
+  end: "2026-12-21T09:30:00+01:00",
+};
+
+describe("la configuration et l'accès", () => {
+  test("fermé sans adresse ; https exigé, http seulement pour un hôte nommé", () => {
+    const hotes = new Set(["127.0.0.1"]);
+    expect(configurationAgenda({}, hotes)).toEqual({
+      ok: false,
+      cause: "AGENDA_CALDAV_URL n'est pas posée.",
+    });
+    expect(
+      configurationAgenda(
+        { AGENDA_CALDAV_URL: "http://agenda.ministere.example/" },
+        hotes,
+      ),
+    ).toMatchObject({ ok: false });
+    expect(
+      configurationAgenda(
+        { AGENDA_CALDAV_URL: "https://u:p@agenda.example/" },
+        hotes,
+      ),
+    ).toMatchObject({ ok: false });
+    const ox = configurationAgenda(
+      { AGENDA_CALDAV_URL: "https://messagerie.example/dav/caldav" },
+      hotes,
+    );
+    expect(ox.ok && ox.configuration.url.pathname).toBe("/dav/caldav/");
+    expect(ox.ok && ox.configuration.fuseau).toBe("Europe/Paris");
+    expect(
+      configurationAgenda(
+        {
+          AGENDA_CALDAV_URL: "http://127.0.0.1:5232/",
+          AGENDA_FUSEAU: "Pas/Un_Fuseau",
+        },
+        hotes,
+      ),
+    ).toMatchObject({ ok: false });
+    expect(
+      configurationAgenda(
+        {
+          AGENDA_CALDAV_URL: "http://127.0.0.1:5232/",
+          AGENDA_FUSEAU: "America/Cayenne",
+        },
+        hotes,
+      ),
+    ).toMatchObject({ ok: true, configuration: { fuseau: "America/Cayenne" } });
+  });
+
+  test("l'entrée du catalogue : fermée sans configuration, deux écritures toujours soumises", () => {
+    const entree = catalogueEntry("agenda");
+    expect(entree?.auth.kind).toBe("person-vault");
+    expect(entree?.alwaysAsk).toEqual(["create_reminder", "create_invitation"]);
+    expect(entree?.alwaysAskReasons?.create_reminder).toContain(
+      "aucune invitation ne part",
+    );
+    expect(entree?.alwaysAskReasons?.create_invitation).toContain(
+      "peut envoyer l'invitation",
+    );
+    expect(entree?.askerAccountOnly).toBe(true);
+    expect(entree?.sessionOnly).toBe(true);
+    if (!entree) throw new Error("pas d'entrée agenda");
+    expect(catalogueOffered(entree, {})).toBe(false);
+    expect(closedEntryRefusal(entree, {}, "admin")).toContain(
+      "posez AGENDA_CALDAV_URL",
+    );
+    expect(
+      catalogueOffered(entree, {
+        AGENDA_CALDAV_URL: "https://agenda.example/",
+      }),
+    ).toBe(true);
+  });
+
+  test("le coffre : deux lignes sur l'entrée, jamais un terminal, jamais de deux-points dans l'identifiant", () => {
+    expect(entreeAgendaRefusee(true)).toContain("terminal");
+    expect(entreeAgendaRefusee(false)).toBeNull();
+    expect(
+      accesAgendaLuSurEntree("alice@ex.example\nsecret\n", "alice@ex.example"),
+    ).toEqual({
+      identifiant: "alice@ex.example",
+      motDePasse: "secret",
+      adresse: "alice@ex.example",
+    });
+    expect(() =>
+      accesAgendaLuSurEntree("a\nb\nc\n", "alice@ex.example"),
+    ).toThrow();
+    expect(
+      accesAgendaRefuse({
+        identifiant: "a:b",
+        motDePasse: "s",
+        adresse: "a@b.example",
+      }),
+    ).toContain("deux-points");
+  });
+
+  test("les outils : trois lectures, deux écritures, aucun argument inconnu", async () => {
+    const outils = await listTools();
+    expect(outils.map((o) => o.name)).toEqual([
+      "list_calendars",
+      "list_events",
+      "find_free_slots",
+      "create_reminder",
+      "create_invitation",
+    ]);
+    for (const o of outils)
+      expect(
+        (o.inputSchema as { additionalProperties?: boolean })
+          .additionalProperties,
+      ).toBe(false);
+  });
+});
+
+describe("les arguments d'une écriture", () => {
+  test("un rappel n'a pas d'invités ; une invitation en a toujours", () => {
+    expect(
+      ecritureDe(
+        "reminder",
+        { ...RAPPEL, attendees: ["b@ex.example"] },
+        "Europe/Paris",
+      ),
+    ).toContain("use create_invitation");
+    expect(ecritureDe("invitation", RAPPEL, "Europe/Paris")).toContain(
+      "attendees must list",
+    );
+    expect(
+      ecritureDe(
+        "invitation",
+        { ...RAPPEL, attendees: ["Bruno <b@ex.example>"] },
+        "Europe/Paris",
+      ),
+    ).toContain("bare email address");
+  });
+
+  test("le décalage doit être celui du fuseau de l'agenda à cette date", () => {
+    // Le 2 novembre, Paris est à +01:00 : 10 h écrit avec +02:00 serait 9 h.
+    const faux = ecritureDe(
+      "reminder",
+      {
+        ...RAPPEL,
+        start: "2026-11-02T10:00:00+02:00",
+        end: "2026-11-02T11:00:00+02:00",
+      },
+      "Europe/Paris",
+    );
+    expect(faux).toContain("2026-11-02T09:00+01:00");
+    expect(faux).toContain("Write the time with +01:00");
+    const juste = ecritureDe(
+      "reminder",
+      {
+        ...RAPPEL,
+        start: "2026-07-02T10:00:00+02:00",
+        end: "2026-07-02T11:00:00+02:00",
+      },
+      "Europe/Paris",
+    );
+    expect(typeof juste).toBe("object");
+    expect(
+      ecritureDe(
+        "reminder",
+        { ...RAPPEL, start: "2026-12-21T09:00:00" },
+        "Europe/Paris",
+      ),
+    ).toContain("offset");
+  });
+
+  test("un titre sur une ligne ; ni champ inconnu ni chevauchement mal écrit", () => {
+    expect(
+      ecritureDe("reminder", { ...RAPPEL, title: "a\nb" }, "Europe/Paris"),
+    ).toContain("one line");
+    expect(
+      ecritureDe("reminder", { ...RAPPEL, teams: true }, "Europe/Paris"),
+    ).toContain("no argument");
+    expect(
+      ecritureDe(
+        "reminder",
+        { ...RAPPEL, overlapAccepted: "oui" },
+        "Europe/Paris",
+      ),
+    ).toContain("true or false");
+  });
+});
+
+describe.each(["radicale", "sabre"] as const)(
+  "contre un serveur simulé (%s)",
+  (style) => {
+    let serveur: ServeurCalDavDeTest;
+    let appel: ReturnType<typeof appelDans>;
+    let avant: ReturnType<typeof avantDans>;
+    beforeAll(() => {
+      serveur = demarrerCalDavDeTest({
+        style,
+        agendas: agendasFictifs(),
+        adresses: style === "sabre" ? ["alice@essai.example"] : [],
+      });
+      appel = appelDans(serveur);
+      avant = avantDans(serveur);
+    });
+    afterAll(() => serveur.arreter());
+    beforeAll(() => lecteur());
+    afterEach(() => {
+      serveur.secret.valeur = "essai-alice";
+      lecteur();
+    });
+    afterAll(() => installerLecteurAgenda(null));
+
+    test("la découverte, puis les agendas avec leurs droits", async () => {
+      const r = await appel("list_calendars");
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("- service · Service · read only");
+      expect(r.text).toContain("- travail · Travail · read and write");
+      // L'accès ne part qu'à l'origine de la configuration.
+      expect(
+        serveur.requetes.every((q) => q.autorisation?.startsWith("Basic ")),
+      ).toBe(true);
+    });
+
+    test("série, exception déplacée, date retirée, changement d'heure", async () => {
+      const r = await appel("list_events", {
+        start: "2026-10-19T00:00:00+02:00",
+        end: "2026-11-17T00:00:00+01:00",
+        calendar: "travail",
+      });
+      expect(r.text).toContain(
+        "2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00",
+      );
+      expect(r.text).toContain("moved from 2026-10-26T10:00+01:00");
+      expect(r.text).not.toContain("2026-11-02T10:00");
+      expect(r.text).toContain(
+        "2026-11-09T10:00+01:00 → 2026-11-09T11:00+01:00",
+      );
+      // Hors de la période : ni l'annulé de décembre, ni la série de mars.
+      expect(r.text).not.toContain("annulée");
+      expect(r.text).not.toContain("2027-03");
+    });
+
+    test("le privé d'un tiers : occupé, sans détail ; le reste lisible", async () => {
+      const r = await appel("list_events", {
+        start: "2026-12-17T00:00:00+01:00",
+        end: "2026-12-18T00:00:00+01:00",
+      });
+      expect(r.text).toContain(
+        "busy (private event: no details) · calendar service",
+      );
+      for (const detail of [
+        "Entretien",
+        "Bureau 204",
+        "Motif personnel",
+        "claire@",
+        "bruno@essai.example · attendees",
+      ])
+        expect(r.text).not.toContain(detail);
+      expect(r.text).toContain("Comité de service");
+    });
+
+    test("les créneaux libres : l'annulé libère, le privé occupe", async () => {
+      const annule = await appel("find_free_slots", {
+        start: "2026-12-16T13:00:00+01:00",
+        end: "2026-12-16T15:00:00+01:00",
+        durationMinutes: 60,
+      });
+      expect(annule.text).toContain(
+        "- 2026-12-16T13:00+01:00 → 2026-12-16T14:00+01:00",
+      );
+      const prive = await appel("find_free_slots", {
+        start: "2026-12-17T08:00:00+01:00",
+        end: "2026-12-17T12:00:00+01:00",
+        durationMinutes: 60,
+      });
+      expect(prive.text).toContain(
+        "- 2026-12-17T08:00+01:00 → 2026-12-17T09:00+01:00",
+      );
+      expect(prive.text).not.toContain("- 2026-12-17T09:00+01:00");
+    });
+
+    test("lecture seule : refusé avant la carte avec un .ics, rien n'est écrit", async () => {
+      const puts = () =>
+        serveur.requetes.filter((q) => q.methode === "PUT").length;
+      const avantPuts = puts();
+      const refus = await avant("create_reminder", {
+        ...RAPPEL,
+        calendar: "service",
+      });
+      expect(refus?.refusal).toContain("read only");
+      expect(refus?.refusal).toContain("BEGIN:VCALENDAR");
+      const r = await appel("create_reminder", {
+        ...RAPPEL,
+        calendar: "service",
+      });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("```ics");
+      expect(puts()).toBe(avantPuts);
+      expect(serveur.agendas.get("service")?.objets.size).toBe(2);
+    });
+
+    test("un rappel inscrit et relu ; la reprise ne dépose rien de plus", async () => {
+      const travail = serveur.agendas.get("travail");
+      const avantN = travail?.objets.size ?? 0;
+      expect(await avant("create_reminder", RAPPEL)).toBeNull();
+      const r = await appel("create_reminder", RAPPEL);
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain(
+        "Reminder created in calendar travail and read back.",
+      );
+      expect(r.identifiers).toMatchObject({ calendar: "travail" });
+      expect(JSON.stringify(r.identifiers)).not.toContain("nettoyage");
+      expect(travail?.objets.size).toBe(avantN + 1);
+      const puts = serveur.requetes.filter((q) => q.methode === "PUT").length;
+      const reprise = await appel("create_reminder", RAPPEL);
+      expect(reprise.text).toContain("already in calendar travail");
+      expect(serveur.requetes.filter((q) => q.methode === "PUT").length).toBe(
+        puts,
+      );
+      expect(travail?.objets.size).toBe(avantN + 1);
+    });
+
+    test("un dépôt qui trouve l'objet déjà là (412) relit, sans écraser", async () => {
+      const travail = serveur.agendas.get("travail");
+      const args = {
+        ...RAPPEL,
+        start: "2026-12-29T09:00:00+01:00",
+        end: "2026-12-29T09:30:00+01:00",
+      };
+      const premier = await appel("create_reminder", args);
+      const uid = premier.text.match(/uid (escouade-[0-9a-f]{40})/)?.[1] ?? "";
+      // L'objet est retiré de la période lue (il a été déplacé ailleurs) mais garde son nom.
+      const ics = travail?.objets.get(`${uid}.ics`) ?? "";
+      travail?.objets.set(
+        `${uid}.ics`,
+        ics
+          .replace(/DTSTART:\d{8}T\d{6}Z/, "DTSTART:20300101T090000Z")
+          .replace(/DTEND:\d{8}T\d{6}Z/, "DTEND:20300101T093000Z"),
+      );
+      const r = await appel("create_reminder", args);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("diffère de ce qui a été validé");
+      expect(travail?.objets.get(`${uid}.ics`)).toContain("20300101T090000Z");
+    });
+
+    test("une invitation : l'organisateur est la personne, jamais le modèle", async () => {
+      const r = await appel("create_invitation", {
+        ...RAPPEL,
+        title: "Point sur le marché",
+        start: "2026-12-22T11:00:00+01:00",
+        end: "2026-12-22T11:30:00+01:00",
+        attendees: ["Bruno@essai.example", "bruno@essai.example"],
+      });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("attendees: bruno@essai.example");
+      const uid = r.text.match(/uid (escouade-[0-9a-f]{40})/)?.[1];
+      const ics = (
+        serveur.agendas.get("travail")?.objets.get(`${uid}.ics`) ?? ""
+      ).replace(/\r\n[ \t]/g, "");
+      expect(ics).toContain("ORGANIZER:mailto:alice@essai.example");
+      expect(ics.match(/ATTENDEE/g)?.length).toBe(1);
+    });
+
+    test("un chevauchement refusé avant la carte ; accepté, il passe", async () => {
+      const chevauche = {
+        ...RAPPEL,
+        start: "2026-12-17T09:30:00+01:00",
+        end: "2026-12-17T10:00:00+01:00",
+      };
+      const refus = await avant("create_reminder", chevauche);
+      expect(refus?.refusal).toContain("chevauche");
+      expect(refus?.refusal).not.toContain("Entretien");
+      expect(
+        await avant("create_reminder", { ...chevauche, overlapAccepted: true }),
+      ).toBeNull();
+    });
+
+    test("un conflit apparu depuis la proposition : l'écriture est refusée, l'agenda intact", async () => {
+      const creneau = {
+        ...RAPPEL,
+        title: "Relire la convention",
+        start: "2026-12-23T15:00:00+01:00",
+        end: "2026-12-23T16:00:00+01:00",
+      };
+      expect(await avant("create_reminder", creneau)).toBeNull();
+      const service = serveur.agendas.get("service");
+      service?.objets.set(
+        "tardif.ics",
+        (service.objets.get("comite.ics") ?? "")
+          .replace("essai-comite", "essai-tardif")
+          .replace("20261217T140000", "20261223T143000")
+          .replace("20261217T153000", "20261223T153000"),
+      );
+      const avantN = serveur.agendas.get("travail")?.objets.size;
+      const r = await appel("create_reminder", creneau);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("apparu depuis la proposition");
+      expect(serveur.agendas.get("travail")?.objets.size).toBe(avantN);
+      service?.objets.delete("tardif.ics");
+    });
+
+    test("la perte d'accès : 401, dite, rien n'est écrit", async () => {
+      lecteur("revoque");
+      const avantN = serveur.agendas.get("travail")?.objets.size;
+      const r = await appel("create_reminder", {
+        ...RAPPEL,
+        start: "2026-12-30T09:00:00+01:00",
+        end: "2026-12-30T09:30:00+01:00",
+      });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("refusé l'accès");
+      expect(r.text).toContain("Rien n'a été inscrit");
+      expect(serveur.agendas.get("travail")?.objets.size).toBe(avantN);
+    });
+
+    test("sans accès au coffre, ou sans personne : refusé, rien ne part", async () => {
+      const avantN = serveur.requetes.length;
+      await expect(
+        appel("list_calendars", {}, "personne-sans-acces"),
+      ).rejects.toBeInstanceOf(PluginRefusedError);
+      await expect(appel("list_calendars", {}, "")).rejects.toBeInstanceOf(
+        PluginRefusedError,
+      );
+      expect(serveur.requetes.length).toBe(avantN);
+    });
+  },
+);
+
+describe("une redirection vers une autre origine", () => {
+  test("n'est pas suivie : l'accès n'y part pas", async () => {
+    lecteur();
+    const serveur = demarrerCalDavDeTest({
+      style: "ox",
+      agendas: agendasFictifs(),
+    });
+    try {
+      const r = await appelDans(serveur)("list_calendars");
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("autre adresse");
+      expect(serveur.requetes.map((q) => q.chemin)).toEqual([
+        "/.well-known/caldav",
+      ]);
+    } finally {
+      serveur.arreter();
+      installerLecteurAgenda(null);
+    }
+  });
+});

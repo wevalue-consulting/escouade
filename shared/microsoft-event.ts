@@ -46,7 +46,7 @@ const fields = new Map([
  * UTC ne sert qu'à vérifier et nommer le jour. Un jour impossible, une heure sans fuseau ou
  * un décalage inconnu (-00:00) restent tels quels.
  */
-function eventTime(value: string): string {
+export function eventTime(value: string): string {
   const match =
     /^(\d{4}-\d{2}-\d{2})[Tt]((?:[01]\d|2[0-3]):[0-5]\d)(:[0-5]\d(?:\.\d+)?)?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.exec(
       value,

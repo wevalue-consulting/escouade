@@ -1,0 +1,1063 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { createHash } from "node:crypto";
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { cleanText, surUneLigne } from "../documents/pdf-text";
+import {
+  type ConfigurationAgenda,
+  agendaFermePourLeModele,
+} from "./agenda-config";
+import { type AccesAgenda, accesAgendaDe } from "./agenda-coffre";
+import { appelArrete } from "./arret-des-appels";
+import {
+  type Agenda,
+  agendas,
+  autorisationBasic,
+  type Connexion,
+  type Decouverte,
+  decouvrir,
+  deposer,
+  EchecCalDav,
+  lireObjetDav,
+  objets,
+  objetsDeUid,
+} from "./caldav-client";
+import {
+  decalage,
+  evenementIcs,
+  lireObjet,
+  murDe,
+  type Occurrence,
+  relireEvenement,
+} from "./caldav-ics";
+import { agendaFor, agendaSetupCause } from "./catalogue";
+import { markdownLine, markdownText } from "./markdown-link";
+import type { McpCallResult, McpTool } from "./mcp";
+import { estAdresseNue } from "./messagerie-coffre";
+import { freeSlots, timeWindow } from "./microsoft-graph";
+import { PluginRefusedError } from "./plugin-store/model";
+
+/**
+ * L'agenda de l'organisation par CalDAV (#1051) : le serveur d'outils de l'application `agenda`,
+ * hébergé dans le processus, comme la messagerie.
+ *
+ * Un connecteur générique : OX App Suite (La Suite de l'État, mot de passe d'application `caldav`),
+ * Calendars (Suite territoriale, SabreDAV, jeton de « channel »), et tout serveur CalDAV (RFC 4791).
+ * L'adresse est relue dans la configuration à chaque appel (`agenda-config.ts`) ; l'accès de la
+ * personne de la session dans le coffre (`agenda-coffre.ts`), jamais celui d'une autre.
+ *
+ * LIRE. `list_calendars`, `list_events` (les occurrences d'une période, séries dépliées ici,
+ * `caldav-ics.ts`), `find_free_slots`. Un événement dont la classe n'est pas publique ne remonte
+ * qu'en créneau occupé.
+ *
+ * ÉCRIRE, après la carte, à chaque fois (`alwaysAsk`) : `create_reminder` (sans invité, aucune
+ * invitation) et `create_invitation` (avec invités : le serveur peut envoyer l'invitation dès la
+ * création). Pour ne jamais créer deux fois :
+ * - l'UID est tiré de la personne, de l'agenda, du genre, des instants, de l'objet et des invités :
+ *   la même demande rejouée porte la même référence ;
+ * - le dépôt se fait par `PUT` avec `If-None-Match: *` : un objet déjà là n'est jamais écrasé, et
+ *   le serveur ne renvoie aucune invitation ;
+ * - après le dépôt, l'objet est relu et comparé à ce qui a été validé.
+ * Un agenda en lecture seule n'est pas écrit : le résultat donne un `.ics` à importer. Un
+ * chevauchement est refusé avant la carte, puis de nouveau au moment d'écrire (un événement apparu
+ * depuis la proposition), sauf si la personne l'a accepté (`overlapAccepted`, montré sur la carte).
+ *
+ * Les descriptions et les résultats sont écrits pour le modèle, en anglais comme ceux des autres
+ * connecteurs ; les refus et les échecs, en français.
+ */
+
+const MAX_LISTED = 200;
+const MAX_TITLE = 200;
+const MAX_LOCATION = 200;
+const MAX_ATTENDEES = 20;
+const MAX_NOTES = 300;
+
+const WINDOW = {
+  start: {
+    type: "string",
+    description:
+      "Start of the period, ISO 8601 with a UTC offset (e.g. 2026-12-14T08:00:00+01:00).",
+  },
+  end: {
+    type: "string",
+    description:
+      "End of the period, ISO 8601 with a UTC offset, at most 62 days after start.",
+  },
+} as const;
+
+const WRITE_FIELDS = {
+  calendar: {
+    type: "string",
+    description: "The calendar's id, as list_calendars gives it.",
+  },
+  title: { type: "string", description: "The entry's title, one line." },
+  start: {
+    type: "string",
+    description:
+      "Start, ISO 8601 with the calendar time zone's own UTC offset on that date (e.g. 2026-12-18T10:00:00+01:00 in Europe/Paris in winter, +02:00 in summer).",
+  },
+  end: {
+    type: "string",
+    description: "End, same form as start, after start.",
+  },
+  location: { type: "string", description: "Where, one line. Optional." },
+  description: {
+    type: "string",
+    description: `Notes, at most ${APPROVAL_PREVIEW_CHARS} characters. Optional.`,
+  },
+  overlapAccepted: {
+    type: "boolean",
+    description:
+      "Set to true only after the person accepted that this entry overlaps the busy times you showed them.",
+  },
+} as const;
+
+const ASK_FIRST =
+  "Only call it when the person confirmed the day, the time, the duration and the calendar, and who is responsible. If the deadline has no clear date, or nobody is named as responsible, ask the person: never pick a date, a time or a person yourself.";
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: "list_calendars",
+    description:
+      "List the person's calendars on the organisation's calendar server (CalDAV): each calendar's id and name, whether an entry can be created in it, and the time zone of the times shown. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_events",
+    description:
+      "List the events of the person's calendars between two times (at most 62 days): each occurrence of a recurring series separately, with its time in the calendar's time zone and UTC offset, whether it is part of a series, moved or cancelled. Private events show only as busy, without any detail. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...WINDOW,
+        calendar: {
+          type: "string",
+          description:
+            "One calendar's id from list_calendars. Default: every calendar the person can read.",
+        },
+      },
+      required: ["start", "end"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "find_free_slots",
+    description:
+      "Propose time slots when the person is free in their calendars, within a window you choose (keep it inside working hours). Cancelled events and events shown as free do not count; private events count as busy. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...WINDOW,
+        durationMinutes: {
+          type: "integer",
+          minimum: 5,
+          maximum: 480,
+          description: "Length in whole minutes, 5 to 480.",
+        },
+        calendars: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Calendar ids from list_calendars. Default: every calendar the person can read.",
+        },
+      },
+      required: ["start", "end", "durationMinutes"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_reminder",
+    description: `Write an entry in one of the person's own calendars WITHOUT attendees: a personal reminder of a deadline, or a block of time. Nobody else is invited and no invitation is sent. The person approves each entry on a card first. ${ASK_FIRST} If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never creates a second entry.`,
+    inputSchema: {
+      type: "object",
+      properties: { ...WRITE_FIELDS },
+      required: ["calendar", "title", "start", "end"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_invitation",
+    description: `Create an event WITH attendees in one of the person's calendars, the person being the organiser. The calendar server may send the invitation to the attendees as soon as the event is created, so the person approves each one on a card first and must read all of it: at most ${MAX_ATTENDEES} attendees and ${APPROVAL_PREVIEW_CHARS} characters of notes. ${ASK_FIRST} Only invite the people the person asked to invite. If the slot overlaps a busy time, the call is refused before the card: show the overlap to the person, and call again with overlapAccepted only if they accept it. Calling again with the same details never sends a second invitation.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...WRITE_FIELDS,
+        attendees: {
+          type: "array",
+          items: { type: "string" },
+          description: `Attendees' bare email addresses (name@domain), 1 to ${MAX_ATTENDEES}.`,
+        },
+      },
+      required: ["calendar", "title", "start", "end", "attendees"],
+      additionalProperties: false,
+    },
+  },
+]);
+
+type Connection = {
+  url: string;
+  token?: string;
+  actorId?: string;
+  signal?: AbortSignal;
+};
+type Environment = Record<string, string | undefined>;
+
+export const listNeedsCredential = false;
+export const listIsThisCode = true;
+
+export async function listTools(_connection?: Connection): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({ ...tool }));
+}
+
+const RIEN = "Rien n'a été lu ni inscrit.";
+
+/** Un refus du déploiement : le magasin met `Refused.` devant, et la carte n'est pas montrée. */
+const refuser = (message: string): never => {
+  throw new PluginRefusedError(message, null);
+};
+
+const erreur = (text: string, definitive = true): McpCallResult => ({
+  text,
+  isError: true,
+  truncated: false,
+  ...(definitive ? { definitive: true as const } : {}),
+});
+
+function configurationOuRefus(environment: Environment): ConfigurationAgenda {
+  const configuration = agendaFor(environment);
+  if (configuration) return configuration;
+  return refuser(
+    agendaFermePourLeModele(
+      agendaSetupCause(environment) ?? "sa configuration manque.",
+    ),
+  );
+}
+
+async function accesPour(personne: string | undefined): Promise<AccesAgenda> {
+  if (!personne?.trim())
+    return refuser(
+      `L'agenda s'ouvre au nom de la personne qui parle au collègue IA, et cet appel n'est attribué à personne. ${RIEN}`,
+    );
+  const acces = await accesAgendaDe(personne.trim()).catch(() =>
+    refuser(
+      `L'accès de cette personne à l'agenda ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,
+    ),
+  );
+  if (acces === "coffre-absent")
+    return refuser(
+      `Le coffre de l'agenda n'est pas branché sur ce serveur. ${RIEN}`,
+    );
+  if (!acces)
+    return refuser(
+      `Aucun accès à l'agenda n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose (guide des administrateurs, « Brancher l'agenda (CalDAV) »). ${RIEN}`,
+    );
+  return acces;
+}
+
+function connexionDe(
+  configuration: ConfigurationAgenda,
+  acces: AccesAgenda,
+  signal: AbortSignal | undefined,
+): Connexion {
+  return {
+    base: configuration.url,
+    autorisation: autorisationBasic(acces.identifiant, acces.motDePasse),
+    ...(signal ? { signal } : {}),
+    ...(fetchDeTest ? { fetch: fetchDeTest } : {}),
+  };
+}
+
+let fetchDeTest: typeof fetch | undefined;
+/** Pour les tests : un `fetch` à la place de celui du processus. */
+export function installerFetchAgenda(remplacant: typeof fetch | undefined) {
+  fetchDeTest = remplacant;
+}
+
+/** Ce que dit un échec, sans rien recopier du serveur. */
+function echecDe(error: EchecCalDav, ecriture: boolean): McpCallResult {
+  switch (error.genre) {
+    case "acces":
+      return erreur(
+        `${error.message} L'exploitant remplace l'accès dans le coffre. ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
+      );
+    case "annule":
+      return appelArrete("L'agenda");
+    case "reseau":
+    case "delai":
+      return erreur(
+        `${error.message} ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
+        false,
+      );
+    default:
+      return erreur(
+        `${error.message} ${ecriture ? "Rien n'a été inscrit." : "Rien n'a été lu."}`,
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// L'affichage, pour le modèle.
+// ---------------------------------------------------------------------------------------------
+
+function offsetText(ms: number, zone: string): string {
+  const minutes = Math.round(decalage(ms, zone) / 60_000);
+  const signe = minutes < 0 ? "-" : "+";
+  const abs = Math.abs(minutes);
+  return `${signe}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+const deux = (n: number) => String(n).padStart(2, "0");
+
+/** `2026-10-26T14:00+01:00` : l'heure murale de l'agenda et son décalage. */
+export function heureLocale(ms: number, zone: string): string {
+  const m = murDe(ms, zone);
+  const secondes = m.second ? `:${deux(m.second)}` : "";
+  return `${m.year}-${deux(m.month)}-${deux(m.day)}T${deux(m.hour)}:${deux(m.minute)}${secondes}${offsetText(ms, zone)}`;
+}
+
+function jourLocal(ms: number, zone: string): string {
+  const m = murDe(ms, zone);
+  return `${m.year}-${deux(m.month)}-${deux(m.day)}`;
+}
+
+/** Un texte écrit par un tiers, sur une ligne, borné, son Markdown échappé. */
+function champ(valeur: string | undefined, max: number): string | undefined {
+  if (!valeur) return undefined;
+  const ligne = surUneLigne(cleanText(valeur)).trim();
+  if (!ligne) return undefined;
+  const coupe =
+    ligne.length > max ? `${ligne.slice(0, max).trimEnd()}…` : ligne;
+  return markdownText(coupe);
+}
+
+function nomAgenda(agenda: Agenda): string {
+  return champ(agenda.nom, 100) ?? markdownText(agenda.id);
+}
+
+function ligneOccurrence(
+  o: Occurrence & { agenda: Agenda },
+  zone: string,
+): string {
+  const parts: string[] = [];
+  if (o.start === null || o.end === null)
+    parts.push("time unreadable (its time zone is not recognised)");
+  else if (o.allDay) {
+    const dernier = jourLocal(Math.max(o.start, o.end - 1), zone);
+    const premier = jourLocal(o.start, zone);
+    parts.push(
+      premier === dernier
+        ? `${premier} (all day)`
+        : `${premier} → ${dernier} (all day)`,
+    );
+  } else
+    parts.push(`${heureLocale(o.start, zone)} → ${heureLocale(o.end, zone)}`);
+  if (o.private) parts.push("busy (private event: no details)");
+  else parts.push(champ(o.summary, MAX_TITLE) ?? "(no title)");
+  parts.push(`calendar ${markdownText(o.agenda.id)}`);
+  if (o.series) {
+    const origine =
+      o.moved && typeof o.recurrenceId === "number"
+        ? `, moved from ${heureLocale(o.recurrenceId, zone)}`
+        : "";
+    parts.push(`occurrence of a recurring series${origine}`);
+  } else parts.push("single event");
+  if (o.cancelled) parts.push("cancelled (not busy)");
+  else if (o.transparent) parts.push("shown as free");
+  else if (o.tentative) parts.push("tentative");
+  if (!o.private) {
+    const lieu = champ(o.location, MAX_LOCATION);
+    if (lieu) parts.push(`at ${lieu}`);
+    const organisateur = champ(o.organizer, 120);
+    if (organisateur) parts.push(`organiser ${organisateur}`);
+    if (o.attendees?.length) {
+      const montres = o.attendees
+        .slice(0, 10)
+        .map((a) => champ(a, 120))
+        .filter((a): a is string => !!a);
+      const reste = o.attendees.length - montres.length;
+      parts.push(
+        `attendees: ${montres.join(", ")}${reste > 0 ? ` and ${reste} more` : ""}`,
+      );
+    }
+    const notes = champ(o.description, MAX_NOTES);
+    if (notes) parts.push(`notes: ${notes}`);
+  }
+  parts.push(`uid ${markdownText(champ(o.uid, 120) ?? "(none)")}`);
+  return markdownLine(`- ${parts.join(" · ")}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Les lectures.
+// ---------------------------------------------------------------------------------------------
+
+type Session = {
+  configuration: ConfigurationAgenda;
+  acces: AccesAgenda;
+  cx: Connexion;
+  decouverte: Decouverte;
+  agendas: Agenda[];
+};
+
+async function ouvrir(
+  environment: Environment,
+  personne: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Session> {
+  const configuration = configurationOuRefus(environment);
+  const acces = await accesPour(personne);
+  const cx = connexionDe(configuration, acces, signal);
+  const decouverte = await decouvrir(cx);
+  return {
+    configuration,
+    acces,
+    cx,
+    decouverte,
+    agendas: await agendas(cx, decouverte.dossier),
+  };
+}
+
+function agendaNomme(session: Session, id: unknown): Agenda | string {
+  if (typeof id !== "string" || !id.trim())
+    return "calendar must be a calendar id from list_calendars.";
+  const trouve = session.agendas.find((a) => a.id === id.trim());
+  return (
+    trouve ??
+    `No calendar of the person has the id ${markdownText(surUneLigne(id).slice(0, 100))}. Call list_calendars.`
+  );
+}
+
+type Lues = {
+  occurrences: (Occurrence & { agenda: Agenda })[];
+  /** Ce qui empêche de dire les disponibilités : un dépliage borné, un objet illisible. */
+  incertitudes: string[];
+};
+
+async function lire(
+  session: Session,
+  choisis: Agenda[],
+  debut: number,
+  fin: number,
+): Promise<Lues> {
+  const lues: Lues = { occurrences: [], incertitudes: [] };
+  for (const agenda of choisis) {
+    for (const objet of await objets(session.cx, agenda.url, debut, fin)) {
+      const lu = lireObjet(objet.ics, debut, fin, session.configuration.fuseau);
+      if (!lu) {
+        lues.incertitudes.push(
+          `an event of calendar ${markdownText(agenda.id)} could not be read`,
+        );
+        continue;
+      }
+      if (lu.tronquee)
+        lues.incertitudes.push(
+          `a recurring series of calendar ${markdownText(agenda.id)} has too many occurrences to be unfolded`,
+        );
+      for (const o of lu.occurrences) lues.occurrences.push({ ...o, agenda });
+    }
+  }
+  lues.occurrences.sort(
+    (a, b) =>
+      (a.start ?? Number.NEGATIVE_INFINITY) -
+      (b.start ?? Number.NEGATIVE_INFINITY),
+  );
+  return lues;
+}
+
+function droitsTexte(agenda: Agenda): string {
+  if (!agenda.lecture)
+    return agenda.disponibilitesSeules
+      ? "free/busy only: its events cannot be read by this connector"
+      : "not readable";
+  if (agenda.ecriture === false)
+    return "read only: no entry can be created here; offer an .ics file to import instead";
+  if (agenda.ecriture === null)
+    return "readable; the server does not say whether entries can be created";
+  return "read and write";
+}
+
+async function listCalendars(session: Session): Promise<McpCallResult> {
+  const lignes = session.agendas.map(
+    (a) => `- ${markdownText(a.id)} · ${nomAgenda(a)} · ${droitsTexte(a)}`,
+  );
+  return {
+    text: lignes.length
+      ? `The person's calendars. Times are shown and written in ${session.configuration.fuseau}.\n${lignes.join("\n")}`
+      : "The person has no event calendar on this server.",
+    isError: false,
+    truncated: false,
+    identifiers: { calendars: session.agendas.map((a) => a.id).slice(0, 50) },
+  };
+}
+
+function lisibles(session: Session, ids: unknown): Agenda[] | string {
+  if (ids === undefined) return session.agendas.filter((a) => a.lecture);
+  const liste = typeof ids === "string" ? [ids] : ids;
+  if (!Array.isArray(liste) || liste.length === 0 || liste.length > 20)
+    return "calendars must list 1 to 20 calendar ids from list_calendars.";
+  const choisis: Agenda[] = [];
+  for (const id of liste) {
+    const agenda = agendaNomme(session, id);
+    if (typeof agenda === "string") return agenda;
+    if (!agenda.lecture)
+      return `The events of calendar ${markdownText(agenda.id)} cannot be read by this connector (${droitsTexte(agenda)}). Availability there is unknown: do not propose a time from it.`;
+    if (!choisis.includes(agenda)) choisis.push(agenda);
+  }
+  return choisis;
+}
+
+async function listEvents(
+  session: Session,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  const span = timeWindow(args);
+  if (!span.ok) return erreur(span.message);
+  const choisis = lisibles(
+    session,
+    args.calendar === undefined ? undefined : [args.calendar],
+  );
+  if (typeof choisis === "string") return erreur(choisis);
+  const debut = span.start.getTime();
+  const fin = span.end.getTime();
+  const lues = await lire(session, choisis, debut, fin);
+  const zone = session.configuration.fuseau;
+  const lignes = lues.occurrences
+    .slice(0, MAX_LISTED)
+    .map((o) => ligneOccurrence(o, zone));
+  const tete = `Events from ${heureLocale(debut, zone)} to ${heureLocale(fin, zone)}, times in ${zone}, in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}.`;
+  const notes: string[] = [];
+  if (lues.occurrences.length > MAX_LISTED)
+    notes.push(
+      `Only the first ${MAX_LISTED} of ${lues.occurrences.length} occurrences are shown: ask for a shorter period.`,
+    );
+  for (const i of lues.incertitudes) notes.push(`Note: ${i}.`);
+  return {
+    text: [
+      tete,
+      ...(lignes.length ? lignes : ["No event in this period."]),
+      ...notes,
+    ].join("\n"),
+    isError: false,
+    truncated: lues.occurrences.length > MAX_LISTED,
+    identifiers: { calendars: choisis.map((a) => a.id) },
+  };
+}
+
+/** Les créneaux occupés, ou la raison de ne rien proposer. */
+function occupes(lues: Lues): [number, number][] | string {
+  if (lues.incertitudes.length)
+    return `Availability is not certain (${lues.incertitudes.join("; ")}). Do not propose a time.`;
+  const occupe: [number, number][] = [];
+  for (const o of lues.occurrences) {
+    if (o.cancelled || o.transparent) continue;
+    if (o.start === null || o.end === null)
+      return "An event's time could not be read (its time zone is not recognised). Do not propose a time.";
+    occupe.push([o.start, Math.max(o.end, o.start + 1)]);
+  }
+  return occupe;
+}
+
+async function findFreeSlots(
+  session: Session,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  const span = timeWindow(args);
+  if (!span.ok) return erreur(span.message);
+  const duree = args.durationMinutes;
+  if (
+    typeof duree !== "number" ||
+    !Number.isInteger(duree) ||
+    duree < 5 ||
+    duree > 480
+  )
+    return erreur("durationMinutes must be a whole number from 5 to 480.");
+  const choisis = lisibles(session, args.calendars);
+  if (typeof choisis === "string") return erreur(choisis);
+  const lues = await lire(
+    session,
+    choisis,
+    span.start.getTime(),
+    span.end.getTime(),
+  );
+  const busy = occupes(lues);
+  if (typeof busy === "string") return erreur(busy, false);
+  const zone = session.configuration.fuseau;
+  const slots = freeSlots(span.start, span.end, duree * 60_000, busy);
+  return {
+    text: slots.length
+      ? [
+          `Free slots of ${duree} minutes in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}, times in ${zone}:`,
+          ...slots.map(
+            ([from, to]) =>
+              `- ${heureLocale(from, zone)} → ${heureLocale(to, zone)}`,
+          ),
+        ].join("\n")
+      : "No free slot of this length in this window.",
+    isError: false,
+    truncated: false,
+    identifiers: { calendars: choisis.map((a) => a.id) },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Les écritures.
+// ---------------------------------------------------------------------------------------------
+
+type Ecriture = {
+  genre: "reminder" | "invitation";
+  calendar: string;
+  title: string;
+  start: number;
+  end: number;
+  location?: string;
+  description?: string;
+  attendees: string[];
+  overlapAccepted: boolean;
+};
+
+const CLES: Record<Ecriture["genre"], ReadonlySet<string>> = {
+  reminder: new Set([
+    "calendar",
+    "title",
+    "start",
+    "end",
+    "location",
+    "description",
+    "overlapAccepted",
+  ]),
+  invitation: new Set([
+    "calendar",
+    "title",
+    "start",
+    "end",
+    "location",
+    "description",
+    "overlapAccepted",
+    "attendees",
+  ]),
+};
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on refuse.
+const CONTROLE = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on refuse.
+const CONTROLE_OU_LIGNE = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+/** Le décalage écrit (`Z`, `+01:00`), en millisecondes, ou null. */
+function decalageEcrit(valeur: string): number | null {
+  const lu = valeur.trim().match(/(?:([zZ])|([+-])(\d{2}):?(\d{2}))$/);
+  if (!lu) return null;
+  if (lu[1]) return 0;
+  const minutes = Number(lu[3]) * 60 + Number(lu[4]);
+  return (lu[2] === "-" ? -1 : 1) * minutes * 60_000;
+}
+
+/** Les arguments d'une écriture, vérifiés, ou ce qui ne va pas (en anglais, pour le modèle). */
+export function ecritureDe(
+  genre: Ecriture["genre"],
+  args: Record<string, unknown>,
+  zone: string,
+): Ecriture | string {
+  for (const cle of Object.keys(args))
+    if (!CLES[genre].has(cle))
+      return `${genre === "reminder" ? "create_reminder" : "create_invitation"} has no argument ${markdownText(cle.slice(0, 60))}.${cle === "attendees" ? " A reminder has no attendees: use create_invitation to invite people." : ""}`;
+  const calendar =
+    typeof args.calendar === "string" ? args.calendar.trim() : "";
+  if (!calendar) return "calendar must be a calendar id from list_calendars.";
+  const title = typeof args.title === "string" ? args.title.trim() : "";
+  if (!title || title.length > MAX_TITLE || CONTROLE_OU_LIGNE.test(title))
+    return `title must be one line of 1 to ${MAX_TITLE} characters.`;
+  const span = timeWindow(args);
+  if (!span.ok) return span.message;
+  const start = span.start.getTime();
+  const end = span.end.getTime();
+  if (start % 1000 || end % 1000) return "start and end must be whole seconds.";
+  if (end - start > 7 * 86_400_000) return "An entry lasts at most 7 days.";
+  for (const [nom, valeur, instant] of [
+    ["start", args.start, start],
+    ["end", args.end, end],
+  ] as const) {
+    const ecrit = decalageEcrit(String(valeur));
+    const attendu = decalage(instant, zone);
+    if (ecrit !== attendu) {
+      const local = heureLocale(instant, zone);
+      return `${nom} is written with a UTC offset that is not ${zone}'s on that date (${offsetText(instant, zone)}): as written, it is ${local} there. Write the time with ${offsetText(instant, zone)}, as the person meant it, or ask them.`;
+    }
+  }
+  const location =
+    args.location === undefined
+      ? undefined
+      : typeof args.location === "string"
+        ? args.location.trim()
+        : null;
+  if (
+    location === null ||
+    (location !== undefined &&
+      (location.length > MAX_LOCATION || CONTROLE_OU_LIGNE.test(location)))
+  )
+    return `location must be one line of at most ${MAX_LOCATION} characters.`;
+  const description =
+    args.description === undefined
+      ? undefined
+      : typeof args.description === "string"
+        ? args.description.trim()
+        : null;
+  if (
+    description === null ||
+    (description !== undefined &&
+      (description.length > APPROVAL_PREVIEW_CHARS ||
+        CONTROLE.test(description)))
+  )
+    return `description must be text of at most ${APPROVAL_PREVIEW_CHARS} characters.`;
+  if (
+    args.overlapAccepted !== undefined &&
+    typeof args.overlapAccepted !== "boolean"
+  )
+    return "overlapAccepted must be true or false.";
+  const attendees: string[] = [];
+  if (genre === "invitation") {
+    const liste = args.attendees;
+    if (
+      !Array.isArray(liste) ||
+      liste.length === 0 ||
+      liste.length > MAX_ATTENDEES
+    )
+      return `attendees must list 1 to ${MAX_ATTENDEES} bare email addresses.`;
+    for (const brute of liste) {
+      if (typeof brute !== "string" || !estAdresseNue(brute.trim()))
+        return "Each attendee must be a bare email address (name@domain), without a display name.";
+      const adresse = brute.trim().toLowerCase();
+      if (!attendees.includes(adresse)) attendees.push(adresse);
+    }
+  }
+  return {
+    genre,
+    calendar,
+    title,
+    start,
+    end,
+    ...(location ? { location } : {}),
+    ...(description ? { description } : {}),
+    attendees,
+    overlapAccepted: args.overlapAccepted === true,
+  };
+}
+
+/** La référence stable d'une demande : la même demande rejouée porte le même UID. */
+export function uidStable(
+  personne: string,
+  agenda: Agenda,
+  e: Ecriture,
+): string {
+  const empreinte = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "escouade-agenda-1",
+        personne,
+        agenda.url.pathname,
+        e.genre,
+        e.start,
+        e.end,
+        e.title,
+        [...e.attendees].sort(),
+      ]),
+    )
+    .digest("hex");
+  return `escouade-${empreinte.slice(0, 40)}`;
+}
+
+function organisateur(session: Session): string {
+  const propre = session.acces.adresse.toLowerCase();
+  const serveur = session.decouverte.adresses;
+  if (serveur.length === 0 || serveur.includes(propre)) return propre;
+  return serveur.find((a) => estAdresseNue(a)) ?? propre;
+}
+
+function icsDe(
+  session: Session,
+  e: Ecriture,
+  uid: string,
+  now: number,
+): string {
+  return evenementIcs({
+    uid,
+    start: e.start,
+    end: e.end,
+    title: e.title,
+    ...(e.location ? { location: e.location } : {}),
+    ...(e.description ? { description: e.description } : {}),
+    ...(e.genre === "invitation"
+      ? { organizer: organisateur(session), attendees: e.attendees }
+      : {}),
+    now,
+  });
+}
+
+function aImporter(
+  session: Session,
+  agenda: Agenda,
+  e: Ecriture,
+  uid: string,
+  pourquoi: string,
+): McpCallResult {
+  const ics = icsDe(session, e, uid, Date.now());
+  return {
+    text: `${pourquoi} Nothing was written in calendar ${markdownText(agenda.id)}. Tell the person plainly, and offer them this entry to import into their own calendar themselves (save it as a .ics file), exactly as below:\n\n\`\`\`ics\n${ics.trim()}\n\`\`\``,
+    isError: true,
+    truncated: false,
+    definitive: true,
+    identifiers: { calendar: agenda.id, uid },
+  };
+}
+
+/** Les créneaux occupés qui chevauchent l'entrée, sans elle-même (une reprise). */
+async function chevauchements(
+  session: Session,
+  e: Ecriture,
+  uid: string,
+): Promise<{ lignes: string[]; dejaLa: boolean }> {
+  const lues = await lire(
+    session,
+    session.agendas.filter((a) => a.lecture),
+    e.start,
+    e.end,
+  );
+  const lignes: string[] = [];
+  let dejaLa = false;
+  const zone = session.configuration.fuseau;
+  for (const o of lues.occurrences) {
+    if (o.uid === uid) {
+      dejaLa = true;
+      continue;
+    }
+    if (o.cancelled || o.transparent) continue;
+    if (
+      o.start !== null &&
+      o.end !== null &&
+      !(o.start < e.end && o.end > e.start)
+    )
+      continue;
+    lignes.push(ligneOccurrence(o, zone));
+  }
+  for (const i of lues.incertitudes) lignes.push(`- ${i}`);
+  return { lignes, dejaLa };
+}
+
+function refusChevauchement(lignes: string[], apresCarte: boolean): string {
+  const tete = apresCarte
+    ? "Ce créneau est désormais occupé : un événement est apparu depuis la proposition. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
+    : "Ce créneau chevauche des moments occupés de la personne. Rien n'a été inscrit ni soumis. Montrez-les-lui ; si elle accepte le chevauchement, rappelez l'outil avec overlapAccepted à true.";
+  return `${tete}\n${lignes.slice(0, 20).join("\n")}`;
+}
+
+/** Le résultat d'une entrée relue : conforme à ce qui a été validé, ou l'écart. */
+async function relue(
+  session: Session,
+  agenda: Agenda,
+  e: Ecriture,
+  uid: string,
+  url: URL,
+  reprise: boolean,
+): Promise<McpCallResult> {
+  let lu = await lireObjetDav(session.cx, url);
+  let adresse = url;
+  if (!lu) {
+    // Le serveur a pu ranger l'objet sous un autre nom : le chercher par son UID.
+    const trouves = await objetsDeUid(session.cx, agenda.url, uid);
+    const premier = trouves[0];
+    if (premier) {
+      lu = {
+        ics: premier.ics,
+        ...(premier.etag ? { etag: premier.etag } : {}),
+      };
+      adresse = premier.url;
+    }
+  }
+  const relu = lu ? relireEvenement(lu.ics, uid) : null;
+  const identifiers = { calendar: agenda.id, uid };
+  if (!relu)
+    return {
+      text: reprise
+        ? "L'agenda dit que cette entrée existe déjà, mais elle ne se relit pas. Rien n'a été modifié. Que la personne vérifie son agenda."
+        : "L'agenda a accepté l'entrée, mais elle ne se relit pas. Que la personne vérifie son agenda avant tout nouvel essai.",
+      isError: true,
+      truncated: false,
+      definitive: true,
+      identifiers,
+    };
+  const conforme =
+    relu.start === e.start &&
+    relu.end === e.end &&
+    relu.title?.trim() === e.title &&
+    e.attendees.every((a) => relu.attendees.includes(a));
+  if (!conforme)
+    return {
+      text: reprise
+        ? "Une entrée de même référence existe déjà dans cet agenda, mais elle diffère de ce qui a été validé. Rien n'a été modifié. Que la personne la vérifie."
+        : "L'entrée relue ne correspond pas à ce qui a été validé. Que la personne la vérifie dans son agenda.",
+      isError: true,
+      truncated: false,
+      definitive: true,
+      identifiers,
+    };
+  const zone = session.configuration.fuseau;
+  const quoi = e.genre === "invitation" ? "Invitation" : "Reminder";
+  const tete = reprise
+    ? `${quoi} already in calendar ${markdownText(agenda.id)}: an earlier attempt created it. No new entry was written${e.genre === "invitation" ? " and no invitation was sent again" : ""}.`
+    : `${quoi} created in calendar ${markdownText(agenda.id)} and read back.`;
+  return {
+    text: [
+      tete,
+      `- ${markdownText(e.title)} · ${heureLocale(e.start, zone)} → ${heureLocale(e.end, zone)}${e.attendees.length ? ` · attendees: ${e.attendees.map(markdownText).join(", ")}` : " · no attendees"}`,
+      `- Reference: uid ${uid} · ${markdownText(decodeURIComponent(adresse.pathname))}`,
+      ...(e.genre === "invitation" && !reprise
+        ? [
+            "The calendar server may send the invitation to the attendees itself; this connector cannot tell whether it did.",
+          ]
+        : []),
+    ].join("\n"),
+    isError: false,
+    truncated: false,
+    identifiers: { ...identifiers, resource: adresse.pathname },
+  };
+}
+
+async function creer(
+  session: Session,
+  genre: Ecriture["genre"],
+  args: Record<string, unknown>,
+  personne: string,
+): Promise<McpCallResult> {
+  const e = ecritureDe(genre, args, session.configuration.fuseau);
+  if (typeof e === "string") return erreur(e);
+  const agenda = agendaNomme(session, e.calendar);
+  if (typeof agenda === "string") return erreur(agenda);
+  const uid = uidStable(personne, agenda, e);
+  if (agenda.ecriture === false)
+    return aImporter(
+      session,
+      agenda,
+      e,
+      uid,
+      `Calendar ${markdownText(agenda.id)} is read only for the person.`,
+    );
+  const url = new URL(`${encodeURIComponent(uid)}.ics`, agenda.url);
+  const { lignes, dejaLa } = await chevauchements(session, e, uid);
+  if (dejaLa) return relue(session, agenda, e, uid, url, true);
+  if (lignes.length && !e.overlapAccepted)
+    return erreur(refusChevauchement(lignes, true));
+  let depot: Awaited<ReturnType<typeof deposer>>;
+  try {
+    depot = await deposer(session.cx, url, icsDe(session, e, uid, Date.now()));
+  } catch (error) {
+    if (error instanceof EchecCalDav && error.genre !== "acces")
+      return erreur(
+        `${error.message} L'entrée a peut-être été inscrite : un nouvel essai avec les mêmes informations porte la même référence et ne crée pas de doublon.`,
+        false,
+      );
+    throw error;
+  }
+  if (depot.cree) return relue(session, agenda, e, uid, url, false);
+  if (depot.raison === "existe" || depot.raison === "uid")
+    return relue(session, agenda, e, uid, url, true);
+  if (depot.raison === "acces")
+    return erreur(
+      "L'agenda a refusé l'accès de cette personne (identifiant ou secret refusé, révoqué ou expiré). Rien n'a été inscrit. L'exploitant remplace l'accès dans le coffre.",
+    );
+  if (depot.raison === "droits")
+    return aImporter(
+      session,
+      agenda,
+      e,
+      uid,
+      `The calendar server refused to write in calendar ${markdownText(agenda.id)} (${depot.statut}): the person may only read it.`,
+    );
+  return erreur(
+    `L'agenda a répondu ${depot.statut} au dépôt. L'entrée n'a sans doute pas été inscrite : un nouvel essai avec les mêmes informations porte la même référence et ne crée pas de doublon.`,
+    false,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Le contrat du transport.
+// ---------------------------------------------------------------------------------------------
+
+const ECRITURES: Record<string, Ecriture["genre"]> = {
+  create_reminder: "reminder",
+  create_invitation: "invitation",
+};
+
+/**
+ * Avant la carte d'une écriture : les arguments, l'agenda (il existe, il s'écrit), et le créneau
+ * (libre, ou chevauchement accepté). La personne ne valide jamais ce qui serait refusé ensuite. Un
+ * agenda en lecture seule n'arrive pas à la carte : le refus porte le `.ics` à importer. Rejoué à la
+ * reprise d'une écriture validée : un chevauchement apparu entre-temps la refuse là.
+ */
+export async function readBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  connection: () => Promise<{
+    url: string;
+    actorId?: string;
+    signal?: AbortSignal;
+  }>,
+  environment: Environment = process.env,
+): Promise<{ refusal: string } | null> {
+  const genre = ECRITURES[toolName];
+  if (!genre) return null;
+  const configuration = configurationOuRefus(environment);
+  const e = ecritureDe(genre, args, configuration.fuseau);
+  if (typeof e === "string") return { refusal: e };
+  const { actorId, signal } = await connection();
+  if (!actorId) return null;
+  try {
+    const session = await ouvrir(environment, actorId, signal);
+    const agenda = agendaNomme(session, e.calendar);
+    if (typeof agenda === "string") return { refusal: agenda };
+    const uid = uidStable(actorId, agenda, e);
+    if (agenda.ecriture === false)
+      return {
+        refusal: aImporter(
+          session,
+          agenda,
+          e,
+          uid,
+          `Calendar ${markdownText(agenda.id)} is read only for the person.`,
+        ).text,
+      };
+    const { lignes, dejaLa } = await chevauchements(session, e, uid);
+    if (!dejaLa && lignes.length && !e.overlapAccepted)
+      return { refusal: refusChevauchement(lignes, false) };
+    return null;
+  } catch (error) {
+    if (error instanceof EchecCalDav)
+      return { refusal: echecDe(error, true).text };
+    throw error;
+  }
+}
+
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+): Promise<McpCallResult> {
+  configurationOuRefus(environment);
+  if (!TOOLS.some((tool) => tool.name === toolName))
+    return erreur(`The calendar has no tool called ${toolName}.`);
+  const personne = connection.actorId?.trim();
+  if (connection.signal?.aborted) return appelArrete("L'agenda");
+  const genre = ECRITURES[toolName];
+  try {
+    const session = await ouvrir(environment, personne, connection.signal);
+    if (genre) return await creer(session, genre, args, personne as string);
+    if (toolName === "list_calendars") return await listCalendars(session);
+    if (toolName === "list_events") return await listEvents(session, args);
+    return await findFreeSlots(session, args);
+  } catch (error) {
+    if (error instanceof EchecCalDav) return echecDe(error, !!genre);
+    throw error;
+  }
+}

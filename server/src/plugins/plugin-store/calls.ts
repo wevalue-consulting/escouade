@@ -1197,6 +1197,8 @@ export function callMethods(context: StoreContext) {
             ...(currentService ? { sourceService: currentService } : {}),
             // Escouade (#379) : l'arrêt du tour coupe aussi la lecture d'avant la carte.
             ...(input.signal ? { signal: input.signal } : {}),
+            // Escouade (#1051) : la personne dont l'agenda est lu avant la carte, celle du jeton.
+            actorId: input.credentialActorId ?? input.actorId,
           };
         };
         // #569, #650 : créer, déplacer ou copier une page Notion lit sa destination pour la carte.

@@ -264,6 +264,10 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__messagerie__read_mail", "Lire un courriel"],
   ["mcp__messagerie__read_attachment", "Lire une pièce jointe"],
   ["mcp__messagerie__summarize_mail", "Consulter les derniers courriels"],
+  // #1051 : l'agenda CalDAV.
+  ["mcp__agenda__list_calendars", "Voir vos agendas"],
+  ["mcp__agenda__list_events", "Lecture de votre agenda"],
+  ["mcp__agenda__find_free_slots", "Chercher des créneaux libres"],
 ]);
 
 /** #1050 : les écritures de courrier dont le produit définit les arguments. */

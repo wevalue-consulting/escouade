@@ -763,6 +763,7 @@ describe("l'inventaire des adresses que lit le serveur", () => {
     AGENT_URL: "OpenTag, cité en commentaire",
     MESSAGERIE_SMTP_URL: "la messagerie, pas un modèle",
     MESSAGERIE_IMAP_URL: "la messagerie, pas un modèle",
+    AGENDA_CALDAV_URL: "l'agenda (CalDAV), pas un modèle",
     OPENBOT_ORGANIZATION_AUTH_URL:
       "l'autorité de l'organisation, pas un modèle",
     LASUITE_DOCS_URL: "La Suite, pas un modèle",

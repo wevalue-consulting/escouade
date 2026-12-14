@@ -4398,6 +4398,120 @@ demande une nouvelle validation.
 - Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
   Microsoft 365 ci-dessus (sans envoi).
 
+## Brancher l'agenda (CalDAV)
+
+**Disponible en test.** Un collègue IA lit l'agenda d'un agent et ses disponibilités, et, après sa
+validation à chaque fois, y inscrit un rappel ou une invitation, sans Microsoft 365 (#1051). Escouade
+parle CalDAV lui-même (RFC 4791) : aucun serveur MCP à part, aucun service tiers. Un seul connecteur
+couvre l'agenda d'OX App Suite (La Suite de l'État), Calendars (Suite territoriale, SabreDAV), et les
+autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
+
+**Ce qu'il faut.** L'adresse du serveur CalDAV, et pour chaque agent un identifiant et un secret :
+
+- **OX App Suite (La Suite de l'État)** : l'adresse de la boîte et un mot de passe d'application de
+  type `caldav`, délivré par La Régie (dimail). L'adresse du serveur est celle de la messagerie
+  (`/.well-known/caldav` y mène à `/dav/caldav`).
+- **Calendars (Suite territoriale)** : l'adresse de l'agent et le jeton d'un « channel » de portée
+  `user`, avec les portées `calendars:read`, `events:read` et `events:write` (le secret est
+  `<channel_id><token>`). Les droits de l'agenda s'appliquent en plus.
+
+1. **Dans `.env`** d'Escouade, puis redémarrer :
+
+   ```bash
+   AGENDA_CALDAV_URL=https://agenda.ministere.fr/
+   # Facultatif : le fuseau des heures lues et proposées, Europe/Paris par défaut.
+   # AGENDA_FUSEAU=America/Cayenne
+   ```
+
+   `https://` est exigé ; `http://` n'est admis que pour un hôte nommé dans `MCP_ALLOWED_HOSTS`.
+   L'adresse peut être la racine du serveur (la découverte passe par `/.well-known/caldav`) ou le
+   chemin du service CalDAV. Ni identifiant, ni paramètre. Tant qu'elle manque ou ne vaut rien,
+   l'application n'est pas proposée et aucun appel ne part.
+2. **Administration → Applications → Agenda** : activer l'agenda, puis donner ses outils aux
+   collègues IA voulus (**Donner des outils…**).
+3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
+   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
+   en argument, et refuse une entrée qui est un terminal :
+
+   ```bash
+   cd server
+   read -r IDENTIFIANT && read -rs SECRET && printf '%s\n%s\n' "$IDENTIFIANT" "$SECRET" \
+     | bun --env-file=../.env scripts/agenda-acces.ts poser agent@ministere.fr
+   # Pour le retirer :
+   bun --env-file=../.env scripts/agenda-acces.ts retirer agent@ministere.fr
+   ```
+
+   Avec la composition Docker : `docker compose exec -T -w /app/server server bun
+   scripts/agenda-acces.ts` (même tube, mêmes arguments). Un troisième argument donne l'adresse de
+   l'agent quand elle n'est pas celle de connexion : elle sert d'organisateur à ses invitations si
+   le serveur ne la donne pas. L'accès est chiffré par `KEY_ENCRYPTION_KEY`, ne part qu'en Basic
+   vers l'origine de `AGENDA_CALDAV_URL`, et n'est jamais montré au modèle ni écrit au registre. Il
+   est révoqué quand l'application est retirée.
+
+**Ce que le collègue IA lit.** La liste des agendas de l'agent, avec ce qu'il peut y faire
+(`list_calendars`) ; les événements d'une période de 62 jours au plus (`list_events`) ; des créneaux
+libres d'une durée donnée (`find_free_slots`). Chaque occurrence d'une série est montrée à part, à
+son heure dans le fuseau de l'agenda avec son décalage (`2026-10-26T14:00+01:00`), et dit si elle
+appartient à une série, si elle a été déplacée (et d'où), annulée, ou affichée comme libre. Une
+série est dépliée par Escouade, à l'heure murale : une réunion de 10 h reste à 10 h quand l'heure
+change. Une heure dont le fuseau ne se reconnaît pas est dite illisible, jamais lue comme UTC, et
+aucun créneau n'est alors proposé.
+
+**Les événements privés.** Un événement dont la classe n'est pas publique (`CLASS:PRIVATE`,
+`CONFIDENTIAL`, ou une classe inconnue) ne remonte qu'en créneau occupé : ni objet, ni lieu, ni
+description, ni participants. Cela vaut aussi pour les événements privés de l'agent lui-même : le
+collègue IA n'en lit que l'heure. Un agenda dont l'agent ne voit que les disponibilités n'est pas
+lu par ce connecteur : le collègue IA dit que la disponibilité y est inconnue.
+
+**Ce que le collègue IA inscrit**, toujours après une carte fermée (« Autoriser une fois » ou
+« Refuser »), en entier, en français :
+
+- **un rappel** (`create_reminder`) : une entrée dans l'agenda de l'agent, **sans invité**. La carte
+  le dit : aucune invitation ne part ;
+- **une invitation** (`create_invitation`) : un événement avec des invités, l'agent étant
+  l'organisateur. La carte avertit que le serveur d'agenda peut envoyer l'invitation dès la
+  création.
+
+La carte montre l'agenda, l'objet, les invités, le début et la fin avec leur décalage, le lieu et la
+description. L'heure doit être écrite avec le décalage du fuseau de l'agenda à cette date : un
+rendez-vous de 10 h le 2 novembre écrit `+02:00` (l'heure d'été) est refusé avant la carte, avec
+l'heure qu'il désignerait vraiment. Le collègue IA a pour consigne de demander une précision quand
+l'échéance n'a pas de date claire ou pas de responsable, et de ne rien inventer.
+
+**Sans doublon.** Chaque entrée porte une référence (UID) tirée de l'agent, de l'agenda, des heures,
+de l'objet et des invités, et elle est déposée sans jamais écraser (`If-None-Match: *`). Une reprise
+de la même demande, après une coupure ou une nouvelle validation, ne crée rien de plus et ne renvoie
+aucune invitation : le collègue IA lit que l'entrée existait déjà. Après le dépôt, l'entrée est
+relue et comparée à ce qui a été validé ; sa référence est rendue (UID et chemin sur le serveur). Un
+refus sur la carte n'écrit rien.
+
+**Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent est refusée avant la
+carte, avec les moments en cause (les privés en « occupé ») : l'agent choisit un autre créneau ou
+accepte le chevauchement, que la carte montre alors. Si un événement apparaît sur le créneau entre
+la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
+
+**Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
+l'entrée au format `.ics`, à importer lui-même dans son agenda.
+
+**La perte d'accès.** Un secret refusé, révoqué ou expiré est dit tel quel : rien n'est lu ni
+inscrit, et l'exploitant remplace l'accès.
+
+**Essai local rejouable.** `cd server && bash scripts/essai-agenda-caldav.sh` lance un Radicale
+jetable (un conteneur, 128 Mo, sur `127.0.0.1`, données en mémoire), y dépose deux agendas fictifs
+et joue les cas ci-dessus (`tests/caldav-live.test.ts`). Les mêmes cas tournent à chaque passage de
+la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.integration.test.ts`).
+
+**Limites connues.**
+
+- L'envoi des invitations dépend du serveur (planification implicite, RFC 6638) : Escouade ne sait
+  pas s'il a eu lieu. Il n'a pas été vérifié sur OX ni sur Calendars.
+- Aucune modification, suppression ni réponse à une invitation : ces outils n'existent pas.
+- Une entrée dure 7 jours au plus et s'écrit en heures précises ; une journée entière n'est pas
+  proposée.
+- Les disponibilités d'un collègue (`free-busy`) et les agendas en disponibilités seules ne sont pas
+  lus.
+- Aucun écran ne permet encore à l'agent de poser son accès lui-même.
+
 ## Ouvrir la recherche sur le web
 
 **Disponible.** Un collègue IA cherche sur le web public par le SearXNG que le déploiement héberge :

@@ -279,6 +279,7 @@ import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
 import { groupScopeForThread, sourceThreadId } from "./plugins/group-source";
 import { backfillBrokeredLogos } from "./plugins/logos";
+import { installerCoffreAgenda } from "./plugins/agenda-coffre";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
 import {
@@ -516,6 +517,11 @@ const credentialStore = createCredentialStore(database);
 // Escouade (#5) : l'accès de chaque personne à sa messagerie, lu dans le coffre par le seul transport
 // de la messagerie, pour la personne de la session (plugins/messagerie-coffre.ts).
 installerCoffreMessagerie({
+  store: credentialStore,
+  encryptionKey: config.keyEncryptionKey,
+});
+// Escouade (#1051) : de même, l'accès de chaque personne à son agenda CalDAV (plugins/agenda-coffre.ts).
+installerCoffreAgenda({
   store: credentialStore,
   encryptionKey: config.keyEncryptionKey,
 });

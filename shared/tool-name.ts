@@ -1,3 +1,9 @@
+import {
+  AGENDA_INVITATION,
+  AGENDA_REMINDER,
+  agendaEventDetailsFr,
+  isAgendaEvent,
+} from "./agenda-event";
 import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
@@ -134,6 +140,14 @@ export function appToolName(
     };
   if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
     return { label: "Créer un événement", detail: connectorName(server) };
+  // #1051 : le rappel personnel et l'invitation de l'agenda CalDAV, nommés pour ce qu'ils font.
+  if (language === "fr" && `${server}/${tool}` === AGENDA_REMINDER)
+    return {
+      label: "Inscrire un rappel dans votre agenda",
+      detail: connectorName(server),
+    };
+  if (language === "fr" && `${server}/${tool}` === AGENDA_INVITATION)
+    return { label: "Créer une invitation", detail: connectorName(server) };
   const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
   if (mail) return { label: mail, detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
@@ -474,6 +488,8 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (language === "fr" && toolRef === MICROSOFT_EVENT)
     return eventDetailsFr(args);
+  if (language === "fr" && isAgendaEvent(toolRef))
+    return agendaEventDetailsFr(args);
   // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
