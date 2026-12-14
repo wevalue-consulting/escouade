@@ -41,7 +41,8 @@
  *    diapositive ne sont pas lus ; une diapositive masquée est dite masquée ; le contenu de repli
  *    n'est pas lu en double ; une diapositive hors de la liste, ou nommée deux fois, n'est pas lue
  *    (ou l'est une fois) ; les notes de l'orateur sont dites comme telles ; une page ou une forme
- *    OpenDocument masquées sont dites ou tues ; l'ancien PowerPoint est refusé sur son type.
+ *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
+ *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -1076,8 +1077,8 @@ const MUTANTS: Mutant[] = [
     name: 'une forme OpenDocument draw:display="none" est lue',
     group: "présentations",
     file: OFFICE_MARKDOWN,
-    from: '      if (attributes["draw:display"] === "none") {',
-    to: '      if (attributes["draw:display"] === "jamais") {',
+    from: '  return display === "none" || display === "printer";',
+    to: '  return display === "printer";',
     suites: [PRESENTATIONS_SUITE],
   },
   {
@@ -1087,6 +1088,30 @@ const MUTANTS: Mutant[] = [
     from: '  // Escouade (#1407) : l\'ancien PowerPoint (`.ppt`).\n  "application/vnd.ms-powerpoint",',
     to: "  // Escouade (#1407) : l'ancien PowerPoint (`.ppt`).",
     suites: [PRESENTATIONS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: 'une forme OpenDocument draw:display="printer", jamais montrée à l\'écran, est lue',
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '  return display === "none" || display === "printer";',
+    to: '  return display === "none";',
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une forme masquée dans les notes d'une page OpenDocument est lue",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "    if (this.page || this.sub) {",
+    to: "    if (this.page && !this.sub) {",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "un commentaire PowerPoint « moderne » est écrit dès qu'une réponse s'ouvre, sans son texte",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '      if (name === "p188:reply" && comment) {',
+    to: '      if (name === "p188:reply" && !comment) {',
+    suites: [PRESENTATIONS_SUITE],
   },
 ];
 

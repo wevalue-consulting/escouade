@@ -2209,17 +2209,20 @@ propre :
   la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules
   les zones de corps et de contenu sont tenues pour des listes, sauf `a:buNone`.
 - **Les notes de l'orateur et les commentaires** suivent le texte de leur diapositive, chacun sous
-  son titre, jamais mêlés à lui. PowerPoint : la page de notes reliée à la diapositive (sa zone de
-  corps ; ni l'image de la diapositive ni son numéro), les commentaires d'avant 2018 (`p:cm`) et les
-  « modernes » (`p188:cm`, avec leurs réponses), et la liste de leurs auteurs. OpenDocument :
+  son titre, jamais mêlés à lui. PowerPoint : la page de notes reliée à la diapositive, toutes ses
+  formes (zone de corps et zones de texte libres) sauf l'image de la diapositive, l'en-tête, le pied
+  de page, la date et le numéro ; les commentaires d'avant 2018 (`p:cm`) et les « modernes »
+  (`p188:cm`), chacun suivi de ses réponses, et la liste de leurs auteurs. OpenDocument :
   `presentation:notes`, `officeooo:annotation` (LibreOffice) et `office:annotation` (ODF 1.3). Tout
   est dans l'enveloppe des contenus non fiables, notes et commentaires compris.
 - **Une diapositive masquée est lue**, et dite « (diapositive masquée) » (`show="0"` de PowerPoint ;
   un style de page `presentation:visibility="hidden"`) : la personne la voit dans son éditeur, comme
   une feuille masquée d'un classeur.
 - **Une forme masquée n'est pas lue**, comme un texte masqué : `p:cNvPr hidden="1"` (le volet de
-  sélection de PowerPoint), d'une forme ou d'un groupe, et `draw:display="none"` d'OpenDocument. Le
-  texte masqué d'OpenDocument (`text:display="none"`) suit la règle des documents. La fin du texte
+  sélection de PowerPoint), d'une forme ou d'un groupe, et `draw:display="none"` d'OpenDocument, ou
+  `"printer"` (une forme imprimée mais jamais montrée à l'écran), sur la diapositive comme dans ses
+  notes, son titre ou ses commentaires. Le texte masqué d'OpenDocument (`text:display="none"`) suit
+  la règle des documents. La fin du texte
   dit combien de formes et de passages masqués n'ont pas été lus. Limite : une forme placée hors de
   la diapositive, ou couverte par une autre, n'est pas masquée au sens du format, et elle est lue ;
   une forme seulement masquée par un calque de LibreOffice Draw l'est aussi.

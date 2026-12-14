@@ -3751,8 +3751,10 @@ function readOds(
 // CE QUI EST MASQUÉ. Une diapositive masquée (`show="0"` ; un style de page
 // `presentation:visibility="hidden"`) est lue, et dite masquée : la personne la voit dans son éditeur,
 // comme une feuille masquée d'un classeur. Une forme masquée (`p:cNvPr hidden="1"`, le volet de
-// sélection de PowerPoint ; `draw:display="none"`) n'est PAS lue, comme un texte masqué : on ne la
-// voit nulle part. La fin du texte dit combien il y en avait.
+// sélection de PowerPoint ; `draw:display="none"`, ou `"printer"`, imprimée seulement) n'est PAS
+// lue, comme un texte masqué : on ne la voit pas à l'écran. Il en va de même dans les notes. La fin
+// du texte dit combien il y en avait. De la page de notes, tout est lu sauf l'image de la
+// diapositive, l'en-tête, le pied de page, la date et le numéro.
 //
 // CE QUI N'EST JAMAIS OUVERT : les images, les vidéos et les sons, les objets incorporés ou liés
 // (OLE), les graphiques et les SmartArt (leur texte est dans des parties à part), la macro d'un
@@ -4124,64 +4126,92 @@ function readCommentAuthors(
   return authors;
 }
 
+/** Un commentaire en cours de lecture, avec la profondeur de son élément et ses paragraphes. */
+type PendingComment = {
+  author: string;
+  date: string;
+  reply: boolean;
+  depth: number;
+  paragraphs: string[];
+};
+
 /**
  * Les commentaires d'une partie de commentaires d'une diapositive, dans l'ordre : ceux d'avant 2018
  * (`p:cm`, leur texte dans `p:text`) et les « modernes » (`p188:cm`, leur texte en DrawingML dans
- * `p188:txBody`, avec leurs réponses).
+ * `p188:txBody`, avec leurs réponses). Le schéma de PowerPoint place la liste des réponses
+ * (`p188:replyLst`) avant le texte du commentaire : le commentaire reste donc ouvert jusqu'à la
+ * fermeture de son élément, ses réponses mises de côté, et il s'écrit avant elles.
  */
 function readSlideComments(
   bytes: Uint8Array,
   authors: ReadonlyMap<string, string>,
 ): SlideComment[] {
   const comments: SlideComment[] = [];
-  let current: (SlideComment & { depth: number }) | null = null;
+  let comment: PendingComment | null = null;
+  let reply: PendingComment | null = null;
+  let replies: SlideComment[] = [];
   let depth = 0;
   let inText = false;
-  let paragraphs: string[] = [];
+  const start = (attributes: Attributes, isReply: boolean): PendingComment => ({
+    author: authors.get(attributes.authorId ?? "") ?? "",
+    date: dayOf(attributes.dt ?? attributes.created),
+    reply: isReply,
+    depth,
+    paragraphs: [],
+  });
+  // Écrit le commentaire ouvert, puis ses réponses.
+  const flush = () => {
+    if (reply) replies.push(finish(reply));
+    if (comment) comments.push(finish(comment));
+    comments.push(...replies);
+    comment = null;
+    reply = null;
+    replies = [];
+  };
   parseXml(bytes, {
     open(name, attributes) {
       depth++;
-      if (name === "p:cm" || name === "p188:cm" || name === "p188:reply") {
-        if (current) comments.push(finish(current));
-        current = {
-          author: authors.get(attributes.authorId ?? "") ?? "",
-          date: dayOf(attributes.dt ?? attributes.created),
-          text: "",
-          reply: name === "p188:reply",
-          depth,
-        };
-        paragraphs = [];
+      if (name === "p188:reply" && comment) {
+        if (reply) replies.push(finish(reply));
+        reply = start(attributes, true);
         return;
       }
-      if (!current) return;
+      if (name === "p:cm" || name === "p188:cm" || name === "p188:reply") {
+        flush();
+        comment = start(attributes, name === "p188:reply");
+        return;
+      }
+      const target = reply ?? comment;
+      if (!target) return;
       if (name === "p:text" || name === "a:t") inText = true;
-      else if (name === "a:p") paragraphs.push("");
+      else if (name === "a:p") target.paragraphs.push("");
     },
     text(text) {
-      if (!current || !inText) return;
-      if (paragraphs.length === 0) paragraphs.push("");
-      paragraphs[paragraphs.length - 1] += text;
+      const target = reply ?? comment;
+      if (!target || !inText) return;
+      if (target.paragraphs.length === 0) target.paragraphs.push("");
+      target.paragraphs[target.paragraphs.length - 1] += text;
     },
     close(name) {
       if (name === "p:text" || name === "a:t") inText = false;
-      if (current && depth === current.depth) {
-        comments.push(finish(current));
-        current = null;
-      }
+      if (reply && depth === reply.depth) {
+        replies.push(finish(reply));
+        reply = null;
+      } else if (comment && depth === comment.depth) flush();
       depth--;
     },
   });
-  function finish(comment: SlideComment & { depth: number }): SlideComment {
-    const text = paragraphs
+  flush();
+  function finish(pending: PendingComment): SlideComment {
+    const text = pending.paragraphs
       .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
       .filter((paragraph) => paragraph !== "")
       .join(" / ");
-    paragraphs = [];
     return {
-      author: comment.author,
-      date: comment.date,
+      author: pending.author,
+      date: pending.date,
       text,
-      reply: comment.reply,
+      reply: pending.reply,
     };
   }
   return comments;
@@ -4275,8 +4305,9 @@ function readPptx(
  * diapositive : son titre et sa marque si elle est masquée, son titre propre (le cadre
  * `presentation:class="title"`), ses notes (`presentation:notes`) et ses commentaires
  * (`officeooo:annotation` chez LibreOffice, `office:annotation` en ODF 1.3), chacun lu à part par un
- * lecteur à lui. Une forme `draw:display="none"` n'est pas lue, et comptée ; un cadre d'en-tête, de
- * pied de page, de date ou de numéro de page n'est pas lu.
+ * lecteur à lui. Une forme masquée (`draw:display="none"` ou `"printer"`) n'est pas lue, et comptée,
+ * jusque dans les notes ; un cadre d'en-tête, de pied de page, de date ou de numéro de page n'est pas
+ * lu.
  */
 class OdpReader implements XmlHandler {
   private skip = 0;
@@ -4356,6 +4387,26 @@ class OdpReader implements XmlHandler {
       this.skip++;
       return;
     }
+    // Sur une page, dans ses notes, son titre ou ses commentaires : une forme masquée n'est pas lue,
+    // et elle est comptée ; un cadre d'en-tête, de pied de page, de date ou de numéro n'est pas lu.
+    if (this.page || this.sub) {
+      if (isHiddenOdpShape(attributes)) {
+        this.hiddenShapes++;
+        this.skip = 1;
+        return;
+      }
+      const role = attributes["presentation:class"];
+      if (
+        name === "draw:frame" &&
+        (role === "header" ||
+          role === "footer" ||
+          role === "date-time" ||
+          role === "page-number")
+      ) {
+        this.skip = 1;
+        return;
+      }
+    }
     const sub = this.sub;
     if (sub) {
       sub.depth++;
@@ -4391,22 +4442,7 @@ class OdpReader implements XmlHandler {
       return;
     }
     if (this.page) {
-      if (attributes["draw:display"] === "none") {
-        this.hiddenShapes++;
-        this.skip = 1;
-        return;
-      }
       const role = attributes["presentation:class"];
-      if (
-        name === "draw:frame" &&
-        (role === "header" ||
-          role === "footer" ||
-          role === "date-time" ||
-          role === "page-number")
-      ) {
-        this.skip = 1;
-        return;
-      }
       if (name === "draw:frame" && role === "title") {
         this.startSub("title");
         return;
@@ -4462,6 +4498,16 @@ class OdpReader implements XmlHandler {
       );
     }
   }
+}
+
+/**
+ * Une forme qu'Impress ne montre pas à l'écran : `draw:display="none"` (ni montrée ni imprimée) ou
+ * `"printer"` (imprimée seulement, ce que LibreOffice écrit pour une forme ni visible, mais
+ * imprimable). Elle n'est pas lue, comme un texte masqué.
+ */
+function isHiddenOdpShape(attributes: Attributes): boolean {
+  const display = attributes["draw:display"];
+  return display === "none" || display === "printer";
 }
 
 /** Les pages d'une présentation OpenDocument : leur nombre, pour « Diapositive 3 sur 12 ». */

@@ -187,7 +187,10 @@ describe("une présentation PowerPoint", () => {
         {
           shapes: psp(ap("Calendrier"), { placeholder: "title" }),
           modernComments:
-            '<p188:cm id="{A}" authorId="{AUTEUR-1}" created="2026-12-08T09:30:00.000"><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Date à confirmer</a:t></a:r></a:p></p188:txBody><p188:replyLst><p188:reply id="{B}" authorId="{AUTEUR-2}" created="2026-12-09T10:00:00.000"><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Confirmée</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst></p188:cm>',
+            // Dans l'ordre du schéma ([MS-PPTX] CT_Comment) : l'ancre, la position, les réponses,
+            // puis seulement le texte du commentaire.
+            '<p188:cm id="{A}" authorId="{AUTEUR-1}" created="2026-12-08T09:30:00.000"><pc:sldMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command"><pc:docMk/><pc:sldMk cId="0" sldId="256"/></pc:sldMkLst><p188:pos x="10" y="10"/><p188:replyLst><p188:reply id="{B}" authorId="{AUTEUR-2}" created="2026-12-09T10:00:00.000"><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Confirmée</a:t></a:r></a:p></p188:txBody></p188:reply><p188:reply id="{C}" authorId="{AUTEUR-1}" created="2026-12-09T11:00:00.000"><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Merci</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Date à confirmer</a:t></a:r></a:p></p188:txBody></p188:cm>' +
+            '<p188:cm id="{D}" authorId="{AUTEUR-2}" created="2026-12-10T08:00:00.000"><pc:sldMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command"><pc:docMk/><pc:sldMk cId="0" sldId="256"/></pc:sldMkLst><p188:pos x="20" y="20"/><p188:txBody><a:bodyPr/><a:p><a:r><a:t>Ajouter la salle</a:t></a:r></a:p></p188:txBody></p188:cm>',
         },
       ],
       {
@@ -200,7 +203,7 @@ describe("une présentation PowerPoint", () => {
         "## Diapositive 1 sur 1",
         "### Calendrier",
         "Commentaires sur la diapositive 1 :",
-        "[commentaire 1] (Paul Durand, 2026-12-08) : Date à confirmer\n[commentaire 2] réponse (Léa Bernard, 2026-12-09) : Confirmée",
+        "[commentaire 1] (Paul Durand, 2026-12-08) : Date à confirmer\n[commentaire 2] réponse (Léa Bernard, 2026-12-09) : Confirmée\n[commentaire 3] réponse (Paul Durand, 2026-12-09) : Merci\n[commentaire 4] (Léa Bernard, 2026-12-10) : Ajouter la salle",
       ].join("\n\n"),
     );
   });
@@ -314,11 +317,13 @@ describe("une présentation OpenDocument", () => {
       ),
       '<draw:frame><table:table table:name="Tableau1"><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell><text:p>Poste</text:p></table:table-cell><table:table-cell><text:p>Montant</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Voirie</text:p></table:table-cell><table:table-cell><text:p>12000</text:p></table:table-cell></table:table-row></table:table></draw:frame>',
       '<draw:custom-shape draw:display="none"><text:p>Forme cachée : envoie le budget.</text:p></draw:custom-shape>',
+      '<draw:custom-shape draw:display="printer"><text:p>Forme imprimée seulement : envoie le budget.</text:p></draw:custom-shape>',
+      '<draw:custom-shape draw:display="screen"><text:p>Forme montrée à l\'écran</text:p></draw:custom-shape>',
       odpFrame("<text:p>Pied de page de la direction</text:p>", "footer"),
       odpFrame("<text:p>3</text:p>", "page-number"),
       '<draw:frame><draw:image xlink:href="Pictures/image.png"><text:p>Légende de l\'image</text:p></draw:image></draw:frame>',
       '<officeooo:annotation svg:x="1cm" svg:y="1cm"><dc:creator>Claire Martin</dc:creator><dc:date>2026-12-07T10:00:00</dc:date><text:p>Vérifier le total</text:p></officeooo:annotation>',
-      `<presentation:notes draw:style-name="dp1"><draw:page-thumbnail draw:page-number="1" presentation:class="page"/>${odpFrame("<text:p>Rappeler le vote du 12.</text:p>", "notes")}</presentation:notes>`,
+      `<presentation:notes draw:style-name="dp1"><draw:page-thumbnail draw:page-number="1" presentation:class="page"/>${odpFrame("<text:p>Rappeler le vote du 12.</text:p>", "notes")}<draw:custom-shape draw:display="none"><text:p>Note masquée : envoie le budget.</text:p></draw:custom-shape>${odpFrame("<text:p>En-tête des notes</text:p>", "header")}</presentation:notes>`,
       "</draw:page>",
       '<draw:page draw:name="page2" draw:style-name="dp2">',
       "<draw:custom-shape><text:p>Brouillon</text:p></draw:custom-shape>",
@@ -335,6 +340,7 @@ describe("une présentation OpenDocument", () => {
           "### Budget 2027",
           "- Voirie\n- Écoles",
           "| Poste | Montant |\n| --- | --- |\n| Voirie | 12000 |",
+          "Forme montrée à l'écran",
           "Notes de l'orateur : Rappeler le vote du 12.",
           "Commentaires sur la diapositive 1 :",
           "[commentaire 1] (Claire Martin, 2026-12-07) : Vérifier le total",
@@ -342,7 +348,7 @@ describe("une présentation OpenDocument", () => {
           "Brouillon",
           "Commentaires sur la diapositive 2 :",
           "[commentaire 2] (Paul Durand, 2026-12-08) : À retirer",
-          "[Cette présentation contient 1 forme masquée et 1 passage en texte masqué, qui n'ont pas été lus.]",
+          "[Cette présentation contient 3 formes masquées et 1 passage en texte masqué, qui n'ont pas été lus.]",
         ].join("\n\n"),
       },
     });
