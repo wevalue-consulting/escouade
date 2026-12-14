@@ -11,6 +11,7 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -18,11 +19,9 @@ import {
   TranscriptAttachments,
 } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import { RechercheTranscription } from "@/components/channels/relire-transcription";
 import {
-  RechercheTranscription,
-  reperesCites,
-} from "@/components/channels/relire-transcription";
-import {
+  citationsDuBrouillon,
   lireTranscription,
   passagesDuFichier,
   rechercherPassages,
@@ -30,6 +29,7 @@ import {
   sourceDeTranscription,
 } from "@/components/channels/transcription";
 import { attachmentUrl, MAX_FILE_BYTES } from "@/lib/channels/attachments";
+import { watchRefusals } from "@/lib/client";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -107,7 +107,13 @@ test("l'exemple SRT du guide conserve les débuts, les sauts de ligne et les ét
     true,
   ]);
   const citation = "« La proposition de report à septembre est écartée. »";
-  for (const debut of ["00:07", "00:00:07,100", "0:07.100"]) {
+  for (const debut of [
+    "00:07",
+    "00:00:07,100",
+    "0:07.100",
+    "00:07,10",
+    "0:07.10",
+  ]) {
     const { trouves, decale } = rechercherPassages(passages, citation, debut);
     expect(trouves).toEqual([passages[1]]);
     expect(trouves[0].paroles[0].texte).toContain("report\nà septembre");
@@ -126,6 +132,7 @@ test("l'exemple SRT du guide conserve les débuts, les sauts de ligne et les ét
     "00:60",
     "07:60:03",
     "4",
+    "03:00.1",
     "03:00.1234",
     "1:00:5",
     "00:03,012 mauvais",
@@ -197,6 +204,36 @@ test("seuls un identifiant local concordant et un format de sous-titres servi ou
   expect(
     sourceDeTranscription(id, url, reponse(srt, "text/html").headers),
   ).toBeUndefined();
+});
+
+test("seul un refus de session vérifie le compte qui a ouvert la transcription", async () => {
+  let session = 0;
+  const controles: number[] = [];
+  const arreter = watchRefusals(() => {
+    const depart = session;
+    return () => controles.push(depart);
+  });
+  try {
+    for (const [status, code] of [
+      [403, "attachment.forbidden"],
+      [404, "attachment.not_found"],
+      [401, "auth.sign_in_required"],
+      [403, "auth.no_access"],
+    ] as const) {
+      envoyer = () => {
+        session++;
+        return Response.json({ code }, { status });
+      };
+      const lecture = await lireTranscription(
+        source,
+        new AbortController().signal,
+      );
+      expect(lecture.erreur).toBe("indisponible");
+    }
+    expect(controles).toEqual([2, 3]);
+  } finally {
+    arreter();
+  }
 });
 
 test("pas de lecture partielle, mal encodée, hors limite ni d'autre format", async () => {
@@ -828,10 +865,38 @@ test("SRT, les espaces et tirets du propos restent littéraux même si un autre 
 
 test("repères dans le texte, sans dupliquer les boutons ni reprendre les adresses des liens", () => {
   expect(
-    reperesCites(
+    citationsDuBrouillon(
       "**[00:58]** puis 00:01:07,100. Encore 00:58. [Lien](https://exemple.fr/00:01) 00:80 01:04.500",
     ),
-  ).toEqual(["00:58", "00:01:07,100", "01:04.500"]);
+  ).toEqual([
+    { debut: "00:58" },
+    { debut: "00:01:07,100" },
+    { debut: "01:04.500" },
+  ]);
+});
+
+test("une fin de plage ne devient un raccourci que si elle est citée séparément", () => {
+  expect(
+    citationsDuBrouillon(
+      "00:04,01-00:06,02 puis *« Seulement le paragraphe sur le décalage »* – 00:01:40.000 à 00:01:48.000. [00:06,02] [Lien](https://exemple.fr/00:12.03) 00:13.1234",
+    ),
+  ).toEqual([
+    { debut: "00:04,01" },
+    {
+      debut: "00:01:40.000",
+      citation: "Seulement le paragraphe sur le décalage",
+    },
+    { debut: "00:06,02" },
+  ]);
+});
+
+test("les centièmes de la recherche ne rendent pas valides les repères incomplets du fichier", () => {
+  for (const [type, texte] of [
+    [SRT_MIME, "1\n00:00:04,01 --> 00:00:06,010\nDébut incomplet."],
+    [VTT_MIME, "WEBVTT\n\n00:04.010 --> 00:06.01\nFin incomplète."],
+  ] as const) {
+    expect(passagesDuFichier(texte, type).passages).toHaveLength(0);
+  }
 });
 
 const piece = {
@@ -839,6 +904,62 @@ const piece = {
   source: { type: "url" as const, value: url },
   metadata: { attachmentId: id, filename: "Atlas.vtt" },
 };
+
+test("#1299, deux citations à 00:58.00 ouvrent chacune leurs mots, même si le début indiqué est faux", async () => {
+  const contenu = `WEBVTT
+
+00:58.000 --> 01:05.000
+Inès. Je préparerai les bulletins pour le tirage le 21 mai 2027.
+
+01:26.000 --> 01:34.000
+Basile. Aucune diffusion du compte rendu, même entre nous.
+
+01:37.000 --> 01:42.000
+Luc. Pour la régisseuse je m'en tiens au plan.`;
+  envoyer = () => reponse(contenu, VTT_MIME);
+  const bulletins =
+    "*« Je préparerai les bulletins pour le tirage le 21 mai 2027. »* – 00:58.00 – 00:01:15";
+  const restriction = "Aucune diffusion du compte rendu, même entre nous.";
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <ChatTranscript
+        messages={[
+          { id: "piece", role: "user", content: [piece] },
+          {
+            id: "brouillon",
+            role: "assistant",
+            content: `${bulletins}\n\n*« ${restriction} »* – 00:58.00 – 00:01:37\n\n${bulletins}`,
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const bouton = await vue.findByRole("button", {
+    name: /Relire à 00:58\.00 .*Aucune diffusion/,
+  });
+  expect(vue.getAllByRole("button", { name: /^Relire à / })).toHaveLength(2);
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  const lecteur = within(await vue.findByRole("dialog"));
+  await lecteur.findByText(/Le début indiqué ne correspond pas/);
+  expect(lecteur.getByDisplayValue(restriction)).toBeTruthy();
+  expect(lecteur.getByDisplayValue("00:58.00")).toBeTruthy();
+  expect(lecteur.getByText(/Basile\. Aucune diffusion/)).toBeTruthy();
+  expect(lecteur.getByText(/01:26\.000 –/)).toBeTruthy();
+  expect(lecteur.queryByText(/Luc\.|Inès\./)).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(vue.queryByRole("dialog")).toBeNull());
+  await user.click(
+    vue.getByRole("button", { name: /Relire à 00:58\.00 .*Je préparerai/ }),
+  );
+  const second = within(await vue.findByRole("dialog"));
+  await second.findByText(/Inès\. Je préparerai/);
+  expect(second.queryByText(/Le début indiqué ne correspond pas/)).toBeNull();
+  expect(appels.map((a) => a.init?.method)).toEqual(["HEAD", "GET", "GET"]);
+  client.clear();
+});
 
 test("depuis la réponse, Entrée affiche directement le passage. Chaque clic relit la bonne pièce", async () => {
   const contenu = `WEBVTT

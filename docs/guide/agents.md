@@ -757,9 +757,14 @@ apparaît sous la réponse terminée. Choisissez **Rechercher** pour retrouver u
 mots, même si le brouillon ne cite aucun repère. Pour vérifier les destinataires, comparez par
 exemple les passages qui mentionnent « compte rendu » avec la liste proposée en fin de brouillon.
 
-Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`, pour lire directement
-les mots du fichier. Si aucun passage ne commence à cet instant, recherchez quelques mots de
-la citation dans la même fenêtre. Vérifiez le nom du fichier et le sens des propos.
+Vous pouvez aussi sélectionner un repère cité, par exemple `00:07`. Pour une plage
+comme `00:58.00 – 00:01:37`, le raccourci indique le début. Si la plage suit une
+citation entre guillemets « », Escouade recherche aussi les mots cités. Quand plusieurs
+citations commencent au même repère dans le brouillon, choisissez celle à vérifier.
+
+Par exemple, « Aucune diffusion » peut se trouver à `01:26` alors que le brouillon
+indique `00:58.00`. Vérifiez le décalage et le sens des propos dans le fichier.
+Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer.
