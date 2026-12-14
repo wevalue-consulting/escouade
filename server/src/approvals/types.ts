@@ -304,6 +304,7 @@ export type ApprovalAction = ApprovalCandidate & {
 export type ApprovalResult = {
   /** #663 : refus du déploiement, définitif même si la clôture a été interrompue. */
   deploymentRefusal?: true;
+  draftSaved?: true;
   mail?: MailReceipt;
   event?: EventReceipt;
   content: string;

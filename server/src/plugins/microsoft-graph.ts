@@ -671,6 +671,15 @@ async function jsonApresEcriture<T>(response: Response): Promise<T | null> {
   return lu.ok ? (lu.value as T | null) : null;
 }
 
+// #1309. Comme pour un événement, une redirection ou une simple prise
+// en charge ne confirme pas la création. Ne pas répéter le POST.
+async function draftUnconfirmed(response: Response) {
+  await response.body?.cancel().catch(() => {});
+  return failure(
+    "Microsoft 365 n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
+  );
+}
+
 type Recipient = { emailAddress?: { name?: string; address?: string } };
 type Message = {
   id?: string;
@@ -1186,6 +1195,8 @@ async function appeler(
         },
       );
       if (!result.ok) return failure(result.message);
+      if (result.response.status !== 201)
+        return draftUnconfirmed(result.response);
       const draft = await jsonApresEcriture<Message>(result.response);
       const link = markdownAutolink(draft?.webLink);
       return {
@@ -1228,6 +1239,8 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
+    if (result.response.status !== 201)
+      return draftUnconfirmed(result.response);
     const draft = await jsonApresEcriture<Message>(result.response);
     const link = markdownAutolink(draft?.webLink);
     return {

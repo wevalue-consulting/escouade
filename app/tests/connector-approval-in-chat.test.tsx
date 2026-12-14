@@ -2102,7 +2102,7 @@ for (const [scope, grouped, language] of [
   ["messagerie", false, "fr"],
   ["microsoft-365", true, "en"],
 ] as const) {
-  test(`#1151, à la réouverture le rappel Docs reste visible hors du repli (${scope})`, async () => {
+  test(`#1309 #1151, à la réouverture le reçu du brouillon et le rappel Docs restent visibles hors du repli (${scope})`, async () => {
     setLocale(language);
     const args = {
       to: ["prive@atlas.test"],
@@ -2123,7 +2123,7 @@ for (const [scope, grouped, language] of [
       consumedAt: "2026-12-12T10:01:00Z",
       status: "completed",
       decision: "allow_once",
-      result: {},
+      result: { draftSaved: true },
       action,
     };
     inbox = [saved];
@@ -2150,11 +2150,27 @@ for (const [scope, grouped, language] of [
           id: `result-${id}`,
           role: "tool",
           toolCallId: id,
-          content: "Ok",
+          content: id === CALL ? '{"draftSaved":true}' : "Ok",
         }),
       ),
     ]);
     const note = await view.findByRole("note");
+    const confirmed =
+      language === "fr" ? "Brouillon enregistré" : "Draft saved";
+    const uncertain =
+      language === "fr" ? "Brouillon à vérifier" : "Check draft";
+    const declined = language === "fr" ? "Brouillon refusé" : "Draft declined";
+    const card = note.closest<HTMLElement>("[data-action-card]");
+    expect(card?.dataset.actionCard).toBe(CALL);
+    expect(card?.textContent).toContain(confirmed);
+    expect(card?.textContent).toContain(
+      language === "fr"
+        ? "Cette étape n’a envoyé aucun courriel."
+        : "No email was sent in this step.",
+    );
+    expect(card?.textContent).not.toMatch(
+      /prive@|docs\.atlas\.test|draftSaved/,
+    );
     expect(note.textContent).toContain(
       language === "fr" ? "Accès Docs non vérifié" : "Docs access not verified",
     );
@@ -2167,14 +2183,51 @@ for (const [scope, grouped, language] of [
       expect(item.closest("summary")).toBeNull();
     }
     expect(view.queryAllByRole("radio")).toHaveLength(0);
+    // Un ancien rappel ne suffit pas à confirmer l'enregistrement.
+    await updateInbox([{ ...saved, result: {} }]);
+    expect(card?.textContent).toContain(uncertain);
+    expect(view.getByRole("note")).toBeTruthy();
     for (const other of [
       { decision: "deny" },
-      { result: { error: "Écriture incertaine" } },
+      { result: { draftSaved: true, error: "Écriture incertaine" } },
       { consumedAt: null },
-      { action: { ...action, linksToDocs: undefined } },
-      { action: { ...action, threadId: "thread-2" } },
+      { result: null },
     ]) {
       await updateInbox([{ ...saved, ...other }]);
+      expect(card?.textContent).toContain(uncertain);
+      expect(view.queryByRole("note")).toBeNull();
+    }
+    await updateInbox([
+      { ...saved, status: "approved", consumedAt: null, result: null },
+    ]);
+    expect(card?.textContent).toContain(
+      language === "fr" ? "En attente du résultat" : "Awaiting result",
+    );
+    await updateInbox([
+      {
+        ...saved,
+        status: "denied",
+        decision: "deny",
+        consumedAt: null,
+        result: null,
+      },
+    ]);
+    expect(card?.textContent).toContain(declined);
+    expect(view.queryByRole("note")).toBeNull();
+    await updateInbox([
+      { ...saved, action: { ...action, linksToDocs: undefined } },
+    ]);
+    expect(card?.textContent).toContain(confirmed);
+    expect(view.queryByRole("note")).toBeNull();
+    for (const requests of [
+      [],
+      [saved, { ...saved, id: "doublon" }],
+      [{ ...saved, action: { ...action, threadId: "thread-2" } }],
+      [{ ...saved, action: { ...action, toolRef: "messagerie/send_mail" } }],
+    ]) {
+      await updateInbox(requests);
+      expect(view.queryByText(confirmed)).toBeNull();
+      expect(view.queryByText(uncertain)).toBeNull();
       expect(view.queryByRole("note")).toBeNull();
     }
     await updateInbox([saved]);
@@ -3063,4 +3116,79 @@ test("#1052, une erreur puis la reprise de la boîte ne déplacent pas le choix 
   expect(document.activeElement === choix).toBe(true);
   expect(view.getByRole("radio", { checked: true })).toBe(choix);
   expect(decisions).toEqual([]);
+});
+
+test("#1309, retrouver au clavier le brouillon refusé et celui enregistré à la réouverture du fil", async () => {
+  setLocale("fr");
+  const args = { to: ["idriss@atlas.test"], body: "Contenu réservé" };
+  const refus = {
+    ...operation("premier", "messagerie/create_draft", args),
+    decision: "deny",
+    consumedAt: null,
+  };
+  const accord = operation("second", "messagerie/create_draft", args);
+  const recu = {
+    ...accord,
+    action: { ...accord.action, linksToDocs: true },
+    result: { draftSaved: true },
+  };
+  await updateInbox([recu, refus]);
+  const view = draw([
+    piece,
+    ...appel(refus, "Brouillon enregistré", args),
+    ...appel(recu, "ok", args),
+  ]);
+  await settleReactWork();
+  const titre = await view.findByText(/Bilan des actions/);
+  fireEvent.click(titre);
+  const panneau = titre.closest("details")!;
+  const boutons = within(panneau).getAllByRole("button");
+  expect(boutons.map((b) => b.textContent)).toEqual([
+    "Messagerie · Brouillon refusé",
+    "Messagerie · Brouillon enregistré",
+  ]);
+  expect(panneau.textContent).toContain(
+    "Cette étape n’a envoyé aucun courriel.",
+  );
+  expect(panneau.textContent).not.toMatch(/@|Contenu réservé|draftSaved/);
+  const user = userEvent.setup({ document });
+  for (const [index, id] of [refus.id, recu.id].entries()) {
+    boutons[index]!.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("data-action-card")).toBe(id),
+    );
+  }
+  expect(document.activeElement?.textContent).toContain(
+    "Accès Docs non vérifié",
+  );
+  expect(lectures).toEqual([]);
+  expect(decisions).toEqual([]);
+});
+
+test("#1309, le bilan Microsoft 365 exige le reçu privé même si le fil annonce un succès", async () => {
+  setLocale("en");
+  const accord = operation("outlook", "microsoft-365/create_draft");
+  await updateInbox([
+    { ...accord, status: "approved", consumedAt: null, result: null },
+  ]);
+  const view = draw([piece, ...appel(accord, '{"draftSaved":true}')]);
+  await settleReactWork();
+  const titre = await view.findByText(/Action summary/);
+  fireEvent.click(titre);
+  const bilan = within(titre.closest("details")!);
+  expect(bilan.getByRole("button").textContent).toBe(
+    "Microsoft 365 · Draft · Awaiting result",
+  );
+  await updateInbox([accord]);
+  expect(bilan.getByRole("button").textContent).toBe(
+    "Microsoft 365 · Check draft",
+  );
+  await updateInbox([{ ...accord, result: { draftSaved: true } }]);
+  expect(bilan.getByRole("button").textContent).toBe(
+    "Microsoft 365 · Draft saved",
+  );
+  expect(bilan.getByText("No email was sent in this step.")).toBeTruthy();
+  await updateInbox([]);
+  expect(view.queryByText(/Action summary/)).toBeNull();
 });

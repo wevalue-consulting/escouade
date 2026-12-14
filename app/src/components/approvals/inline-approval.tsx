@@ -185,6 +185,13 @@ export const ApprovalScopeContext = createContext<ApprovalScope | undefined>(
   undefined,
 );
 
+export function draftRef(name: string) {
+  if (name === "mcp__messagerie__create_draft")
+    return "messagerie/create_draft";
+  if (name === "mcp__microsoft-365__create_draft")
+    return "microsoft-365/create_draft";
+}
+
 function forCall(
   requests: readonly ApprovalRequest[],
   scope: ApprovalScope | undefined,
@@ -213,31 +220,12 @@ function forCall(
     matches[0].action.toolRef === suite
   )
     return matches[0];
-  // #1151. Seule la boîte privée peut confirmer le lien et l'enregistrement
-  // du brouillon. Ne pas chercher de lien dans le texte de la conversation.
-  const draft = matches.length === 1 ? matches[0] : undefined;
-  if (draft?.status === "completed" && isMailDraft(draft.action.toolRef)) {
-    const { action, decision, result } = draft;
-    return action.linksToDocs === true &&
-      action.effect === "write" &&
-      action.toolRef === `${action.scope}/create_draft` &&
-      name === `mcp__${action.scope}__create_draft` &&
-      draft.consumedAt &&
-      (decision === "allow_once" ||
-        decision === "allow_always" ||
-        decision === "allow_conversation") &&
-      result &&
-      result.error === undefined
-      ? draft
-      : undefined;
-  }
-  if (name === SEND_MAIL_TOOL || name === "mcp__messagerie__create_draft")
+  const mail = name === SEND_MAIL_TOOL ? SEND_MAIL : draftRef(name);
+  if (mail)
     return matches.length === 1 &&
-      matches[0]?.action.toolRef ===
-        (name === SEND_MAIL_TOOL ? SEND_MAIL : "messagerie/create_draft") &&
-      matches[0].action.scope === "messagerie" &&
-      matches[0].action.effect === "write" &&
-      (name === SEND_MAIL_TOOL || matches[0].status === "pending")
+      matches[0]?.action.toolRef === mail &&
+      matches[0].action.scope === mail.split("/")[0] &&
+      matches[0].action.effect === "write"
       ? matches[0]
       : undefined;
   if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
@@ -257,7 +245,7 @@ function forCall(
     matches.some(
       ({ action }) =>
         action.toolRef === SEND_MAIL ||
-        action.toolRef === "messagerie/create_draft" ||
+        isMailDraft(action.toolRef) ||
         action.toolRef === MICROSOFT_EVENT ||
         action.toolRef === GRIST_UPDATE ||
         action.toolRef === GRIST_ADD,
@@ -268,11 +256,80 @@ function forCall(
   return pending.length === 1 ? pending[0] : undefined;
 }
 
-function DraftDocsReminder() {
+// #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
+// ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
+export function draftReceipt(request: ApprovalRequest): {
+  outcome: "pending" | "awaiting" | "declined" | "saved" | "uncertain";
+  label: string;
+  detail?: string;
+  docsWarning?: boolean;
+} {
+  const { status, decision, consumedAt, result } = request;
+  if (status === "pending" && !decision && !consumedAt && !result)
+    return {
+      outcome: "pending",
+      label: t("En attente de validation", "Awaiting approval"),
+    };
+  if (
+    decision === "deny" &&
+    !consumedAt &&
+    !result?.draftSaved &&
+    (status === "denied" || status === "completed")
+  )
+    return {
+      outcome: "declined",
+      label: t("Brouillon refusé", "Draft declined"),
+    };
+  const allowed =
+    decision === "allow_once" ||
+    decision === "allow_always" ||
+    decision === "allow_conversation";
+  if (allowed && (status === "approved" || status === "consumed") && !result)
+    return {
+      outcome: "awaiting",
+      label: t("En attente du résultat", "Awaiting result"),
+    };
+  // #1151. Une ancienne carte peut conserver le rappel du lien sans reçu.
+  const completed =
+    allowed &&
+    status === "completed" &&
+    !!consumedAt &&
+    !!result &&
+    result.error === undefined;
+  const docsWarning = completed && request.action.linksToDocs === true;
+  if (completed && result.draftSaved === true)
+    return {
+      outcome: "saved",
+      label: t("Brouillon enregistré", "Draft saved"),
+      detail: t(
+        "Cette étape n’a envoyé aucun courriel.",
+        "No email was sent in this step.",
+      ),
+      docsWarning,
+    };
+  return {
+    outcome: "uncertain",
+    label: t("Brouillon à vérifier", "Check draft"),
+    detail: t(
+      "Consultez le dossier Brouillons avant de réessayer.",
+      "Check your Drafts folder before trying again.",
+    ),
+    docsWarning,
+  };
+}
+
+function DraftReview({ request }: { request: ApprovalRequest }) {
+  const { label, detail, docsWarning } = draftReceipt(request);
   return (
-    <p role="note" className="my-1.5 text-sm font-medium">
-      {docsAccessWarning()}
-    </p>
+    <div className="my-1.5 space-y-1 text-sm">
+      <p className="font-medium">{label}</p>
+      {detail ? <p>{detail}</p> : null}
+      {docsWarning ? (
+        <p role="note" className="font-medium">
+          {docsAccessWarning()}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -1008,6 +1065,8 @@ export function InlineApproval({
       {pending ? null : request?.action.toolRef === SEND_MAIL &&
         !inbox.isError ? (
         <MailReview request={request} />
+      ) : request && isMailDraft(request.action.toolRef) && !inbox.isError ? (
+        <DraftReview request={request} />
       ) : request?.action.toolRef === GRIST_UPDATE ||
         request?.action.toolRef === GRIST_ADD ? (
         <GristReview key={request.id} request={request} />
@@ -1022,11 +1081,6 @@ export function InlineApproval({
       )}
       {request && !inbox.isError && reviewedEvent(request) ? (
         <EventReview key={request.id} request={request} />
-      ) : null}
-      {request?.status === "completed" &&
-      !inbox.isError &&
-      isMailDraft(request.action.toolRef) ? (
-        <DraftDocsReminder />
       ) : null}
     </>
   );
@@ -1060,7 +1114,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * The pending approvals for a group of tool calls, for a transcript that draws those calls itself
  * rather than through each tool's renderer: the browser-activity group folds every click and field
  * into one collapsed line, so a card inside a step would never be seen. Drawn beside the group,
- * outside the fold, one card per waiting call. A completed Outlook proposal can be reread here too.
+ * outside the fold, one card per waiting call. Draft and Outlook event receipts remain visible too.
  */
 export function PendingApprovals({
   toolCallIds,
@@ -1073,13 +1127,19 @@ export function PendingApprovals({
   const cards = toolCallIds.flatMap((id) => {
     const request = forCall(inbox.data?.requests ?? [], scope, id);
     if (!request) return [];
-    if (
-      active &&
-      !inbox.isError &&
-      request.status === "completed" &&
-      isMailDraft(request.action.toolRef)
-    )
-      return [<DraftDocsReminder key={request.id} />];
+    if (isMailDraft(request.action.toolRef)) {
+      const pending = request.status === "pending";
+      if (!active || (!pending && inbox.isError)) return [];
+      return [
+        <div key={request.id} data-action-card={id}>
+          {pending ? (
+            <InlineApproval toolCallId={id} fallback={null} />
+          ) : (
+            <DraftReview request={request} />
+          )}
+        </div>,
+      ];
+    }
     if (
       request.action.toolRef === MICROSOFT_EVENT &&
       (request.status === "pending" ||

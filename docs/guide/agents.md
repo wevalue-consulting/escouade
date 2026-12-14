@@ -958,9 +958,16 @@ Le refus concerne ici uniquement la création dans l'agenda. Si le serveur a
 accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de doute
 sur une opération, consultez directement l'application concernée.
 
-Le bilan regroupe les créations dans Docs, les envois directs par Messagerie et
-les créations dans l'agenda Microsoft après une transcription SRT ou VTT. Il couvre
-les opérations visibles rattachées à vos validations disponibles. Plusieurs réunions
+Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
+dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
+dans votre dossier **Brouillons** sans l’envoyer. Vérifiez le contenu, les adresses
+et, dans Docs, les droits de lecture des destinataires avant tout envoi. Si vous voyez
+**Brouillon à vérifier**, consultez ce dossier avant de renouveler la demande.
+
+Après une transcription SRT ou VTT, le bilan regroupe les créations dans Docs,
+les brouillons de courriel, les envois directs par Messagerie et les créations
+dans l’agenda Microsoft. Il couvre les opérations visibles rattachées à vos
+validations disponibles. Plusieurs réunions
 peuvent figurer dans le même sujet. Une action absente du bilan a pu avoir lieu.
 
 ### Nora, secrétaire de séance dans une collectivité
