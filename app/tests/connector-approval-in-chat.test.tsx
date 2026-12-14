@@ -2367,6 +2367,99 @@ const recu = [
   "</untrusted_data>",
 ].join("\n");
 
+const parentDocs = `http://localhost:8071/docs/${documentId}/`;
+const propositionDocs = {
+  parentId: documentId,
+  parentTitle: "Réunions du littoral",
+  parentAccess: "Visible de toute personne qui a le lien.",
+  title: "Compte rendu du comité",
+  content: `${"Ordre du jour.\n".repeat(150)}Transmettre <b>tout</b> à Zoé.`,
+};
+
+async function comparerDocs(args: object, suiteDestinationUrl?: string) {
+  setLocale("fr");
+  const { id, createdAt, action } = creationDocs;
+  await updateInbox([
+    {
+      id,
+      createdAt,
+      status: "pending",
+      action: { ...action, args, suiteDestinationUrl },
+    },
+  ]);
+  return draw([
+    piece,
+    ...appel(creationDocs, undefined, {
+      parentId: archives,
+      title: "Titre non vérifié",
+      content: "Texte non vérifié",
+    }),
+  ]);
+}
+
+test("#1297, relire au clavier le dépôt Docs entier et le comparer sans donner son accord", async () => {
+  const view = await comparerDocs(propositionDocs, parentDocs);
+  const card = within(
+    await view.findByRole("region", { name: "En attente de votre validation" }),
+  );
+  const bouton = await card.findByRole("button", {
+    name: "Comparer avec littoral.vtt",
+  });
+  const lien = card.getByRole("link", { name: /Ouvrir le document parent/ });
+  expect(lien.getAttribute("href")).toBe(parentDocs);
+  expect(card.getByText(/Faites défiler le texte/)).toBeTruthy();
+  expect(lectures).toEqual([]);
+  const user = userEvent.setup({ document });
+  bouton.focus();
+  await user.keyboard("{Enter}");
+  const lecteur = within(await view.findByRole("dialog"));
+  const documentPropose = lecteur.getByRole("region", {
+    name: "Document à créer dans Docs",
+  });
+  expect(documentPropose.tabIndex).toBe(0);
+  for (const valeur of Object.values(propositionDocs))
+    expect(documentPropose.textContent).toContain(valeur);
+  expect(documentPropose.textContent).not.toContain("non vérifié");
+  expect(documentPropose.querySelector("b")).toBeNull();
+  await lecteur.findByText(/réservé à Idriss et à Paul/);
+  await user.type(lecteur.getByLabelText("Début du passage"), "01:36{Enter}");
+  await lecteur.findByText(/réservé à Idriss et à Paul/);
+  expect(documentPropose.isConnected).toBe(true);
+  expect(lectures).toEqual(Array(2).fill(`GET ${attachmentUrl(littoral)}`));
+  await updateInbox([]);
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(decisions).toEqual([]);
+});
+
+for (const [cas, args, destination] of [
+  ["sans lien vérifié", propositionDocs, undefined],
+  [
+    "avec un lien vers un autre parent",
+    { ...propositionDocs, parentId: archives },
+    parentDocs,
+  ],
+  ["sans parent", { title: "Comité", content: "Bilan" }, undefined],
+  [
+    "sans accès renseigné",
+    { ...propositionDocs, parentAccess: "" },
+    parentDocs,
+  ],
+  ["sans contenu", { ...propositionDocs, content: " " }, parentDocs],
+  ["avec un champ inconnu", { ...propositionDocs, partage: true }, parentDocs],
+] as const) {
+  test(`#1297, le dépôt Docs ${cas} ne propose aucune comparaison`, async () => {
+    const view = await comparerDocs(args, destination);
+    await view.findByRole("region", { name: "En attente de votre validation" });
+    await view.findByRole("button", {
+      name: "Relire la transcription littoral.vtt",
+    });
+    await settleReactWork();
+    expect(view.queryByRole("button", { name: /^Comparer avec/ })).toBeNull();
+    expect(lectures).toEqual([]);
+    expect(decisions).toEqual([]);
+  });
+}
+
 test("#1052, un seul bilan du fil et retour au clavier sans relancer les actions", async () => {
   setLocale("fr");
   const to = ["idriss@example.test"];
