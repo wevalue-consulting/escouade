@@ -17,7 +17,9 @@ import { join } from "node:path";
  *
  * Escouade (#1371) : la file de fusion joue ce workflow (`merge_group`) et n'attend que ces deux
  * checks. `tests` attend donc tous les autres jobs, et une étape échoue si l'un d'eux n'a pas réussi ;
- * elle n'accepte un job sauté que sur une PR.
+ * elle n'accepte un job sauté que sur une PR. Ces autres jobs ne sont sautés que sur une PR
+ * (décision D13) : leur seule condition est `github.event_name != 'pull_request'`, pour qu'ils
+ * tournent dans la file, sur main, la nuit et à la demande.
  */
 
 const CONTROLES = "contrôles (format, lint, types, migrations, chart, build)";
@@ -79,6 +81,19 @@ describe("ci.yml produit les checks qu'exige le ruleset de main", () => {
       'select(.value.result != "skipped" or $evenement != "pull_request")',
     );
     expect(etape?.run).toContain("exit 1");
+  });
+
+  test("les autres jobs ne sont sautés que sur une PR, et tournent partout ailleurs", () => {
+    const autres = Object.keys(ci.jobs).filter(
+      (id) => !["checks", "suite", "tests"].includes(id),
+    );
+    expect(autres.length).toBeGreaterThan(0);
+    for (const id of autres) {
+      expect({
+        id,
+        si: String(ci.jobs[id]?.if).replace(/\s/g, ""),
+      }).toEqual({ id, si: "github.event_name!='pull_request'" });
+    }
   });
 
   test("chacun des deux noms exigés est porté par un seul job", () => {

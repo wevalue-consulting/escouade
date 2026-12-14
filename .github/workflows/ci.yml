@@ -1,7 +1,7 @@
 name: CI
 
 # CI d'Escouade, élaguée de celle d'OpenBot le 03/12/2026. Le dépôt est public depuis le 05/12/2026 :
-# les minutes des runners standard ne coûtent rien, et tout tourne à chaque passage (#218).
+# les minutes des runners standard ne coûtent rien.
 #
 # Un passage à chaque push d'une PR, à chaque entrée dans la file de fusion (`merge_group`, #1371), à
 # chaque push sur main, la nuit du lundi au vendredi et avec `workflow_dispatch`. Ses jobs tournent en
@@ -13,6 +13,14 @@ name: CI
 # - l'image de l'ordinateur des Bots, construite et démarrée sans être publiée, et le banc Docker du
 #   superviseur (#392, #406).
 #
+# Le minimum sur la PR, tout sur l'arbre qui entre dans main (décision D13, #1371). Sur une PR, seuls
+# `contrôles`, la suite en cinq parts et `tests` tournent. Les autres jobs portent
+# `if: github.event_name != 'pull_request'` : ils sont sautés sur une PR, et tournent dans la file de
+# fusion, sur l'arbre exact qui entrera dans main, puis sur main, la nuit et avec `workflow_dispatch`.
+# `gh workflow run ci.yml --ref <branche>` les lance sur une branche avant son entrée dans la file.
+# Une casse de l'image, du navigateur réel ou d'un banc Docker ne se voit donc plus qu'à l'entrée dans
+# la file, qui sort alors la PR. Jusqu'à #1371, tout tournait à chaque passage (#218).
+#
 # `main` est protégé par un ruleset qui exige deux checks de ce workflow : `contrôles (format, lint,
 # types, migrations, chart, build)` et `tests`. Toute PR les produit, même celle qui ne touche que
 # `docs/` : aucun filtre de chemins, ni sur le workflow ni sur ces deux jobs. Renommer l'un d'eux
@@ -21,7 +29,8 @@ name: CI
 #
 # La file de fusion n'attend que ces deux checks exigés. C'est pourquoi `tests` attend aussi tous les
 # autres jobs du passage, et échoue si l'un d'eux n'a pas réussi : un groupe de la file où l'image, un
-# navigateur ou un banc Docker casse n'entre pas dans main (#1371).
+# navigateur ou un banc Docker casse n'entre pas dans main (#1371). Il ne les accepte sautés que sur
+# une PR, le seul événement où leur condition les saute.
 #
 # Aucun job macOS ni Windows, aucun runner « larger », pas de desktop, de signature, de publication ni
 # de mise à jour amont (l'amont OpenBot est fermé depuis la v1.1.0).
@@ -339,6 +348,7 @@ jobs:
   # `OPENBOT_HEADED_BROWSER`) : un fichier déplacé sans elles passerait au vert sans rien vérifier.
   browser-bots:
     name: navigateur réel (ordinateur des Bots, navigateurs des Bots)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -368,6 +378,7 @@ jobs:
 
   browser-person:
     name: navigateur réel (ordinateur des Bots, navigateur d'une personne et fenêtre)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -415,6 +426,7 @@ jobs:
 
   browser-app:
     name: navigateur réel (app)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -452,6 +464,7 @@ jobs:
   # d'un passage, et un cache écrit depuis elles ne servirait qu'à elles (#1371).
   image:
     name: image
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -718,6 +731,7 @@ jobs:
   # sous 1001:1001, avec le profil seccomp par défaut de Docker et aucune capacité ajoutée.
   server-image:
     name: image du serveur (construite, non publiée)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -748,6 +762,7 @@ jobs:
   # tout-en-un, qui démarre l'ordinateur autrement.
   computer-image:
     name: image de l'ordinateur (construite, non publiée)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -843,6 +858,7 @@ jobs:
   # appel MCP sans clé. Rien n'en sort.
   judilibre-image:
     name: image du serveur Judilibre (construite, non publiée)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -885,6 +901,7 @@ jobs:
   # vérifié leur label, et n'écrit `cleanup: complete`, que son test exige, qu'une fois cela fait.
   supervisor-docker:
     name: superviseur (banc Docker)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -946,6 +963,7 @@ jobs:
   # Depuis la racine : ses préchargements veulent l'installation de la racine.
   sortie-docker:
     name: sortie réseau des ordinateurs (banc Docker)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
