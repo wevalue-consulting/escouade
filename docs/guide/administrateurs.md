@@ -3879,11 +3879,23 @@ pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation
 il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
 jusqu’au bout et suspendez le dépôt au moindre doute.
 
-**Après une interruption.** Si Escouade a enregistré le reçu du dépôt, la reprise du même appel
-peut le retrouver sans renvoyer le fichier. Au premier niveau, Escouade vérifie le droit du
-collègue IA et la connexion de la personne dans Escouade, sans interroger Fichiers. Le reçu
-atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible. Si l’issue du
-dépôt reste inconnue, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande.
+**Après une interruption.** Un dépôt validé n'est jamais refait après une interruption.
+
+- **Le serveur redémarre pendant le dépôt, ou pendant le tour qui le suit.** La reprise est dite
+  coupée (#1085) : ni le dépôt ni le tour ne sont refaits. Le collègue IA écrit dans la
+  conversation qu'il a été interrompu et qu'une partie peut déjà être faite. Si Escouade avait
+  enregistré le reçu, il reste le résultat de la demande. Sinon, la demande porte la raison de la
+  coupure, et le fichier peut tout de même être dans Fichiers.
+- **Seul le tour qui suit le dépôt a échoué.** La reprise est réessayée, au besoin par un autre
+  processus. Elle rend le reçu enregistré sans renvoyer le fichier. Si la base n'a pas pu
+  enregistrer le reçu après le dépôt, elle dit que l'issue est inconnue, sans relancer le dépôt.
+- **Le même appel est rejoué.** Il retrouve le reçu enregistré sans renvoyer le fichier. Au premier
+  niveau, Escouade vérifie le droit du collègue IA et la connexion de la personne dans Escouade,
+  sans interroger Fichiers : si l'un des deux a été retiré, le reçu n'est pas rendu. Le reçu
+  atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible.
+
+Dans tous ces cas, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande. Au
+premier niveau, Fichiers accepte deux fichiers du même nom : un second dépôt créerait une copie.
 
 **Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
 l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le
