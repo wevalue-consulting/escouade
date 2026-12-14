@@ -19,6 +19,10 @@
  *
  * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
  *
+ * Escouade (#1346) : le paquet par défaut ne livre plus Chef d'équipe. Deux mutants de plus tiennent
+ * qu'un collègue sorti du paquet n'est ni mis de côté ni supprimé au redéploiement
+ * (`tenant-package-equipe-sync.test.ts`, « un collègue qui sort du paquet »).
+ *
  * Sur le modèle de `mutants-identite.ts`.
  */
 import { jouerLesMutants } from "./support/mutants";
@@ -26,9 +30,12 @@ import { jouerLesMutants } from "./support/mutants";
 const RULES = "server/tests/chef-equipe-marqueur.test.ts";
 const SYNC = "server/tests/chef-equipe-marqueur-sync.test.ts";
 const SCREEN = "app/tests/chef-equipe-ecran.test.tsx";
+const PACKAGE_SYNC = "server/tests/tenant-package-equipe-sync.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([SYNC]);
+const NEEDS_DATABASE = new Set([SYNC, PACKAGE_SYNC]);
+
+const TENANT_PACKAGE = "server/src/tenant-package.ts";
 
 const DROITS_DU_PAQUET = "server/src/agents/droits-du-paquet.ts";
 const ROUTES = "server/src/agents/routes.ts";
@@ -37,7 +44,7 @@ const PANEL = "app/src/components/agents/handoff-panel.tsx";
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "paquet" | "écran";
+  group: "paquet" | "sortie du paquet" | "écran";
   file: string;
   from: string;
   to: string;
@@ -78,6 +85,26 @@ const MUTANTS: Mutant[] = [
     from: "                packageBotGrants: (agentId) =>\n                  pluginStore.packageBotGrants(agentId),\n",
     to: "                packageBotGrants: async () => [],\n",
     suites: [SYNC],
+  },
+  /*
+   * Un collègue que le paquet ne déclare plus (#1346) : sa ligne, sa fiche et ses sujets restent.
+   * Seul un collègue distant laissé sans adresse est mis de côté (`omittedAgentIds`).
+   */
+  {
+    name: "un collègue sorti du paquet est mis de côté au redéploiement",
+    group: "sortie du paquet",
+    file: TENANT_PACKAGE,
+    from: "    if (omittedAgentIds.length > 0) {\n      const now = new Date();\n      await transaction\n        .update(agentProfiles)\n        .set({ deletedAt: now, updatedAt: now })\n        .where(\n          and(\n            isNull(agentProfiles.ownerUserId),\n            isNull(agentProfiles.deletedAt),\n            inArray(\n              agentProfiles.agentId,\n              transaction\n                .select({ id: agentTable.id })\n                .from(agentTable)\n                .where(\n                  and(\n                    eq(agentTable.packageId, deploymentPackage.id),\n                    inArray(agentTable.id, omittedAgentIds),\n",
+    to: "    if (true) {\n      const now = new Date();\n      await transaction\n        .update(agentProfiles)\n        .set({ deletedAt: now, updatedAt: now })\n        .where(\n          and(\n            isNull(agentProfiles.ownerUserId),\n            isNull(agentProfiles.deletedAt),\n            inArray(\n              agentProfiles.agentId,\n              transaction\n                .select({ id: agentTable.id })\n                .from(agentTable)\n                .where(\n                  and(\n                    eq(agentTable.packageId, deploymentPackage.id),\n                    notInArray(agentTable.id, agents.map(({ id }) => id)),\n",
+    suites: [PACKAGE_SYNC],
+  },
+  {
+    name: "un collègue sorti du paquet est supprimé au redéploiement, avec ses droits et sa fiche",
+    group: "sortie du paquet",
+    file: TENANT_PACKAGE,
+    from: "    for (const agent of agents) {\n      const updatedAt = new Date();\n      /*\n",
+    to: "    await transaction\n      .delete(agentTable)\n      .where(\n        and(\n          eq(agentTable.packageId, deploymentPackage.id),\n          notInArray(agentTable.id, agents.map(({ id }) => id)),\n        ),\n      );\n    for (const agent of agents) {\n      const updatedAt = new Date();\n      /*\n",
+    suites: [PACKAGE_SYNC],
   },
   /*
    * Ce que la page montre. Escouade (spec 16, #563) : le marqueur n'est plus à l'écran, ses mutants
