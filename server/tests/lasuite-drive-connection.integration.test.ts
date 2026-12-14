@@ -6,6 +6,7 @@ import {
   notDoneOnRecheck,
   OUTCOME_UNKNOWN,
 } from "@openbot/shared/approval-outcomes";
+import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
@@ -48,7 +49,11 @@ import {
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
-import { vendorAnswer } from "../src/plugins/tools";
+import {
+  grantedTools,
+  REFUSAL_MARKER,
+  vendorAnswer,
+} from "../src/plugins/tools";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -81,7 +86,9 @@ const suite = randomUUID().slice(0, 8);
 const botId = `drive_bot_${suite}`;
 const aliceId = `drive_alice_${suite}`;
 const brunoId = `drive_bruno_${suite}`;
-const people = [aliceId, brunoId];
+/** #1418 : une personne dont la session hors ligne expire chez le fournisseur d'identité. */
+const emileId = `drive_emile_${suite}`;
+const people = [aliceId, brunoId, emileId];
 const CLIENT = {
   clientId: `escouade-${suite}`,
   clientSecret: `secret-${suite}`,
@@ -357,6 +364,7 @@ afterAll(async () => {
   const mine = [
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
+    ...(await vaultRowsOf(emileId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -1445,13 +1453,24 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
         const close = await approvals.get(aliceId, accord.id);
         expect(close.status).toBe("completed");
         expect(close.consumedAt).toBeFalsy();
-        expect(close.result?.error).toStartWith("Not done: ");
-        expect(close.result?.error).toContain(
-          retrait === "droit"
-            ? "has not been given the tool lasuite-drive/upload_file"
-            : "Your Fichiers access was withdrawn",
-        );
-        expect(close.result?.content).toBe(close.result?.error);
+        if (retrait === "droit") {
+          expect(close.result?.error).toStartWith("Not done: ");
+          expect(close.result?.error).toContain(
+            "has not been given the tool lasuite-drive/upload_file",
+          );
+          expect(close.result?.content).toBe(close.result?.error);
+        } else {
+          // #1418 : la connexion retirée garde sa carte « Connecter », comme un appel direct refusé.
+          expect(readConnectPrompt(close.result?.error)?.serverId).toBe(
+            serverId,
+          );
+          expect(close.result?.error).toContain(
+            "Your Fichiers access was withdrawn",
+          );
+          expect(close.result?.content).toBe(
+            `${REFUSAL_MARKER} ${close.result?.error}`,
+          );
+        }
         // Ni lecture, ni jeton, ni envoi : le refus vient d'Escouade, avant Fichiers.
         expect(fake.requests).toHaveLength(avant);
         expect(fake.tokenRequests).toHaveLength(jetons);
@@ -2141,5 +2160,232 @@ describe("un dépôt à la racine repris par un processus neuf (#1085)", () => {
       "cut off",
     );
     expect(deposes(args.filename)).toHaveLength(1);
+  });
+});
+
+/*
+ * #1418 : la session hors ligne d'Émile expire chez le fournisseur d'identité, comme elle expire
+ * d'elle-même dans Keycloak. Chaque appel échange le jeton de rafraîchissement : l'échange répond
+ * `invalid_grant`, la connexion est révoquée dans le coffre, rien n'est lu ni déposé, et la personne
+ * reçoit la carte « Reconnecter ». La reprise d'un dépôt validé passe par l'exécuteur de production.
+ */
+describe("#1418 : un accès Fichiers expiré chez le fournisseur d'identité", () => {
+  const EMILE_FILE = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
+  const EMILE_FOLDER = "eeeeeeee-2222-4222-8222-eeeeeeeeeeee";
+  const EMILE_SECRET = "Ordre du jour : arbitrage budgétaire du comité.";
+  const RETIRE =
+    "Your Fichiers access was withdrawn at the vendor, so this was not done. Reconnect it and ask again.";
+  const RELEVE = {
+    filename: "releve-comite.txt",
+    content: "Relevé du comité de décembre.",
+    folderId: EMILE_FOLDER,
+  };
+
+  const connecterEmile = () =>
+    store.recordConnection({
+      serverId,
+      userId: emileId,
+      refreshToken: fake.issueRefreshToken("emile"),
+      scope: "openid offline_access",
+    });
+  const dansLeDossier = () =>
+    [...fake.items.values()].filter((item) => item.parentId === EMILE_FOLDER);
+
+  /** Le refus que lit le collègue IA : la marque du refus, puis la carte « Reconnecter ». */
+  function carteDe(said: string) {
+    expect(said).toStartWith(`${REFUSAL_MARKER} [connect-app]`);
+    expect(said).toContain(RETIRE);
+    return readConnectPrompt(said.slice(REFUSAL_MARKER.length).trim());
+  }
+
+  /** La connexion qu'Émile avait est révoquée dans le coffre, sans autre ligne active. */
+  async function revoqueeDansLeCoffre() {
+    const rows = await vaultRowsOf(emileId);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((row) => !row.revokedAt)).toEqual([]);
+  }
+
+  beforeAll(async () => {
+    fake.items.set(EMILE_FILE, {
+      id: EMILE_FILE,
+      title: "comite-decembre.md",
+      type: "file",
+      content: `# Comité\n\n${EMILE_SECRET}`,
+      mimetype: "text/markdown",
+      readers: ["emile"],
+      editors: ["emile"],
+    });
+    fake.items.set(EMILE_FOLDER, {
+      id: EMILE_FOLDER,
+      title: "Comité",
+      type: "folder",
+      readers: ["emile"],
+      editors: ["emile"],
+    });
+    await connecterEmile();
+  });
+
+  afterAll(() => {
+    for (const item of dansLeDossier()) fake.items.delete(item.id);
+    fake.items.delete(EMILE_FILE);
+    fake.items.delete(EMILE_FOLDER);
+  });
+
+  test("une lecture : rien n'est lu, la connexion est révoquée, la carte « Reconnecter » ; reconnecté, la lecture aboutit une fois", async () => {
+    const lire = async () => {
+      // Un tour neuf, comme la personne qui redemande.
+      const outil = (
+        await grantedTools({ store, botId, actorId: emileId })
+      ).find((granted) => granted.ref === `${serverId}/read_file`);
+      if (!outil) throw new Error("read_file absent");
+      return outil.execute({ fileId: EMILE_FILE });
+    };
+    const avant = {
+      drive: fake.requests.length,
+      idp: fake.tokenRequests.length,
+      stockage: fake.storageRequests.length,
+    };
+    fake.expireRefreshTokensOf("emile");
+
+    const said = await lire();
+    expect(carteDe(said)).toMatchObject({
+      serverId,
+      title: "Fichiers",
+      agentId: botId,
+      reason: "reconnect",
+    });
+    expect(said).not.toContain(EMILE_SECRET);
+    // Un seul échange, refusé ; aucune requête à Fichiers ni au stockage.
+    expect(fake.tokenRequests.length).toBe(avant.idp + 1);
+    expect(fake.requests.length).toBe(avant.drive);
+    expect(fake.storageRequests.length).toBe(avant.stockage);
+    await revoqueeDansLeCoffre();
+
+    // Reconnecté, la même lecture aboutit, une seule fois : l'élément, puis son contenu.
+    await connecterEmile();
+    const relu = await lire();
+    expect(relu).toContain(EMILE_SECRET);
+    expect(
+      fake.requests
+        .slice(avant.drive)
+        .map(({ method, path, owner }) => ({ method, path, owner })),
+    ).toEqual([
+      {
+        method: "GET",
+        path: `/external_api/v1.0/items/${EMILE_FILE}/`,
+        owner: "emile",
+      },
+      {
+        method: "GET",
+        path: `/media/item/${EMILE_FILE}/comite-decembre.md`,
+        owner: "emile",
+      },
+    ]);
+  });
+
+  test("un dépôt validé : expiré avant la vérification ou entre la vérification et l'envoi, rien n'est déposé et la conversation reçoit la carte ; reconnecté, la même demande dépose un seul fichier", async () => {
+    const threadId = `drive-${suite}-${randomUUID()}`;
+    const anciennes: ApprovalContinuation[] = [];
+    for (const moment of ["avant la vérification", "avant l'envoi"] as const) {
+      const continuation = inConversation("upload_file", RELEVE, threadId);
+      anciennes.push(continuation);
+      const { error } = await settled(callIn(emileId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const request = (await approvals.list(emileId)).find(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!request) throw new Error(`Carte attendue (${moment}).`);
+      expect(
+        (await service.decide(emileId, request.id, "allow_once")).status,
+      ).toBe("approved");
+      validees.push(request.id);
+
+      const avant = {
+        drive: fake.requests.length,
+        idp: fake.tokenRequests.length,
+        stockage: fake.storageRequests.length,
+      };
+      if (moment === "avant la vérification")
+        fake.expireRefreshTokensOf("emile");
+      const answers: { content: string; error?: string }[] = [];
+      await service.resume(emileId, request.id, {
+        validate: async (action) => {
+          const checked = await service.validateReentry(action, () =>
+            executeApproved(action),
+          );
+          if (moment === "avant l'envoi") fake.expireRefreshTokensOf("emile");
+          return checked;
+        },
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          answers.push(result);
+        },
+      });
+
+      // Ce que la conversation reprend : le refus et sa carte, comme pour un appel direct.
+      expect(answers).toHaveLength(1);
+      const [answer] = answers;
+      expect(carteDe(answer?.content ?? "")).toMatchObject({
+        serverId,
+        title: "Fichiers",
+        agentId: botId,
+        reason: "reconnect",
+      });
+      const close = await approvals.get(emileId, request.id);
+      expect(close.status).toBe("completed");
+      expect(close.result?.error).toBe(
+        answer?.content.slice(REFUSAL_MARKER.length).trim(),
+      );
+      // Rien de déposé, rien de réservé, rien au stockage. Avant la vérification, aucune lecture
+      // non plus ; avant l'envoi, seule la vérification a lu, avec le jeton encore valide.
+      expect(dansLeDossier()).toEqual([]);
+      expect(fake.storageRequests.length).toBe(avant.stockage);
+      expect(
+        fake.requests.slice(avant.drive).filter((r) => r.method !== "GET"),
+      ).toEqual([]);
+      if (moment === "avant la vérification") {
+        expect(close.consumedAt).toBeFalsy();
+        expect(fake.requests.length).toBe(avant.drive);
+        expect(fake.tokenRequests.length).toBe(avant.idp + 1);
+      } else {
+        expect(close.consumedAt).toBeTruthy();
+        expect(fake.tokenRequests.length).toBe(avant.idp + 2);
+      }
+      await revoqueeDansLeCoffre();
+      await connecterEmile();
+    }
+
+    // Reconnecté, les anciennes demandes rejouées ne déposent rien : chacune rend son refus, carte
+    // comprise, sans redemander la personne.
+    for (const ancienne of anciennes) {
+      const rejeu = await settled(callIn(emileId, ancienne));
+      expect(rejeu.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect(readConnectPrompt((rejeu.error as Error).message)?.reason).toBe(
+        "reconnect",
+      );
+    }
+    expect(dansLeDossier()).toEqual([]);
+
+    // La même demande, faite de nouveau, passe par une carte neuve et dépose un seul fichier, sous
+    // son nom : rien n'avait été déposé, il n'y a pas d'homonyme.
+    const stockage = fake.storageRequests.length;
+    const nouvelle = inConversation("upload_file", RELEVE, threadId);
+    const { error } = await settled(callIn(emileId, nouvelle));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const request = await approveOnce(
+      emileId,
+      nouvelle.toolCallId,
+      executeApproved,
+    );
+    expect(
+      dansLeDossier().map(({ title, uploadState }) => ({ title, uploadState })),
+    ).toEqual([{ title: RELEVE.filename, uploadState: "ready" }]);
+    expect(
+      new TextDecoder().decode(dansLeDossier()[0]?.content as Uint8Array),
+    ).toBe(RELEVE.content);
+    expect(fake.storageRequests.length).toBe(stockage + 1);
+    expect((await approvals.get(emileId, request.id)).result?.error).toBe(
+      undefined,
+    );
   });
 });

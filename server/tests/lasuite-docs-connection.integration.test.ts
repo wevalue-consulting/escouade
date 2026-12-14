@@ -2,11 +2,14 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalContinuation,
   ApprovalRefusedError,
   approvalPreview,
@@ -45,6 +48,11 @@ import {
   createServerPluginStore,
   PluginRefusedError,
 } from "../src/plugins/store";
+import {
+  grantedTools,
+  REFUSAL_MARKER,
+  vendorAnswer,
+} from "../src/plugins/tools";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
@@ -81,7 +89,9 @@ const brunoId = `docs_bruno_${suite}`;
 /** Une personne dont le jeton de rafraîchissement n'est plus admis par le fournisseur d'identité. */
 const denisId = `docs_denis_${suite}`;
 const caroleId = `docs_carole_${suite}`;
-const people = [aliceId, brunoId, denisId, caroleId];
+/** #1418 : une personne dont la session hors ligne expire chez le fournisseur d'identité. */
+const emileId = `docs_emile_${suite}`;
+const people = [aliceId, brunoId, denisId, caroleId, emileId];
 const CLIENT = {
   clientId: `escouade-${suite}`,
   clientSecret: `secret-${suite}`,
@@ -371,6 +381,7 @@ afterAll(async () => {
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
     ...(await vaultRowsOf(denisId)),
+    ...(await vaultRowsOf(emileId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -1540,5 +1551,235 @@ describe("#1413 · une liste que Docs ne rend pas", () => {
         "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.",
     });
     expect(content.length).toBeGreaterThan(2_000);
+  });
+});
+
+/*
+ * #1418 : la session hors ligne d'Émile expire chez le fournisseur d'identité, comme elle expire
+ * d'elle-même dans Keycloak. Chaque appel échange le jeton de rafraîchissement : l'échange répond
+ * `invalid_grant`, la connexion est révoquée dans le coffre, rien n'est lu ni créé, et la personne
+ * reçoit la carte « Reconnecter ». La reprise d'une création validée passe par l'exécuteur de
+ * production, qui change le refus du magasin en refus de la validation.
+ */
+describe("#1418 : un accès Docs expiré chez le fournisseur d'identité", () => {
+  const EMILE_NOTE = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
+  const EMILE_SECRET = "Ordre du jour : arbitrage budgétaire du comité.";
+  const RETIRE =
+    "Your Docs access was withdrawn at the vendor, so this was not done. Reconnect it and ask again.";
+  const ORDRE_DU_JOUR = {
+    title: "Ordre du jour du comité",
+    content: "# Ordre du jour\n\n1. Arbitrage budgétaire.",
+  };
+
+  const executeApproved = createApprovedActionExecutor({
+    sourceFor: async () => true,
+    gate: service.gate,
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => store.callTool(input),
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => undefined,
+    coordinationCall: async () => null,
+    answer: vendorAnswer,
+    privateShareToolRef: "bot/private_share",
+    refusalMarker: REFUSAL_MARKER,
+    personInitiator: { kind: "person" },
+  });
+
+  const connecterEmile = () =>
+    store.recordConnection({
+      serverId,
+      userId: emileId,
+      refreshToken: fake.issueRefreshToken("emile"),
+      scope: "openid offline_access",
+    });
+  const crees = () => fake.created.filter((doc) => doc.owner === "emile");
+
+  /** Le refus que lit le collègue IA : la marque du refus, puis la carte « Reconnecter ». */
+  function carteDe(said: string) {
+    expect(said).toStartWith(`${REFUSAL_MARKER} [connect-app]`);
+    expect(said).toContain(RETIRE);
+    return readConnectPrompt(said.slice(REFUSAL_MARKER.length).trim());
+  }
+
+  /** La connexion qu'Émile avait est révoquée dans le coffre, sans autre ligne active. */
+  async function revoqueeDansLeCoffre() {
+    const rows = await vaultRowsOf(emileId);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((row) => !row.revokedAt)).toEqual([]);
+  }
+
+  beforeAll(async () => {
+    fake.documents.set(EMILE_NOTE, {
+      id: EMILE_NOTE,
+      title: "Comité de décembre",
+      content: `# Comité\n\n${EMILE_SECRET}`,
+      readers: ["emile"],
+      editors: ["emile"],
+    });
+    await connecterEmile();
+  });
+
+  afterAll(() => {
+    fake.documents.delete(EMILE_NOTE);
+    for (const doc of crees()) fake.documents.delete(String(doc.id));
+  });
+
+  test("une lecture : rien n'est lu, la connexion est révoquée, la carte « Reconnecter » ; reconnecté, la lecture aboutit une fois", async () => {
+    const lire = async () => {
+      // Un tour neuf, comme la personne qui redemande.
+      const outil = (
+        await grantedTools({ store, botId, actorId: emileId })
+      ).find((granted) => granted.ref === `${serverId}/read_document`);
+      if (!outil) throw new Error("read_document absent");
+      return outil.execute({ documentId: EMILE_NOTE });
+    };
+    const avant = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    fake.expireRefreshTokensOf("emile");
+
+    const said = await lire();
+    expect(carteDe(said)).toMatchObject({
+      serverId,
+      title: "Docs",
+      agentId: botId,
+      reason: "reconnect",
+    });
+    expect(said).not.toContain(EMILE_SECRET);
+    // Un seul échange, refusé ; aucune requête à Docs.
+    expect(fake.tokenRequests.length).toBe(avant.idp + 1);
+    expect(fake.requests.length).toBe(avant.docs);
+    await revoqueeDansLeCoffre();
+
+    // Reconnecté, la même lecture aboutit, une seule fois.
+    await connecterEmile();
+    const relu = await lire();
+    expect(relu).toContain(EMILE_SECRET);
+    expect(
+      fake.requests
+        .slice(avant.docs)
+        .map(({ method, path, owner }) => ({ method, path, owner })),
+    ).toEqual([
+      {
+        method: "GET",
+        path: `/external_api/v1.0/documents/${EMILE_NOTE}/formatted-content/`,
+        owner: "emile",
+      },
+    ]);
+  });
+
+  test("une création validée : expirée avant la vérification ou entre la vérification et l'envoi, rien n'est créé et la conversation reçoit la carte ; reconnecté, la même demande crée un seul document", async () => {
+    const threadId = `docs-${suite}-${randomUUID()}`;
+    const anciennes: ApprovalContinuation[] = [];
+    for (const moment of ["avant la vérification", "avant l'envoi"] as const) {
+      const continuation = inConversation(
+        "create_document",
+        ORDRE_DU_JOUR,
+        threadId,
+      );
+      anciennes.push(continuation);
+      const { error } = await settled(callIn(emileId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const request = (await approvals.list(emileId)).find(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!request) throw new Error(`Carte attendue (${moment}).`);
+      expect((await autoriserUneFois(emileId, request.id)).status).toBe(
+        "approved",
+      );
+
+      const avant = {
+        docs: fake.requests.length,
+        idp: fake.tokenRequests.length,
+      };
+      if (moment === "avant la vérification")
+        fake.expireRefreshTokensOf("emile");
+      const answers: { content: string; error?: string }[] = [];
+      await service.resume(emileId, request.id, {
+        validate: async (action) => {
+          const checked = await service.validateReentry(action, () =>
+            executeApproved(action),
+          );
+          if (moment === "avant l'envoi") fake.expireRefreshTokensOf("emile");
+          return checked;
+        },
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          answers.push(result);
+        },
+      });
+
+      // Ce que la conversation reprend : le refus et sa carte, comme pour un appel direct.
+      expect(answers).toHaveLength(1);
+      const [answer] = answers;
+      expect(carteDe(answer?.content ?? "")).toMatchObject({
+        serverId,
+        title: "Docs",
+        agentId: botId,
+        reason: "reconnect",
+      });
+      const close = await approvals.get(emileId, request.id);
+      expect(close.status).toBe("completed");
+      expect(close.result?.error).toBe(
+        answer?.content.slice(REFUSAL_MARKER.length).trim(),
+      );
+      // Rien de créé. Avant la vérification, aucune lecture non plus ; avant l'envoi, seule la
+      // vérification a lu (la liste du même titre), avec le jeton encore valide.
+      expect(crees()).toEqual([]);
+      expect(
+        fake.requests.slice(avant.docs).filter((r) => r.method !== "GET"),
+      ).toEqual([]);
+      if (moment === "avant la vérification") {
+        expect(close.consumedAt).toBeFalsy();
+        expect(fake.requests.length).toBe(avant.docs);
+        expect(fake.tokenRequests.length).toBe(avant.idp + 1);
+      } else {
+        expect(close.consumedAt).toBeTruthy();
+        expect(fake.tokenRequests.length).toBe(avant.idp + 2);
+      }
+      await revoqueeDansLeCoffre();
+      await connecterEmile();
+    }
+
+    // Reconnecté, les anciennes demandes rejouées ne créent rien : chacune rend son refus, carte
+    // comprise, sans redemander la personne.
+    for (const ancienne of anciennes) {
+      const rejeu = await settled(callIn(emileId, ancienne));
+      expect(rejeu.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect(readConnectPrompt((rejeu.error as Error).message)?.reason).toBe(
+        "reconnect",
+      );
+    }
+    expect(crees()).toEqual([]);
+
+    // Reconnecté : la même demande, faite de nouveau, passe par une carte neuve et crée un seul
+    // document. Le même titre n'est pas pris pour un doublon : rien n'avait été créé.
+    const nouvelle = inConversation("create_document", ORDRE_DU_JOUR, threadId);
+    const { error } = await settled(callIn(emileId, nouvelle));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const request = (await approvals.list(emileId)).find(
+      (row) => row.action.toolCallId === nouvelle.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue après la reconnexion.");
+    expect((await autoriserUneFois(emileId, request.id)).status).toBe(
+      "approved",
+    );
+    await service.resume(emileId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () => executeApproved(action)),
+      execute: executeApproved,
+      continue: async () => undefined,
+    });
+    expect(crees()).toHaveLength(1);
+    expect(crees()[0]).toMatchObject({
+      owner: "emile",
+      content: ORDRE_DU_JOUR.content,
+      parentId: null,
+    });
+    expect((await approvals.get(emileId, request.id)).result?.error).toBe(
+      undefined,
+    );
   });
 });
