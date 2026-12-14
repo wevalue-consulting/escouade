@@ -9,8 +9,10 @@ import {
   mediaTypeOf,
   namesNoFormat,
   ODS_MIME,
+  SRT_MIME,
   textFileUnderExcelType,
   transcriptMimeType,
+  VTT_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
@@ -36,9 +38,11 @@ import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
   attachments,
+  channelAgents,
   channelMemberships,
   channels,
   channelThreads,
+  localThreadRuns,
 } from "../db/schema";
 import {
   claimsToBeLegacyOffice,
@@ -128,6 +132,66 @@ const UUID_SHAPE =
  */
 function isUuidShaped(value: string): boolean {
   return UUID_SHAPE.test(value);
+}
+
+/** Un seul lecteur pour la qualification de la demande et la lecture effective. */
+export function loadActorAttachment(database: Database, actorId: string) {
+  return Object.assign(
+    (id: string, threadId: string) =>
+      loadAttachmentForTurn(database, { actorId, threadId }, id),
+    {
+      // Les PDF de cette personne restent dans sa voie de lecture.
+      reader: actorId,
+      firstTranscript: (threadId: string, agentId: string, id: string) =>
+        firstTranscript(database, actorId, threadId, agentId, id).catch(() => {
+          // La requête et ses paramètres ne doivent pas arriver dans la conversation.
+          throw new Error(
+            "Impossible de vérifier la transcription dans ce sujet. Réessayez.",
+          );
+        }),
+    },
+  );
+}
+
+/**
+ * #1303. La personne écrit seule à ce collègue dans un fil neuf. Le type vient
+ * de la vérification à l'envoi du fichier. Aucun octet n'est lu ici. Les droits
+ * et la pièce restent vérifiés par loadAttachmentForTurn au moment de la lecture.
+ */
+async function firstTranscript(
+  database: Database,
+  actorId: string,
+  threadId: string,
+  agentId: string,
+  id: string,
+): Promise<boolean> {
+  if (!isUuidShaped(id)) return false;
+  const [match] = await database
+    .select({ id: attachments.id })
+    .from(attachments)
+    .innerJoin(channels, eq(channels.id, attachments.channelId))
+    .innerJoin(channelThreads, eq(channelThreads.channelId, channels.id))
+    .where(
+      and(
+        eq(attachments.id, id),
+        eq(attachments.uploadedBy, actorId),
+        inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
+        isNull(channels.deletedAt),
+        eq(channelThreads.userId, actorId),
+        eq(channelThreads.threadId, threadId),
+        sql`(select array_agg(${channelMemberships.userId}) from ${channelMemberships}
+           where ${channelMemberships.channelId} = ${channels.id}) = array[${actorId}]::text[]`,
+        sql`(select array_agg(${channelAgents.agentId}) from ${channelAgents}
+           where ${channelAgents.channelId} = ${channels.id}) = array[${agentId}]::text[]`,
+        notExists(
+          database
+            .select({ id: localThreadRuns.runId })
+            .from(localThreadRuns)
+            .where(eq(localThreadRuns.threadId, threadId)),
+        ),
+      ),
+    );
+  return !!match;
 }
 
 /**

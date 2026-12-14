@@ -30,7 +30,12 @@ import {
 } from "../native-approval";
 import { firingChecklist } from "./firing-checklist";
 import { explainsInvalidCalls } from "./invalid-calls";
-import { answersOnLastStep, type RunSteps, startRun } from "./last-step";
+import {
+  answerOnly,
+  answersOnLastStep,
+  type RunSteps,
+  startRun,
+} from "./last-step";
 import {
   avecLaReaction,
   commencerLesReactions,
@@ -82,6 +87,8 @@ type HeaderBearingAgent = AbstractAgent & { headers?: AgentHeaders };
 
 /** What the host does around a built-in Bot's run. */
 export type BuiltInAgentHooks = {
+  /** #1303. Ce tour rédige uniquement, sans outils du navigateur ni du runtime. */
+  answerOnly?: boolean;
   /**
    * Replace a person's attached files with their bytes, given the run's conversation. Absent, the
    * conversation goes up as it is, without deferring the run.
@@ -289,12 +296,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     const remise = nouvelleRemise(hooks.remise);
     const reactions = nouvellesReactions();
     // Escouade (#429) : l'outil des réactions, compté et enveloppé comme tout outil configuré.
-    const offerte = avecLaReaction(
-      configuration,
-      hooks.reactions,
-      reactions,
-      remise,
-    );
+    const offerte = hooks.answerOnly
+      ? configuration
+      : avecLaReaction(configuration, hooks.reactions, reactions, remise);
     remise.reagit = offerte !== configuration;
     const silence =
       hooks.silence?.ms || hooks.silence?.totalMs
@@ -304,16 +308,17 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     // Le compteur peut encore vider le premier flux lorsque le suivant commence.
     // Le délai surveille donc la lecture du pas, sans lecture anticipée entre eux.
     const comptee = compteLesJetons(explainsInvalidCalls(offerte), jetons);
+    const surveillee = silence ? silence.envelopper(comptee) : comptee;
     super(
       toolsWithin(
         remetEntreDeuxPas(
           // One message per step, even when the last-step wrapper asks twice.
           oneMessagePerStep(
-            answersOnLastStep(
-              silence ? silence.envelopper(comptee) : comptee,
-              steps,
-              { unattended: hooks.unattended === true },
-            ),
+            hooks.answerOnly
+              ? answerOnly(surveillee)
+              : answersOnLastStep(surveillee, steps, {
+                  unattended: hooks.unattended === true,
+                }),
           ),
           steps,
           remise,
@@ -350,7 +355,10 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     commencerLaRemise(this.remise, input.threadId, input.messages);
     // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
     commencerLesReactions(this.reactions, input.threadId, input.messages);
-    const compte = completerUsage(this.runCounted(input), this.jetons);
+    const compte = completerUsage(
+      this.runCounted(this.hooks.answerOnly ? { ...input, tools: [] } : input),
+      this.jetons,
+    );
     return rendLaRemiseInterrompue(
       this.silence ? this.silence.surveiller(compte, this.jetons) : compte,
       this.remise,
@@ -363,7 +371,9 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
      * never started, and nothing downstream should record it as though it had.
      */
     const refusal = this.hooks.admitTools?.(
-      toolNamesSent(this.offerte, input, this.hooks.waiting),
+      this.hooks.answerOnly
+        ? []
+        : toolNamesSent(this.offerte, input, this.hooks.waiting),
     );
     if (refusal !== undefined)
       return of(

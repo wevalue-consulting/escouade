@@ -837,9 +837,15 @@ Si le champ est vide, cliquez sur **Préparer le compte rendu**. Ce bouton rempl
 message sans l'envoyer. Relisez la demande, adaptez-la et vérifiez le collègue IA choisi
 avant de l'envoyer. Vous pouvez commencer avec l'Assistant général.
 
-La demande propose de rédiger un brouillon dans le fil. Elle ne modifie pas les droits du
-collègue IA. Vérifiez les extraits dans la transcription avant de décider du dépôt dans
-Docs, des destinataires ou des échéances à inscrire dans l'agenda.
+Dans un nouveau sujet privé avec l'Assistant général, gardez la demande proposée
+et une seule transcription SRT ou VTT. Pour ce premier brouillon, l'assistant
+travaille sur la pièce sans appeler vos applications. Ses droits restent inchangés.
+Si vous modifiez la demande ou ajoutez un autre fichier, il peut utiliser ses outils
+habituels dès le premier message.
+
+Vérifiez les extraits, les décisions et les destinataires dans la transcription.
+Dans le même fil, vous pouvez ensuite demander le dépôt dans Docs. Vérifiez le
+parent et le texte sur la carte avant de donner votre accord.
 
 Si la connexion se coupe après une validation, rouvrez le même sujet. Remontez
 au message qui contient la transcription et choisissez **Relire** sur la pièce.

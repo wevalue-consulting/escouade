@@ -108,6 +108,7 @@ import {
   resolveAttachmentParts,
   type StoredAttachment,
 } from "./channels/attachment-parts";
+import { minutesAttachment } from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import type { DeploymentConfig } from "./config";
@@ -1311,7 +1312,14 @@ export type LoadPersonalSkills = () => Promise<readonly SelectableSkill[]>;
 export type LoadAttachment = ((
   id: string,
   threadId: string,
-) => Promise<StoredAttachment | null>) & { readonly reader: string };
+) => Promise<StoredAttachment | null>) & {
+  readonly reader: string;
+  firstTranscript?: (
+    threadId: string,
+    agentId: string,
+    id: string,
+  ) => Promise<boolean>;
+};
 
 /**
  * Records that these attachments went out in a message somebody sent.
@@ -1825,8 +1833,8 @@ async function buildAgent(
    * what keeps a narrowed run from being told it holds something it was not offered.
    */
   const withTools = (
-    tools: GrantedTool[],
-    input?: RunAgentInput,
+    offered: GrantedTool[] | "minutes",
+    request?: RunAgentInput,
     signal?: AbortSignal,
     pinned?: ReadonlySet<string>,
     /** The model this run asked for and was allowed, or the deployment's. */
@@ -1838,6 +1846,9 @@ async function buildAgent(
     /** Escouade (#82) : les collègues qu'il peut consulter, pour la section `consultation`. */
     equipe?: readonly Coequipier[] | null,
   ) => {
+    const minutes = offered === "minutes";
+    const tools = minutes ? [] : offered;
+    const input = minutes && request ? { ...request, tools: [] } : request;
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
      * this configuration does not list but the provider is sent anyway: the client's tools when the
@@ -1852,7 +1863,7 @@ async function buildAgent(
       alsoSent:
         (input?.tools.length ?? 0) +
         RUNTIME_STATE_TOOLS.length +
-        (reactions ? 1 : 0),
+        (reactions && !minutes ? 1 : 0),
     });
     const configuration = builtInAgentConfiguration(
       agent,
@@ -1860,7 +1871,7 @@ async function buildAgent(
       apiKey,
       tools,
       computerGuidance,
-      connectedVendors,
+      minutes ? [] : connectedVendors,
       standingInstructions,
       model.plan && input
         ? new PlanModel(
@@ -1876,7 +1887,7 @@ async function buildAgent(
       undefined,
       timeZone,
       pickedSkill,
-      apps,
+      minutes ? undefined : apps,
       {
         mode,
         /*
@@ -1929,7 +1940,7 @@ async function buildAgent(
       // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
       ...(remise ? { remise } : {}),
       // Escouade (#429) : ses réactions sur les messages de la personne.
-      ...(reactions ? { reactions } : {}),
+      ...(minutes ? { answerOnly: true } : reactions ? { reactions } : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -1952,8 +1963,16 @@ async function buildAgent(
   };
 
   const whole = withTools(granted);
+  // #1303. L'onglet et la file du serveur peuvent lancer le même premier
+  // message. La file passe par l'admission des tours sans navigateur.
+  const checkDraft =
+    (apiKey || model.plan) &&
+    (holdsTools ? !initiator : initiator?.kind === "person")
+      ? loadAttachment?.firstTranscript
+      : undefined;
   // Even a small app grant may need search once the client's tools arrive with the run.
   if (
+    !checkDraft &&
     !pickedModel &&
     !narrowing &&
     !handoff &&
@@ -1986,6 +2005,21 @@ async function buildAgent(
        */
       if (holdsTools && !holdsTools(input))
         return withTools([], input, signal, undefined, runModel, timeZone);
+      // Ni sélection ni délégation. Une panne de la vérification interrompt le tour.
+      if (checkDraft) {
+        const id = minutesAttachment(input);
+        if (id && (await checkDraft(input.threadId, agent.id, id))) {
+          signal.throwIfAborted();
+          return withTools(
+            "minutes",
+            input,
+            signal,
+            undefined,
+            runModel,
+            timeZone,
+          );
+        }
+      }
       const pickedSkill = pickedSkillFor(input);
       const { offered, pinned } = narrowing
         ? await selectionFor(input, signal)
