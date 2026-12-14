@@ -1268,6 +1268,148 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
     });
   }
 
+  test("un grand dossier : l'homonyme au-delà de la borne laisse un doute sur la carte, et Fichiers renomme la copie sans écraser l'original (#1081)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Archives du comité",
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const files = Array.from({ length: 120 }, (_, index) => ({
+      id: randomUUID(),
+      parentId: folderId,
+      title: `archive-${index + 1}.txt`,
+      type: "file" as const,
+      content: `Original ${index + 1}.`,
+      readers: ["alice"],
+      editors: ["alice"],
+    }));
+    for (const file of files) fake.items.set(file.id, file);
+    // Le contrôle lit les 100 premiers éléments : l'homonyme est au-delà.
+    const homonyme = files[110];
+    if (!homonyme) throw new Error("Homonyme absent.");
+    const storage = fake.storageRequests.length;
+    try {
+      const continuation = inConversation("upload_file", {
+        filename: homonyme.title,
+        content: "Nouvelle version du relevé.",
+        folderId,
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const request = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!request) throw new Error("Carte attendue.");
+      expect(request.action.args).toMatchObject({
+        filename: homonyme.title,
+        folderCheck: expect.stringContaining("Vérification partielle"),
+      });
+      // Le nom proposé ne part jamais en filtre à Fichiers avant l'accord.
+      expect(
+        fake.requests.some((sent) => sent.query.title === homonyme.title),
+      ).toBe(false);
+      await approveOnce(aliceId, continuation.toolCallId, executeApproved);
+      const copies = [...fake.items.values()]
+        .filter(
+          (item) =>
+            item.parentId === folderId && item.title.startsWith("archive-111"),
+        )
+        .map((item) => item.title)
+        .sort();
+      expect(copies).toEqual(["archive-111.txt", "archive-111_01.txt"]);
+      // L'original n'est pas touché ; la nouvelle copie porte le nom que Fichiers a retenu.
+      expect(fake.items.get(homonyme.id)?.content).toBe("Original 111.");
+      const recu = (await approvals.get(aliceId, request.id)).result?.content;
+      expect(recu).toContain("Uploaded [archive-111_01.txt]");
+      expect(fake.storageRequests).toHaveLength(storage + 1);
+    } finally {
+      for (const item of [...fake.items.values()])
+        if (item.id === folderId || item.parentId === folderId)
+          fake.items.delete(item.id);
+    }
+  });
+
+  test("le droit du collègue IA ou la connexion de la personne retirés pendant que la carte attend : rien ne part, même rendus ensuite (#1081)", async () => {
+    const folderId = randomUUID();
+    fake.items.set(folderId, {
+      id: folderId,
+      title: "Retrait",
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const ref = `${serverId}/upload_file`;
+    try {
+      for (const retrait of ["droit", "connexion"] as const) {
+        const demande = inConversation("upload_file", {
+          filename: `retrait-${retrait}.txt`,
+          content: "Relevé du comité.",
+          folderId,
+        });
+        expect((await settled(callIn(aliceId, demande))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const avant = fake.requests.length;
+        const stockage = fake.storageRequests.length;
+        const jetons = fake.tokenRequests.length;
+        if (retrait === "droit") await store.revoke("mcp", ref, botId, aliceId);
+        else {
+          const active = (await vaultRowsOf(aliceId)).find(
+            (row) => !row.revokedAt,
+          );
+          if (!active) throw new Error("Connexion de test absente.");
+          await createCredentialStore(database).revoke(active.id);
+        }
+        let accord: Awaited<ReturnType<typeof approveOnce>>;
+        try {
+          accord = await approveOnce(
+            aliceId,
+            demande.toolCallId,
+            executeApproved,
+          );
+        } finally {
+          if (retrait === "droit")
+            await store.grant("mcp", ref, botId, aliceId);
+          else
+            await store.recordConnection({
+              serverId,
+              userId: aliceId,
+              refreshToken: fake.issueRefreshToken("alice"),
+              scope: "openid offline_access",
+            });
+        }
+        const close = await approvals.get(aliceId, accord.id);
+        expect(close.status).toBe("completed");
+        expect(close.consumedAt).toBeFalsy();
+        expect(close.result?.error).toStartWith("Not done: ");
+        expect(close.result?.error).toContain(
+          retrait === "droit"
+            ? "has not been given the tool lasuite-drive/upload_file"
+            : "Your Fichiers access was withdrawn",
+        );
+        expect(close.result?.content).toBe(close.result?.error);
+        // Ni lecture, ni jeton, ni envoi : le refus vient d'Escouade, avant Fichiers.
+        expect(fake.requests).toHaveLength(avant);
+        expect(fake.tokenRequests).toHaveLength(jetons);
+        expect(fake.storageRequests).toHaveLength(stockage);
+        // Le droit ou la connexion rendus ne réactivent pas l'ancien accord.
+        const rejeu = await settled(callIn(aliceId, demande));
+        expect(rejeu.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+        expect(fake.storageRequests).toHaveLength(stockage);
+      }
+      expect(uploaded().filter((item) => item.parentId === folderId)).toEqual(
+        [],
+      );
+    } finally {
+      for (const item of [...fake.items.values()])
+        if (item.id === folderId || item.parentId === folderId)
+          fake.items.delete(item.id);
+    }
+  });
+
   test("un homonyme apparu pendant la validation arrête la reprise (#1081)", async () => {
     const filename = "nouveau.txt";
     const continuation = inConversation("upload_file", {
