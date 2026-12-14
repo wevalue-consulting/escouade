@@ -845,6 +845,39 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     ]),
     docsUrl: "https://github.com/datagouv/datagouv-mcp",
   },
+  /*
+   * Escouade (#874, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes de
+   * l'État lues à la source par le serveur d'Escouade, sans intermédiaire. Sur le modèle de SearXNG :
+   * l'hôte est un nom fixe, jamais composé ; le transport n'appelle que les hôtes de data.gouv.fr
+   * écrits dans `./donnees-ouvertes-acces.ts`, sous ses bornes (15 s, 2 Mo, 10 requêtes par seconde),
+   * et chaque résultat porte sa référence tirée de la fiche. Sept outils, tous en lecture.
+   *
+   * `auth: none` et non `builtin` : une entrée `builtin` est toujours offerte (`catalogueOffered`),
+   * et celle-ci ne l'est que si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
+   * ({@link PUBLIC_SOURCES}), le même interrupteur que l'entrée du serveur MCP officiel.
+   */
+  {
+    key: "donnees-ouvertes",
+    title: "Données ouvertes",
+    vendor: "data.gouv.fr",
+    summary:
+      "Les données ouvertes de l'État, lues à la source : chercher dans tout le catalogue de data.gouv.fr, lire la fiche d'un jeu, interroger, décrire et compter un tableau sans le télécharger, chercher une API publique. Chaque résultat porte sa référence (jeu, producteur, licence, date, lien). Les mots de recherche et les identifiants partent vers data.gouv.fr.",
+    host: "builtin://donnees-ouvertes",
+    path: "/",
+    transport: "donnees-ouvertes",
+    auth: Object.freeze({ kind: "none" }),
+    writeTools: Object.freeze([]),
+    readTools: Object.freeze([
+      "search_datasets",
+      "get_dataset",
+      "search_organizations",
+      "search_apis",
+      "query_table",
+      "describe_table",
+      "count_table",
+    ]),
+    docsUrl: "https://guides.data.gouv.fr/",
+  },
 
   {
     key: "google-drive",
@@ -1555,6 +1588,7 @@ export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
  */
 export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
   ["datagouv-mcp", "donnees-ouvertes"],
+  ["donnees-ouvertes", "donnees-ouvertes"],
 ]);
 
 /** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */

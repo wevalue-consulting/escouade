@@ -5,6 +5,7 @@ import * as builtinRoutines from "./builtin-routines";
 import * as caldav from "./caldav";
 import * as composio from "./composio";
 import type { ToolArgumentInspection } from "./content-governance";
+import * as donneesOuvertes from "./donnees-ouvertes";
 import type { SaveFileToComputer } from "./fichier-ordinateur";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
@@ -264,7 +265,9 @@ export type TransportKind =
   // Escouade (#11) : les collections Albert du compte du déploiement (voir ./albert-collections.ts).
   | "albert-collections"
   // Escouade (#1051) : l'agenda de l'organisation, par CalDAV (voir ./caldav.ts).
-  | "caldav";
+  | "caldav"
+  // Escouade (#874) : les données ouvertes de l'État, lues à la source (voir ./donnees-ouvertes.ts).
+  | "donnees-ouvertes";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -302,6 +305,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   messagerie,
   "albert-collections": albertCollections,
   caldav,
+  "donnees-ouvertes": donneesOuvertes,
 };
 
 /** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */

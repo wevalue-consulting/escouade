@@ -217,6 +217,7 @@ const QUI_ECRIT: Record<TransportKind, "tiers" | "escouade"> = {
   messagerie: "escouade",
   "albert-collections": "escouade",
   caldav: "escouade",
+  "donnees-ouvertes": "escouade",
 };
 const TRANSPORTS = Object.keys(QUI_ECRIT) as TransportKind[];
 const DES_TIERS = TRANSPORTS.filter((kind) => QUI_ECRIT[kind] === "tiers");

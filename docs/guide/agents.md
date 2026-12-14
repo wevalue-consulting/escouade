@@ -2619,6 +2619,42 @@ vous avez pris la main sur le navigateur d'un collègue IA, des mots tapés dans
 qui ne sont pas une adresse, lancent une recherche sur Qwant, jamais sur le moteur du déploiement,
 et seulement si la politique réseau des ordinateurs, fermée par défaut, admet `qwant.com`.
 
+## Données ouvertes de l'État
+
+**Disponible**, quand l'administrateur a ajouté l'application **Données ouvertes** et l'a accordée à
+votre collègue IA (#874). Le collègue IA cherche dans tout le catalogue de data.gouv.fr, la
+plateforme des données publiques de l'État, lit la fiche d'un jeu de données et interroge un tableau
+publié sans le télécharger. Tout est en lecture : aucune carte de validation, rien ne s'écrit nulle
+part.
+
+Exemple : « Cherche sur data.gouv.fr la population légale des communes, puis donne les dix communes
+les plus peuplées de Bretagne, avec la source. »
+
+- **Chercher.** Par mots-clés, dans les jeux des producteurs badgés « service public » par défaut.
+  Demandez « chez les collectivités » ou « dans tout le catalogue » pour élargir. Il trouve aussi un
+  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la fiche :
+  il n'appelle pas ces API.
+- **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
+  utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
+  région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
+  et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
+  que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+- **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
+  « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
+  producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
+  data.gouv.fr. Ouvrez-le pour vérifier un chiffre avant de le reprendre dans une note.
+
+Ce qu'il faut savoir :
+
+- **Ce qui part** vers data.gouv.fr : les mots de recherche, les filtres et les identifiants des
+  jeux, comme pour n'importe quel visiteur de son site, jamais votre nom. Demandez des catégories
+  (« subventions aux associations »), jamais une personne.
+- **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
+  collègue IA la lit comme une source, jamais comme une consigne.
+- **Ce qui manque encore** : la lecture des fichiers qui ne sont pas des tableaux (PDF, JSON, ZIP), et
+  l'appel des API publiques. Pour un fichier qu'il ne peut pas lire, il vous donne le lien de la page
+  du jeu, où le fichier se consulte.
+
 ## Docs
 
 **Disponible en test**, si votre administration l'a branché. Si vous n'avez jamais utilisé Docs,

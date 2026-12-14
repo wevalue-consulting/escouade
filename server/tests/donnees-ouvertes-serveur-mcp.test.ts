@@ -171,7 +171,12 @@ describe("ouverte par l'exploitant", () => {
     const avec = offeredCatalogue(
       deployment({ OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes" }),
     ).map((entry) => entry.key);
-    expect(avec.filter((key) => !sans.includes(key))).toEqual([KEY]);
+    // L'entrée du serveur MCP officiel, et l'application « Données ouvertes » (#874) : un seul
+    // interrupteur pour les deux voies vers les mêmes données.
+    expect(avec.filter((key) => !sans.includes(key)).sort()).toEqual([
+      KEY,
+      "donnees-ouvertes",
+    ]);
   });
 });
 

@@ -184,6 +184,10 @@ describe("which servers this deployment will talk to", () => {
         // appel (`albert-config.ts`), jamais celle de la ligne. Le nom est fixe, et affirmé ici pour
         // la même raison que ci-dessus.
         expect(entry.host).toBe("builtin://albert");
+      } else if (entry.transport === "donnees-ouvertes") {
+        // Escouade (#874) : les adresses appelées sont les hôtes de data.gouv.fr écrits dans
+        // `donnees-ouvertes-acces.ts`, jamais celle de la ligne. Le nom est fixe.
+        expect(entry.host).toBe("builtin://donnees-ouvertes");
       } else {
         expect(entry.host.startsWith("https://")).toBe(true);
       }
