@@ -29,6 +29,7 @@ import {
   sourceDeTranscription,
 } from "@/components/channels/transcription";
 import { attachmentUrl, MAX_FILE_BYTES } from "@/lib/channels/attachments";
+import { watchRefusals } from "@/lib/client";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -203,6 +204,36 @@ test("seuls un identifiant local concordant et un format de sous-titres servi ou
   expect(
     sourceDeTranscription(id, url, reponse(srt, "text/html").headers),
   ).toBeUndefined();
+});
+
+test("seul un refus de session vérifie le compte qui a ouvert la transcription", async () => {
+  let session = 0;
+  const controles: number[] = [];
+  const arreter = watchRefusals(() => {
+    const depart = session;
+    return () => controles.push(depart);
+  });
+  try {
+    for (const [status, code] of [
+      [403, "attachment.forbidden"],
+      [404, "attachment.not_found"],
+      [401, "auth.sign_in_required"],
+      [403, "auth.no_access"],
+    ] as const) {
+      envoyer = () => {
+        session++;
+        return Response.json({ code }, { status });
+      };
+      const lecture = await lireTranscription(
+        source,
+        new AbortController().signal,
+      );
+      expect(lecture.erreur).toBe("indisponible");
+    }
+    expect(controles).toEqual([2, 3]);
+  } finally {
+    arreter();
+  }
 });
 
 test("pas de lecture partielle, mal encodée, hors limite ni d'autre format", async () => {

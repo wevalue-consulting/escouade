@@ -8,6 +8,7 @@ import {
   MAX_FILE_BYTES,
   mediaTypeOf,
 } from "@/lib/channels/attachments";
+import { isSessionRefusal, sessionCheckOnRefusal } from "@/lib/client";
 
 export type Source = {
   id: string;
@@ -37,6 +38,7 @@ export function sourceDeTranscription(
 
 export async function lireTranscription(source: Source, signal: AbortSignal) {
   const url = attachmentUrl(source.id);
+  const verifierSession = sessionCheckOnRefusal();
   const reponse = await fetch(url, {
     method: "GET",
     credentials: "same-origin",
@@ -45,6 +47,8 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
     cache: "no-store",
     signal,
   });
+  if (verifierSession && !reponse.ok && (await isSessionRefusal(reponse)))
+    verifierSession();
   const piece = sourceDeTranscription(source.id, url, reponse.headers);
   if (reponse.status === 206 || reponse.headers.has("Content-Range"))
     return { erreur: "partielle" } as const;
