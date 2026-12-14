@@ -683,6 +683,14 @@ export function startFakeLaSuiteDrive(input: {
     tokenRequests,
     issueAccessToken,
     issueRefreshToken,
+    /**
+     * #1418 : la session hors ligne de cette personne a expiré chez le fournisseur d'identité. Ses
+     * jetons de rafraîchissement, quels qu'ils soient après rotation, répondent `invalid_grant`.
+     */
+    expireRefreshTokensOf(owner: string) {
+      for (const [token, of] of refreshTokens)
+        if (of === owner) refreshTokens.delete(token);
+    },
     cutUploadAnswer(cut: boolean) {
       cutUploadAnswer = cut;
     },

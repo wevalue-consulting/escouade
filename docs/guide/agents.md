@@ -3271,6 +3271,10 @@ l'accès est confirmé. Si vous rouvrez le sujet après la reconnexion, choisiss
 sur la dernière demande pour la reprendre sans la retaper. Une reconnexion ne remplace
 aucune des validations requises avant un envoi ou une modification.
 
+Si l'accès expire après votre validation, par exemple quand votre session Docs ou Fichiers a pris
+fin, rien n'est créé ni déposé et la carte **Reconnecter** s'affiche aussi dans la conversation.
+Après la reconnexion, l'action demande une nouvelle validation.
+
 Si Escouade ne peut pas vérifier l'accès du collègue IA à l'application, choisissez
 **Vérifier à nouveau** sur la carte. Vous n'avez pas à reconnecter votre compte pour cette
 vérification. Si l'accès est prêt, vous pouvez alors choisir **Continuer**. Si le collègue IA

@@ -12,6 +12,7 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
+import { addressedTo, readConnectPrompt } from "@openbot/shared/connect-prompt";
 import {
   GRIST_ADD,
   GRIST_UPDATE,
@@ -1201,6 +1202,7 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let refusAvecCarte: ReturnType<typeof refusQuiPorteUneCarte>;
           let refusedUpdate: GristUpdateOutcome = "blocked";
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
@@ -1249,16 +1251,22 @@ export function createApprovalService(
               throw error;
             if (error instanceof ApprovalRefusedError && error.gristWrite)
               refusedUpdate = error.gristWrite;
-            refusal = notDoneOnRecheck(
+            refusAvecCarte =
               error instanceof ApprovalRefusedError
-                ? error.message
-                : permanentReason(error),
-            );
+                ? refusQuiPorteUneCarte(error.message, request.action.botId)
+                : undefined;
+            refusal =
+              refusAvecCarte?.error ??
+              notDoneOnRecheck(
+                error instanceof ApprovalRefusedError
+                  ? error.message
+                  : permanentReason(error),
+              );
           }
           if (refusal !== undefined || !current) {
             const reason = refusal ?? NOT_DONE;
             result = {
-              content: reason,
+              content: refusAvecCarte?.content ?? reason,
               error: reason,
               ...mailRefusedBeforeUse(request),
               ...updateResult(request.action, refusedUpdate),
@@ -1309,9 +1317,14 @@ export function createApprovalService(
               const reason =
                 error instanceof Error ? error.message : String(error);
               const mail = mailOf(error);
+              // Escouade (#1418) : l'accès perdu entre la vérification et l'envoi, carte comprise.
+              const refusAvecCarte =
+                error instanceof ApprovalRefusedError
+                  ? refusQuiPorteUneCarte(reason, request.action.botId)
+                  : undefined;
               result = {
-                content: reason,
-                error: reason,
+                content: refusAvecCarte?.content ?? reason,
+                error: refusAvecCarte?.error ?? reason,
                 ...(mail ? { mail } : {}),
                 ...additionResult(request.action, error),
                 ...updateResult(
@@ -1400,6 +1413,34 @@ export function createApprovalService(
       await store.finish(ownerUserId, id);
     },
   };
+}
+
+/**
+ * Escouade (#1418) : la marque d'un refus, celle de `REFUSAL_MARKER` (`plugins/tools.ts`). Recopiée :
+ * importer `tools.ts` ici refermerait une boucle d'imports par `plugin-store/calls.ts`, que
+ * `execute.ts` évite déjà en la recevant de `index.ts`. Les tests d'intégration de Docs et de
+ * Fichiers lisent la reprise avec la vraie marque.
+ */
+const MARQUE_DE_REFUS = "Refused.";
+
+/**
+ * Escouade (#1418) : un refus qui porte la carte d'une application, après « Autoriser une fois ».
+ *
+ * La connexion retirée, ou l'accès expiré chez le fournisseur (`invalid_grant`), refuse l'action
+ * validée avec la marque `[connect-app]` en tête. Enveloppé dans « Not done: », comme les autres refus
+ * de la reprise, il n'était plus lu comme un refus : la conversation ne dessinait pas la carte
+ * « Reconnecter », et la personne ne savait pas quoi faire. Le collègue IA lit désormais ce que lit
+ * un appel direct refusé (`failedCall` de `plugins/tools.ts`) : la marque du refus, puis la carte
+ * adressée à ce collègue IA. Le résultat enregistré garde la carte sans la marque du refus : rejoué,
+ * il repasse par `failedCall`, qui la remet une seule fois.
+ */
+function refusQuiPorteUneCarte(
+  message: string,
+  botId: string,
+): { content: string; error: string } | undefined {
+  if (!readConnectPrompt(message)) return undefined;
+  const carte = addressedTo(message, botId);
+  return { content: `${MARQUE_DE_REFUS} ${carte}`, error: carte };
 }
 
 /**
