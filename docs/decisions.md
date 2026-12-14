@@ -130,3 +130,10 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
 - **Remplace** : le Chef d'équipe en tête du paquet par défaut ; et, en partie, D7 : #873 et #874 passent juste derrière #1346 et #1347, sans changer leur ordre entre elles ni le reste de D7.
 - **État** : en vigueur
+
+### 2026-12-14 · D13 · La file de fusion : le minimum sur la PR, tout sur l'arbre qui entre dans main
+- **Qui** : Félix · **Source** : sa question du 14 décembre 2026 au soir, « est-ce qu'on joue bien le minimum pour les PR, et tout uniquement quand on fait une version ? » (#1371) ; sa réponse « Oui, lance #1371 » du 14 décembre 2026 vers 22 h (heure de Paris), à « Je lance la file de fusion (#1371) ? », dans sa session de pilotage, relayée à la session qui l'inscrit
+- **Décision** : `main` exige la file de fusion de GitHub. `bun scripts/equipe.ts fusionner` met la PR vérifiée dans la file au lieu de la fusionner, à la tête vérifiée ; la file rejoue toute la CI sur l'arbre exact qui entre dans `main`, et n'y fait entrer la PR que si elle est verte. Une PR ne joue plus que `contrôles` et `tests` (avec ses parts) ; l'image, le navigateur réel et les bancs Docker ne jouent que dans la file, sur `main`, la nuit et à la demande. Le passage de `main` après une fusion reste complet : le tag d'une version se pose toujours sur un passage vert du commit du journal (`CLAUDE.md`, « Versions »).
+- **Pourquoi** : la CI est le goulot du projet ; chaque push de PR jouait les seize jobs. Une casse de l'image, du navigateur ou d'un banc Docker ne se voit plus qu'à l'entrée dans la file, mais toujours avant `main`.
+- **Remplace** : la fusion directe en squash par `equipe.ts fusionner`, et « tout tourne à chaque passage » de l'en-tête de `ci.yml` (#218).
+- **État** : en vigueur

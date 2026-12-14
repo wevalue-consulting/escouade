@@ -5,12 +5,13 @@
 // (`CLAUDE.md`, « Travail en équipe ») :
 //
 //   bun scripts/equipe.ts verifier <PR>    dit si la PR peut fusionner, et sinon pourquoi
-//   bun scripts/equipe.ts fusionner <PR>   la fusionne en squash, seulement si `verifier` dit oui
+//   bun scripts/equipe.ts fusionner <PR>   seulement si `verifier` dit oui : la met dans la file de fusion
+//                                          quand `main` l'exige, la fusionne en squash sinon
 //   bun scripts/equipe.ts ci-libre         dit si l'on peut pousser : aucun job de la CI n'attend une
 //                                          place chez GitHub depuis plus de 2 min
 //
 // Le script empêche les erreurs, pas la triche : il lit ce que GitHub montre de la PR, et ne fusionne
-// jamais une tête qu'il n'a pas vérifiée (`--match-head-commit`).
+// ni ne met dans la file une tête qu'il n'a pas vérifiée (`--match-head-commit`, `expectedHeadOid`).
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -45,6 +46,7 @@ export const FICHIERS_SENSIBLES = [
   "scripts/test-ci-aggregate.ts",
   "scripts/test-floor.ts",
   "tests/ci-checks-exiges.test.ts",
+  "tests/ci-concurrence.test.ts",
   "scripts/equipe.ts",
   "tests/equipe.test.ts",
 ];
@@ -220,6 +222,41 @@ export function ciLibre(
   return { actifs: actifs.length, enAttente, libre: enAttente === 0 };
 }
 
+/**
+ * Escouade (#1371) : la mise dans la file de fusion. `expectedHeadOid` fait refuser la mise en file si
+ * la tête de la PR n'est plus celle que le script vient de vérifier, comme `--match-head-commit` pour
+ * une fusion directe. GitHub refuse aussi une PR dont les checks exigés ne sont pas verts : ce n'est
+ * pas `--auto`, rien n'attend qu'ils le deviennent.
+ */
+export const METTRE_EN_FILE =
+  "mutation($pr: ID!, $tete: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $tete}) { mergeQueueEntry { position } } }";
+
+/** Ce que GitHub dit de la PR face à la file de fusion de sa branche. */
+export type FileDeFusion = { id: string; exigee: boolean; dedans: boolean };
+
+/**
+ * Les arguments de `gh` qui font entrer une PR vérifiée dans `main` : la file de fusion quand sa
+ * branche l'exige, un squash direct sinon. Jamais `--auto` ni `--admin` (`CLAUDE.md`, « Fusionner »).
+ */
+export function commandeFusion(
+  numero: string,
+  tete: string,
+  file: FileDeFusion,
+): string[] {
+  if (file.exigee)
+    return [
+      "api",
+      "graphql",
+      "-f",
+      `query=${METTRE_EN_FILE}`,
+      "-f",
+      `pr=${file.id}`,
+      "-f",
+      `tete=${tete}`,
+    ];
+  return ["pr", "merge", numero, "--squash", "--match-head-commit", tete];
+}
+
 function gh(args: string[]): string {
   const r = spawnSync("gh", args, { encoding: "utf8" });
   if (r.error) throw r.error;
@@ -322,11 +359,38 @@ if (import.meta.main) {
     `PR ${numero}, tête ${decision.tete.slice(0, 7)} : fusion possible`,
   );
   if (commande === "fusionner") {
-    const r = spawnSync(
-      "gh",
-      ["pr", "merge", numero, "--squash", "--match-head-commit", decision.tete],
-      { stdio: "inherit" },
-    );
+    const lu = JSON.parse(
+      gh([
+        "api",
+        "graphql",
+        "-F",
+        "owner={owner}",
+        "-F",
+        "name={repo}",
+        "-F",
+        `numero=${numero}`,
+        "-f",
+        "query=query($owner: String!, $name: String!, $numero: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $numero) { id isMergeQueueEnabled isInMergeQueue } } }",
+      ]),
+    ).data.repository.pullRequest;
+    const file: FileDeFusion = {
+      id: lu.id,
+      exigee: lu.isMergeQueueEnabled === true,
+      dedans: lu.isInMergeQueue === true,
+    };
+    if (file.dedans) {
+      console.log(
+        `PR ${numero} : déjà dans la file de fusion ; elle entre dans main quand son passage de la file est vert.`,
+      );
+      process.exit(0);
+    }
+    const r = spawnSync("gh", commandeFusion(numero, decision.tete, file), {
+      stdio: "inherit",
+    });
+    if (r.status === 0 && file.exigee)
+      console.log(
+        `PR ${numero}, tête ${decision.tete.slice(0, 7)} : mise dans la file de fusion. Elle entre dans main quand le passage de la file est vert ; sinon elle en sort, se corrige et y retourne. Suivre : gh pr view ${numero} --json state`,
+      );
     process.exit(r.status ?? 1);
   }
 }
