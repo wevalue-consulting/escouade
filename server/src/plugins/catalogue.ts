@@ -807,6 +807,44 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     writeTools: Object.freeze([]),
     docsUrl: "https://docs.searxng.org/dev/search_api.html",
   },
+  /*
+   * Escouade (#873, spec 29 §7) : le serveur MCP officiel de data.gouv.fr, hébergé par l'équipe qui
+   * opère la plateforme (DINUM). Tout le catalogue des données ouvertes de l'État, en lecture, sans
+   * clé. Offert seulement si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
+   * (`catalogueOffered`, {@link PUBLIC_SOURCES}).
+   *
+   * Les dix outils de `readTools` ont été relus dans le code de datagouv-mcp à la v1.0.3 (tag du
+   * 16 novembre 2026, commit `eb28424948`) : chacun ne fait que des GET vers les hôtes de
+   * data.gouv.fr (`www`, `tabular-api`, `metric-api`, `crawler`), et
+   * `get_dataservice_openapi_spec` lit de plus, depuis leur serveur, la documentation d'une API
+   * nommée dans le catalogue. L'instance hébergée suit les versions de son équipe, pas cette
+   * relecture : un outil qu'elle ajouterait n'est pas nommé ici, donc compte comme une écriture
+   * (`classifyTool`), et son `readOnlyHint` n'y change rien, jusqu'à une nouvelle relecture.
+   */
+  {
+    key: "datagouv-mcp",
+    title: "data.gouv.fr (serveur MCP)",
+    vendor: "data.gouv.fr",
+    summary:
+      "Les données ouvertes de l'État, en lecture : chercher dans tout le catalogue de data.gouv.fr, lire la fiche d'un jeu et ses ressources, interroger un tableau, chercher une API publique. Par le serveur MCP de l'équipe de data.gouv.fr, qui reçoit les mots de recherche.",
+    host: "https://mcp.data.gouv.fr",
+    path: "/mcp",
+    auth: Object.freeze({ kind: "none" }),
+    writeTools: Object.freeze([]),
+    readTools: Object.freeze([
+      "search_datasets",
+      "search_organizations",
+      "get_dataset_info",
+      "list_dataset_resources",
+      "get_resource_info",
+      "query_resource_data",
+      "search_dataservices",
+      "get_dataservice_info",
+      "get_dataservice_openapi_spec",
+      "get_metrics",
+    ]),
+    docsUrl: "https://github.com/datagouv/datagouv-mcp",
+  },
 
   {
     key: "google-drive",
@@ -1503,6 +1541,22 @@ export const OPERATOR_OPENED_APPS: readonly string[] = Object.freeze([
   "notion",
 ]);
 
+/**
+ * Escouade (#873, spec 29 §6) : la variable où l'exploitant nomme les sources publiques de l'État
+ * qu'il ouvre, par leur nom (`donnees-ouvertes`, séparés par des virgules). Absente ou vide : aucune.
+ */
+export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
+
+/**
+ * Escouade (#873, spec 29) : les entrées du catalogue qu'ouvre une source publique, par leur clé, et
+ * le nom de cette source dans `OPENBOT_PUBLIC_SOURCES`. Un nom ouvre toutes les voies vers les mêmes
+ * données, d'un seul interrupteur : l'application « Données ouvertes » (#874) prendra aussi
+ * `donnees-ouvertes`. Fermées sans la variable, comme le veut la règle du fork (spec 08).
+ */
+export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
+  ["datagouv-mcp", "donnees-ouvertes"],
+]);
+
 /** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */
 function namedIn(list: string | undefined, name: string): boolean {
   return (list ?? "")
@@ -1523,6 +1577,11 @@ export function catalogueOffered(
   // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
   if (OPERATOR_OPENED_APPS.includes(entry.key))
     return namedIn(environment[CATALOGUE_APPS_VARIABLE], entry.key);
+  // Escouade (#873) : une source publique de l'État, fermée tant que l'exploitant ne nomme pas sa
+  // source dans OPENBOT_PUBLIC_SOURCES. Avant le défaut ouvert de la fin.
+  const publicSource = PUBLIC_SOURCES.get(entry.key);
+  if (publicSource !== undefined)
+    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
@@ -1552,6 +1611,22 @@ export function catalogueAppRefusal(
   if (!entry || !OPERATOR_OPENED_APPS.includes(entry.key)) return null;
   if (catalogueOffered(entry, environment)) return null;
   return `${entry.title} est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans ${CATALOGUE_APPS_VARIABLE}. Rien n'a été envoyé.`;
+}
+
+/**
+ * Escouade (#873) : la raison de ne rien envoyer à une source publique de l'État que l'exploitant
+ * n'a pas ouverte ({@link PUBLIC_SOURCES}), ou null si elle l'est ou n'en est pas une. Le modèle et
+ * l'administrateur lisent la même phrase, qui nomme la source et la variable.
+ */
+export function publicSourceRefusal(
+  entry: CatalogueEntry | null | undefined,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const source = entry ? PUBLIC_SOURCES.get(entry.key) : undefined;
+  if (!entry || source === undefined) return null;
+  return catalogueOffered(entry, environment)
+    ? null
+    : `${entry.title} est fermé sur ce déploiement : l'exploitant n'a pas nommé « ${source} » dans ${PUBLIC_SOURCES_VARIABLE}. Rien n'a été envoyé.`;
 }
 
 /** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
@@ -1626,6 +1701,9 @@ export function closedEntryRefusal(
   // Escouade (#205) : Google Drive et Notion, que l'exploitant n'a pas nommés.
   const app = catalogueAppRefusal(entry, environment);
   if (app) return app;
+  // Escouade (#873) : une source publique de l'État que l'exploitant n'a pas nommée.
+  const closedSource = publicSourceRefusal(entry, environment);
+  if (closedSource) return closedSource;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
