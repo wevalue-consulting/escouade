@@ -1427,7 +1427,10 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     plage de passages lue, une empreinte SHA-256 du titre et du contenu, et une empreinte de la
     portée (connexion, client, instance, services). Ni le texte, ni le titre, ni le jeton. Au plus
     100 preuves par fil, effacées avec lui. Une preuve qui ne s'enregistre pas ne retire que ce
-    raccourci : la lecture reste réussie, et le registre n'inscrit aucun échec.
+    raccourci : la lecture reste réussie, et le registre n'inscrit aucun échec. Une relecture dont
+    la portée a changé avant l'ouverture du jeton (nouvelle connexion, collègue IA retiré) ne part
+    pas vers Docs : le registre l'inscrit comme un refus (`mcp.call_rejected`, motif
+    `docs_scope_changed`), et non comme un échec de l'appel (#1338).
   - **Les réactions du collègue IA** (#429) : un collègue IA intégré peut poser une réaction sur un
     message de la personne, par son outil `react_to_message`, dans une liste fixe (👍 `ok`, ✅ `done`,
     🙏 `thanks`, ⏳ `on_it`). 👀 n'en fait pas partie : Escouade seule le pose, d'après la file. Elles

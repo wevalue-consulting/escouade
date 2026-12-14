@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,
@@ -34,6 +34,8 @@ import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ConversationView } from "@/components/channels/conversation-view";
+import * as pacedReveal from "@/components/channels/paced-reveal";
+import * as relireTranscription from "@/components/channels/relire-transcription";
 import { ApprovalCard } from "@/components/gallery/decisions";
 import { approvalInboxOptions, watchGristApprovals } from "@/lib/approvals";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
@@ -3909,5 +3911,126 @@ test("#1331, le résultat d'une écriture CalDAV se lit tel quel dans le groupe,
   expect(
     seul.container.querySelector('a[href^="https://agenda.example.test"]'),
   ).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+/*
+ * #1338. Un fil qui contient une transcription : pendant que la réponse suivante s'écrit, la réponse
+ * finie et la carte qui propose de comparer gardent les mêmes pièces, et ne se redessinent pas à
+ * chaque jeton. Les espions sont posés avant le premier rendu : poser un espion sur un composant
+ * déjà monté le remonterait.
+ */
+async function sansRedessinPendantLeFlux(
+  historique: Message[],
+  pret: (view: ReturnType<typeof render>) => Promise<unknown>,
+) {
+  const revele = spyOn(pacedReveal, "usePacedReveal");
+  const relire = spyOn(relireTranscription, "RelireTranscription");
+  try {
+    const demande: Message = {
+      id: "flux-demande",
+      role: "user",
+      content: "Et la suite ?",
+    };
+    const fil = (texte: string) => (
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider>
+          <ChatTranscript
+            threadId="thread-1"
+            busy
+            messages={[
+              ...historique,
+              demande,
+              { id: "flux", role: "assistant", content: texte },
+            ]}
+            restoring={false}
+          />
+        </CopilotKitProvider>
+      </QueryClientProvider>
+    );
+    let texte = "Je";
+    const view = render(fil(texte));
+    await pret(view);
+    await act(async () => {});
+    const finies = new Set(
+      historique.flatMap((m) =>
+        m.role === "assistant" && typeof m.content === "string" && m.content
+          ? [m.content]
+          : [],
+      ),
+    );
+    const rendusFinis = () =>
+      revele.mock.calls.filter(([dit]) => finies.has(dit)).length;
+    const avant = { reponses: rendusFinis(), relire: relire.mock.calls.length };
+    expect(avant.reponses).toBeGreaterThan(0);
+    expect(avant.relire).toBeGreaterThan(0);
+    for (let jeton = 0; jeton < 10; jeton++) {
+      texte += ` mot${jeton}`;
+      view.rerender(fil(texte));
+    }
+    expect(
+      revele.mock.calls.filter(([dit]) => dit === texte).length,
+    ).toBeGreaterThan(0);
+    expect({
+      reponses: rendusFinis(),
+      relire: relire.mock.calls.length,
+    }).toEqual(avant);
+  } finally {
+    revele.mockRestore();
+    relire.mockRestore();
+  }
+}
+
+test("#1338, une réponse à une pièce VTT ne se redessine pas à chaque jeton de la suivante", async () => {
+  setLocale("fr");
+  await sansRedessinPendantLeFlux(
+    [
+      transcription(littoral, "littoral.vtt"),
+      {
+        id: "compte-rendu",
+        role: "assistant",
+        content: "Diffusion réservée [01:36].",
+      },
+    ],
+    (view) => view.findByRole("button", { name: /^Relire à 01:36/ }),
+  );
+});
+
+test("#1338, ni la réponse ni la carte d'un fil lu dans Docs ne se redessinent à chaque jeton", async () => {
+  setLocale("fr");
+  transcriptionDocs = (url) =>
+    url === listeDocs
+      ? Response.json({
+          sources: [{ toolCallId: "source", hasTimestamps: true }],
+        })
+      : Response.json({
+          title: "Littoral",
+          passages: [{ ...passagesDocs[1], time: "01:27" }],
+        });
+  await updateInbox([
+    {
+      ...creationDocs,
+      status: "pending",
+      decision: null,
+      consumedAt: null,
+      result: null,
+      action: {
+        ...creationDocs.action,
+        args: propositionDocs,
+        suiteDestinationUrl: parentDocs,
+      },
+    },
+  ]);
+  await sansRedessinPendantLeFlux(
+    [...luDansDocs, brouillonDocs, ...appel(creationDocs)],
+    async (view) => {
+      await view.findByRole("button", {
+        name: "Relire à 01:27 dans Transcription Docs",
+      });
+      await view.findByRole("button", {
+        name: "Comparer avec Transcription Docs",
+      });
+    },
+  );
   expect(decisions).toEqual([]);
 });
