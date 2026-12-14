@@ -1141,12 +1141,19 @@ export function createModelCatalogue(options: {
   }
 
   let lastEarly = Number.NEGATIVE_INFINITY;
-  const unsubscribe = onModelRejected(() => {
+  const refreshEarly = () => {
     if (now() - lastEarly < EARLY_REFRESH_MS) return;
     lastEarly = now();
     log(JSON.stringify({ type: "model-list-refresh-early", source }));
     void refresh();
-  });
+  };
+  /**
+   * Escouade (#1332) : l'écoute des refus de modèle commence avec `start()` et finit avec son arrêt.
+   * Prise à la création, elle restait dans l'ensemble du processus pour tout catalogue jamais démarré,
+   * un banc de test le plus souvent, qui relisait alors sa liste à une adresse fermée, parfois reprise
+   * par le faux serveur d'un autre test.
+   */
+  let unsubscribe: (() => void) | undefined;
 
   return {
     source,
@@ -1186,17 +1193,19 @@ export function createModelCatalogue(options: {
       return catalogue.models.find((model) => model.id === id)?.efforts ?? [];
     },
     /**
-     * Read at once, then every `refreshMs`, in the background. The timer never holds the process
-     * open. Returns a stop for tests and shutdown.
+     * Read at once, then every `refreshMs`, and early when a provider refuses a model, in the
+     * background. The timer never holds the process open. Returns a stop for tests and shutdown.
      */
     start(): () => void {
       void refresh();
       timer ??= setInterval(() => void refresh(), refreshMs);
       timer.unref?.();
+      unsubscribe ??= onModelRejected(refreshEarly);
       return () => {
         if (timer) clearInterval(timer);
         timer = undefined;
-        unsubscribe();
+        unsubscribe?.();
+        unsubscribe = undefined;
       };
     },
   };
