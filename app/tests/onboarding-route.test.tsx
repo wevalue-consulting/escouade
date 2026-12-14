@@ -129,6 +129,9 @@ let askFirst: boolean;
 let askFirstChanges: unknown[];
 /** Every address the page fetched, as it asked for it. */
 let requested: string[];
+/** Escouade (#1055) : les épingles posées depuis l'accueil, et si l'accueil était déjà terminé. */
+let pins: { agentId: string; pinned: unknown; completed: boolean }[];
+let pinFail: boolean;
 const defaults = queryClient.getDefaultOptions();
 
 beforeEach(() => {
@@ -152,6 +155,8 @@ beforeEach(() => {
   askFirst = false;
   askFirstChanges = [];
   requested = [];
+  pins = [];
+  pinFail = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = input instanceof Request ? input.url : String(input);
@@ -205,6 +210,19 @@ beforeEach(() => {
         return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
+      const epingle = /^\/api\/channels\/colleagues\/([^/]+)\/pin$/.exec(path);
+      if (epingle && method === "PUT") {
+        if (pinFail) return Response.json({ error: "down" }, { status: 503 });
+        const { pinned } = JSON.parse(String(init?.body)) as {
+          pinned: unknown;
+        };
+        pins.push({
+          agentId: decodeURIComponent(epingle[1] ?? ""),
+          pinned,
+          completed,
+        });
+        return Response.json({ pinned });
+      }
       // Escouade (#505) : une personne qui arrive n'a aucun sujet en cours.
       if (path.startsWith("/api/channels/current"))
         return Response.json({ channelId: null });
@@ -1042,6 +1060,118 @@ test("Skip on Your Bots finishes onboarding and opens Home, without a conversati
   });
   expect(completed).toBe(true);
   expect(view.router.state.location.pathname).toBe("/");
+});
+
+/*
+ * GARDER DEUX OU TROIS COLLÈGUES (#1055). Sous la liste, un groupe de cases épingle les collègues
+ * choisis dans la barre de gauche, trois au plus, quand la personne presse le bouton de l'étape, et
+ * avant que l'accueil soit terminé. « Passer » n'épingle rien.
+ */
+
+const SEPT = {
+  ...ACCUEIL,
+  collegues: [
+    ...ACCUEIL.collegues,
+    ...["finance", "archives", "watch", "general-assistant", "records"].map(
+      (id) => ({
+        id,
+        name: id === "general-assistant" ? "General Assistant" : id,
+        roleDescription: `Role ${id}`,
+        avatarSeed: id,
+      }),
+    ),
+  ],
+};
+
+test("Keep in your sidebar pins up to three Bots, before onboarding is finished", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  // Rien n'est coché d'avance ; l'aide dit la limite et reste liée au groupe.
+  const boxes = within(group).getAllByRole("checkbox");
+  expect(boxes).toHaveLength(4);
+  expect(boxes.filter((box) => (box as HTMLInputElement).checked)).toEqual([]);
+  expect(view.getByText(/^3 Bots at most\./).id).toBe(
+    group.getAttribute("aria-describedby") ?? "",
+  );
+
+  const user = userEvent.setup({ document });
+  await user.click(within(group).getByLabelText("General Assistant"));
+  await user.click(within(group).getByLabelText("Mail"));
+  // Tout montrer garde les cases cochées et en ajoute.
+  await user.click(view.getByRole("button", { name: "Show all 7 Bots" }));
+  await user.click(within(group).getByLabelText("archives"));
+  expect(
+    within(group)
+      .getAllByRole("checkbox")
+      .filter((box) => !(box as HTMLInputElement).checked)
+      .every((box) => (box as HTMLInputElement).disabled),
+  ).toBe(true);
+  expect(pins).toEqual([]);
+
+  await user.click(await ready(view, "Message Team Lead"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([
+    { agentId: "general-assistant", pinned: true, completed: false },
+    { agentId: "courrier", pinned: true, completed: false },
+    { agentId: "archives", pinned: true, completed: false },
+  ]);
+  expect(completed).toBe(true);
+});
+
+test("Skip on Your Bots pins nothing, even what was ticked", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([]);
+});
+
+test("a pin that fails says so, stays, does not finish, and can be pressed again", async () => {
+  accueil = SEPT;
+  pinFail = true;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  expect(
+    (
+      await view.findByText(
+        "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+      )
+    ).getAttribute("role"),
+  ).toBe("alert");
+  expect(completed).toBe(false);
+
+  pinFail = false;
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([
+    { agentId: "general-assistant", pinned: true, completed: false },
+  ]);
+});
+
+test("with a single Bot there is nothing to keep, and no group", async () => {
+  accueil = { ...ACCUEIL, collegues: ACCUEIL.collegues.slice(0, 1) };
+  const view = open("/onboarding?step=colleagues");
+  await view.findByRole("list", { name: "Your Bots" });
+  expect(
+    view.queryByRole("group", { name: "Keep in your sidebar" }),
+  ).toBeNull();
 });
 
 /*

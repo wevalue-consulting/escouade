@@ -62,6 +62,14 @@ Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vie
 Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
 sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui ou un nouveau sujet,
 sans envoyer de message.
+
+**Garder dans votre barre de gauche** (#1055). Sous la liste, cochez jusqu'à trois collègues IA à
+garder sous la main : rien n'est coché d'avance. Quand vous pressez **Écrire à…**, ils sont
+épinglés en tête de votre barre de gauche, avec leurs sujets, comme avec **Épingler** (voir « La
+barre de gauche »). **Passer** n'épingle rien. Les autres se retrouvent par la recherche de la barre
+ou dans **Collègues IA**, et **Désépingler**, sur la ligne d'un collègue, le retire de la tête de la
+barre sans rien perdre de ses sujets. Si l'épinglage échoue, l'écran le dit et reste ouvert :
+réessayez, ou passez et épinglez-les plus tard. **Découvrir** ne propose pas ces cases.
 Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
