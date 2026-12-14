@@ -38,7 +38,7 @@ const refusEnAnglais = {
   [REFUS_DEPOT.recuInaccessible]:
     "The destination could not be verified again. Check the previous upload in Files before trying again.",
   [REFUS_DEPOT.diffusionRestreinte]:
-    "This file is meant for specific people only, but Escouade cannot check who will be able to read it in this folder. No file was uploaded. Ask the folder's owner to check its sharing in Files, or ask for an upload at the top level and share the file yourself.",
+    "This file is meant for specific people only, but who will be able to read it in this folder cannot be checked. No file was uploaded. Have the folder's sharing checked in Files, then tell the Bot it has been checked. You can also ask for an upload at the top level and share the file yourself.",
 };
 
 /** #1057. Comparer la réponse entière, avant de déballer le contenu d'un fichier. */

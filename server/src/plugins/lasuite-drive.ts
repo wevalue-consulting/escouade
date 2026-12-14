@@ -249,7 +249,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         restrictedAudience: {
           type: "boolean",
           description:
-            "True when the person said that only specific people may read this file. Drive does not tell who can read a folder, so inside a folder the upload is refused before the approval card and the person checks the sharing in Drive; at the top level, only the person can open the file. Never name the people here. Set it to false only when the person says they have checked the folder's sharing in Drive themselves; never drop it on your own to get past a refusal.",
+            "True when the person said that only specific people may read this file. Drive does not tell who can read a folder, so inside a folder the upload is refused before the approval card and the person checks the sharing in Drive; at the top level, only the person can open the file. Never name the people here. Set it to false only when the person says the folder's sharing has been checked, by them or by the folder's owner; never drop it on your own to get past a refusal.",
         },
       },
       required: ["filename", "content"],

@@ -938,11 +938,12 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       for (const row of ecrit)
         expect(JSON.stringify(row.payload)).not.toContain(content);
 
-      // Le même dépôt sans réserve arrive à la carte : c'est la réserve qui l'arrête.
+      // Le partage vérifié, la personne le dit : le même dépôt arrive à la carte, sans la réserve.
       const sans = inConversation("upload_file", {
         filename: "cr-comite.md",
         content,
         folderId,
+        restrictedAudience: false,
       });
       const ouvert = await settled(callIn(aliceId, sans));
       expect(ouvert.error).toBeInstanceOf(HeadlessToolSuspension);

@@ -2758,7 +2758,7 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   le collègue IA arrête alors de lui-même un dépôt dans un dossier, avant toute carte, et la
   ligne du fil indique **Dépôt impossible**. Escouade ne peut pas vérifier nominativement qui
   lira un fichier dans un dossier. Faites vérifier le partage par le propriétaire du dossier,
-  puis dites au collègue IA que vous l'avez vérifié : il propose alors la carte habituelle.
+  puis dites au collègue IA que c'est vérifié : il propose alors la carte habituelle.
   Vous pouvez aussi demander un dépôt au premier niveau : le fichier n'est ouvert que par
   vous, et vous le partagez ensuite vous-même dans Fichiers.
 

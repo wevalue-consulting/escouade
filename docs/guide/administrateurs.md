@@ -3858,7 +3858,8 @@ Quand la personne a dit que le fichier est réservé à des personnes précises,
 signale au connecteur (`restrictedAudience`, un simple oui, sans aucun nom). Dans un dossier, le
 dépôt s'arrête alors avant la carte, sans appel à Fichiers, sur « Dépôt impossible » (#1080).
 Au premier niveau, il reste possible : seule la personne ouvre le fichier. Le collègue IA ne
-retire ce signal que si la personne dit avoir vérifié elle-même le partage du dossier. Ce signal
+retire ce signal que si la personne dit que le partage du dossier a été vérifié, par elle ou par
+le propriétaire du dossier. Ce signal
 dépend de ce que la personne a dit et de ce que le modèle en retient : il ne remplace pas la
 vérification du partage. La vérification nominative demanderait la liste des accès du dossier, que la
 configuration examinée de Fichiers n'ouvre pas au connecteur ; Escouade ne la lit pas.
