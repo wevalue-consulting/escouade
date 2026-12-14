@@ -1014,8 +1014,8 @@ const MUTANTS: Mutant[] = [
     name: "une source recopiée ou mêlée, que le connecteur n'a pas fabriquée, passe à la décision",
     group: "droits-source",
     file: COPIE_MODIFIEE,
-    from: "  if (!SOURCES_LUES.has(source))",
-    to: "  if ((false as boolean) && source)",
+    from: "  const lu = SOURCES_LUES.get(source);",
+    to: "  const lu = SOURCES_LUES.get(source) ?? { droits: source.droits, contenu: source.contenu };",
     suites: [DROITS_SOURCE_SUITE],
   },
   {
@@ -1032,6 +1032,14 @@ const MUTANTS: Mutant[] = [
     file: LASUITE_DRIVE,
     from: '    if (!response.ok) {\n      await response.body?.cancel().catch(() => {});\n      return { ok: false, refus: "failed" };',
     to: '    if ((false as boolean) && !response.ok) {\n      await response.body?.cancel().catch(() => {});\n      return { ok: false, refus: "failed" };',
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "la décision lit l'objet rendu, qu'un appelant peut modifier, et non sa copie gardée",
+    group: "droits-source",
+    file: COPIE_MODIFIEE,
+    from: "  SOURCES_LUES.set(source, gardee);",
+    to: "  SOURCES_LUES.set(source, rendue);",
     suites: [DROITS_SOURCE_SUITE],
   },
 ];

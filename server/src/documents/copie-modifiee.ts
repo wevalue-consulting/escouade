@@ -134,8 +134,30 @@ export type SourceLue = {
   readonly [LUE_PAR_SON_CONNECTEUR]: true;
 };
 
-/** Les sources fabriquées par {@link sourceLue}, et elles seules. */
-const SOURCES_LUES = new WeakSet<object>();
+/**
+ * Les sources fabriquées par {@link sourceLue}, et elles seules, avec ce qui a été lu : une copie
+ * figée des droits et une copie des octets, que personne d'autre ne tient. La décision ne lit que
+ * cette copie : modifier ensuite l'objet rendu (ses octets, ses droits, même en profondeur) ne change
+ * pas ce qui est décidé.
+ */
+const SOURCES_LUES = new WeakMap<
+  object,
+  { droits: DroitsSource; contenu: ContenuSource }
+>();
+
+/** Une copie qui ne partage rien avec l'original : droits figés, octets recopiés. */
+function copieDeLecture(lu: { droits: DroitsSource; contenu: ContenuSource }) {
+  return {
+    droits: Object.freeze({ ...lu.droits }) as DroitsSource,
+    contenu: Object.freeze(
+      lu.contenu.ok
+        ? // `new Uint8Array(…)` recopie : un `Buffer` (ce que rend un téléchargement) partagerait
+          // sa mémoire par `slice()`.
+          { ok: true as const, octets: new Uint8Array(lu.contenu.octets) }
+        : { ok: false as const, refus: lu.contenu.refus },
+    ) as ContenuSource,
+  };
+}
 
 /**
  * Fabrique une source lue. RÉSERVÉ AUX CONNECTEURS, qui y passent les droits et le contenu qu'ils
@@ -148,13 +170,15 @@ export function sourceLue(lu: {
   droits: DroitsSource;
   contenu: ContenuSource;
 }): SourceLue {
+  const gardee = copieDeLecture(lu);
+  const rendue = copieDeLecture(gardee);
   const source = Object.freeze({
     service: lu.service,
     fichier: lu.fichier,
-    droits: lu.droits,
-    contenu: lu.contenu,
+    droits: rendue.droits,
+    contenu: rendue.contenu,
   }) as SourceLue;
-  SOURCES_LUES.add(source);
+  SOURCES_LUES.set(source, gardee);
   return source;
 }
 
@@ -274,16 +298,18 @@ export async function verifierAvantCopieModifiee(
   source: SourceLue,
   options: { extract?: OfficeExtractor; reader?: string } = {},
 ): Promise<VerificationCopieModifiee> {
-  if (!SOURCES_LUES.has(source))
+  const lu = SOURCES_LUES.get(source);
+  if (lu === undefined)
     return {
       decision: SOURCE_NON_LIEE,
       lecture: { ok: false, reason: "failed" },
     };
-  const lecture: OfficeExtraction = source.contenu.ok
+  // La copie gardée à la lecture, jamais l'objet rendu, qu'un appelant a pu modifier.
+  const lecture: OfficeExtraction = lu.contenu.ok
     ? await (options.extract ?? extractOfficeText)(
-        source.contenu.octets,
+        new Uint8Array(lu.contenu.octets),
         options.reader === undefined ? {} : { reader: options.reader },
       )
-    : { ok: false, reason: source.contenu.refus };
-  return { decision: decisionCopieModifiee(lecture, source.droits), lecture };
+    : { ok: false, reason: lu.contenu.refus };
+  return { decision: decisionCopieModifiee(lecture, lu.droits), lecture };
 }

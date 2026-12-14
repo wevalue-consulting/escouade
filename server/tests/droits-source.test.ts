@@ -10,6 +10,7 @@
  * simulé, comme dans `google-drive-rest.test.ts`. Les documents sont les fiches fictives de #1077.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import {
   type SourceLue,
   sourceLue,
@@ -403,6 +404,131 @@ describe("lireSourceFichiers, contre le faux Fichiers", () => {
   });
 });
 
+describe("une source lue ne se modifie pas après coup", () => {
+  const ID = "aaaaaaaa-1400-4111-8111-aaaaaaaaaaaa";
+  const PARTAGE = "cccccccc-1400-4111-8111-cccccccccccc";
+  const fake = startFakeLaSuiteDrive({
+    items: [
+      {
+        id: ID,
+        title: "fiche-21.docx",
+        type: "file",
+        content: fiche(),
+        readers: ["alice"],
+        editors: ["alice"],
+      },
+      {
+        id: PARTAGE,
+        title: "fiche-22.docx",
+        type: "file",
+        content: fiche(),
+        readers: ["bruno", "alice"],
+        editors: ["bruno"],
+      },
+    ],
+  });
+  const environment = fake.environment();
+  const alice = () => ({
+    url: fake.driveApiUrl,
+    token: fake.issueAccessToken("alice"),
+    actorId: "alice",
+  });
+  afterAll(() => fake.stop());
+
+  test("ses octets changés en place ne changent pas la décision : elle lit sa propre copie", async () => {
+    const lue = await lireSourceFichiers(alice(), ID, environment);
+    if (!lue.contenu.ok) throw new Error("contenu attendu");
+    lue.contenu.octets.fill(0);
+    const { decision, lecture } = await verifierAvantCopieModifiee(lue);
+    expect(decision.cause).toBe("aucune-restriction");
+    expect(lecture.ok).toBe(true);
+  });
+
+  test("ses droits et son contenu sont figés, jusque dans leurs champs", async () => {
+    const partage = await lireSourceFichiers(alice(), PARTAGE, environment);
+    const modifiable = await lireSourceFichiers(alice(), ID, environment);
+    expect(() => Object.assign(partage.droits, { etat: "modifiable" })).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      Object.assign(partage.contenu, { octets: new Uint8Array() }),
+    ).toThrow(TypeError);
+    if (!partage.contenu.ok || !modifiable.contenu.ok)
+      throw new Error("contenus attendus");
+    // Les mêmes octets copiés d'une source dans l'autre : rien ne change pour la décision.
+    modifiable.contenu.octets.set(partage.contenu.octets.subarray(0, 4));
+    expect((await verifierAvantCopieModifiee(partage)).decision.cause).toBe(
+      "source-en-consultation",
+    );
+  });
+});
+
+describe("le contenu de Fichiers : bornes et adresse", () => {
+  const GROS = "dddddddd-1400-4111-8111-dddddddddddd";
+  const PETIT = "eeeeeeee-1400-4111-8111-eeeeeeeeeeee";
+  const fake = startFakeLaSuiteDrive({
+    items: [
+      {
+        id: GROS,
+        title: "gros.docx",
+        type: "file",
+        readers: ["alice"],
+        editors: ["alice"],
+        streamedBytes: MAX_OFFICE_BYTES * 6,
+      },
+      {
+        id: PETIT,
+        title: "fiche-23.docx",
+        type: "file",
+        content: fiche(),
+        readers: ["alice"],
+        editors: ["alice"],
+      },
+    ],
+  });
+  const environment = fake.environment();
+  const alice = () => ({
+    url: fake.driveApiUrl,
+    token: fake.issueAccessToken("alice"),
+    actorId: "alice",
+  });
+  afterEach(() => {
+    fake.mediaRedirectsTo(null);
+    fake.contentOn(null);
+  });
+  afterAll(() => fake.stop());
+
+  test("au-delà de la limite d'un document, le téléchargement s'arrête et la copie est suspendue", async () => {
+    const lue = await lireSourceFichiers(alice(), GROS, environment);
+    expect(lue.contenu).toEqual({ ok: false, refus: "too-large" });
+    // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà), comme pour
+    // `read_file` : il ne tire pas les 48 Mo.
+    expect(fake.streams.get(GROS)?.pulled ?? 0).toBeLessThan(
+      MAX_OFFICE_BYTES * 3,
+    );
+    expect((await verifierAvantCopieModifiee(lue)).decision.cause).toBe(
+      "lecture-impossible",
+    );
+  });
+
+  test("une redirection du contenu n'est pas suivie", async () => {
+    fake.mediaRedirectsTo("http://127.0.0.1:9");
+    const lue = await lireSourceFichiers(alice(), PETIT, environment);
+    expect(lue.droits.etat).toBe("modifiable");
+    expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
+  });
+
+  test("une adresse du contenu hors de la route de Fichiers n'est pas appelée", async () => {
+    fake.contentOn("http://ailleurs.invalid");
+    const avant = fake.requests.length;
+    const lue = await lireSourceFichiers(alice(), PETIT, environment);
+    expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
+    expect(fake.requests.slice(avant).map((requete) => requete.path)).toEqual([
+      `/external_api/v1.0/items/${PETIT}/`,
+    ]);
+  });
+});
+
 describe("Microsoft 365 : rien n'est lu", () => {
   test("la source n'a ni droits vérifiés ni contenu, et la copie est suspendue", async () => {
     const lue = sourceMicrosoft365("01ABCDEF");
@@ -648,6 +774,18 @@ describe("lireSourceGoogleDrive, contre un Google Drive simulé", () => {
       demandes.slice(avant).map((url) => url.searchParams.get("alt")),
     ).toEqual([null]);
   });
+
+  test("une redirection du contenu n'est pas suivie", async () => {
+    const { options } = drive({
+      f1: {
+        body: { capabilities: { canModifyContent: true } },
+        media: { status: 302 },
+      },
+    });
+    const lue = await lireSourceGoogleDrive(connection, "f1");
+    expect(lue.contenu).toEqual({ ok: false, refus: "failed" });
+    expect(options.at(-1)?.redirect).toBe("manual");
+  });
 });
 
 describe("seuls les connecteurs fabriquent une source lue", () => {
@@ -655,8 +793,12 @@ describe("seuls les connecteurs fabriquent une source lue", () => {
     const racine = new URL("../src/", import.meta.url).pathname;
     const fabriquent: string[] = [];
     for await (const chemin of new Bun.Glob("**/*.ts").scan(racine)) {
-      const texte = await Bun.file(`${racine}${chemin}`).text();
-      if (/\bsourceLue\(/.test(texte)) fabriquent.push(chemin);
+      // Le code seul, sans les commentaires : un import renommé (`sourceLue as …`) compte aussi.
+      const code = (await Bun.file(`${racine}${chemin}`).text()).replace(
+        /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+        "",
+      );
+      if (/\bsourceLue\b/.test(code)) fabriquent.push(chemin);
     }
     expect(fabriquent.sort()).toEqual([
       "documents/copie-modifiee.ts",
