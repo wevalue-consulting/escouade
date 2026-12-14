@@ -44,8 +44,13 @@ La mention **Accès Docs non vérifié** apparaît sur les cartes de brouillon d
 d’Outlook et sur la carte d’envoi de Messagerie quand Escouade reconnaît dans le message un lien
 vers un document de votre instance Docs. Escouade n’ouvre pas le lien pour ce contrôle. Un lien
 indirect peut passer inaperçu et une règle peut permettre de créer un brouillon sans carte.
-Même sans rappel, revérifiez les droits avant l’envoi, surtout après une interruption.
-Pour une réponse Outlook, vérifiez aussi les adresses dans le brouillon ouvert dans Outlook.
+
+Après l’enregistrement du brouillon, le rappel reste visible dans votre fil, même si les
+détails sont repliés, tant que la demande figure parmi vos 100 dernières demandes de validation.
+
+Avant d’envoyer le brouillon depuis votre boîte mail, relisez les adresses et vérifiez dans
+Docs que chaque destinataire peut toujours ouvrir le lien, y compris les personnes en copie.
+Les droits peuvent avoir changé depuis l’enregistrement. Faites ce contrôle même sans rappel.
 
 Pour préparer la réunion suivante, [retrouvez le compte rendu dans Docs](agents.md#préparer-la-réunion-suivante-avec-le-compte-rendu-de-docs)
 ou [travaillez sur les pièces autorisées](agents.md#préparer-une-bilatérale-sur-pièces).

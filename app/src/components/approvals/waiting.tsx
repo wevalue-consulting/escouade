@@ -192,6 +192,13 @@ function QuestionRow({
   );
 }
 
+export function docsAccessWarning() {
+  return t(
+    "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
+    "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
+  );
+}
+
 /**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
@@ -254,10 +261,7 @@ export function ApprovalDetails({
     typeof args.content === "string" &&
     args.content.length > 2_000;
   const warning = linksToDocs
-    ? t(
-        "Accès Docs non vérifié. Avant l'envoi, vérifiez que chaque destinataire, y compris en copie, peut ouvrir le lien.",
-        "Docs access not verified. Before sending, check that every recipient, including anyone copied, can open the document.",
-      )
+    ? docsAccessWarning()
     : typeof folderId === "string" && folderId
       ? t(
           "Le nombre d'accès ne dit pas qui peut lire le fichier. Vérifiez aussi les équipes et les dossiers parents.",

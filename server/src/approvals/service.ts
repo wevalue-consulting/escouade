@@ -957,6 +957,7 @@ export function createApprovalService(
                   requests,
                 ),
                 options,
+                ownerUserId,
               );
             }),
           )
@@ -1422,6 +1423,48 @@ function linksToDocs(action: ApprovalAction, origin: string | undefined) {
   });
 }
 
+// #1151. Après décision, garder le rappel uniquement pour le titulaire
+// du brouillon effectivement enregistré. Ni l'accord ni le texte du fil
+// ne confirment l'écriture.
+function savedMailDraft(request: ApprovalRecord, ownerUserId: string) {
+  const { action, decision, result } = request;
+  const call = action.continuation;
+  if (
+    request.status !== "completed" ||
+    !request.consumedAt ||
+    (decision !== "allow_once" &&
+      decision !== "allow_conversation" &&
+      decision !== "allow_always") ||
+    request.ownerUserId !== ownerUserId ||
+    action.actorId !== ownerUserId ||
+    action.effect !== "write" ||
+    !isMailDraft(action.toolRef) ||
+    action.toolRef !== `${action.scope}/create_draft` ||
+    call?.toolName !== `mcp__${action.scope}__create_draft` ||
+    call.toolCallId !== action.toolCallId ||
+    call.threadId !== action.threadId ||
+    call.runId !== action.runId ||
+    !result ||
+    result.error !== undefined ||
+    result.deploymentRefusal ||
+    typeof result.content !== "string"
+  )
+    return false;
+  // La reprise conserve l'enveloppe de vendorAnswer. Un appel direct
+  // conserve l'objet du connecteur, y compris en cas d'erreur.
+  if (isMarkedUntrusted(result.content, "connector result")) return true;
+  try {
+    const receipt = JSON.parse(result.content);
+    return (
+      receipt?.isError === false &&
+      typeof receipt.text === "string" &&
+      !!receipt.text
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** L'adresse enregistrée sert seulement à vérifier l'instance configurée. */
 function suiteOrigin(action: ApprovalAction, origins: SuiteOrigins) {
   const docs = action.toolRef === "lasuite-docs/create_document";
@@ -1496,7 +1539,11 @@ function docsReceiptOrigin(request: ApprovalRecord, origins: SuiteOrigins) {
     return instance.origin;
 }
 
-function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
+function publicApproval(
+  request: ApprovalRecord,
+  origins: SuiteOrigins,
+  ownerUserId: string,
+) {
   const { action, ...record } = request;
   /*
    * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
@@ -1570,7 +1617,8 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
         : {}),
       ...(destination ? { suiteDestinationUrl: destination } : {}),
       ...(docsOrigin ? { docsOrigin } : {}),
-      ...(request.status === "pending" &&
+      ...((request.status === "pending" ||
+        savedMailDraft(request, ownerUserId)) &&
       linksToDocs(action, origins.docsOrigin)
         ? { linksToDocs: true }
         : {}),

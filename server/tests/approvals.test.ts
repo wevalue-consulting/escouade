@@ -28,6 +28,7 @@ import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
 import { createHostAccessBroker } from "../src/host-access/broker";
 import { CatalogueEntryUnknownError } from "../src/plugins/store";
+import { markUntrusted } from "../src/untrusted-content";
 
 const context = {
   runId: "run",
@@ -1061,6 +1062,94 @@ test("lien Docs sur la carte de courriel : corps seul, avant la coupe, sans divu
     [reply.id, send.id, nbsp.id, narrow.id],
   );
 });
+
+test.each(["messagerie", "microsoft-365"])(
+  "#1151 · seul le titulaire du brouillon enregistré dans %s garde le rappel Docs",
+  async (scope) => {
+    const store = storeFixture();
+    const origin = "https://docs.atlas.test";
+    const inbox = (docsOrigin = origin, owner = "owner") =>
+      serviceModule
+        .createApprovalService(store, undefined, undefined, { docsOrigin })
+        .inbox(owner);
+    const args = {
+      body: `${"x".repeat(2200)} ${origin}/docs/${crypto.randomUUID()}/`,
+    };
+    const continuation = {
+      ...context,
+      toolName: `mcp__${scope}__create_draft`,
+      args,
+    };
+    const row = await store.open(
+      approvalAction({
+        ...candidate,
+        scope,
+        toolRef: `${scope}/create_draft`,
+        args,
+        continuation,
+        target: null,
+      }),
+    );
+    const card = async () => (await inbox()).requests[0];
+    expect((await card())?.action.linksToDocs).toBe(true);
+    await store.decide("owner", row.id, "allow_once");
+    expect((await card())?.action).not.toHaveProperty("linksToDocs");
+    await store.consume("owner", row.id, row.action.actionDigest);
+    const text = "Identifiant privé du brouillon";
+    const success = { content: markUntrusted(text, "connector result") };
+    await store.saveResult("owner", row.id, success);
+    expect((await card())?.action).not.toHaveProperty("linksToDocs");
+    await store.finish("owner", row.id);
+    const receipt = await card();
+    expect(receipt?.action.linksToDocs).toBe(true);
+    expect(await card()).toEqual(receipt);
+    expect((await inbox(origin, "intruder")).requests).toEqual([]);
+    // Changer d'instance retire le seul booléen, sans dévoiler le lien
+    // hors aperçu ni le contenu du reçu.
+    const other = (await inbox("https://autre.test")).requests[0];
+    expect(receipt).toEqual({
+      ...other,
+      action: { ...other?.action, linksToDocs: true },
+    });
+    expect(JSON.stringify(receipt)).not.toContain(origin);
+    expect(JSON.stringify(receipt)).not.toContain(text);
+
+    const completed = await store.get("owner", row.id);
+    const { action } = completed;
+    const direct = (isError: boolean) => ({
+      content: JSON.stringify({ text, isError }),
+    });
+    const changes: Partial<ApprovalRecord>[] = [
+      { decision: "deny" },
+      { decision: "handled" },
+      { consumedAt: null },
+      { ownerUserId: "other" },
+      { result: null },
+      { result: { ...success, error: "Échec" } },
+      { result: { ...success, deploymentRefusal: true } },
+      { result: { content: text } },
+      { result: { content: markUntrusted(text, "connector error") } },
+      { result: direct(true) },
+      { action: { ...action, args: { body: "Bonjour" } } },
+      { action: { ...action, actorId: "other" } },
+      { action: { ...action, scope: "other" } },
+      { action: { ...action, threadId: "other" } },
+      { action: { ...action, toolCallId: "other" } },
+      { action: { ...action, toolRef: "messagerie/send_mail" } },
+    ];
+    store.list = async () => [
+      { ...completed, decision: "allow_always", result: direct(false) },
+      { ...completed, decision: "allow_conversation" },
+      ...changes.map((change) => ({ ...completed, ...change })),
+    ];
+    const { requests } = await inbox();
+    expect(requests.map((r) => r.action.linksToDocs)).toEqual([
+      true,
+      true,
+      ...changes.map(() => undefined),
+    ]);
+  },
+);
 
 test("la boîte et la fin des reprises Grist exigent l'organisation exacte, y compris pour les anciennes cartes", async () => {
   const store = storeFixture();

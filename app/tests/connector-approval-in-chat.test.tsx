@@ -2098,6 +2098,91 @@ async function courriel(
   ]);
 }
 
+for (const [scope, grouped, language] of [
+  ["messagerie", false, "fr"],
+  ["microsoft-365", true, "en"],
+] as const) {
+  test(`#1151, à la réouverture le rappel Docs reste visible hors du repli (${scope})`, async () => {
+    setLocale(language);
+    const args = {
+      to: ["prive@atlas.test"],
+      body: "Compte rendu https://docs.atlas.test/docs/prive/",
+    };
+    const action = {
+      threadId: "thread-1",
+      toolCallId: CALL,
+      toolRef: `${scope}/create_draft`,
+      effect: "write",
+      scope,
+      args,
+      linksToDocs: true,
+    };
+    const saved = {
+      id: "brouillon",
+      createdAt: "2026-12-12T10:00:00Z",
+      consumedAt: "2026-12-12T10:01:00Z",
+      status: "completed",
+      decision: "allow_once",
+      result: {},
+      action,
+    };
+    inbox = [saved];
+    const calls = [
+      ...(grouped ? [{ id: "agenda", name: "list_events" }] : []),
+      { id: CALL, name: "create_draft" },
+    ];
+    const view = draw([
+      {
+        id: "proposition",
+        role: "assistant",
+        content: "",
+        toolCalls: calls.map(({ id, name }) => ({
+          id,
+          type: "function",
+          function: {
+            name: `mcp__${scope}__${name}`,
+            arguments: JSON.stringify(id === CALL ? args : {}),
+          },
+        })),
+      },
+      ...calls.map(
+        ({ id }): Message => ({
+          id: `result-${id}`,
+          role: "tool",
+          toolCallId: id,
+          content: "Ok",
+        }),
+      ),
+    ]);
+    const note = await view.findByRole("note");
+    expect(note.textContent).toContain(
+      language === "fr" ? "Accès Docs non vérifié" : "Docs access not verified",
+    );
+    expect(note.closest("details")).toBeNull();
+    expect(note.querySelector("a")).toBeNull();
+    // Un groupe conserve les arguments de ses outils derrière le dépliage.
+    expect(view.container.querySelector("details[open]")).toBeNull();
+    for (const item of view.queryAllByText(/prive@|docs\.atlas\.test/)) {
+      expect(item.closest("details:not([open])")).toBeTruthy();
+      expect(item.closest("summary")).toBeNull();
+    }
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    for (const other of [
+      { decision: "deny" },
+      { result: { error: "Écriture incertaine" } },
+      { consumedAt: null },
+      { action: { ...action, linksToDocs: undefined } },
+      { action: { ...action, threadId: "thread-2" } },
+    ]) {
+      await updateInbox([{ ...saved, ...other }]);
+      expect(view.queryByRole("note")).toBeNull();
+    }
+    await updateInbox([saved]);
+    expect(view.getByRole("note")).toBeTruthy();
+    expect(decisions).toEqual([]);
+  });
+}
+
 test("depuis le brouillon, comparer au clavier les adresses de la carte au passage choisi sans donner son accord", async () => {
   const view = await courriel([transcription(littoral, "littoral.vtt")]);
   const card = within(
