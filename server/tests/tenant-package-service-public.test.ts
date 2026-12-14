@@ -220,6 +220,31 @@ async function paquetAvecSesDistants() {
 
 type Collegue = Awaited<ReturnType<typeof loadTenantPackage>>["agents"][number];
 
+/*
+ * Escouade (#1373) : deux collègues du paquet n'ont jamais la même tête. Une graine `tete-NN` choisit
+ * une tête et une seule (`colleagueLook`, `app/src/components/agents/colleague-face.tsx`), comme
+ * `savant-fou` ; une autre graine passe par un hachage, qui peut tomber sur la tête d'un autre
+ * (`knowledge` donnait celle d'Accueil). Chaque collègue, distants compris, nomme donc la sienne, et
+ * aucune ne se répète.
+ */
+test("chaque collègue du paquet par défaut a sa tête, nommée, et aucune ne se répète (#1373)", async () => {
+  const { agents } = await paquetAvecSesDistants();
+  const graines = agents.map(({ id, avatarSeed }) => ({ id, avatarSeed }));
+  expect(graines.length).toBe(9);
+  for (const graine of graines)
+    expect(graine).toEqual({
+      id: graine.id,
+      avatarSeed: expect.stringMatching(
+        /^(?:tete-(?:0[1-9]|1\d|2[0-4])|savant-fou)$/,
+      ),
+    });
+  const repetees = graines.filter(
+    ({ avatarSeed }, rang) =>
+      graines.findIndex((autre) => autre.avatarSeed === avatarSeed) !== rang,
+  );
+  expect(repetees).toEqual([]);
+});
+
 /** Ce que lit le modèle : le prompt d'un collègue intégré, les consignes d'un collègue distant. */
 function consignesDe(agent: Collegue): string {
   const { systemPrompt, standingInstructions } = agent.configuration;

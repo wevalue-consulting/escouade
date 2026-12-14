@@ -209,7 +209,10 @@ s'appelle Escouade et livre, dans cet ordre, les collègues IA d'administration 
 Assistant général, Dr Éclosion, Courrier, Subventions, Veille, Accueil et Documentation, dont les
 consignes imposent le français. Contrôle interne et le collègue choisi à l'installation s'y ajoutent
 quand leur adresse est écrite. Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à
-`tete-24`). Pour votre propre paquet, copiez ce dossier.
+`tete-24`), et aucune ne se répète (#1373) : Documentation a `tete-05`, Contrôle interne `tete-07`
+et le collègue choisi à l'installation `tete-08`. Une autre graine que `tete-NN` donne une tête par
+hachage, qui peut être celle d'un autre collègue : dans votre paquet, nommez la tête de chacun. Pour
+votre propre paquet, copiez ce dossier.
 
 **L'Assistant général en tête, plus de Chef d'équipe (#1346, décision D12).** L'accueil ouvre le
 premier collègue du paquet : c'est l'Assistant général. Il fait le travail courant et consulte
