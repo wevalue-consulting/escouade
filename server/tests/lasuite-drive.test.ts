@@ -922,20 +922,32 @@ describe("déposer un fichier", () => {
     expect(fake.items.get(id)?.uploadState).toBe("ready");
   });
 
-  test("une confirmation sans identifiant reste un succès, avec la référence réservée (#1246)", async () => {
-    fake.answerUploadWith(({ id: _id, ...rest }) => rest);
-    const result = await callTool(
-      alice(),
-      "upload_file",
-      { filename: "sans-id.md", content: "Relevé." },
-      ENVIRONMENT,
-    );
-    expect(result.isError).toBe(false);
-    const id = result.identifiers?.fileId as string;
-    expect(fake.items.get(id)?.title).toBe("sans-id.md");
-    expect(result.text).toContain(`/explorer/items/files/${id}/`);
-    expect(result.text).toContain(`fileId: ${id}`);
-  });
+  for (const [cas, reponse] of [
+    [
+      "sans identifiant",
+      ({ id: _id, ...rest }: Record<string, unknown>) => rest,
+    ],
+    [
+      "avec un identifiant nul",
+      (summary: Record<string, unknown>) => ({ ...summary, id: null }),
+    ],
+  ] as const) {
+    test(`une confirmation ${cas} reste un succès, avec la référence réservée (#1246)`, async () => {
+      fake.answerUploadWith(reponse);
+      const filename = `succes-${cas.replaceAll(" ", "-")}.md`;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        { filename, content: "Relevé." },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      const id = result.identifiers?.fileId as string;
+      expect(fake.items.get(id)?.title).toBe(filename);
+      expect(result.text).toContain(`/explorer/items/files/${id}/`);
+      expect(result.text).toContain(`fileId: ${id}`);
+    });
+  }
 
   for (const [cas, autre] of [
     ["un autre fichier", "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb"],
@@ -1006,6 +1018,9 @@ describe("déposer un fichier", () => {
     );
     expect(result.isError).toBe(false);
     const id = result.identifiers?.fileId as string;
+    // L'identifiant réservé porte des lettres : la réponse diffère bien par la casse.
+    expect(id).toMatch(/[a-f]/);
+    expect(id.toUpperCase()).not.toBe(id);
     expect(result.text).toContain(`fileId: ${id}`);
   });
 

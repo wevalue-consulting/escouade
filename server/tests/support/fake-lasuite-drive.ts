@@ -445,7 +445,8 @@ export function startFakeLaSuiteDrive(input: {
             ],
           });
         minted += 1;
-        const id = `00000000-0000-4000-8000-${String(minted).padStart(12, "0")}`;
+        // Des lettres dans l'identifiant, pour qu'une casse différente se voie (#1246).
+        const id = `00000000-0000-4000-a000-${String(minted).padStart(12, "0")}`;
         const item: FakeItem = {
           id,
           title: asked.filename,
