@@ -151,8 +151,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["zai-glm-5-4"],
     nom: "GLM-5.4",
     usage: {
-      fr: "Essayé sur des comptes rendus, un rendez-vous et un classeur joint. Peut réfléchir longtemps.",
-      en: "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length.",
+      fr: "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre.",
+      en: "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
     },
     verifications: [
       {
@@ -196,8 +196,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
         version: "9cfbfb4",
         preuve: `${DEPOT}/issues/1316#issuecomment-7704673578`,
         detail: {
-          fr: "Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé, avec ce seul outil offert.",
-          en: "Reads an attached spreadsheet with its tool from the first step: two right answers out of two. One spreadsheet tried, with only that tool offered.",
+          fr: "Lit un classeur joint dès sa première action, avec l'outil prévu pour cela : deux réponses justes sur deux. Un seul classeur essayé, et aucun autre outil n'était offert.",
+          en: "Reads an attached spreadsheet from its first action, with the tool made for it: two right answers out of two. One spreadsheet tried, and no other tool was offered.",
         },
       },
       IMAGE_NON_TESTEE,
@@ -226,8 +226,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-small-2603"],
     nom: "Mistral Small 4",
     usage: {
-      fr: "Essayé sur une liste de 20 documents donnée en texte. Ses comptes rendus sont à reprendre.",
-      en: "Tried on a list of 20 documents given as text. Its minutes need rework.",
+      fr: "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre.",
+      en: "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework.",
     },
     verifications: [
       {
@@ -304,8 +304,8 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
     ids: ["mistral-large-4-0"],
     nom: "Mistral Large 4",
     usage: {
-      fr: "Essayé le 4 décembre seulement : réponses et applications.",
-      en: "Tried on 4 December only: answers and apps.",
+      fr: "Peu essayé : des questions le 4 décembre 2026, et une action proposée à votre validation, refusée. Rien depuis.",
+      en: "Little tried: questions on 4 December 2026, and one action put to your approval, refused. Nothing since.",
     },
     verifications: [
       {
