@@ -5285,6 +5285,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   réponses finies et les cartes qui proposent de comparer ne se redessinent plus à chaque mot de
   la réponse en cours. Une relecture Docs refusée parce que sa portée a changé s'inscrit au
   registre comme un refus, et non plus comme un échec (#1338).
+- Le paquet par défaut présente les collègues IA du site, décision D12 (#1346) : l'Assistant général
+  vient en tête, c'est lui que l'accueil ouvre, et il consulte lui-même Courrier, Subventions, Veille,
+  Accueil et Documentation (`can_ask`). Accueil (« Nouveaux arrivants », tête `tete-04`) prépare
+  l'arrivée d'un nouvel agent : il rassemble les documents d'accueil et rédige le livret dans Docs,
+  après la carte de validation. Chef d'équipe n'est plus livré ; sur une instance qui l'avait, il
+  reste au redéploiement avec ses sujets, et le paquet lui reprend ses droits `bot`. Un test et deux
+  mutants (`mutants-chef-equipe.ts`) tiennent qu'un collègue sorti du paquet n'est ni supprimé ni
+  mis de côté, et un test que les consignes de chaque collègue livré tiennent en 1 000 caractères.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
