@@ -2043,7 +2043,16 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   rôles (tous pour le propriétaire, seulement ceux qui la concernent pour une autre personne), et
   Escouade n'en reconstitue pas un droit, qui pourrait en donner un qu'elle n'a pas. Un fichier de
   Microsoft 365 est donc toujours « non vérifié », sans appel, et sa copie suspendue. Aucun
-  droit n'est demandé ni élargi. « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
+  droit n'est demandé ni élargi. Les droits et le contenu viennent du même fichier (#1400) : la
+  décision ne reçoit ni l'un ni l'autre à part, mais une source lue (`SourceLue`), que seul le
+  connecteur fabrique (`lireSourceFichiers`, `lireSourceGoogleDrive`, `sourceMicrosoft365`). Pour
+  Fichiers, l'élément lu donne les droits et l'adresse de son propre contenu, revérifiée comme pour
+  `read_file` ; pour Google Drive, le contenu (`alt=media`) est celui du fichier dont les droits
+  viennent d'être lus, la cible pour un raccourci. Le contenu est téléchargé jusqu'à 8 Mo, sans
+  suivre de redirection ; au-delà, ou refusé, la copie est suspendue. Une source recopiée ou mêlée
+  (les droits d'un fichier, le contenu d'un autre) n'est pas reconnue : la copie est suspendue, et
+  `droits-source.test.ts` refuse tout autre module du serveur qui fabriquerait une source.
+  « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
 

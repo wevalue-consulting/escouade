@@ -704,7 +704,8 @@ traitement par lot (#1059, **à venir**) :
 | Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
 
 Vos droits se lisent avec votre propre accès au service, par une lecture des informations du
-fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire :
+fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire. Le
+document vérifié est ensuite celui dont les droits viennent d'être lus, jamais un autre :
 
 - **Fichiers** (La Suite) : le droit de modifier l'élément, qu'ont son propriétaire, ses
   administrateurs, ses éditeurs, et toute personne qu'atteint un lien de partage en édition. Un

@@ -36,7 +36,8 @@
  *  - les droits de la personne sur le fichier source (#1381) : la copie modifiée les regarde ; un
  *    champ absent, un refus de Fichiers ou de Google Drive (la cible d'un raccourci comprise), une
  *    réponse pour un autre élément ne valent jamais un droit de modifier ; la restriction de contenu
- *    en lecture seule compte ; un raccourci se juge sur sa cible.
+ *    en lecture seule compte ; un raccourci se juge sur sa cible ; les droits et le contenu viennent
+ *    du même fichier, lus par son connecteur (#1400).
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -973,40 +974,64 @@ const MUTANTS: Mutant[] = [
     name: "un refus de Fichiers vaut un droit de modifier",
     group: "droits-source",
     file: LASUITE_DRIVE,
-    from: '  if (!read.ok) return droitsIllisibles("fichiers");',
-    to: '  if (!read.ok) return { etat: "modifiable", service: "fichiers" };',
+    from: '  if (!read.ok) return nonLu(droitsIllisibles("fichiers"));',
+    to: '  if (!read.ok) return nonLu({ etat: "modifiable", service: "fichiers" });',
     suites: [DROITS_SOURCE_SUITE],
   },
   {
     name: "un refus de Google Drive vaut un droit de modifier",
     group: "droits-source",
     file: GOOGLE_DRIVE,
-    from: '  let file = await lire(fileId);\n  if (file === null) return droitsIllisibles("google-drive");',
-    to: '  let file = await lire(fileId);\n  if (file === null) return { etat: "modifiable", service: "google-drive" };',
+    from: '  let file = await lire(fileId);\n  if (file === null) return nonLu(droitsIllisibles("google-drive"));',
+    to: '  let file = await lire(fileId);\n  if (file === null) return nonLu({ etat: "modifiable", service: "google-drive" });',
     suites: [DROITS_SOURCE_SUITE],
   },
   {
     name: "un raccourci Google Drive est jugé sur ses propres droits, pas sur ceux de sa cible",
     group: "droits-source",
     file: GOOGLE_DRIVE,
-    from: "    if (!targetId) return droitsGoogleDrive(null);\n    file = await lire(targetId);",
-    to: "    if (!targetId) return droitsGoogleDrive(null);\n    if (targetId) return droitsGoogleDrive(file);\n    file = await lire(targetId);",
+    from: "    if (!targetId) return nonLu(droitsGoogleDrive(null));\n    file = await lire(targetId);",
+    to: "    if (!targetId) return nonLu(droitsGoogleDrive(null));\n    if (targetId) return nonLu(droitsGoogleDrive(file));\n    file = await lire(targetId);",
     suites: [DROITS_SOURCE_SUITE],
   },
   {
     name: "la cible refusée d'un raccourci Google Drive vaut un droit de modifier",
     group: "droits-source",
     file: GOOGLE_DRIVE,
-    from: '    file = await lire(targetId);\n    if (file === null) return droitsIllisibles("google-drive");',
-    to: '    file = await lire(targetId);\n    if (file === null) return { etat: "modifiable", service: "google-drive" };',
+    from: '    file = await lire(targetId);\n    if (file === null) return nonLu(droitsIllisibles("google-drive"));',
+    to: '    file = await lire(targetId);\n    if (file === null) return nonLu({ etat: "modifiable", service: "google-drive" });',
     suites: [DROITS_SOURCE_SUITE],
   },
   {
     name: "Fichiers peut répondre pour un autre élément que celui demandé",
     group: "droits-source",
     file: LASUITE_DRIVE,
-    from: "  if (item?.id !== id) return droitsFichiers(null);",
+    from: "  if (item?.id !== id) return nonLu(droitsFichiers(null));",
     to: "",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "une source recopiée ou mêlée, que le connecteur n'a pas fabriquée, passe à la décision",
+    group: "droits-source",
+    file: COPIE_MODIFIEE,
+    from: "  if (!SOURCES_LUES.has(source))",
+    to: "  if ((false as boolean) && source)",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "Google Drive télécharge le raccourci, pas la cible dont il vient de lire les droits",
+    group: "droits-source",
+    file: GOOGLE_DRIVE,
+    from: "    contenu: await contenuPourCopie(connection, readId),",
+    to: "    contenu: await contenuPourCopie(connection, fileId),",
+    suites: [DROITS_SOURCE_SUITE],
+  },
+  {
+    name: "un contenu que Fichiers refuse de servir passe pour lu",
+    group: "droits-source",
+    file: LASUITE_DRIVE,
+    from: '    if (!response.ok) {\n      await response.body?.cancel().catch(() => {});\n      return { ok: false, refus: "failed" };',
+    to: '    if ((false as boolean) && !response.ok) {\n      await response.body?.cancel().catch(() => {});\n      return { ok: false, refus: "failed" };',
     suites: [DROITS_SOURCE_SUITE],
   },
 ];
