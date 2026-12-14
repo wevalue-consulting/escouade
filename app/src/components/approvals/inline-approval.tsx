@@ -36,6 +36,7 @@ import { GristReview } from "@/components/approvals/grist-review";
 import {
   ApprovalDetails,
   DecisionPaused,
+  docsAccessWarning,
   GristSuspended,
 } from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
@@ -212,6 +213,24 @@ function forCall(
     matches[0].action.toolRef === suite
   )
     return matches[0];
+  // #1151. Seule la boîte privée peut confirmer le lien et l'enregistrement
+  // du brouillon. Ne pas chercher de lien dans le texte de la conversation.
+  const draft = matches.length === 1 ? matches[0] : undefined;
+  if (draft?.status === "completed" && isMailDraft(draft.action.toolRef)) {
+    const { action, decision, result } = draft;
+    return action.linksToDocs === true &&
+      action.effect === "write" &&
+      action.toolRef === `${action.scope}/create_draft` &&
+      name === `mcp__${action.scope}__create_draft` &&
+      draft.consumedAt &&
+      (decision === "allow_once" ||
+        decision === "allow_always" ||
+        decision === "allow_conversation") &&
+      result &&
+      result.error === undefined
+      ? draft
+      : undefined;
+  }
   if (name === SEND_MAIL_TOOL || name === "mcp__messagerie__create_draft")
     return matches.length === 1 &&
       matches[0]?.action.toolRef ===
@@ -247,6 +266,14 @@ function forCall(
     return undefined;
   const pending = matches.filter((request) => request.status === "pending");
   return pending.length === 1 ? pending[0] : undefined;
+}
+
+function DraftDocsReminder() {
+  return (
+    <p role="note" className="my-1.5 text-sm font-medium">
+      {docsAccessWarning()}
+    </p>
+  );
 }
 
 export function mailReceipt(request: ApprovalRequest) {
@@ -996,6 +1023,11 @@ export function InlineApproval({
       {request && !inbox.isError && reviewedEvent(request) ? (
         <EventReview key={request.id} request={request} />
       ) : null}
+      {request?.status === "completed" &&
+      !inbox.isError &&
+      isMailDraft(request.action.toolRef) ? (
+        <DraftDocsReminder />
+      ) : null}
     </>
   );
 }
@@ -1037,9 +1069,17 @@ export function PendingApprovals({
 }) {
   const inbox = useQuery(approvalInboxOptions());
   const scope = useContext(ApprovalScopeContext);
+  const active = useSessionView();
   const cards = toolCallIds.flatMap((id) => {
     const request = forCall(inbox.data?.requests ?? [], scope, id);
     if (!request) return [];
+    if (
+      active &&
+      !inbox.isError &&
+      request.status === "completed" &&
+      isMailDraft(request.action.toolRef)
+    )
+      return [<DraftDocsReminder key={request.id} />];
     if (
       request.action.toolRef === MICROSOFT_EVENT &&
       (request.status === "pending" ||
