@@ -373,13 +373,48 @@ test("VTT, copier les voix visibles en anglais sans les balises ni les passages 
     await vue.findByText("Copied");
     expect(ecrire.mock.calls).toEqual([
       [
-        "[00:01:27.000] Luc : Nous refusons la suppression.\nZoé : Samedi & dimanche.",
+        "[00:01:27.000] Luc : Nous refusons la suppression.\n\nZoé : Samedi & dimanche.",
       ],
     ]);
     expect(appels).toHaveLength(1);
   } finally {
     ecrire.mockRestore();
     setLocale("fr");
+  }
+});
+
+test("la copie distingue une fin de voix VTT d'un simple retour à la ligne", async () => {
+  envoyer = () =>
+    reponse(
+      `WEBVTT
+
+00:03.000 --> 00:04.000
+<v Luc>Oui.
+Non.</v>
+
+00:05.000 --> 00:06.000
+<v Luc>Oui.</v>Non.`,
+      VTT_MIME,
+    );
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+    );
+    const boutons = await vue.findAllByRole("button", {
+      name: /^Copier le passage/,
+    });
+    expect(boutons).toHaveLength(2);
+    for (const bouton of boutons) fireEvent.click(bouton);
+    await vue.findByText("Copié");
+    expect(ecrire.mock.calls).toEqual([
+      ["[00:03.000] Luc : Oui.\nNon."],
+      ["[00:05.000] Luc : Oui.\n\nNon."],
+    ]);
+  } finally {
+    ecrire.mockRestore();
   }
 });
 

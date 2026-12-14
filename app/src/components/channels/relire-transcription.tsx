@@ -159,9 +159,10 @@ function Resultats({
   async function copier({ numero, debut, paroles }: Passage) {
     const demande = ++tentative.current;
     signaler(null);
+    // Un retour simple peut déjà faire partie des mots d'une même voix.
     const texte = paroles
       .map(({ voix, texte }) => (voix ? `${voix} : ${texte}` : texte))
-      .join("\n");
+      .join("\n\n");
     try {
       await navigator.clipboard.writeText(`[${debut}] ${texte}`);
       if (demande === tentative.current) signaler({ numero, succes: true });
