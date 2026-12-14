@@ -107,8 +107,8 @@ const MUTANTS: Mutant[] = [
     name: "le cadre de ce qui partira ne lit plus la cible",
     group: "interface",
     file: WAITING,
-    from: "  const details = approvalDetails(args, toolRef, destination, target);\n",
-    to: "  const details = approvalDetails(args, toolRef, destination);\n",
+    from: "    approvalDetails(args, toolRef, destination, target),\n",
+    to: "    approvalDetails(args, toolRef, destination),\n",
     suites: [APP_SUITE],
   },
   {
