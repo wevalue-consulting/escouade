@@ -119,6 +119,69 @@ describe("SMTP injoignable : rien n'est parti", () => {
     }
   });
 
+  test("un nom à plusieurs adresses, toutes fermées : l'AggregateError dit aussi « non envoyé »", async () => {
+    const refus = (adresse: string) =>
+      Object.assign(new Error(`connect ECONNREFUSED ${adresse}`), {
+        code: "ECONNREFUSED",
+        syscall: "connect",
+      });
+    const toutes = echouantSur({
+      code: "ESOCKET",
+      command: "CONN",
+      originalCode: "ECONNREFUSED",
+      errors: [refus("127.0.0.1:25"), refus("[::1]:25")],
+    });
+    try {
+      const resultat = await appel("send_mail", ENVOI);
+      expect(resultat.text).toContain(
+        "La messagerie n'a pas pu être jointe (ECONNREFUSED)",
+      );
+      expect(mailOf(resultat)?.outcome).toBe("not_sent");
+    } finally {
+      toutes.mockRestore();
+    }
+    // Une seule sous-erreur qui n'est pas un échec de connexion suffit à laisser l'envoi incertain.
+    const melee = echouantSur({
+      code: "ESOCKET",
+      command: "CONN",
+      errors: [refus("127.0.0.1:25"), { code: "ECONNRESET", syscall: "read" }],
+    });
+    try {
+      const resultat = await appel("send_mail", ENVOI);
+      expect(resultat.text).toContain("L'envoi a peut-être eu lieu");
+      expect(mailOf(resultat)?.outcome).toBe("uncertain");
+    } finally {
+      melee.mockRestore();
+    }
+  });
+
+  test("un service qui salue autrement qu'en SMTP (un serveur IMAP) : rien n'est parti", async () => {
+    let recu = "";
+    const imap = net.createServer((socket) => {
+      socket.on("data", (morceau) => {
+        recu += morceau.toString("utf8");
+      });
+      socket.write("* OK [CAPABILITY IMAP4rev1] ready\r\n");
+    });
+    await new Promise<void>((resolve) =>
+      imap.listen(0, "127.0.0.1", () => resolve()),
+    );
+    try {
+      const port = (imap.address() as net.AddressInfo).port;
+      const resultat = await appel("send_mail", ENVOI, {
+        MESSAGERIE_SMTP_URL: `smtp://127.0.0.1:${port}`,
+      });
+      expect(resultat.text).toContain("La messagerie n'a pas pu être jointe");
+      expect(resultat.text).not.toContain("peut-être");
+      expect(mailOf(resultat)?.outcome).toBe("not_sent");
+      // Ni identifiant, ni enveloppe, ni texte : nodemailer s'est arrêté au salut.
+      expect(recu).not.toContain("AUTH");
+      expect(recu).not.toContain("MAIL FROM");
+    } finally {
+      await new Promise<void>((resolve) => imap.close(() => resolve()));
+    }
+  });
+
   test("une coupure ou un silence en plein envoi reste incertain, même sous la commande CONN", async () => {
     for (const erreur of [
       // Le serveur ferme la connexion après DATA : nodemailer pose CONN aussi.
@@ -126,6 +189,8 @@ describe("SMTP injoignable : rien n'est parti", () => {
       // Le serveur se tait en plein échange.
       { code: "ETIMEDOUT", command: "CONN", timeoutType: "SOCKET_TIMEOUT" },
       { code: "ESOCKET", command: "CONN", syscall: "read" },
+      // Une réponse inattendue plus tard dans l'échange, sous le même code que le salut de travers.
+      { code: "EPROTOCOL", command: "CONN", message: "Unexpected Response" },
     ]) {
       const transport = echouantSur(erreur);
       try {

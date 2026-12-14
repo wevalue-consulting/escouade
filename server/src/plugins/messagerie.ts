@@ -2382,8 +2382,35 @@ function avantConnexion(error: unknown): boolean {
   return (
     record[AVANT_TRAVAIL] === true ||
     record.syscall === "connect" ||
+    // Un nom qui donne plusieurs adresses : nodemailer les essaie toutes, et l'échec de chacune
+    // revient dans une `AggregateError` sans `syscall`, que ses sous-erreurs portent (revue de la
+    // PR 1429). Toutes doivent être des échecs de connexion.
+    (Array.isArray(record.errors) &&
+      record.errors.length > 0 &&
+      record.errors.every(
+        (sous) =>
+          !!sous &&
+          typeof sous === "object" &&
+          (sous as { syscall?: unknown }).syscall === "connect",
+      )) ||
     (typeof record.timeoutType === "string" &&
-      DELAIS_DE_MISE_EN_PLACE.has(record.timeoutType))
+      DELAIS_DE_MISE_EN_PLACE.has(record.timeoutType)) ||
+    saluDeTravers(record)
+  );
+}
+
+/**
+ * Un serveur qui salue autrement qu'en SMTP (un serveur IMAP ou SSH derrière `MESSAGERIE_SMTP_URL`) :
+ * le salut est le premier échange, rien n'est parti. nodemailer lève alors `EPROTOCOL` sous `CONN`
+ * avec « Invalid greeting », qu'il lève aussi, sous le même code, sur une réponse inattendue plus
+ * tard : seul ce début de message les distingue. Un test le joue contre un vrai faux serveur.
+ */
+function saluDeTravers(record: Record<string | symbol, unknown>): boolean {
+  return (
+    record.code === "EPROTOCOL" &&
+    record.command === "CONN" &&
+    typeof record.message === "string" &&
+    record.message.startsWith("Invalid greeting")
   );
 }
 
