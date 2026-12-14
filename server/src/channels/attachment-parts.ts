@@ -7,6 +7,15 @@ import {
 } from "@openbot/shared/attachments";
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
+  isSpreadsheet,
+  OFFICE_FORMAT_LABEL,
+  OFFICE_LIMITS,
+  type OfficeExtraction,
+  type OfficeRefusal,
+  type OfficeText,
+  officeCutNote,
+} from "../documents/office-text";
+import {
   cleanText,
   entreGuillemets,
   PDF_LIMITS,
@@ -14,13 +23,6 @@ import {
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
-import {
-  OFFICE_FORMAT_LABEL,
-  OFFICE_LIMITS,
-  type OfficeExtraction,
-  type OfficeRefusal,
-  officeCutNote,
-} from "../documents/office-text";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
@@ -293,7 +295,7 @@ function displayName(part: Record<string, unknown>, id: string): string {
  * recollerait sinon en étiquette). Avant #335, une règle à part retirait les caractères de format
  * sans cet ordre, et le nom d'un fichier texte n'était pas nettoyé du tout.
  */
-function attachmentName(name: string): string {
+export function attachmentName(name: string): string {
   return oneLine(cleanText(name.replace(/\p{Cc}+/gu, " ")), 255);
 }
 
@@ -529,6 +531,13 @@ export type InlineBudget = {
    * Absente (un test), la relecture entre directement dans la file commune.
    */
   reader?: string;
+  /**
+   * Escouade (#1316) : la note d'un classeur joint lu en partie, quand ce tour a l'outil qui le relit
+   * à partir d'une feuille et d'une cellule (`channels/classeur-joint.ts`). Posée par `copilot.ts`,
+   * seulement pour un tour à qui l'outil est offert : sinon la note ne dit pas comment lire la suite,
+   * puisque le collègue IA n'aurait aucun moyen de le faire.
+   */
+  classeurRelisible?: (id: string, read: OfficeText) => string;
 };
 
 /**
@@ -868,7 +877,11 @@ async function officePart(
   if (read.value.text.trim() === "") {
     return { type: "text", text: `${heading} : il ne contient aucun texte.` };
   }
-  const note = officeCutNote(read.value);
+  // Escouade (#1316) : un classeur que ce tour peut relire dit comment lire la suite.
+  const note =
+    budget?.classeurRelisible && isSpreadsheet(read.value.format)
+      ? budget.classeurRelisible(id, read.value)
+      : officeCutNote(read.value);
   return {
     type: "text",
     text: `${heading} :\n\n${markUntrusted(read.value.text, "document attachment")}${note ? `\n\n${note}` : ""}`,

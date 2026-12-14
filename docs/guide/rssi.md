@@ -2073,8 +2073,31 @@ qui lui est propre :
     s'exporte en texte). C'est la règle de `startLine` (#651), qui est refusé hors d'un fichier texte.
     Un fichier se dit classeur par son type annoncé ou son nom (`.xlsx`, `.ods`). S'il est en fait un
     document, il est lu depuis son début, et la note le dit.
-  - Une pièce jointe ne se relit pas ainsi : sa lecture est celle de l'envoi, rejouée à chaque tour,
-    et sa note reste celle d'une pièce jointe, hors de l'enveloppe, sans reprise.
+  - **Un classeur joint se relit par `read_attached_spreadsheet`** (#1316), avec les mêmes
+    `startSheet` et `startCell`, le même lecteur isolé, dans la voie de la personne, et le même
+    plafond. Seule change la source des octets : la ligne de la pièce jointe, rien n'est téléchargé.
+    Sa lecture à l'envoi reste celle qui est rejouée à chaque tour.
+    - **Le contrôle d'accès est celui de la remise des pièces au modèle.** Les octets ne viennent que
+      de `loadAttachmentForTurn`, appelé avec la personne et le fil du tour, comme pour la remise :
+      un sujet dont la personne est membre, non supprimé, et sur le fil d'un sujet la pièce de ce
+      sujet seulement ; une pièce encore en attente ne se relit que par la personne qui l'a jointe.
+      Une pièce d'une autre conversation ou d'un autre compte reçoit la même réponse qu'un
+      identifiant inconnu. Des tests le vérifient sur la base, à travers l'outil tel que le tour le
+      reçoit (`server/tests/classeur-joint.test.ts`).
+    - **Un outil par tour.** Il n'est offert qu'au tour dont les messages nomment une pièce jointe,
+      et ne relit que les pièces que ces messages nomment : un identifiant que le modèle inventerait
+      n'est pas même cherché. Ce n'est pas la garde (sur un tour de conversation, ces messages
+      viennent du navigateur, et `loadAttachmentForTurn` décide), mais sur un fil qu'aucun sujet ne
+      tient (un relais), l'outil ne relit que l'historique qu'on lui a remis. Ni un spécialiste
+      consulté ni un point de suivi ne le reçoivent. Un collègue IA distant le reçoit avec ses
+      outils accordés, et son appel est exécuté par le serveur.
+    - Un fichier qui n'est pas un classeur Excel ou OpenDocument (son type rangé à l'envoi, lu dans
+      son contenu) est refusé sans être relu. Le résultat est dans l'enveloppe des contenus non
+      fiables, la note de coupe après elle ; un refus, qui cite le nom du fichier choisi par un
+      membre, est enveloppé aussi.
+    - La note d'un classeur joint lu en partie dit comment lire la suite seulement si le tour a
+      l'outil : `startSheet`, `startCell`, le nom de l'outil et l'identifiant de la pièce, un UUID
+      déjà revérifié par le chargement. Rien d'autre du fichier.
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
@@ -2085,7 +2108,8 @@ qui lui est propre :
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
 `office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
-et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+`classeur-joint.test.ts` (un classeur joint relu, #1316), et les suites de Fichiers et de Google
+Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur) :

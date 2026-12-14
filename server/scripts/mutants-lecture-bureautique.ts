@@ -24,7 +24,10 @@
  *    fusions), une feuille d'avant n'est pas ouverte, une ligne répétée d'avant ne fait pas tourner la
  *    lecture, le départ et le compte des feuilles revérifiés par le serveur, la note qui dit ce qui
  *    précède le départ et comment lire la suite, et les trois connecteurs qui passent le départ ou
- *    refusent un fichier qui n'est pas un classeur.
+ *    refusent un fichier qui n'est pas un classeur ;
+ *  - un classeur joint relu (#1316) : l'outil ne relit que les pièces du tour, dans son fil, et des
+ *    classeurs seulement ; son refus reste enveloppé ; ni un spécialiste consulté ni une note sans
+ *    outil n'en parlent ; un collègue IA intégré ou distant le reçoit.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -45,6 +48,8 @@ const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const MIME = "server/src/channels/attachment-mime.ts";
 const LASUITE_DRIVE = "server/src/plugins/lasuite-drive.ts";
 const GOOGLE_DRIVE = "server/src/plugins/google-drive-rest.ts";
+const CLASSEUR_JOINT = "server/src/channels/classeur-joint.ts";
+const COPILOT = "server/src/copilot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -56,6 +61,7 @@ const MIME_SUITE = "server/tests/attachment-mime.test.ts";
 const SHEETS_SUITE = "server/tests/office-sheets.test.ts";
 const LASUITE_DRIVE_SUITE = "server/tests/lasuite-drive.test.ts";
 const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
+const CLASSEUR_JOINT_SUITE = "server/tests/classeur-joint.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -759,6 +765,75 @@ const MUTANTS: Mutant[] = [
     to: "  return cutAt(line, max);",
     suites: [SHEETS_SUITE],
   },
+  {
+    name: "l'outil d'un classeur joint relit une pièce que les messages du tour ne nomment pas (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    from: "  if (!known.has(asked)) return refusal(UNKNOWN);\n",
+    to: "",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "l'outil d'un classeur joint ne charge pas la pièce dans le fil du tour : une autre conversation passe (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    from: "            load: (id) => load(id, threadId),",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "            load: (id) => load(id, `${threadId}-sans-sujet`),",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "l'outil d'un classeur joint relit un document qui n'est pas un classeur (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    from: "  if (attachment.mimeType !== XLSX_MIME && attachment.mimeType !== ODS_MIME) {",
+    to: "  if (false) {",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "le refus de l'outil d'un classeur joint, qui cite le nom du fichier, sort de l'enveloppe (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    return `The attached spreadsheet was not read:\\n${markUntrusted(result.text, `${SOURCE} error`)}`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    return `The attached spreadsheet was not read:\\n${result.text}`;",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "un spécialiste consulté reçoit l'outil d'un classeur joint (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    from: "    isConsultationInitiator(run.initiator) ||\n",
+    to: "",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "la note d'un classeur joint promet une suite à un tour qui n'a pas l'outil (#1316)",
+    group: "classeur joint",
+    file: COPILOT,
+    from: "  if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;",
+    to: "  budget.classeurRelisible = attachedSpreadsheetNote;",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "un collègue IA intégré sans relais ni sélection ne reçoit jamais l'outil d'un classeur joint (#1316)",
+    group: "classeur joint",
+    file: COPILOT,
+    from: "    !loadAttachment &&\n",
+    to: "",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "un collègue IA distant ne reçoit pas l'outil d'un classeur joint (#1316)",
+    group: "classeur joint",
+    file: COPILOT,
+    from: "                  return [...offered, ...coordinationTools, ...relire];",
+    to: "                  return [...offered, ...coordinationTools];",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
 ];
 
-await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });
+await jouerLesMutants(MUTANTS, {
+  needsDatabase: new Set([ROUTES_SUITE, CLASSEUR_JOINT_SUITE]),
+});

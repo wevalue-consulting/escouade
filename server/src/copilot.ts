@@ -108,6 +108,11 @@ import {
   resolveAttachmentParts,
   type StoredAttachment,
 } from "./channels/attachment-parts";
+import {
+  attachedSpreadsheetNote,
+  attachedSpreadsheetTools,
+  READ_ATTACHED_SPREADSHEET,
+} from "./channels/classeur-joint";
 import { minutesAttachment } from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
@@ -1430,6 +1435,12 @@ async function inlineAttachments(
    */
   threadId: string,
   markSent?: MarkAttachmentsSent,
+  /**
+   * Escouade (#1316) : ce tour a l'outil qui relit un classeur joint (`read_attached_spreadsheet`).
+   * La note d'un classeur joint lu en partie dit alors comment lire la suite ; sinon, elle ne le dit
+   * pas, puisque rien ne le permettrait.
+   */
+  relitLesClasseurs = false,
 ): Promise<Message[]> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
@@ -1437,6 +1448,7 @@ async function inlineAttachments(
   );
   // Escouade : `load.reader`, pour que les PDF relus passent dans la voie de la personne.
   const budget = newInlineBudget(undefined, load.reader);
+  if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.
@@ -1956,6 +1968,7 @@ async function buildAgent(
                 loadAttachment,
                 threadId,
                 markAttachmentsSent,
+                tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
               )
             : messages,
         ),
@@ -1976,6 +1989,8 @@ async function buildAgent(
     !pickedModel &&
     !narrowing &&
     !handoff &&
+    // Escouade (#1316) : un tour qui nomme une pièce jointe reçoit l'outil qui relit un classeur joint.
+    !loadAttachment &&
     !model.plan &&
     !holdsTools &&
     !holdsInstructions &&
@@ -2046,11 +2061,27 @@ async function buildAgent(
       // Escouade (#82) : les collègues qu'il peut consulter, relus à chaque tour avec `run_subagent`.
       const equipe = await equipeDuChef(passing);
       signal.throwIfAborted();
+      /*
+       * Escouade (#1316) : l'outil qui relit un classeur joint, construit pour ce tour comme celui du
+       * relais, parce qu'il a besoin de son fil et de ses messages. Aucun si le tour ne nomme aucune
+       * pièce jointe. Voir `channels/classeur-joint.ts`.
+       */
+      const relire = loadAttachment
+        ? attachedSpreadsheetTools({
+            messages: input.messages,
+            threadId: input.threadId,
+            load: loadAttachment,
+            reader: loadAttachment.reader,
+            ...(initiator ? { initiator } : {}),
+          })
+        : [];
       // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
-      const tools =
-        passing.length > 0
+      const tools = [
+        ...(passing.length > 0
           ? [...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]
-          : offered;
+          : offered),
+        ...relire,
+      ];
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
@@ -2664,6 +2695,8 @@ function remoteAgentWithStandingRole(
               // The conversation this run is in, which is what decides whose files it may reach.
               input.threadId,
               markAttachmentsSent,
+              // Escouade (#1316) : la note dit comment relire un classeur joint si ce tour le peut.
+              tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
             )
           : Promise.resolve(history)
         ).then((inlined) => inlineToolImages(inlined)),
@@ -2848,6 +2881,20 @@ function remoteAgentWithStandingRole(
             ? (coordination?.(agent.id, input) ?? Promise.resolve([])).then(
                 async (coordinationTools) => {
                   /*
+                   * Escouade (#1316) : l'outil qui relit un classeur joint, pour ce tour seulement,
+                   * répondu ici par `HeadlessToolsMiddleware` comme les accès accordés. Voir
+                   * `channels/classeur-joint.ts`.
+                   */
+                  const relire = loadAttachment
+                    ? attachedSpreadsheetTools({
+                        messages: input.messages,
+                        threadId: input.threadId,
+                        load: loadAttachment,
+                        reader: loadAttachment.reader,
+                        ...(initiator ? { initiator } : {}),
+                      })
+                    : [];
+                  /*
                    * What the browser offers and the coordination tools are always sent, so the
                    * Bot's own grants get what is left of what one request may carry. See
                    * `fitToolLimit`.
@@ -2856,6 +2903,7 @@ function remoteAgentWithStandingRole(
                     MODEL_TOOL_LIMIT -
                     (input.tools?.length ?? 0) -
                     coordinationTools.length -
+                    relire.length -
                     toolsAddedAfter(input);
                   const offered = narrow
                     ? await narrow(input, limit)
@@ -2863,7 +2911,7 @@ function remoteAgentWithStandingRole(
                         limit,
                         text: latestUserText(input.messages),
                       });
-                  return [...offered, ...coordinationTools];
+                  return [...offered, ...coordinationTools, ...relire];
                 },
               )
             : // A run the runtime makes for itself is offered none of them. See `isAskedRun`.
