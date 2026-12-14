@@ -71,9 +71,18 @@ export type OfficeReading =
        * `false` si tout a été lu. Sinon, la part du corps lue, en pour cent : 100 quand le corps
        * l'a été en entier et que ce sont les commentaires, les modifications ou les notes qui
        * manquent. Pour un classeur, `sheet` dit en plus la feuille (son rang) et la cellule où la
-       * lecture s'est arrêtée.
+       * lecture s'est arrêtée. Escouade (#658) : quand la place a manqué hors d'une cellule (entre
+       * deux feuilles, dans les fusions d'une feuille), `next` dit à la place où reprendre : la
+       * première feuille dont aucune valeur n'a été écrite.
        */
-      truncated: false | { readPercent: number; sheet?: SheetStop };
+      truncated:
+        | false
+        | { readPercent: number; sheet?: SheetStop; next?: SheetStop };
+      /**
+       * Escouade (#658) : les feuilles de valeurs du classeur, quand la lecture partait d'une cellule
+       * donnée (`start`). La note dit alors « feuille 2 sur 3 », ou qu'il n'y a pas de feuille 5.
+       */
+      sheets?: number;
     }
   | { ok: false; reason: OfficeChildRefusal };
 
@@ -1980,8 +1989,46 @@ function readOdt(zip: ZipArchive, writer: Writer): number | null {
 /** Où la lecture d'un classeur s'est arrêtée, faute de place : le rang de la feuille et la cellule. */
 export type SheetStop = { index: number; count: number; cell: string };
 
+/**
+ * Escouade (#658) : où commencer la lecture d'un classeur, pour en lire la suite. La feuille par son
+ * rang (le même que celui des titres « Feuille 2 sur 3 » et de la note de coupe), puis la cellule.
+ * Ce qui la précède dans l'ordre de lecture n'est pas écrit : les feuilles d'avant, les lignes
+ * au-dessus d'elle, et les cellules à sa gauche sur sa ligne. Tout le reste est lu comme sans départ,
+ * avec le même plafond, et les marques des cellules cachées restent les mêmes : ce qui les décide
+ * (colonnes déclarées en tête de feuille, ligne, format) est lu, puisque la feuille de départ est
+ * parcourue depuis son début.
+ */
+export type SheetStart = { index: number; row: number; column: number };
+
 /** Ce que rend la lecture d'un classeur : la part lue (comme un document), et où elle s'est arrêtée. */
-type SheetsResult = { cut: number | null; stop: SheetStop | null };
+type SheetsResult = {
+  cut: number | null;
+  stop: SheetStop | null;
+  /** Où reprendre quand la place a manqué hors d'une cellule (#658) : voir `SheetOutput.next`. */
+  next: SheetStop | null;
+  count: number;
+};
+
+/** Caractères au plus pour une liste de feuilles de l'en-tête ; au-delà, leur nombre (#658). */
+const MAX_SHEET_LIST_CHARS = 1_000;
+
+/**
+ * Des noms de feuilles en liste, bornée : un classeur de 540 feuilles masquées remplissait l'en-tête,
+ * et aucun départ n'atteignait plus une valeur (revue de la PR 674). Chaque valeur d'une feuille
+ * masquée garde sa propre marque : la liste n'est qu'un avis.
+ */
+function sheetList(names: readonly string[]): string {
+  const shown: string[] = [];
+  let size = 0;
+  for (const name of names) {
+    const item = `« ${name} »`;
+    if (shown.length > 0 && size + item.length > MAX_SHEET_LIST_CHARS) break;
+    shown.push(item);
+    size += item.length + 2;
+  }
+  const more = names.length - shown.length;
+  return `${shown.join(", ")}${more === 0 ? "" : `, et ${more} autre${more > 1 ? "s" : ""}`}`;
+}
 
 /** Lignes et colonnes d'une feuille au plus (Excel, LibreOffice). */
 const SHEET_MAX_ROWS = 1_048_576;
@@ -2027,9 +2074,14 @@ function sheetReference(name: string): string {
     : `'${name.replaceAll("'", "''")}'`;
 }
 
-/** Une valeur ou une formule sur une ligne, bornée. */
+/**
+ * Une valeur ou une formule sur une ligne, bornée. Coupée, elle le dit (#658) : sans la marque, une
+ * valeur réduite à ses 2 000 premiers caractères passait pour entière, même relue à partir d'elle.
+ */
 function oneLineValue(text: string, max = 2_000): string {
-  return cutAt(text.replace(/\s*[\r\n]+\s*/g, " / ").trim(), max);
+  const line = text.replace(/\s*[\r\n]+\s*/g, " / ").trim();
+  if (line.length <= max) return line;
+  return `${cutAt(line, max)}… [valeur coupée : ${max} caractères sur ${line.length}]`;
 }
 
 /** Un nombre tel qu'enregistré, et sa lecture en pour cent quand son format le dit. */
@@ -2135,29 +2187,78 @@ class SheetOutput {
   stop: SheetStop | null = null;
   readonly comments: CellComment[] = [];
   index = 0;
+  /** Le rang de la dernière feuille dont toutes les valeurs ont été écrites (#658). */
+  private valuesThrough = 0;
 
   constructor(
     private readonly writer: Writer,
     readonly count: number,
+    private readonly start: SheetStart | null = null,
   ) {}
 
   get full(): boolean {
     return this.writer.full;
   }
 
+  /** La feuille en cours précède la feuille de départ (#658) : rien n'en est écrit. */
+  get skipping(): boolean {
+    return this.start !== null && this.index < this.start.index;
+  }
+
+  /** La première ligne à écrire dans la feuille en cours : au-delà de la feuille si elle est sautée. */
+  get firstRow(): number {
+    if (this.start === null || this.index > this.start.index) return 1;
+    return this.index === this.start.index
+      ? this.start.row
+      : SHEET_MAX_ROWS + 1;
+  }
+
+  /** La cellule précède le départ dans l'ordre de lecture : ligne par ligne, de gauche à droite. */
+  private before(column: number, row: number): boolean {
+    if (this.start === null || this.index > this.start.index) return false;
+    if (this.index < this.start.index) return true;
+    return (
+      row < this.start.row ||
+      (row === this.start.row && column < this.start.column)
+    );
+  }
+
   block(text: string): void {
     this.writer.add({ text, list: false });
   }
 
+  /** Les valeurs de la feuille en cours sont toutes écrites : seules ses annexes peuvent suivre. */
+  sheetDone(): void {
+    this.valuesThrough = this.index;
+  }
+
+  /**
+   * Escouade (#658) : où reprendre quand la place a manqué hors d'une cellule, entre deux feuilles
+   * ou dans les fusions d'une feuille. C'est la première feuille dont aucune valeur n'a été écrite,
+   * en A1, ou au départ demandé s'il tombe dans cette feuille. Null quand une cellule a été coupée
+   * (`stop` dit alors où reprendre), ou quand toutes les feuilles ont été lues.
+   */
+  get next(): SheetStop | null {
+    if (this.stop !== null) return null;
+    const index = Math.max(this.valuesThrough + 1, this.start?.index ?? 1);
+    if (index > this.count) return null;
+    const cell =
+      this.start !== null && index === this.start.index
+        ? `${columnName(this.start.column)}${this.start.row}`
+        : "A1";
+    return { index, count: this.count, cell };
+  }
+
   sheet(name: string, hidden: boolean): void {
     this.index++;
+    if (this.skipping) return;
     this.block(
       `## Feuille ${this.index} sur ${this.count} : « ${name} »${hidden ? " (feuille masquée)" : ""}`,
     );
   }
 
   cell(column: number, row: number, line: string): void {
-    if (this.writer.full) return;
+    if (this.writer.full || this.before(column, row)) return;
     this.writer.add({ text: line, list: true });
     if (this.writer.full && this.stop === null) {
       this.stop = {
@@ -2168,9 +2269,14 @@ class SheetOutput {
     }
   }
 
+  /** Le commentaire d'une cellule, gardé pour la liste s'il ne précède pas le départ. */
+  comment(column: number, row: number, comment: CellComment): void {
+    if (!this.before(column, row)) this.comments.push(comment);
+  }
+
   /** Les cellules fusionnées d'une feuille, après ses valeurs. */
   merges(ranges: string[], total: number): void {
-    if (total === 0) return;
+    if (total === 0 || this.skipping) return;
     const more =
       total > ranges.length ? `, et ${total - ranges.length} autres` : "";
     this.block(
@@ -2183,12 +2289,12 @@ class SheetOutput {
     const lines: string[] = [];
     if (hidden.length > 0) {
       lines.push(
-        `Feuilles masquées, lues : ${hidden.map((name) => `« ${name} »`).join(", ")}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
+        `Feuilles masquées, lues : ${sheetList(hidden)}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
       );
     }
     if (unread.length > 0) {
       lines.push(
-        `Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : ${unread.map((name) => `« ${name} »`).join(", ")}.`,
+        `Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : ${sheetList(unread)}.`,
       );
     }
     if (links > 0) {
@@ -2372,7 +2478,7 @@ function readXlsxComments(
       } else if (name === "x:comment" && comment !== null) {
         const cell = parseCell(comment.ref);
         if (cell) {
-          output.comments.push({
+          output.comment(cell.column, cell.row, {
             reference: `${sheet}!${columnName(cell.column)}${cell.row}`,
             mark: cellMark(sheetHidden, false),
             author: sheetName(authors[comment.authorId] ?? ""),
@@ -2616,6 +2722,7 @@ function readXlsx(
   zip: ZipArchive,
   bookName: string,
   writer: Writer,
+  start: SheetStart | null,
 ): SheetsResult {
   const relations = readRelations(zip, bookName);
   const byId = new Map(relations.map((relation) => [relation.id, relation]));
@@ -2661,7 +2768,9 @@ function readXlsx(
     }
     const hiddenSheet =
       sheet.state === "hidden" || sheet.state === "veryHidden";
-    if (hiddenSheet) hidden.push(sheet.name);
+    // Une feuille d'avant le départ (#658) n'est pas lue : l'en-tête ne la dit pas « lue ».
+    if (hiddenSheet && readable.length + 1 >= (start?.index ?? 1))
+      hidden.push(sheet.name);
     readable.push({
       name: sheet.name,
       target: relation.target,
@@ -2669,7 +2778,8 @@ function readXlsx(
     });
   }
 
-  const output = new SheetOutput(writer, readable.length);
+  const output = new SheetOutput(writer, readable.length, start);
+  const count = output.count;
   output.preamble(hidden, unread, links);
   const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
   const styles = readXlsxStyles(partOf(firstOfType("styles")));
@@ -2678,11 +2788,19 @@ function readXlsx(
     // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
     // sont pas lues, et la part rendue le dit (jamais « toutes les valeurs ont été lues »).
     if (writer.full)
-      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };
+      return {
+        cut: sheetPercent(done + 1, output.count, 0),
+        stop: null,
+        next: output.next,
+        count,
+      };
     output.sheet(sheet.name, sheet.hidden);
+    // Une feuille d'avant le départ (#658) n'est pas même ouverte.
+    if (output.skipping) continue;
     const bytes = partOf(sheet.target);
     if (!bytes) {
       output.block("(feuille illisible : sa partie manque dans le fichier)");
+      output.sheetDone();
       continue;
     }
     const reference = sheetReference(sheet.name);
@@ -2699,8 +2817,11 @@ function readXlsx(
       return {
         cut: sheetPercent(output.index, output.count, cut),
         stop: output.stop,
+        next: output.next,
+        count,
       };
     }
+    output.sheetDone();
     const comments = readRelations(
       zip,
       entryName(zip, sheet.target) ?? sheet.target,
@@ -2709,7 +2830,12 @@ function readXlsx(
     output.merges(reader.merges, reader.mergeCount);
   }
   output.writeComments();
-  return { cut: writer.full ? 100 : null, stop: output.stop };
+  return {
+    cut: writer.full ? 100 : null,
+    stop: output.stop,
+    next: null,
+    count,
+  };
 }
 
 // --- OpenDocument tableur ----------------------------------------------------------------------
@@ -3117,7 +3243,10 @@ class OdsReader implements XmlHandler {
   close(name: string): void {
     if (name === "table:table") {
       this.depth--;
-      if (this.depth === 0) this.output.merges(this.merges, this.mergeCount);
+      if (this.depth === 0) {
+        this.output.sheetDone();
+        this.output.merges(this.merges, this.mergeCount);
+      }
       return;
     }
     if (this.depth !== 1) return;
@@ -3233,7 +3362,7 @@ class OdsReader implements XmlHandler {
     const row = this.row + 1;
     if (column <= SHEET_MAX_COLUMNS && row <= SHEET_MAX_ROWS) {
       for (const comment of this.pendingComments) {
-        this.output.comments.push({
+        this.output.comment(column, row, {
           reference: `${this.sheetRef}!${columnName(column)}${row}`,
           mark: cellMark(this.sheetHidden, false),
           ...comment,
@@ -3256,7 +3385,13 @@ class OdsReader implements XmlHandler {
     const top = this.row;
     this.row = Math.min(this.row + this.rowRepeat, SHEET_MAX_ROWS);
     if (this.cells.every((cell) => cell.empty)) return;
-    for (let row = top + 1; row <= this.row; row++) {
+    // Les lignes d'avant le départ (#658) ne sont pas parcourues : une ligne répétée un million de
+    // fois dans une feuille sautée ne coûte rien.
+    for (
+      let row = Math.max(top + 1, this.output.firstRow);
+      row <= this.row;
+      row++
+    ) {
       let column = 0;
       for (const cell of this.cells) {
         if (cell.empty) {
@@ -3283,7 +3418,11 @@ class OdsReader implements XmlHandler {
   }
 }
 
-function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
+function readOds(
+  zip: ZipArchive,
+  writer: Writer,
+  start: SheetStart | null,
+): SheetsResult {
   const styles = newOdtStyles();
   const formats: OdsFormats = { data: new Map(), cells: new Map() };
   const stylesName = entryName(zip, "styles.xml");
@@ -3298,15 +3437,26 @@ function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
   const { names, hidden, links } = odsSheets(content, styles, formats);
-  const output = new SheetOutput(writer, names.length);
+  const output = new SheetOutput(writer, names.length, start);
+  const count = output.count;
+  // Une feuille d'avant le départ (#658) n'est pas lue : l'en-tête ne la dit pas « lue ».
   output.preamble(
-    names.filter((_, position) => hidden.has(position)),
+    names.filter(
+      (_, position) =>
+        hidden.has(position) && position + 1 >= (start?.index ?? 1),
+    ),
     [],
     links,
   );
   const reader = new OdsReader(output, hidden, names, styles, formats);
   const cut = readPart(content, reader, writer);
-  if (cut !== null) return { cut: Math.min(cut, 99), stop: output.stop };
+  if (cut !== null)
+    return {
+      cut: Math.min(cut, 99),
+      stop: output.stop,
+      next: output.next,
+      count,
+    };
   output.writeComments();
   if (reader.hiddenText > 0 && !writer.full) {
     const many = reader.hiddenText > 1;
@@ -3314,17 +3464,36 @@ function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
       `[Ce classeur contient ${reader.hiddenText} passage${many ? "s" : ""} en texte masqué, qui n'${many ? "ont" : "a"} pas été lu${many ? "s" : ""}.]`,
     );
   }
-  return { cut: writer.full ? 100 : null, stop: output.stop };
+  return {
+    cut: writer.full ? 100 : null,
+    stop: output.stop,
+    next: null,
+    count,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
 // La porte.
 // ---------------------------------------------------------------------------------------------
 
-/** Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. */
+/**
+ * Le départ d'une lecture de classeur, tel que le serveur le passe : le rang de la feuille et la
+ * référence de la cellule (`C340`). Null s'il n'est pas lisible.
+ */
+export function sheetStartOf(index: number, cell: string): SheetStart | null {
+  const at = parseCell(cell);
+  if (!Number.isInteger(index) || index < 1 || at === null) return null;
+  return { index, row: at.row, column: at.column };
+}
+
+/**
+ * Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. `start` (#658) ne
+ * vaut que pour un classeur : un document se lit toujours depuis son début.
+ */
 export function readOfficeDocument(
   bytes: Uint8Array,
   limits: OfficeLimits,
+  start: SheetStart | null = null,
 ): OfficeReading {
   if (hasCompoundFileSignature(bytes)) return { ok: false, reason: "legacy" };
   if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
@@ -3334,6 +3503,8 @@ export function readOfficeDocument(
     let format: OfficeFormat;
     let cut: number | null;
     let stop: SheetStop | null = null;
+    let next: SheetStop | null = null;
+    let count: number | null = null;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
@@ -3347,14 +3518,15 @@ export function readOfficeDocument(
         cut = readOdt(zip, writer);
       } else {
         format = "ods";
-        ({ cut, stop } = readOds(zip, writer));
+        ({ cut, stop, next, count } = readOds(zip, writer, start));
       }
     } else {
       const main = mainPart(zip);
       if (!main) return { ok: false, reason: "not-office" };
       format = main.format;
       if (format === "docx") cut = readWord(zip, main.name, writer);
-      else ({ cut, stop } = readXlsx(zip, main.name, writer));
+      else
+        ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
     }
     return {
       ok: true,
@@ -3363,9 +3535,14 @@ export function readOfficeDocument(
       truncated:
         cut === null
           ? false
-          : stop === null || cut >= 100
-            ? { readPercent: Math.max(0, cut) }
-            : { readPercent: Math.max(0, cut), sheet: stop },
+          : cut >= 100
+            ? { readPercent: cut }
+            : stop !== null
+              ? { readPercent: Math.max(0, cut), sheet: stop }
+              : next !== null
+                ? { readPercent: Math.max(0, cut), next }
+                : { readPercent: Math.max(0, cut) },
+      ...(start !== null && count !== null ? { sheets: count } : {}),
     };
   } catch (error) {
     if (error instanceof ZipRefusal) {

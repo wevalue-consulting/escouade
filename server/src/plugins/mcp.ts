@@ -555,8 +555,10 @@ export type McpCallResult = {
    * Escouade (#651) : ce que le connecteur dit de sa propre lecture (où elle s'arrête, l'appel qui
    * lit la suite), posé par `vendorAnswer` (`./tools.ts`) APRÈS l'enveloppe des contenus
    * extérieurs, et non dedans : il vient de nous, pas du tiers. Il n'y met donc rien que le tiers
-   * écrive (ni nom de fichier, ni texte lu). Microsoft 365 le pose pour la suite d’un fichier texte
-   * (`./text-lines.ts`) ou le repli sans agenda (#1044).
+   * écrive (ni nom de fichier, ni texte lu). Microsoft 365, Fichiers et Google Drive le posent pour
+   * la suite d’un fichier texte (`./text-lines.ts`, #651, #694) et pour la note d’un document Word
+   * ou OpenDocument ou d’un classeur (`../documents/office-result.ts`, #658) ; Microsoft 365 aussi
+   * pour le repli sans agenda (#1044).
    */
   note?: string;
 };

@@ -15,10 +15,14 @@ import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import {
@@ -190,7 +194,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument et les classeurs Excel ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule. Décrit les autres formats, dont les présentations et les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument et les classeurs Excel ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule. Décrit les autres formats, dont les présentations et les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
     inputSchema: {
       type: "object",
       properties: {
@@ -200,6 +204,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
             "Identifiant du fichier renvoyé par une recherche ou une liste.",
         },
         startLine: START_LINE_SCHEMA,
+        ...SHEET_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -1237,6 +1242,12 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked = copier
+      ? ({ ok: true, start: undefined } as const)
+      : sheetStartArgument(args);
+    if (!asked.ok) return { ...failure(asked.message), identifiers };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
     if (!read.ok) return { ...failure(read.message), identifiers };
     const item = (read.body ?? {}) as {
@@ -1320,6 +1331,13 @@ async function appeler(
           identifiers,
         };
       }
+      // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
+      // document Word ou OpenDocument) est refusé avant le téléchargement.
+      if (
+        asked.start !== undefined &&
+        !(office && claimsToBeSpreadsheet(mimeType, name))
+      )
+        return { ...sheetStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1464,6 +1482,7 @@ async function appeler(
           name: inline,
           reader: connection.actorId ?? "",
           source: "Fichiers",
+          start: asked.start,
         })),
         identifiers,
       };

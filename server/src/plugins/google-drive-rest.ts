@@ -2,10 +2,14 @@ import { cutAtCodeUnits } from "../channels/text";
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import { surUneLigne } from "../documents/pdf-text";
@@ -156,12 +160,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille.",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
     inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "string", description: "Identifiant du fichier." },
         startLine: START_LINE_SCHEMA,
+        ...SHEET_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -686,6 +691,12 @@ async function appeler(
     const startLine = copier ? 1 : startLineOf(args.startLine);
     if (startLine === null)
       return failure(`startLine doit être un entier de 1 à ${MAX_START_LINE}.`);
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked = copier
+      ? ({ ok: true, start: undefined } as const)
+      : sheetStartArgument(args);
+    if (!asked.ok) return failure(asked.message);
 
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
@@ -794,6 +805,14 @@ async function appeler(
     const office =
       !exportAs && claimsToBeOffice(file.mimeType, file.name ?? "");
     const shownName = markdownText(sansAdresse(oneLine(file.name)) || fileId);
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur Excel ou
+    // OpenDocument est refusé avant le téléchargement. Un Google Sheets s'exporte en texte : ses
+    // feuilles n'ont pas de rang à donner.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))
+    )
+      return sheetStartRefusal(shownName);
     if (
       !exportAs &&
       !office &&
@@ -843,6 +862,7 @@ async function appeler(
         name: shownName,
         reader: connection.actorId ?? "",
         source: "Google Drive",
+        start: asked.start,
       });
     }
 
