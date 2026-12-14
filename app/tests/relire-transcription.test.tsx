@@ -296,6 +296,28 @@ test("le texte n'est pas envoyé. Un nouveau contrôle d'accès retire la lectur
   }
 });
 
+test("le contexte ne révèle aucun voisin si l'accès a été retiré depuis la recherche", async () => {
+  envoyer = () => reponse();
+  const vue = render(
+    <RechercheTranscription source={source} debutInitial="00:07" />,
+  );
+  await vue.findByText(/La proposition de report/);
+  let repondre!: (r: Response) => void;
+  envoyer = () =>
+    new Promise((resolve) => {
+      repondre = resolve;
+    });
+  fireEvent.click(vue.getByRole("button", { name: /^Voir le contexte/ }));
+  expect(vue.queryByText(/Le comité retient/)).toBeNull();
+  await act(async () => repondre(reponse(srt, SRT_MIME, 403)));
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByRole("listitem")).toBeNull();
+  expect(appels.map((a) => [a.url, a.init?.method, a.init?.cache])).toEqual([
+    [url, "GET", "no-store"],
+    [url, "GET", "no-store"],
+  ]);
+});
+
 test("un retour au premier plan vérifie les droits, même si une ancienne lecture réussit plus tard", async () => {
   let liberer!: (r: Response) => void;
   envoyer = () =>
@@ -543,6 +565,89 @@ test("l'ouverture au clavier recharge la pièce, et fermer puis rouvrir oublie l
     (vue.getByLabelText("Citation ou extrait") as HTMLInputElement).value,
   ).toBe("");
   client.clear();
+});
+
+test("SRT, le contexte suit la neuvième citation identique au même repère sans modifier la recherche ni la copie", async () => {
+  const contenu = Array.from({ length: 10 }, (_, i) =>
+    srt.replace("Le budget", `Le budget ${i + 1}`),
+  ).join("\n");
+  envoyer = () => reponse(contenu);
+  const user = userEvent.setup({ document });
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(<RechercheTranscription source={source} />);
+    await vue.findByText("50 passages");
+    expect(vue.queryByRole("button", { name: /^Voir le contexte/ })).toBeNull();
+    const champ = vue.getByLabelText("Citation ou extrait") as HTMLInputElement;
+    await user.type(champ, "Je préparerai");
+    await user.type(vue.getByLabelText("Début du passage"), "00:04{Enter}");
+    await user.click(await vue.findByRole("button", { name: "Suivant" }));
+    await vue.findByText("2 / 2");
+    vue.getAllByRole("button", { name: /^Copier le passage/ })[0].focus();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      vue.getAllByRole("button", { name: /^Voir le contexte/ })[0],
+    );
+    await user.keyboard("{Enter}");
+    await vue.findByText(/Le budget 9 reste/);
+    expect(document.activeElement).toBe(
+      vue.getByRole("button", { name: /^Masquer le contexte/, expanded: true }),
+    );
+    expect(champ.value).toBe("Je préparerai");
+    expect(vue.getByText(/10 passages possibles/)).toBeTruthy();
+    expect(vue.getByText(/Le début indiqué ne correspond pas/)).toBeTruthy();
+    expect(vue.getByText("2 / 2")).toBeTruthy();
+    expect(vue.getAllByRole("listitem")).toHaveLength(2);
+    expect(vue.getAllByText("Participant 1")).toHaveLength(2);
+    expect(vue.getByText(/00:00:04,200 –/)).toBeTruthy();
+    expect(vue.getByText(/La proposition de report/)).toBeTruthy();
+    expect(vue.getByText(/Envoie la note/)).toBeTruthy();
+    const copies = vue.getAllByRole("button", { name: /^Copier le passage/ });
+    expect(copies).toHaveLength(2);
+    await user.click(copies[0]);
+    expect(ecrire.mock.calls).toEqual([
+      [
+        "[00:00:11,040] Participant 2 : Je préparerai\nla note pour le 12 juin.",
+      ],
+    ]);
+    await user.click(vue.getByRole("button", { name: "Précédent" }));
+    await vue.findByText("1 / 2");
+    expect(vue.queryByText(/Le budget/)).toBeNull();
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
+test("VTT, aux deux extrémités du fichier le contexte s'ouvre uniquement du côté disponible", async () => {
+  envoyer = () => reponse(vtt, VTT_MIME);
+  setLocale("en");
+  try {
+    const vue = render(
+      <RechercheTranscription
+        source={{ id, type: VTT_MIME }}
+        debutInitial="00:04"
+      />,
+    );
+    fireEvent.click(await vue.findByRole("button", { name: /^Show context/ }));
+    await vue.findByText("After this passage");
+    expect(vue.queryByText("Before this passage")).toBeNull();
+    expect(vue.getByText(/L'essai continue/)).toBeTruthy();
+    fireEvent.click(vue.getByRole("button", { name: /^Hide context/ }));
+    expect(vue.queryByText(/L'essai continue/)).toBeNull();
+    const user = userEvent.setup({ document });
+    const debut = vue.getByLabelText("Passage start");
+    await user.clear(debut);
+    await user.type(debut, "00:12{Enter}");
+    fireEvent.click(await vue.findByRole("button", { name: /^Show context/ }));
+    await vue.findByText("Before this passage");
+    expect(vue.queryByText("After this passage")).toBeNull();
+    expect(vue.getByText("Léa")).toBeTruthy();
+    expect(vue.getAllByText("Décision reportée.")).toHaveLength(2);
+  } finally {
+    setLocale("fr");
+  }
 });
 
 test("chaque page relit les droits et n'affiche qu'un nombre borné de passages", async () => {

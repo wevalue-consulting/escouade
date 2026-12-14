@@ -39,6 +39,7 @@ async function relire(
   source: Source,
   recherche: Recherche,
   signal: AbortSignal,
+  numero?: number,
 ) {
   const contenu = await lireTranscription(source, signal);
   if (contenu.erreur) return contenu;
@@ -51,7 +52,17 @@ async function relire(
     recherche.citation,
     recherche.debut,
   );
+  // Les numéros commencent à 1 et suivent le fichier, même à repère égal.
+  const contexte =
+    numero !== undefined
+      ? {
+          avant: passages.slice(Math.max(0, numero - 3), numero - 1),
+          apres: passages.slice(numero, numero + 2),
+        }
+      : undefined;
   return {
+    contexte,
+    plusieurs: passages.length > 1,
     incomplet,
     limiteModele,
     decale,
@@ -139,6 +150,31 @@ function Paroles({ passage }: { passage: Passage }) {
   );
 }
 
+function Intervention({ passage }: { passage: Passage }) {
+  return (
+    <>
+      <p className="text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
+        {passage.debut} – {passage.fin}
+      </p>
+      <Paroles passage={passage} />
+    </>
+  );
+}
+
+function Voisins({ titre, passages }: { titre: string; passages: Passage[] }) {
+  if (!passages.length) return null;
+  return (
+    <div className="space-y-2 rounded-md bg-muted p-3">
+      <p className="text-sm font-medium">{titre}</p>
+      {passages.map((passage) => (
+        <div key={passage.numero} className="space-y-1">
+          <Intervention passage={passage} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Resultats({
   source,
   recherche,
@@ -151,6 +187,7 @@ function Resultats({
   const [lecture, afficher] = useState<Awaited<
     ReturnType<typeof relire>
   > | null>(null);
+  const [ouvert, ouvrir] = useState<number>();
   const tentative = useRef(0);
   const [copie, signaler] = useState<{
     numero: number;
@@ -171,14 +208,17 @@ function Resultats({
     }
   }
 
+  // À chaque ouverture, revérifier l'accès sans démonter le bouton actif.
+  const lire = !lecture || ouvert !== undefined;
   useEffect(() => {
+    if (!lire) return;
     const controle = new AbortController();
     const { signal } = controle;
     const delai = window.setTimeout(() => {
       controle.abort();
       afficher({ erreur: "indisponible" });
     }, 15_000);
-    void relire(source, recherche, signal)
+    void relire(source, recherche, signal, ouvert)
       .then((reponse) => {
         if (!signal.aborted) afficher(reponse);
       })
@@ -190,7 +230,7 @@ function Resultats({
       controle.abort();
       window.clearTimeout(delai);
     };
-  }, [source, recherche]);
+  }, [source, recherche, lire, ouvert]);
 
   if (!lecture)
     return <p role="status">{t("Lecture en cours…", "Reading…")}</p>;
@@ -208,7 +248,7 @@ function Resultats({
             )}
       </p>
     );
-  const { nombre, page, incomplet, limiteModele, decale } = lecture;
+  const { nombre, page, incomplet, limiteModele, decale, contexte } = lecture;
   const filtre = Boolean(recherche.citation || recherche.debut);
   return (
     <>
@@ -259,10 +299,7 @@ function Resultats({
         <ol className="divide-y rounded-lg border px-3">
           {page.map((p) => (
             <li key={p.numero} className="space-y-1 py-3">
-              <p className="text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
-                {p.debut} – {p.fin}
-              </p>
-              <Paroles passage={p} />
+              <Intervention passage={p} />
               {p.paroles.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-2 text-xs">
                   <Button
@@ -284,8 +321,51 @@ function Resultats({
                         ? t("Copié", "Copied")
                         : t("Échec de la copie", "Copy failed"))}
                   </span>
+                  {filtre && lecture.plusieurs && (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="xs"
+                      className="px-0"
+                      aria-expanded={ouvert === p.numero}
+                      aria-label={
+                        ouvert === p.numero
+                          ? t(
+                              `Masquer le contexte à ${p.debut}`,
+                              `Hide context at ${p.debut}`,
+                            )
+                          : t(
+                              `Voir le contexte à ${p.debut}`,
+                              `Show context at ${p.debut}`,
+                            )
+                      }
+                      onClick={() => {
+                        afficher({ ...lecture, contexte: undefined });
+                        ouvrir(ouvert === p.numero ? undefined : p.numero);
+                      }}
+                    >
+                      {ouvert === p.numero
+                        ? t("Masquer le contexte", "Hide context")
+                        : t("Voir le contexte", "Show context")}
+                    </Button>
+                  )}
                 </div>
               )}
+              {ouvert === p.numero &&
+                (contexte ? (
+                  <>
+                    <Voisins
+                      titre={t("Avant ce passage", "Before this passage")}
+                      passages={contexte.avant}
+                    />
+                    <Voisins
+                      titre={t("Après ce passage", "After this passage")}
+                      passages={contexte.apres}
+                    />
+                  </>
+                ) : (
+                  <p role="status">{t("Lecture en cours…", "Reading…")}</p>
+                ))}
             </li>
           ))}
         </ol>
@@ -416,7 +496,7 @@ export function RechercheTranscription({
         recherche.citation === citation.trim() &&
         recherche.debut === debut.trim() && (
           <Resultats
-            key={lecture}
+            key={`${source.id}:${source.type}:${source.taille}:${lecture}`}
             source={source}
             recherche={recherche}
             changerPage={(page) => {
