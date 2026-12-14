@@ -151,6 +151,17 @@ async function issue(agent: BuiltInAgentWithSaneHistory): Promise<Issue> {
 }
 
 describe("les jetons d'une exécution", () => {
+  test("#1303. Un appel refusé pendant une rédaction garde sa consommation", async () => {
+    const agent = new BuiltInAgentWithSaneHistory(
+      configuration([chercher(usage(17, 4))]),
+      { observe: (run) => run, answerOnly: true, silence: { ms: 5000 } },
+    );
+    const { fin, usage: compte } = await issue(agent);
+    expect(fin?.type).toBe(EventType.RUN_ERROR);
+    expect(compte).toEqual([
+      expect.objectContaining({ inputTokens: 17, outputTokens: 4 }),
+    ]);
+  });
   test("une exécution qui finit porte la somme de ses pas", async () => {
     const agent = new BuiltInAgentWithSaneHistory(
       configuration([chercher(usage(100, 20)), repondre(usage(150, 30))]),

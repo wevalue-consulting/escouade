@@ -3,21 +3,32 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { MAX_QUEUED_TEXT } from "@openbot/shared/file-d-attente";
+import {
+  MINUTES_REQUEST_EN,
+  MINUTES_REQUEST_FR,
+} from "@openbot/shared/meeting-minutes";
 import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq, inArray } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { constructeurDuTour } from "../src/agents/cablage-du-tour";
 import { createAgentProfileStore } from "../src/agents/profile-store";
+import { PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables, AuthenticatedActor } from "../src/auth/guards";
 import {
   createAttachmentRoutes,
   createChannelAttachmentRoutes,
+  loadActorAttachment,
   markAttachmentsSent,
 } from "../src/channels/attachments";
 import { createFileDAttente } from "../src/channels/file-d-attente";
+import { turnContent } from "../src/channels/file-d-attente-serveur";
 import { createModelChoices } from "../src/channels/model-choice";
 import { installPdfOcr } from "../src/channels/pdf-attachments";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
+import { ASKED_RUN, isAskedRun } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -30,6 +41,7 @@ import {
 import { createModelCatalogue } from "../src/model-catalogue";
 import { pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { startOpenAICompatibleEndpoint } from "./support/openai-compatible-endpoint";
 import { jourDuReleve } from "./support/releves-de-modeles";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -199,6 +211,138 @@ test("première pièce : deux envois concurrents et une réponse perdue donnent 
   expect((await queue.list(owner.id, channelId)).messages).toHaveLength(0);
   expect((await store.list(owner)).channels).toHaveLength(1);
 });
+
+// #1303. Vérifier la requête reçue par le fournisseur, y compris les outils
+// ajoutés après la sélection par le navigateur et le runtime.
+const vtt = "WEBVTT\n\n00:01.000 --> 00:04.000\nLe vote est reporté.";
+const srt = "1\n00:00:01,000 --> 00:00:04,000\nLe vote est reporté.";
+for (const [nom, contenu, texte, brouillon, voie] of [
+  ["conseil.vtt", vtt, MINUTES_REQUEST_FR, true],
+  ["conseil.srt", srt, MINUTES_REQUEST_EN, true],
+  ["file.vtt", vtt, MINUTES_REQUEST_FR, true, "file"],
+  ["routine.vtt", vtt, MINUTES_REQUEST_FR, false, "routine"],
+  ["groupe.vtt", vtt, MINUTES_REQUEST_FR, false, "groupe"],
+  ["notes.txt", vtt, MINUTES_REQUEST_FR, false],
+  [
+    "conseil.vtt",
+    vtt,
+    `${MINUTES_REQUEST_FR} Cherche aussi le dernier compte rendu.`,
+    false,
+  ],
+] as const) {
+  test(`#1303, ${nom}, ${brouillon ? "brouillon seul" : "outils disponibles"}`, async () => {
+    const { owner, other, bot, send } = await setup();
+    const response = await send(owner, (form) => {
+      form.set("text", texte);
+      form.set("file", new File([contenu], nom, { type: "text/plain" }));
+    });
+    expect(response.status).toBe(201);
+    const { channelId } = (await response.json()) as { channelId: string };
+    const channel = await store.get(owner, channelId);
+    const [message] = (await queue.list(owner.id, channelId)).messages;
+    if (!channel || !message) throw new Error("Premier message absent.");
+    if (voie === "groupe")
+      await database
+        .insert(channelMemberships)
+        .values({ userId: other.id, channelId });
+    const endpoint = startOpenAICompatibleEndpoint();
+    const adresse = process.env.OPENAI_BASE_URL;
+    try {
+      process.env.OPENAI_BASE_URL = endpoint.baseUrl;
+      const resolver = createActorAgentResolver({
+        model,
+        loadAgents: async () => [
+          {
+            id: bot.id,
+            name: bot.name,
+            type: "built_in",
+            systemPrompt: "Rédige.",
+          },
+        ],
+        resolveModelApiKey: async () => "synthetic-key",
+        loadAttachmentForActor: (id) => loadActorAttachment(database, id),
+        loadToolsForActor: () => async () => [
+          {
+            ref: "docs/search",
+            name: "mcp__docs__search",
+            description: "Rechercher un document",
+            parameters: z.object({}),
+            execute: async () => "ok",
+          },
+        ],
+        reactionsForActor: () => () => ({
+          surLeLanceur: true,
+          poser: async () => "posee",
+        }),
+      });
+      // Si l'onglet est fermé, queueTurn remet le même message au lanceur
+      // avec PERSON_INITIATOR, sans la marque du navigateur. Une routine
+      // portant les mêmes mots reste un tour ordinaire avec ses outils.
+      const serveur = voie === "file" || voie === "routine";
+      const agent = serveur
+        ? await constructeurDuTour({
+            actorFor: async () => owner,
+            resolveAgentForActor: resolver.resolveAgentForActor,
+          })({
+            ownerUserId: owner.id,
+            agentId: bot.id,
+            initiator:
+              voie === "file"
+                ? PERSON_INITIATOR
+                : { kind: "routine", id: randomUUID() },
+          })
+        : (
+            await resolver.resolveAgentForActor(owner, bot.id, {
+              holdsTools: isAskedRun,
+            })
+          ).clone();
+      agent.threadId = channel.threadId;
+      const demander = () =>
+        agent.runAgent({
+          runId: randomUUID(),
+          forwardedProps: serveur ? {} : { [ASKED_RUN]: true },
+          tools: [
+            {
+              name: "ouvrir",
+              description: "Ouvrir",
+              parameters: { type: "object", properties: {} },
+            },
+          ],
+        });
+      agent.addMessage({
+        id: message.id,
+        role: "user",
+        content: turnContent(message.text, message.attachments),
+      });
+      await demander();
+      expect(endpoint.requests).toHaveLength(1);
+      expect(JSON.stringify(endpoint.conversations[0])).toContain(
+        "Le vote est reporté.",
+      );
+      if (brouillon) {
+        expect(endpoint.requests[0]?.tools).toEqual([]);
+        agent.addMessage({
+          id: randomUUID(),
+          role: "user",
+          content: "Recherche le dernier compte rendu.",
+        });
+        await demander();
+        expect(endpoint.requests).toHaveLength(2);
+      }
+      expect(endpoint.requests.at(-1)?.tools).toEqual(
+        expect.arrayContaining([
+          "mcp__docs__search",
+          "ouvrir",
+          "react_to_message",
+        ]),
+      );
+    } finally {
+      if (adresse === undefined) delete process.env.OPENAI_BASE_URL;
+      else process.env.OPENAI_BASE_URL = adresse;
+      await endpoint.stop();
+    }
+  }, 15_000);
+}
 
 test("seul un premier envoi déplace le pointeur du sujet en cours, jamais sa reprise", async () => {
   const { owner, bot, send } = await setup();

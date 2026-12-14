@@ -193,6 +193,16 @@ export function createActorAgentResolver(
     const { loadVendors } = deps;
     const checkIn = isProactiveInitiator(context?.initiator);
     const runnable = checkIn ? registered.map(onOpenBotRunner) : registered;
+    const loadAttachment = deps.loadAttachmentForActor?.(actor.id);
+    // #1303. Un sous-agent peut hériter de l'initiateur « personne ».
+    // Il garde la lecture des pièces, sans qualifier une demande de sa propre initiative.
+    const reader =
+      context?.subagent && loadAttachment?.firstTranscript
+        ? Object.assign(
+            (id: string, threadId: string) => loadAttachment(id, threadId),
+            { reader: loadAttachment.reader },
+          )
+        : loadAttachment;
     return resolveRuntimeAgents(
       () => Promise.resolve(runnable),
       deps.model,
@@ -216,7 +226,7 @@ export function createActorAgentResolver(
       onlyAgentId,
       deps.loadInstructionsForActor?.(actor.id),
       context?.initiator,
-      deps.loadAttachmentForActor?.(actor.id),
+      reader,
       deps.markAttachmentsSentForActor?.(actor.id),
       deps.loadPersonalMemoryForActor?.(actor.id),
       deps.recordToolLimitRefusalForActor?.(actor.id, context?.initiator),

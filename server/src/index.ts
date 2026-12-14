@@ -136,7 +136,7 @@ import { personBrowserId, personBrowserInstallId } from "./browser/person";
 import { CATALOGUE_LIVRE, chargerCatalogue } from "./catalogue/fiches";
 import { createCatalogueAdmin } from "./catalogue/mise-a-jour";
 import {
-  loadAttachmentForTurn,
+  loadActorAttachment,
   markAttachmentsSent,
 } from "./channels/attachments";
 import {
@@ -2160,13 +2160,7 @@ const loadInstructionsForActor = (actorId: string) => () =>
  * `markAttachmentsSentForActor` below.
  */
 const loadAttachmentForActor = (actorId: string): LoadAttachment =>
-  // Escouade : `reader` porte la personne jusqu'au lecteur de PDF, pour que les PDF relus par ses
-  // tours passent dans sa voie (voir `LoadAttachment` dans copilot.ts).
-  Object.assign(
-    (id: string, threadId: string) =>
-      loadAttachmentForTurn(database, { actorId, threadId }, id),
-    { reader: actorId },
-  );
+  loadActorAttachment(database, actorId);
 
 /**
  * That the files on a message went out in it, recorded when a turn turns out to be a send.
