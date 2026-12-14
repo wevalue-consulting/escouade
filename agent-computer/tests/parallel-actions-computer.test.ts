@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fermerEnfant } from "../../tests/support/fermer-enfant";
 import { reservePort } from "../../tests/support/reserved-port";
 
 /**
@@ -132,7 +133,8 @@ beforeAll(async () => {
       PROFILES_DIR: join(root, "profiles"),
       WORKSPACE_DIR: join(root, "workspace"),
     },
-    stdout: "ignore",
+    // Dans un fichier plutôt que jeté : s'il ne se ferme pas, `fermerEnfant` en cite la fin.
+    stdout: Bun.file(join(root, "ordinateur.log")),
     stderr: "inherit",
   });
   const deadline = Date.now() + 15_000;
@@ -146,15 +148,25 @@ beforeAll(async () => {
     if (Date.now() > deadline) throw new Error("The computer did not start.");
     await Bun.sleep(50);
   }
-});
+  // Plus que les 15 s de l'attente ci-dessus : sinon les 5 s de Bun la coupent avant son message.
+}, 30_000);
 
+// Escouade (#1146) : l'ordinateur met 2 s au moins à se fermer (il écrit les profils de ses
+// navigateurs), et davantage sur un runner chargé. `fermerEnfant` borne l'attente à 15 s et dit ce
+// qui reste s'il ne sort pas ; le délai du hook doit la dépasser.
 afterAll(async () => {
   if (!asked) return;
-  child?.kill();
-  if (child) await child.exited;
-  await site?.stop(true);
-  await rm(root, { recursive: true, force: true });
-});
+  try {
+    if (child)
+      await fermerEnfant(child, {
+        nom: "L'ordinateur",
+        journal: join(root, "ordinateur.log"),
+      });
+  } finally {
+    await site?.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 describe.skipIf(!asked)("actions sent together, on one browser", () => {
   test("a field that shows a placeholder reads back what was typed in it", async () => {
