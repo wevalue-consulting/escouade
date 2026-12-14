@@ -2270,11 +2270,74 @@ function oneLineValue(text: string, max = 2_000): string {
   return `${cutAt(line, max)}… [valeur coupée : ${max} caractères sur ${line.length}]`;
 }
 
-/** Un nombre tel qu'enregistré, et sa lecture en pour cent quand son format le dit. */
+/** Un nombre écrit dans un classeur : signe, partie entière, décimales, exposant. */
+const NUMBER_TEXT = /^[+-]?(\d*)(?:\.(\d*))?(?:([eE])([+-]?)(\d+))?$/;
+
+/** Les chiffres significatifs qu'Excel montre d'un nombre, et LibreOffice Calc de même. */
+const SHOWN_DIGITS = 15;
+
+/**
+ * Escouade (#1374) : un nombre tel qu'Excel le montre, au plus 15 chiffres significatifs, suivi de
+ * `after` (une unité, une lecture en pour cent).
+ *
+ * Excel enregistre un nombre décimal sur 17 chiffres : `2316758,05` saisi devient
+ * `<v>2316758.0499999998</v>`, le nombre binaire le plus proche, et l'écran montre 2 316 758,05. Lu
+ * tel quel, le collègue IA recopiait les 17 chiffres dans sa note. Le nombre est donc arrondi à
+ * 15 chiffres, sans zéros inutiles, dans la forme où le fichier l'écrit (point décimal, exposant).
+ * Un nombre de 15 chiffres significatifs ou moins, un entier écrit sans point ni exposant, et ce
+ * qui n'est pas un nombre restent tels qu'écrits.
+ *
+ * La valeur enregistrée n'est jamais perdue. Quand les 15 chiffres désignent le même nombre binaire
+ * qu'elle (`2316758.05` et `2316758.0499999998`), elle n'ajoute rien. Sinon (`0.1+0.2`, enregistré
+ * `0.30000000000000004`, montré `0.3`), elle suit : « (valeur enregistrée : …) ».
+ */
+function shownNumber(raw: string, after = ""): string {
+  const text = raw.trim();
+  const parts = text.match(NUMBER_TEXT);
+  if (!parts) return `${raw}${after}`;
+  const [, whole = "", fraction, letter, plus = "", power] = parts;
+  if (fraction === undefined && letter === undefined) return `${raw}${after}`;
+  const significant = `${whole}${fraction ?? ""}`
+    .replace(/^0+/, "")
+    .replace(/0+$/, "");
+  const value = Number(text);
+  // Hors des nombres que la machine représente (`1E-400` tombe à 0, `1E+400` à l'infini) : tel
+  // qu'écrit, pour ne pas le perdre.
+  if (
+    significant.length <= SHOWN_DIGITS ||
+    !Number.isFinite(value) ||
+    value === 0
+  )
+    return `${raw}${after}`;
+  const [mantissa = "", exponent = "0"] = value
+    .toExponential(SHOWN_DIGITS - 1)
+    .split("e");
+  const negative = mantissa.startsWith("-");
+  const digits = mantissa.replace(/[-.]/g, "").replace(/0+$/, "") || "0";
+  const scale = Number(exponent);
+  let shown: string;
+  if (letter !== undefined && power !== undefined) {
+    const rest = digits.length > 1 ? `.${digits.slice(1)}` : "";
+    const sign = scale < 0 ? "-" : plus === "+" ? "+" : "";
+    shown = `${digits[0]}${rest}${letter}${sign}${Math.abs(scale)}`;
+  } else if (scale >= 0) {
+    const units = digits.slice(0, scale + 1).padEnd(scale + 1, "0");
+    const decimals = digits.slice(scale + 1);
+    shown = decimals ? `${units}.${decimals}` : units;
+  } else {
+    shown = `0.${"0".repeat(-scale - 1)}${digits}`;
+  }
+  shown = `${negative ? "-" : ""}${shown}`;
+  return Number(shown) === value
+    ? `${shown}${after}`
+    : `${shown}${after} (valeur enregistrée : ${text})`;
+}
+
+/** Un nombre tel qu'Excel le montre, et sa lecture en pour cent quand son format le dit. */
 function percentOf(raw: string): string {
   const value = Number(raw);
   if (!Number.isFinite(value)) return raw;
-  return `${raw} (${Number((value * 100).toPrecision(12))} %)`;
+  return shownNumber(raw, ` (${Number((value * 100).toPrecision(12))} %)`);
 }
 
 /**
@@ -2881,10 +2944,10 @@ class XlsxSheetReader implements XmlHandler {
         const number = oneLineValue(raw, 50);
         value =
           kind === "date"
-            ? (excelDate(number, this.date1904) ?? number)
+            ? (excelDate(number, this.date1904) ?? shownNumber(number))
             : kind === "percent"
               ? percentOf(number)
-              : number;
+              : shownNumber(number);
       }
     }
     if (value === null && formula === null) return;
@@ -3513,14 +3576,19 @@ class OdsReader implements XmlHandler {
     let value: string | null;
     switch (type) {
       case "float":
-        value = oneLineValue(attributes["office:value"] ?? text, 50);
+        value = shownNumber(
+          oneLineValue(attributes["office:value"] ?? text, 50),
+        );
         break;
       case "percentage":
         value = percentOf(oneLineValue(attributes["office:value"] ?? "", 50));
         break;
       case "currency": {
         const currency = attributes["office:currency"];
-        value = `${oneLineValue(attributes["office:value"] ?? "", 50)}${currency ? ` ${oneLineValue(currency, 10)}` : ""}`;
+        value = shownNumber(
+          oneLineValue(attributes["office:value"] ?? "", 50),
+          currency ? ` ${oneLineValue(currency, 10)}` : "",
+        );
         break;
       }
       case "date":

@@ -2046,8 +2046,11 @@ qui lui est propre :
   le fichier a enregistrée, suivie de la formule telle qu'écrite (`(formule : =SUM(B2:B3))`). Une
   formule sans valeur enregistrée est dite « valeur non enregistrée ». Une valeur fausse enregistrée
   par un fichier forgé est donc rendue telle quelle : c'est ce que le fichier dit, pas ce qu'il
-  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`). Une formule partagée d'Excel recopiée
-  dit d'abord la cellule où elle est écrite et de quelle cellule à quelle cellule ses références
+  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`). Seule la précision change : un
+  nombre de plus de 15 chiffres significatifs est rendu comme Excel l'affiche, à 15 chiffres
+  (#1374), et si ces 15 chiffres désignent un autre nombre que la valeur enregistrée, celle-ci suit,
+  telle qu'écrite (`0.3 (valeur enregistrée : 0.30000000000000004)`). Une formule partagée d'Excel
+  recopiée dit d'abord la cellule où elle est écrite et de quelle cellule à quelle cellule ses références
   relatives se décalent, puis le texte de cette cellule d'origine (`(formule : écrite en C2 et
   recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2)`) : une ligne
   coupée dans la formule ne la donne pas pour celle de la cellule (#647).

@@ -71,7 +71,9 @@ feuille « Exécution ». Ce sont les deux CSV d'exemple, cellule pour cellule.
   au-dessus de l'en-tête sont ignorées. Une feuille masquée n'est pas lue.
 - **Les montants sont des nombres**, à deux décimales au plus, au format nombre ou monétaire. Un
   montant au format date ou heure arrête le calcul : la lecture de Microsoft 365 le montre comme une
-  date.
+  date. Excel enregistre souvent un montant décimal sur 17 chiffres : `2316758,05` devient
+  `2316758.0499999998` dans le fichier. Le script l'arrondit au centime. La lecture du classeur dans
+  la conversation le rend comme Excel l'affiche, `2316758.05`, à 15 chiffres au plus (#1374).
 - **Les codes de chapitre sont du texte** : `011`, pas `11`. Donnez le format Texte à la colonne
   avant de saisir. Un code saisi comme un nombre perd son zéro, et le chapitre manque alors dans
   l'autre fichier.
