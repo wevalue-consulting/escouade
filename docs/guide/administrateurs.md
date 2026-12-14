@@ -4254,6 +4254,13 @@ d'application, si la messagerie en délivre).
    chiffré par `KEY_ENCRYPTION_KEY`, comme les autres clés du coffre ; un nouvel accès remplace
    l'ancien. Il est révoqué quand l'agent est retiré d'Escouade ou que l'application est retirée.
 
+   Après mise à jour, faites actualiser les fenêtres d'Escouade avant de valider les courriels.
+   La carte privée d'envoi ou de brouillon indique l'adresse d'expédition. Les anciennes demandes
+   sans adresse doivent être refusées et reformulées. Une adresse d'expédition différente au
+   moment de l'écriture bloque l'opération. Les règles existantes pour les brouillons restent
+   en vigueur. Les validations de ces deux actions se font dans Escouade, y compris pour les
+   demandes commencées dans Slack ou Teams.
+
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
 

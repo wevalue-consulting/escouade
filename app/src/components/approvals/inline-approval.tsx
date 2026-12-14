@@ -66,7 +66,11 @@ import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalDetails, approvalPhrase } from "@/lib/i18n/tool-words";
+import {
+  approvalDetails,
+  approvalPhrase,
+  withMailSender,
+} from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
 import {
   mailWords,
@@ -207,11 +211,13 @@ function forCall(
     matches[0].action.toolRef === suite
   )
     return matches[0];
-  if (name === SEND_MAIL_TOOL)
+  if (name === SEND_MAIL_TOOL || name === "mcp__messagerie__create_draft")
     return matches.length === 1 &&
-      matches[0]?.action.toolRef === SEND_MAIL &&
+      matches[0]?.action.toolRef ===
+        (name === SEND_MAIL_TOOL ? SEND_MAIL : "messagerie/create_draft") &&
       matches[0].action.scope === "messagerie" &&
-      matches[0].action.effect === "write"
+      matches[0].action.effect === "write" &&
+      (name === SEND_MAIL_TOOL || matches[0].status === "pending")
       ? matches[0]
       : undefined;
   if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
@@ -231,6 +237,7 @@ function forCall(
     matches.some(
       ({ action }) =>
         action.toolRef === SEND_MAIL ||
+        action.toolRef === "messagerie/create_draft" ||
         action.toolRef === MICROSOFT_EVENT ||
         action.toolRef === GRIST_UPDATE ||
         action.toolRef === GRIST_ADD,
@@ -480,7 +487,11 @@ function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
   )
     return null;
   const diffusion = {
-    adresses: approvalDetails({ to, cc }, toolRef),
+    adresses: withMailSender(
+      approvalDetails({ to, cc }, toolRef),
+      toolRef,
+      action.mailSender,
+    ),
     envoi:
       toolRef === SEND_MAIL
         ? approvalDetails({ subject, body }, toolRef)
@@ -838,6 +849,7 @@ export function InlineApproval({
                 ? {
                     children: (
                       <ApprovalDetails
+                        mailSender={request.action.mailSender}
                         suiteDestinationUrl={request.action.suiteDestinationUrl}
                         linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}

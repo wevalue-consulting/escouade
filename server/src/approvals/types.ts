@@ -180,6 +180,10 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** #1286. Adresse de départ de la carte privée, hors arguments, cible et règles de compte. */
+  mailSender?: string;
+  /** #1286. Ce même appel de brouillon a déjà une demande, même si la règle a changé. */
+  existingMailDraft?: true;
   /** Dépôt depuis un connecteur personnel. La même carte couvre l'écriture à la racine du poste. */
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
@@ -875,6 +879,7 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.mailSender ? { mailSender: candidate.mailSender } : {}),
         ...(candidate.driveFolderDigest
           ? { driveFolderDigest: candidate.driveFolderDigest }
           : {}),

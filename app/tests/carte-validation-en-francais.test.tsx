@@ -93,6 +93,7 @@ const request = (
     target?: unknown;
     args?: unknown;
     notionDestination?: unknown;
+    mailSender?: string;
   } = {
     toolRef: "microsoft-365/create_event",
     scope: "microsoft-365",
@@ -457,6 +458,39 @@ for (const [surface, afficher] of [
   ["la liste des validations", () => <WaitingForYou />],
   ["le tableau du collègue IA", () => <BotNeedsYou agentId="assistant" />],
 ] as const) {
+  test(`#1286, ${surface} présente d'abord l'adresse d'expédition vérifiée`, async () => {
+    const demandes = ["send_mail", "create_draft"].map((outil) =>
+      request(
+        outil,
+        {
+          behaviour: "ask",
+          source: "safety",
+          closed: true,
+          reason: "Vérifiez le message.",
+        },
+        {
+          toolRef: `messagerie/${outil}`,
+          scope: "messagerie",
+          mailSender: "service@atlas.test",
+          args: { to: ["ines@atlas.test"], subject: "Comité", body: "Bonjour" },
+        },
+      ),
+    );
+    serving([
+      ...demandes,
+      { ...demandes[0], id: "ancien", status: "completed" },
+    ]);
+    const view = draw(afficher());
+    await view.findByLabelText("Détails du brouillon");
+    expect(view.getAllByText("service@atlas.test")).toHaveLength(2);
+    for (const name of ["Détails du brouillon", "Ce qui serait envoyé"]) {
+      const card = view.getByRole("region", { name });
+      const label = card.querySelector("dt");
+      expect(label?.textContent).toBe("Expéditeur");
+      expect(label?.nextElementSibling?.textContent).toBe("service@atlas.test");
+    }
+  });
+
   test(`${surface} affiche la destination de la création de pages Notion`, async () => {
     serving([
       request(

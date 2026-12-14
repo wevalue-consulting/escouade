@@ -2048,6 +2048,45 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
       );
     try {
       await brouillonSoumis(appel);
+      // #1286. L'accord sur un brouillon ne suit pas le changement de boîte.
+      for (const direct of [false, true]) {
+        const turn = inConversation("create_draft", ENVOI);
+        expect((await settled(appel(turn))).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const [card] = await cardsFor(turn);
+        if (!card) throw new Error("carte attendue");
+        await service.decide(aliceId, card.id, "allow_once");
+        const before = messagerie.authentificationsImap();
+        const change = (adresse: string) =>
+          poserAccesMessagerie(vault, aliceId, {
+            identifiant: IDENTIFIANT,
+            motDePasse: MOT_DE_PASSE,
+            adresse,
+          });
+        try {
+          await change(`autre@${DOMAINE}`);
+          if (direct)
+            await expect(appel(turn)).rejects.toThrow("expédition a changé");
+          else
+            await service.resume(aliceId, card.id, {
+              validate: (action) =>
+                service.validateReentry(action, () => appel(turn)),
+              execute: () => appel(turn),
+              continue: async ({ result }) => {
+                expect(result.error).toContain("expédition a changé");
+              },
+            });
+          expect((await approvals.get(aliceId, card.id)).status).toBe(
+            "completed",
+          );
+          expect(messagerie.authentificationsImap()).toBe(before);
+        } finally {
+          await change(IDENTIFIANT);
+        }
+        await expect(appel(turn)).rejects.toThrow("expédition a changé");
+        expect(messagerie.authentificationsImap()).toBe(before);
+      }
     } finally {
       await database.delete(agents).where(eq(agents.id, botCarte));
     }
@@ -2069,6 +2108,10 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
       const [request] = await cardsFor(continuation);
       if (!request)
         throw new Error("le brouillon n'a pas été soumis à la personne");
+      const pending = (await service.inbox(aliceId)).requests.find(
+        (row) => row.id === request.id,
+      );
+      expect(pending?.action.mailSender).toBe(IDENTIFIANT);
       // Ce que la carte montre : l'aperçu des arguments que la porte a reçus.
       const carte = approvalPreview(request.action.args) as {
         to: string[];
@@ -2609,6 +2652,38 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
     );
   });
 
+  test("#1286 · un expéditeur absent ou invisible ne produit aucune carte", async () => {
+    const before = messagerie.connexionsSmtp();
+    const turn = inConversation("send_mail", ENVOI);
+    const run = () => callIn(turn, bertrandId);
+    await expect(run()).rejects.toThrow("Aucun accès");
+    for (const sender of [
+      `secre\u200Btariat@${DOMAINE}`,
+      "seance@école。example",
+      "seance@école.example/ailleurs",
+      "seance@école\u202E.example",
+      "token=abc@ministere.test",
+    ]) {
+      await poserAccesMessagerie(vault, bertrandId, {
+        identifiant: IDENTIFIANT,
+        motDePasse: MOT_DE_PASSE,
+        adresse: sender,
+      });
+      try {
+        await expect(run()).rejects.toThrow("pas vérifiable");
+        expect(
+          (await approvals.list(bertrandId)).some(
+            (row) => row.action.toolCallId === turn.toolCallId,
+          ),
+        ).toBe(false);
+        expect(JSON.stringify(await trail())).not.toContain(sender);
+        expect(messagerie.connexionsSmtp()).toBe(before);
+      } finally {
+        await retirerAccesMessagerie(vault, bertrandId);
+      }
+    }
+  });
+
   test("un mot de passe refusé par le serveur : dit sans le recopier", async () => {
     await poserAccesMessagerie(vault, bertrandId, {
       identifiant: IDENTIFIANT,
@@ -2817,6 +2892,130 @@ describe("le reçu SMTP après validation (#1241)", () => {
     credentialActorFor: async (id) => id,
     spendOneTimeConsent: async () => {},
   });
+
+  test("#1286 · désactiver la vigilance ne réactive pas un brouillon déjà soumis", async () => {
+    const turn = inConversation("create_draft", ENVOI);
+    const change = (adresse: string) =>
+      poserAccesMessagerie(vault, aliceId, {
+        identifiant: IDENTIFIANT,
+        motDePasse: MOT_DE_PASSE,
+        adresse,
+      });
+    const before = messagerie.authentificationsImap();
+    await service.setPreferences(aliceId, { enabled: true });
+    try {
+      expect((await settled(callIn(turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [card] = await cardsFor(turn);
+      if (!card) throw new Error("carte attendue");
+      await service.decide(aliceId, card.id, "allow_once");
+      await service.setPreferences(aliceId, { enabled: false });
+      await change(`autre@${DOMAINE}`);
+      await expect(callIn(turn)).rejects.toThrow("expédition a changé");
+      expect((await approvals.get(aliceId, card.id)).status).toBe("completed");
+      await change(IDENTIFIANT);
+      await expect(callIn(turn)).rejects.toThrow("expédition a changé");
+      await resumeOnce(card.id);
+      expect(messagerie.authentificationsImap()).toBe(before);
+      const other = inConversation("create_draft", ENVOI);
+      expect((await callIn(other)).text).toContain("Draft saved");
+      expect(await cardsFor(other)).toHaveLength(0);
+    } finally {
+      await service.setPreferences(aliceId, { enabled: false });
+      await change(IDENTIFIANT);
+    }
+  });
+
+  // #1286. L'identifiant de connexion n'est pas nécessairement l'expéditeur.
+  for (const [path, sender, envelope] of [
+    ["envoi", `r&d@${DOMAINE}`, `r&d@${DOMAINE}`],
+    ["envoi", adresseUnicode, adresseAscii],
+    ["rotation en reprise", adresseUnicode, adresseAscii],
+    ["rotation directe", `seance@${DOMAINE}`, `seance@${DOMAINE}`],
+  ] as const) {
+    test(`#1286 · ${path} avec l'expéditeur ${sender} distinct du compte`, async () => {
+      const change = (adresse: string) =>
+        poserAccesMessagerie(vault, bertrandId, {
+          identifiant: IDENTIFIANT,
+          motDePasse: MOT_DE_PASSE,
+          adresse,
+        });
+      const before = messagerie.connexionsSmtp();
+      const received = messagerie.recus.length;
+      await change(sender);
+      try {
+        const turn = inConversation("send_mail", ENVOI);
+        const run = () => callIn(turn, bertrandId);
+        expect((await settled(run())).error).toBeInstanceOf(
+          HeadlessToolSuspension,
+        );
+        const card = async () =>
+          (await service.inbox(bertrandId)).requests.find(
+            (row) => row.action.toolCallId === turn.toolCallId,
+          );
+        const pending = await card();
+        if (!pending) throw new Error("carte attendue");
+        expect(pending.action.mailSender).toBe(envelope);
+        expect(pending.action.args).toEqual(ENVOI);
+        expect(JSON.stringify(pending)).not.toContain(IDENTIFIANT);
+        expect(JSON.stringify(pending)).not.toContain(MOT_DE_PASSE);
+        expect(
+          (await service.inbox(aliceId)).requests.some(
+            (row) => row.id === pending.id,
+          ),
+        ).toBe(false);
+        expect(messagerie.connexionsSmtp()).toBe(before);
+        await service.decide(bertrandId, pending.id, "allow_once");
+        expect((await card())?.action).not.toHaveProperty("mailSender");
+        const messages: string[] = [];
+        if (path === "rotation directe") {
+          await change(IDENTIFIANT);
+          await expect(run()).rejects.toThrow("expédition a changé");
+        } else {
+          await service.resume(bertrandId, pending.id, {
+            validate: (action) =>
+              service.validateReentry(action, () => execute(action)),
+            execute: async (action) => {
+              if (path === "rotation en reprise") await change(IDENTIFIANT);
+              return execute(action);
+            },
+            continue: async ({ result }) => {
+              messages.push(result.content);
+            },
+          });
+          expect(messages).toHaveLength(1);
+          expect(messages.join("")).not.toContain(sender);
+          expect(messages.join("")).not.toContain(IDENTIFIANT);
+        }
+        const sent = path === "envoi";
+        expect(await card()).toMatchObject({
+          status: "completed",
+          result: { mail: { outcome: sent ? "accepted" : "not_sent" } },
+        });
+        if (sent) {
+          const message = messagerie.recus.at(-1);
+          expect(message?.utilisateur).toBe(IDENTIFIANT);
+          // smtp-server et mailparser décodent le domaine. L'en-tête brut
+          // doit, lui, porter l'adresse exacte de la carte.
+          expect(message?.de).toBe(sender);
+          expect(message?.brut).toContain(`From: ${envelope}\r\n`);
+          expect((await simpleParser(message?.brut ?? "")).from?.text).toBe(
+            sender,
+          );
+        } else {
+          // Un retour à l'adresse initiale ne ressuscite pas l'accord.
+          await change(sender);
+          await expect(run()).rejects.toThrow();
+        }
+        expect(messagerie.connexionsSmtp()).toBe(before + Number(sent));
+        expect(messagerie.recus).toHaveLength(received + Number(sent));
+        expect(JSON.stringify(await trail())).not.toContain(sender);
+      } finally {
+        await retirerAccesMessagerie(vault, bertrandId);
+      }
+    });
+  }
 
   for (const refuse of [
     "authentification SMTP",

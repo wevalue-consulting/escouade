@@ -14,6 +14,7 @@ import {
   ruleTitle as ruleTitleIn,
   type ToolName,
 } from "@openbot/shared/tool-name";
+import { SEND_MAIL } from "@/lib/plugins/recu-courriel";
 import { gristAddDetails } from "./grist-add";
 import { locale, t } from "./index";
 
@@ -100,6 +101,40 @@ export function approvalDetails(
     ];
   }
   return approvalDetailsIn(args, locale(), toolRef, destination, target);
+}
+
+// #1286. La carte et la comparaison avec la transcription utilisent la même
+// adresse, fournie séparément dans la boîte privée de validations.
+export function withMailSender(
+  details: ReturnType<typeof approvalDetails>,
+  toolRef: string,
+  mailSender?: string,
+) {
+  if (toolRef !== SEND_MAIL && toolRef !== "messagerie/create_draft")
+    return details;
+  const label = t("Expéditeur", "Sender");
+  const value =
+    typeof mailSender === "string" && mailSender.trim()
+      ? mailSender
+      : t(
+          "Adresse non vérifiée. Refusez cette demande et demandez une nouvelle proposition.",
+          "Unverified address. Decline this request and ask for a new proposal.",
+        );
+  // En anglais, les noms de champs libres du modèle deviennent des libellés.
+  return [
+    { label, value },
+    ...details.map((line) =>
+      /^(sender|from|mail sender)$/i.test(line.label)
+        ? {
+            ...line,
+            label: t(
+              `Autre champ « ${line.label} »`,
+              `Other field “${line.label}”`,
+            ),
+          }
+        : line,
+    ),
+  ];
 }
 
 /**

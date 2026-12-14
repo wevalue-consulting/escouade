@@ -107,6 +107,8 @@ export type ApprovalInboxData = {
       target: unknown;
       notionDestination?: unknown;
       linksToDocs?: boolean;
+      /** #1286. Adresse de la boîte vérifiée pour cette validation privée en attente. */
+      mailSender?: string;
       /** Lien de consultation calculé par le serveur pour un parent déjà vérifié. */
       suiteDestinationUrl?: string;
       /** Instance Docs actuelle vérifiée par le serveur après création. */
