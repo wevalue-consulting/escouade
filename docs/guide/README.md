@@ -27,7 +27,8 @@ Ce guide a trois parties, une par public :
 | Administrateur, DSI : vous installez et configurez | [Guide de l'administrateur](administrateurs.md) |
 | RSSI : vous évaluez et homologuez | [Guide du RSSI](rssi.md) |
 
-L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md).
+L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md). Ce que
+l'équipe a vérifié de chaque modèle est dans [Modèles : ce qui est vérifié](modeles.md).
 
 ## Après une réunion, diffuser un compte rendu de Docs
 

@@ -5,7 +5,7 @@ import {
   IconCpu,
   IconCube,
 } from "@tabler/icons-react";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
+import { nomDuModele, usageDuModele } from "@/lib/i18n/modeles-verifies";
 import { markFor } from "@/lib/marks";
 import {
   effortLabel,
@@ -86,7 +87,7 @@ function ModelMark({ model }: { model: ModelOption }) {
     <HarnessMark
       className="size-3.5"
       id={model.vendor ?? null}
-      name={model.label}
+      name={nomDuModele(model)}
     />
   ) : (
     <IconCube aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -211,8 +212,11 @@ function Picker({
     return effortStep ? [thinking] : [models, thinking];
   }, [catalogue.models, selected, effortStep]);
 
+  // Escouade (#1063) : par son nom propre aussi, quand le registre des essais en donne un.
   const matches = (model: ModelOption, typed: string) =>
-    contains(model.label, typed) || contains(model.id, typed);
+    contains(model.label, typed) ||
+    contains(model.id, typed) ||
+    contains(nomDuModele(model), typed);
   const noModels =
     query.trim() !== "" &&
     !catalogue.models.some((model) => matches(model, query));
@@ -221,9 +225,10 @@ function Picker({
   const effortsOnly = effortStep && thinks(selected);
 
   const effortText = running ? effortLabel(running) : null;
-  const shown = effortText
-    ? `${selected.label} · ${effortText}`
-    : selected.label;
+  const selectedName = nomDuModele(selected);
+  const shown = effortText ? `${selectedName} · ${effortText}` : selectedName;
+  /** Escouade (#1063) : la ligne d'usage de chaque modèle, lue comme sa description. */
+  const usageIds = useId();
 
   return (
     <Combobox<Choice>
@@ -235,7 +240,7 @@ function Picker({
       isItemEqualToValue={sameChoice}
       items={groups}
       itemToStringLabel={(choice) =>
-        choice.kind === "model" ? choice.model.label : choice.label
+        choice.kind === "model" ? nomDuModele(choice.model) : choice.label
       }
       onInputValueChange={setQuery}
       onOpenChange={(next, details) => {
@@ -275,10 +280,10 @@ function Picker({
               aria-label={
                 effortText
                   ? t(
-                      `Modèle : ${selected.label}, réflexion : ${effortText}`,
-                      `Model: ${selected.label}, thinking: ${effortText}`,
+                      `Modèle : ${selectedName}, réflexion : ${effortText}`,
+                      `Model: ${selectedName}, thinking: ${effortText}`,
                     )
-                  : t(`Modèle : ${selected.label}`, `Model: ${selected.label}`)
+                  : t(`Modèle : ${selectedName}`, `Model: ${selectedName}`)
               }
               className={cn(
                 "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
@@ -299,12 +304,15 @@ function Picker({
         align="start"
         className={cn(
           // A grid: the search over the models on the left, the efforts down the right.
+          // Escouade (#1063) : sous 640 px, les niveaux passent sous les modèles. Côte à côte dans un
+          // écran de 375 px, les noms et « Moyen » étaient coupés. Une seule colonne fait 20 rem,
+          // pour la ligne d'usage sous chaque nom.
           "grid grid-rows-[auto_minmax(0,1fr)] *:data-[slot=input-group]:m-2 *:data-[slot=input-group]:mb-1",
           effortsOnly
             ? "w-44 grid-cols-1"
             : twoColumns
-              ? "w-[30rem] grid-cols-[minmax(0,1fr)_11rem]"
-              : "w-72 grid-cols-1",
+              ? "w-[30rem] grid-cols-[minmax(0,1fr)_12rem] max-sm:grid-cols-1 max-sm:grid-rows-[auto_minmax(0,1fr)_auto]"
+              : "w-80 grid-cols-1",
         )}
         // After a pick, the message box, where the person goes next; otherwise back to the trigger.
         finalFocus={() => {
@@ -342,24 +350,45 @@ function Picker({
                 key="models"
               >
                 <ComboboxCollection>
-                  {(choice: Choice) =>
-                    choice.kind === "model" ? (
+                  {(choice: Choice) => {
+                    if (choice.kind !== "model") return null;
+                    const name = nomDuModele(choice.model);
+                    const usageId = `${usageIds}-${catalogue.models.indexOf(choice.model)}`;
+                    return (
                       <ComboboxItem
+                        // Escouade (#1063) : le nom reste le nom de l'option ; la ligne d'usage, et
+                        // l'identifiant exact quand le nom propre en diffère, en sont la description.
+                        aria-describedby={usageId}
                         // `pl` only: the item keeps its own right padding, where the check sits.
-                        className="h-9 gap-2.5 pl-2.5"
+                        className="min-h-9 gap-2.5 py-1.5 pl-2.5"
                         key={choice.model.id}
                         value={choice}
                       >
                         <ModelMark model={choice.model} />
-                        <span className="min-w-0 truncate">
-                          {choice.model.label}
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{name}</span>
+                          <span
+                            aria-hidden
+                            className="text-muted-foreground text-xs"
+                            id={usageId}
+                          >
+                            {usageDuModele(choice.model.id)}
+                            {name !== choice.model.id ? (
+                              <>
+                                {" · "}
+                                <span className="whitespace-nowrap font-mono">
+                                  {choice.model.id}
+                                </span>
+                              </>
+                            ) : null}
+                          </span>
                         </span>
                         {choice.model.id === catalogue.default ? (
                           <DefaultTag />
                         ) : null}
                       </ComboboxItem>
-                    ) : null
-                  }
+                    );
+                  }}
                 </ComboboxCollection>
               </ComboboxGroup>
             ) : (
@@ -368,7 +397,7 @@ function Picker({
                   "min-h-0 overflow-y-auto p-1.5",
                   effortsOnly
                     ? "col-start-1 row-span-2 row-start-1"
-                    : "col-start-2 row-span-2 row-start-1 border-l",
+                    : "col-start-2 row-span-2 row-start-1 border-l max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:border-t max-sm:border-l-0",
                 )}
                 items={group.items}
                 key="thinking"
@@ -385,7 +414,7 @@ function Picker({
                     aria-hidden
                     className="ml-auto min-w-0 truncate text-muted-foreground text-xs"
                   >
-                    {selected.label}
+                    {selectedName}
                   </span>
                 </div>
                 <ComboboxCollection>

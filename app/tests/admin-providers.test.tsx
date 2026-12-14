@@ -957,11 +957,15 @@ test("a deployment requiring the European Union lets no model served elsewhere b
   // Enregistrée avant l'exigence : cochée, dite refusée, et elle se décoche.
   const ancien = () =>
     view.getByRole("checkbox", { name: "Allow anthropic/claude-ancien" });
-  const raison = document.getElementById(
-    ancien().getAttribute("aria-describedby") as string,
-  );
-  expect(raison?.textContent).toBe(
+  // Escouade (#1063) : la description, puis la ligne d'usage des essais.
+  const [raisonId, usageId] = (
+    ancien().getAttribute("aria-describedby") as string
+  ).split(" ");
+  expect(document.getElementById(raisonId as string)?.textContent).toBe(
     "anthropic/claude-ancien · Outside the European Union · Refused: this deployment requires the European Union",
+  );
+  expect(document.getElementById(usageId as string)?.textContent).toBe(
+    "Capabilities not checked in Escouade",
   );
   expect(ancien().getAttribute("aria-checked")).toBe("true");
   fireEvent.click(ancien());
@@ -1042,4 +1046,35 @@ test("a listed model the deployment refuses can't be ticked", async () => {
     view.getByRole("checkbox", { name: "Allow GPT-5.6 Terra" });
   expect(terra().getAttribute("aria-checked")).toBe("true");
   expect(terra().getAttribute("aria-disabled")).not.toBe("true");
+});
+
+// Escouade (#1063) : un modèle essayé porte, dans « Modèles autorisés », son nom propre, puis sous son
+// nom complet la ligne d'usage des essais ; un modèle que personne n'a essayé le dit.
+test("#1063 : the allowlist names a tried model by its own name, with what was tried and its full name", async () => {
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "openai/zai-glm-5-4"],
+    },
+  };
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  await view.findByRole("dialog");
+  const glm = await view.findByRole("checkbox", { name: "Allow GLM-5.4" });
+  const lignes = (checkbox: HTMLElement) =>
+    (checkbox.getAttribute("aria-describedby") as string)
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+  const [nom, usage] = lignes(glm);
+  // L'identifiant exact reste en tête de la description, que la coupe à deux lignes ne cache pas.
+  expect(nom).toStartWith("openai/zai-glm-5-4");
+  expect(usage).toBe(
+    "Tried on meeting minutes, one appointment and one attached spreadsheet. Can think at length.",
+  );
+  const sol = view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  expect(lignes(sol)).toEqual([
+    "openai/gpt-6-sol · Thinking: Low, Medium, High · Outside the European Union",
+    "Capabilities not checked in Escouade",
+  ]);
 });
