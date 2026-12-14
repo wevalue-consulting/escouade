@@ -304,15 +304,15 @@ function Picker({
         align="start"
         className={cn(
           // A grid: the search over the models on the left, the efforts down the right.
+          // Escouade (#1063) : sous 640 px, les niveaux passent sous les modèles. Côte à côte dans un
+          // écran de 375 px, les noms et « Moyen » étaient coupés. Une seule colonne fait 20 rem,
+          // pour la ligne d'usage sous chaque nom.
           "grid grid-rows-[auto_minmax(0,1fr)] *:data-[slot=input-group]:m-2 *:data-[slot=input-group]:mb-1",
           effortsOnly
             ? "w-44 grid-cols-1"
             : twoColumns
-              ? // Escouade (#1063) : sous 640 px, les niveaux passent sous les modèles. Côte à côte
-                // dans un écran de 375 px, les noms et « Moyen » étaient coupés.
-                "w-[30rem] grid-cols-[minmax(0,1fr)_12rem] max-sm:grid-cols-1 max-sm:grid-rows-[auto_minmax(0,1fr)_auto]"
-              : // Escouade (#1063) : 20 rem, pour la ligne d'usage sous chaque nom.
-                "w-80 grid-cols-1",
+              ? "w-[30rem] grid-cols-[minmax(0,1fr)_12rem] max-sm:grid-cols-1 max-sm:grid-rows-[auto_minmax(0,1fr)_auto]"
+              : "w-80 grid-cols-1",
         )}
         // After a pick, the message box, where the person goes next; otherwise back to the trigger.
         finalFocus={() => {
