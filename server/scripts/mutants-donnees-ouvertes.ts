@@ -311,8 +311,16 @@ const MUTANTS: Mutant[] = [
     name: "un point ou une barre encodés sont acceptés dans le chemin",
     group: "api",
     file: SORTIE_API,
-    from: "  if (/%(?:2e|2f|5c|00)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    from: "  if (/%(?:2e|2f|5c|00|3b|25)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))\n",
     to: "  if (/%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    suites: [API],
+  },
+  {
+    name: "un point-virgule est accepté dans le chemin (`/..;/` remonte chez Tomcat ou Spring)",
+    group: "api",
+    file: SORTIE_API,
+    from: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,=:@%-]*)*$/;\n",
+    to: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*$/;\n",
     suites: [API],
   },
   {

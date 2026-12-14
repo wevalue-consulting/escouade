@@ -4831,7 +4831,8 @@ Ce qu'il faut savoir :
   moment de l'appel, toute adresse privée, de bouclage ou du cloud fait tout refuser, et la connexion
   se fait à l'adresse vérifiée. Le chemin que donne le collègue IA reste sous celui de l'API, aucune
   redirection n'est suivie, et la limite publiée de l'API est tenue (10 appels par seconde au plus
-  vers un même hôte). **Ce qui part**, vers le producteur de l'API : le chemin et les paramètres de
+  vers un même hôte). **Ce qui part**, vers l'hôte de l'API (celui du producteur ou de son
+  hébergeur) : le chemin et les paramètres de
   l'appel, qui peuvent porter un numéro SIREN, une commune ou une adresse que le collègue IA a
   écrits. Le registre ne les garde pas : il garde l'API appelée.
 - **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est

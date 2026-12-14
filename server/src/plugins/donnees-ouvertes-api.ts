@@ -214,20 +214,25 @@ export function adresseLueDansLaFiche(
 
 export const CHEMIN_MAX = 500;
 
-/** Un segment de chemin : les caractères permis d'une adresse, sans `?`, `#`, `\` ni espace. */
-const CHEMIN = /^(?:\/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*$/;
+/**
+ * Un segment de chemin : les caractères permis d'une adresse, sans `?`, `#`, `\`, espace ni `;`.
+ * Le point-virgule ouvre un paramètre de chemin, que Tomcat, Jetty ou Spring retirent avant de
+ * résoudre `..` : `/..;/x` y remonte d'un niveau (revue de la PR 1411).
+ */
+const CHEMIN = /^(?:\/[A-Za-z0-9._~!$&'()*+,=:@%-]*)*$/;
 
 /**
  * Le chemin que donne le modèle, s'il ne peut pas sortir de l'API : il commence par `/`, sans `..`
- * ni `.`, sans `//`, sans `%2e`, `%2f`, `%5c` ni `%00` (un point, une barre ou un caractère nul
- * encodés, qu'un serveur décoderait), et chaque `%` suivi de deux chiffres hexadécimaux. Vide : la
+ * ni `.`, sans `//` ni `;`, sans `%2e`, `%2f`, `%5c`, `%00`, `%3b` ni `%25` (un point, une barre, un
+ * caractère nul ou un point-virgule encodés, qu'un serveur décoderait, et un `%` encodé, qui en
+ * cacherait un au second décodage), et chaque `%` suivi de deux chiffres hexadécimaux. Vide : la
  * racine de l'API. `null` : refusé.
  */
 export function cheminLu(brut: unknown): string | null {
   if (brut === undefined || brut === null || brut === "") return "";
   if (typeof brut !== "string" || brut.length > CHEMIN_MAX) return null;
   if (!CHEMIN.test(brut) || brut.includes("//")) return null;
-  if (/%(?:2e|2f|5c|00)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))
+  if (/%(?:2e|2f|5c|00|3b|25)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))
     return null;
   if (brut.split("/").some((segment) => segment === "." || segment === ".."))
     return null;
