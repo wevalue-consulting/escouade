@@ -565,9 +565,11 @@ function LignesDeLaCarte({ lignes }: { lignes: Lignes }) {
 function ReponseDuCollegue({
   texte,
   choix,
+  rechercher,
 }: {
   texte: string;
   choix?: CitationDuBrouillon;
+  rechercher: (citation: string) => void;
 }) {
   const titre = useId();
   const marque = useRef<HTMLElement>(null);
@@ -583,6 +585,43 @@ function ReponseDuCollegue({
       cible.offsetTop - (zone.clientHeight - cible.offsetHeight) / 2;
     zone.scrollTop = ligne > 0 ? Math.floor(milieu / ligne) * ligne : milieu;
   }, []);
+  function citations(phrase: string) {
+    const contenu = [];
+    let suite = 0;
+    for (const { 0: mots, index } of phrase.matchAll(
+      /«[^«»\r\n]+»|"[^"\r\n]+"/gu,
+    )) {
+      const citation = mots.slice(1, -1).trim();
+      if (!citation || /https?:\/\//i.test(citation)) continue;
+      contenu.push(
+        phrase.slice(suite, index),
+        <button
+          key={index}
+          type="button"
+          className="max-w-full cursor-pointer select-text whitespace-pre-wrap text-start text-link underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          aria-label={t(
+            `Rechercher « ${citation} » dans la transcription`,
+            `Search for “${citation}” in the transcript`,
+          )}
+          onClick={(event) => {
+            // Laisser sélectionner quelques mots pour une recherche libre.
+            if (event.detail && window.getSelection()?.isCollapsed === false)
+              return;
+            rechercher(citation);
+          }}
+        >
+          {mots}
+        </button>,
+      );
+      suite = index + mots.length;
+    }
+    return (
+      <span>
+        {contenu}
+        {phrase.slice(suite)}
+      </span>
+    );
+  }
   return (
     <div className="shrink-0 rounded-md bg-muted px-3 py-2">
       <p className="mb-1 font-medium text-xs" id={titre}>
@@ -597,17 +636,17 @@ function ReponseDuCollegue({
       >
         {choix && texte.startsWith(choix.debut, choix.position) ? (
           <>
-            {texte.slice(0, choix.position)}
+            {citations(texte.slice(0, choix.position))}
             <mark
               ref={marque}
               className="rounded-sm bg-primary text-primary-foreground"
             >
               {choix.debut}
             </mark>
-            {texte.slice(choix.position + choix.debut.length)}
+            {citations(texte.slice(choix.position + choix.debut.length))}
           </>
         ) : (
-          texte
+          citations(texte)
         )}
       </section>
     </div>
@@ -628,6 +667,10 @@ export function RelireTranscription({
 }) {
   const [ouverte, ouvrir] = useState(false);
   const [choix, placer] = useState<CitationDuBrouillon>();
+  const [extrait, selectionner] = useState<{
+    citation: string;
+    tour: number;
+  }>();
   const { debut, citation } = choix ?? {};
   const titre = useRef<HTMLHeadingElement>(null);
   const champ = useRef<HTMLInputElement>(null);
@@ -642,7 +685,13 @@ export function RelireTranscription({
   const envoi = diffusion && "envoi" in diffusion && diffusion.envoi;
   const avecReponse = !diffusion && reponse !== undefined;
   return (
-    <Dialog open={ouverte} onOpenChange={ouvrir}>
+    <Dialog
+      open={ouverte}
+      onOpenChange={(etat) => {
+        ouvrir(etat);
+        if (!etat) selectionner(undefined);
+      }}
+    >
       {diffusion ? (
         <DialogTrigger
           aria-label={t(`Comparer avec ${nom}`, `Compare with ${nom}`)}
@@ -775,8 +824,8 @@ export function RelireTranscription({
           ) : reperes ? (
             <DialogDescription className="[@media(max-height:30rem)]:sr-only">
               {t(
-                "Faites défiler la réponse et comparez-la à la transcription ci-dessous.",
-                "Scroll through the reply and compare it with the transcript below.",
+                "Comparez la réponse à la transcription. Sélectionnez une citation soulignée pour rechercher ses mots.",
+                "Compare the reply with the transcript. Select an underlined quote to search for its words.",
               )}
             </DialogDescription>
           ) : (
@@ -789,7 +838,16 @@ export function RelireTranscription({
           )}
         </DialogHeader>
         {ouverte && avecReponse && (
-          <ReponseDuCollegue texte={reponse} choix={choix} />
+          <ReponseDuCollegue
+            texte={reponse}
+            choix={choix}
+            rechercher={(citation) =>
+              selectionner((avant) => ({
+                citation,
+                tour: (avant?.tour ?? 0) + 1,
+              }))
+            }
+          />
         )}
         {diffusion && (
           <section
@@ -824,6 +882,7 @@ export function RelireTranscription({
           </section>
         )}
         <DialogBody
+          key={extrait?.tour}
           className={
             avecReponse ? "[@media(max-height:30rem)]:flex-none" : undefined
           }
@@ -846,8 +905,8 @@ export function RelireTranscription({
           {ouverte && (
             <RechercheTranscription
               source={source}
-              debutInitial={debut}
-              citationInitiale={citation}
+              debutInitial={extrait ? "" : debut}
+              citationInitiale={extrait?.citation ?? citation}
               champ={champ}
             />
           )}
