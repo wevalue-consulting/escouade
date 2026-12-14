@@ -2879,7 +2879,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   **Événement créé** indique qu'Outlook a confirmé la création avec une référence.
   Si le lien correspond à ce même événement, utilisez **Ouvrir dans Outlook** dans le
   fil. Vérifiez le créneau dans le nouvel onglet avec le compte qui l'a créé. Le lien
-  n'envoie aucune invitation. Sans lien, cherchez l'événement par son objet et sa date.
+  est celui qu'Outlook donne pour cet événement ; s'il n'affiche que la semaine, ouvrez
+  le créneau depuis la grille. Le lien n'envoie aucune invitation. Sans lien, cherchez
+  l'événement par son objet et sa date.
   Si la création reste incertaine, vérifiez l'agenda avant de recommencer.
 
   Avec des invités, la carte montre toute l'invitation, dans la limite de 20 adresses et de

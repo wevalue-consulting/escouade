@@ -139,7 +139,16 @@ export function eventReceipt(
   return { id };
 }
 
-/** Revalider le reçu à la lecture. Ne jamais reprendre les paramètres d'Outlook. */
+/**
+ * Revalider le reçu à la lecture. Ne jamais reprendre les paramètres d'Outlook.
+ *
+ * #1270 : la forme rendue est celle que Graph publie lui-même dans `webLink` (« The URL to open the
+ * event in Outlook on the web »), reconstruite depuis l'identifiant et l'hôte du reçu, aux
+ * paramètres fixes. La forme `/calendar/item/{id}`, que la page de Graph conseille pour la version
+ * actuelle d'Outlook sur le web, a été mesurée le 14 décembre 2026 sur v0.2.28 : deux ouvertures,
+ * dont une après rechargement, ont montré la bonne semaine, jamais la fiche. Le lien est calculé à
+ * la lecture : un reçu déjà gardé prend cette forme sans nouvelle création.
+ */
 export function outlookEventUrl(value: unknown): string | undefined {
   if (
     !value ||
@@ -155,5 +164,5 @@ export function outlookEventUrl(value: unknown): string | undefined {
     (host !== "outlook.office365.com" && host !== "outlook.live.com")
   )
     return;
-  return `https://${host}/calendar/item/${encodeURIComponent(id)}`;
+  return `https://${host}/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`;
 }

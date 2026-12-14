@@ -10,14 +10,27 @@ const item = "AAMk%2FAB%2B01%3D";
 const original = `https://${host}/owa/?itemid=${item}&exvsurl=1&path=/calendar/item`;
 const current = `https://${host}/calendar/item/${item}`;
 
-test("#1270, rouvrir le même événement dans la version actuelle d’Outlook", () => {
+test("#1270, rouvrir le même événement par le lien que Graph publie (webLink)", () => {
   for (const name of [host, "outlook.live.com"] as const) {
+    // Les deux formes publiées par Graph sont reconnues ; le lien rendu est
+    // toujours celui de `webLink`, aux paramètres fixes.
     for (const form of [original, current]) {
       const receipt = eventReceipt(id, form.replace(host, name));
       expect(receipt).toEqual({ id, host: name });
-      expect(outlookEventUrl(receipt)).toBe(current.replace(host, name));
+      expect(outlookEventUrl(receipt)).toBe(original.replace(host, name));
     }
   }
+  // La forme mesurée sur v0.2.28, qui n'ouvrait que la semaine, n'est plus
+  // rendue, même pour un reçu gardé avant ce changement.
+  expect(outlookEventUrl({ id, host })).not.toContain("/calendar/item/");
+  const lien = new URL(outlookEventUrl({ id, host }) ?? "");
+  expect(lien.origin).toBe(`https://${host}`);
+  expect(lien.pathname).toBe("/owa/");
+  expect([...lien.searchParams]).toEqual([
+    ["itemid", id],
+    ["exvsurl", "1"],
+    ["path", "/calendar/item"],
+  ]);
 });
 
 test("#1270, aucun autre événement, hôte, paramètre ou message libre", () => {
@@ -54,6 +67,6 @@ test("#1270, aucun autre événement, hôte, paramètre ou message libre", () =>
   }
   expect(outlookEventUrl({ host: "example.test", id })).toBeUndefined();
   expect(outlookEventUrl({ id, host, webLink: "https://example.test/" })).toBe(
-    current,
+    original,
   );
 });
