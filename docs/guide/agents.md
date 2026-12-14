@@ -963,6 +963,10 @@ Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comi
 Idriss doit vérifier les horaires de correspondance sans date fixée (`01:08`).
 Zoé peut recevoir un extrait après validation, mais le passage ne précise pas
 qui doit le valider (`01:36`).
+Vérifiez aussi le motif donné à une proposition écartée : le brouillon peut présenter
+comme raison du refus une remarque faite plus tôt. Avant toute diffusion, confirmez ou
+retirez un motif que la réunion n'a pas dit expressément. Dans le même exemple, Maëlle
+écarte la proposition de Zoé sans en donner le motif (`00:51`).
 
 Dans le même fil, vous pouvez ensuite demander le dépôt dans Docs. Vérifiez le
 parent et le texte sur la carte avant de donner votre accord.
