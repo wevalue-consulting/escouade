@@ -605,7 +605,7 @@ Limites :
 - **8 Mo** par PDF ;
 - **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
   la suite manque ;
-- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
+- **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
@@ -949,12 +949,15 @@ que le comité ait décidé de la diffusion et cette phrase n'autorise aucun env
 Le budget est en partie inaudible au passage 4. Escouade ne peut pas retrouver les passages
 absents de l'export ni en garantir l'exhaustivité.
 
-**Limites** — 1 Mo par fichier texte joint. La recherche parcourt la copie jointe,
-même si le collègue IA ne reçoit que les 120 000 premiers caractères du texte nettoyé.
-Pour une réunion longue, préparez des extraits successifs sans couper de prise de parole.
-Gardez les numéros, les horaires d'origine et l'en-tête de chaque extrait VTT. Pour reprendre,
-vérifiez le dernier passage traité et joignez uniquement la suite. Un nouvel envoi du même fichier
-crée une autre copie.
+**Limites** — 1 Mo par fichier texte joint. La recherche parcourt toute la copie jointe.
+
+**Longue réunion** (#1403). Le collègue IA reçoit d'abord les 120 000 premiers caractères du
+texte nettoyé, soit environ une heure et demie de réunion. Au-delà, il lit la suite en plusieurs
+fois, d'environ 19 000 caractères chacune. Chaque lecture s'arrête à la fin d'un passage entier :
+jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Vous n'avez plus à
+découper le fichier : joignez l'export entier. S'il répond avant d'avoir tout lu, il doit le dire.
+Demandez-lui alors jusqu'à quel passage il est allé, puis de lire la suite. Un nouvel envoi du même
+fichier crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
@@ -975,6 +978,11 @@ retrouver parmi les actions sans que personne s'y soit engagé. Au message suiva
 vous pouvez préciser la date, l'organisateur et, si vous pouvez le communiquer, le
 lien vers la source. Les outils habituels sont alors disponibles. Si vous modifiez
 la demande proposée, ils peuvent servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
+
+Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
+environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
+collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
+plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
 Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
@@ -1392,11 +1400,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Le document | Ce qui en est lu, au plus |
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
-| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo et 120 000 caractères |
+| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
-| Un document lu dans Docs de La Suite | environ 20 000 caractères |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -3126,8 +3134,8 @@ demander votre accord, y compris dans une tâche programmée. Voir le
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
-  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu d'un
-  coup jusqu'à 120 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),

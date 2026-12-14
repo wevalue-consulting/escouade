@@ -2173,6 +2173,31 @@ qui lui est propre :
     - La note d'un classeur joint lu en partie dit comment lire la suite seulement si le tour a
       l'outil : `startSheet`, `startCell`, le nom de l'outil et l'identifiant de la pièce, un UUID
       déjà revérifié par le chargement. Rien d'autre du fichier.
+  - **Un fichier texte joint se relit par `read_attached_text`** (#1403) : une transcription SRT
+    ou WebVTT, un texte, du Markdown, un CSV ou du JSON, à partir d'une ligne (`startLine`), environ
+    19 000 caractères par appel, en lignes entières. Pour une transcription, la lecture s'arrête
+    aussi à la fin d'un passage entier. Le patron est celui de `read_attached_spreadsheet`, sans
+    lecteur isolé : le texte est décodé et nettoyé dans le serveur (`decodeTextFile`, puis
+    `cleanText`), comme la remise des pièces le fait déjà à chaque tour.
+    - **Le contrôle d'accès est celui de la remise des pièces au modèle**, comme pour un classeur
+      joint : les octets ne viennent que de `loadAttachmentForTurn`, avec la personne et le fil du
+      tour. Une pièce d'une autre conversation ou d'un autre compte reçoit la même réponse qu'un
+      identifiant inconnu. Des tests le vérifient sur la base, à travers l'outil tel que le tour le
+      reçoit (`server/tests/texte-joint.test.ts`).
+    - **Un outil par tour**, offert, borné et refusé comme celui des classeurs : seulement au tour
+      dont les messages nomment une pièce jointe, et seulement pour les pièces qu'ils nomment. Ni un
+      spécialiste consulté ni un point de suivi ne le reçoivent. Un collègue IA distant le reçoit, et
+      son appel est exécuté par le serveur : il peut lire la suite d'une pièce texte que la remise
+      lui donnait déjà, rien d'autre. Une pièce qui n'est pas du texte est refusée sans être lue.
+    - **La coupe de la pièce dépend de l'outil.** Quand le tour l'a, la pièce texte s'arrête à la fin
+      d'une ligne (d'un passage pour une transcription), et sa note dit la ligne où reprendre, le nom
+      de l'outil et l'identifiant de la pièce, un UUID déjà revérifié par le chargement : des
+      nombres, rien d'autre du fichier. Sans l'outil, la coupe reste au caractère, comme avant.
+    - **Le premier brouillon de « Préparer le compte rendu »** (#1303) reste sans application. Sur
+      une transcription de plus de 120 000 octets, il reçoit ce seul outil, et les outils que le
+      navigateur offre au tour lui sont retirés (`BrouillonSansOutilsDuNavigateur`). Le résultat
+      est dans l'enveloppe des contenus non fiables, la note après elle ; un refus, qui cite le nom
+      du fichier, est enveloppé aussi.
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
@@ -2183,7 +2208,8 @@ qui lui est propre :
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
 `office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
-`classeur-joint.test.ts` (un classeur joint relu, #1316), `restriction-modification.test.ts` (la
+`classeur-joint.test.ts` (un classeur joint relu, #1316), `texte-joint.test.ts` (un fichier texte
+joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
 Drive simulé, #1381), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
