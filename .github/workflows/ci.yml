@@ -61,9 +61,9 @@ permissions:
 # 14/12/2026, quand l'organisation ne faisait tourner que 20 jobs à la fois).
 #
 # Gardent chacun leur passage, dans un groupe à eux, que rien n'annule : la nuit, `workflow_dispatch`,
-# chaque passage de la file de fusion (`merge_group`, #1371 : GitHub gère lui-même ses groupes et les
-# retire quand un groupe plus récent les remplace), et le commit d'un journal des versions, dont le tag ne se pose que sur un passage vert de ce commit
-# (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
+# chaque passage de la file de fusion (`merge_group`, #1371 : chaque groupe de la file a sa branche
+# et son passage), et le commit d'un journal des versions, dont le tag ne se pose que sur un passage
+# vert de ce commit (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
 # du commit ne sert qu'à ce `startsWith`, qui choisit entre deux noms de groupe : il n'est recopié
 # nulle part, ni dans le nom du groupe ni dans une commande.
 #

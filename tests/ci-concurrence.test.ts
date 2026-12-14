@@ -278,6 +278,9 @@ describe("le groupe de concurrence de ci.yml (#1369)", () => {
 
   test("l'évaluateur lie `!` plus fort que `==`, comme GitHub", () => {
     const contexte = { "github.event_name": "push" };
+    // `(!'push') == true` vaut false ; `!('push' == true)` vaudrait true : ce cas sépare les deux
+    // priorités, quand `!github.event_name == false` vaut true dans les deux lectures.
+    expect(evaluer("!github.event_name == true", contexte)).toBe(false);
     expect(evaluer("!github.event_name == false", contexte)).toBe(true);
     expect(evaluer("!(github.event_name == 'push')", contexte)).toBe(false);
   });
