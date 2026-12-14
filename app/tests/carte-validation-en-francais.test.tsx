@@ -2065,6 +2065,8 @@ test("#1414, les reçus de Docs et de Fichiers se lisent en français, et seul u
     },
     accordSuite("sans-origine", true),
     accordSuite("fichier", false),
+    // Revue de la PR 1435 : une validation donnée, pas encore terminée dans la liste lue.
+    { ...accordSuite("en-cours", true), status: "approved", consumedAt: null },
   ]);
   const docs = "mcp__lasuite-docs__create_document";
   const fichiers = "mcp__lasuite-drive__upload_file";
@@ -2075,6 +2077,7 @@ test("#1414, les reçus de Docs et de Fichiers se lisent en français, et seul u
     ["fichier", fichiers, fichierDepose],
     ["docs-seul", docs, documentCree],
     ["fichier-seul", fichiers, JSON.stringify(fichierDepose)],
+    ["en-cours", docs, documentCree],
   ] as const;
   const tools = new Map(appels.map(([id, name]) => [id, name]));
   const view = draw(
@@ -2148,15 +2151,29 @@ test("#1414, les reçus de Docs et de Fichiers se lisent en français, et seul u
   expect(volet("fichier").textContent).toContain(
     "Fichiers le vérifie avant de le servir",
   );
-  // Sans validation rattachée : ni le texte du connecteur, ni son lien.
+  // Non confirmé ici : ni le texte du connecteur, ni son lien, et la ligne ne dit pas que la
+  // validation manque, puisqu'elle peut exister sans être relue (revue de la PR 1435).
   for (const [id, mots] of [
-    ["docs-seul", "Vérifiez dans Docs si le document existe"],
-    ["fichier-seul", "Vérifiez dans Fichiers si le fichier existe"],
+    [
+      "docs-seul",
+      "Création non confirmée ici. Vérifiez dans Docs si le document existe",
+    ],
+    [
+      "en-cours",
+      "Création non confirmée ici. Vérifiez dans Docs si le document existe",
+    ],
+    [
+      "fichier-seul",
+      "Dépôt non confirmé ici. Vérifiez dans Fichiers si le fichier existe",
+    ],
   ] as const) {
     expect(liens(id)).toEqual([]);
     expect(volet(id).textContent).toContain(mots);
   }
-  expect(view.getByText("Créer un document")).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(
+    /aucune validation|sans votre accord/,
+  );
+  expect(view.getAllByText("Créer un document")).toHaveLength(2);
   expect(view.getByText("Déposer un fichier")).toBeTruthy();
   expect(view.queryAllByRole("radio")).toHaveLength(0);
 });
@@ -2267,4 +2284,35 @@ Drive checks new files before it serves them: it opens in Drive once that check 
   expect(ligne.closest("details")?.textContent).toContain(
     "Le fichier « Relevé [v2] & annexe.txt » est déposé dans Fichiers.",
   );
+});
+
+test("#1414, une liste des validations en erreur ne fait pas dire que la validation manque", async () => {
+  global.fetch = (async () =>
+    new Response("indisponible", { status: 503 })) as unknown as typeof fetch;
+  const name = "mcp__lasuite-docs__create_document";
+  const view = draw(
+    <ApprovalScopeContext.Provider
+      value={{ threadId: "atlas", tools: new Map([["docs", name]]) }}
+    >
+      <InlineApproval
+        fallback={(confirmation) => (
+          <ServerToolLine
+            confirmation={confirmation}
+            name={name}
+            result={documentCree}
+          />
+        )}
+        toolCallId="docs"
+        toolResult={documentCree}
+      />
+    </ApprovalScopeContext.Provider>,
+  );
+  const ligne = await view.findByText("Créer un document");
+  await settleReactWork();
+  const user = userEvent.setup({ document });
+  await user.click(ligne);
+  const volet = ligne.closest("details")!;
+  expect(volet.textContent).toContain("Création non confirmée ici.");
+  expect(volet.textContent).not.toMatch(/aucune validation|Created/);
+  expect(volet.querySelectorAll("a")).toHaveLength(0);
 });

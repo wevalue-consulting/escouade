@@ -245,8 +245,10 @@ export function confirmationSuite(
 }
 
 /**
- * #1414. Un reçu de création ou de dépôt qu'aucune validation de cette conversation ne confirme :
- * la conversation ne montre pas son texte, écrit pour le collègue IA, ni son lien.
+ * #1414. Un reçu de création ou de dépôt que la conversation ne confirme pas ici : la validation
+ * peut manquer, ou seulement ne pas être lue (liste en cours de lecture ou en erreur, demande
+ * ancienne, pas encore terminée). La conversation ne montre ni son texte, écrit pour le collègue IA,
+ * ni son lien.
  */
 export function recuSansAccord(name: string, answer: string | undefined) {
   const suite = ecritureSuite(name);

@@ -2442,12 +2442,12 @@ function RecuSuite({
       <p>
         {docs
           ? t(
-              "Cette création n'est rattachée à aucune validation de cette conversation. Vérifiez dans Docs si le document existe avant de le demander à nouveau.",
-              "This creation is not tied to any approval in this conversation. Check in Docs whether the document exists before asking for it again.",
+              "Création non confirmée ici. Vérifiez dans Docs si le document existe avant de le demander à nouveau.",
+              "Creation not confirmed here. Check in Docs whether the document exists before asking for it again.",
             )
           : t(
-              "Ce dépôt n'est rattaché à aucune validation de cette conversation. Vérifiez dans Fichiers si le fichier existe avant de le demander à nouveau.",
-              "This upload is not tied to any approval in this conversation. Check in Files whether the file exists before asking for it again.",
+              "Dépôt non confirmé ici. Vérifiez dans Fichiers si le fichier existe avant de le demander à nouveau.",
+              "Upload not confirmed here. Check in Files whether the file exists before asking for it again.",
             )}
       </p>
     );
@@ -2468,8 +2468,8 @@ function RecuSuite({
       {confirmation.titreAVerifier ? (
         <p>
           {t(
-            "Docs n'a pas pris le titre validé : son titre peut finir par « .md ». Vous pouvez le renommer dans Docs. Inutile de le recréer : il existe déjà.",
-            "Docs did not take the approved title: it may end in .md. You can rename it in Docs. No need to create it again: it already exists.",
+            "Docs n'a pas confirmé le titre validé : son titre peut finir par « .md ». Vous pouvez le renommer dans Docs. Inutile de le recréer : il existe déjà.",
+            "Docs did not confirm the approved title: it may end in .md. You can rename it in Docs. No need to create it again: it already exists.",
           )}
         </p>
       ) : null}
@@ -2610,8 +2610,9 @@ export function ServerToolLine({
   }
   /*
    * Escouade (#1414) : une création dans Docs ou un dépôt dans Fichiers se lit dans la langue de la
-   * personne. Le reçu est écrit pour le collègue IA ; confirmé par sa validation, il garde son lien,
-   * et sans elle il n'en a aucun.
+   * personne. Le reçu est écrit pour le collègue IA ; confirmé par sa validation, il garde son lien.
+   * Sans confirmation, il n'en a aucun, et la ligne ne dit pas que la validation manque : la liste des
+   * validations peut être en cours de lecture, en erreur, ou ne plus la contenir (revue de la PR 1435).
    */
   if (
     suite &&

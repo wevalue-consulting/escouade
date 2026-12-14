@@ -455,8 +455,8 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   [
     PARENT_INVALIDE,
     {
-      en: "The parent document was not recognised: nothing was asked or created. It has to be found in Docs with a search or a list.",
-      fr: "Le document parent n'est pas reconnu : rien n'a été demandé ni créé. Il doit être retrouvé dans Docs par une recherche ou une liste.",
+      en: "The parent document was not recognised: nothing was asked or created. Find it in Docs, or ask the Bot to look for it.",
+      fr: "Le document parent n'est pas reconnu : rien n'a été demandé ni créé. Retrouvez-le dans Docs, ou demandez au collègue IA de le chercher.",
     },
   ],
   [
