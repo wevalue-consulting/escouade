@@ -213,7 +213,7 @@ Relecteur : Claude (sous-agent neuf) | ChatGPT (conversation neuve)
 Verdict : OK | à corriger
 ```
 
-Le relecteur vérifie aussi que l'issue de la PR a un parent, besoin ou fonction (« Le Project », « Besoin, fonction, tâche ») : une issue sans parent est un point à corriger.
+Le relecteur vérifie aussi que l'issue de la PR a un parent, besoin ou fonction (« Le Project », « Besoin, fonction, tâche »), ou, pour une carte qu'une personne a demandée hors de tout besoin, l'étiquette `sans-besoin` et l'horizon « Plus tard ». Sinon, c'est un point à corriger.
 
 La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit.
 

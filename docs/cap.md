@@ -57,6 +57,8 @@ instance en une semaine (#1352), les données d'un service restent dans son serv
   l'homologation (#12), le cloisonnement au-delà de l'existant, les specs 24 à 26, le bac à sable
   public, les têtes vivantes, et les cartes du palier D. D'ici l'arbitrage, ces cartes gardent leur
   horizon et le travail en cours sur elles continue.
+- **Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant** (proposé
+  par Yacine le 14 décembre 2026, journal, A2) : #1346 et #1347 en tête du Project. Félix confirme.
 
 ## Ensuite
 

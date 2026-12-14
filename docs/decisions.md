@@ -47,6 +47,13 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 
 ## Décisions
 
+### 2026-12-14 · A2 · Le paquet par défaut aligné sur le site, l'Assistant général pour le travail courant
+- **Qui** : Yacine, à confirmer par Félix · **Source** : #1346 et #1347 (14 décembre 2026)
+- **Décision proposée** : le paquet par défaut présente les collègues IA du site, avec un Accueil, sans Chef d'équipe (#1346) ; l'Assistant général fait le travail courant : comptes rendus, agenda, réunions, courriels, relances, sans un collègue IA par tâche (#1347). Le bloc passe en tête du Project. #1346 sert « Un décideur public comprend Escouade en cinq minutes » (#1348), #1347 sert « Après la réunion » (#1052) : les deux sont déjà à l'horizon « Maintenant ».
+- **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
+- **Remplace** : le Chef d'équipe en tête du paquet par défaut.
+- **État** : à arbitrer. Yacine l'a posée sous la règle « Exception » de `CLAUDE.md`, que D1 remplace : Félix confirme le bloc.
+
 ### 2026-12-14 · D1 · Les décisions se prennent par tous et s'écrivent ici
 - **Qui** : Félix · **Source** : séance de questions du 14 décembre 2026, deux premiers tours
 - **Décision** : les règles en tête de ce journal. Pas de point hebdomadaire : tout se décide par écrit, et un appel de quinze minutes ne sert qu'à départager une contestation.
