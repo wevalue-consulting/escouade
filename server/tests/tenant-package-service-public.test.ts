@@ -157,7 +157,16 @@ test("Dr Éclosion crée les collègues IA et les compétences, et l'Assistant g
   const assistant = tenantPackage.agents.find(
     ({ id }) => id === "general-assistant",
   );
-  expect(assistant?.skills).toEqual([]);
+  // Les méthodes du travail courant (#1347), qu'il lit lui-même : ni `bot-creator` ni
+  // `skill-creator`, le travail de Dr Éclosion.
+  expect(assistant?.skills).toEqual([
+    "compte-rendu-reunion",
+    "preparer-reunion",
+    "trier-messagerie",
+    "proposer-creneau",
+    "relancer",
+  ]);
+  expect(assistant?.configuration.loadSkills).toBe(true);
   expect(String(assistant?.configuration.systemPrompt)).toContain(
     "renvoie vers Dr Éclosion",
   );
@@ -259,6 +268,17 @@ function perimetre(section: string): string[] {
   return dit?.[1] ? dit[1].split(/, | et /) : [];
 }
 
+/**
+ * Le périmètre d'où une proposition de première tâche est tirée. L'Assistant général (#1346,
+ * #1347) ne dit pas de seul travail : il ne refuse que ce qui revient à Dr Éclosion, et le reste est
+ * à lui.
+ */
+function perimetreDesPropositions(section: string): string[] {
+  return / Le reste est à toi\.$/.test(section)
+    ? ["le reste"]
+    : perimetre(section);
+}
+
 /** Chaque renvoi « vers X pour Y » de la section, Y jusqu'à la première virgule ou au point. */
 function renvois(
   section: string,
@@ -279,6 +299,10 @@ function renvois(
  * Une proposition qui n'est pas ici fait échouer le test : on l'ajoute en relisant la section.
  */
 const PROPOSITIONS: Record<string, string> = {
+  // L'Assistant général (#1347) : le travail courant, hors de ce qui revient à Dr Éclosion.
+  "Faire le compte rendu d'une réunion": "le reste",
+  "Trier mes courriels de la semaine": "le reste",
+  "Trouver un créneau de réunion": "le reste",
   "Rassembler les documents d'accueil": "préparer l'arrivée d'un nouvel agent",
   "Retrouver un dossier dans Docs": "retrouver où en est un dossier",
   "Lire le tableau de suivi": "le suivi des dossiers de subvention",
@@ -447,15 +471,21 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
       for (const { title, message } of agent.starterSuggestions ?? []) {
         relues++;
         // Ce que la proposition demande est dans le périmètre que le collègue se donne…
-        expect({ collegue: agent.id, title, sien: perimetre(section) }).toEqual(
-          {
-            collegue: agent.id,
-            title,
-            sien: expect.arrayContaining([PROPOSITIONS[title] ?? title]),
-          },
-        );
+        expect({
+          collegue: agent.id,
+          title,
+          sien: perimetreDesPropositions(section),
+        }).toEqual({
+          collegue: agent.id,
+          title,
+          sien: expect.arrayContaining([PROPOSITIONS[title] ?? title]),
+        });
         // …et pas dans un domaine qu'il renvoie à un autre.
         for (const domaine of renvoyes) expect(message).not.toContain(domaine);
+        // L'Assistant général renvoie à Dr Éclosion la création d'un collègue IA ou d'une
+        // compétence, sa section ne dit pas « pour » : le domaine se vérifie ici.
+        if (perimetreDesPropositions(section).includes("le reste"))
+          expect(message).not.toMatch(/collègue IA|compétence/);
       }
     }
     expect(relues).toBe(Object.keys(PROPOSITIONS).length);

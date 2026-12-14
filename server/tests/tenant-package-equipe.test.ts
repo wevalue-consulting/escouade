@@ -188,8 +188,15 @@ describe("qui consulte, dans le paquet par défaut", () => {
       "accueil",
       "knowledge",
     ]);
-    // Ni `bot-creator` ni `skill-creator` : c'est le travail de Dr Éclosion (#851).
-    expect(assistant?.skills).toEqual([]);
+    // Les méthodes du travail courant (#1347), et ni `bot-creator` ni `skill-creator` : c'est le
+    // travail de Dr Éclosion (#851).
+    expect(assistant?.skills).toEqual([
+      "compte-rendu-reunion",
+      "preparer-reunion",
+      "trier-messagerie",
+      "proposer-creneau",
+      "relancer",
+    ]);
   });
 
   test("l'équipe par défaut ne contient aucun collègue distant, ni Dr Éclosion", async () => {

@@ -68,6 +68,11 @@ import {
 import { frameworkOf } from "./agents/framework";
 import { takesModelChoice } from "./agents/harness-model";
 import {
+  consignesDesMethodes,
+  loadSkillTool,
+  methodesLisibles,
+} from "./agents/methodes";
+import {
   PlanModel,
   type PlanModelConfig,
   planModelForEnvironment,
@@ -127,7 +132,10 @@ import {
 import { ModelAddressMissingError } from "./model-address";
 import { providerName } from "./model-billing";
 import { modelSourceFor, type RunChoice } from "./model-catalogue";
-import { pickedSkillGuidance } from "./plugins/picked-skill";
+import {
+  type PickableSkill,
+  pickedSkillGuidance,
+} from "./plugins/picked-skill";
 import { refFromToolName } from "./plugins/plugin-store/model";
 import { appCallsOfRun, withAppCallsOf } from "./plugins/run-calls";
 import type { SelectableSkill, Selection } from "./plugins/selection";
@@ -195,6 +203,11 @@ type RegisteredBuiltInAgent = {
    * `systemPrompt`, la couche de la fiche. Absente pour tout autre collègue.
    */
   addedInstructions?: string;
+  /**
+   * Escouade (#1347) : le paquet le déclare avec `load_skills: true` (`configuration.loadSkills`) :
+   * le collègue lit lui-même la méthode d'une de ses compétences (`agents/methodes.ts`).
+   */
+  loadSkills?: true;
 };
 
 /**
@@ -629,6 +642,9 @@ export function registeredAgentFromRow(
           type: "built_in",
           systemPrompt: trimmedSystemPrompt,
           ...(addedInstructions ? { addedInstructions } : {}),
+          ...(configuration?.loadSkills === true
+            ? { loadSkills: true as const }
+            : {}),
           ...(row.title.trim() ? { title: row.title.trim() } : {}),
           framework: frameworkOf(row),
         }
@@ -837,6 +853,12 @@ export function builtInAgentConfiguration(
      * blanche d'une consultation tient au fournisseur, à la lettre.
      */
     consultation?: boolean;
+    /**
+     * Escouade (#1347) : les compétences dont ce collègue lit lui-même la méthode, quand son paquet
+     * le déclare (`load_skills`). Présentes, le prompt porte la section `methodes` et le tour l'outil
+     * `load_skill` (`agents/methodes.ts`).
+     */
+    methodes?: readonly (PickableSkill & { summary?: string })[];
   } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
@@ -906,6 +928,8 @@ export function builtInAgentConfiguration(
     ...(searching
       ? [searchToolsTool(tools.filter((tool) => waiting.has(tool.name)))]
       : []),
+    // Escouade (#1347) : la méthode d'une compétence, que le collègue lit lui-même.
+    ...(run.methodes?.length ? [loadSkillTool(run.methodes)] : []),
   ];
 
   return {
@@ -957,6 +981,13 @@ export function builtInAgentConfiguration(
        */
       ...(run.equipe
         ? promptSection("consultation", consignesDuChef(run.equipe))
+        : []),
+      /*
+       * Escouade (#1347) : la liste des méthodes que le collègue lit lui-même avec `load_skill`, une
+       * ligne chacune. Les mêmes à chaque tour du collègue : le préfixe reste le même pour le cache.
+       */
+      ...(run.methodes?.length
+        ? promptSection("methodes", consignesDesMethodes(run.methodes))
         : []),
       ...promptSection("person_instructions", standing),
       /*
@@ -1636,6 +1667,12 @@ async function buildAgent(
    * apprise ne déclare aucun outil : elle n'a rien à y faire.
    */
   const choisissables = fusionnerCompetences(skills, apprises);
+  /*
+   * Escouade (#1347) : les compétences de ce collègue dont il lit lui-même la méthode, quand son
+   * paquet le déclare (`load_skills`). Les siennes seulement : une compétence apprise de la personne
+   * reste choisie par `/`.
+   */
+  const methodes = agent.loadSkills ? methodesLisibles(skills) : [];
   const pickedSkillFor = (input: RunAgentInput) =>
     pickedSkillGuidance(input, choisissables);
   const holdsInstructions = choisissables.some((skill) => skill.instructions);
@@ -1857,6 +1894,8 @@ async function buildAgent(
     pickedSkill?: string,
     /** Escouade (#82) : les collègues qu'il peut consulter, pour la section `consultation`. */
     equipe?: readonly Coequipier[] | null,
+    /** Escouade (#1347) : les méthodes que ce tour lit lui-même. Aucune pour le premier brouillon. */
+    avecMethodes = false,
   ) => {
     const minutes = offered === "minutes";
     const tools = minutes ? [] : offered;
@@ -1911,6 +1950,16 @@ async function buildAgent(
         ...(equipe ? { equipe } : {}),
         // Escouade (#150) : le tour d'un spécialiste consulté, que l'initiateur dit.
         ...(isConsultationInitiator(initiator) ? { consultation: true } : {}),
+        /*
+         * Escouade (#1347) : ni pour le premier brouillon d'un compte rendu (sans outil), ni pour un
+         * spécialiste consulté, qui ne fait que lire ce qu'on lui demande.
+         */
+        ...(avecMethodes &&
+        !minutes &&
+        methodes.length > 0 &&
+        !isConsultationInitiator(initiator)
+          ? { methodes }
+          : {}),
       },
     );
     // What really waits: nothing, when the model could not be wrapped and is sent every tool.
@@ -1975,7 +2024,17 @@ async function buildAgent(
     });
   };
 
-  const whole = withTools(granted);
+  const whole = withTools(
+    granted,
+    undefined,
+    undefined,
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    true,
+  );
   // #1303. L'onglet et la file du serveur peuvent lancer le même premier
   // message. La file passe par l'admission des tours sans navigateur.
   const checkDraft =
@@ -2111,6 +2170,7 @@ async function buildAgent(
             timeZone,
             pickedSkill,
             equipe,
+            true,
           );
     },
   );

@@ -51,6 +51,37 @@ agents:
       toi.
     # Escouade (#851) : ni `bot-creator` ni `skill-creator`. Créer un collègue IA ou une compétence
     # depuis une conversation, c'est le travail de Dr Éclosion, et d'un seul collègue.
+    #
+    # Escouade (#1347, décision D12) : les méthodes du travail courant (`skills.yaml`). Avec
+    # `load_skills: true`, son prompt porte une ligne par compétence et il en lit lui-même la méthode
+    # (outil `load_skill`) quand une demande s'y rapporte : la personne n'a pas à taper `/`. Cinq
+    # méthodes ne tiendraient pas dans les 1 000 caractères de ses consignes.
+    skills:
+      - compte-rendu-reunion
+      - preparer-reunion
+      - trier-messagerie
+      - proposer-creneau
+      - relancer
+    load_skills: true
+    # Trois propositions au plus, en lecture seule (#1347). Celle du compte rendu ne demande aucune
+    # application : une instance sans application la montre aussi.
+    starter_suggestions:
+      - title: Faire le compte rendu d'une réunion
+        message: >-
+          Je vais vous coller les notes d'une réunion dans mon prochain message. Faites-en le
+          compte rendu : décisions, actions avec leur porteur et leur échéance, points à confirmer,
+          en citant la source de chaque point.
+        tools: []
+      - title: Trier mes courriels de la semaine
+        message: >-
+          Lisez mes courriels non lus des sept derniers jours et rangez-les : à traiter, à lire,
+          sans suite. Rédigez un brouillon de réponse pour ceux à traiter, sans rien envoyer.
+        tools: [messagerie/search_mail, messagerie/read_mail]
+      - title: Trouver un créneau de réunion
+        message: >-
+          Trouvez-moi trois créneaux libres d'une heure dans mon agenda la semaine prochaine, pour
+          une réunion. N'invitez personne.
+        tools: [agenda/find_free_slots]
   # Escouade (#851) : Dr Éclosion, le collègue IA qui fabrique les collègues IA, à côté de l'Assistant
   # général. Son seul travail : concevoir avec la personne un collègue IA ou une compétence. Ses deux
   # compétences font de lui celui qui les crée depuis une conversation : `bot-creator` lui ouvre
