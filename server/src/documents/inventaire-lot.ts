@@ -98,12 +98,17 @@ export type Inventaire = {
 
 /**
  * Un texte comparable : formes Unicode composées, espaces (insécables comprises) réduites à une
- * seule, apostrophes typographiques ramenées à l'apostrophe droite, que Word remplace en écrivant.
+ * seule, et les signes que Word remplace de lui-même en écrivant ramenés à ceux qu'on tape :
+ * apostrophes typographiques, guillemets (« » avec leurs espaces intérieures, ou “ ”), tirets
+ * demi-cadratin et cadratin, points de suspension.
  */
 export function texteComparable(texte: string): string {
   return texte
     .normalize("NFC")
     .replace(/[‘’ʼ]/g, "'")
+    .replace(/«\s*|\s*»|[“”„]/gu, '"')
+    .replace(/[–—]/g, "-")
+    .replace(/…/g, "...")
     .replace(/\s+/gu, " ")
     .trim();
 }

@@ -1286,6 +1286,30 @@ const MUTANTS: Mutant[] = [
     to: "    if (numero === null) {",
     suites: [INVENTAIRE_SUITE],
   },
+  {
+    name: "les guillemets que Word écrit ne sont pas ramenés au guillemet droit",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: "    .replace(/«\\s*|\\s*»|[“”„]/gu, '\"')",
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les tirets que Word écrit ne sont pas ramenés au trait d'union",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    .replace(/[–—]/g, "-")',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "les points de suspension que Word écrit ne sont pas ramenés à trois points",
+    group: "inventaire",
+    file: INVENTAIRE,
+    from: '    .replace(/…/g, "...")',
+    to: "",
+    suites: [INVENTAIRE_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, {

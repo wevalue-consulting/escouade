@@ -317,6 +317,37 @@ describe("la table et la mention", () => {
     ).toBe("Ce projet est cofinancé par l'Union européenne.");
   });
 
+  test("la mention se reconnaît malgré les guillemets, tirets et points de suspension que Word met à la place", async () => {
+    const tapee = 'Programme "Europe numérique" - volet 2... cofinancé';
+    const ecrites = [
+      "Programme « Europe numérique » – volet 2… cofinancé",
+      "Programme «\u00a0Europe numérique\u202f» — volet 2... cofinancé",
+      "Programme “Europe numérique” - volet 2… cofinancé",
+    ];
+    for (const ecrite of ecrites)
+      expect(texteComparable(ecrite)).toBe(texteComparable(tapee));
+    // Et de bout en bout : la mention tapée simplement est trouvée dans le texte écrit par Word.
+    const { decisions } = await inventaireAvantTraitement(
+      {
+        documents: [une("a.docx", 1)],
+        table: [{ document: "a.docx", numero: "DOS-1" }],
+        mention: tapee,
+      },
+      {
+        extract: async (): Promise<OfficeExtraction> => ({
+          ok: true,
+          value: {
+            text: `Fiche 01\n\n${ecrites[0]}.`,
+            format: "docx",
+            truncated: false,
+            restriction: { state: "none" },
+          },
+        }),
+      },
+    );
+    expect(motifDe(decisions[0])).toBe("mention-deja-presente");
+  });
+
   test("une mention vide est refusée : elle se trouverait dans tout document", async () => {
     await expect(
       inventaireAvantTraitement({

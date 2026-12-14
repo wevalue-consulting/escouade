@@ -765,9 +765,10 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
 2. **La copie modifiée n'est pas permise** : vos droits sur le fichier source, sa protection contre
    la modification, un fichier illisible (section précédente), ou un format autre que le document
    Word (`.docx`), seul pris en charge.
-3. **La mention figure déjà** dans le document. Elle est reconnue malgré une apostrophe
-   typographique ou des espaces insécables. Un document lu en partie est écarté aussi : l'absence de
-   la mention n'y est pas vérifiable.
+3. **La mention figure déjà** dans le document. Elle est reconnue malgré les signes que Word met
+   de lui-même à la place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”,
+   tiret long, points de suspension, espaces insécables. Un document lu en partie est écarté aussi :
+   l'absence de la mention n'y est pas vérifiable.
 4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
    différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
    n'est traité qu'une fois.
