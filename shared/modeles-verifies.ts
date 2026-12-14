@@ -243,13 +243,13 @@ export const MODELES_VERIFIES: readonly ModeleVerifie[] = [
       },
       {
         capacite: "outils",
-        etat: "echouee",
+        etat: "limite",
         le: "2026-12-12",
         version: "b78c03b8",
         preuve: BUDGET_SMALL,
         detail: {
-          fr: "Sur une demande pour la semaine, sans niveau de réflexion, il lit des outils sans utilité et ne répond juste aucune fois sur trois.",
-          en: "On a request for the week, without a thinking level, it reads tools to no use and answers right none of three times.",
+          fr: "Le 4 décembre, banc en cinq étapes juste 15 fois sur 15, sur une version que le relevé ne nomme pas (inventaire de #1063). Le 12 décembre, sur une demande pour la semaine, sans niveau de réflexion, il lit des outils sans utilité et ne répond juste aucune fois sur trois.",
+          en: "On 4 December, five-step bench right 15 times out of 15, on a version the record does not name (#1063 inventory). On 12 December, on a request for the week, without a thinking level, it reads tools to no use and answers right none of three times.",
         },
       },
       {
