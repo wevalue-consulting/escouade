@@ -5,6 +5,7 @@ import { appAccessMethods } from "./plugin-store/app-access";
 import { callMethods } from "./plugin-store/calls";
 import { connectionMethods } from "./plugin-store/connections";
 import { createStoreContext } from "./plugin-store/context";
+import { docsAcces } from "./plugin-store/docs-acces";
 import { docsTranscripts } from "./plugin-store/docs-transcripts";
 import { grantMethods } from "./plugin-store/grants";
 import type { PluginStoreOptions } from "./plugin-store/model";
@@ -76,6 +77,7 @@ export function createPluginStore(options: PluginStoreOptions) {
     ...connectionMethods(context),
     ...calls,
     docsTranscripts: docsTranscripts(context, calls),
+    accesDocsDesDestinataires: docsAcces(context),
     ...appAccessMethods(context),
     ...accountMethods(context),
     /*

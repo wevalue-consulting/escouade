@@ -337,6 +337,27 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     et la révocation n'en laisse aucune trace.
   - La révocation n'est pas essayée contre le vrai Google ni le vrai Notion dans ce dépôt : contre
     des fournisseurs simulés seulement.
+- **L'accès des destinataires d'un courriel à un document Docs (#1151)** : quand la carte d'un
+  brouillon (Messagerie, Outlook) ou d'un envoi (Messagerie) cite un document de l'instance Docs, et
+  quand le fil montre un brouillon enregistré qui en cite un, le navigateur de la titulaire demande à
+  son ouverture `GET /api/approvals/<id>/acces-docs`. Seule sa propre carte, en attente ou de
+  brouillon enregistré, est lue ; une autre répond 404. Escouade lit alors chez Docs, avec le jeton
+  Docs de la personne et sans collègue IA : `users/me/` (son adresse), puis, pour chacun des cinq
+  premiers documents cités, `documents/<id>/` (portée du lien, rôle de la personne, nombre d'accès)
+  et `documents/<id>/accesses/`. Que des lectures : aucun accès n'est ajouté, changé ni retiré. La
+  liste des accès n'existe que si l'exploitant de Docs l'a ouverte (`document_access`, action
+  `list`) ; Docs n'y donne les adresses qu'à la propriétaire ou à une administratrice du document.
+  La réponse au navigateur ne porte, pour les vingt premiers destinataires de la carte, qu'un mot :
+  `confirme`, `aucun` ou `inconnu`. Les adresses lues dans Docs ne sont ni gardées en base, ni
+  inscrites au registre, ni rendues au navigateur : elles ne servent qu'à la comparaison, en mémoire.
+  Cette lecture n'a pas de ligne au registre, comme celle de `users/me/` au retour d'un
+  consentement. « aucun » se lit sur ce que Docs montre : lien restreint, et liste complète vue
+  par la propriétaire sans accès d'équipe, ou un seul accès sur le document et ses ancêtres, le
+  sien. Deux limites : une invitation Docs en attente (destinataire jamais connecté à Docs) n'est
+  pas un accès, et l'accès qu'ouvre sa première connexion peut rester invisible jusqu'à la fin du
+  cache du nombre d'accès de Docs (`DOCUMENT_NB_ACCESSES_CACHE_TIMEOUT`, 600 s par défaut). Une
+  réponse Outlook (`replyToMessageId`) ne part qu'à l'expéditeur du message d'origine : rien n'est
+  lu chez Docs, et la réponse dit `incomplet`. Rien n'est bloqué : la personne décide sur la carte.
 - **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341, #464)** : la personne se
   déconnecte elle-même, un administrateur révoque son jeton dans **Identifiants**, la retire
   d'Escouade, ou retire le connecteur. Escouade révoque d'abord le jeton de

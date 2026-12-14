@@ -35,6 +35,7 @@ import {
 } from "@/components/approvals/approval-bubble";
 import { GristReview } from "@/components/approvals/grist-review";
 import {
+  AccesDocsDestinataires,
   ApprovalDetails,
   DecisionPaused,
   docsAccessWarning,
@@ -348,9 +349,12 @@ function DraftReview({ request }: { request: ApprovalRequest }) {
       <p className="font-medium">{label}</p>
       {detail ? <p>{detail}</p> : null}
       {docsWarning ? (
-        <p role="note" className="font-medium">
-          {docsAccessWarning()}
-        </p>
+        <>
+          <p role="note" className="font-medium">
+            {docsAccessWarning()}
+          </p>
+          <AccesDocsDestinataires approvalId={request.id} brouillonEnregistre />
+        </>
       ) : null}
     </div>
   );
@@ -1182,6 +1186,7 @@ export function InlineApproval({
                       <ApprovalDetails
                         mailSender={request.action.mailSender}
                         suiteDestinationUrl={request.action.suiteDestinationUrl}
+                        approvalId={request.id}
                         linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}
                         args={request.action.args}

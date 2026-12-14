@@ -1336,3 +1336,44 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     expect(failure).not.toContain("refresh-que-personne-ne-connait");
   });
 });
+
+/*
+ * #1151 : l'accès des destinataires d'un courriel aux documents qu'il cite, lu par le magasin avec
+ * la connexion Docs de la personne, sans collègue IA, sans écriture et sans ligne au registre.
+ */
+describe("l'accès des destinataires, lu avec la connexion Docs de la personne", () => {
+  test("#1151 · Alice, seule à lire sa note : aucun destinataire n'y a accès ; sans connexion, rien n'est lu", async () => {
+    const lignes = (await trail()).length;
+    const avant = fake.requests.length;
+    const lu = await store.accesDocsDesDestinataires({
+      actorId: aliceId,
+      documentIds: [ALICE_NOTE, SHARED_PARENT],
+      adresses: ["ines@service.example"],
+    });
+    expect(lu && [...lu]).toEqual([["ines@service.example", "aucun"]]);
+    const parties = fake.requests.slice(avant);
+    expect(
+      parties.every((r) => r.method === "GET" && r.owner === "alice"),
+    ).toBe(true);
+    expect(parties.map((r) => r.path.replace(fake.docsApiUrl, ""))).toContain(
+      `/external_api/v1.0/documents/${ALICE_NOTE}/accesses/`,
+    );
+    // Le parent partagé seul : trois accès, la liste fermée à l'API externe, l'accès reste inconnu.
+    const partage = await store.accesDocsDesDestinataires({
+      actorId: aliceId,
+      documentIds: [SHARED_PARENT],
+      adresses: ["ines@service.example"],
+    });
+    expect(partage?.get("ines@service.example")).toBe("inconnu");
+    const requetes = fake.requests.length;
+    expect(
+      await store.accesDocsDesDestinataires({
+        actorId: caroleId,
+        documentIds: [ALICE_NOTE],
+        adresses: ["ines@service.example"],
+      }),
+    ).toBeUndefined();
+    expect(fake.requests.length).toBe(requetes);
+    expect((await trail()).length).toBe(lignes);
+  });
+});

@@ -2359,7 +2359,11 @@ export function createApp(
   if (coworker?.approvals)
     app.route(
       "/api/approvals",
-      createApprovalRoutes(coworker.approvals, requireUser),
+      createApprovalRoutes(
+        coworker.approvals,
+        requireUser,
+        pluginStore?.accesDocsDesDestinataires,
+      ),
     );
   if (coworker?.passwords) {
     app.route(
