@@ -870,8 +870,9 @@ réseau Docker de Grist (`grist_grist`), où il n'y a que Grist. Voir le
 ## Messagerie de l'organisation (IMAP et SMTP) : l'accès de chaque personne
 
 Un collègue IA cherche, lit, résume et classe les courriels d'un agent, lui prépare des brouillons,
-et envoie dans l'organisation après sa validation, sur la messagerie de l'administration (Zimbra,
-BlueMind, Exchange sur site). L'application est servie dans le déploiement
+et envoie dans l'organisation après sa validation, sur la messagerie de l'administration (OX App
+Suite de La Suite de l'État, Zimbra, BlueMind, Exchange sur site ; Messages, de la Suite
+territoriale, n'est pas pris en charge : il n'a pas d'IMAP). L'application est servie dans le déploiement
 (`server/src/plugins/messagerie.ts`), qui parle IMAP et SMTP lui-même : aucun serveur MCP à part,
 aucun service tiers. Pas à pas : [guide de l'administrateur](guide/administrateurs.md#brancher-la-messagerie-imap-et-smtp).
 
