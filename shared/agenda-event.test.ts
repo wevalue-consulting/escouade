@@ -50,6 +50,7 @@ test("la carte d'un rappel n'a pas de ligne d'invités ; un chevauchement accept
       end: "2026-07-01T09:30:00+02:00",
       overlapAccepted: true,
       inconnu: "x",
+      checkCalendars: ["collegue", "salle-12"],
     },
     "fr",
     AGENDA_REMINDER,
@@ -59,9 +60,12 @@ test("la carte d'un rappel n'a pas de ligne d'invités ; un chevauchement accept
     "Objet",
     "Début",
     "Fin",
+    "Disponibilités aussi vérifiées",
     "Chevauchement accepté",
     "Autre champ « inconnu »",
   ]);
   expect(lignes[2]?.value).toBe("1 juillet 2026 à 09:00 (UTC+02:00)");
-  expect(lignes[4]?.value).toBe("Oui");
+  // #1330 : les agendas d'un collègue ou d'une salle, un par ligne.
+  expect(lignes[4]?.value).toBe("collegue\nsalle-12");
+  expect(lignes[5]?.value).toBe("Oui");
 });

@@ -5,8 +5,10 @@ import {
   evenementIcs,
   ianaDe,
   instantMural,
+  lireDisponibilites,
   lireObjet,
   MAX_ITERATIONS_PAR_LECTURE,
+  MAX_PERIODES,
   type Occurrence,
   relireEvenement,
 } from "../src/plugins/caldav-ics";
@@ -412,5 +414,107 @@ describe("l'écriture", () => {
       "bruno@essai.example",
     ]);
     expect(relireEvenement(invitation, "autre")).toBeNull();
+  });
+});
+
+describe("les disponibilités seules (#1330)", () => {
+  const vfreebusy = (lignes: string[]) =>
+    enveloppe(
+      `BEGIN:VFREEBUSY\r\nDTSTAMP:20261201T080000Z\r\nDTSTART:20261216T000000Z\r\nDTEND:20261218T000000Z\r\n${lignes.join("\r\n")}\r\nEND:VFREEBUSY\r\n`,
+    );
+  const debut = Date.parse("2026-12-16T00:00Z");
+  const fin = Date.parse("2026-12-18T00:00Z");
+  const lues = (lignes: string[], d = debut, f = fin) => {
+    const lu = lireDisponibilites(vfreebusy(lignes), d, f);
+    return lu?.map((p) => `${iso(p.start)} ${iso(p.end)} ${p.genre}`) ?? null;
+  };
+
+  test("début/fin et début/durée, plusieurs par ligne, une ligne repliée ; FREE ne compte pas", () => {
+    expect(
+      lues([
+        "FREEBUSY;FBTYPE=BUSY:20261217T080000Z/20261217T090000Z,20261217T130000Z/PT1H30M",
+        "FREEBUSY:20261216T100000Z",
+        " /PT30M",
+        "FREEBUSY;FBTYPE=FREE:20261216T120000Z/PT2H",
+        "FREEBUSY;FBTYPE=BUSY-TENTATIVE:20261216T150000Z/PT1H",
+        "FREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20261216T170000Z/PT1H",
+        "FREEBUSY;FBTYPE=X-INCONNU:20261216T190000Z/PT1H",
+      ]),
+    ).toEqual([
+      "2026-12-16T10:00 2026-12-16T10:30 busy",
+      "2026-12-16T15:00 2026-12-16T16:00 tentative",
+      "2026-12-16T17:00 2026-12-16T18:00 unavailable",
+      "2026-12-16T19:00 2026-12-16T20:00 busy",
+      "2026-12-17T08:00 2026-12-17T09:00 busy",
+      "2026-12-17T13:00 2026-12-17T14:30 busy",
+    ]);
+  });
+
+  test("rien d'autre que les heures : ni commentaire, ni organisateur, ni extension", () => {
+    const lu = lireDisponibilites(
+      vfreebusy([
+        "ORGANIZER:mailto:bruno@essai.example",
+        "COMMENT:Entretien confidentiel",
+        "X-SECRET:Bureau 204",
+        "FREEBUSY:20261217T080000Z/20261217T090000Z",
+      ]),
+      debut,
+      fin,
+    );
+    expect(lu).toEqual([
+      {
+        start: Date.parse("2026-12-17T08:00Z"),
+        end: Date.parse("2026-12-17T09:00Z"),
+        genre: "busy",
+      },
+    ]);
+  });
+
+  test("coupées à la période demandée ; hors période, ignorées", () => {
+    expect(
+      lues(
+        [
+          "FREEBUSY:20261216T060000Z/20261216T100000Z",
+          "FREEBUSY:20261216T170000Z/20261216T200000Z",
+          "FREEBUSY:20261216T200000Z/20261216T210000Z",
+        ],
+        Date.parse("2026-12-16T08:00Z"),
+        Date.parse("2026-12-16T18:00Z"),
+      ),
+    ).toEqual([
+      "2026-12-16T08:00 2026-12-16T10:00 busy",
+      "2026-12-16T17:00 2026-12-16T18:00 busy",
+    ]);
+    // Aucune période : libre, et ce n'est pas un échec.
+    expect(lues([])).toEqual([]);
+  });
+
+  test("illisible, jamais libre : heure flottante, durée négative, période vide, pas de VFREEBUSY", () => {
+    expect(lues(["FREEBUSY:20261217T080000/PT1H"])).toBeNull();
+    expect(
+      lues(["FREEBUSY;FBTYPE=FREE:20261217T080000/20261217T090000"]),
+    ).toBeNull();
+    expect(lues(["FREEBUSY:20261217T080000Z/-PT1H"])).toBeNull();
+    expect(lues(["FREEBUSY:20261217T090000Z/20261217T080000Z"])).toBeNull();
+    expect(lues(["FREEBUSY:pas une période"])).toBeNull();
+    expect(lireDisponibilites(enveloppe(""), debut, fin)).toBeNull();
+    expect(lireDisponibilites("<html>erreur</html>", debut, fin)).toBeNull();
+    expect(lireDisponibilites("", debut, fin)).toBeNull();
+  });
+
+  test("trop de périodes : illisible", () => {
+    const lignes = Array.from(
+      { length: MAX_PERIODES + 1 },
+      (_, i) =>
+        `FREEBUSY:${new Date(debut + i * 60_000)
+          .toISOString()
+          .replace(/[-:]/g, "")
+          .replace(/\.\d{3}/, "")}/PT1M`,
+    );
+    const dix = debut + 10 * 86_400_000;
+    expect(lues(lignes, debut, dix)).toBeNull();
+    expect(lues(lignes.slice(0, MAX_PERIODES), debut, dix)).toHaveLength(
+      MAX_PERIODES,
+    );
   });
 });

@@ -17,6 +17,7 @@ import {
   type Decouverte,
   decouvrir,
   deposer,
+  disponibilites,
   EchecCalDav,
   lireObjetDav,
   objets,
@@ -25,10 +26,12 @@ import {
 import {
   decalage,
   evenementIcs,
+  lireDisponibilites,
   lireObjet,
   MAX_ITERATIONS_PAR_LECTURE,
   murDe,
   type Occurrence,
+  type PeriodeOccupee,
   relireEvenement,
 } from "./caldav-ics";
 import { agendaFor, agendaSetupCause } from "./catalogue";
@@ -49,7 +52,9 @@ import { PluginRefusedError } from "./plugin-store/model";
  *
  * LIRE. `list_calendars`, `list_events` (les occurrences d'une période, séries dépliées ici,
  * `caldav-ics.ts`), `find_free_slots`. Un événement dont la classe n'est pas publique ne remonte
- * qu'en créneau occupé.
+ * qu'en créneau occupé. Un agenda dont la personne ne voit que les disponibilités (`read-free-busy`
+ * seul : celui d'un collègue, d'une salle) est lu par un `free-busy-query` (#1330) : ses périodes
+ * occupées, sans rien d'autre, que le serveur calcule lui-même.
  *
  * ÉCRIRE, après la carte, à chaque fois (`alwaysAsk`) : `create_reminder` (sans invité, aucune
  * invitation) et `create_invitation` (avec invités : le serveur peut envoyer l'invitation dès la
@@ -86,6 +91,8 @@ const WINDOW = {
   },
 } as const;
 
+const MAX_CHECKED = 20;
+
 const WRITE_FIELDS = {
   calendar: {
     type: "string",
@@ -111,6 +118,11 @@ const WRITE_FIELDS = {
     description:
       "Set to true only after the person accepted that this entry overlaps the busy times you showed them.",
   },
+  checkCalendars: {
+    type: "array",
+    items: { type: "string" },
+    description: `Free/busy-only calendars from list_calendars (a colleague's, a room's) whose busy times this entry must not overlap either, at most ${MAX_CHECKED}. Only the ones the person named. Optional: the person's readable calendars are always checked.`,
+  },
 } as const;
 
 /*
@@ -126,7 +138,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_calendars",
     description:
-      "List the person's calendars on the organisation's calendar server (CalDAV): each calendar's id and name, whether an entry can be created in it, and the time zone of the times shown. Reads only.",
+      "List the person's calendars on the organisation's calendar server (CalDAV): each calendar's id and name, whether its events can be read or only its busy times (free/busy only, often a colleague's or a room's calendar), whether an entry can be created in it, and the time zone of the times shown. Reads only.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -136,7 +148,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_events",
     description:
-      "List the events of the person's calendars between two times (at most 62 days): each occurrence of a recurring series separately, with its time in the calendar's time zone and UTC offset, whether it is part of a series, moved or cancelled. Private events show only as busy, without any detail. Reads only.",
+      "List the events of the person's calendars between two times (at most 62 days): each occurrence of a recurring series separately, with its time in the calendar's time zone and UTC offset, whether it is part of a series, moved or cancelled. Private events show only as busy, without any detail; so do the busy periods of free/busy-only calendars, the only thing the server gives for them. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -144,7 +156,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         calendar: {
           type: "string",
           description:
-            "One calendar's id from list_calendars. Default: every calendar the person can read.",
+            "One calendar's id from list_calendars. Default: every calendar the person can read, free/busy-only ones included.",
         },
       },
       required: ["start", "end"],
@@ -154,7 +166,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_free_slots",
     description:
-      "Propose time slots when the person is free in their calendars, within a window you choose (keep it inside working hours). Cancelled events and events shown as free do not count; private events count as busy. Reads only.",
+      "Propose time slots when the person is free in their calendars, within a window you choose (keep it inside working hours). Cancelled events and events shown as free do not count; private events and the busy periods of free/busy-only calendars count as busy. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -169,7 +181,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "array",
           items: { type: "string" },
           description:
-            "Calendar ids from list_calendars. Default: every calendar the person can read.",
+            "Calendar ids from list_calendars. Default: every calendar the person can read, free/busy-only ones included.",
         },
       },
       required: ["start", "end", "durationMinutes"],
@@ -437,9 +449,16 @@ function agendaNomme(session: Session, id: unknown): Agenda | string {
   );
 }
 
+type Periode = PeriodeOccupee & { agenda: Agenda };
+
 type Lues = {
   occurrences: (Occurrence & { agenda: Agenda })[];
-  /** Ce qui empêche de dire les disponibilités : un dépliage borné, un objet illisible. */
+  /** Les périodes occupées des agendas en disponibilités seules (#1330), sans aucun détail. */
+  periodes: Periode[];
+  /**
+   * Ce qui empêche de dire les disponibilités : un dépliage borné, un objet illisible, un agenda
+   * dont le serveur ne donne pas les disponibilités, ou que ce connecteur ne lit pas.
+   */
   incertitudes: string[];
 };
 
@@ -449,10 +468,29 @@ async function lire(
   debut: number,
   fin: number,
 ): Promise<Lues> {
-  const lues: Lues = { occurrences: [], incertitudes: [] };
+  const lues: Lues = { occurrences: [], periodes: [], incertitudes: [] };
   // Un seul budget de dépliage pour toute la lecture, quel que soit le nombre d'objets.
   const budget = { restant: MAX_ITERATIONS_PAR_LECTURE };
   for (const agenda of choisis) {
+    if (!agenda.lecture) {
+      if (!agenda.disponibilitesSeules) {
+        lues.incertitudes.push(
+          `calendar ${markdownText(agenda.id)} cannot be read by this connector: its availability is unknown`,
+        );
+        continue;
+      }
+      const reponse = await disponibilites(session.cx, agenda.url, debut, fin);
+      const periodes =
+        reponse === null ? null : lireDisponibilites(reponse, debut, fin);
+      if (!periodes) {
+        lues.incertitudes.push(
+          `the server did not give the busy times of calendar ${markdownText(agenda.id)} (free/busy only): its availability is unknown`,
+        );
+        continue;
+      }
+      for (const p of periodes) lues.periodes.push({ ...p, agenda });
+      continue;
+    }
     for (const objet of await objets(session.cx, agenda.url, debut, fin)) {
       const lu = lireObjet(
         objet.ics,
@@ -479,13 +517,29 @@ async function lire(
       (a.start ?? Number.NEGATIVE_INFINITY) -
       (b.start ?? Number.NEGATIVE_INFINITY),
   );
+  lues.periodes.sort((a, b) => a.start - b.start);
   return lues;
 }
+
+/** Une période occupée d'un agenda en disponibilités seules : ses heures, son agenda, rien d'autre. */
+function lignePeriode(p: Periode, zone: string): string {
+  const parts = [
+    `${heureLocale(p.start, zone)} → ${heureLocale(p.end, zone)}`,
+    "busy (free/busy only: no details)",
+    `calendar ${markdownText(p.agenda.id)}`,
+  ];
+  if (p.genre !== "busy") parts.push(p.genre);
+  return markdownLine(`- ${parts.join(" · ")}`);
+}
+
+/** Lisible, ou du moins ses disponibilités. */
+const consultable = (agenda: Agenda) =>
+  agenda.lecture || agenda.disponibilitesSeules;
 
 function droitsTexte(agenda: Agenda): string {
   if (!agenda.lecture)
     return agenda.disponibilitesSeules
-      ? "free/busy only: its events cannot be read by this connector"
+      ? "free/busy only: only its busy times are read, without any detail"
       : "not readable";
   if (agenda.ecriture === false)
     return "read only: no entry can be created here; offer an .ics file to import instead";
@@ -508,9 +562,9 @@ async function listCalendars(session: Session): Promise<McpCallResult> {
   };
 }
 
-/** Les agendas que ce connecteur ne lit pas (disponibilités seules, ou sans droit de lecture). */
+/** Les agendas dont ce connecteur ne lit ni les événements ni les disponibilités. */
 function ecartes(session: Session): Agenda[] {
-  return session.agendas.filter((a) => !a.lecture);
+  return session.agendas.filter((a) => !consultable(a));
 }
 
 /** La note qui nomme les agendas écartés d'une lecture faite sur « tous les agendas ». */
@@ -526,7 +580,7 @@ function noteEcartes(session: Session, ids: unknown): string[] {
 
 function lisibles(session: Session, ids: unknown): Agenda[] | string {
   if (ids === undefined) {
-    const tous = session.agendas.filter((a) => a.lecture);
+    const tous = session.agendas.filter(consultable);
     if (tous.length) return tous;
     // #1051 (revue de la PR 1325) : aucun agenda lu n'est pas « aucun événement ».
     return session.agendas.length
@@ -544,8 +598,8 @@ function lisibles(session: Session, ids: unknown): Agenda[] | string {
   for (const id of liste) {
     const agenda = agendaNomme(session, id);
     if (typeof agenda === "string") return agenda;
-    if (!agenda.lecture)
-      return `The events of calendar ${markdownText(agenda.id)} cannot be read by this connector (${droitsTexte(agenda)}). Availability there is unknown: do not propose a time from it.`;
+    if (!consultable(agenda))
+      return `Calendar ${markdownText(agenda.id)} cannot be read by this connector (${droitsTexte(agenda)}). Availability there is unknown: do not propose a time from it.`;
     if (!choisis.includes(agenda)) choisis.push(agenda);
   }
   return choisis;
@@ -566,14 +620,23 @@ async function listEvents(
   const fin = span.end.getTime();
   const lues = await lire(session, choisis, debut, fin);
   const zone = session.configuration.fuseau;
-  const lignes = lues.occurrences
-    .slice(0, MAX_LISTED)
-    .map((o) => ligneOccurrence(o, zone));
+  // Les événements lus et les périodes des agendas en disponibilités seules, dans l'ordre des heures.
+  const entrees = [
+    ...lues.occurrences.map((o) => ({
+      start: o.start ?? Number.NEGATIVE_INFINITY,
+      ligne: () => ligneOccurrence(o, zone),
+    })),
+    ...lues.periodes.map((p) => ({
+      start: p.start,
+      ligne: () => lignePeriode(p, zone),
+    })),
+  ].sort((a, b) => a.start - b.start);
+  const lignes = entrees.slice(0, MAX_LISTED).map((e) => e.ligne());
   const tete = `Events from ${heureLocale(debut, zone)} to ${heureLocale(fin, zone)}, times in ${zone}, in calendars ${choisis.map((a) => markdownText(a.id)).join(", ")}.`;
   const notes: string[] = [];
-  if (lues.occurrences.length > MAX_LISTED)
+  if (entrees.length > MAX_LISTED)
     notes.push(
-      `Only the first ${MAX_LISTED} of ${lues.occurrences.length} occurrences are shown: ask for a shorter period.`,
+      `Only the first ${MAX_LISTED} of ${entrees.length} occurrences are shown: ask for a shorter period.`,
     );
   for (const i of lues.incertitudes) notes.push(`Note: ${i}.`);
   notes.push(
@@ -585,11 +648,17 @@ async function listEvents(
   return {
     text: [
       tete,
-      ...(lignes.length ? lignes : ["No event in this period."]),
+      ...(lignes.length
+        ? lignes
+        : [
+            lues.incertitudes.length
+              ? "No event found where this period could be read: see the notes below."
+              : "No event in this period.",
+          ]),
       ...notes,
     ].join("\n"),
     isError: false,
-    truncated: lues.occurrences.length > MAX_LISTED,
+    truncated: entrees.length > MAX_LISTED,
     identifiers: { calendars: choisis.map((a) => a.id) },
   };
 }
@@ -605,6 +674,7 @@ function occupes(lues: Lues): [number, number][] | string {
       return "An event's time could not be read (its time zone is not recognised). Do not propose a time.";
     occupe.push([o.start, Math.max(o.end, o.start + 1)]);
   }
+  for (const p of lues.periodes) occupe.push([p.start, p.end]);
   return occupe;
 }
 
@@ -668,6 +738,8 @@ type Ecriture = {
   description?: string;
   attendees: string[];
   overlapAccepted: boolean;
+  /** Les agendas en disponibilités seules que la personne a nommés pour le chevauchement (#1330). */
+  checkCalendars: string[];
 };
 
 const CLES: Record<Ecriture["genre"], ReadonlySet<string>> = {
@@ -679,6 +751,7 @@ const CLES: Record<Ecriture["genre"], ReadonlySet<string>> = {
     "location",
     "description",
     "overlapAccepted",
+    "checkCalendars",
   ]),
   invitation: new Set([
     "calendar",
@@ -688,6 +761,7 @@ const CLES: Record<Ecriture["genre"], ReadonlySet<string>> = {
     "location",
     "description",
     "overlapAccepted",
+    "checkCalendars",
     "attendees",
   ]),
 };
@@ -768,6 +842,18 @@ export function ecritureDe(
     typeof args.overlapAccepted !== "boolean"
   )
     return "overlapAccepted must be true or false.";
+  const checkCalendars: string[] = [];
+  if (args.checkCalendars !== undefined) {
+    const liste = args.checkCalendars;
+    if (!Array.isArray(liste) || liste.length > MAX_CHECKED)
+      return `checkCalendars must list at most ${MAX_CHECKED} calendar ids from list_calendars.`;
+    for (const brut of liste) {
+      const id = typeof brut === "string" ? brut.trim() : "";
+      if (!id || CONTROLE_OU_LIGNE.test(id))
+        return "checkCalendars must list calendar ids from list_calendars.";
+      if (!checkCalendars.includes(id)) checkCalendars.push(id);
+    }
+  }
   const attendees: string[] = [];
   if (genre === "invitation") {
     const liste = args.attendees;
@@ -794,6 +880,7 @@ export function ecritureDe(
     ...(description ? { description } : {}),
     attendees,
     overlapAccepted: args.overlapAccepted === true,
+    checkCalendars,
   };
 }
 
@@ -864,18 +951,30 @@ function aImporter(
   };
 }
 
+/**
+ * Les agendas où chercher un chevauchement : ceux dont la personne lit les événements, l'agenda de
+ * l'entrée, et ceux qu'elle a nommés (`checkCalendars`, #1330). Un agenda en disponibilités seules ne
+ * compte que nommé : un collègue occupé ne gêne pas un rappel que la personne se donne. Ou la raison
+ * du refus, en anglais, pour le modèle.
+ */
+function agendasVerifies(session: Session, e: Ecriture): Agenda[] | string {
+  const verifies = session.agendas.filter((a) => a.lecture);
+  for (const id of [e.calendar, ...e.checkCalendars]) {
+    const agenda = agendaNomme(session, id);
+    if (typeof agenda === "string") return agenda;
+    if (!verifies.includes(agenda)) verifies.push(agenda);
+  }
+  return verifies;
+}
+
 /** Les créneaux occupés qui chevauchent l'entrée, sans elle-même (une reprise). */
 async function chevauchements(
   session: Session,
   e: Ecriture,
   uid: string,
+  verifies: Agenda[],
 ): Promise<{ lignes: string[]; dejaLa: boolean }> {
-  const lues = await lire(
-    session,
-    session.agendas.filter((a) => a.lecture),
-    e.start,
-    e.end,
-  );
+  const lues = await lire(session, verifies, e.start, e.end);
   const lignes: string[] = [];
   let dejaLa = false;
   const zone = session.configuration.fuseau;
@@ -893,12 +992,12 @@ async function chevauchements(
       continue;
     lignes.push(ligneOccupee(o, zone));
   }
-  for (const i of lues.incertitudes) lignes.push(`- ${i}`);
-  const cible = session.agendas.find((a) => a.id === e.calendar);
-  if (cible && !cible.lecture)
+  // `lire` a déjà coupé les périodes à l'entrée : chacune la chevauche.
+  for (const p of lues.periodes)
     lignes.push(
-      `- calendar ${markdownText(cible.id)} cannot be read by this connector: overlaps there are unknown`,
+      `- ${heureLocale(p.start, zone)} → ${heureLocale(p.end, zone)} · busy · calendar ${markdownText(p.agenda.id)}`,
     );
+  for (const i of lues.incertitudes) lignes.push(`- ${i}`);
   return { lignes, dejaLa };
 }
 
@@ -920,7 +1019,7 @@ function ligneOccupee(
 function refusChevauchement(lignes: string[], apresCarte: boolean): string {
   const tete = apresCarte
     ? "Ce créneau est désormais occupé : un événement est apparu depuis la proposition. Rien n'a été inscrit. Montrez-le à la personne et demandez-lui une nouvelle proposition, ou son accord pour le chevauchement (overlapAccepted)."
-    : "Ce créneau chevauche des moments occupés de la personne. Rien n'a été inscrit ni soumis. Montrez-les-lui ; si elle accepte le chevauchement, rappelez l'outil avec overlapAccepted à true.";
+    : "Ce créneau chevauche des moments occupés de la personne, ou d'un agenda qu'elle a nommé. Rien n'a été inscrit ni soumis. Montrez-les-lui ; si elle accepte le chevauchement, rappelez l'outil avec overlapAccepted à true.";
   return `${tete} Pour dire à la personne de quoi il s'agit, lisez ce moment avec list_events.\n${lignes.slice(0, 20).join("\n")}`;
 }
 
@@ -1031,7 +1130,9 @@ async function creer(
       `Calendar ${markdownText(agenda.id)} is read only for the person.`,
     );
   const url = new URL(`${encodeURIComponent(uid)}.ics`, agenda.url);
-  const { lignes, dejaLa } = await chevauchements(session, e, uid);
+  const verifies = agendasVerifies(session, e);
+  if (typeof verifies === "string") return erreur(verifies);
+  const { lignes, dejaLa } = await chevauchements(session, e, uid, verifies);
   if (dejaLa) return relue(session, agenda, e, uid, url, true);
   if (lignes.length && !e.overlapAccepted)
     return erreur(refusChevauchement(lignes, true));
@@ -1118,7 +1219,9 @@ export async function readBeforeApproval(
           `Calendar ${markdownText(agenda.id)} is read only for the person.`,
         ).text,
       };
-    const { lignes, dejaLa } = await chevauchements(session, e, uid);
+    const verifies = agendasVerifies(session, e);
+    if (typeof verifies === "string") return { refusal: verifies };
+    const { lignes, dejaLa } = await chevauchements(session, e, uid, verifies);
     if (!dejaLa && lignes.length && !e.overlapAccepted)
       return { refusal: refusChevauchement(lignes, false) };
     return null;
