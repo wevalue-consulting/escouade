@@ -1310,14 +1310,22 @@ connexion d'Escouade porte le bouton **S'identifier avec ProConnect**. Le parcou
 
 1. Déclarez Escouade comme Fournisseur de Services sur
    [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr) : l'intégration d'abord,
-   puis la production, qui passe par DataPass (plus bas).
+   puis la production, qui passe par DataPass (plus bas). En intégration sur Internet, tout se fait
+   dans l'espace partenaires : « Créer une application » donne tout de suite un `client_id` et un
+   `client_secret`, et la page de l'application règle les points 2 et 3. Sur le RIE, l'intégration
+   passe aussi par formulaire.
 2. Déclarez les deux adresses de retour. ProConnect les compare au caractère près, barre finale
    comprise :
    - après la connexion : `<BETTER_AUTH_URL>/api/auth/callback/proconnect` ;
    - après la déconnexion : `<adresse de l'application>/sign`. L'adresse de l'application est
      `OPENBOT_APP_URL`, à défaut la première de `TRUSTED_ORIGINS`, à défaut `OPENBOT_PUBLIC_URL`, à
      défaut `BETTER_AUTH_URL`, sans barre finale. Exemple : `https://escouade.ministere.fr/sign`.
-3. Dans `.env` :
+3. Choisissez les algorithmes de signature : `ES256` ou `RS256`, pour l'id_token comme pour le
+   UserInfo. Sans algorithme pour le UserInfo, ProConnect le rend en JSON au lieu d'un JWT signé ;
+   Escouade l'accepte, mais un UserInfo signé vaut mieux. Jamais `HS256` : Escouade vérifie les
+   signatures avec les clés publiques que ProConnect publie (`jwks_uri` de sa découverte), et une
+   signature `HS256` ne s'y vérifie pas. La connexion échouerait.
+4. Dans `.env` :
 
 ```bash
 OPENBOT_SINGLE_USER=false
@@ -1341,7 +1349,21 @@ Domaines ProConnect : `fca.integ01.dev-agentconnect.fr` (intégration, Internet)
 Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
 
 Options : `PROCONNECT_SCOPES` (par défaut `openid,email,given_name,usual_name,uid,siret,idp_id`) et
-`PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification.
+`PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification. Les scopes d'un client ne se
+règlent pas dans l'espace partenaires : si ProConnect en refuse un, demandez-le à son support
+(adresse sur la page « Créer et modifier un client OIDC » de l'espace partenaires).
+
+**Essai en intégration.** Sur la page de ProConnect, n'importe quelle adresse du domaine
+`test.proconnect.gouv.fr` mène au fournisseur d'identité de test de ProConnect. Il laisse choisir
+l'adresse, le SIRET et le niveau d'authentification (ACR) qu'il renverra. Un premier essai vérifie :
+
+- la connexion revient sur Escouade, et la personne est connectée ;
+- la ligne `session.signed_in` du registre porte le `siret` choisi et l'`idp_id` du fournisseur de
+  test ;
+- une déconnexion faite plusieurs minutes après la connexion, avec un id_token expiré, ramène sur la
+  page de connexion d'Escouade sans page d'erreur de ProConnect ;
+- une nouvelle connexion repasse par la page de ProConnect : sa session a bien été fermée ;
+- le UserInfo reçu a la forme attendue : un JWT signé, ou du JSON sans algorithme (point 3).
 
 **Déconnexion.** Se déconnecter d'Escouade ferme aussi la session ProConnect de l'agent. La session
 d'Escouade est fermée d'abord ; le navigateur part ensuite vers ProConnect, avec l'id_token de la
@@ -1351,7 +1373,13 @@ vient de la configuration seule : celle qu'enverrait le navigateur est ignorée.
 pour cela dans la base, chiffré, dans le compte ProConnect de l'agent (table `accounts`, mis à jour à
 chaque connexion) ; il n'est écrit ni dans les journaux ni au registre, et ne passe par le
 navigateur que dans l'adresse de déconnexion (voir le
-[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Le `state`
+[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Il part même expiré : la
+déconnexion OIDC recommande au fournisseur de l'accepter passé son terme, tant que la session y est
+en cours ou récente. Sans id_token lisible (colonne vide, ou chiffré par un ancien
+`BETTER_AUTH_SECRET`), le navigateur part quand même, sans `id_token_hint` : ProConnect reconnaît
+alors Escouade à l'identifiant du client (`client_id`), envoyé à chaque déconnexion, comme sa
+documentation le prévoit. L'essai en intégration doit confirmer que ProConnect accepte ces deux cas.
+Le `state`
 n'est pas vérifié au retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit
 pas. Avec Microsoft Entra, Google, Okta ou un fournisseur SSO enregistré, se déconnecter ne ferme que
 la session d'Escouade, comme avant. Si la page n'a pas rejoint ProConnect au bout de dix secondes
@@ -1394,15 +1422,18 @@ prestataire peut les déposer pour elle) :
    - la plateforme (Internet ou RIE) et les données recueillies : les scopes de `PROCONNECT_SCOPES`,
      et leur usage dans Escouade : l'adresse identifie l'agent, son nom s'affiche, `siret` et
      `idp_id` vont au registre ; `uid` est demandé mais pas gardé.
-2. Le client de production, par le formulaire de ProConnect (Démarches Simplifiées) : les deux
-   adresses de retour du point 2, sur l'adresse de production. ProConnect envoie l'identifiant et le
-   secret de production ; posez-les dans `.env` avec `PROCONNECT_DOMAIN=auth.agentconnect.gouv.fr`
-   (`auth.agentconnect.rie.gouv.fr` sur le RIE).
+2. Le client de production, par le
+   [formulaire de création](https://www.demarches-simplifiees.fr/commencer/demande-creation-fs-fca)
+   de ProConnect (Démarche-Numérique) : les deux adresses de retour du point 2, sur l'adresse de
+   production, et les algorithmes du point 3. ProConnect envoie l'identifiant et le secret de
+   production dans les cinq jours ouvrés ; posez-les dans `.env` avec
+   `PROCONNECT_DOMAIN=auth.agentconnect.gouv.fr` (`auth.agentconnect.rie.gouv.fr` sur le RIE).
 
 Un client d'intégration ne sert pas en production, ni l'inverse : chaque environnement a les siens.
 
-**À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
-compte de test ProConnect.
+**À venir** ([#4](https://github.com/wevalue-consulting/escouade/issues/4)) : le bouton officiel
+ProConnect, qui attend une décision sur l'usage de la marque dans ce dépôt public, et l'essai de bout
+en bout en intégration, qui attend un client d'intégration (« Essai en intégration », plus haut).
 
 ## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
 

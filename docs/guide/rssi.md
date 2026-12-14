@@ -3956,7 +3956,8 @@ suspendu.
   - Un id_token gardé en clair par une version d'avant se lit encore ; la connexion suivante de la
     personne le remplace par un chiffré.
   - Changer `BETTER_AUTH_SECRET` rend ces jetons illisibles. La déconnexion ProConnect part alors
-    sans `id_token_hint`, jusqu'à la connexion suivante de la personne. Le journal du serveur le dit
+    sans `id_token_hint`, jusqu'à la connexion suivante de la personne : ProConnect reconnaît alors
+    Escouade à son `client_id`, envoyé à chaque déconnexion. Le journal du serveur le dit
     (`id-token-decrypt-failed`), sans le jeton.
 - **Le secret client d'un fournisseur SSO enregistré est chiffré en base** (#345). La configuration
   d'un fournisseur SAML ou OIDC qu'un administrateur enregistre (`/api/auth/sso/register`) est gardée
