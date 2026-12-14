@@ -54,6 +54,9 @@ permissions:
 # (CLAUDE.md, « Versions »). Ce commit se reconnaît au titre que le CLAUDE.md lui donne. Le message
 # du commit ne sert qu'à ce `startsWith`, qui choisit entre deux noms de groupe : il n'est recopié
 # nulle part, ni dans le nom du groupe ni dans une commande.
+#
+# tests/ci-concurrence.test.ts évalue ce groupe et `cancel-in-progress` pour chaque événement, et
+# vérifie que le titre du journal est encore celui du CLAUDE.md.
 concurrency:
   group: >-
     ci-${{
