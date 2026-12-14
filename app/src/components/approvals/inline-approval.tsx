@@ -280,10 +280,29 @@ function MailReview({ request }: { request: ApprovalRequest }) {
     );
   const receipt = mailReceipt(request);
   const { label, detail } = mailWords(receipt?.outcome);
+  const { args } = request.action;
+  const subject =
+    (receipt?.outcome === "accepted" || receipt?.outcome === "partial") &&
+    receipt.accepted.length > 0 &&
+    args &&
+    typeof args === "object" &&
+    "subject" in args &&
+    typeof args.subject === "string" &&
+    args.subject.trim()
+      ? args.subject
+      : null;
   return (
     <div className="my-1.5 space-y-1 text-sm [overflow-wrap:anywhere]">
       <p className="font-medium">{label}</p>
       <p>{detail}</p>
+      {subject ? (
+        <p>
+          <span className="font-medium">
+            {t("Objet approuvé", "Approved subject")}
+          </span>{" "}
+          · <bdi className="whitespace-pre-wrap">{subject}</bdi>
+        </p>
+      ) : null}
       {receipt &&
       (receipt.outcome === "accepted" || receipt.outcome === "partial") ? (
         <p>

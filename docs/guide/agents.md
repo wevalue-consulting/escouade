@@ -2851,6 +2851,11 @@ Si la coupure survient **après votre confirmation**, le serveur a pu recevoir v
 Vérifiez le reçu dans le fil et, si nécessaire, auprès du service de messagerie avant toute
 nouvelle tentative.
 
+Pour retrouver un envoi accepté en tout ou en partie, ouvrez **Bilan des actions** dans
+le fil et choisissez la ligne du courriel. Le reçu privé indique l'**Objet approuvé** quand
+il est disponible. Si deux messages portent le même objet, vérifiez aussi les adresses et
+l'heure de l'envoi. Le reçu ne crée pas de copie dans le dossier des messages envoyés.
+
 **Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
 En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.
 Une acceptation ne garantit pas que le courriel est arrivé dans la boîte du destinataire.
