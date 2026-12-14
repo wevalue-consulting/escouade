@@ -706,9 +706,9 @@ feuille 2 de maquette.xlsx à partir de C700 ». Chaque valeur garde son adresse
 d'origine (`Investissement!C700 = …`). Le collègue IA sait aussi ce qu'il n'a pas lu. La feuille se
 donne par son rang (1 pour la première), comme dans les titres « Feuille 2 sur 3 ».
 
-Un classeur joint se relit dans la conversation où il a été joint, et seulement là. Le collègue IA ne
-relit que les pièces jointes de cette conversation, et seulement celles que vous pouvez ouvrir. Un
-spécialiste consulté par un chef d'équipe ne relit pas de pièce jointe.
+Le collègue IA ne relit que les pièces jointes que la conversation lui montre, et seulement celles
+que vous pouvez ouvrir. Dans un sujet, ce sont les pièces de ce sujet. Un spécialiste consulté par un
+chef d'équipe ne relit pas de pièce jointe.
 
 Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
 de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA

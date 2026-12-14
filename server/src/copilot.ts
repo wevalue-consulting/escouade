@@ -2093,6 +2093,8 @@ async function buildAgent(
         runModel === model &&
         tools.length === granted.length &&
         passing.length === 0 &&
+        // Escouade (#1316) : un outil ajouté peut cacher un outil retiré par la sélection.
+        relire.length === 0 &&
         pinned.size === 0 &&
         input.tools.length === 0 &&
         // `whole` carries the computer guidance, and this run holds no computer tool.

@@ -26,8 +26,8 @@
  *    précède le départ et comment lire la suite, et les trois connecteurs qui passent le départ ou
  *    refusent un fichier qui n'est pas un classeur ;
  *  - un classeur joint relu (#1316) : l'outil ne relit que les pièces du tour, dans son fil, et des
- *    classeurs seulement ; son refus reste enveloppé ; ni un spécialiste consulté ni une note sans
- *    outil n'en parlent ; un collègue IA intégré ou distant le reçoit.
+ *    classeurs seulement ; son refus reste enveloppé ; ni un spécialiste consulté, ni un point de
+ *    suivi, ni une note sans outil n'en parlent ; un collègue IA intégré ou distant le reçoit.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -806,6 +806,14 @@ const MUTANTS: Mutant[] = [
     file: CLASSEUR_JOINT,
     from: "    isConsultationInitiator(run.initiator) ||\n",
     to: "",
+    suites: [CLASSEUR_JOINT_SUITE],
+  },
+  {
+    name: "un point de suivi reçoit l'outil d'un classeur joint (#1316)",
+    group: "classeur joint",
+    file: CLASSEUR_JOINT,
+    from: "    isProactiveInitiator(run.initiator)\n  )\n    return [];",
+    to: "    false\n  )\n    return [];",
     suites: [CLASSEUR_JOINT_SUITE],
   },
   {

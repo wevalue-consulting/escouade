@@ -44,6 +44,7 @@ import {
   channelThreads,
   users,
 } from "../src/db/schema";
+import { proactiveInitiator } from "../src/proactive/initiator";
 import { isMarkedUntrusted } from "../src/untrusted-content";
 import { CLASSEUR_579, ligne579 } from "./fixtures/classeur-579";
 import { docx, wp } from "./fixtures/office";
@@ -502,7 +503,7 @@ describe("relire un classeur joint à partir d'une feuille et d'une cellule (#13
     expect(illisible).toContain("startSheet doit être le rang d'une feuille");
   }, 30_000);
 
-  test("ni le tour d'un spécialiste consulté, ni un tour sans pièce jointe ne reçoivent l'outil ; la note d'une pièce coupée n'y promet pas de suite", async () => {
+  test("ni le tour d'un spécialiste consulté, ni un point de suivi, ni un tour sans pièce jointe ne reçoivent l'outil ; la note d'une pièce coupée n'y promet pas de suite ; une routine, si", async () => {
     const alice = await person();
     const sujet = await subject(alice);
     const id = await joindre(
@@ -524,6 +525,29 @@ describe("relire un classeur joint à partir d'une feuille et d'une cellule (#13
     expect(piece).toContain("à la cellule E519");
     expect(piece).not.toContain("startSheet");
     expect(piece).not.toContain(READ_ATTACHED_SPREADSHEET);
+
+    // Un point de suivi ne fait que lire ce que la personne a ouvert : pas d'outil, pas de suite promise.
+    const suivi = await tour(
+      loadActorAttachment(database, alice),
+      sujet.threadId,
+      [portant("m1", id, "maquette-579.xlsx")],
+      proactiveInitiator(`run-${randomUUID()}`),
+    );
+    expect(suivi.outils.map((tool) => tool.name)).not.toContain(
+      READ_ATTACHED_SPREADSHEET,
+    );
+    expect(partie(suivi.messages, 0)).not.toContain(READ_ATTACHED_SPREADSHEET);
+
+    // Une routine de la personne, elle, le reçoit : l'exclusion ne vise que les deux tours d'avant.
+    const routine = await tour(
+      loadActorAttachment(database, alice),
+      sujet.threadId,
+      [portant("m1", id, "maquette-579.xlsx")],
+      { kind: "routine", id: `routine-${randomUUID()}` },
+    );
+    expect(routine.outils.map((tool) => tool.name)).toContain(
+      READ_ATTACHED_SPREADSHEET,
+    );
 
     const sansPiece = await tour(
       loadActorAttachment(database, alice),

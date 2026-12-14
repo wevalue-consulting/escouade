@@ -2091,6 +2091,13 @@ qui lui est propre :
       tient (un relais), l'outil ne relit que l'historique qu'on lui a remis. Ni un spécialiste
       consulté ni un point de suivi ne le reçoivent. Un collègue IA distant le reçoit avec ses
       outils accordés, et son appel est exécuté par le serveur.
+    - **Ce qui change pour un collègue IA distant.** Il recevait déjà les 120 000 premiers caractères
+      de chaque classeur joint de sa conversation ; il peut maintenant en lire la suite, lecture
+      après lecture. Aucune autre pièce ne lui est ouverte : l'outil ne relit que celles que les
+      messages du tour nomment, et que la remise des pièces lui donnait déjà.
+    - L'outil est offert dès qu'un message nomme une pièce jointe, même une image ou un PDF ; il
+      refuse ensuite tout fichier qui n'est pas un classeur. Chaque appel relance le lecteur, borné
+      comme celui d'un connecteur (8 Mo, 20 s, 512 Mo, une lecture à la fois par personne).
     - Un fichier qui n'est pas un classeur Excel ou OpenDocument (son type rangé à l'envoi, lu dans
       son contenu) est refusé sans être relu. Le résultat est dans l'enveloppe des contenus non
       fiables, la note de coupe après elle ; un refus, qui cite le nom du fichier choisi par un
