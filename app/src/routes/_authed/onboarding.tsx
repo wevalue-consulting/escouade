@@ -206,6 +206,9 @@ function RouteComponent() {
    */
   const pin = useMutation(setColleaguePinnedMutationOptions(queryClient));
   const finish = async (agentId?: string, kept: readonly string[] = []) => {
+    // Une épingle en échec, puis « Passer » : son message ne doit pas rester, ni masquer celui de la
+    // fin de l'accueil.
+    pin.reset();
     // L'un après l'autre : trois au plus, et l'erreur affichée est celle qui a arrêté.
     for (const id of kept) await pin.mutateAsync({ agentId: id, pinned: true });
     await complete.mutateAsync(undefined);

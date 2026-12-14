@@ -1165,6 +1165,61 @@ test("a pin that fails says so, stays, does not finish, and can be pressed again
   ]);
 });
 
+test("a ticked Bot stays in the group when the list is folded again", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  // `archives` n'est pas dans la liste courte : on déplie, on coche, on replie.
+  expect(within(group).queryByLabelText("archives")).toBeNull();
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: "Show all 7 Bots" }));
+  await user.click(within(group).getByLabelText("archives"));
+  await user.click(view.getByRole("button", { name: "Show fewer Bots" }));
+  const archives = within(group).getByLabelText("archives") as HTMLInputElement;
+  expect(archives.checked).toBe(true);
+  // Les autres collègues hors de la liste courte, eux, sont repliés.
+  expect(within(group).queryByLabelText("records")).toBeNull();
+});
+
+test("a pin that fails, then Skip: the pin's alert goes, and a failed finish says its own words", async () => {
+  accueil = SEPT;
+  pinFail = true;
+  completeFail = true;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  await view.findByText(
+    "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+  );
+
+  fireEvent.click(await skipButton(view));
+  expect(
+    (
+      await view.findByText("Couldn't finish setting up. Try again.")
+    ).getAttribute("role"),
+  ).toBe("alert");
+  expect(
+    view.queryByText(
+      "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+    ),
+  ).toBeNull();
+  expect(completed).toBe(false);
+  expect(pins).toEqual([]);
+
+  // La fin réussit ensuite : aucune alerte périmée ne reste.
+  completeFail = false;
+  fireEvent.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
 test("with a single Bot there is nothing to keep, and no group", async () => {
   accueil = { ...ACCUEIL, collegues: ACCUEIL.collegues.slice(0, 1) };
   const view = open("/onboarding?step=colleagues");

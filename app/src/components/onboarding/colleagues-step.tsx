@@ -174,8 +174,9 @@ export function useColleaguesStep({
  * l'étiquette du bouton radio qui choisit à qui écrire, et une case à l'intérieur d'une étiquette
  * en brouillerait le sens. `fieldset` et `legend` nomment le groupe ; la limite est dite dans
  * l'aide, liée par `aria-describedby`, et les cases restantes se désactivent une fois la limite
- * atteinte (Modern Web Guidance, « forms »). Rien n'est coché d'avance, et rien n'est épinglé avant
- * le bouton de l'étape : « Passer » n'épingle rien.
+ * atteinte (Modern Web Guidance, « forms »). Chaque ligne offre une cible d'au moins 44 px de haut,
+ * et une case désactivée se voit : opacité réduite et curseur interdit (guide « checkbox »). Rien
+ * n'est coché d'avance, et rien n'est épinglé avant le bouton de l'étape : « Passer » n'épingle rien.
  */
 function KeepInSidebar({
   collegues,
@@ -205,12 +206,12 @@ function KeepInSidebar({
           `${KEPT_MAX} Bots at most. They stay at the top of your sidebar with their topics; you can unpin them at any time.`,
         )}
       </p>
-      <ul className="mt-2 flex flex-col gap-1">
+      <ul className="mt-2 flex flex-col">
         {collegues.map((collegue) => {
           const checked = kept.includes(collegue.id);
           return (
             <li key={collegue.id}>
-              <label className="flex items-center gap-2 text-sm has-enabled:cursor-pointer">
+              <label className="flex min-h-11 items-center gap-2 text-sm has-enabled:cursor-pointer has-disabled:cursor-not-allowed has-disabled:opacity-60">
                 <input
                   type="checkbox"
                   className="size-4 shrink-0 accent-primary"
