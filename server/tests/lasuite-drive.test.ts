@@ -1320,7 +1320,7 @@ describe("déposer un fichier", () => {
 
   test("uploadFileName : extensions de texte seulement, barres remplacées, contrôles retirés", () => {
     expect(uploadFileName("a/b\\c.MD")).toBe("a-b-c.MD");
-    expect(uploadFileName("note\u0000�.txt")).toBe("note .txt");
+    expect(uploadFileName("note\u0000‮.txt")).toBe("note .txt");
     expect(uploadFileName("tableau.csv")).toBe("tableau.csv");
     for (const bad of ["x.pdf", "x.docx", "x.html", "x", "", 42, ".txt"]) {
       expect(uploadFileName(bad)).toBeNull();
@@ -1343,12 +1343,12 @@ describe("déposer un fichier", () => {
     // Le piège est armé : un remplissage hangul fait un nom qui s'affiche « rapport.md », et une
     // suite de sélecteurs de variante y porte un message.
     const cache = cacheDans(0xe0100, "budget 2027");
-    expect(avant("rapport�.md")).toBe("rapport�.md");
+    expect(avant("rapportㅤ.md")).toBe("rapportㅤ.md");
     expect(avant(`notes${cache}.md`)).toBe(`notes${cache}.md`);
-    expect(uploadFileName("rapport�.md")).toBe("rapport.md");
+    expect(uploadFileName("rapportㅤ.md")).toBe("rapport.md");
     expect(uploadFileName(`notes${cache}.md`)).toBe("notes.md");
     expect(uploadFileName("note͏ᅟ᠋.txt")).toBe("note.txt");
-    expect(uploadFileName("�.md")).toBeNull();
+    expect(uploadFileName("ㅤ.md")).toBeNull();
     // Sur tout Unicode, seuls les ignorables par défaut qui ne sont pas des caractères de format
     // changent : ceux que la règle d'avant gardait.
     expect(
