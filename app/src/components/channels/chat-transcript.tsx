@@ -169,6 +169,7 @@ import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
+  type PieceAComparer,
   RelireTranscription,
   type TranscriptionJointe,
   TranscriptionsDuFil,
@@ -214,7 +215,11 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
-import { type Source, sourceDeTranscription } from "./transcription";
+import {
+  referenceLocale,
+  type Source,
+  sourceDeTranscription,
+} from "./transcription";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -1557,7 +1562,10 @@ const SignalerTranscription = createContext<
   ((id: string, piece: TranscriptionJointe) => () => void) | null
 >(null);
 
-function useTranscriptions(items: readonly TranscriptItem[]) {
+function useTranscriptions(
+  items: readonly TranscriptItem[],
+  premiereLigne: number,
+) {
   const [pieces, changer] = useState(
     () => new Map<string, TranscriptionJointe>(),
   );
@@ -1575,17 +1583,34 @@ function useTranscriptions(items: readonly TranscriptItem[]) {
   // #1052. Contrairement au raccourci sous la réponse, une comparaison
   // laisse choisir parmi les pièces déjà envoyées dans ce fil. Chaque carte
   // ne voit que les pièces antérieures, y compris après un rechargement.
-  const avant = new Map<TranscriptItem, readonly TranscriptionJointe[]>();
-  const presentes = new Map<string, TranscriptionJointe>();
-  let liste: readonly TranscriptionJointe[] | undefined;
+  const avant = new Map<TranscriptItem, readonly PieceAComparer[]>();
+  const presentes = new Map<string, PieceAComparer>();
+  let liste: readonly PieceAComparer[] | undefined;
   let piece: TranscriptionJointe | undefined;
   let demande: string | undefined;
-  if (!pieces.size) return { signaler, reponses, avant };
-  for (const item of items) {
+  if (!pieces.size && !premiereLigne) return { signaler, reponses, avant };
+  for (const [index, item] of items.entries()) {
     if (item.kind === "attachments") {
       demande = turnOf(item);
       piece = undefined;
       for (const fichier of item.attachments) {
+        // #1301. Une pièce antérieure à la première ligne dessinée n'a
+        // pas de tuile. Proposer son nom aux validations suivantes, sans
+        // requête ni raccourci sous la réponse avant vérification.
+        if (index < premiereLigne) {
+          const { attachmentId: id, filename, modality, url } = fichier;
+          if (
+            modality === "document" &&
+            filename &&
+            transcriptMimeType("", filename) &&
+            referenceLocale(id, url) &&
+            !presentes.has(id)
+          ) {
+            presentes.set(id, { source: { id }, nom: filename });
+            liste = undefined;
+          }
+          continue;
+        }
         const jointe = pieces.get(fichier.id);
         if (
           !jointe ||
@@ -1600,6 +1625,7 @@ function useTranscriptions(items: readonly TranscriptItem[]) {
         }
       }
     } else if (
+      index >= premiereLigne &&
       (item.kind === "tools" || item.kind === "tool") &&
       presentes.size
     ) {
@@ -3005,7 +3031,6 @@ export function ChatTranscript({
   );
   /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
   const answers = answersToCopy(items);
-  const transcriptions = useTranscriptions(items);
   const workbook = useWorkbookWarning(items, turnStart, messages);
   /*
    * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
@@ -3085,6 +3110,7 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+  const transcriptions = useTranscriptions(items, pagesFrom);
 
   /*
    * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
@@ -3353,8 +3379,8 @@ export function ChatTranscript({
     );
   }
 
-  // #1052. Une pièce hors page n'a pas encore eu de HEAD. Son nom
-  // peut situer le bilan, jamais ouvrir la pièce ou permettre la comparaison.
+  // #1052. Le nom d'une pièce hors page peut situer le bilan. Seul
+  // un HEAD à la demande permettra ensuite de lire la pièce choisie.
   const bilan: { step: ToolGroup["steps"][number]; index: number }[] = [];
   let dernier = -1;
   if (threadId) {

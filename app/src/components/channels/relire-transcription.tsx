@@ -5,6 +5,7 @@ import { IconFile } from "@tabler/icons-react";
 import {
   createContext,
   type Ref,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -32,17 +33,25 @@ import {
   rechercherPassages,
   repere,
   type Source,
+  verifierTranscription,
 } from "./transcription";
 
 type Recherche = { citation: string; debut: string; page: number };
 const parPage = 8;
 
+type SourceAComparer = Source | { id: string; type?: never; taille?: never };
+type SourceALire =
+  | Source
+  | ((signal: AbortSignal) => Promise<Source | undefined>);
+
 async function relire(
-  source: Source,
+  piece: SourceALire,
   recherche: Recherche,
   signal: AbortSignal,
   numero?: number,
 ) {
+  const source = typeof piece === "function" ? await piece(signal) : piece;
+  if (!source || signal.aborted) return { erreur: "indisponible" } as const;
   const contenu = await lireTranscription(source, signal);
   if (contenu.erreur) return contenu;
   const { passages, incomplet, limiteModele } = passagesDuFichier(
@@ -182,7 +191,7 @@ function Resultats({
   recherche,
   changerPage,
 }: {
-  source: Source;
+  source: SourceALire;
   recherche: Recherche;
   changerPage: (page: number) => void;
 }) {
@@ -407,12 +416,25 @@ export function RechercheTranscription({
   citationInitiale = "",
   champ,
 }: {
-  source: Source;
+  source: SourceAComparer;
   champ?: Ref<HTMLInputElement>;
   debutInitial?: string;
   citationInitiale?: string;
 }) {
   const id = useId();
+  // Hors page, la tuile n'a pas vérifié ce document. Garder ses en-têtes
+  // pour cette ouverture uniquement. Chaque recherche relit le texte.
+  const pieceId = source.id;
+  const verifiee = useRef<Source | undefined>(undefined);
+  const obtenir = useCallback(
+    async (signal: AbortSignal) => {
+      if (verifiee.current?.id === pieceId) return verifiee.current;
+      const piece = await verifierTranscription(pieceId, signal);
+      if (!signal.aborted) verifiee.current = piece;
+      return piece;
+    },
+    [pieceId],
+  );
   const bouton = useRef<HTMLButtonElement>(null);
   const [citation, saisir] = useState(citationInitiale);
   const [debut, placer] = useState(debutInitial);
@@ -501,7 +523,7 @@ export function RechercheTranscription({
         recherche.debut === debut.trim() && (
           <Resultats
             key={`${source.id}:${source.type}:${source.taille}:${lecture}`}
-            source={source}
+            source={source.type ? source : obtenir}
             recherche={recherche}
             changerPage={(page) => {
               bouton.current?.focus();
@@ -515,8 +537,9 @@ export function RechercheTranscription({
 }
 
 export type TranscriptionJointe = { source: Source; nom: string };
+export type PieceAComparer = { source: SourceAComparer; nom: string };
 export const TranscriptionsDuFil = createContext<
-  readonly TranscriptionJointe[] | undefined
+  readonly PieceAComparer[] | undefined
 >(undefined);
 
 type Lignes = readonly { label: string; value: string }[];
@@ -541,7 +564,7 @@ export function RelireTranscription({
   nom,
   reponse,
   diffusion,
-}: TranscriptionJointe & {
+}: PieceAComparer & {
   diffusion?:
     | { adresses: Lignes; envoi?: Lignes }
     | { document: Lignes }
