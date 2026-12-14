@@ -44,6 +44,7 @@ variable que l'exploitant écrit lui-même, et une variable vide compte comme ab
 | Voix en direct au protocole OpenAI | `VOICE_PROVIDER=openai-realtime` avec `VOICE_BASE_URL`, obligatoire |
 | Recherche web par le SearXNG du déploiement | `SEARXNG_URL`, l'adresse interne de l'instance ; seule la requête part, et SearXNG la transmet aux moteurs de son `settings.yml` |
 | Recherche web (Parallel, Exa, Firecrawl) | `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie) ; un connecteur déjà en base dont le fournisseur n'est pas nommé est refusé à l'appel |
+| Données ouvertes de l'État par le serveur MCP de data.gouv.fr | `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes` (ouverte dans le profil souverain), puis un administrateur ajoute l'application ; les mots de recherche et les identifiants partent vers le serveur de l'équipe de data.gouv.fr, qui les journalise. Un connecteur déjà en base est refusé à l'appel tant que la source n'est pas nommée |
 | Courtiers (Composio, Arcade) | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` |
 | Notifications mobiles (Expo) | `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` |
 | Microsoft 365 (Entra, Graph, SharePoint) | `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), puis l'inscription Entra posée par un administrateur ; sans annuaire nommé, ni consentement ni jeton ne partent, et `common` est refusé |
