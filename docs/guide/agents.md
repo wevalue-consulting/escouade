@@ -2398,7 +2398,8 @@ recharger la page.
 n'en avez pas (voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui
 n'est pas le sujet en cours se retrouve par le point de **Sujets**, dans l'en-tête.
 
-**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. Une ligne
+**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. La section
+**Épinglés** de l'écran **Collègues IA** suit le même ordre que la barre (#1055). Une ligne
 est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, ou si vous aviez épinglé
 l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne, ou
 **Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
