@@ -4787,9 +4787,14 @@ Ce qu'il faut savoir :
 - **Pour un essai**, `DONNEES_OUVERTES_ENVIRONNEMENT=demo` fait appeler les hôtes d'essai de l'équipe
   de data.gouv.fr (`demo.data.gouv.fr` et `tabular-api.preprod.data.gouv.fr`), qui n'ont pas les mêmes
   données. Toute autre valeur, ou rien : la production.
-- **Ce qui manque encore** : la partie structurée du résultat et la mention « Lu à la source » à
-  l'écran (#874), la compétence de citation et la proposition de départ du paquet (#875), la lecture
-  des fichiers hors tableau, PDF, JSON ou ZIP (#877), l'appel des API ouvertes de l'État (#876).
+- **La mention « Lu à la source »**, sur la page d'une conversation, marque chaque lien de la réponse
+  vers un jeu ou une API que l'application a rendu dans ce fil (#874). Escouade la pose en comparant
+  l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
+  l'application ; le modèle ne la pose pas. Rien de plus ne sort : elle se calcule dans le navigateur,
+  à partir de ce que le fil contient déjà.
+- **Ce qui manque encore** : la compétence de citation et la proposition de départ du paquet (#875),
+  la lecture des fichiers hors tableau, PDF, JSON ou ZIP (#877), l'appel des API ouvertes de l'État
+  (#876).
 
 ### Le serveur MCP de data.gouv.fr
 

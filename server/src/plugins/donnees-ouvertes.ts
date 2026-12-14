@@ -19,13 +19,19 @@
  * CE QUE LIT LE MODÈLE. Un texte court, pensé pour la citation, pas le JSON de data.gouv.fr. Il se
  * termine par sa référence : « Source : « Titre du jeu », Producteur, licence, mis à jour le … —
  * lien ». Le titre, le producteur, la licence et la date viennent de la fiche, jamais du modèle ; la
- * date est celle du fichier lu, ou du jeu quand aucun fichier n'est lu. Les descriptions et les
+ * date est celle du fichier lu, ou du jeu quand aucun fichier n'est lu. Une dernière ligne suit, la
+ * partie structurée (`@openbot/shared/sources-lues`) : chaque jeu ou API rendu, que l'écran compare
+ * aux liens de la réponse pour poser la mention « Lu à la source ». Les descriptions et les
  * cellules sont écrites par des producteurs, parfois par n'importe quel compte : du contenu
  * extérieur, que `vendorAnswer` (`./tools.ts`) enveloppe comme tel et coupe à 20 000 caractères.
  *
  * LE REGISTRE. Chaque appel y laisse ses identifiants (`identifiers`) : jeux, fichier, nombre de
  * lignes rendues. Jamais les mots de recherche ni les filtres, jamais le contenu rendu.
  */
+import {
+  ligneDesSourcesLues,
+  type SourceLue,
+} from "@openbot/shared/sources-lues";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText } from "../documents/pdf-text";
 import { avecArret } from "./arret-des-appels";
@@ -550,6 +556,22 @@ export function reference(
   return `Source : ${quoi}, ${jeu.producteur}, ${jeu.licence}${quand} — ${jeu.lien}`;
 }
 
+/** Ce que la partie structurée dit d'un jeu : les mêmes champs que sa référence (§4). */
+export function sourceDuJeu(
+  jeu: FicheJeu,
+  fichier?: { titre?: string; miseAJour?: string },
+): SourceLue {
+  const date = fichier ? fichier.miseAJour : jeu.miseAJour;
+  return {
+    lien: jeu.lien,
+    titre: jeu.titre,
+    producteur: jeu.producteur,
+    licence: jeu.licence,
+    ...(date ? { date } : {}),
+    ...(fichier?.titre ? { fichier: fichier.titre } : {}),
+  };
+}
+
 /** Ce qu'il faut savoir d'un fichier pour l'interroger et le citer. */
 type Fichier = {
   rid: string;
@@ -667,14 +689,20 @@ function pasUnTableau(f: Fichier): McpCallResult {
   );
 }
 
-/** Coupe un texte rendu sous le plafond de ce que lit le modèle, en gardant sa référence. */
+/**
+ * Coupe un texte rendu sous le plafond de ce que lit le modèle, en gardant sa référence, puis sa
+ * partie structurée, toujours en dernière ligne : l'écran ne la lit que là
+ * (`sourcesLuesDuResultat`).
+ */
 function rendu(
   corps: string[],
   source: string,
   identifiers: McpCallResult["identifiers"],
+  sources: readonly SourceLue[] = [],
   coupe = false,
 ): McpCallResult {
-  const fin = `\n\n${source}`;
+  const structuree = ligneDesSourcesLues(sources);
+  const fin = `\n\n${source}${structuree ? `\n${structuree}` : ""}`;
   let texte = corps.join("\n");
   let tronque = coupe;
   const place = MAX_RESULT_CHARS - fin.length - 40;
@@ -753,11 +781,13 @@ async function chercherJeux(
   const corps = objet(lu.corps);
   const total = corps.total;
   const jeux: string[] = [];
+  const sources: SourceLue[] = [];
   const lignes: string[] = [];
   for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
     const fiche = ficheDuJeu(brut, hotes);
     if (!fiche) continue;
     jeux.push(fiche.id);
+    sources.push(sourceDuJeu(fiche));
     const nbFichiers = objet(objet(brut).resources).total;
     lignes.push(
       `${jeux.length}. « ${fiche.titre} » — ${fiche.producteur} ; ${fiche.licence} ; ${fiche.miseAJour ? `mis à jour le ${fiche.miseAJour}` : "date non précisée"} ; ${typeof nbFichiers === "number" ? `${nbFichiers} fichier${nbFichiers > 1 ? "s" : ""}` : "fichiers non comptés"} ; identifiant ${fiche.id} ; ${fiche.lien}`,
@@ -777,6 +807,7 @@ async function chercherJeux(
     [tete, ...lignes],
     `Source : catalogue de data.gouv.fr, ${hotes.site}`,
     { datasets: jeux },
+    sources,
   );
 }
 
@@ -866,7 +897,9 @@ async function lireJeu(
       `- « ${ligne(r.title, 200) ?? "sans titre"} » : ${morceaux.join(" ; ")}`,
     );
   }
-  return rendu(lignes, reference(jeu), { dataset: jeu.id, resources: rids });
+  return rendu(lignes, reference(jeu), { dataset: jeu.id, resources: rids }, [
+    sourceDuJeu(jeu),
+  ]);
 }
 
 const BADGES: Readonly<Record<string, string>> = Object.freeze({
@@ -966,12 +999,20 @@ async function chercherApi(
   if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
   const ids: string[] = [];
+  const sources: SourceLue[] = [];
   const lignes: string[] = [];
   for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
     const a = objet(brut);
     const id = idSur(a.id, ID_JEU);
     if (!id) continue;
     ids.push(id);
+    const lienApi = `${hotes.site}/dataservices/${idSur(a.slug, SLUG) ?? id}`;
+    const titreApi = ligne(a.title, 200) ?? "API sans titre";
+    sources.push({
+      lien: lienApi,
+      titre: titreApi,
+      producteur: producteurDe(a),
+    });
     const acces =
       typeof a.access_type === "string" && Object.hasOwn(ACCES, a.access_type)
         ? a.access_type
@@ -989,9 +1030,9 @@ async function chercherApi(
       doc ? `documentation : ${doc}` : undefined,
       debit ? `limite : ${debit}` : undefined,
       `identifiant ${id}`,
-      `${hotes.site}/dataservices/${idSur(a.slug, SLUG) ?? id}`,
+      lienApi,
     ].filter(Boolean);
-    let ligneApi = `${ids.length}. « ${ligne(a.title, 200) ?? "API sans titre"} » — ${morceaux.join(" ; ")}`;
+    let ligneApi = `${ids.length}. « ${titreApi} » — ${morceaux.join(" ; ")}`;
     if (acces === "restricted") {
       const demande = adresseAffichee(a.authorization_request_url);
       ligneApi += `. Escouade ne l'appelle pas : elle demande une habilitation${demande ? `, à demander sur ${demande}` : ""}.`;
@@ -1006,6 +1047,7 @@ async function chercherApi(
     [tete, ...lignes],
     `Source : catalogue des API de data.gouv.fr, ${hotes.site}/dataservices`,
     { apis: ids },
+    sources,
   );
 }
 
@@ -1232,6 +1274,7 @@ async function lireTableau(
     morceaux,
     reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour }),
     identifiers,
+    [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })],
   );
 }
 
@@ -1289,6 +1332,7 @@ async function decrireTableau(
       dataset: f.jeu.id,
       resource: rid,
     },
+    [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })],
   );
 }
 
@@ -1390,6 +1434,7 @@ async function compterTableau(
       : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
+  const lue = [sourceDuJeu(f.jeu, { titre: f.titre, miseAJour: f.miseAJour })];
   const quoi = `${NOMS_DES_CALCULS[calcul]}${cible && calcul !== "count" ? ` de « ${ligne(cible, 120)} »` : ""}${groupe ? ` par « ${ligne(groupe, 120)} »` : ""}${lus.length ? ", après les filtres" : ""}`;
 
   // Compter sans groupe : le total que l'API rend avec une seule ligne.
@@ -1405,6 +1450,7 @@ async function compterTableau(
       [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
       source,
       { dataset: f.jeu.id, resource: rid, rows: "1" },
+      lue,
     );
   }
 
@@ -1532,6 +1578,7 @@ async function compterTableau(
       ],
       source,
       identifiers,
+      lue,
     );
   }
   const montres = resultats.slice(0, LIGNES_PAR_PAGE);
@@ -1549,6 +1596,7 @@ async function compterTableau(
     ],
     source,
     identifiers,
+    lue,
   );
 }
 

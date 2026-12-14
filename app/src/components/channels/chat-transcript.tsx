@@ -21,6 +21,10 @@ import {
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
+  OUTILS_DONNEES_OUVERTES_PREFIXE,
+  sansLigneDesSources,
+} from "@openbot/shared/sources-lues";
+import {
   readSpreadsheetCut,
   SPREADSHEET_CUT_HEADER,
   type SpreadsheetCut,
@@ -149,6 +153,11 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import {
+  replyMarkdownComponents,
+  SourcesLuesContext,
+  sourcesDesAppels,
+} from "@/lib/sources-lues";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
@@ -1213,7 +1222,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 <div ref={resultRef}>
                   <Streamdown
                     className="conversation-reply"
-                    components={markdownComponents}
+                    // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
+                    components={replyMarkdownComponents}
                     mode={mode}
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
@@ -2627,7 +2637,10 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {forDisplay(shown)}
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. */}
+          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+            ? sansLigneDesSources(forDisplay(shown))
+            : forDisplay(shown)}
         </Streamdown>
       ) : null}
     </ToolLine>
@@ -2977,6 +2990,28 @@ const EarlierItem = memo(function EarlierItem({
   }
 });
 
+/**
+ * Ce que les lignes et les réponses du fil lisent de tout le fil : les dossiers nommés par ses étapes,
+ * et (#874) les sources que l'application « Données ouvertes » y a rendues.
+ */
+function ContextesDuFil({
+  folders,
+  lues,
+  children,
+}: {
+  folders: FolderNames;
+  lues: ReturnType<typeof sourcesDesAppels>;
+  children: React.ReactNode;
+}) {
+  return (
+    <FolderNamesContext.Provider value={folders}>
+      <SourcesLuesContext.Provider value={lues}>
+        {children}
+      </SourcesLuesContext.Provider>
+    </FolderNamesContext.Provider>
+  );
+}
+
 export function ChatTranscript({
   bilanRef,
   threadId,
@@ -3047,6 +3082,30 @@ export function ChatTranscript({
   if (namedKey !== foldersRef.current.key)
     foldersRef.current = { key: namedKey, names: named };
   const folders = foldersRef.current.names;
+  /*
+   * #874 : ce que l'application « Données ouvertes » a rendu dans ce fil, pour la mention « Lu à la
+   * source » des réponses. La même carte tant que les sources sont les mêmes, pour la raison des
+   * dossiers ci-dessus.
+   */
+  const sourcesRef = useRef<{
+    key: string;
+    lues: ReturnType<typeof sourcesDesAppels>;
+  }>({ key: "", lues: new Map() });
+  const lues = sourcesDesAppels(
+    visible.flatMap((item) =>
+      item.kind === "tool"
+        ? [
+            {
+              nom: item.toolCall.function.name,
+              ...(item.result === undefined ? {} : { resultat: item.result }),
+            },
+          ]
+        : [],
+    ),
+  );
+  const luesKey = JSON.stringify([...lues]);
+  if (luesKey !== sourcesRef.current.key)
+    sourcesRef.current = { key: luesKey, lues };
 
   /*
    * ONLY WHILE THERE IS NOTHING ELSE TO LOOK AT. Once a reply starts streaming, or a tool line
@@ -3690,7 +3749,7 @@ export function ChatTranscript({
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}
-      <FolderNamesContext.Provider value={folders}>
+      <ContextesDuFil folders={folders} lues={sourcesRef.current.lues}>
         <LateRenderersContext.Provider value={renderersVersion}>
           {/*
            * Escouade (#530, point 1) : le message envoyé monte en haut de la zone visible, et la
@@ -3878,7 +3937,7 @@ export function ChatTranscript({
             </MessageScroller>
           </MessageScrollerProvider>
         </LateRenderersContext.Provider>
-      </FolderNamesContext.Provider>
+      </ContextesDuFil>
     </ArrivalsLive>
   );
 }

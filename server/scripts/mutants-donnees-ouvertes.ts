@@ -15,6 +15,10 @@
  * groupe et non ses valeurs non vides, ne laisse pas rejouer un 429, et cherche chez les producteurs
  * « service public » par défaut.
  *
+ * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
+ * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
+ * l'application intégrée, et seulement pour un lien sur un site de l'application.
+ *
  *   bun server/scripts/mutants-donnees-ouvertes.ts         # depuis la racine
  *   bun server/scripts/mutants-donnees-ouvertes.ts 2 3     # seulement ces numéros
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-donnees-ouvertes.ts   # avec l'intégration
@@ -32,11 +36,15 @@ const UNIT = "server/tests/donnees-ouvertes-serveur-mcp.test.ts";
 const LIGNES = "server/tests/donnees-ouvertes-serveur-mcp.integration.test.ts";
 const RECHERCHE = "server/tests/web-research-closed.test.ts";
 const APPLICATION = "server/tests/donnees-ouvertes.test.ts";
+const PARTIE_STRUCTUREE = "shared/sources-lues.test.ts";
+const ECRAN = "app/tests/lu-a-la-source.test.tsx";
 
 // Les fichiers mutés.
 const CATALOGUE = "server/src/plugins/catalogue.ts";
 const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
 const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
+const SOURCES_LUES = "shared/sources-lues.ts";
+const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
 
 const MUTANTS: Mutant[] = [
   {
@@ -160,6 +168,38 @@ const MUTANTS: Mutant[] = [
     from: "    ...(lu.statut === 429 ? { definitive: true as const } : {}),\n",
     to: "",
     suites: [APPLICATION],
+  },
+  {
+    name: "la ligne des sources est lue où qu'elle soit, contrefaite par une description comprise",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: '  if (!fin.endsWith(FERMETURE)) return [];\n  const contenu = fin.slice(0, -FERMETURE.length);\n  const debutDeLigne = contenu.lastIndexOf("\\n") + 1;\n  const derniere = contenu.slice(debutDeLigne);\n',
+    to: '  const debutDeLigne = Math.max(fin.indexOf(MARQUE_SOURCES_LUES), 0);\n  const derniere = fin.slice(debutDeLigne).split("\\n")[0] ?? "";\n',
+    suites: [PARTIE_STRUCTUREE, APPLICATION],
+  },
+  {
+    name: "un outil d'un autre serveur, du même nom, donne la mention",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: "    if (!nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)) continue;\n",
+    to: "",
+    suites: [PARTIE_STRUCTUREE, APPLICATION, ECRAN],
+  },
+  {
+    name: "un lien hors des sites de l'application peut porter la mention",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: "    if (!SITES_DONNEES_OUVERTES.includes(new URL(lien).origin)) continue;\n",
+    to: "",
+    suites: [PARTIE_STRUCTUREE],
+  },
+  {
+    name: "la page d'une conversation rend la réponse sans la mention",
+    group: "mention",
+    file: TRANSCRIPT,
+    from: "                    components={replyMarkdownComponents}\n",
+    to: "                    components={markdownComponents}\n",
+    suites: [ECRAN],
   },
 ];
 

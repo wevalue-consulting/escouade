@@ -2758,6 +2758,14 @@ les plus peuplées de Bretagne, avec la source. »
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
   data.gouv.fr. Ouvrez-le pour vérifier un chiffre avant de le reprendre dans une note.
+- **« Lu à la source ».** Dans la réponse, un lien vers un jeu ou une API que l'application a rendu
+  dans cette conversation porte la mention **Lu à la source**. Escouade la pose, pas le collègue IA.
+  Au survol ou au clavier, elle affiche le jeu tel que sa fiche le nomme : titre, fichier lu,
+  producteur, licence et date. Un lien sans mention n'a pas été rendu par l'application dans cette
+  conversation : il a pu être écrit de mémoire, ou vient d'un autre sujet. Vérifiez-le avant de vous
+  en servir. La mention ne compare que l'adresse du lien : si la phrase cite le jeu A avec le lien du
+  jeu B, le lien porte la mention, et le détail nomme B. Elle n'apparaît que sur la page de la
+  conversation, pas dans une conversation de groupe ni dans Slack ou Teams.
 
 Ce qu'il faut savoir :
 
