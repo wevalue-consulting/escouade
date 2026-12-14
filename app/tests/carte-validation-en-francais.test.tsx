@@ -7,7 +7,11 @@ import {
   DECLINED_BY_PERSON,
   notDoneOnRecheck,
 } from "@openbot/shared/approval-outcomes";
-import { DEPOT_A_VERIFIER, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+} from "@openbot/shared/lasuite-drive";
 import {
   INVITATION_REASON,
   MICROSOFT_EVENT,
@@ -1253,6 +1257,40 @@ test("#1244, le message exact d'erreur du dépôt ouvre le conseil, pas le conte
   );
   expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(1);
   expect(view.getByText("Bloqué : Déposer un fichier")).toBeTruthy();
+  expect(view.getByText("Créer un document")).toBeTruthy();
+});
+
+test("#1246, une confirmation qui nomme un autre fichier reste un dépôt à vérifier, sans lien", async () => {
+  const name = "mcp__lasuite-drive__upload_file";
+  const erreur =
+    "The vendor reported an error:\n" +
+    enveloppe(DEPOT_CONTREDIT).replaceAll(
+      "connector result",
+      "connector error",
+    );
+  const view = draw(
+    <>
+      <ServerToolLine name={name} result={DEPOT_CONTREDIT} />
+      <ServerToolLine name={name} result={erreur} />
+      <ServerToolLine name={name} result={enveloppe(DEPOT_CONTREDIT)} />
+      <ServerToolLine name={name} result={`${erreur} autre contenu`} />
+      <ServerToolLine
+        name="mcp__lasuite-docs__create_document"
+        result={DEPOT_CONTREDIT}
+      />
+    </>,
+  );
+  const lignes = view.getAllByText("Dépôt à vérifier");
+  expect(lignes).toHaveLength(2);
+  const user = userEvent.setup({ document });
+  for (const ligne of lignes) {
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.open).toBe(true);
+    expect(volet.textContent).toContain(DEPOT_CONTREDIT);
+    expect(volet.textContent).not.toContain(DEPOT_A_VERIFIER);
+    expect(volet.querySelectorAll("a")).toHaveLength(0);
+  }
   expect(view.getByText("Créer un document")).toBeTruthy();
 });
 

@@ -7,7 +7,7 @@ import {
   MAX_PDF_BYTES,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
-import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
+import { DEPOT_CONTREDIT, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -198,6 +198,7 @@ const bruno = () => ({
 });
 
 beforeEach(() => {
+  fake.answerUploadWith(undefined);
   fake.setSearchOpen(true);
   fake.setIndexedSearch(false);
   fake.setContentByToken(true);
@@ -919,6 +920,93 @@ describe("déposer un fichier", () => {
       owner: "alice",
     });
     expect(fake.items.get(id)?.uploadState).toBe("ready");
+  });
+
+  test("une confirmation sans identifiant reste un succès, avec la référence réservée (#1246)", async () => {
+    fake.answerUploadWith(({ id: _id, ...rest }) => rest);
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "sans-id.md", content: "Relevé." },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const id = result.identifiers?.fileId as string;
+    expect(fake.items.get(id)?.title).toBe("sans-id.md");
+    expect(result.text).toContain(`/explorer/items/files/${id}/`);
+    expect(result.text).toContain(`fileId: ${id}`);
+  });
+
+  for (const [cas, autre] of [
+    ["un autre fichier", "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb"],
+    ["un identifiant illisible", 42],
+    ["un identifiant vide", ""],
+  ] as const) {
+    test(`une confirmation qui nomme ${cas} : dépôt à vérifier, référence réservée gardée, rien de redéposé (#1246)`, async () => {
+      fake.answerUploadWith((summary) => ({
+        ...summary,
+        id: autre,
+        title: "Autre fichier.md",
+      }));
+      const requestsBefore = fake.requests.length;
+      const storageBefore = fake.storageRequests.length;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        {
+          filename: "contredit.md",
+          content: "Décision.",
+          folderId: ALICE_FOLDER,
+        },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(DEPOT_CONTREDIT);
+      const reserve = fake.requests
+        .slice(requestsBefore)
+        .find(
+          (sent) =>
+            sent.method === "POST" &&
+            sent.path === `/external_api/v1.0/items/${ALICE_FOLDER}/children/`,
+        );
+      expect(reserve).toBeDefined();
+      const id = result.identifiers?.fileId as string;
+      expect(result.identifiers).toEqual({
+        fileId: id,
+        folderId: ALICE_FOLDER,
+      });
+      expect(fake.items.get(id)?.title).toBe("contredit.md");
+      expect(id).not.toBe(autre);
+      // Le texte est le seul conseil : ni lien, ni nom tirés de la réponse contradictoire.
+      expect(result.text).not.toContain("Autre fichier");
+      // Une réservation, un envoi, une confirmation : aucune nouvelle copie.
+      expect(
+        fake.requests
+          .slice(requestsBefore)
+          .filter((sent) => sent.method === "POST")
+          .map((sent) => sent.path),
+      ).toEqual([
+        `/external_api/v1.0/items/${ALICE_FOLDER}/children/`,
+        `/external_api/v1.0/items/${id}/upload-ended/`,
+      ]);
+      expect(fake.storageRequests.length).toBe(storageBefore + 1);
+    });
+  }
+
+  test("une confirmation qui redit l'identifiant réservé, même en majuscules, reste un succès (#1246)", async () => {
+    fake.answerUploadWith((summary) => ({
+      ...summary,
+      id: String(summary.id).toUpperCase(),
+    }));
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "majuscules.md", content: "Relevé." },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const id = result.identifiers?.fileId as string;
+    expect(result.text).toContain(`fileId: ${id}`);
   });
 
   test("dans un dossier où elle peut déposer", async () => {
