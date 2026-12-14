@@ -4643,31 +4643,47 @@ Escouade s'y branche comme à toute messagerie IMAP et SMTP, par les trois étap
 
 - **Serveurs.** Les adresses IMAP et SMTP de soumission se demandent à l'opérateur. Relevé du
   14 décembre 2026, sans identifiant : IMAP sur le port 993 et SMTP sur le port 465, chiffrés dès
-  la connexion. On écrit donc `imaps://…` et `smtps://…`.
-- **Authentification.** Escouade présente un identifiant et un mot de passe (`PLAIN` ou `LOGIN`),
-  que ces serveurs acceptent. Ils annoncent aussi `OAUTHBEARER`, qu'Escouade ne prend pas en
-  charge : il faudrait savoir quel fournisseur émet les jetons que Dovecot accepte (ProConnect ou
-  un fournisseur propre à OX). `XOAUTH2` n'est pas annoncé.
+  la connexion. On écrit donc `imaps://…` et `smtps://…`. Escouade exige un certificat valide pour
+  le nom écrit : demandez à l'opérateur le nom que couvre le sien.
+- **Authentification.** Escouade présente un identifiant et un mot de passe (`PLAIN`, sinon
+  `LOGIN`), méthodes que ces serveurs annoncent. Ils annoncent aussi `OAUTHBEARER`, qu'Escouade ne
+  prend pas en charge : il faudrait savoir quel fournisseur émet les jetons que Dovecot accepte
+  (ProConnect ou un fournisseur propre à OX). `XOAUTH2` n'est pas annoncé.
 - **Mot de passe d'application.** Préférez un mot de passe propre à la boîte et révocable à celui
-  de l'agent. La Régie (dimail), qui gère les boîtes, en délivre, de type `imap`
+  de l'agent. La Régie gère les boîtes par dimail, l'API de provisionnement d'OX
   ([interopérabilité dimail](https://github.com/suitenumerique/people/blob/main/docs/interoperability/dimail.md)).
-  Il va au coffre par `messagerie-acces.ts` (étape 3). Qui le crée, et si l'opérateur admet qu'un
-  logiciel tiers se connecte en IMAP et en SMTP, se demande à l'opérateur.
-- **Copie des envois.** OX ne garde pas ce qu'on lui soumet en SMTP : Escouade dépose lui-même la
-  copie d'un envoi accepté dans les envoyés de l'agent (#1402). Laissez `MESSAGERIE_COPIE_ENVOYES`
-  à sa valeur par défaut.
+  C'est l'API de dimail qui crée des mots de passe d'application par boîte, de type `imap`
+  notamment ([schéma de l'API dimail](https://api.osprod.dimail1.numerique.gouv.fr/openapi.json),
+  `POST /domains/{domain_name}/mailboxes/{user_name}/app_passwords`) ; La Régie n'en propose pas
+  (relevé du 14 décembre 2026). Il va au coffre par `messagerie-acces.ts` (étape 3). À demander à
+  l'opérateur : qui crée ce mot de passe, si un mot de passe de type `imap` vaut aussi pour la
+  soumission SMTP (dimail n'a pas de type `smtp`, et Escouade présente le même accès aux deux
+  serveurs), et s'il admet qu'un logiciel tiers se connecte en IMAP et en SMTP.
+- **Copie des envois.** OX ne garde pas, d'ordinaire, ce qu'on lui soumet en SMTP : Escouade dépose
+  lui-même la copie d'un envoi accepté dans les envoyés de l'agent (#1402). Si deux copies
+  apparaissent au premier essai, posez `MESSAGERIE_COPIE_ENVOYES=non`.
 - **Ce que le collègue IA y fait** : les outils et les limites décrits plus haut, sans différence.
 - **Limites connues.** Escouade n'a pas encore été essayé sur une boîte réelle de ce service. Les
-  essais ont été faits sur un Dovecot local, qui en tient la partie IMAP, avec un serveur SMTP de
-  laboratoire.
+  essais ont été faits sur un Dovecot local, le même logiciel que sa partie IMAP, avec un serveur
+  SMTP de laboratoire.
 
 **Messages, de la Suite territoriale : non pris en charge.** Messages ne sert aucun client IMAP ou
 POP3, par choix ([README de Messages](https://github.com/suiteterritoriale/messages#based-on-standards)).
-Son API externe ne permet aujourd'hui que l'envoi (`POST /api/v1.0/submit/`), pas la lecture des
-messages. Escouade ne peut donc ni chercher ni lire les échanges d'une boîte Messages. Sans
-serveur IMAP à joindre, le collègue IA lit « La messagerie n'a pas pu être jointe », et rien n'est
-lu, écrit ni envoyé (#1404). Un adaptateur limité à l'envoi viendra si un client de la Suite
-territoriale le demande (décision du pilote sur #1050, 14 décembre 2026).
+Pour les messages eux-mêmes, son API externe ne fait aujourd'hui qu'envoyer
+([`submit.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/api/viewsets/submit.py),
+`POST /api/v1.0/submit/`) ; leur lecture est prévue, mais commentée dans le code
+([`enums.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/enums.py)),
+et la réception passe par des webhooks sortants. Escouade ne peut donc ni chercher ni lire les
+échanges d'une boîte Messages.
+
+Ce que voit l'administrateur s'il essaie : la configuration ne vérifie que la forme des trois
+adresses. Des adresses vers Messages sont donc admises, et l'application s'active comme une autre.
+L'échec n'apparaît qu'au premier usage, dans la réponse du collègue IA et au registre : « La
+messagerie n'a pas pu être jointe » quand aucun serveur IMAP ne répond (#1404), ou « La connexion à
+la messagerie a échoué avant toute authentification » quand le chiffrement est impossible ou l'hôte
+introuvable. Dans les deux cas, rien n'est lu, écrit ni envoyé. Un adaptateur limité à l'envoi
+viendra si un client de la Suite territoriale le demande (décision du pilote sur #1050,
+14 décembre 2026).
 
 ## Brancher l'agenda (CalDAV)
 
