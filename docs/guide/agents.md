@@ -2790,8 +2790,9 @@ Ce qu'il faut savoir :
 - **Ce qui manque encore** : la lecture des fichiers qui ne sont pas des tableaux (PDF, JSON, ZIP), et
   l'appel des API publiques. Pour un fichier qu'il ne peut pas lire, il vous donne le lien de la page
   du jeu, où le fichier se consulte.
-- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
-  **Utilisé data.gouv.fr (serveur MCP)** pour le serveur de l'équipe de data.gouv.fr. Dépliée, chaque
+- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
+  conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
+  **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
   ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de

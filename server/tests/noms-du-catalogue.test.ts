@@ -3,18 +3,36 @@
 /**
  * Escouade (#1390) : le fil, le journal et les cartes nomment une application du catalogue comme
  * l'administration, par le `title` de son entrée. Le navigateur ne lit pas le catalogue : il en lit la
- * copie, `shared/noms-du-catalogue.ts`. Ce test tient la copie à jour.
+ * copie, `shared/noms-du-catalogue.ts`. Ce test tient la copie à jour. Une entrée retirée du
+ * catalogue y garde son nom, pour les appels que les conversations ont gardés (`NOMS_RETIRES`, #879).
  */
 import { describe, expect, test } from "bun:test";
-import { NOMS_DU_CATALOGUE } from "@openbot/shared/noms-du-catalogue";
+import {
+  NOMS_DU_CATALOGUE,
+  NOMS_RETIRES,
+} from "@openbot/shared/noms-du-catalogue";
 import { connectorName, readToolName } from "@openbot/shared/tool-name";
 import { CATALOGUE } from "../src/plugins/catalogue";
 
 describe("les noms du catalogue, dans le fil", () => {
   test("chaque entrée du catalogue a son nom, le même, et aucun nom n'est en trop", () => {
-    expect(new Map(CATALOGUE.map((entry) => [entry.key, entry.title]))).toEqual(
-      new Map(NOMS_DU_CATALOGUE),
+    const presents = new Map(
+      [...NOMS_DU_CATALOGUE].filter(([key]) => !NOMS_RETIRES.has(key)),
     );
+    expect(new Map(CATALOGUE.map((entry) => [entry.key, entry.title]))).toEqual(
+      presents,
+    );
+  });
+
+  test("une entrée retirée n'est plus au catalogue, et garde son nom pour les fils (#879)", () => {
+    const cles = new Set(CATALOGUE.map((entry) => entry.key));
+    for (const key of NOMS_RETIRES.keys()) {
+      expect({ key, auCatalogue: cles.has(key) }).toEqual({
+        key,
+        auCatalogue: false,
+      });
+      expect(NOMS_DU_CATALOGUE.has(key)).toBe(true);
+    }
   });
 
   test("le fil dit le nom de l'administration, jamais la clé mise en mots", () => {

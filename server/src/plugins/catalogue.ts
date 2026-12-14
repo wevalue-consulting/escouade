@@ -808,44 +808,6 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     docsUrl: "https://docs.searxng.org/dev/search_api.html",
   },
   /*
-   * Escouade (#873, spec 29 §7) : le serveur MCP officiel de data.gouv.fr, hébergé par l'équipe qui
-   * opère la plateforme (DINUM). Tout le catalogue des données ouvertes de l'État, en lecture, sans
-   * clé. Offert seulement si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
-   * (`catalogueOffered`, {@link PUBLIC_SOURCES}).
-   *
-   * Les dix outils de `readTools` ont été relus dans le code de datagouv-mcp à la v1.0.3 (tag du
-   * 16 novembre 2026, commit `eb28424948`) : chacun ne fait que des GET vers les hôtes de
-   * data.gouv.fr (`www`, `tabular-api`, `metric-api`, `crawler`), et
-   * `get_dataservice_openapi_spec` lit de plus, depuis leur serveur, la documentation d'une API
-   * nommée dans le catalogue. L'instance hébergée suit les versions de son équipe, pas cette
-   * relecture : un outil qu'elle ajouterait n'est pas nommé ici, donc compte comme une écriture
-   * (`classifyTool`), et son `readOnlyHint` n'y change rien, jusqu'à une nouvelle relecture.
-   */
-  {
-    key: "datagouv-mcp",
-    title: "data.gouv.fr (serveur MCP)",
-    vendor: "data.gouv.fr",
-    summary:
-      "Les données ouvertes de l'État, en lecture : chercher dans tout le catalogue de data.gouv.fr, lire la fiche d'un jeu et ses ressources, interroger un tableau, chercher une API publique. Par le serveur MCP de l'équipe de data.gouv.fr, qui reçoit les mots de recherche.",
-    host: "https://mcp.data.gouv.fr",
-    path: "/mcp",
-    auth: Object.freeze({ kind: "none" }),
-    writeTools: Object.freeze([]),
-    readTools: Object.freeze([
-      "search_datasets",
-      "search_organizations",
-      "get_dataset_info",
-      "list_dataset_resources",
-      "get_resource_info",
-      "query_resource_data",
-      "search_dataservices",
-      "get_dataservice_info",
-      "get_dataservice_openapi_spec",
-      "get_metrics",
-    ]),
-    docsUrl: "https://github.com/datagouv/datagouv-mcp",
-  },
-  /*
    * Escouade (#874, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes de
    * l'État lues à la source par le serveur d'Escouade, sans intermédiaire. Sur le modèle de SearXNG :
    * l'hôte est un nom fixe, jamais composé ; le transport n'appelle que les hôtes de data.gouv.fr
@@ -854,7 +816,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
    *
    * `auth: none` et non `builtin` : une entrée `builtin` est toujours offerte (`catalogueOffered`),
    * et celle-ci ne l'est que si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
-   * ({@link PUBLIC_SOURCES}), le même interrupteur que l'entrée du serveur MCP officiel.
+   * ({@link PUBLIC_SOURCES}). L'entrée du serveur MCP officiel de data.gouv.fr (#873), qui ouvrait les
+   * mêmes données par le même interrupteur, est retirée : l'application est le seul chemin (#879,
+   * spec 29 question 8). Une ligne de ce serveur restée en base est refusée (`requireServer`).
    */
   {
     key: "donnees-ouvertes",
@@ -1583,11 +1547,11 @@ export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
 /**
  * Escouade (#873, spec 29) : les entrées du catalogue qu'ouvre une source publique, par leur clé, et
  * le nom de cette source dans `OPENBOT_PUBLIC_SOURCES`. Un nom ouvre toutes les voies vers les mêmes
- * données, d'un seul interrupteur : l'application « Données ouvertes » (#874) prendra aussi
- * `donnees-ouvertes`. Fermées sans la variable, comme le veut la règle du fork (spec 08).
+ * données, d'un seul interrupteur. Depuis #879, `donnees-ouvertes` n'ouvre plus que l'application
+ * « Données ouvertes » (#874) : l'entrée du serveur MCP officiel est retirée (spec 29 question 8).
+ * Fermées sans la variable, comme le veut la règle du fork (spec 08).
  */
 export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
-  ["datagouv-mcp", "donnees-ouvertes"],
   ["donnees-ouvertes", "donnees-ouvertes"],
 ]);
 

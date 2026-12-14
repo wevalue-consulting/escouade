@@ -4772,10 +4772,10 @@ attendus de l'instance (dont le journal d'accès coupé) :
 
 Un collègue IA cherche dans tout le catalogue de data.gouv.fr (jeux de données, producteurs, API
 publiques), lit la fiche d'un jeu et interroge un tableau sans le télécharger (filtres, tri,
-colonnes). Deux applications le permettent, derrière le même interrupteur : l'application
-**Données ouvertes**, intégrée à Escouade (#874), et le serveur MCP de l'équipe de data.gouv.fr
-(#873). Préférez l'application : ses appels ne passent par aucun intermédiaire, et chaque résultat
-porte sa référence.
+colonnes). L'application **Données ouvertes**, intégrée à Escouade (#874), le permet : ses appels
+ne passent par aucun intermédiaire, et chaque résultat porte sa référence. L'entrée du serveur MCP
+de l'équipe de data.gouv.fr (#873) est retirée (#879) : voir « Le serveur MCP de data.gouv.fr »
+plus bas si votre instance l'avait ajoutée.
 
 L'exploitant ouvre la source dans `.env` (le profil souverain le fait déjà) :
 
@@ -4783,11 +4783,11 @@ L'exploitant ouvre la source dans `.env` (le profil souverain le fait déjà) :
 OPENBOT_PUBLIC_SOURCES=donnees-ouvertes
 ```
 
-Sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, aucune des deux n'est proposée, et un
+Sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, elle n'est pas proposée, et un
 connecteur déjà ajouté est refusé à l'appel : « Données ouvertes est fermé sur ce déploiement :
 l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé. »
 
-Elles servent en conversation et dans une routine, pas dans un check-in, qui ne lit que les
+Elle sert en conversation et dans une routine, pas dans un check-in, qui ne lit que les
 applications branchées par la personne elle-même. Ce que voit l'agent : le guide des agents,
 « Données ouvertes de l'État ».
 
@@ -4844,38 +4844,22 @@ Ce qu'il faut savoir :
 
 ### Le serveur MCP de data.gouv.fr
 
-**Disponible** (#873, spec 29 §7). Le serveur est celui que l'équipe de data.gouv.fr héberge, sans
-clé : Escouade ne fait que l'appeler, au nom du déploiement. **Administration → Applications**, ajout
-de **data.gouv.fr (serveur MCP)** (sans adresse ni clé), puis accordez ses outils sur la page du
-collègue IA. Ses dix outils sont des lectures, relus dans le code du serveur à sa version 1.0.3 : le
-collègue IA s'en sert sans carte de validation, même sous la Vigilance renforcée. Chaque appel est
-inscrit au registre, sans les mots de recherche.
+**Retiré** (#879, spec 29 question 8). L'application « Données ouvertes » est le seul chemin vers
+ces données : essayée sur une instance le même soir que le serveur, elle a répondu en moins d'appels,
+en citant le jeu, le producteur, la licence, la date et le lien de chaque résultat. L'entrée
+**data.gouv.fr (serveur MCP)** n'est plus proposée à l'ajout, quelle que soit
+`OPENBOT_PUBLIC_SOURCES`.
 
-| Outil | Ce qu'il fait |
-|---|---|
-| `search_datasets` | Chercher des jeux de données par mots-clés. |
-| `get_dataset_info` | Lire la fiche d'un jeu : description, producteur, licence, mise à jour. |
-| `list_dataset_resources` | Lister les fichiers d'un jeu. |
-| `get_resource_info` | Lire la fiche d'un fichier, et dire s'il s'interroge comme un tableau. |
-| `query_resource_data` | Interroger un tableau : filtres, tri, colonnes, par pages. |
-| `search_organizations` | Trouver un producteur (un ministère, une collectivité) et son identifiant. |
-| `search_dataservices` | Chercher une API publique dans le catalogue des API. |
-| `get_dataservice_info` | Lire la fiche d'une API : adresse, accès, limite de débit. |
-| `get_dataservice_openapi_spec` | Lire la documentation d'une API, résumée. Escouade n'appelle pas l'API elle-même. |
-| `get_metrics` | Lire les statistiques de visite et de téléchargement d'un jeu ou d'un fichier. |
+Si votre instance l'avait ajoutée :
 
-Ce qu'il faut savoir :
-
-- **Ce qui part**, vers le serveur de l'équipe de data.gouv.fr : les mots de recherche, les filtres et
-  les identifiants. Ce serveur journalise chaque appel avec ses arguments. Demandez aux collègues IA
-  de chercher des catégories (« subventions aux associations »), jamais des personnes. Le détail est
-  dans le guide du RSSI, ligne « Données ouvertes de l'État par le serveur MCP de data.gouv.fr ».
-- **Un outil nouveau** que l'instance hébergée ajouterait compte comme une écriture : il demande une
-  validation, jusqu'à ce qu'une nouvelle relecture le nomme.
-- **Fermé**, son refus nomme « data.gouv.fr (serveur MCP) » au lieu de « Données ouvertes ».
-- **Ce qui manque** : la référence de chaque chiffre posée par Escouade (titre, producteur, licence,
-  date) et les bornes propres à Escouade. L'application les a. L'entrée du serveur sera retirée
-  quand l'application couvrira ce qu'il offre (#879).
+- **Elle reste listée** dans **Administration → Applications**, mais n'appelle plus rien : un appel
+  d'un de ses outils est refusé (« datagouv-mcp is not a server this deployment will connect
+  to. »), la relecture de ses outils aussi, et rien ne part vers `mcp.data.gouv.fr`.
+- **Retirez-la** : ouvrez sa page et désactivez l'interrupteur « Activer data.gouv.fr (serveur MCP)
+  pour ce déploiement ». Ses outils, et l'accès de chaque collègue IA à ces outils, partent avec
+  elle.
+- **Accordez les outils de Données ouvertes** aux collègues IA qui se servaient du serveur, sur leur
+  page.
 
 ## Ce que coupe le bouton Stop
 

@@ -873,16 +873,14 @@ function deployment(
 }
 
 describe("l'entrée du catalogue", () => {
-  test("fermée sans OPENBOT_PUBLIC_SOURCES, ouverte avec le même nom que le serveur MCP officiel", () => {
+  test("fermée sans OPENBOT_PUBLIC_SOURCES, ouverte par son nom, seule depuis le retrait du serveur MCP officiel (#879)", () => {
     const entry = catalogueEntry("donnees-ouvertes");
     if (!entry) throw new Error("donnees-ouvertes n'est pas au catalogue");
     expect(entry.auth).toEqual({ kind: "none" });
     expect(entry.host).toBe("builtin://donnees-ouvertes");
     expect(entry.transport).toBe("donnees-ouvertes");
     expect(entry.writeTools).toEqual([]);
-    expect(PUBLIC_SOURCES.get("donnees-ouvertes")).toBe(
-      PUBLIC_SOURCES.get("datagouv-mcp"),
-    );
+    expect(PUBLIC_SOURCES.get("donnees-ouvertes")).toBe("donnees-ouvertes");
 
     expect(catalogueOffered(entry, deployment())).toBe(false);
     expect(
@@ -895,7 +893,7 @@ describe("l'entrée du catalogue", () => {
     const ouvert = deployment({ OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes" });
     const offertes = offeredCatalogue(ouvert).map((e) => e.key);
     expect(offertes).toContain("donnees-ouvertes");
-    expect(offertes).toContain("datagouv-mcp");
+    expect(offertes).not.toContain("datagouv-mcp");
     expect(
       resolveServerUrl("donnees-ouvertes", "https://evil.example", ouvert)?.url,
     ).toBe("builtin://donnees-ouvertes");

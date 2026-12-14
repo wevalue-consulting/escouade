@@ -324,6 +324,9 @@ réponse :
 
 ### 7. Dès maintenant : une entrée revue pour le serveur MCP officiel
 
+**Retirée le 14 décembre 2026** (#879) : la question 8 a choisi l'application entière. Ce paragraphe
+dit ce que l'entrée a été, de #873 à #879.
+
 Ajouter le serveur hébergé `https://mcp.data.gouv.fr/mcp` à la main, par son adresse, ne suffit pas.
 Un serveur ajouté ainsi n'a pas d'entrée revue au catalogue : chacun de ses outils compte comme une
 écriture (`classifyTool`, `catalogue.ts:1616` et suivantes, « pas d'entrée, écriture »), et ce qu'il
@@ -352,7 +355,7 @@ structurée et la mention du §4, l'appel des API (§5), nos bornes (§1).
 À vérifier sur l'instance : que le serveur d'Escouade y joint l'extérieur en https.
 
 L'issue 1 dira, mesures à l'appui sur l'instance, si l'application du §1 remplace cette entrée ou
-s'ajoute à elle pour ce qui lui manque (question 8).
+s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplace (question 8, #879).
 
 ## Autres voies écartées
 
@@ -415,6 +418,11 @@ s'ajoute à elle pour ce qui lui manque (question 8).
    mesure ce qui manque (la mention, les bornes, la qualité des réponses) et choisit : l'application
    entière du §1, ou une application réduite à la partie structurée et aux appels d'API, à côté du
    serveur MCP officiel. Proposé : l'application entière, pour ne pas dépendre d'un intermédiaire.
+   **Tranchée le 14 décembre 2026 : l'application entière** (`docs/decisions.md`, D13). Arbitrage de
+   la session de pilotage, à qui Félix a laissé trancher ce qui n'est pas critique
+   ([commentaire sur #879](https://github.com/wevalue-consulting/escouade/issues/879#issuecomment-7713723992)). Essayées le même soir sur la première instance, l'application a
+   répondu en 5 appels et environ 35 s, en citant jeu, producteur, licence, date et lien ; le serveur
+   MCP officiel en 24 appels et environ 60 s. L'entrée du §7 est retirée par #879.
 
 ## Terminé quand
 
@@ -453,7 +461,7 @@ Dans l'ordre de valeur, la première d'abord :
 5. **Données ouvertes : les API à clé gratuite** (Sirene de l'INSEE, Météo-France), clé de
    l'exploitant. Palier C. Attend : la question 7, et la clé (geste de l'exploitant).
 6. **Retirer l'entrée du serveur MCP officiel**, si la question 8 choisit l'application entière,
-   quand l'issue 1 est déployée. Palier C.
+   quand l'issue 1 est déployée. Palier C. Faite : #879.
 
 ## Sources consultées
 

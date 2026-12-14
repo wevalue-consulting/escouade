@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#873, spec 29 §7) : l'entrée revue du serveur MCP officiel de data.gouv.fr.
+ * Escouade (#879, spec 29 question 8) : l'entrée du serveur MCP officiel de data.gouv.fr (#873) est
+ * retirée du catalogue. L'application « Données ouvertes » (#874) est le seul chemin vers ces données,
+ * derrière le même interrupteur : `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`.
  *
- * Fermée tant que l'exploitant ne nomme pas `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES` : ni
- * offerte, ni ajoutable, et une ligne déjà en base est refusée avec une phrase qui nomme la source
- * et la variable (le chemin réel de l'appel : `donnees-ouvertes-serveur-mcp.integration.test.ts`).
- * Ouverte, elle s'ajoute à l'adresse épinglée, et ses dix outils relus sont des lectures : aucune
- * carte de validation, même sous la Vigilance renforcée. Un outil que l'instance hébergée ajouterait
- * reste une écriture, quoi qu'elle en dise.
+ * Ce fichier tient l'entrée retirée, et la porte des sources publiques, que tenait l'entrée retirée,
+ * pour l'entrée qui reste : fermée sans la variable, ni ouverte par un nom voisin ou une autre
+ * variable, une ligne fermée refusée avec la phrase qui nomme la source, et la variable n'ouvre
+ * qu'elle. Une ligne du serveur retiré restée en base : `donnees-ouvertes-serveur-mcp.integration.test.ts`.
  *
  * L'environnement d'un déploiement est celui que l'exploitant a écrit, après
  * `applySovereignDefaults`, comme dans `applications-ouvertes-par-l-exploitant.test.ts`.
@@ -18,7 +18,6 @@ import {
   type CatalogueEntry,
   catalogueEntry,
   catalogueOffered,
-  classifyTool,
   closedEntryRefusal,
   offeredCatalogue,
   PUBLIC_SOURCES,
@@ -28,24 +27,13 @@ import {
 } from "../src/plugins/catalogue";
 import { applySovereignDefaults } from "../src/sovereign-defaults";
 
-const KEY = "datagouv-mcp";
-
-/** Les dix outils de datagouv-mcp à la v1.0.3, relus dans son code (spec 29 §7). */
-const OUTILS_RELUS = [
-  "search_datasets",
-  "search_organizations",
-  "get_dataset_info",
-  "list_dataset_resources",
-  "get_resource_info",
-  "query_resource_data",
-  "search_dataservices",
-  "get_dataservice_info",
-  "get_dataservice_openapi_spec",
-  "get_metrics",
-];
+/** L'entrée qui reste, l'application « Données ouvertes ». */
+const KEY = "donnees-ouvertes";
+/** L'entrée retirée par #879. */
+const RETIREE = "datagouv-mcp";
 
 const FERMEE =
-  "data.gouv.fr (serveur MCP) est fermé sur ce déploiement : l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé.";
+  "Données ouvertes est fermé sur ce déploiement : l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé.";
 
 /** L'environnement d'un déploiement où l'exploitant a écrit `written`, après les défauts. */
 function deployment(
@@ -62,34 +50,33 @@ function entree(): CatalogueEntry {
   return entry;
 }
 
-const offerte = (written: Record<string, string> = {}) =>
-  offeredCatalogue(deployment(written)).some((entry) => entry.key === KEY);
+const offerte = (written: Record<string, string> = {}, key = KEY) =>
+  offeredCatalogue(deployment(written)).some((entry) => entry.key === key);
 
-describe("l'entrée", () => {
-  test("le serveur hébergé par l'équipe de data.gouv.fr, sans clé, sans outil d'écriture", () => {
-    const entry = entree();
-    expect(entry.host).toBe("https://mcp.data.gouv.fr");
-    expect(entry.path).toBe("/mcp");
-    expect(entry.auth).toEqual({ kind: "none" });
-    expect(entry.transport).toBeUndefined();
-    expect(entry.writeTools).toEqual([]);
-    expect([...(entry.readTools ?? [])].sort()).toEqual(
-      [...OUTILS_RELUS].sort(),
-    );
-  });
-
-  test("la source qui l'ouvre est « donnees-ouvertes », par OPENBOT_PUBLIC_SOURCES", () => {
-    expect(PUBLIC_SOURCES_VARIABLE).toBe("OPENBOT_PUBLIC_SOURCES");
-    expect(PUBLIC_SOURCES.get(KEY)).toBe("donnees-ouvertes");
+describe("l'entrée du serveur MCP officiel est retirée (#879)", () => {
+  test("elle n'est plus au catalogue, ni parmi les sources publiques", () => {
+    expect(catalogueEntry(RETIREE)).toBeNull();
+    expect(PUBLIC_SOURCES.has(RETIREE)).toBe(false);
+    expect([...PUBLIC_SOURCES.entries()]).toEqual([[KEY, "donnees-ouvertes"]]);
     // Toute entrée qu'ouvre une source publique est dans le catalogue.
     for (const key of PUBLIC_SOURCES.keys())
       expect(catalogueEntry(key)).not.toBeNull();
   });
+
+  test("la source ouverte ne l'offre pas", () => {
+    expect(
+      offerte({ OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes" }, RETIREE),
+    ).toBe(false);
+    expect(
+      publicSourceRefusal(catalogueEntry(RETIREE), deployment()),
+    ).toBeNull();
+  });
 });
 
-describe("fermée sans la variable", () => {
+describe("la porte des sources publiques, fermée sans la variable", () => {
   test("sans variable : ni offerte, ni ajoutable", () => {
     const environment = deployment();
+    expect(PUBLIC_SOURCES_VARIABLE).toBe("OPENBOT_PUBLIC_SOURCES");
     expect(catalogueOffered(entree(), environment)).toBe(false);
     expect(offerte()).toBe(false);
     expect(resolveServerUrl(KEY, undefined, environment)).toBeNull();
@@ -136,7 +123,7 @@ describe("fermée sans la variable", () => {
   });
 });
 
-describe("ouverte par l'exploitant", () => {
+describe("la porte des sources publiques, ouverte par l'exploitant", () => {
   test("nommée, casse et espaces libres, parmi d'autres sources : offerte", () => {
     for (const value of [
       "donnees-ouvertes",
@@ -155,7 +142,7 @@ describe("ouverte par l'exploitant", () => {
     });
     expect(
       resolveServerUrl(KEY, "https://evil.example", environment)?.url,
-    ).toBe("https://mcp.data.gouv.fr/mcp");
+    ).toBe("builtin://donnees-ouvertes");
   });
 
   test("aucun refus : ni porte des sources publiques, ni entrée fermée", () => {
@@ -166,38 +153,11 @@ describe("ouverte par l'exploitant", () => {
     expect(closedEntryRefusal(entree(), environment)).toBeNull();
   });
 
-  test("la variable n'ouvre rien d'autre", () => {
+  test("la variable n'ouvre que l'application « Données ouvertes »", () => {
     const sans = offeredCatalogue(deployment()).map((entry) => entry.key);
     const avec = offeredCatalogue(
       deployment({ OPENBOT_PUBLIC_SOURCES: "donnees-ouvertes" }),
     ).map((entry) => entry.key);
-    // L'entrée du serveur MCP officiel, et l'application « Données ouvertes » (#874) : un seul
-    // interrupteur pour les deux voies vers les mêmes données.
-    expect(avec.filter((key) => !sans.includes(key)).sort()).toEqual([
-      KEY,
-      "donnees-ouvertes",
-    ]);
-  });
-});
-
-describe("le classement de ses outils", () => {
-  test("les dix outils relus sont des lectures", () => {
-    for (const tool of OUTILS_RELUS)
-      expect({ tool, effet: classifyTool(entree(), tool, true) }).toEqual({
-        tool,
-        effet: "read",
-      });
-  });
-
-  test("un outil que l'instance ajouterait est une écriture, même s'il se dit en lecture", () => {
-    // Le serveur hébergé marque ses outils `readOnlyHint` ; ce qu'il annonce de lui-même n'est pas cru.
-    expect(classifyTool(entree(), "delete_dataset", true)).toBe("write");
-    expect(classifyTool(entree(), "query_resource_data_v2", true, "read")).toBe(
-      "write",
-    );
-  });
-
-  test("un nom que le serveur n'a pas annoncé est une écriture, même relu", () => {
-    expect(classifyTool(entree(), "search_datasets", false)).toBe("write");
+    expect(avec.filter((key) => !sans.includes(key))).toEqual([KEY]);
   });
 });
