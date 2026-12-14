@@ -4,8 +4,8 @@
 # Modèles : ce qui est vérifié
 
 Cette page s'adresse aux agents publics qui choisissent un modèle pour un sujet, et aux
-administrateurs qui autorisent les modèles. Elle dit, pour chaque modèle que l'équipe a essayé dans Escouade, ce qui a été
-vu, quand, sur quelle version, et avec quelle limite (#1063). Elle ne classe pas les modèles : la
+administrateurs qui autorisent les modèles. Elle dit, pour chaque modèle que l'équipe a essayé dans
+Escouade, ce qui a été vu, quand, sur quelle version, et avec quelle limite (#1063). Elle ne classe pas les modèles : la
 grille par rôle et par coût viendra de l'évaluation (#95).
 
 ## En bref
@@ -40,9 +40,9 @@ l'aiguillage des messages de l'accueil, qui restent à la configuration.
 Les essais ne valent que pour l'identifiant essayé. Un alias qui change de modèle avec le temps
 (`mistral-small-latest`, `mistral-large`) reste « non vérifié ».
 
-Deux mots des tableaux. Un **banc** est un programme d'essai de l'équipe : il envoie au modèle les
-demandes d'Escouade, sans passer par l'écran. Un **jeton** est un morceau de mot : c'est l'unité que
-le modèle compte, en lecture comme en écriture.
+Deux mots reviennent dans les tableaux. Un **banc** est un programme d'essai de l'équipe : il rejoue
+les demandes d'Escouade sur des données fictives, et compte les réponses justes. Un **jeton** est un
+morceau de mot : c'est l'unité que le modèle compte, en lecture comme en écriture.
 
 ## Les modèles essayés
 
@@ -54,7 +54,7 @@ n'est pas publié.
 
 ### GLM-5.4
 
-Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé pour un premier compte rendu de réunion, un rendez-vous ajouté à l'agenda après validation et un classeur joint. Peut mettre plusieurs minutes à répondre. »
+Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -62,14 +62,14 @@ Identifiant : `zai-glm-5-4`. Ligne d'usage : « Essayé pour un premier compte r
 | Utiliser les applications (appels d'outils) | Vérifiée | 14 décembre 2026, v0.2.28, [preuve](https://github.com/wevalue-consulting/escouade/issues/1270#issuecomment-7702022339) | Crée un rendez-vous après une validation, une seule fois, vérifié dans Outlook. |
 | Raisonner avant de répondre | Essayée, avec une limite | 14 décembre 2026, `3457df0e`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7705865907) | Raisonne avant de répondre. Avec une consigne détaillée, il peut raisonner jusqu'au plafond du banc, 12 000 jetons, sans écrire de texte. |
 | Niveau de réflexion réglable | Non disponible |  | La liste de Mistral ne donne pas de niveaux pour ce modèle : le sélecteur n'en propose pas, et le modèle tourne à son réglage par défaut. |
-| Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint par son outil dès le premier pas : deux réponses justes sur deux. Un seul classeur essayé, avec ce seul outil offert. |
+| Lire une pièce jointe | Essayée, avec une limite | 14 décembre 2026, `9cfbfb4`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1316#issuecomment-7704673578) | Lit un classeur joint dès sa première action, avec l'outil prévu pour cela : deux réponses justes sur deux. Un seul classeur essayé, et aucun autre outil n'était offert. |
 | Lire une image | Non testée |  | Mistral annonce l'entrée image ; personne ne l'a essayée ici. |
 | Premier compte rendu d'une réunion | Essayée, avec une limite | 14 décembre 2026, `021f404a`, [preuve](https://github.com/wevalue-consulting/escouade/issues/1292#issuecomment-7707300370) | 15 brouillons justes sur 19 avec la demande du bouton, de 20 à 147 secondes. Deux fausses actions sur 19 : relire avant de diffuser. |
 | Choisir le collègue IA qui répond | Non testée |  | Jamais essayé pour choisir le collègue IA qui répond. |
 
 ### Mistral Small 4
 
-Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé pour compléter une liste de 20 pièces collée dans le message, sans fichier joint. Ses comptes rendus de réunion sont à reprendre. »
+Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -84,7 +84,7 @@ Identifiant : `mistral-small-2603`. Ligne d'usage : « Essayé pour compléter u
 
 ### Mistral Large 4
 
-Identifiant : `mistral-large-4-0`. Ligne d'usage : « Essayé le 4 décembre 2026 seulement : répondre en français et agir dans les applications, en demandant validation. »
+Identifiant : `mistral-large-4-0`. Ligne d'usage : « Peu essayé : des questions le 4 décembre 2026, et une action proposée à votre validation, refusée. Rien depuis. »
 
 | Capacité | État | Essai | Ce qui a été vu |
 |---|---|---|---|
@@ -118,11 +118,16 @@ ligne d'usage du sélecteur dit la même chose.
   ([#1303](https://github.com/wevalue-consulting/escouade/issues/1303#issuecomment-7715631624)).
   C'est un seul essai : la durée varie d'une fois à l'autre.
 - **Créer un rendez-vous dans l'agenda, lire un classeur joint.** Essayés avec GLM-5.4 seulement,
-  sur un ou deux cas, avec la validation attendue. Préparer une rencontre, par exemple une fiche
-  avant un rendez-vous, n'a été essayé avec aucun modèle.
+  sur un ou deux cas, avec la validation attendue.
+- **Préparer une rencontre**, par exemple les décisions acquises et les points à arbitrer avant une
+  réunion. Essayé avec Mistral Small 4 seulement, sur des notes données dans le message : aucune
+  réponse juste sur trois au réglage d'Escouade, une sur trois avec un niveau de réflexion que le
+  sélecteur ne propose pas
+  ([#1045](https://github.com/wevalue-consulting/escouade/issues/1045#issuecomment-7644725074)).
+  GLM-5.4 et Mistral Large 4 n'y ont pas été essayés.
 - **Compléter une liste de documents collée dans le message.** Essayé avec Mistral Small 4
-  seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil. Avec
-  un fichier joint, seul GLM-5.4 a été essayé, sur un classeur.
+  seulement : une liste de 20 pièces juste 9 fois sur 9, sans fichier joint ni appel d'outil.
+  Compléter une liste jointe en fichier n'a été essayé avec aucun modèle.
 - **Une réponse courte.** Les trois modèles répondent en français. Aucun essai ne compare leur
   justesse sur une même question courte.
 

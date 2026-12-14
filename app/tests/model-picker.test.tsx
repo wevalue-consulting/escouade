@@ -760,11 +760,11 @@ test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son i
   expect(view.getByRole("combobox", { name: "Model: GLM-5.4" })).toBeTruthy();
   const glm = within(popup).getByRole("option", { name: /^GLM-5\.4/ });
   expect(description(glm)).toBe(
-    "Tried for a first draft of meeting minutes, an appointment added to the calendar after approval and an attached spreadsheet. Can take several minutes to answer. · zai-glm-5-4",
+    "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer. · zai-glm-5-4",
   );
   const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
   expect(description(small)).toBe(
-    "Tried for completing a list of 20 documents pasted into the message, with no attached file. Its meeting minutes need rework. · mistral-small-2603",
+    "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework. · mistral-small-2603",
   );
   // Son nom est son identifiant : il ne se répète pas.
   const autre = within(popup).getByRole("option", {
@@ -785,13 +785,13 @@ test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le dis
         within(popup).getByRole("option", { name: "Mistral Small 4" }),
       ),
     ).toBe(
-      "Essayé pour compléter une liste de 20 pièces collée dans le message, sans fichier joint. Ses comptes rendus de réunion sont à reprendre. · mistral-small-2603",
+      "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre. · mistral-small-2603",
     );
     // La tâche essayée, pas un mot qui se lit « préparer un rendez-vous » ni « répond lentement ».
     expect(
       description(within(popup).getByRole("option", { name: /^GLM-5\.4/ })),
     ).toBe(
-      "Essayé pour un premier compte rendu de réunion, un rendez-vous ajouté à l'agenda après validation et un classeur joint. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
+      "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
     );
     expect(
       description(
