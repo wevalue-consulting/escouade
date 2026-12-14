@@ -3654,10 +3654,12 @@ refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). E
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
 document dans Docs avant de le partager.
 
-**Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
-ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
-les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
-sous un document parent.
+**Le collègue IA peut** lister les documents récents, lire un document, lister ses sous-pages
+et créer un document au premier niveau ou sous un parent. Sa recherche par titre porte sur les
+documents auxquels la personne a directement accès. Elle ne parcourt pas automatiquement les
+sous-pages. Pour retrouver une sous-page accessible uniquement par son parent, le collègue peut
+consulter les sous-pages de ce parent avec les droits de la personne.
+
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
 n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
 « Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
