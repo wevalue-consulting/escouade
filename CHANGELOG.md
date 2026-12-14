@@ -5310,6 +5310,82 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - Quand le stockage de Fichiers refuse un dépôt, par exemple faute de place, le fil et le
   registre indiquent « Dépôt impossible » et expliquent en français quoi faire, sans relancer
   le dépôt ni montrer de détail technique (#1253).
+- **Données ouvertes : l'application intégrée, le catalogue et les tableaux** (#874). Une
+  application « Données ouvertes », écrite dans Escouade, donne aux collègues IA sept outils en
+  lecture sur data.gouv.fr : chercher dans tout le catalogue (producteurs « service public » par
+  défaut), lire la fiche d'un jeu, trouver un producteur ou une API publique, et lire, décrire,
+  compter ou sommer par groupe un tableau publié, sans le télécharger, par l'API tabulaire. Chaque
+  résultat finit par sa référence (titre, producteur, licence, date de mise à jour, lien), écrite à
+  partir de la fiche, jamais par le modèle. Elle n'appelle que `www.data.gouv.fr` et
+  `tabular-api.data.gouv.fr`, par des adresses composées dans le code, avec ses bornes : 15 s et 2 Mo
+  par requête, 10 requêtes par seconde, calcul local borné à 5 000 lignes et marqué « PARTIEL »
+  quand il s'arrête avant la fin. Même interrupteur que le serveur MCP (#873) :
+  `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`, fermé dans le code, ouvert dans le profil souverain.
+  `DONNEES_OUVERTES_ENVIRONNEMENT=demo` vise les hôtes d'essai de data.gouv.fr. Chaque résultat se
+  termine par une partie structurée (lien, titre, producteur, licence, date de chaque jeu ou API
+  rendu) : sur la page d'une conversation, un lien de la réponse vers une source ainsi rendue dans le
+  fil porte la mention « Lu à la source », posée par l'écran et non par le modèle, avec son détail au
+  survol, au clavier et pour un lecteur d'écran.
+- L'accueil propose de garder deux ou trois collègues IA dans la barre de gauche (#1055) : sous la
+  liste de « Vos collègues IA », un groupe de cases, trois au plus et rien de coché d'avance, les
+  épingle quand la personne presse « Écrire à… », avant la fin de l'accueil. « Passer » n'épingle
+  rien, un échec reste sur l'écran et se relance, et « Découvrir » ne propose pas ces cases.
+- Choix du modèle : le sélecteur de la zone de saisie et le dialogue « Modèles autorisés » nomment
+  chaque modèle essayé de son nom propre (« GLM-5.4 », « Mistral Small 4 », « Mistral Large 4 »),
+  avec une ligne d'usage tirée des essais et son identifiant exact ; un modèle jamais essayé dit
+  « Capacités non vérifiées dans Escouade ». Le registre des essais (`shared/modeles-verifies.ts`)
+  et la page `docs/guide/modeles.md` disent, capacité par capacité, ce qui a été vu, quand, sur
+  quelle version et avec quelle limite. Sur un écran étroit, les niveaux de réflexion passent sous
+  la liste des modèles. Ni le modèle par défaut ni l'aiguillage ne changent (#1063).
+- Un document Word protégé contre la modification se lit toujours, et le collègue IA apprend sa
+  restriction (lecture seule, commentaires seuls, modifications suivies, formulaires, mise en forme
+  limitée, mot de passe pour modifier, lecture seule recommandée) par une note hors de l'enveloppe.
+  Avant toute copie modifiée, une décision lit cette restriction dans les paramètres du document,
+  sous les bornes du lecteur : copie permise sans protection ou avec une protection explicitement
+  inactive, suspendue avec un motif en français pour une restriction active, un doute, une lecture
+  interrompue ou refusée, et tout autre format que le `.docx`. Aucune protection n'est retirée.
+  C'est la porte du traitement par lot à venir (#1059), qui n'écrit encore aucune copie (#1077).
+- Un fichier que la personne réserve à des personnes précises n'est plus déposé dans un dossier
+  de Fichiers sans vérification : le dépôt s'arrête avant la carte, sans appel à Fichiers, sur
+  « Dépôt impossible ». Au premier niveau, il reste possible. Le connecteur ne reçoit qu'un oui,
+  jamais de nom, et ne lit pas la liste des accès du dossier (#1080).
+- Fichiers : deux tests de plus pour les dossiers. Dans un dossier de 120 éléments, un homonyme
+  au-delà de la limite du contrôle laisse un doute sur la carte, puis Fichiers donne à la copie un
+  suffixe (`_01`) sans toucher l'original. Un droit du collègue IA ou une connexion retirés pendant
+  que la carte attend arrêtent le dépôt avant tout appel à Fichiers. Le guide des administrateurs
+  décrit le renommage et la limite des éléments en attente (#1081).
+- Un dépôt dans Fichiers interrompu par un redémarrage du serveur n'est jamais refait : le
+  collègue IA dit dans la conversation qu'il a été interrompu, la demande garde le reçu s'il était
+  enregistré, et rejouer l'appel n'écrit rien. Les tests couvrent aussi la reprise réessayée par
+  un autre processus et le retrait d'accès après un redémarrage. Le guide des administrateurs
+  décrit ces cas (#1085).
+- Sur la carte d'un courriel qui cite un document Docs de votre instance, Escouade dit pour chaque
+  destinataire ce que Docs indique, lu avec votre compte à l'ouverture de la carte : il peut ouvrir
+  le document, il n'y a pas accès, ou l'accès est inconnu. Si un destinataire n'a pas accès, la
+  carte propose de refuser pour garder le document privé, ou de le partager dans Docs avant de
+  valider. Escouade ne modifie jamais les accès (#1151).
+- L'Assistant général du paquet par défaut fait le travail courant, décision D12 (#1347) : cinq
+  méthodes livrées dans `skills.yaml` (compte rendu de réunion, préparer une réunion, trier la
+  messagerie, proposer un créneau, relancer), qu'il lit lui-même avec l'outil `load_skill` quand une
+  demande s'y rapporte, sans que la personne tape `/`. Un collègue intégré du paquet l'obtient avec
+  `load_skills: true` : son prompt ne porte qu'une ligne par compétence, et la méthode reste dans la
+  compétence, que le collègue suit lui-même, sans consulter d'autre collègue. Ni le premier
+  brouillon d'un compte rendu, ni une consultation ne la reçoivent. Les méthodes ne déclarent aucun
+  outil, pour ne pas faire entrer l'Assistant général dans la sélection des outils ; ce qui envoie,
+  partage ou invite passe toujours par la carte de validation. Trois propositions de première
+  tâche, en lecture seule, montrent ce travail.
+- `bun scripts/equipe.ts ci-libre` ne compte plus les passages de la CI : il répond « attendre » quand
+  un job attend une place chez GitHub depuis plus de 2 min. Le plafond de 8 passages, calé sur les
+  20 jobs du plan Free, faisait attendre les sessions alors que le plan Team (60 jobs) avait de la
+  place. Un passage créé depuis plus de 6 h ne compte plus : deux passages restés « queued » depuis le
+  07/12 prenaient deux places (#1372).
+- Un nombre lu dans un classeur Excel ou OpenDocument arrive au collègue IA comme le classeur le
+  montre, à 15 chiffres au plus : un montant saisi `2316758,05`, qu'Excel enregistre
+  `2316758.0499999998`, se lit `2316758.05`. Cela vaut pour une pièce jointe comme pour un classeur
+  lu dans OneDrive, SharePoint, Fichiers ou Google Drive. Quand la valeur enregistrée est un autre
+  nombre que celle qui est montrée, elle suit : `0.3 (valeur enregistrée : 0.30000000000000004)`.
+  Un entier écrit sans point ni exposant, une date, un texte et un nombre de 15 chiffres ou moins
+  ne changent pas (#1374).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
