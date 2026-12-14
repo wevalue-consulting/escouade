@@ -3339,6 +3339,9 @@ un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires*
 avant de choisir **Autoriser une fois**.
 
 Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
+C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
+injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
+rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 

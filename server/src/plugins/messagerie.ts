@@ -736,7 +736,13 @@ async function avecBoite<T>(
   arret?.addEventListener("abort", fermer, { once: true });
   try {
     arret?.throwIfAborted();
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (error) {
+      // #1404. La connexion ou l'authentification n'a pas abouti : `travail` n'a pas commencé, rien
+      // n'est lu ni écrit. Un échec plus tard peut, lui, suivre une écriture.
+      throw marqueeAvantTravail(error);
+    }
     try {
       return await travail(client);
     } finally {
@@ -2252,7 +2258,9 @@ async function sendMail(
       }
     }
     const mail =
-      estAuthentification(error) || avantToutEchange(error)
+      estAuthentification(error) ||
+      avantToutEchange(error) ||
+      avantConnexion(error)
         ? notSentMail()
         : uncertainMail();
     return withMail(
@@ -2341,6 +2349,71 @@ function avantToutEchange(error: unknown): boolean {
   );
 }
 
+/** #1404. La marque d'un échec IMAP survenu avant tout travail dans la boîte ({@link avecBoite}). */
+const AVANT_TRAVAIL = Symbol("échec avant tout travail IMAP");
+
+function marqueeAvantTravail(error: unknown): unknown {
+  if (error && typeof error === "object")
+    return Object.assign(error, { [AVANT_TRAVAIL]: true });
+  return Object.assign(new Error(String(error)), { [AVANT_TRAVAIL]: true });
+}
+
+/**
+ * Les délais de la mise en place d'une connexion SMTP chez nodemailer (`timeoutType`) : se
+ * connecter, attendre le salut du serveur, chiffrer par STARTTLS. Tous avant l'authentification.
+ * Pas `SOCKET_TIMEOUT`, qui peut survenir en plein envoi.
+ */
+const DELAIS_DE_MISE_EN_PLACE: ReadonlySet<string> = new Set([
+  "CONNECT_TIMEOUT",
+  "GREETING_TIMEOUT",
+  "UPGRADE_TIMEOUT",
+]);
+
+/**
+ * #1404. Un échec de la connexion elle-même, donc avant tout envoi et toute écriture : le serveur
+ * refuse la connexion ou ne la prend pas (port fermé, hôte injoignable, service qui ne parle ni IMAP
+ * ni SMTP : `syscall: "connect"` de Node), ou ne salue pas à temps ; ou, en IMAP, tout échec de
+ * `connect()` d'imapflow ({@link avecBoite}). La commande `CONN` de nodemailer ne suffit pas : il la
+ * pose aussi sur une coupure en plein envoi, qui reste incertaine.
+ */
+function avantConnexion(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string | symbol, unknown>;
+  return (
+    record[AVANT_TRAVAIL] === true ||
+    record.syscall === "connect" ||
+    // Un nom qui donne plusieurs adresses : nodemailer les essaie toutes, et l'échec de chacune
+    // revient dans une `AggregateError` sans `syscall`, que ses sous-erreurs portent (revue de la
+    // PR 1429). Toutes doivent être des échecs de connexion.
+    (Array.isArray(record.errors) &&
+      record.errors.length > 0 &&
+      record.errors.every(
+        (sous) =>
+          !!sous &&
+          typeof sous === "object" &&
+          (sous as { syscall?: unknown }).syscall === "connect",
+      )) ||
+    (typeof record.timeoutType === "string" &&
+      DELAIS_DE_MISE_EN_PLACE.has(record.timeoutType)) ||
+    saluDeTravers(record)
+  );
+}
+
+/**
+ * Un serveur qui salue autrement qu'en SMTP (un serveur IMAP ou SSH derrière `MESSAGERIE_SMTP_URL`) :
+ * le salut est le premier échange, rien n'est parti. nodemailer lève alors `EPROTOCOL` sous `CONN`
+ * avec « Invalid greeting », qu'il lève aussi, sous le même code, sur une réponse inattendue plus
+ * tard : seul ce début de message les distingue. Un test le joue contre un vrai faux serveur.
+ */
+function saluDeTravers(record: Record<string | symbol, unknown>): boolean {
+  return (
+    record.code === "EPROTOCOL" &&
+    record.command === "CONN" &&
+    typeof record.message === "string" &&
+    record.message.startsWith("Invalid greeting")
+  );
+}
+
 /**
  * Les lectures de messages entiers, une file pour tout le processus (#299) : voir
  * `messagerie-lectures.ts`.
@@ -2407,6 +2480,17 @@ function echec(error: unknown, outil: string): McpCallResult {
       isError: true,
       truncated: false,
     };
+  if (avantConnexion(error)) {
+    // Le code système (ECONNREFUSED) dit mieux ce qui s'est passé que celui de nodemailer (ESOCKET).
+    const systeme =
+      codeDe({ code: (error as { originalCode?: unknown }).originalCode }) ??
+      code;
+    return {
+      text: `La messagerie n'a pas pu être jointe${systeme ? ` (${systeme})` : ""} : la connexion n'a pas abouti, et rien n'a été lu, écrit ni envoyé. Un nouvel essai plus tard peut aboutir. Si cela dure, l'exploitant vérifie que MESSAGERIE_IMAP_URL et MESSAGERIE_SMTP_URL désignent un service IMAP et SMTP joignable.`,
+      isError: true,
+      truncated: false,
+    };
+  }
   return {
     text: `La messagerie n'a pas répondu comme prévu${code ? ` (${code})` : ""}.${apres}`,
     isError: true,

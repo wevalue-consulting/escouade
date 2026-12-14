@@ -907,7 +907,7 @@ session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le r
 | Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. Accepté, il a sa copie dans le dossier des messages envoyés, sauf `MESSAGERIE_COPIE_ENVOYES=non` ; refusé ou incertain, il n'en a pas. Un dépôt de copie qui échoue ne change pas l'issue de l'envoi : le collègue IA dit que le courriel est parti et qu'il ne faut pas le renvoyer. Le Message-ID d'un envoi incertain reste au registre (#1402). |
 | Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |
 | Classement | Jamais vers la corbeille ni vers une boîte d'envoi (par son nom ou l'attribut `\Outbox`) ; un brouillon ne se déplace pas. |
-| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. |
+| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. Une connexion qui n'aboutit pas (port fermé, hôte injoignable, serveur qui ne salue pas à temps, service qui ne parle ni IMAP ni SMTP) aussi : « La messagerie n'a pas pu être jointe », rien n'est lu, écrit ni envoyé, et le reçu d'un envoi dit « non envoyé ». Une coupure après le début de l'échange reste incertaine (#1404). |
 | Résultat pour le modèle | Coupé à 20 000 caractères, coupure dite. |
 
 ### Flux sortants
