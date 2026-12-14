@@ -7,7 +7,11 @@ import {
   MAX_PDF_BYTES,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
-import { DEPOT_CONTREDIT, REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
+import {
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+  REFUS_STOCKAGE,
+} from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -207,6 +211,7 @@ beforeEach(() => {
   fake.redirectEverythingTo(null);
   fake.storageRedirectsTo(null);
   fake.mediaRedirectsTo(null);
+  fake.storageRefusesWith(null);
 });
 
 afterAll(() => {
@@ -960,13 +965,15 @@ describe("déposer un fichier", () => {
         id: autre,
         title: "Autre fichier.md",
       }));
+      // Un nom par cas : dans un dossier, Fichiers renomme un homonyme (#1253).
+      const filename = `contredit-${cas.replaceAll(" ", "-")}.md`;
       const requestsBefore = fake.requests.length;
       const storageBefore = fake.storageRequests.length;
       const result = await callTool(
         alice(),
         "upload_file",
         {
-          filename: "contredit.md",
+          filename,
           content: "Décision.",
           folderId: ALICE_FOLDER,
         },
@@ -987,7 +994,7 @@ describe("déposer un fichier", () => {
         fileId: id,
         folderId: ALICE_FOLDER,
       });
-      expect(fake.items.get(id)?.title).toBe("contredit.md");
+      expect(fake.items.get(id)?.title).toBe(filename);
       expect(id).not.toBe(autre);
       // Le texte est le seul conseil : ni lien, ni nom tirés de la réponse contradictoire.
       expect(result.text).not.toContain("Autre fichier");
@@ -1042,6 +1049,44 @@ describe("déposer un fichier", () => {
       ),
     ).toBe(true);
   });
+
+  for (const [statut, motif] of [
+    [507, REFUS_STOCKAGE.plein],
+    [403, REFUS_STOCKAGE.refus],
+    [500, REFUS_STOCKAGE.refus],
+  ] as const) {
+    test(`le stockage refuse l'envoi (${statut}) : motif en français, rien de déposé ni de renvoyé (#1253)`, async () => {
+      fake.storageRefusesWith(statut);
+      const requestsBefore = fake.requests.length;
+      const storageBefore = fake.storageRequests.length;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        { filename: `plein-${statut}.md`, content: "Relevé." },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(motif);
+      const id = result.identifiers?.fileId as string;
+      expect(result.identifiers).toEqual({ fileId: id });
+      // Un seul envoi, et ni confirmation ni nouvelle réservation.
+      expect(fake.storageRequests.length).toBe(storageBefore + 1);
+      expect(
+        fake.requests
+          .slice(requestsBefore)
+          .filter((sent) => sent.method === "POST")
+          .map((sent) => sent.path),
+      ).toEqual(["/external_api/v1.0/items/"]);
+      // L'entrée réservée reste en attente, hors des listes ; aucun objet n'est gardé.
+      expect(fake.items.get(id)?.uploadState).toBe("pending");
+      const listed = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(listed.text).not.toContain(`plein-${statut}.md`);
+      expect([...fake.objects.keys()].some((key) => key.includes(id))).toBe(
+        false,
+      );
+      fake.items.delete(id);
+    });
+  }
 
   test("une adresse pré-signée hors du stockage configuré : le contenu ne part pas", async () => {
     fake.policyOn(fake.elsewhereOrigin);

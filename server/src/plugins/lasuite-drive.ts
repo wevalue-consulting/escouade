@@ -13,6 +13,7 @@ import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
+  REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
@@ -1650,9 +1651,15 @@ async function appeler(
       };
     }
     if (!stored.ok) {
+      /*
+       * #1253. Le stockage refuse le contenu : rien n'est déposé, et l'entrée réservée reste en
+       * attente, hors des listes. Le motif, en français, distingue le manque de place (507) des
+       * autres refus et dit quoi faire. Ni le code, ni l'adresse pré-signée, ni la réponse du
+       * stockage n'en sortent. Rien n'est renvoyé de nouveau.
+       */
       return {
         ...failure(
-          `Drive's object storage refused the file (${stored.status}). ${unfinished}`,
+          stored.status === 507 ? REFUS_STOCKAGE.plein : REFUS_STOCKAGE.refus,
         ),
         identifiers,
       };
