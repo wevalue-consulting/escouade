@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
@@ -315,6 +315,172 @@ test("un retour au premier plan vérifie les droits, même si une ancienne lectu
   await vue.findByText(/Le comité retient/);
 });
 
+test("au clavier, copier le seul passage SRT choisi conserve son début et ses lignes sans inventer de voix", async () => {
+  envoyer = () => reponse();
+  const user = userEvent.setup({ document });
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(<RechercheTranscription source={source} />);
+    const bouton = await vue.findByRole("button", {
+      name: "Copier le passage à 00:00:07,100",
+    });
+    expect(ecrire).not.toHaveBeenCalled();
+    bouton.focus();
+    await user.keyboard("{Enter}");
+    const retour = await vue.findByText("Copié");
+    expect(retour.closest('[role="status"]')).toBeTruthy();
+    expect(retour.closest("li")).toBe(bouton.closest("li"));
+    expect(document.activeElement).toBe(bouton);
+    expect(ecrire.mock.calls).toEqual([
+      ["[00:00:07,100] La proposition de report\nà septembre est écartée."],
+    ]);
+    expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "GET"]]);
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
+test("VTT, copier les voix visibles en anglais sans les balises ni les passages voisins", async () => {
+  const contenu = `WEBVTT
+
+01:20.000 --> 01:24.000
+<v Farah>Une proposition.</v>
+
+00:01:27.000 --> 00:01:31.000 align:start
+<v Luc><b>Nous refusons</b> la suppression.</v>
+<v Zoé>Samedi &amp; dimanche.</v>
+
+01:32.000 --> 01:34.000
+<i></i>`;
+  envoyer = () => reponse(contenu, VTT_MIME);
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  setLocale("en");
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+    );
+    const bouton = await vue.findByRole("button", {
+      name: "Copy passage at 00:01:27.000",
+    });
+    expect(vue.getAllByRole("button", { name: /^Copy passage/ })).toHaveLength(
+      2,
+    );
+    fireEvent.click(bouton);
+    await vue.findByText("Copied");
+    expect(ecrire.mock.calls).toEqual([
+      [
+        "[00:01:27.000] Luc : Nous refusons la suppression.\n\nZoé : Samedi & dimanche.",
+      ],
+    ]);
+    expect(appels).toHaveLength(1);
+  } finally {
+    ecrire.mockRestore();
+    setLocale("fr");
+  }
+});
+
+test("la copie distingue une fin de voix VTT d'un simple retour à la ligne", async () => {
+  envoyer = () =>
+    reponse(
+      `WEBVTT
+
+00:03.000 --> 00:04.000
+<v Luc>Oui.
+Non.</v>
+
+00:05.000 --> 00:06.000
+<v Luc>Oui.</v>Non.`,
+      VTT_MIME,
+    );
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+    );
+    const boutons = await vue.findAllByRole("button", {
+      name: /^Copier le passage/,
+    });
+    expect(boutons).toHaveLength(2);
+    for (const bouton of boutons) fireEvent.click(bouton);
+    await vue.findByText("Copié");
+    expect(ecrire.mock.calls).toEqual([
+      ["[00:03.000] Luc : Oui.\nNon."],
+      ["[00:05.000] Luc : Oui.\n\nNon."],
+    ]);
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
+test("après un refus de copie, le passage reste lisible et une nouvelle tentative peut réussir", async () => {
+  envoyer = () => reponse();
+  const ecrire = spyOn(navigator.clipboard, "writeText")
+    .mockRejectedValueOnce(new DOMException("Refus", "NotAllowedError"))
+    .mockResolvedValue(undefined);
+  try {
+    const vue = render(<RechercheTranscription source={source} />);
+    const bouton = await vue.findByRole("button", {
+      name: "Copier le passage à 00:00:11,040",
+    });
+    const texte = vue.getByText(/Je préparerai/);
+    fireEvent.click(bouton);
+    const erreur = await vue.findByText("Échec de la copie");
+    expect(erreur.closest('[role="status"]')).toBeTruthy();
+    expect(vue.queryByText("Copié")).toBeNull();
+    expect(vue.getByText(/Je préparerai/)).toBe(texte);
+    fireEvent.click(bouton);
+    await vue.findByText("Copié");
+    expect(vue.queryByText("Échec de la copie")).toBeNull();
+    const extrait =
+      "[00:00:11,040] Participant 2 : Je préparerai\nla note pour le 12 juin.";
+    expect(ecrire.mock.calls).toEqual([[extrait], [extrait]]);
+    expect(appels).toHaveLength(1);
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
+test("deux citations identiques, un refus tardif ne remplace pas le résultat de la dernière copie", async () => {
+  envoyer = () => reponse(vtt, VTT_MIME);
+  let refuser!: (raison: Error) => void;
+  const premiere = new Promise<void>((_, reject) => {
+    refuser = reject;
+  });
+  const ecrire = spyOn(navigator.clipboard, "writeText")
+    .mockReturnValueOnce(premiere)
+    .mockResolvedValue(undefined);
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: VTT_MIME }} />,
+    );
+    const premier = await vue.findByRole("button", {
+      name: "Copier le passage à 00:04.010",
+    });
+    const second = vue.getByRole("button", {
+      name: "Copier le passage à 00:00:07.000",
+    });
+    fireEvent.click(premier);
+    expect(vue.queryByText("Copié")).toBeNull();
+    fireEvent.click(second);
+    await vue.findByText("Copié");
+    await act(async () => refuser(new Error("Refus tardif")));
+    expect(vue.queryByText("Échec de la copie")).toBeNull();
+    expect(vue.getByText("Copié").closest("li")).toBe(second.closest("li"));
+    expect(ecrire.mock.calls).toEqual([
+      ["[00:04.010] Léa : Décision reportée."],
+      ["[00:00:07.000] Décision reportée."],
+    ]);
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
 test("VTT, les deux passages identiques restent visibles et les balises ne sont pas interprétées", async () => {
   envoyer = () => reponse(vtt, VTT_MIME);
   const vue = render(
@@ -325,13 +491,13 @@ test("VTT, les deux passages identiques restent visibles et les balises ne sont 
   const user = userEvent.setup({ document });
   const champ = vue.getByLabelText("Citation ou extrait");
   await user.type(champ, "Décision reportée");
-  fireEvent.click(vue.getByRole("button"));
+  fireEvent.click(vue.getByRole("button", { name: "Rechercher" }));
   await vue.findByText(/2 passages possibles/);
   expect(vue.getByText(/00:04.010/)).toBeTruthy();
   expect(vue.getByText(/00:00:07.000/)).toBeTruthy();
   await user.clear(champ);
   await user.type(champ, "Décision validée");
-  fireEvent.click(vue.getByRole("button"));
+  fireEvent.click(vue.getByRole("button", { name: "Rechercher" }));
   await vue.findByText(/Citation introuvable/);
 });
 
