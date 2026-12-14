@@ -3,7 +3,8 @@
 /**
  * Mutants de la barre de gauche, une ligne par collègue IA (#506, spec 15 §3) : un collègue IA a sa
  * ligne s'il a au moins une conversation seul avec la personne, ou s'il est épinglé ou assigné et
- * encore là ; masqué, il ne l'a qu'avec un non-lu, mais la recherche le trouve par son nom ; la ligne
+ * encore là ; masqué, il ne l'a qu'avec un non-lu, mais la recherche le trouve par son nom, comme
+ * tout collègue IA qu'elle peut utiliser, même sans sujet, et jamais un autre (#1421) ; la ligne
  * est épinglée si le collègue IA l'est, lui est assigné ou si l'un de ses sujets l'est ; elle dit
  * qu'il travaille si l'un de ses sujets travaille (un tour, un relais), qu'il attend si une
  * validation attend dans l'un d'eux, ses non-lus (un message d'un collègue IA pas encore vu) et
@@ -89,6 +90,14 @@ const MUTANTS: Mutant[] = [
     suites: [PUR, BASE],
   },
   {
+    name: "la recherche ne trouve pas un collègue IA sans sujet ni épingle (#1421)",
+    group: "qui a une ligne",
+    file: REGLES,
+    from: "    const kept = profile.pinned || profile.assigned || withoutSubject;",
+    to: "    const kept = profile.pinned || profile.assigned;",
+    suites: [PUR, BASE],
+  },
+  {
     name: "un collègue IA masqué perd sa ligne même avec un non-lu",
     group: "qui a une ligne",
     file: REGLES,
@@ -142,8 +151,16 @@ const MUTANTS: Mutant[] = [
     name: "la route de la barre ne garde pas les masqués à la demande",
     group: "qui a une ligne",
     file: ROUTES,
-    from: "        { includeHidden },\n      );",
-    to: "        {},\n      );",
+    from: "        { includeHidden, withoutSubject },\n      );",
+    to: "        { withoutSubject },\n      );",
+    suites: [BASE],
+  },
+  {
+    name: "la route de la barre ne garde pas ceux sans sujet à la demande (#1421)",
+    group: "qui a une ligne",
+    file: ROUTES,
+    from: "        { includeHidden, withoutSubject },\n      );",
+    to: "        { includeHidden },\n      );",
     suites: [BASE],
   },
   {
@@ -662,8 +679,16 @@ const MUTANTS: Mutant[] = [
     name: "la recherche cherche sans les collègues IA masqués",
     group: "recherche",
     file: ROUTES,
-    from: "        store.colleagues(context.var.actor, { includeHidden: true }),",
-    to: "        store.colleagues(context.var.actor),",
+    from: "          includeHidden: true,\n          withoutSubject: true,\n",
+    to: "          withoutSubject: true,\n",
+    suites: [ROUTES_SUITE, BASE],
+  },
+  {
+    name: "la recherche cherche sans les collègues IA sans sujet (#1421)",
+    group: "recherche",
+    file: ROUTES,
+    from: "          includeHidden: true,\n          withoutSubject: true,\n",
+    to: "          includeHidden: true,\n",
     suites: [ROUTES_SUITE, BASE],
   },
   {

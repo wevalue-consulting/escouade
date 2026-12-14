@@ -605,7 +605,7 @@ Limites :
 - **8 Mo** par PDF ;
 - **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
   la suite manque ;
-- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
+- **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
@@ -1000,12 +1000,15 @@ que le comité ait décidé de la diffusion et cette phrase n'autorise aucun env
 Le budget est en partie inaudible au passage 4. Escouade ne peut pas retrouver les passages
 absents de l'export ni en garantir l'exhaustivité.
 
-**Limites** — 1 Mo par fichier texte joint. La recherche parcourt la copie jointe,
-même si le collègue IA ne reçoit que les 120 000 premiers caractères du texte nettoyé.
-Pour une réunion longue, préparez des extraits successifs sans couper de prise de parole.
-Gardez les numéros, les horaires d'origine et l'en-tête de chaque extrait VTT. Pour reprendre,
-vérifiez le dernier passage traité et joignez uniquement la suite. Un nouvel envoi du même fichier
-crée une autre copie.
+**Limites** — 1 Mo par fichier texte joint. La recherche parcourt toute la copie jointe.
+
+**Longue réunion** (#1403). Le collègue IA reçoit d'abord les 120 000 premiers caractères du
+texte nettoyé, soit environ une heure et demie de réunion. Au-delà, il lit la suite en plusieurs
+fois, d'environ 19 000 caractères chacune. Chaque lecture s'arrête à la fin d'un passage entier :
+jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Vous n'avez plus à
+découper le fichier : joignez l'export entier. S'il répond avant d'avoir tout lu, il doit le dire.
+Demandez-lui alors jusqu'à quel passage il est allé, puis de lire la suite. Un nouvel envoi du même
+fichier crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
@@ -1026,6 +1029,11 @@ retrouver parmi les actions sans que personne s'y soit engagé. Au message suiva
 vous pouvez préciser la date, l'organisateur et, si vous pouvez le communiquer, le
 lien vers la source. Les outils habituels sont alors disponibles. Si vous modifiez
 la demande proposée, ils peuvent servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
+
+Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
+environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
+collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
+plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
 Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
@@ -1446,11 +1454,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Le document | Ce qui en est lu, au plus |
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
-| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo et 120 000 caractères |
+| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
-| Un document lu dans Docs de La Suite | environ 20 000 caractères |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -2462,6 +2470,11 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
 groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Elle trouve tous les collègues IA que vous pouvez utiliser, ceux de **Collègues IA**, même sans
+sujet ni épingle (#1421) : leur ligne dit « Aucun sujet pour l'instant », et son clic ouvre l'accueil
+d'un nouveau sujet, sans rien créer avant votre premier message. Un collègue IA dont le partage vous
+est retiré n'est plus trouvé, tout de suite ; s'il a des sujets avec vous, sa ligne reste, et ses
+sujets s'ouvrent en lecture.
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
 trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
 comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne
@@ -3176,8 +3189,8 @@ demander votre accord, y compris dans une tâche programmée. Voir le
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
-  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu d'un
-  coup jusqu'à 120 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
@@ -3325,6 +3338,13 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
+- **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
+  qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
+  messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA
+  peut l'y chercher. Ce dossier est celui que votre messagerie déclare comme tel, sinon un dossier
+  `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la
+  racine de votre boîte. Un envoi refusé ou incertain n'y a pas de copie. Si le collègue IA dit
+  qu'aucune copie n'a été déposée, le courriel est tout de même parti : ne le renvoyez pas.
 
 ### Courriel et coupure de réseau
 
@@ -3335,14 +3355,19 @@ vérifiez que chaque personne peut encore ouvrir le document. En cas de doute, l
 demande en attente ou choisissez **Refuser**. L'envoi du lien ne donne aucun droit dans Docs.
 
 Si la coupure survient **après votre confirmation**, le serveur a pu recevoir votre accord.
-Vérifiez le reçu dans le fil et, si nécessaire, auprès du service de messagerie avant toute
-nouvelle tentative.
+Vérifiez le reçu dans le fil et votre dossier des messages envoyés avant toute nouvelle
+tentative : un envoi accepté y a en principe sa copie, mais son absence ne prouve pas que rien
+n'est parti (copie coupée par l'exploitant, boîte sans dossier des envoyés, dépôt qui a échoué :
+le collègue IA le dit). Un envoi au résultat incertain n'a pas de copie. Demandez
+alors à un destinataire s'il l'a reçu, ou à l'exploitant, qui retrouve son identifiant
+(Message-ID) au registre et le cherche dans le journal du serveur d'envoi.
 
 Pour un envoi accepté en tout ou en partie, le reçu privé dans le fil indique
 l'**Objet approuvé** quand il est disponible. Si vous avez joint une transcription SRT ou VTT
 avant l'envoi, vous pouvez aussi retrouver ce reçu en choisissant la ligne du courriel dans
 **Bilan des actions**. Si deux messages portent le même objet, vérifiez aussi les adresses et
-l'heure de l'envoi. Le reçu ne crée pas de copie dans le dossier des messages envoyés.
+l'heure de l'envoi. La copie du courriel, elle, est dans votre dossier des messages envoyés
+(#1402).
 
 **Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
 En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.

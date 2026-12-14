@@ -113,6 +113,33 @@ describe("qui a une ligne", () => {
     ).toEqual(["masque-non-lu", "masque"]);
   });
 
+  test("à la recherche, tout collègue IA qu'elle peut utiliser, même sans sujet ni épingle (#1421)", () => {
+    const profiles = new Map([
+      ["sans-sujet", profile({ name: "Relecture de livrable" })],
+      ["masque", profile({ name: "Archives", hidden: true })],
+      ["parti", profile({ name: "Parti", active: false })],
+    ]);
+    // La barre ne les montre pas : ni sujet, ni épingle.
+    expect(colleagueRows(facts({ profiles }))).toEqual([]);
+    const found = colleagueRows(facts({ profiles }), {
+      includeHidden: true,
+      withoutSubject: true,
+    });
+    // Celui qu'elle ne peut plus utiliser, sans sujet, reste introuvable.
+    expect(found.map((row) => row.agentId).sort()).toEqual([
+      "masque",
+      "sans-sujet",
+    ]);
+    expect(found.find((row) => row.agentId === "sans-sujet")).toMatchObject({
+      active: true,
+      pinned: false,
+      currentChannelId: null,
+      title: null,
+      lastMessageAt: null,
+      unread: [],
+    });
+  });
+
   test("un collègue IA masqué et épinglé reste masqué sans non-lu", () => {
     expect(
       colleagueRows(

@@ -112,16 +112,16 @@ const MUTANTS: Mutant[] = [
     group: "fichier-texte",
     file: PARTS,
     // Escouade (#742) : le texte vient du décodage commun (`decodeTextFile`), puis passe au nettoyage.
-    from: "  const { text, note } = cutForModel(cleanText(raw));",
-    to: "  const { text, note } = cutForModel(raw);",
+    from: "  const { text, note } = cut(cleanText(raw));",
+    to: "  const { text, note } = cut(raw);",
     suites: [PARTS_SUITE],
   },
   {
     name: "le texte d'un fichier texte joint est nettoyé après la coupe : ce qui part compte dans le plafond",
     group: "fichier-texte",
     file: PARTS,
-    from: "  const { text, note } = cutForModel(cleanText(raw));",
-    to: "  const cut = cutForModel(raw);\n  const text = cleanText(cut.text);\n  const note = cut.note;",
+    from: "  const { text, note } = cut(cleanText(raw));",
+    to: "  const coupe = cut(raw);\n  const text = cleanText(coupe.text);\n  const note = coupe.note;",
     suites: [PARTS_SUITE],
   },
   {
