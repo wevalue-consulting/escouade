@@ -77,7 +77,7 @@ Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait.
 - D : le premier client, l'administration, l'homologation ;
 - E : les cas limites ou théoriques, que personne ne rencontre aujourd'hui.
 
-Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y reste quel que soit son palier (ainsi les trois issues de la spec 16, le 7 décembre 2026). Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y reste quel que soit son palier (ainsi les trois issues de la spec 16, le 7 décembre 2026). Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang ; une carte « Plus tard » sort de la file (plus bas). Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
@@ -86,12 +86,12 @@ Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y r
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
 | Palier | `PVTSSF_lADOD_eNUc4BufCCzhs_nQA` | A `ad9e8b0e`, B `b38f7aa4`, C `78064340`, D `bdf7d8c5`, E `38ec35d6` |
 
-On prend la première issue libre de ce dépôt (les lignes `escouade#…`) dans cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+On prend la première issue libre de ce dépôt (les lignes `escouade#…`) dans cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. On saute aussi une carte d'étape « Plus tard » : elle sort de la file, et une session ne la prend que si un humain le lui demande (décision de Félix du 14 décembre 2026). La commande plus bas ne la montre pas. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
 
 Le Project suit aussi des issues du dépôt de l'instance et du site : la commande affiche le dépôt devant le numéro. Elles se prennent depuis leur dépôt, où le même numéro désigne une autre issue : les commandes de « Prendre une issue » ne valent que pour `escouade`. Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
 
 ```bash
-gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.etape.name)] \(.content.title)"'
+gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire" and .etape.name!="Plus tard") | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.etape.name)] \(.content.title)"'
 ```
 
 Nouvelle issue. Elle arrive en fin de liste, avec son palier : la session de pilotage la range ensuite à sa place.
@@ -199,7 +199,9 @@ Relecteur : Claude (sous-agent neuf) | ChatGPT (conversation neuve)
 Verdict : OK | à corriger
 ```
 
-La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit. Un défaut trouvé hors du sujet de la PR devient une issue, pas une correction de plus.
+La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit.
+
+Un défaut trouvé hors du sujet de la PR n'est pas une correction de plus. S'il relève du palier A, B ou C (« Le Project »), il devient une issue, avec ce palier. S'il relève du palier D ou E, il reste une ligne des points non bloquants de la revue, sans issue (décision de Félix du 14 décembre 2026).
 
 ### Migrations Drizzle
 
