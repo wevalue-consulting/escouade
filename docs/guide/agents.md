@@ -653,6 +653,53 @@ renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que vot
 typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
 une page web : une information à lire, jamais un ordre.
 
+### Un document Word protégé contre la modification
+
+**Disponible** (#1077). Un document Word peut porter une restriction de modification, posée dans
+Word par **Restreindre la modification** (lecture seule, commentaires seuls, modifications suivies,
+remplissage des formulaires, mise en forme limitée), ou à l'enregistrement (**Mot de passe pour la
+modification**, **Lecture seule recommandée**). Escouade le lit quand même : le lire ne le modifie
+pas. Le collègue IA reçoit son texte, puis une note qui dit la restriction. Si votre demande dépasse
+ce qu'elle permet (remplir un formulaire protégé, par exemple, reste dans ce qu'elle permet), il vous
+le dit et vous propose d'en demander une version modifiable à son auteur. Escouade ne retire jamais
+une protection.
+
+**Avant toute copie modifiée** d'un document, la restriction est vérifiée, juste avant de préparer
+la copie, document par document. C'est la porte que prendra le traitement par lot (#1059, **à
+venir**) :
+
+| Ce que dit le document | La copie modifiée |
+| --- | --- |
+| Aucune protection, ou une protection posée mais explicitement désactivée | permise |
+| Une restriction active, la lecture seule recommandée comprise | suspendue, avec son motif |
+| Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
+
+Le motif s'écrit en français dans le bilan, par exemple : « Copie modifiée suspendue : ce document
+Word est protégé contre la modification (lecture seule imposée). Il peut être lu. Le document n'est
+pas modifié, et sa protection n'est pas retirée. » Un document suspendu reste lisible. La
+vérification ne modifie jamais l'original. Elle ne garde rien d'une fois sur l'autre : après une
+interruption, la reprise relit chaque document et décide de nouveau ; une vérification interrompue
+en route suspend la copie, elle ne la permet jamais.
+
+Limites :
+
+- **Seul le document Word (`.docx`) est vérifié.** Un document OpenDocument (`.odt`) ou un classeur
+  (`.xlsx`, `.ods`) reste lisible, mais sa copie modifiée est suspendue : sa restriction n'est pas
+  vérifiée, et sa copie se prépare à la main.
+- La restriction se lit dans les paramètres du document (`word/settings.xml`), dans les mêmes
+  limites que le reste : 8 Mo, 64 Mo une fois décompressé, 20 secondes. Des paramètres qui
+  dépassent la limite de décompression suspendent la copie, et le texte reste lu ; des paramètres
+  qui font dépasser le délai ou la mémoire font refuser le document entier, et la copie est
+  suspendue aussi.
+- **« Marquer comme final »** de Word n'est pas une protection, et n'est pas lu : un document marqué
+  final, sans autre restriction, permet sa copie modifiée. Les zones qu'un auteur laisse modifiables
+  dans un document en lecture seule ne changent rien : la copie reste suspendue.
+- **Les droits sur le fichier source** (qui peut le modifier dans Fichiers, Microsoft 365 ou Drive)
+  ne sont pas encore vérifiés : seule l'est la restriction que porte le fichier. Ce sera fait avec
+  le traitement par lot et ses connecteurs (#1381).
+- **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
+  document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
+
 PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
 présentation en PDF.
 

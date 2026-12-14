@@ -190,11 +190,12 @@ export async function officeToolResult(input: {
   // Hors de l'enveloppe, après elle (`McpCallResult.note`) : rien que des nombres, des rangs et des
   // références de cellule revérifiés.
   const note = [cut, ignored].filter((part) => part !== "").join("\n\n");
-  // Vide : aucun texte, ou aucune valeur après le départ, que la note dit alors.
+  // Vide : aucun texte, ou aucune valeur après le départ, que la note dit alors. La note d'un
+  // document ne dit que sa restriction de modification (#1077) : le vide se dit quand même.
   const body =
     read.value.text.trim() !== ""
       ? read.value.text
-      : note === ""
+      : note === "" || !isSpreadsheet(read.value.format)
         ? "Ce document ne contient aucun texte."
         : "";
   return {

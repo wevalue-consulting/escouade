@@ -1993,6 +1993,26 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   comme une partie PDF : le plus grand de ses octets et de 120 000.
 - **Un refus est définitif** pour les relances des connecteurs (`definitive`) : un document dont le
   nom dit « timeout » n'est pas relu trois fois.
+- **La restriction de modification d'un document Word** (#1077). Après le texte, dans le même
+  processus et sous les mêmes bornes (le budget de décompression de l'archive compris), le lecteur
+  ouvre la partie de paramètres que désigne la relation `settings` du document (`word/settings.xml`),
+  et n'y lit que `w:documentProtection` et `w:writeProtection` (ECMA-376, partie 1). Il en rend un
+  état codé, que le serveur revérifie (`restriction-modification.ts`) : aucune protection, une
+  protection explicitement inactive, une restriction active (et lesquelles), ou un doute (et
+  pourquoi). Rien du fichier ne passe dans cet état. L'empreinte d'un mot de passe n'est jamais lue
+  pour elle-même : seule sa présence compte. Aucune protection n'est retirée. Un doute ne vaut
+  jamais absence de restriction : une protection sans `w:enforcement`, une valeur hors de la norme,
+  des paramètres absents, en double, non reliés au document, d'un autre espace de noms ou au-delà des
+  bornes, et une réponse de l'enfant qui ne se revérifie pas, donnent un doute. Une restriction
+  active se dit au modèle par une note hors de l'enveloppe. Avant toute copie modifiée,
+  `copie-modifiee.ts` décide : permise sans protection ou avec une protection explicitement
+  inactive ; suspendue, avec un motif en français, pour une restriction active, un doute, un refus
+  de lecture, et tout autre format que le `.docx`, dont la restriction n'est pas vérifiée. Aucun code
+  n'écrit encore de copie modifiée : cette décision est la porte du traitement par lot à venir
+  (#1059). Les droits sur le fichier source, dans le service où il est rangé, ne sont pas encore
+  vérifiés (#1381). « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
+  `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
+  de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
 
 ### Les classeurs
 
@@ -2127,11 +2147,13 @@ qui lui est propre :
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
 `office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
-`classeur-joint.test.ts` (un classeur joint relu, #1316), et les suites de Fichiers et de Google
-Drive. Les documents de test sont construits en clair par
+`classeur-joint.test.ts` (un classeur joint relu, #1316), `restriction-modification.test.ts` (la
+restriction de modification d'un document Word et la décision avant une copie modifiée, #1077), et
+les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
-temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur) :
+temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
+modification) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ## Grist
