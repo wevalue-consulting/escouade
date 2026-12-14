@@ -68,6 +68,9 @@ let inbox: unknown[] = [];
 let inboxFailure = false;
 let stopWatching: () => void;
 let inboxReads = 0;
+let transcriptionDocs:
+  | ((path: string) => Response | Promise<Response>)
+  | undefined;
 let delayedInbox: Promise<Response> | undefined;
 let delayedWorkbook: Promise<Response> | undefined;
 const decisions: { path: string; decision: string }[] = [];
@@ -137,6 +140,10 @@ beforeAll(() => {
           headers: { "Content-Type": VTT_MIME },
         });
       }
+      if (transcriptionDocs && url.pathname.includes("/docs-transcripts")) {
+        lectures.push(url.pathname);
+        return transcriptionDocs(url.pathname);
+      }
       if (init?.method === "POST" && url.pathname.endsWith("/decision")) {
         decisions.push({
           path: url.pathname,
@@ -171,6 +178,7 @@ afterEach(() => {
   inbox = [];
   inboxFailure = false;
   inboxReads = 0;
+  transcriptionDocs = undefined;
   delayedInbox = undefined;
   delayedWorkbook = undefined;
   controleSrt = undefined;
@@ -3325,4 +3333,209 @@ test("#1309, le bilan Microsoft 365 exige le reçu privé même si le fil annonc
   expect(bilan.getByText("No email was sent in this step.")).toBeTruthy();
   await updateInbox([]);
   expect(view.queryByText(/Action summary/)).toBeNull();
+});
+
+const listeDocs = "/api/threads/thread-1/docs-transcripts";
+const lectureDocs = operation("source", "lasuite-docs/read_document");
+const luDansDocs = appel(lectureDocs, "Contenu du résultat", {
+  documentId: "proposé-par-le-modèle",
+});
+const brouillonDocs: Message = {
+  role: "assistant",
+  id: "texte",
+  content: "Confirmer la date [5] et la diffusion (01:27).",
+};
+const passagesDocs = [
+  { number: 4, speaker: null, text: "Avant la décision", time: null },
+  { number: 5, speaker: "Léa", text: "Je rends la grille le 16.", time: null },
+  { number: 6, speaker: "Zoé", text: "Après la décision", time: null },
+];
+
+test("#1327, relire Visio à chaque ouverture et chercher dans les passages de cet appel uniquement", async () => {
+  setLocale("fr");
+  let statut = 200;
+  transcriptionDocs = (url) =>
+    url === listeDocs
+      ? Response.json({
+          sources: [{ toolCallId: "source", hasTimestamps: false }],
+        })
+      : Response.json(
+          { title: "Comité du 14", passages: passagesDocs },
+          { status: statut },
+        );
+  const messages = [...luDansDocs, brouillonDocs];
+  const view = draw(messages);
+  const user = userEvent.setup({ document });
+  const ouvrir = await view.findByRole("button", {
+    name: "Relire [5] dans Transcription Docs",
+  });
+  expect(view.queryByRole("button", { name: /Relire à 01:27/ })).toBeNull();
+  view.rerender(conversation(messages));
+  expect(lectures).toEqual([listeDocs]);
+  await user.click(ouvrir);
+  const lecteur = within(await view.findByRole("dialog"));
+  await lecteur.findByText("Comité du 14");
+  expect(lecteur.getByText("Léa")).toBeTruthy();
+  expect(lecteur.getByText(/ne donne pas d'heure/)).toBeTruthy();
+  for (const p of passagesDocs) expect(lecteur.getByText(p.text)).toBeTruthy();
+  const champ = lecteur.getByLabelText("Passage, repère ou mots prononcés");
+  await user.clear(champ);
+  await user.type(champ, "01:27");
+  expect(lecteur.getByText(/Aucun passage correspondant/)).toBeTruthy();
+  await user.clear(champ);
+  await user.type(champ, "la grille");
+  expect(lecteur.getByText("Léa")).toBeTruthy();
+  expect(lectures).toEqual([listeDocs, `${listeDocs}/source`]);
+  for (const code of [409, 404]) {
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    statut = code;
+    await user.click(ouvrir);
+    await view.findByText(
+      code === 409 ? /La transcription a changé/ : /Transcription indisponible/,
+    );
+    expect(view.queryByText("Léa")).toBeNull();
+    expect(view.queryByText("Comité du 14")).toBeNull();
+  }
+  expect(lectures).toHaveLength(4);
+  expect(decisions).toEqual([]);
+});
+
+test("#1327, repère Transcripts sans pièce, comparaison puis bilan et oubli à la déconnexion", async () => {
+  setLocale("fr");
+  transcriptionDocs = (url) =>
+    url === listeDocs
+      ? Response.json({
+          sources: [{ toolCallId: "source", hasTimestamps: true }],
+        })
+      : Response.json({
+          title: "Littoral",
+          passages: [{ ...passagesDocs[1], time: "01:27" }],
+        });
+  await updateInbox([
+    {
+      ...creationDocs,
+      status: "pending",
+      decision: null,
+      consumedAt: null,
+      result: null,
+      action: {
+        ...creationDocs.action,
+        args: propositionDocs,
+        suiteDestinationUrl: parentDocs,
+      },
+    },
+  ]);
+  const view = draw([...luDansDocs, brouillonDocs, ...appel(creationDocs)]);
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", {
+      name: "Relire à 01:27 dans Transcription Docs",
+    }),
+  );
+  await view.findByText("Léa");
+  expect(view.getByDisplayValue("01:27")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  await user.click(
+    await view.findByRole("button", {
+      name: "Comparer avec Transcription Docs",
+    }),
+  );
+  await view.findByText("Léa");
+  expect(
+    view.getByRole("region", { name: "Document à créer dans Docs" })
+      .textContent,
+  ).toContain(propositionDocs.title);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  await updateInbox([depot]);
+  view.rerender(
+    conversation([...luDansDocs, brouillonDocs, ...appel(depot, recu)]),
+  );
+  await view.findByText("Docs · Document créé");
+  expect(lectures).toHaveLength(3);
+  await user.click(
+    view.getByRole("button", { name: "Relire [5] dans Transcription Docs" }),
+  );
+  await view.findByText("Léa");
+  act(forgetOfflineOutbox);
+  await waitFor(() => expect(view.queryByText("Léa")).toBeNull());
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(decisions).toEqual([]);
+});
+
+test("#1327, deux lectures du fil laissent choisir la source sans attribuer automatiquement le passage", async () => {
+  setLocale("fr");
+  const deuxieme = operation("suite", "lasuite-docs/read_document");
+  transcriptionDocs = (url) =>
+    url === listeDocs
+      ? Response.json({
+          sources: [
+            { toolCallId: "suite", hasTimestamps: false },
+            { toolCallId: "source", hasTimestamps: false },
+            { toolCallId: "absent", hasTimestamps: false },
+          ],
+        })
+      : Response.json({ title: "Autre réunion", passages: passagesDocs });
+  const view = draw([
+    ...luDansDocs,
+    ...appel(deuxieme, "Suite"),
+    brouillonDocs,
+  ]);
+  const choisir = await view.findByRole("button", {
+    name: "Rechercher dans Lecture Docs 2",
+  });
+  expect(view.queryByRole("button", { name: /Relire \[5\]/ })).toBeNull();
+  expect(view.queryByText("Lecture Docs 3")).toBeNull();
+  expect(lectures).toEqual([listeDocs]);
+  await userEvent.setup({ document }).click(choisir);
+  await view.findByText("Autre réunion");
+  expect(lectures).toEqual([listeDocs, `${listeDocs}/suite`]);
+});
+
+test("#1327, une lecture ambiguë, une adresse dans le texte ou une autre demande ne rattache pas de source", async () => {
+  setLocale("fr");
+  transcriptionDocs = () =>
+    Response.json({
+      sources: [{ toolCallId: "source", hasTimestamps: false }],
+    });
+  const message: Message = {
+    id: "suivant",
+    role: "user",
+    content: "Autre sujet",
+  };
+  const view = draw([
+    { ...brouillonDocs, content: "Dans Docs https://docs.example.test/ [5]" },
+  ]);
+  expect(lectures).toEqual([]);
+  const doublon = luDansDocs.map((m) => ({ ...m, id: `bis-${m.id}` }));
+  view.rerender(conversation([...luDansDocs, ...doublon, brouillonDocs]));
+  expect(lectures).toEqual([]);
+  view.unmount();
+  await updateInbox([depot]);
+  const autre = draw([
+    ...luDansDocs,
+    message,
+    brouillonDocs,
+    ...appel(depot, recu),
+  ]);
+  await autre.findByText("Docs · Document créé");
+  expect(lectures).toEqual([listeDocs]);
+  expect(autre.queryByText("Relire dans la transcription")).toBeNull();
+});
+
+test("#1327, une validation qui précède la lecture dans la même ligne n'en hérite pas", async () => {
+  setLocale("fr");
+  transcriptionDocs = () =>
+    Response.json({
+      sources: [{ toolCallId: "source", hasTimestamps: false }],
+    });
+  await updateInbox([depot]);
+  const view = draw([...appel(depot, recu), ...luDansDocs, brouillonDocs]);
+  await view.findByRole("button", {
+    name: "Relire [5] dans Transcription Docs",
+  });
+  expect(view.queryByText(/Bilan des actions/)).toBeNull();
+  expect(lectures).toEqual([listeDocs]);
 });

@@ -79,6 +79,7 @@ import {
 } from "../grist";
 import { gristForServices, gristOrganizationId } from "../grist-config";
 import { sourceGroup, sourceMemberships, turnServices } from "../group-source";
+import { docsReadingOf } from "../lasuite-docs";
 import { expediteurPourCarte } from "../messagerie";
 import type { EchecAgenda } from "../microsoft-calendar";
 import { notionDestinationReader } from "../notion-destination";
@@ -96,6 +97,12 @@ import { withVendorDeadline } from "../vendor-deadline";
 import { accountBook, type PinnedAccount } from "./accounts";
 import { appCallPolicyContext } from "./call-policy";
 import type { StoreContext } from "./context";
+import {
+  docsScope,
+  READ_DOCS,
+  type ReviewDocs,
+  saveDocsReading,
+} from "./docs-transcripts";
 import {
   effectiveUrl,
   failureForTheTrail,
@@ -257,6 +264,8 @@ export function callMethods(context: StoreContext) {
        * below (`another_persons_account`). Every gate is the asker's.
        */
       credentialActorId?: string;
+      /** #1327. Relecture explicite par le propriétaire du fil. */
+      reviewDocs?: ReviewDocs;
       /** #1193. Réservé au serveur, hors de la réponse de l'outil. */
       onReusableRead?: (check: () => Promise<boolean>) => void;
       /** #1044 : la même lecture a rencontré ce refus au cours de ce tour. */
@@ -1849,6 +1858,35 @@ export function callMethods(context: StoreContext) {
           pinned && vendorUserId !== undefined
             ? pinned.vendorUserId
             : vendorUserId;
+        const origin = currentApprovalContext();
+        const docsThread = input.reviewDocs
+          ? input.threadId
+          : origin?.toolName === "mcp__lasuite-docs__read_document" &&
+              (!input.threadId || input.threadId === origin.threadId)
+            ? origin.threadId
+            : undefined;
+        const docs =
+          docsThread &&
+          input.ref === READ_DOCS &&
+          access.transport === "lasuite-docs" &&
+          effect === "read" &&
+          oauthCredentialId
+            ? await docsScope(context, {
+                threadId: docsThread,
+                actorId: input.actorId,
+              })
+            : undefined;
+        const scope =
+          docs &&
+          docs.botId === input.botId &&
+          docs.credentialId === oauthCredentialId
+            ? docs.scope
+            : undefined;
+        if (input.reviewDocs && (!scope || scope !== input.reviewDocs.scope))
+          throw new PluginRefusedError(
+            "Cette transcription n’est plus disponible.",
+            null,
+          );
         const vendor =
           injectedVendor ?? transportFor(access.transport).callTool;
         /*
@@ -2053,6 +2091,38 @@ export function callMethods(context: StoreContext) {
                 await verifyActor();
                 return true;
               });
+          }
+          if (
+            docsThread &&
+            scope &&
+            !answer.isError &&
+            !input.signal?.aborted
+          ) {
+            const reading = docsReadingOf(result);
+            if (input.reviewDocs) input.reviewDocs.receive(reading);
+            else if (reading && origin) {
+              /*
+               * La lecture est déjà réussie et inscrite au registre. Une preuve qui ne s'enregistre
+               * pas (base indisponible, délai, verrou) ne retire que le raccourci de relecture :
+               * levée ici, elle atteindrait le catch, qui inscrirait un second `mcp.call_failed`
+               * pour le même appel et rendrait au collègue IA un échec que Docs n'a pas donné.
+               */
+              try {
+                await saveDocsReading(context, docsThread, {
+                  toolCallId: origin.toolCallId,
+                  documentId: reading.documentId,
+                  scope,
+                  fingerprint: reading.fingerprint,
+                  first: reading.first,
+                  last: reading.last,
+                  hasTimestamps: reading.passages
+                    .slice(reading.first - 1, reading.last)
+                    .some(({ time }) => time !== null),
+                });
+              } catch {
+                // Sans preuve, pas de raccourci : la lecture reste réussie.
+              }
+            }
           }
           return sourceService || gristByService
             ? { ...answer, recheckSourceService: true }

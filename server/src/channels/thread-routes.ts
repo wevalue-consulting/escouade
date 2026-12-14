@@ -2,6 +2,7 @@ import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
+import type { PluginStore } from "../plugins/store";
 import type { ThreadIdentity } from "./thread-identity";
 
 /**
@@ -51,12 +52,50 @@ export function createThreadRoutes(
    * `POST /mint` needs no reader and is unaffected either way.
    */
   readThread?: ThreadReader,
+  transcripts?: PluginStore["docsTranscripts"],
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
   routes.post("/mint", requireUser, (context) =>
     context.json({ threadId: identity.mint() }),
   );
+
+  if (transcripts) {
+    routes.get("/:threadId/docs-transcripts", requireUser, async (context) => {
+      context.header("Cache-Control", "private, no-store");
+      try {
+        const sources = await transcripts.list({
+          actorId: context.var.actor.id,
+          threadId: context.req.param("threadId"),
+        });
+        return context.json({ sources });
+      } catch {
+        return context.body(null, 404);
+      }
+    });
+    routes.get(
+      "/:threadId/docs-transcripts/:toolCallId",
+      requireUser,
+      async (context) => {
+        context.header("Cache-Control", "private, no-store");
+        try {
+          const value = await transcripts.open(
+            {
+              actorId: context.var.actor.id,
+              threadId: context.req.param("threadId"),
+            },
+            context.req.param("toolCallId"),
+            context.req.raw.signal,
+          );
+          if (value === "changed") return context.body(null, 409);
+          if (value) return context.json(value);
+        } catch {
+          // Aucun message du fournisseur, identifiant ni texte du document.
+        }
+        return context.body(null, 404);
+      },
+    );
+  }
 
   if (readThread) {
     /*

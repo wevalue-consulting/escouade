@@ -1421,6 +1421,13 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     résultat d'outil), les lignes reviennent à la file, l'étape est refaite une fois sans elles, et
     plus rien n'est remis dans ce tour : elles attendent la fin du tour. Le tour n'échoue que si
     l'étape sans elles est refusée aussi.
+  - **Les preuves de lecture d'une transcription dans Docs** (#1327) : quand un collègue IA lit une
+    transcription dans Docs, dans un sujet privé, Escouade garde en base (`thread_docs_reads`) de
+    quoi rouvrir ensuite le passage cité. C'est l'identifiant de l'appel et celui du document, la
+    plage de passages lue, une empreinte SHA-256 du titre et du contenu, et une empreinte de la
+    portée (connexion, client, instance, services). Ni le texte, ni le titre, ni le jeton. Au plus
+    100 preuves par fil, effacées avec lui. Une preuve qui ne s'enregistre pas ne retire que ce
+    raccourci : la lecture reste réussie, et le registre n'inscrit aucun échec.
   - **Les réactions du collègue IA** (#429) : un collègue IA intégré peut poser une réaction sur un
     message de la personne, par son outil `react_to_message`, dans une liste fixe (👍 `ok`, ✅ `done`,
     🙏 `thanks`, ⏳ `on_it`). 👀 n'en fait pas partie : Escouade seule le pose, d'après la file. Elles

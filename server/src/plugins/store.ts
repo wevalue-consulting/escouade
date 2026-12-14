@@ -5,6 +5,7 @@ import { appAccessMethods } from "./plugin-store/app-access";
 import { callMethods } from "./plugin-store/calls";
 import { connectionMethods } from "./plugin-store/connections";
 import { createStoreContext } from "./plugin-store/context";
+import { docsTranscripts } from "./plugin-store/docs-transcripts";
 import { grantMethods } from "./plugin-store/grants";
 import type { PluginStoreOptions } from "./plugin-store/model";
 import { serverMethods } from "./plugin-store/servers";
@@ -64,6 +65,7 @@ export function createServerPluginStore({
 
 export function createPluginStore(options: PluginStoreOptions) {
   const context = createStoreContext(options);
+  const calls = callMethods(context);
   // In the order the methods were always declared. Each group's methods call each other through
   // `this`, which is the whole store when a method is called on it.
   return {
@@ -72,7 +74,8 @@ export function createPluginStore(options: PluginStoreOptions) {
     ...skillMethods(context),
     ...grantMethods(context),
     ...connectionMethods(context),
-    ...callMethods(context),
+    ...calls,
+    docsTranscripts: docsTranscripts(context, calls),
     ...appAccessMethods(context),
     ...accountMethods(context),
     /*

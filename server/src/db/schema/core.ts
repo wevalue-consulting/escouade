@@ -664,3 +664,26 @@ export const attachments = pgTable(
       .where(sql`${table.attachedAt} is null`),
   ],
 );
+
+/**
+ * #1327. Une ligne privée par fil, séparée des attributs exportés du fil.
+ * Ni copie de la transcription ni secret. Disparaît avec le sujet.
+ */
+export const threadDocsReads = pgTable("thread_docs_reads", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => channelThreads.threadId, { onDelete: "cascade" }),
+  readings: jsonb("readings")
+    .$type<
+      {
+        toolCallId: string;
+        documentId: string;
+        scope: string;
+        fingerprint: string;
+        first: number;
+        last: number;
+        hasTimestamps: boolean;
+      }[]
+    >()
+    .notNull(),
+});

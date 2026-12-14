@@ -2722,6 +2722,7 @@ export function createApp(
         requireUser,
         // The runtime's own store, which the durable runner fills at boot.
         createThreadReader({ getThread: getLocalThread }),
+        pluginStore?.docsTranscripts,
       ),
     );
   }

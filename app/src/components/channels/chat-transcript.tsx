@@ -220,6 +220,7 @@ import {
   type Source,
   sourceDeTranscription,
 } from "./transcription";
+import { type SourceDocs, useLecturesDocs } from "./transcription-docs";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -1065,7 +1066,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * entière, que « Copier » met dans le presse-papiers (`answersToCopy`). Absent ailleurs.
    */
   copyText?: string | undefined;
-  transcription?: TranscriptionJointe | undefined;
+  transcription?: readonly PieceAComparer[] | undefined;
   /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
   lastAnswer?: boolean;
   /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
@@ -1233,11 +1234,24 @@ const TranscriptMessage = memo(function TranscriptMessage({
             ) : null}
           </Bubble>
           {finished && transcription && (
-            <RelireTranscription
-              key={transcription.source.id}
-              {...transcription}
-              reponse={copyText}
-            />
+            <div className="flex flex-wrap items-center gap-1">
+              {transcription.length > 1 && (
+                <span className="text-sm text-muted-foreground">
+                  {t(
+                    "Choisir la transcription à relire",
+                    "Choose a transcript to review",
+                  )}
+                </span>
+              )}
+              {transcription.map((piece) => (
+                <RelireTranscription
+                  key={piece.source.id}
+                  {...piece}
+                  choixSource={transcription.length > 1}
+                  reponse={copyText}
+                />
+              ))}
+            </div>
           )}
           {finished ? (
             <AnswerActions
@@ -1566,6 +1580,7 @@ const SignalerTranscription = createContext<
 function useTranscriptions(
   items: readonly TranscriptItem[],
   premiereLigne: number,
+  docs: ReadonlyMap<string, SourceDocs>,
 ) {
   const [pieces, changer] = useState(
     () => new Map<string, TranscriptionJointe>(),
@@ -1580,19 +1595,23 @@ function useTranscriptions(
       });
   }, []);
 
-  const reponses = new Map<string, TranscriptionJointe>();
+  const reponses = new Map<string, readonly PieceAComparer[]>();
+  let lectures: PieceAComparer[] = [];
+  let ordre = 0;
   // #1052. Contrairement au raccourci sous la réponse, une comparaison
   // laisse choisir parmi les pièces déjà envoyées dans ce fil. Chaque carte
   // ne voit que les pièces antérieures, y compris après un rechargement.
-  const avant = new Map<TranscriptItem, readonly PieceAComparer[]>();
+  const avant = new Map<string, readonly PieceAComparer[]>();
   const presentes = new Map<string, PieceAComparer>();
   let liste: readonly PieceAComparer[] | undefined;
   let piece: TranscriptionJointe | undefined;
   let demande: string | undefined;
-  if (!pieces.size && !premiereLigne) return { signaler, reponses, avant };
+  if (!pieces.size && !premiereLigne && !docs.size)
+    return { signaler, reponses, avant };
   for (const [index, item] of items.entries()) {
     if (item.kind === "attachments") {
       demande = turnOf(item);
+      lectures = [];
       piece = undefined;
       for (const fichier of item.attachments) {
         // #1301. Une pièce antérieure à la première ligne dessinée n'a
@@ -1625,18 +1644,35 @@ function useTranscriptions(
           liste = undefined;
         }
       }
-    } else if (
-      index >= premiereLigne &&
-      (item.kind === "tools" || item.kind === "tool") &&
-      presentes.size
-    ) {
-      liste ??= [...presentes.values()];
-      avant.set(item, liste);
-    } else if (item.kind === "text" && piece) {
+    } else if (item.kind === "tools" || item.kind === "tool") {
+      // Plusieurs appels peuvent partager une ligne. Une validation ne
+      // propose que les sources déjà lues au moment de cet appel.
+      for (const { toolCall } of item.kind === "tools" ? item.steps : [item]) {
+        if (presentes.size) {
+          liste ??= [...presentes.values()];
+          avant.set(toolCall.id, liste);
+        }
+        const source = docs.get(toolCall.id);
+        if (!source) continue;
+        ordre++;
+        const nom =
+          docs.size === 1
+            ? t("Transcription Docs", "Docs transcript")
+            : t(`Lecture Docs ${ordre}`, `Docs reading ${ordre}`);
+        const lecture = { source, nom };
+        presentes.set(source.id, lecture);
+        liste = undefined;
+        lectures = [...lectures, lecture];
+      }
+    } else if (item.kind === "text") {
       // La légende de la pièce fait partie de la même demande.
       if (item.role === "user") {
-        if (item.id !== demande) piece = undefined;
-      } else reponses.set(item.id, piece);
+        if (item.id !== demande) {
+          piece = undefined;
+          lectures = [];
+        }
+      } else if (piece || lectures.length)
+        reponses.set(item.id, piece ? [piece, ...lectures] : lectures);
     }
   }
   return { signaler, reponses, avant };
@@ -3112,7 +3148,21 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
-  const transcriptions = useTranscriptions(items, pagesFrom);
+  // #1327. Un tour en cours n'est pas encore enregistré dans le fil.
+  const appelsDocs: string[] = [];
+  for (const [index, item] of items.entries()) {
+    if (busy && index >= turnStart) break;
+    if (item.kind !== "tool" && item.kind !== "tools") continue;
+    for (const { toolCall } of item.kind === "tools" ? item.steps : [item]) {
+      if (
+        toolCall.function.name === "mcp__lasuite-docs__read_document" &&
+        !ambiguous.has(toolCall.id)
+      )
+        appelsDocs.push(toolCall.id);
+    }
+  }
+  const docs = useLecturesDocs(restoring ? undefined : threadId, appelsDocs);
+  const transcriptions = useTranscriptions(items, pagesFrom, docs);
 
   /*
    * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
@@ -3398,8 +3448,9 @@ export function ChatTranscript({
         );
       }
       if (item.kind !== "tool" && item.kind !== "tools") continue;
-      if (!apresPiece && !transcriptions.avant.has(item)) continue;
       for (const step of item.kind === "tool" ? [item] : item.steps) {
+        if (!apresPiece && !transcriptions.avant.has(step.toolCall.id))
+          continue;
         if (
           ambiguous.has(step.toolCall.id) ||
           !actionDuBilan(step.toolCall.function.name)
@@ -3442,7 +3493,9 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         {speakerAt(item.id, index)}
-        <TranscriptionsDuFil.Provider value={transcriptions.avant.get(item)}>
+        <TranscriptionsDuFil.Provider
+          value={transcriptions.avant.size ? transcriptions.avant : undefined}
+        >
           <ToolRow
             threadId={threadId}
             workbookWarning={index >= turnStart ? workbook?.warning : undefined}

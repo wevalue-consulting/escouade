@@ -29,6 +29,7 @@ import type {
   CheckPrivateShare,
   PrivateShareSentPhrase,
 } from "../../proactive/private-share";
+import type { TeamBots } from "../../team-bots/team-bots";
 import {
   BROKERED_PROFILE,
   type BrokerProvider,
@@ -1581,6 +1582,8 @@ export type AccessToken = {
 export type PluginStoreOptions = {
   /** #1196. Installé par le serveur pour les outils d'un tour déjà admis. */
   actorAccess?: (actorId: string) => Promise<boolean>;
+  /** #1327. Une relecture ne dépense jamais le consentement ponctuel du tour. */
+  unaskedOwnAccount?: TeamBots["unaskedOwnAccount"];
   sourceServicesOf?: (actorId: string) => Promise<string[]>;
   sourceGroupOfThread?: SourceGroupReader;
   declaredSourceServices?: readonly string[];

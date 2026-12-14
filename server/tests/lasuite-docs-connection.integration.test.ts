@@ -14,23 +14,37 @@ import {
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
+import { createThreadIdentity } from "../src/channels/thread-identity";
+import { createThreadRoutes } from "../src/channels/thread-routes";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
+  agentProfiles,
   agents,
   auditEvents,
+  channelAgents,
+  channelMemberships,
+  channels,
+  channelThreads,
   credentials,
   mcpServers,
   mcpTools,
   mcpUserCredentials,
   pluginGrants,
+  threadDocsReads,
+  userRoles,
   users,
   workItems,
 } from "../src/db/schema";
 import { approvalFields, shownWholeInChat } from "../src/delivery/opentag";
+import { createServiceDirectory } from "../src/identity/services";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  createServerPluginStore,
+  PluginRefusedError,
+} from "../src/plugins/store";
+import { createTeamBots } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
 import {
@@ -38,6 +52,12 @@ import {
   demandesTranchees,
   reprisesEnFile,
 } from "./support/reprises-en-file";
+import {
+  TRANSCRIPTS,
+  TRANSCRIPTS_TITRE,
+  VISIO_NOMMEE,
+  VISIO_NOMMEE_TITRE,
+} from "./support/transcriptions-docs";
 
 /**
  * Docs (La Suite) de bout en bout dans le magasin de connecteurs, contre une vraie base, un faux
@@ -59,7 +79,8 @@ const aliceId = `docs_alice_${suite}`;
 const brunoId = `docs_bruno_${suite}`;
 /** Une personne dont le jeton de rafraîchissement n'est plus admis par le fournisseur d'identité. */
 const denisId = `docs_denis_${suite}`;
-const people = [aliceId, brunoId, denisId];
+const caroleId = `docs_carole_${suite}`;
+const people = [aliceId, brunoId, denisId, caroleId];
 const CLIENT = {
   clientId: `escouade-${suite}`,
   clientSecret: `secret-${suite}`,
@@ -139,7 +160,15 @@ async function autoriserUneFois(owner: string, id: string) {
   return decided;
 }
 
-const store = createPluginStore({
+const services = createServiceDirectory(database, ["A", "B"], false);
+const store = createServerPluginStore({
+  singleUser: false,
+  unaskedOwnAccount: createTeamBots({
+    database,
+    connectedServers: async () => new Set([serverId]),
+  }).unaskedOwnAccount,
+  declaredSourceServices: services.declared,
+  sourceServicesOf: services.servicesOf,
   brokerProvider: "composio",
   database,
   auditStore: createAuditStore(database),
@@ -256,10 +285,21 @@ beforeAll(async () => {
         email: `${id}@example.test`,
         name: id,
         emailVerified: true,
+        groups: ["A"],
       })
       .onConflictDoNothing();
   }
 
+  await database
+    .insert(userRoles)
+    .values(people.map((userId) => ({ userId, role: "user" as const })));
+  await database.insert(agentProfiles).values({
+    agentId: botId,
+    title: "Collègue",
+    roleDescription: "Essai",
+    avatarSeed: botId,
+    visibility: "public",
+  });
   const [existing] = await database
     .select({ id: mcpServers.id, credentialId: mcpServers.credentialId })
     .from(mcpServers)
@@ -498,6 +538,259 @@ describe("chacun ses documents, avec son propre jeton", () => {
         /access-alice|refresh-alice|access-bruno|refresh-bruno/,
       );
     }
+  });
+
+  function fixtureDocs() {
+    const threadId = randomUUID();
+    const channelId = randomUUID();
+    const documentId = randomUUID();
+    const doc = {
+      id: documentId,
+      title: VISIO_NOMMEE_TITRE,
+      content: VISIO_NOMMEE,
+      readers: ["alice"],
+      editors: [],
+    };
+    fake.documents.set(documentId, doc);
+    const read = inConversation(
+      "read_document",
+      { documentId, fromPassage: 2 },
+      threadId,
+    );
+    const path = `/${threadId}/docs-transcripts`;
+    const route = (actor: string, url: string) =>
+      createThreadRoutes(
+        createThreadIdentity("docs"),
+        async (ctx, next) => {
+          ctx.set("actor", {
+            id: actor,
+            email: "test@example.invalid",
+            role: "user",
+          });
+          await next();
+        },
+        undefined,
+        store.docsTranscripts,
+      ).request(url);
+    const open = (id = read.toolCallId, actor = aliceId) =>
+      route(actor, `${path}/${id}`);
+    return {
+      threadId,
+      channelId,
+      documentId,
+      doc,
+      read,
+      open,
+      list: () => route(aliceId, path),
+    };
+  }
+  async function withTranscript(
+    check: (f: ReturnType<typeof fixtureDocs>) => Promise<void>,
+  ) {
+    const fixture = fixtureDocs();
+    const { channelId, threadId, documentId } = fixture;
+    await database
+      .insert(channels)
+      .values({ id: channelId, name: "Réunion", description: "" });
+    try {
+      await database
+        .insert(channelAgents)
+        .values({ channelId, agentId: botId });
+      await database
+        .insert(channelMemberships)
+        .values({ channelId, userId: aliceId });
+      await database
+        .insert(channelThreads)
+        .values({ channelId, userId: aliceId, threadId });
+      await check(fixture);
+    } finally {
+      fake.documents.delete(documentId);
+      await database.delete(channels).where(eq(channels.id, channelId));
+    }
+    expect(
+      await database
+        .select()
+        .from(threadDocsReads)
+        .where(eq(threadDocsReads.threadId, threadId)),
+    ).toHaveLength(0);
+  }
+
+  test("#1327 · Visio, seul le passage lu est accessible, sans horaire et sous réserve du texte inchangé", async () => {
+    await withTranscript(async ({ doc, read, threadId, open, list }) => {
+      await callIn(
+        aliceId,
+        inConversation("read_document", { documentId: ALICE_NOTE }, threadId),
+      );
+      expect(await (await list()).json()).toEqual({
+        sources: [],
+      });
+      const answer = await callIn(aliceId, read);
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain("[2]");
+      const requests = fake.requests.length;
+      const index = await list();
+      expect(index.headers.get("cache-control")).toContain("no-store");
+      expect(await index.json()).toEqual({
+        sources: [{ toolCallId: read.toolCallId, hasTimestamps: false }],
+      });
+      expect((await open(randomUUID())).status).toBe(404);
+      expect((await open(read.toolCallId, brunoId)).status).toBe(404);
+      expect(fake.requests.length).toBe(requests);
+      const stored = await database
+        .select()
+        .from(threadDocsReads)
+        .where(eq(threadDocsReads.threadId, threadId));
+      expect(JSON.stringify(stored)).not.toMatch(
+        /Bruno|Alice|Carnot|refresh-|access-|mobilités/,
+      );
+      const fresh = await open();
+      expect(fresh.status).toBe(200);
+      expect(fresh.headers.get("cache-control")).toContain("no-store");
+      const source = (await fresh.json()) as {
+        title: string;
+        passages: unknown[];
+      };
+      expect(source.title).toBe(VISIO_NOMMEE_TITRE);
+      expect(source.passages[0]).toMatchObject({
+        number: 2,
+        speaker: "Bruno Lefèvre",
+        time: null,
+      });
+      expect(JSON.stringify(source)).not.toContain("place Carnot");
+      expect(fake.requests.length).toBe(requests + 1);
+      doc.content = VISIO_NOMMEE.replace("place Carnot", "place de la Gare");
+      const changed = await open();
+      expect(changed.status).toBe(409);
+      expect(await changed.text()).toBe("");
+    });
+  });
+  test("#1327 · Transcripts, seuls les passages effectivement lus donnent un raccourci horaire", async () => {
+    await withTranscript(async ({ doc, threadId, documentId, open, list }) => {
+      doc.content = `${TRANSCRIPTS}\nNote ajoutée après la réunion.`;
+      doc.title = TRANSCRIPTS_TITRE;
+      const timed = inConversation("read_document", { documentId }, threadId);
+      await callIn(aliceId, timed);
+      const note = inConversation(
+        "read_document",
+        { documentId, fromPassage: 7 },
+        threadId,
+      );
+      await callIn(aliceId, note);
+      expect(await (await list()).json()).toEqual({
+        sources: [
+          { toolCallId: timed.toolCallId, hasTimestamps: true },
+          { toolCallId: note.toolCallId, hasTimestamps: false },
+        ],
+      });
+      expect(await (await open(timed.toolCallId)).json()).toMatchObject({
+        title: TRANSCRIPTS_TITRE,
+        passages: expect.arrayContaining([
+          {
+            number: 5,
+            time: "01:02:05",
+            speaker: "Participant 2",
+            text: "Je vous rappelle si une pièce manque.",
+          },
+        ]),
+      });
+    });
+  });
+  test("#1327 · une preuve qui ne s'enregistre pas laisse la lecture réussie, sans échec au registre", async () => {
+    await withTranscript(async ({ read, threadId, list }) => {
+      const failed = async () =>
+        (await trail()).filter(
+          (row) =>
+            row.eventType === "mcp.call_failed" &&
+            (row.payload as { tool?: string }).tool === "read_document",
+        ).length;
+      const before = await failed();
+      // La base refuse la preuve de ce seul fil, comme une panne au moment de l'écrire.
+      const fonction = `refuse_preuve_${randomUUID().replaceAll("-", "")}`;
+      await database.execute(
+        sql.raw(`CREATE FUNCTION ${fonction}() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF NEW.thread_id = '${threadId}' THEN RAISE EXCEPTION 'preuve refusée'; END IF;
+            RETURN NEW;
+          END $$`),
+      );
+      try {
+        await database.execute(
+          sql.raw(
+            `CREATE TRIGGER ${fonction} BEFORE INSERT OR UPDATE ON thread_docs_reads FOR EACH ROW EXECUTE FUNCTION ${fonction}()`,
+          ),
+        );
+        const answer = await callIn(aliceId, read);
+        expect(answer.isError).toBe(false);
+        expect(answer.text).toContain("[2]");
+      } finally {
+        await database.execute(
+          sql.raw(`DROP TRIGGER IF EXISTS ${fonction} ON thread_docs_reads`),
+        );
+        await database.execute(
+          sql.raw(`DROP FUNCTION IF EXISTS ${fonction}()`),
+        );
+      }
+      expect(await failed()).toBe(before);
+      expect(await (await list()).json()).toEqual({ sources: [] });
+    });
+  });
+  test("#1327 · la relecture vérifie le document, le service, le collègue, la conversation et le compte actuels", async () => {
+    await withTranscript(async ({ doc, read, channelId, open, list }) => {
+      await callIn(aliceId, read);
+      doc.readers = [];
+      const denied = await open();
+      expect(denied.status).toBe(404);
+      expect(await denied.text()).toBe("");
+      doc.readers = ["alice"];
+      const beforeServiceChange = fake.requests.length;
+      await database
+        .update(users)
+        .set({ groups: ["B"] })
+        .where(eq(users.id, aliceId));
+      expect((await open()).status).toBe(404);
+      await database
+        .update(users)
+        .set({ groups: ["A"] })
+        .where(eq(users.id, aliceId));
+      await database
+        .update(agentProfiles)
+        .set({ deletedAt: new Date() })
+        .where(eq(agentProfiles.agentId, botId));
+      expect((await open()).status).toBe(404);
+      await database
+        .update(agentProfiles)
+        .set({ deletedAt: null })
+        .where(eq(agentProfiles.agentId, botId));
+      expect(fake.requests.length).toBe(beforeServiceChange);
+      await database
+        .insert(channelMemberships)
+        .values({ channelId, userId: brunoId });
+      const before = fake.requests.length;
+      expect((await open()).status).toBe(404);
+      expect(fake.requests.length).toBe(before);
+      await database
+        .delete(channelMemberships)
+        .where(
+          and(
+            eq(channelMemberships.channelId, channelId),
+            eq(channelMemberships.userId, brunoId),
+          ),
+        );
+      expect((await open()).status).toBe(200);
+      // Même personne, nouvelle connexion. La preuve ne se transporte pas.
+      await store.recordConnection({
+        serverId,
+        userId: aliceId,
+        refreshToken: fake.issueRefreshToken("alice"),
+        scope: "openid offline_access",
+      });
+      const connected = fake.requests.length;
+      expect((await open()).status).toBe(404);
+      expect(await (await list()).json()).toEqual({
+        sources: [],
+      });
+      expect(fake.requests.length).toBe(connected);
+    });
   });
 
   test("sans configuration, le connecteur se ferme avant le réseau", async () => {
@@ -932,7 +1225,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     );
 
   test("sans compte Docs connecté, la création sous un parent est refusée avant la carte", async () => {
-    const outsider = `docs_carole_${suite}`;
+    const outsider = caroleId;
     const continuation = inConversation("create_document", {
       ...SUMMARY,
       parentId: SHARED_PARENT,
