@@ -965,13 +965,15 @@ describe("déposer un fichier", () => {
         id: autre,
         title: "Autre fichier.md",
       }));
+      // Un nom par cas : dans un dossier, Fichiers renomme un homonyme (#1253).
+      const filename = `contredit-${cas.replaceAll(" ", "-")}.md`;
       const requestsBefore = fake.requests.length;
       const storageBefore = fake.storageRequests.length;
       const result = await callTool(
         alice(),
         "upload_file",
         {
-          filename: "contredit.md",
+          filename,
           content: "Décision.",
           folderId: ALICE_FOLDER,
         },
@@ -992,7 +994,7 @@ describe("déposer un fichier", () => {
         fileId: id,
         folderId: ALICE_FOLDER,
       });
-      expect(fake.items.get(id)?.title).toBe("contredit.md");
+      expect(fake.items.get(id)?.title).toBe(filename);
       expect(id).not.toBe(autre);
       // Le texte est le seul conseil : ni lien, ni nom tirés de la réponse contradictoire.
       expect(result.text).not.toContain("Autre fichier");

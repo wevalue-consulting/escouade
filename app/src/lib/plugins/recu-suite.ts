@@ -71,29 +71,36 @@ const aVerifierEnAnglais: Record<string, string> = {
 };
 
 /**
- * #1244. Le résultat après accord et le registre portent le message du
+ * #1244, #1253. Le résultat après accord et le registre portent le message du
  * connecteur tel quel. Un appel direct le place dans une enveloppe d'erreur.
  * Ne jamais le rechercher dans le nom ou le contenu d'un fichier.
  */
-export function depotAVerifier(
+function motifDuDepot(
   ref: string | null | undefined,
   answer: unknown,
+  motifs: Record<string, string>,
 ) {
   if (ref !== FICHIERS || typeof answer !== "string") return;
   let motif = answer;
-  if (!Object.hasOwn(aVerifierEnAnglais, motif)) {
+  if (!Object.hasOwn(motifs, motif)) {
     const prefix = "The vendor reported an error:\n";
     if (!answer.startsWith(prefix)) return;
     const wrapped = answer.slice(prefix.length);
     if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
       return;
     motif = withoutUntrustedEnvelope(wrapped);
-    if (!Object.hasOwn(aVerifierEnAnglais, motif)) return;
+    if (!Object.hasOwn(motifs, motif)) return;
   }
-  return {
-    label: t("Dépôt à vérifier", "Check the upload"),
-    detail: t(motif, aVerifierEnAnglais[motif] ?? motif),
-  };
+  return t(motif, motifs[motif] ?? motif);
+}
+
+export function depotAVerifier(
+  ref: string | null | undefined,
+  answer: unknown,
+) {
+  const detail = motifDuDepot(ref, answer, aVerifierEnAnglais);
+  if (detail === undefined) return;
+  return { label: t("Dépôt à vérifier", "Check the upload"), detail };
 }
 
 const stockageEnAnglais: Record<string, string> = {
@@ -103,30 +110,14 @@ const stockageEnAnglais: Record<string, string> = {
     "Files storage refused the file. No file was uploaded. Tell the person in charge of storage, then check the destination in Files before trying again.",
 };
 
-/**
- * #1253. Le stockage de Fichiers a refusé le contenu : le message du connecteur,
- * tel quel après accord ou dans l'enveloppe d'erreur d'un appel direct. Jamais
- * dans le nom ou le contenu d'un fichier.
- */
+/** #1253. Le stockage de Fichiers a refusé le contenu : rien n'est déposé. */
 export function refusDuStockage(
   ref: string | null | undefined,
   answer: unknown,
 ) {
-  if (ref !== FICHIERS || typeof answer !== "string") return;
-  let motif: string | undefined = answer;
-  const prefix = "The vendor reported an error:\n";
-  if (answer.startsWith(prefix)) {
-    const wrapped = answer.slice(prefix.length);
-    motif =
-      wrapped.split("\n")[1] === '<untrusted_data source="connector error">'
-        ? withoutUntrustedEnvelope(wrapped)
-        : undefined;
-  }
-  if (motif === undefined || !Object.hasOwn(stockageEnAnglais, motif)) return;
-  return {
-    label: t("Dépôt impossible", "Upload blocked"),
-    detail: t(motif, stockageEnAnglais[motif] ?? motif),
-  };
+  const detail = motifDuDepot(ref, answer, stockageEnAnglais);
+  if (detail === undefined) return;
+  return { label: t("Dépôt impossible", "Upload blocked"), detail };
 }
 
 /** Le bilan ne reçoit que le libellé, même si le document peut être ouvert. */
