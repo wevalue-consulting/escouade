@@ -1365,7 +1365,7 @@ d'exécution, il ne lit pas, comme sans Landlock.
 
 Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
 seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
-serveur pour recevoir des signaux. La CI le vérifie à chaque passage, dans les deux images, sur le
+serveur pour recevoir des signaux. La CI le vérifie avant chaque fusion, dans les deux images, sur le
 noyau des machines de GitHub. Pour savoir où en est votre instance, lancez la vérification dans le
 conteneur, sous l'utilisateur du serveur :
 

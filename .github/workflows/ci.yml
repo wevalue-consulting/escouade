@@ -334,8 +334,9 @@ jobs:
 
   # Les tests qui lancent un vrai Chromium : ceux de l'ordinateur des Bots (mot de passe absent de ce
   # que lit le modèle, cookies gardés au redémarrage, WebRTC derrière le filtre de sortie) et ceux de
-  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). À chaque passage, en
-  # parallèle des autres jobs, en trois jobs (#1369) : un seul enchaînait les trois lots, en 592 s de
+  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). Hors PR (décision D13,
+  # #1371) : dans la file de fusion, sur main, la nuit et à la demande. En parallèle des autres jobs,
+  # en trois jobs (#1369) : un seul enchaînait les trois lots, en 592 s de
   # médiane sur les 147 passages des 13 et 14/12/2026, le plus long de la CI. Chacun a sa propre
   # installation, et son nom dit ce qu'il teste :
   # - `navigateur réel (ordinateur des Bots, navigateurs des Bots)` : les navigateurs sans écran
@@ -453,15 +454,17 @@ jobs:
 
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
   # supervisé qui s'arrête, binaire manquant, sudo plus large qu'apt-restreint) ne se voit dans les
-  # contrôles ci-dessus. À chaque passage, PR comprises : vue seulement la nuit, une casse se
-  # découvrirait après plusieurs fusions, à démêler entre elles. Cinq minutes environ avec le cache,
-  # en parallèle des autres jobs.
+  # contrôles ci-dessus. Hors PR (décision D13, #1371) : elle se construit dans la file de fusion, sur
+  # l'arbre exact qui entrera dans main, et une casse y sort la PR avant main, au lieu de se découvrir
+  # après plusieurs fusions, à démêler entre elles. Puis sur main, la nuit et à la demande. Cinq
+  # minutes environ avec le cache, en parallèle des autres jobs.
   #
-  # Le cache des couches (type=gha) n'est écrit que par main, la nuit et `workflow_dispatch`. Une PR
-  # le lit sans l'écrire : le cache du dépôt plafonne à 10 Go et en occupe déjà près de 9, et les
-  # couches de chaque PR en chasseraient celles de main, que toutes les PR relisent. La file de fusion
-  # (`merge_group`) le lit aussi sans l'écrire : ses branches `gh-readonly-queue/…` vivent le temps
-  # d'un passage, et un cache écrit depuis elles ne servirait qu'à elles (#1371).
+  # Le cache des couches (type=gha) ne s'écrit que sur la branche main : à son push, la nuit, et par
+  # `workflow_dispatch` lancé sur main. Ailleurs, on le lit sans l'écrire : le cache du dépôt plafonne
+  # à 10 Go et les dépasse déjà, et les couches d'une autre branche en chasseraient celles de main, que
+  # tous les passages relisent. Cela vaut pour `gh workflow run ci.yml --ref <branche>` et pour la file
+  # de fusion (`merge_group`), dont les branches `gh-readonly-queue/…` vivent le temps d'un passage :
+  # un cache écrit depuis elles ne servirait qu'à elles (#1371).
   image:
     name: image
     if: github.event_name != 'pull_request'
@@ -480,7 +483,7 @@ jobs:
           load: true
           tags: openbot:ci
           cache-from: type=gha
-          cache-to: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,ignore-error=true' || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,ignore-error=true' || '' }}
       # Building it says the layers resolve. Running it says the supervision tree comes up and stays
       # up, which is a different claim and the one that has broken before.
       - name: The image boots and serves
