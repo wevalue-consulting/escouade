@@ -1672,7 +1672,10 @@ async function buildAgent(
    * paquet le déclare (`load_skills`). Les siennes seulement : une compétence apprise de la personne
    * reste choisie par `/`.
    */
-  const methodes = agent.loadSkills ? methodesLisibles(skills) : [];
+  const methodes =
+    agent.type === "built_in" && agent.loadSkills
+      ? methodesLisibles(skills)
+      : [];
   const pickedSkillFor = (input: RunAgentInput) =>
     pickedSkillGuidance(input, choisissables);
   const holdsInstructions = choisissables.some((skill) => skill.instructions);

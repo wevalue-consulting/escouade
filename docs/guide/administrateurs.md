@@ -360,8 +360,41 @@ trois propositions, montrées dans la première conversation d'une personne :
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre cinq : Dr Éclosion (deux, sans application), Courrier (Docs),
-Subventions (Grist), Veille (un texte joint ou collé) et Accueil (Docs).
+Le paquet par défaut en livre neuf : l'Assistant général (trois : le compte rendu d'une réunion,
+sans application, le tri de la messagerie et un créneau dans l'agenda, #1347), Dr Éclosion (deux,
+sans application), Courrier (Docs), Subventions (Grist), Veille (un texte joint ou collé) et
+Accueil (Docs).
+
+**Les méthodes qu'un collègue lit lui-même** (#1347, décision D12). Les consignes d'une compétence
+ne parviennent au modèle que si la personne la choisit par `/`. Un collègue intégré que le paquet
+déclare avec `load_skills: true` lit lui-même celles de ses compétences quand une demande s'y
+rapporte :
+
+```yaml
+- id: general-assistant
+  type: built-in
+  skills: [compte-rendu-reunion, preparer-reunion, trier-messagerie, proposer-creneau, relancer]
+  load_skills: true
+```
+
+- Son prompt porte une ligne par compétence (son nom, son titre, son résumé) et une règle : lire la
+  méthode avec l'outil `load_skill` avant de répondre, puis la suivre, sauf si la demande donne déjà
+  la sienne. Les consignes elles-mêmes restent dans la compétence : elles ne comptent pas dans les
+  1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
+- `load_skill` ne rend que le texte d'une compétence que ce collègue tient. Il n'ouvre aucune
+  application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
+  validations.
+- La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
+  rendu**, qui a sa propre méthode), ni quand le collègue est consulté par un autre, ni aux
+  compétences apprises d'une personne, qui restent choisies par `/`.
+- `load_skills` n'accepte que `true` ou `false`, et seulement sur un collègue intégré : autre chose
+  fait refuser le paquet au démarrage. Absente, rien ne change.
+
+Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
+courant. Chacune ne nomme que des lectures relues, et une seule écriture, l'invitation
+(`agenda/create_invitation`), toujours soumise à la carte de validation :
+`server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
+travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
 
 Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
 compétence.

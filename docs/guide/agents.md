@@ -74,7 +74,10 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-faire la synthèse d'un document que vous joignez. Celle de Dr Éclosion, **Créer un collègue IA**,
+faire la synthèse d'un document que vous joignez. Avec le paquet par défaut, l'Assistant général
+propose d'abord son travail courant : **Faire le compte rendu d'une réunion**, sans application,
+puis **Trier mes courriels de la semaine** et **Trouver un créneau de réunion** quand la messagerie
+et l'agenda sont ouverts (voir « Le travail courant avec l'Assistant général »). Celle de Dr Éclosion, **Créer un collègue IA**,
 commence un entretien : rien n'est créé sans votre bouton (voir « Créer un collègue IA »). Vous ne
 voyez que celles que vous pouvez lancer :
 l'application est ouverte, et connectée à votre compte si elle le demande. Pour un travail
@@ -1375,6 +1378,41 @@ se tromper. Avant d'utiliser la synthèse :
   ne l'envoie jamais. Il ne dépose aucun fichier dans OneDrive ni dans SharePoint.
 - **Pas dans Grist pour une synthèse personnelle** : les agents qui ont accès à l'organisation
   peuvent lire ses documents (voir « Grist »).
+
+## Le travail courant avec l'Assistant général
+
+Avec le paquet par défaut, l'Assistant général fait lui-même le travail de tous les jours, sans
+qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq méthodes, des
+compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
+**Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
+rapporte à l'une d'elles, il la lit d'abord, puis la suit. Le fil de son travail le montre, avec la
+ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+
+- **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
+  ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions
+  (qui, et pour quand, ou « à confirmer »), la diffusion et les points à confirmer, et cite pour
+  chaque point le passage de la source. Le compte rendu reste un brouillon dans la conversation.
+- **Préparer une réunion.** Il retrouve sa dernière occurrence (son compte rendu dans Docs, ou son
+  événement dans l'agenda), puis ce qui s'est passé depuis : courriels, documents, actions décidées.
+  Il rend une note courte et un ordre du jour proposé, sans rien envoyer.
+- **Trier la messagerie.** Par défaut, les non lus des sept derniers jours : à traiter, à lire, sans
+  suite, avec l'échéance quand le courriel la dit. Il rédige dans la conversation un brouillon de
+  réponse pour ceux à traiter. Il n'envoie, ne déplace et ne supprime aucun courriel.
+- **Proposer un créneau.** Trois créneaux libres au plus dans votre agenda. Il ne voit que le vôtre :
+  il dit que la disponibilité des autres reste à confirmer. L'invitation vous est présentée sur sa
+  carte de validation, et rien ne part sans votre accord.
+- **Relancer.** Seulement les retards confirmés : une échéance écrite dans un compte rendu, un
+  courriel ou un tableau de suivi, dépassée, sans réponse trouvée depuis. Il rédige des brouillons
+  de relance, et met les cas douteux à part, sans brouillon.
+
+Ces méthodes ne lui ouvrent aucune application : il ne lit votre messagerie, votre agenda, Docs ou
+Grist que si votre administration les a ouverts et que vous les avez connectés. Sans application,
+il fait le compte rendu de ce que vous lui collez, et vous dit ce qui lui manque pour le reste.
+Aucune n'envoie, ne partage ni n'invite sans votre bouton : la seule écriture qu'elles nomment,
+l'invitation, passe toujours par sa carte.
+
+Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
+d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
 
 ## Créer un collègue IA
 
