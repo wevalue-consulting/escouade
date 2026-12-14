@@ -69,6 +69,7 @@ describe("fermée par défaut", () => {
       imap: { host: "imap.ministere.example", port: 993, chiffrement: "tls" },
       smtp: { host: "smtp.ministere.example", port: 465, chiffrement: "tls" },
       domaines: ["ministere.example", "agence.example"],
+      copieEnvoyes: true,
     });
   });
 

@@ -2416,6 +2416,94 @@ describe("envoyer passe par la personne, à chaque fois, Vigilance renforcée d�
 });
 
 /*
+ * #1402 : après « Autoriser une fois », la copie de l'envoi dans les envoyés d'Alice, et le registre
+ * qui la nomme. Une boîte à part, qui a un dossier `Sent` déclaré : la liste des dossiers de celle des
+ * autres tests ne change pas. Le détail (repli par le nom, doublon, échec, incertain) est dans
+ * `messagerie-envoyes.test.ts`.
+ */
+describe("la copie d'un envoi validé dans les envoyés (#1402)", () => {
+  test("refusé : rien dans les envoyés ; autorisé une fois : une copie, au Message-ID reçu, et le registre la nomme", async () => {
+    const autre = await demarrerMessagerieDeTest({ envoyes: {} });
+    const avant = {
+      imap: process.env.MESSAGERIE_IMAP_URL,
+      smtp: process.env.MESSAGERIE_SMTP_URL,
+    };
+    process.env.MESSAGERIE_IMAP_URL = autre.environnement().MESSAGERIE_IMAP_URL;
+    process.env.MESSAGERIE_SMTP_URL = autre.environnement().MESSAGERIE_SMTP_URL;
+    const envoyes = async () => {
+      const client = await autre.ouvrir();
+      try {
+        const boite = await client.mailboxOpen("Sent", { readOnly: true });
+        if (!boite.exists) return [];
+        const lus: { source: string; flags: string[] }[] = [];
+        for await (const message of client.fetch("1:*", {
+          source: true,
+          flags: true,
+        }))
+          lus.push({
+            source: message.source?.toString("utf8") ?? "",
+            flags: [...(message.flags ?? [])],
+          });
+        return lus;
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+    };
+    try {
+      const refusee = inConversation("send_mail", ENVOI);
+      expect((await settled(callIn(refusee))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [carteRefusee] = await cardsFor(refusee);
+      if (!carteRefusee) throw new Error("l'envoi n'a pas été soumis");
+      await service.decide(aliceId, carteRefusee.id, "deny");
+      expect(autre.recus).toEqual([]);
+      expect(await envoyes()).toEqual([]);
+
+      const autorisee = inConversation("send_mail", ENVOI);
+      expect((await settled(callIn(autorisee))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const [carte] = await cardsFor(autorisee);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      expect(
+        (await service.decide(aliceId, carte.id, "allow_once")).status,
+      ).toBe("approved");
+      await resumeOnce(carte.id);
+
+      expect(autre.recus).toHaveLength(1);
+      const recu = autre.recus[0];
+      const messageId = (await simpleParser(recu?.brut ?? "")).messageId;
+      expect(messageId).toMatch(/^<.+@ministere\.test>$/);
+      const [copie, ...autres] = await envoyes();
+      expect(autres).toEqual([]);
+      expect(copie?.source.trimEnd()).toBe(recu?.brut.trimEnd());
+      expect(copie?.flags).toContain("\\Seen");
+
+      const envoi = (await trail()).findLast(
+        (row) =>
+          row.eventType === "mcp.call_succeeded" &&
+          (row.payload as { tool?: string }).tool === "send_mail",
+      );
+      expect(envoi?.payload).toMatchObject({
+        actor: aliceId,
+        identifiers: {
+          messageId,
+          recipients: [BOB],
+          smtpOutcome: "accepted",
+          sentCopy: "saved",
+          sentFolder: "Sent",
+        },
+      });
+    } finally {
+      process.env.MESSAGERIE_IMAP_URL = avant.imap;
+      process.env.MESSAGERIE_SMTP_URL = avant.smtp;
+      await autre.arreter();
+    }
+  });
+});
+
+/*
  * Escouade (#412, point 4) : une règle pour ce que les connecteurs d'Escouade font partir chez un
  * tiers en texte brut. Un envoi gardait les barres obliques que le modèle recopie d'un champ échappé (choix de la PR 384), alors
  * qu'une invitation et un brouillon les perdent : Bob recevait `Re: \[EXT\] Budget R\&D`. Elles

@@ -52,7 +52,17 @@ export type ConfigurationMessagerie = {
   smtp: ServeurMessagerie;
   /** Les domaines de l'organisation, en minuscules et en punycode, sans doublon. */
   domaines: readonly string[];
+  /**
+   * Après un envoi accepté, déposer sa copie dans le dossier des messages envoyés de la personne
+   * (#1402). Vrai par défaut : OX App Suite, Dovecot, BlueMind, Zimbra et Exchange sur site ne
+   * gardent pas eux-mêmes ce qu'on leur soumet en SMTP. `MESSAGERIE_COPIE_ENVOYES=non` le coupe,
+   * pour une messagerie qui garde déjà la copie.
+   */
+  copieEnvoyes: boolean;
 };
+
+/** La variable facultative qui coupe la copie dans les envoyés (#1402). */
+export const MESSAGERIE_COPIE_ENVOYES = "MESSAGERIE_COPIE_ENVOYES";
 
 type Protocole = "imap" | "smtp";
 
@@ -194,12 +204,22 @@ export function configurationMessagerie(
   if (!smtp.ok) return smtp;
   const lus = domaines(domainesBruts);
   if (!lus.ok) return lus;
+  // Facultative, mais posée elle doit valoir oui ou non : comme les trois autres, elle n'est jamais
+  // devinée (#1402).
+  const copie =
+    environment[MESSAGERIE_COPIE_ENVOYES]?.trim().toLowerCase() ?? "";
+  if (copie !== "" && copie !== "oui" && copie !== "non")
+    return {
+      ok: false,
+      cause: `${MESSAGERIE_COPIE_ENVOYES} vaut oui ou non.`,
+    };
   return {
     ok: true,
     configuration: {
       imap: imap.serveur,
       smtp: smtp.serveur,
       domaines: Object.freeze(lus.domaines),
+      copieEnvoyes: copie !== "non",
     },
   };
 }
