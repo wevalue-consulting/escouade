@@ -588,12 +588,12 @@ describe("les outils", () => {
     expect(nomDePiece(" \u200B ")).toBe("(no name)");
   });
 
-  test("le seul catalogue à porter cette sorte d'accès", () => {
+  test("les seuls catalogues à porter cette sorte d'accès : la messagerie et l'agenda (#1051)", () => {
     expect(
       CATALOGUE.filter((entry) => entry.auth.kind === "person-vault").map(
         (entry) => entry.key,
       ),
-    ).toEqual(["messagerie"]);
+    ).toEqual(["messagerie", "agenda"]);
   });
 
   test("un appel attribué à personne est refusé avant le coffre", async () => {

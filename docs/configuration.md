@@ -912,6 +912,30 @@ L'adresse enregistrée en base pour l'application (`builtin://messagerie`) n'est
 pièce jointe reçue est lue dans le conteneur et ne part nulle part : ni vers SMTP, ni vers l'OCR de
 `OCR_BASE_URL`.
 
+## Agenda de l'organisation (CalDAV) : l'accès de chaque personne
+
+Un collègue IA lit l'agenda d'un agent et ses disponibilités, et y inscrit un rappel ou une invitation
+après sa validation, sur le serveur CalDAV de l'organisation (OX App Suite, Calendars, BlueMind, SOGo,
+Nextcloud). L'application est servie dans le déploiement (`server/src/plugins/caldav.ts`), qui parle
+CalDAV lui-même. Pas à pas : [guide de l'administrateur](guide/administrateurs.md#brancher-lagenda-caldav).
+
+| Variable | Signification |
+|---|---|
+| `AGENDA_CALDAV_URL` | Le serveur CalDAV : `https://hôte[:port][/chemin]`, la racine (découverte par `/.well-known/caldav`) ou le chemin du service. Sans identifiant, paramètre ni fragment ; jamais l'adresse des identifiants du cloud. `http://` seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`. Fermé tant qu'elle manque ou ne vaut rien. |
+| `AGENDA_FUSEAU` | Facultatif. Le fuseau IANA dans lequel les heures sont lues, proposées et écrites (`Europe/Paris` par défaut, `America/Cayenne`, `Indian/Reunion`…). Une valeur inconnue ferme l'agenda. |
+
+**L'accès de chaque agent** est dans le coffre (table `credentials`, `kind = mcp_user_token`,
+`provider = agenda`, une ligne par personne), chiffré par `KEY_ENCRYPTION_KEY`, posé et retiré par
+`server/scripts/agenda-acces.ts`, qui lit l'identifiant et le secret sur son entrée standard. Il ne
+part qu'en Basic vers l'origine de `AGENDA_CALDAV_URL`.
+
+| | Limite |
+|---|---|
+| Période lue | 62 jours au plus ; 1 000 objets et 4 Mo par réponse ; 200 occurrences montrées. |
+| Série | 20 000 occurrences dépliées au plus par série, 100 000 pour toute une lecture ; au-delà, la disponibilité est dite incertaine. |
+| Délai | 20 secondes par requête. Le bouton Stop coupe une lecture, jamais un dépôt. |
+| Entrée | 7 jours au plus, 200 caractères d'objet et de lieu, 2 000 de description, 20 invités. |
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un

@@ -63,6 +63,13 @@ import {
   laSuiteConfiguration,
   laSuiteDriveConfiguration,
 } from "./lasuite";
+// Escouade (#1051) : la configuration de l'agenda CalDAV. `agenda-config.ts` n'importe pas le catalogue.
+import {
+  agendaFermePourLAdministrateur,
+  agendaFermePourLeModele,
+  type ConfigurationAgenda,
+  configurationAgenda,
+} from "./agenda-config";
 // Escouade (#5) : la configuration de la messagerie. `messagerie-config.ts` n'importe pas le catalogue.
 import {
   type ConfigurationMessagerie,
@@ -574,6 +581,31 @@ export function messagerieSetupCause(
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
   const read = configurationMessagerie(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? null : read.cause;
+}
+
+/**
+ * Escouade (#1051) : la configuration de l'agenda CalDAV de ce déploiement, ou null quand elle manque
+ * ou ne vaut rien. Le seul chemin vers `AGENDA_CALDAV_URL` ; `MCP_ALLOWED_HOSTS` y décide du http.
+ */
+export function agendaFor(
+  environment: Record<string, string | undefined> = process.env,
+): ConfigurationAgenda | null {
+  const read = configurationAgenda(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/** Escouade (#1051) : ce qui manque à la configuration de l'agenda, ou null quand elle peut servir. */
+export function agendaSetupCause(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = configurationAgenda(
     environment,
     parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
   );
@@ -1274,6 +1306,60 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     }),
   },
   /*
+   * Escouade (#1051) : l'agenda de chaque agent, par CalDAV (OX App Suite pour La Suite de l'État,
+   * Calendars pour la Suite territoriale, BlueMind, SOGo, Nextcloud…). Servi dans le processus
+   * (`caldav.ts`), comme la messagerie.
+   *
+   * L'hôte est un nom fixe : l'adresse du serveur est relue dans la configuration à chaque appel
+   * (`agenda-config.ts`), et l'entrée n'est offerte que quand elle est posée et valide. L'accès est
+   * celui de la personne qui demande, dans le coffre (`person-vault`), et seulement pendant sa
+   * session. Chaque écriture lui est soumise (`alwaysAsk`), en entier sur la carte : le rappel sans
+   * invité, l'invitation avec. Ni modification, ni suppression, ni réponse à une invitation : ces
+   * outils n'existent pas.
+   */
+  {
+    key: "agenda",
+    title: "Agenda",
+    vendor: "Agenda de l'organisation",
+    summary:
+      "L'agenda de la personne qui demande, sur le serveur d'agenda de l'organisation (CalDAV) : lire ses événements et ses disponibilités, inscrire un rappel ou une invitation après sa validation.",
+    personalSummary:
+      "Votre agenda sur le serveur de l'organisation (CalDAV) : lire vos événements et vos disponibilités, inscrire un rappel ou une invitation après votre validation.",
+    host: "builtin://agenda",
+    path: "/",
+    transport: "caldav",
+    auth: Object.freeze({ kind: "person-vault" }),
+    writeTools: Object.freeze(["create_reminder", "create_invitation"]),
+    /*
+     * Tous les outils de `caldav.ts` qui ne font que lire. Un outil ajouté plus tard au transport est
+     * une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze([
+      "list_calendars",
+      "list_events",
+      "find_free_slots",
+    ]),
+    alwaysAsk: Object.freeze(["create_reminder", "create_invitation"]),
+    alwaysAskReasons: Object.freeze({
+      create_reminder:
+        "Le rappel est inscrit dans votre agenda, sans invité : aucune invitation ne part. Chaque inscription vous est soumise.",
+      create_invitation:
+        "Le serveur d'agenda peut envoyer l'invitation aux invités dès que l'événement est créé. Chaque invitation vous est soumise.",
+    }),
+    // `calendar` est toujours donné : une écriture que la carte ne montrerait pas en entier est refusée avant elle.
+    shownWholeWhen: Object.freeze({
+      create_reminder: "calendar",
+      create_invitation: "calendar",
+    }),
+    askerAccountOnly: true,
+    sessionOnly: true,
+    docsUrl: "https://www.rfc-editor.org/rfc/rfc4791",
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher l'agenda (CalDAV)",
+    }),
+  },
+  /*
    * Escouade (#11) : la recherche documentaire dans les collections Albert du compte du déploiement.
    * Servie dans le processus (`albert-collections.ts`), comme Grist et la messagerie.
    *
@@ -1440,6 +1526,8 @@ export function catalogueOffered(
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
+  // Escouade (#1051) : l'agenda CalDAV, fermé tant que son adresse manque ou ne vaut rien.
+  if (entry.transport === "caldav") return agendaFor(environment) !== null;
   // Escouade (#11) : les collections Albert, fermées tant que l'adresse ou la clé d'Albert manque ou
   // ne vaut rien.
   if (entry.transport === "albert-collections")
@@ -1517,6 +1605,14 @@ export function closedEntryRefusal(
       ? messagerieFermeePourLAdministrateur(cause, productName())
       : messagerieFermeePourLeModele(cause);
   }
+  // Escouade (#1051) : l'agenda CalDAV, de même.
+  if (entry?.transport === "caldav") {
+    const cause = agendaSetupCause(environment);
+    if (!cause) return null;
+    return reader === "admin"
+      ? agendaFermePourLAdministrateur(cause, productName())
+      : agendaFermePourLeModele(cause);
+  }
   // Escouade (#11) : les collections Albert sont fermées tant que l'adresse ou la clé d'Albert
   // manque ou ne vaut rien. La phrase nomme la variable en cause.
   if (entry?.transport === "albert-collections") {
@@ -1547,7 +1643,8 @@ export function configurationRefusal(
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
   return entry?.auth.kind === "deployment-config" ||
-    entry?.transport === "messagerie"
+    entry?.transport === "messagerie" ||
+    entry?.transport === "caldav"
     ? closedEntryRefusal(entry, environment, "admin")
     : null;
 }

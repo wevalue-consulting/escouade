@@ -1162,6 +1162,8 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
   searxng: false,
   messagerie: false,
   "albert-collections": false,
+  // Escouade (#1051) : l'agenda dit un statut ou une cause écrite ici, jamais le corps du serveur.
+  caldav: false,
 };
 
 /**

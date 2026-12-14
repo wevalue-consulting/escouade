@@ -175,6 +175,10 @@ describe("which servers this deployment will talk to", () => {
         // MESSAGERIE_SMTP_URL, relus à chaque appel (`messagerie-config.ts`), jamais celui de la
         // ligne. Le nom est fixe, et affirmé ici pour la même raison que ci-dessus.
         expect(entry.host).toBe("builtin://messagerie");
+      } else if (entry.transport === "caldav") {
+        // Escouade (#1051) : le serveur appelé est celui d'AGENDA_CALDAV_URL, relu à chaque appel
+        // (`agenda-config.ts`), jamais celui de la ligne. Le nom est fixe.
+        expect(entry.host).toBe("builtin://agenda");
       } else if (entry.transport === "albert-collections") {
         // Escouade (#11) : l'adresse appelée est OPENAI_BASE_URL, celle des modèles, relue à chaque
         // appel (`albert-config.ts`), jamais celle de la ligne. Le nom est fixe, et affirmé ici pour

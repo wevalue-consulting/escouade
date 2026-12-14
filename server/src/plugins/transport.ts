@@ -2,6 +2,7 @@ import type { ApprovalCandidate } from "../approvals/types";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
+import * as caldav from "./caldav";
 import * as composio from "./composio";
 import type { ToolArgumentInspection } from "./content-governance";
 import type { SaveFileToComputer } from "./fichier-ordinateur";
@@ -214,6 +215,11 @@ export type VendorTransport = {
       url: string;
       token?: string;
       signal?: AbortSignal;
+      /**
+       * Escouade (#1051) : la personne de l'appel, pour un transport qui lit son accès dans le coffre
+       * (l'agenda CalDAV vérifie l'agenda et le créneau avant la carte). Jamais lu dans `args`.
+       */
+      actorId?: string;
     }>,
   ): Promise<
     | { args: Record<string, unknown>; driveFolderDigest?: string }
@@ -256,7 +262,9 @@ export type TransportKind =
   // Escouade (#5) : la messagerie de l'organisation, par IMAP et SMTP (voir ./messagerie.ts).
   | "messagerie"
   // Escouade (#11) : les collections Albert du compte du déploiement (voir ./albert-collections.ts).
-  | "albert-collections";
+  | "albert-collections"
+  // Escouade (#1051) : l'agenda de l'organisation, par CalDAV (voir ./caldav.ts).
+  | "caldav";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -293,6 +301,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   searxng,
   messagerie,
   "albert-collections": albertCollections,
+  caldav,
 };
 
 /** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */
