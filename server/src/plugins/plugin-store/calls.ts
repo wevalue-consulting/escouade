@@ -2099,17 +2099,27 @@ export function callMethods(context: StoreContext) {
             const reading = docsReadingOf(result);
             if (input.reviewDocs) input.reviewDocs.receive(reading);
             else if (reading && origin) {
-              await saveDocsReading(context, docsThread, {
-                toolCallId: origin.toolCallId,
-                documentId: reading.documentId,
-                scope,
-                fingerprint: reading.fingerprint,
-                first: reading.first,
-                last: reading.last,
-                hasTimestamps: reading.passages
-                  .slice(reading.first - 1, reading.last)
-                  .some(({ time }) => time !== null),
-              });
+              /*
+               * La lecture est déjà réussie et inscrite au registre. Une preuve qui ne s'enregistre
+               * pas (base indisponible, délai, verrou) ne retire que le raccourci de relecture :
+               * levée ici, elle atteindrait le catch, qui inscrirait un second `mcp.call_failed`
+               * pour le même appel et rendrait au collègue IA un échec que Docs n'a pas donné.
+               */
+              try {
+                await saveDocsReading(context, docsThread, {
+                  toolCallId: origin.toolCallId,
+                  documentId: reading.documentId,
+                  scope,
+                  fingerprint: reading.fingerprint,
+                  first: reading.first,
+                  last: reading.last,
+                  hasTimestamps: reading.passages
+                    .slice(reading.first - 1, reading.last)
+                    .some(({ time }) => time !== null),
+                });
+              } catch {
+                // Sans preuve, pas de raccourci : la lecture reste réussie.
+              }
             }
           }
           return sourceService || gristByService

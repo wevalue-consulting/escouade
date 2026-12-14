@@ -695,6 +695,45 @@ describe("chacun ses documents, avec son propre jeton", () => {
       });
     });
   });
+  test("#1327 · une preuve qui ne s'enregistre pas laisse la lecture réussie, sans échec au registre", async () => {
+    await withTranscript(async ({ read, threadId, list }) => {
+      const failed = async () =>
+        (await trail()).filter(
+          (row) =>
+            row.eventType === "mcp.call_failed" &&
+            (row.payload as { tool?: string }).tool === "read_document",
+        ).length;
+      const before = await failed();
+      // La base refuse la preuve de ce seul fil, comme une panne au moment de l'écrire.
+      const fonction = `refuse_preuve_${randomUUID().replaceAll("-", "")}`;
+      await database.execute(
+        sql.raw(`CREATE FUNCTION ${fonction}() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF NEW.thread_id = '${threadId}' THEN RAISE EXCEPTION 'preuve refusée'; END IF;
+            RETURN NEW;
+          END $$`),
+      );
+      try {
+        await database.execute(
+          sql.raw(
+            `CREATE TRIGGER ${fonction} BEFORE INSERT OR UPDATE ON thread_docs_reads FOR EACH ROW EXECUTE FUNCTION ${fonction}()`,
+          ),
+        );
+        const answer = await callIn(aliceId, read);
+        expect(answer.isError).toBe(false);
+        expect(answer.text).toContain("[2]");
+      } finally {
+        await database.execute(
+          sql.raw(`DROP TRIGGER IF EXISTS ${fonction} ON thread_docs_reads`),
+        );
+        await database.execute(
+          sql.raw(`DROP FUNCTION IF EXISTS ${fonction}()`),
+        );
+      }
+      expect(await failed()).toBe(before);
+      expect(await (await list()).json()).toEqual({ sources: [] });
+    });
+  });
   test("#1327 · la relecture vérifie le document, le service, le collègue, la conversation et le compte actuels", async () => {
     await withTranscript(async ({ doc, read, channelId, open, list }) => {
       await callIn(aliceId, read);
