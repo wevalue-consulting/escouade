@@ -210,6 +210,39 @@ describe("au chargement : seules les lectures relues", () => {
  * instance neuve, elles restent cachées.
  */
 describe("les propositions des données ouvertes (#875)", () => {
+  test("Veille et Documentation tiennent cite-open-data, dont chaque outil est une lecture relue de l'application", async () => {
+    quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const competence = loaded.skills.find(
+      ({ slug }) => slug === "cite-open-data",
+    );
+    if (!competence) throw new Error("cite-open-data manque au paquet");
+    for (const id of ["veille", "knowledge"])
+      expect({
+        id,
+        tient: loaded.agents
+          .find((agent) => agent.id === id)
+          ?.skills.includes("cite-open-data"),
+      }).toEqual({ id, tient: true });
+    // Une faute de frappe dans un nom d'outil passerait le chargeur, qui ne lit que la forme.
+    expect(competence.tools.length).toBeGreaterThan(0);
+    for (const ref of competence.tools)
+      expect({ ref, lecture: lectureRelue(ref) }).toEqual({
+        ref,
+        lecture: ref.startsWith("donnees-ouvertes/"),
+      });
+    // Les règles de la spec 29 (§4) : jamais de mémoire, la référence de l'outil, l'âge d'une donnée,
+    // des catégories plutôt que des personnes.
+    for (const regle of [
+      "de mémoire",
+      "« Source : »",
+      "plus d'un an",
+      "catégories",
+      "jamais une personne",
+    ])
+      expect(competence.instructions).toContain(regle);
+  });
+
   test("cachées tant que l'application est fermée ou ses outils non accordés, offertes sinon", async () => {
     quiet();
     const loaded = await loadTenantPackage(SERVICE_PUBLIC);

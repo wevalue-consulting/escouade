@@ -321,7 +321,7 @@ skills:
   # l'outil l'écrit est ce qui donne la mention « Lu à la source » à l'écran.
   - slug: cite-open-data
     title: Citer une donnée publique
-    summary: Cherche un chiffre dans les données ouvertes de l'État et le cite avec sa source.
+    summary: Cherche un chiffre ou un jeu de données publics de l'État et les cite avec leur source.
     instructions: >-
       Un chiffre qu'une donnée publique peut donner (une population, un budget, un nombre
       d'établissements, une subvention, un taux) se cherche avec les outils des données ouvertes

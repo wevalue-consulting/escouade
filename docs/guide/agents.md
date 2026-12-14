@@ -2768,11 +2768,13 @@ les plus peuplées de Bretagne, avec la source. »
   conversation, pas dans une conversation de groupe ni dans Slack ou Teams.
 - **Veille et Documentation** (#875). Dans le paquet par défaut, ils ne donnent pas de mémoire un
   chiffre public : ils le cherchent dans les données ouvertes, quand l'administrateur leur a accordé
-  l'application, et le citent avec sa référence. Une donnée de plus d'un an est dite avec sa date.
-  Pour qu'un autre collègue IA suive ces règles, tapez `/cite-open-data` (**Citer une donnée
-  publique**) au début de votre message, s'il a cette compétence. Leurs propositions **Trouver un
-  chiffre public** (Veille) et **Trouver une donnée publique** (Documentation) n'apparaissent que si
-  l'application leur est accordée.
+  l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez
+  `/cite-open-data` (**Citer une donnée publique**) au début de votre message : le collègue IA cite
+  alors chaque chiffre avec sa référence et son lien recopié tel quel, dit la date d'une donnée de
+  plus d'un an, et cherche des catégories, jamais une personne. Ces règles ne valent que pour un
+  message qui commence ainsi, et pour un collègue IA qui a cette compétence : Veille et
+  Documentation l'ont. Leurs propositions **Trouver un chiffre public** (Veille) et **Trouver une
+  donnée publique** (Documentation) n'apparaissent que si l'application leur est accordée.
 
 Ce qu'il faut savoir :
 

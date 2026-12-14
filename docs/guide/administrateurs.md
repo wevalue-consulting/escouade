@@ -308,7 +308,11 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   du déploiement ; recopier la ligne « Source : » de l'outil et son lien tel quel, ce qui donne la
   mention « Lu à la source » ; dire la date d'une donnée de plus d'un an ; dire un résultat partiel.
   Ses consignes sont en français. Comme toute compétence, elles ne partent au modèle que quand la
-  personne la choisit avec `/` : les consignes permanentes des deux collègues portent donc l'essentiel.
+  personne la choisit avec `/` : les consignes permanentes des deux collègues ne portent que
+  l'essentiel (chercher un chiffre public plutôt que le donner de mémoire), faute de place sous les
+  1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie que les deux la tiennent,
+  que chacun de ses outils est une lecture relue de l'application, et que ses consignes gardent les
+  règles de la spec 29 (§4).
 - **Leurs propositions de première tâche.** « Trouver un chiffre public » pour Veille, « Trouver une
   donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
   (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
@@ -385,10 +389,11 @@ trois propositions, montrées dans la première conversation d'une personne :
   Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
   récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre neuf : l'Assistant général (trois : le compte rendu d'une réunion,
+Le paquet par défaut en livre onze : l'Assistant général (trois : le compte rendu d'une réunion,
 sans application, le tri de la messagerie et un créneau dans l'agenda, #1347), Dr Éclosion (deux,
-sans application), Courrier (Docs), Subventions (Grist), Veille (un texte joint ou collé) et
-Accueil (Docs).
+sans application), Courrier (Docs), Subventions (Grist), Veille (deux : un texte joint ou collé, et
+un chiffre public lu dans les données ouvertes, #875), Accueil (Docs) et Documentation (une donnée
+publique, #875).
 
 **Les méthodes qu'un collègue lit lui-même** (#1347, décision D12). Les consignes d'une compétence
 ne parviennent au modèle que si la personne la choisit par `/`. Un collègue intégré que le paquet
