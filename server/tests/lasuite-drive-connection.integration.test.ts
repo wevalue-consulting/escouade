@@ -12,8 +12,13 @@ import {
   REFUS_DEPOT,
 } from "@openbot/shared/lasuite-drive";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
+import {
+  createApprovalResumeTick,
+  RESUME_CUT_OFF_LINE,
+} from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -25,6 +30,7 @@ import {
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
+import type { ChannelStore } from "../src/channels/routes";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
@@ -42,6 +48,8 @@ import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { vendorAnswer } from "../src/plugins/tools";
+import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import {
   ADRESSE_DE_RECONNEXION,
@@ -1329,7 +1337,7 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
   });
 });
 
-describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
+describe("un dépôt à la racine repris par un processus neuf (#1085)", () => {
   /**
    * Ce qu'un redémarrage relance : un service d'approbation, un magasin de connecteurs et un
    * exécuteur neufs, sur la même base. Rien de la mémoire du processus d'avant ne passe.
@@ -1395,7 +1403,7 @@ describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
   const deposes = (filename: string) =>
     uploaded().filter((item) => item.title === filename);
 
-  test("arrêté après l'enregistrement du reçu, avant sa restitution : le processus neuf rend ce reçu, sans redéposer", async () => {
+  test("tour suivant en échec après l'enregistrement du reçu : la reprise réessayée par un processus neuf rend ce reçu, sans redéposer", async () => {
     const { args, continuation, request } = await valider(
       "redemarrage-avant-restitution.txt",
     );
@@ -1453,7 +1461,7 @@ describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
     expect(deposes(args.filename)).toHaveLength(1);
   });
 
-  test("arrêté entre l'écriture et l'enregistrement du reçu : issue inconnue, jamais de second dépôt", async () => {
+  test("accord consommé sans reçu enregistré, repris par un processus neuf : issue inconnue, jamais de second dépôt", async () => {
     const { args, continuation, request } = await valider(
       "redemarrage-avant-recu.txt",
     );
@@ -1480,7 +1488,7 @@ describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
         },
       }),
     );
-    for (let attente = 0; !depose && attente < 200; attente += 1)
+    for (let attente = 0; !depose && attente < 400; attente += 1)
       await Bun.sleep(25);
     expect(depose).toBe(true);
     expect(deposes(args.filename)).toHaveLength(1);
@@ -1588,12 +1596,238 @@ describe("un processus neuf reprend un dépôt à la racine (#1085)", () => {
         actorId: aliceId,
       });
       expect(read.isError).toBe(true);
+      expect(read.text).toContain("403");
       expect(read.text).not.toContain(args.content);
     } finally {
       file.readers = readers;
       file.editors = editors;
     }
     expect(fake.storageRequests).toHaveLength(storage);
+    expect(deposes(args.filename)).toHaveLength(1);
+  });
+
+  /*
+   * Escouade (#1085, revue de la PR 1367) : LE VRAI CHEMIN D'UN REDÉMARRAGE. La boucle de reprise
+   * tient la demande pendant le dépôt et le tour qui suit. Le serveur arrêté, elle reste prise, son
+   * bail passé : la prise suivante la lit coupée (#457, `cutOff`), et ne la refait jamais. Ce qui
+   * suit modèle cet arrêt (la prise d'un serveur arrêté, puis son bail passé), puis fait passer la
+   * boucle d'un processus neuf.
+   */
+  const fileDeReprise = createWorkQueue(database);
+
+  /** La reprise prise par un serveur qui va s'arrêter. */
+  const prisePuisArret = async (requestId: string) => {
+    const [item] = await fileDeReprise.claim({
+      kind: "approval.resume",
+      owner: `drive-${suite}-arrete`,
+      leaseMs: 60_000,
+      only: sql`"work_items"."key" = ${requestId}`,
+    });
+    if (!item) throw new Error("Reprise attendue en file.");
+    return async () => {
+      // Le bail passé, et due avant ce que d'autres fichiers auraient laissé dans la base.
+      await database
+        .update(workItems)
+        .set({
+          leaseUntil: sql`now() - interval '1 second'`,
+          updatedAt: sql`now() - interval '1 second'`,
+          runAt: new Date("1979-01-01T00:00:00Z"),
+        })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, requestId),
+          ),
+        );
+    };
+  };
+
+  /** Une passe de la boucle de reprise d'un processus neuf, et ce qu'elle a fait. */
+  const passeDeLaBoucle = async () => {
+    const neuf = redemarrer();
+    const executes: unknown[] = [];
+    const tours: unknown[] = [];
+    const lignes: { channelId: string; id?: string; text: string }[] = [];
+    const avis: { id: string; text: string }[] = [];
+    const runner: TurnRunner = async (input) => {
+      tours.push(input);
+      return { replyText: "Repris." };
+    };
+    await createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
+      ecart: async () => null,
+      approvalQueue: fileDeReprise,
+      approvalOwner: `drive-${suite}-neuf`,
+      approvalService: neuf.service,
+      executeApprovedAction: async (action) => {
+        executes.push(action);
+        return neuf.execute(action);
+      },
+      database,
+      auditStore: createAuditStore(database),
+      responsibilityStore: {} as ResponsibilityStore,
+      groupConversations: {
+        continueWaiting: <T>(_approvalId: string, run: () => Promise<T>) =>
+          run(),
+        closeWaiting: async () => false,
+      },
+      approvalContinuationRunner: runner,
+      channelStore: {
+        recordActivity: async (
+          _actor: unknown,
+          channelId: string,
+          line: { text: string },
+          options?: { id?: string },
+        ) => {
+          lignes.push({ channelId, id: options?.id, text: line.text });
+        },
+      } as unknown as ChannelStore,
+      actorFor: async (id) => ({ id, role: "user" }),
+      sourceForCoordinationRun: async () => ({ channelId: `canal-${suite}` }),
+      notify: async (_scope, input) => {
+        avis.push({ id: input.id, text: input.text });
+      },
+    })();
+    return { neuf, executes, tours, lignes, avis };
+  };
+
+  const repriseFinie = async (requestId: string) => {
+    const [row] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, requestId),
+        ),
+      );
+    return row;
+  };
+
+  test("serveur arrêté pendant le tour qui suit le dépôt : la boucle neuve ne redépose pas, garde le reçu et dit la coupure (#457)", async () => {
+    const { args, continuation, request } = await valider(
+      "coupure-apres-recu.txt",
+    );
+    const arreter = await prisePuisArret(request.id);
+    // Le serveur arrêté dépose, enregistre le reçu, puis s'arrête pendant le tour suivant.
+    const arret = await settled(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async () => {
+          throw new Error("Serveur arrêté.");
+        },
+      }),
+    );
+    expect(arret.error).toBeInstanceOf(Error);
+    await arreter();
+    const recu = (await approvals.get(aliceId, request.id)).result?.content;
+    const files = deposes(args.filename);
+    expect(files).toHaveLength(1);
+    expect(recu).toContain(`fileId: ${files[0]?.id}`);
+    const writes = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    const storage = fake.storageRequests.length;
+
+    const passe = await passeDeLaBoucle();
+
+    // Ni dépôt refait, ni tour repris : la conversation lit la phrase de la coupure, une fois.
+    expect(passe.executes).toEqual([]);
+    expect(passe.tours).toEqual([]);
+    const ligne = {
+      id: `approval:${request.id}:cut-off`,
+      text: RESUME_CUT_OFF_LINE,
+    };
+    expect(passe.avis).toEqual([ligne]);
+    expect(passe.lignes).toEqual([{ channelId: `canal-${suite}`, ...ligne }]);
+    // Le reçu enregistré reste la réponse de la demande, close.
+    const close = await approvals.get(aliceId, request.id);
+    expect(close.status).toBe("completed");
+    expect(close.result).toEqual({ content: recu ?? "" });
+    const reprise = await repriseFinie(request.id);
+    expect(reprise?.finishedAt).not.toBeNull();
+    expect(reprise?.lastError).toContain("cut off");
+    // Le même appel, rejoué dans le processus neuf, retrouve ce reçu sans écrire.
+    const replay = await passe.neuf.callIn(aliceId, continuation);
+    expect(replay.isError).toBe(false);
+    expect(vendorAnswer(replay)).toBe(recu ?? "");
+    // Une passe de plus ne reprend rien.
+    const encore = await passeDeLaBoucle();
+    expect(encore.executes).toEqual([]);
+    expect(encore.avis).toEqual([]);
+    expect(fake.requests).toHaveLength(writes);
+    expect(fake.tokenRequests).toHaveLength(tokens);
+    expect(fake.storageRequests).toHaveLength(storage);
+    expect(deposes(args.filename)).toHaveLength(1);
+  });
+
+  test("serveur arrêté pendant le dépôt, avant le reçu : la boucle neuve ne redépose pas, et le rejeu n'écrit rien (#457)", async () => {
+    const { args, continuation, request } = await valider(
+      "coupure-avant-recu.txt",
+    );
+    const arreter = await prisePuisArret(request.id);
+    // Le serveur arrêté consomme l'accord et dépose, puis ne rend plus la main.
+    let depose = false;
+    let liberer: () => void = () => undefined;
+    const fige = new Promise<void>((resolve) => {
+      liberer = resolve;
+    });
+    const premiers: string[] = [];
+    const premier = settled(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: async (action) => {
+          const output = await executeApproved(action);
+          depose = true;
+          await fige;
+          return output;
+        },
+        continue: async ({ result }) => {
+          premiers.push(result.content);
+        },
+      }),
+    );
+    try {
+      for (let attente = 0; !depose && attente < 400; attente += 1)
+        await Bun.sleep(25);
+      expect(depose).toBe(true);
+      await arreter();
+      const avant = await approvals.get(aliceId, request.id);
+      expect(avant.status).toBe("consumed");
+      expect(avant.result).toBeFalsy();
+      expect(deposes(args.filename)).toHaveLength(1);
+      const writes = fake.requests.length;
+      const storage = fake.storageRequests.length;
+
+      const passe = await passeDeLaBoucle();
+
+      expect(passe.executes).toEqual([]);
+      expect(passe.tours).toEqual([]);
+      expect(passe.avis).toEqual([
+        { id: `approval:${request.id}:cut-off`, text: RESUME_CUT_OFF_LINE },
+      ]);
+      // Sans reçu, la demande close porte la raison de la coupure, jamais un dépôt refait.
+      const close = await approvals.get(aliceId, request.id);
+      expect(close.status).toBe("completed");
+      expect(close.result?.error).toContain("cut off");
+      expect(close.result?.content).toBe(close.result?.error);
+      // Le même appel, rejoué : la demande est close, rien ne part.
+      const replay = await settled(passe.neuf.callIn(aliceId, continuation));
+      expect(replay.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect((replay.error as Error).message).toBe(close.result?.error ?? "");
+      expect(fake.requests).toHaveLength(writes);
+      expect(fake.storageRequests).toHaveLength(storage);
+    } finally {
+      // Le serveur arrêté, s'il revenait, n'écrase pas la réponse et ne reprend pas le fil.
+      liberer();
+      await premier;
+    }
+    expect(premiers).toEqual([]);
+    expect((await approvals.get(aliceId, request.id)).result?.error).toContain(
+      "cut off",
+    );
     expect(deposes(args.filename)).toHaveLength(1);
   });
 });
