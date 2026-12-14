@@ -21,6 +21,7 @@ import {
   ApprovalRefusedError,
   type ApprovalStore,
   approvalAction,
+  approvalPreview,
   withApprovalContext,
 } from "../src/approvals/types";
 import { botSeat } from "../src/computer/computer-key";
@@ -800,12 +801,15 @@ for (const [serverId, toolName, origin, parent, path] of [
       url: `${origin}/external_api/v1.0`,
       effect: "write",
     };
+    const content = `${"x".repeat(2_000)}Fin du compte rendu`;
     const open = async (
       id: unknown,
       destination: unknown = target,
       resolved = true,
     ) => {
       const args = {
+        title: "Compte rendu",
+        content,
         [`${parent}Id`]: id,
         ...(resolved
           ? {
@@ -834,7 +838,7 @@ for (const [serverId, toolName, origin, parent, path] of [
     const a = await open(first);
     const b = await open(second);
     // Racine, ancienne demande sans lecture, faux identifiant, autre API.
-    await open(null);
+    const root = await open(null);
     await open(first, target, false);
     await open(`${first}/../${second}`);
     await open(first, null);
@@ -850,6 +854,17 @@ for (const [serverId, toolName, origin, parent, path] of [
       (await s.inbox("owner")).requests.flatMap(({ id, action }) =>
         action.suiteDestinationUrl ? [[id, action.suiteDestinationUrl]] : [],
       );
+    // #1284. Le lien du parent reste celui de la carte. Seule la création
+    // Docs sous parent montre le texte long, jamais Fichiers ni la racine.
+    const cards = (await service.inbox("owner")).requests;
+    expect(cards.find(({ id }) => id === a.id)?.action.args).toEqual(
+      serverId === "lasuite-docs"
+        ? a.action.args
+        : approvalPreview(a.action.args),
+    );
+    expect(cards.find(({ id }) => id === root.id)?.action.args).toEqual(
+      approvalPreview(root.action.args),
+    );
     expect(await liens()).toEqual([
       [a.id, `${origin}${path}${first}/`],
       [b.id, `${origin}${path}${second}/`],

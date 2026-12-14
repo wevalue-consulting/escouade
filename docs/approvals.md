@@ -28,13 +28,20 @@ d'un document Docs (`always-ask.ts`), et, après un contenu tiers, une action qu
 ou une commande qui joint le réseau (voir
 [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
+Sous un document parent, la création dans Docs rend le contenu visible aux personnes qui ont
+accès au parent. Dans Escouade, la carte en attente montre donc le contenu entier avant accord,
+même au-delà de 2 000 caractères (#1284). Cette exception concerne uniquement le contenu de
+`lasuite-docs/create_document` sous un parent. Les contrôles de taille à l'inspection, de masquage
+des secrets et de visibilité des autres champs restent en vigueur. Si la carte ne peut pas tout
+montrer, la demande est refusée avant validation. Après création, le reçu permet de rouvrir le
+document dans Docs quand son lien est vérifié.
+
 Le partage d'une information privée avec d'autres personnes (`proactive/private-share.ts`) a son propre
 contrôle, toujours actif, interrupteur compris. Sa carte est fermée (#174) : Autoriser une fois et
 Refuser seulement. Elle porte l'aperçu des validations, qui marque sa coupe, de sorte que Slack et Teams
 ne l'autorisent que s'ils la montrent en entier. Un partage que cet aperçu ne montrerait pas en
-entier est refusé d'avance, sans carte (#217, `privateShareNotShownWhole`), comme
-`notShownWholeRefusal` (`always-ask.ts`) pour un document Docs visible d'autres dès sa création : un
-texte de plus de 2 000 caractères, ou dont l'aperçu masque ce qui ressemble à un secret
+entier est refusé d'avance, sans carte (#217, `privateShareNotShownWhole`). C'est le cas d'un
+texte de plus de 2 000 caractères ou dont l'aperçu masque ce qui ressemble à un secret
 (`password=…`, `Bearer …`). Le collègue IA reçoit un refus qui dit pourquoi et ce que la personne
 peut faire (une version courte et sans secret, ou partager elle-même). Dans une conversation de
 groupe (#232), où chaque réponse passe par ce contrôle dès qu'une autre personne y est

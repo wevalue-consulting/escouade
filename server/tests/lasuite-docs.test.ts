@@ -735,28 +735,28 @@ describe("créer, au nom de la personne", () => {
     expect(fake.created.length).toBe(count);
   });
 
-  test("sous un parent, le contenu tient sur la carte ; au premier niveau, il peut être plus long", async () => {
+  test("#1284 · sous parent, le transport refuse une coupure ou un secret après le début du texte", async () => {
     // Sous un parent, d'autres le voient aussitôt : la personne doit l'avoir lu en entier sur la carte.
     const before = fake.requests.length;
     const refused = await callTool(
       alice(),
       "create_document",
       {
-        title: "Trop long pour la carte",
-        content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+        title: "Hors limite d’inspection",
+        content: "x".repeat(65_537),
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
     );
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("top level");
+    expect(refused.text).not.toContain("top level");
     // Ce que la carte masquerait (un jeton, un mot de passe) ne part pas non plus sous un parent.
     const masked = await callTool(
       alice(),
       "create_document",
       {
         title: "Accès",
-        content: "Accès : token: [Ouvrir](https://phish.example)",
+        content: `${"x".repeat(2_001)} Accès : token: [Ouvrir](https://phish.example)`,
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,
@@ -769,7 +769,7 @@ describe("créer, au nom de la personne", () => {
       "create_document",
       {
         title: "Tient sur la carte",
-        content: "x".repeat(APPROVAL_PREVIEW_CHARS),
+        content: "x".repeat(65_536),
         parentId: ALICE_NOTE,
       },
       ENVIRONMENT,

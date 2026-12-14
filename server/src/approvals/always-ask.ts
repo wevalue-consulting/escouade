@@ -6,6 +6,8 @@ import {
 } from "@openbot/shared/approval-card-limits";
 import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
+import { MAX_STRING_LENGTH } from "../plugins/content-governance";
+import { longDocsPreview } from "../plugins/lasuite-docs-card";
 import {
   APPROVAL_PREVIEW_CHARS,
   type ApprovalCandidate,
@@ -85,6 +87,10 @@ export function notShownWholeRefusal(
   )
     return null;
   if (shownWhole(args)) return null;
+  if (entry?.key === "lasuite-docs" && tool === "create_document") {
+    if (longDocsPreview(args)) return null;
+    return `Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ${MAX_STRING_LENGTH} UTF-16 code units), without cutting or masking any field. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`;
+  }
   // #1057. Retirer folderId changerait la destination du dépôt.
   const suite =
     entry?.key === "lasuite-drive" && tool === "upload_file"

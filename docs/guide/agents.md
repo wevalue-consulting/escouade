@@ -2488,7 +2488,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   parent dans Docs** sur la carte pour vérifier son contenu et ses accès dans un nouvel onglet.
   Revenez dans Escouade pour décider. Si le lien manque ou si vous avez un doute, vérifiez le
   parent directement dans Docs avant de donner votre accord.
-  Escouade montre alors le contenu en entier ou renonce à proposer la création.
+  Sous un parent, la carte dans Escouade vous laisse relire le contenu en entier avant de décider,
+  même au-delà de 2 000 caractères. Faites défiler le texte jusqu'à la dernière décision.
+  Si le contenu ne peut pas être montré en entier, la création est refusée. Vous pouvez alors
+  déposer vous-même le texte relu dans Docs sous le parent choisi.
   Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte

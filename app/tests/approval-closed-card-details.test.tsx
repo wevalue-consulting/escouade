@@ -380,6 +380,44 @@ test("les cartes françaises présentent la destination et les accès avant le c
   }
 });
 
+test("#1284, le rappel de défilement reste visible hors du long document Docs sous parent", () => {
+  setLocale("fr");
+  try {
+    const content = `${"x".repeat(1_997)}\nFin`;
+    const docs = "lasuite-docs/create_document";
+    const args = { title: "Compte rendu", parentId: PARENT, content };
+    const view = draw(
+      <>
+        <ApprovalDetails toolRef={docs} args={args} />
+        <ApprovalDetails toolRef={docs} args={{ ...args, parentId: null }} />
+        <ApprovalDetails
+          toolRef={docs}
+          args={{ ...args, content: content.slice(1) }}
+        />
+        <ApprovalDetails toolRef="autre/create_document" args={args} />
+      </>,
+    );
+    const notice = view.getByText(
+      "Faites défiler le texte pour relire le document jusqu'à la fin.",
+    );
+    expect(notice.closest("section[tabindex]")).toBeNull();
+    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    expect(cards.map((card) => card.getAttribute("aria-describedby"))).toEqual([
+      notice.id,
+      null,
+      null,
+      null,
+    ]);
+    const card = cards[0];
+    expect(card?.textContent).toContain(content);
+    expect(card?.getAttribute("tabindex")).toBe("0");
+    card?.focus();
+    expect(document.activeElement).toBe(card);
+  } finally {
+    setLocale("en");
+  }
+});
+
 test("#1080, seul un dépôt dans un dossier de Fichiers invite à vérifier les accès", () => {
   const fichier = { filename: "bilan.txt", content: "Contenu" };
   const view = draw(

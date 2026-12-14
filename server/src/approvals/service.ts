@@ -32,6 +32,7 @@ import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
 import { DOCS_API_PATH, DRIVE_API_PATH } from "../plugins/lasuite";
 import { documentIdSegment, documentLink } from "../plugins/lasuite-docs";
+import { longDocsPreview } from "../plugins/lasuite-docs-card";
 import { itemLink } from "../plugins/lasuite-drive";
 import {
   PRIVATE_SHARE_TOOL_REF,
@@ -1486,11 +1487,20 @@ function publicApproval(request: ApprovalRecord, origins: SuiteOrigins) {
    * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
    * coupé, et « Autoriser une fois » lançait l'action entière.
    */
-  const args = approvalPreview(
-    action.args,
-    0,
-    recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
-  );
+  // #1284. Après la décision, revenir à l'aperçu ordinaire.
+  const document =
+    request.status === "pending" &&
+    request.decision === null &&
+    action.toolRef === "lasuite-docs/create_document"
+      ? longDocsPreview(action.args)
+      : undefined;
+  const args =
+    document ??
+    approvalPreview(
+      action.args,
+      0,
+      recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
+    );
   const mail = reviewedMail(request, args);
   const event = reviewedEvent(request);
   const docsOrigin = docsReceiptOrigin(request, origins);

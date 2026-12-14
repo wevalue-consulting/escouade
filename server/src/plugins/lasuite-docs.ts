@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { de } from "@openbot/shared/elision";
-import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteFor } from "./catalogue";
+import { MAX_STRING_LENGTH } from "./content-governance";
 import { asResult } from "./google-drive-rest";
+import { documentIdSegment, longDocsPreview } from "./lasuite-docs-card";
 import {
   commeLu,
   markdownLinkTitle,
@@ -16,6 +18,8 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
+
+export { documentIdSegment };
 
 /**
  * Docs (La Suite numérique) par son API externe : le serveur d'outils du connecteur, dans le
@@ -120,7 +124,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_document",
-    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first, and reads the title and content on the approval card. At the top level, only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer document at the top level. It cannot change, move, share or delete any document, except to give the document it has just created its title.`,
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person must approve each creation on a card. At the top level, long content is previewed and only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the card must show the entire content (up to ${MAX_STRING_LENGTH} UTF-16 code units). Anything that looks like a password, key or token blocks this creation. If blocked, stop and ask the person before changing the destination, editing or splitting the text. It cannot change, move, share or delete any document, except to give the document it has just created its title.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -137,7 +141,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         parentId: {
           type: "string",
           description:
-            "The documentId of the document to create it under. Leave out to create it at the top level.",
+            "The documentId of the document to create it under. Omit only when the intended destination is the top level.",
         },
       },
       required: ["title"],
@@ -168,18 +172,6 @@ const failure = (message: string): McpCallResult => ({
   isError: true,
   truncated: false,
 });
-
-/**
- * Un identifiant de document Docs venu du modèle, ou null. Docs identifie ses documents par des UUID :
- * rien d'autre n'est admis, si bien qu'un identifiant ne peut ni changer de segment ni remonter le
- * chemin.
- */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function documentIdSegment(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return UUID.test(trimmed) ? trimmed.toLowerCase() : null;
-}
 
 /** Un texte non vide, ou null. */
 function text(value: unknown): string | null {
@@ -779,7 +771,7 @@ export async function readBeforeApproval(
     return { refusal: phraseAppelArrete("Docs") };
   if (!read.ok)
     return {
-      refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list, or create the document at the top level.`,
+      refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list. Ask the person before changing the destination.`,
     };
   const parent = (read.body ?? {}) as {
     title?: unknown;
@@ -790,7 +782,7 @@ export async function readBeforeApproval(
   if (parent.abilities?.children_create === false)
     return {
       refusal:
-        "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Create it at the top level instead, or under a document they can edit.",
+        "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Ask the person before changing the destination.",
     };
   /*
    * Le titre du parent, écrit par qui l'a créé, sur la carte que la personne valide : sur une ligne et
@@ -934,15 +926,15 @@ async function appeler(
     }
     /*
      * Sous un parent, le document est aussitôt visible de ceux qui ont accès au parent : la personne
-     * doit l'avoir lu en entier sur la carte de validation, qui coupe au-delà de
-     * `APPROVAL_PREVIEW_CHARS` et masque ce qui ressemble à un secret. L'appel est déjà refusé avant
+     * doit l'avoir lu en entier sur la carte de validation, y compris
+     * la fin du contenu long (#1284). L'appel est déjà refusé avant
      * la carte (`shownWholeWhen` de l'entrée) ; ceci tient la même règle au dernier moment. Au premier
      * niveau, Docs le crée en accès restreint (seule la personne l'ouvre, `link_reach` restreint par
      * défaut) : elle le relit dans Docs avant de le partager.
      */
-    if (parentId && !shownWhole(args)) {
+    if (parentId && !shownWhole(args) && !longDocsPreview(args)) {
       return failure(
-        `Under a parent document, the person must read all of it on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was created. Create it at the top level instead, where only the person can open it until they share it, or shorten it.`,
+        `Under a parent document, the person must read all of it on the approval card: at most ${MAX_STRING_LENGTH} UTF-16 code units of content, and nothing that looks like a password, a key or a token. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`,
       );
     }
 
@@ -971,7 +963,7 @@ async function appeler(
     if (!result.ok) {
       if (result.message.includes("file upload is not allowed")) {
         return failure(
-          "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Create it without content, or ask the Docs administrator to turn it on.",
+          "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.",
         );
       }
       return failure(result.message);
