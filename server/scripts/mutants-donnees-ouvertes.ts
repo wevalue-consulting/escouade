@@ -11,8 +11,9 @@
  * Puis l'application « Données ouvertes » (#874, spec 29 §1 à §3), derrière le même interrupteur :
  * elle n'appelle que les origines écrites dans le code, ne suit pas une redirection, ne lit pas plus
  * de 2 Mo, dit un 429 avec son délai, ne laisse entrer dans une adresse ni une colonne ni une valeur
- * que l'API tabulaire couperait autrement, écrit ses agrégateurs sans `=`, et cherche chez les
- * producteurs « service public » par défaut.
+ * que l'API tabulaire couperait autrement, écrit ses agrégateurs sans `=`, compte les lignes d'un
+ * groupe et non ses valeurs non vides, ne laisse pas rejouer un 429, et cherche chez les producteurs
+ * « service public » par défaut.
  *
  *   bun server/scripts/mutants-donnees-ouvertes.ts         # depuis la racine
  *   bun server/scripts/mutants-donnees-ouvertes.ts 2 3     # seulement ces numéros
@@ -140,6 +141,24 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '  const producteurs = args.producers ?? "public-service";\n',
     to: '  const producteurs = args.producers ?? "all";\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un compte par groupe ne compte que les valeurs non vides de la colonne du groupe",
+    group: "application",
+    file: OUTILS,
+    from: '  const nomCalcule = calcul === "count" ? "__id__count" : `',
+    // Écrit en deux morceaux : un « $ » suivi d'une accolade, dans une chaîne, ferait croire au lint
+    // à un gabarit oublié.
+    to: '  const nomCalcule = calcul === "count" ? `$' + "{groupe}__count` : `",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un 429 peut être rejoué par les relances du magasin",
+    group: "application",
+    file: OUTILS,
+    from: "    ...(lu.statut === 429 ? { definitive: true as const } : {}),\n",
+    to: "",
     suites: [APPLICATION],
   },
 ];

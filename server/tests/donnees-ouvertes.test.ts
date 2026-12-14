@@ -603,6 +603,40 @@ describe("compter un tableau", () => {
     expect(r.text.endsWith(`\n\n${REFERENCE_FICHIER}`)).toBe(true);
   });
 
+  test("compter par groupe compte les lignes (`__id__count`), groupe vide et texte vide compris, colonne donnée ou non", async () => {
+    // Mesuré le 14 décembre 2026 : `<colonne>__count` ne compte que les valeurs non vides de la
+    // colonne, et rendait 0 pour le groupe des cellules vides. `__id__count` compte les lignes.
+    donnees = () =>
+      json({
+        data: [
+          { Region: "Bretagne", __id__count: 1207 },
+          { Region: null, __id__count: 2 },
+          { Region: "", __id__count: 1 },
+        ],
+        links: { next: null },
+        meta: { page: 1, page_size: 50 },
+      });
+    for (const args of [{}, { column: "Population" }]) {
+      const r = await appel("count_table", {
+        resource: RID_CSV,
+        group_by: "Region",
+        ...args,
+      });
+      expect(envoyes.at(-1)?.search).toBe(
+        "?Region__groupby&__id__count&page=1&page_size=50",
+      );
+      const tableau = r.text
+        .split("\n")
+        .filter((l) => l.startsWith("| ") && !l.includes("---"));
+      expect(tableau).toEqual([
+        "| Region | nombre de lignes |",
+        "| Bretagne | 1\u202f207 |",
+        "| (vide) | 2 |",
+        "| (texte vide) | 1 |",
+      ]);
+    }
+  });
+
   test("agrégations refusées (403) : Escouade lit les lignes elle-même et le dit", async () => {
     donnees = (adresse) =>
       adresse.search.includes("__groupby") || adresse.search.includes("__avg")
@@ -742,6 +776,8 @@ describe("les bornes de la sortie réseau", () => {
     expect(r.text).toBe(
       "data.gouv.fr limite les appels (429). Attendre 30 s avant de réessayer ; rien n'a été réessayé.",
     );
+    // Les relances du magasin ne le rejouent pas, quoi que dise sa phrase.
+    expect(r.definitive).toBe(true);
   });
 
   test("une réponse de plus de 2 Mo est laissée de côté", async () => {
@@ -755,13 +791,18 @@ describe("les bornes de la sortie réseau", () => {
   });
 
   test("une origine qui n'est pas écrite dans le code n'est jamais appelée", async () => {
+    // Des identifiants dans l'adresse, posés sur l'objet : écrits en toutes lettres, ils ressembleraient
+    // à une adresse de courriel (tests/depot-public.test.ts).
+    const avecCompte = new URL("https://www.data.gouv.fr/api/");
+    avecCompte.username = "compte";
+    avecCompte.password = "secret";
     for (const adresse of [
-      "https://ailleurs.example/api/",
-      "http://www.data.gouv.fr/api/2/datasets/search/",
-      "https://static.data.gouv.fr/resources/x.csv",
-      "https://user:pass@www.data.gouv.fr/api/",
+      new URL("https://ailleurs.example/api/"),
+      new URL("http://www.data.gouv.fr/api/2/datasets/search/"),
+      new URL("https://static.data.gouv.fr/resources/x.csv"),
+      avecCompte,
     ])
-      await expect(lireJson(new URL(adresse))).rejects.toThrow(
+      await expect(lireJson(adresse)).rejects.toThrow(
         "n'est pas un hôte de data.gouv.fr",
       );
     expect(envoyes).toEqual([]);

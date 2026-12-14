@@ -323,6 +323,21 @@ function echec(
   };
 }
 
+/**
+ * Un échec de lecture, avec sa phrase. Un 429 n'est jamais rejoué par les relances du magasin
+ * (`definitive`, `../transient`) : data.gouv.fr a dit d'attendre, et le modèle le lit (§1, « sans
+ * réessai automatique »).
+ */
+function echecDeLecture(
+  lu: Extract<Lecture, { ok: false }>,
+  identifiers?: McpCallResult["identifiers"],
+): McpCallResult {
+  return {
+    ...echec(lu.raison, identifiers),
+    ...(lu.statut === 429 ? { definitive: true as const } : {}),
+  };
+}
+
 /** Une ligne lisible : sans caractères de contrôle ni invisibles, espaces resserrés, bornée. */
 export function ligne(valeur: unknown, max: number): string | undefined {
   if (typeof valeur !== "string") return undefined;
@@ -734,7 +749,7 @@ async function chercherJeux(
   adresse.searchParams.set("page_size", String(PAR_PAGE));
 
   const lu = await lireJson(adresse, { arret });
-  if (!lu.ok) return echec(lu.raison);
+  if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
   const total = corps.total;
   const jeux: string[] = [];
@@ -783,11 +798,11 @@ async function lireJeu(
     arret,
   });
   if (!lu.ok)
-    return echec(
-      lu.statut === 404
-        ? `Aucun jeu « ${nom} » sur data.gouv.fr. Prendre l'identifiant que search_datasets donne.`
-        : lu.raison,
-    );
+    return lu.statut === 404
+      ? echec(
+          `Aucun jeu « ${nom} » sur data.gouv.fr. Prendre l'identifiant que search_datasets donne.`,
+        )
+      : echecDeLecture(lu);
   const brut = objet(lu.corps);
   const jeu = ficheDuJeu(brut, hotes);
   if (!jeu) return echec("La fiche du jeu ne se lit pas.");
@@ -797,7 +812,7 @@ async function lireJeu(
   adresse.searchParams.set("page", String(numero));
   adresse.searchParams.set("page_size", String(FICHIERS_PAR_PAGE));
   const lus = await lireJson(adresse, { arret });
-  if (!lus.ok) return echec(lus.raison, { dataset: jeu.id });
+  if (!lus.ok) return echecDeLecture(lus, { dataset: jeu.id });
   const ressources = objet(lus.corps);
 
   const lignes: string[] = [
@@ -880,7 +895,7 @@ async function chercherProducteurs(
   adresse.searchParams.set("page", String(numero));
   adresse.searchParams.set("page_size", String(PAR_PAGE));
   const lu = await lireJson(adresse, { arret });
-  if (!lu.ok) return echec(lu.raison);
+  if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
   const ids: string[] = [];
   const lignes: string[] = [];
@@ -948,7 +963,7 @@ async function chercherApi(
   adresse.searchParams.set("page", String(numero));
   adresse.searchParams.set("page_size", String(PAR_PAGE));
   const lu = await lireJson(adresse, { arret });
-  if (!lu.ok) return echec(lu.raison);
+  if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
   const ids: string[] = [];
   const lignes: string[] = [];
@@ -1131,7 +1146,7 @@ function refusTabulaire(
       "data.gouv.fr a refusé la demande : une colonne n'existe pas, ou un filtre ne va pas avec son type. Lire les noms exacts avec describe_table, puis réessayer.",
       ids,
     );
-  return echec(lu.raison, ids);
+  return echecDeLecture(lu, ids);
 }
 
 async function lireTableau(
@@ -1178,7 +1193,7 @@ async function lireTableau(
   if (estUneLecture(f))
     return f.ok
       ? echec("Le fichier ne se lit pas.")
-      : echec(f.raison, { resource: rid });
+      : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
 
   const adresse = adresseDesDonnees(hotes, rid, [
@@ -1235,7 +1250,7 @@ async function decrireTableau(
   if (estUneLecture(f))
     return f.ok
       ? echec("Le fichier ne se lit pas.")
-      : echec(f.raison, { resource: rid });
+      : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
   const lu = await lireJson(
     new URL(`/api/resources/${rid}/profile/`, hotes.tabulaire),
@@ -1325,6 +1340,16 @@ const NOMS_DES_CALCULS: Readonly<Record<Calcul, string>> = Object.freeze({
   max: "maximum",
 });
 
+/**
+ * Le nom d'un groupe, tel que le tableau du résultat l'écrit. Une cellule absente et une cellule de
+ * texte vide sont deux groupes pour data.gouv.fr : elles gardent deux noms, et aucune ne remplace
+ * l'autre.
+ */
+function cleDuGroupe(valeur: unknown): string {
+  if (valeur === null || valeur === undefined) return "(vide)";
+  return cellule(valeur) || "(texte vide)";
+}
+
 async function compterTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1362,7 +1387,7 @@ async function compterTableau(
   if (estUneLecture(f))
     return f.ok
       ? echec("Le fichier ne se lit pas.")
-      : echec(f.raison, { resource: rid });
+      : echecDeLecture(f, { resource: rid });
   if (!f.tableau) return pasUnTableau(f);
   const source = reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour });
   const quoi = `${NOMS_DES_CALCULS[calcul]}${cible && calcul !== "count" ? ` de « ${ligne(cible, 120)} »` : ""}${groupe ? ` par « ${ligne(groupe, 120)} »` : ""}${lus.length ? ", après les filtres" : ""}`;
@@ -1383,9 +1408,11 @@ async function compterTableau(
     );
   }
 
-  // D'abord, le calcul par data.gouv.fr.
+  // D'abord, le calcul par data.gouv.fr. Un compte compte les lignes : `__id__count`, et non
+  // `<colonne>__count`, qui ne compterait que ses valeurs non vides (le `count(colonne)` de SQL) et
+  // rendrait 0 pour le groupe des cellules vides.
   const groupes = new Map<string, Groupe>();
-  const nomCalcule = `${cible ?? groupe}__${calcul}`;
+  const nomCalcule = calcul === "count" ? "__id__count" : `${cible}__${calcul}`;
   let pages = 0;
   let parDataGouv = true;
   let complet = true;
@@ -1415,7 +1442,7 @@ async function compterTableau(
     const corps = objet(lu.corps);
     for (const brut of liste(corps.data)) {
       const l = objet(brut);
-      const cle = groupe ? cellule(l[groupe]) : "";
+      const cle = groupe ? cleDuGroupe(l[groupe]) : "";
       const v = enNombre(l[nomCalcule]);
       if (v === null) continue;
       groupes.set(cle, { cle, n: 0, somme: 0, valeur: v });
@@ -1456,7 +1483,7 @@ async function compterTableau(
       for (const brut of lignes) {
         const l = objet(brut);
         lignesLues++;
-        const cle = groupe ? cellule(l[groupe]) : "";
+        const cle = groupe ? cleDuGroupe(l[groupe]) : "";
         const g = groupes.get(cle) ?? { cle, n: 0, somme: 0 };
         if (calcul === "count") g.n++;
         else {
@@ -1517,7 +1544,7 @@ async function compterTableau(
       `| ${cellule(groupe)} | ${NOMS_DES_CALCULS[calcul]} |`,
       "| --- | --- |",
       ...montres.map(
-        (r) => `| ${r.cle || "(vide)"} | ${NOMBRE_RESULTAT.format(r.valeur)} |`,
+        (r) => `| ${r.cle} | ${NOMBRE_RESULTAT.format(r.valeur)} |`,
       ),
     ],
     source,

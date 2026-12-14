@@ -96,17 +96,16 @@ function attenteDans(
     : 1_000 - (maintenant - (fenetre[0] ?? 0));
 }
 
+/** Attend `ms`, ou l'arrêt du tour. L'écouteur de l'arrêt part avec l'attente, sans s'accumuler. */
 function dormir(ms: number, arret: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve) => {
-    const minuterie = setTimeout(resolve, ms);
-    arret?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(minuterie);
-        resolve();
-      },
-      { once: true },
-    );
+    const fin = () => {
+      clearTimeout(minuterie);
+      arret?.removeEventListener("abort", fin);
+      resolve();
+    };
+    const minuterie = setTimeout(fin, ms);
+    arret?.addEventListener("abort", fin, { once: true });
   });
 }
 
