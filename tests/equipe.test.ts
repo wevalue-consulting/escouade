@@ -6,8 +6,10 @@ import {
   type Check,
   ciLibre,
   decider,
+  type JobCi,
   lireRevue,
   memeQueMain,
+  passageActif,
   type Pr,
 } from "../scripts/equipe";
 
@@ -283,13 +285,63 @@ test("memeQueMain : seule la copie de main juge", () => {
   expect(memeQueMain("a", null)).toBe(false);
 });
 
-test("ciLibre : on pousse sous le plafond de 8 passages actifs", () => {
-  const actifs = (n: number) => [
-    ...Array(n).fill("in_progress"),
-    "completed",
-    "completed",
+const MAINTENANT = Date.parse("2026-12-14T20:00:00Z");
+const RECENT = "2026-12-14T19:50:00Z";
+const job = (status: string, created_at = RECENT) => ({ status, created_at });
+const passage = (status: string, jobs: JobCi[] = [], createdAt = RECENT) => ({
+  status,
+  createdAt,
+  jobs,
+});
+
+test("ciLibre : on pousse tant qu'aucun job n'attend une place depuis plus de 2 min", () => {
+  // Trente passages qui tournent sans faire attendre personne : la place ne manque pas.
+  const occupes = Array.from({ length: 30 }, () =>
+    passage("in_progress", [job("in_progress"), job("completed")]),
+  );
+  expect(ciLibre(occupes, MAINTENANT)).toEqual({
+    actifs: 30,
+    enAttente: 0,
+    libre: true,
+  });
+  // Un job en file depuis 2 min tout juste : GitHub le démarre encore.
+  expect(
+    ciLibre(
+      [passage("queued", [job("queued", "2026-12-14T19:58:00Z")])],
+      MAINTENANT,
+    ).libre,
+  ).toBe(true);
+  // Depuis 2 min et une seconde : la CI est pleine.
+  expect(
+    ciLibre(
+      [passage("queued", [job("queued", "2026-12-14T19:57:59Z")])],
+      MAINTENANT,
+    ),
+  ).toEqual({ actifs: 1, enAttente: 1, libre: false });
+  // Un job à la date illisible compte comme en attente.
+  expect(
+    ciLibre(
+      [passage("in_progress", [job("queued", "pas une date")])],
+      MAINTENANT,
+    ).libre,
+  ).toBe(false);
+});
+
+test("ciLibre : un passage fini ou créé depuis plus de 6 h ne compte pas, une date illisible compte", () => {
+  const vieux = [job("queued", "2026-12-07T19:55:41Z")];
+  const passages = [
+    passage("queued", vieux, "2026-12-07T19:55:41Z"), // bloqué depuis une semaine
+    passage("queued", vieux, "2026-12-14T13:59:59Z"), // 6 h et une seconde
+    passage("completed", vieux),
+    passage("in_progress", [], "2026-12-14T14:00:00Z"), // 6 h tout juste : compte
+    passage("queued", [], "pas une date"),
   ];
-  expect(ciLibre(actifs(7))).toEqual({ actifs: 7, libre: true });
-  expect(ciLibre(actifs(8))).toEqual({ actifs: 8, libre: false });
-  expect(ciLibre(["queued", "waiting", "completed"]).actifs).toBe(2);
+  expect(ciLibre(passages, MAINTENANT)).toEqual({
+    actifs: 2,
+    enAttente: 0,
+    libre: true,
+  });
+  expect(passageActif(passage("queued", [], "pas une date"), MAINTENANT)).toBe(
+    true,
+  );
 });
