@@ -68,6 +68,9 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
   ["Read a skill", "A lu une compétence"],
   ["Checking available tools", "Consultation des outils disponibles"],
   ["Checked available tools", "A consulté les outils disponibles"],
+  // Escouade (#1316) : un classeur joint relu à partir d'une cellule.
+  ["Reading an attached spreadsheet", "Lecture d'un classeur joint"],
+  ["Read an attached spreadsheet", "A lu un classeur joint"],
   ["Proposing a skill", "Proposition d'une compétence"],
   ["Proposed a skill", "A proposé une compétence"],
   ["Drawing an interface", "Création d'une interface"],
@@ -155,6 +158,7 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
 export const OWN_TOOL_ATTEMPTS_FR: ReadonlyMap<string, string> = new Map([
   ["List files", "Lister les fichiers"],
   ["Read a file", "Lire un fichier"],
+  ["Read an attached spreadsheet", "Lire un classeur joint"],
   ["Save a file", "Enregistrer un fichier"],
   ["Run a command", "Exécuter une commande"],
   ["Check your folders", "Consulter vos dossiers"],

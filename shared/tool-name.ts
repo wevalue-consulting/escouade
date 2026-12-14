@@ -1057,6 +1057,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
   save_bot: { running: "Proposing a new Bot", done: "Proposed a new Bot" },
 
+  // Escouade (#1316) : relire un classeur joint à la conversation (`server/src/channels/classeur-joint.ts`).
+  read_attached_spreadsheet: {
+    running: "Reading an attached spreadsheet",
+    done: "Read an attached spreadsheet",
+    attempted: "Read an attached spreadsheet",
+  },
+
   // Its memory of you.
   recall_personal_memory: {
     running: "Checking its memory of you",

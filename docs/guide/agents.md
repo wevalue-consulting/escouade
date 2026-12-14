@@ -668,7 +668,8 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
 ```
 
 Si la pièce envoyée indique **Lecture partielle**, vérifiez où la lecture s'est arrêtée.
-Une cellule mentionnée peut elle-même être incomplète. Avant un import, [comparez les lignes
+Une cellule mentionnée peut elle-même être incomplète, et le collègue IA peut relire la suite (plus
+bas). Avant un import, [comparez les lignes
 avec l'original](remboursements-grist.md#si-la-lecture-du-classeur-est-partielle).
 
 Vous pouvez joindre directement les exports `.xlsx` qui déclarent le type du classeur par défaut
@@ -695,15 +696,19 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
 
 Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
 cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
-il peut vous le dire. Pour un grand classeur, joignez plutôt la feuille utile, enregistrée à part.
+il peut vous le dire, puis relire la suite.
 
-**Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive se lit en plusieurs
-fois** (#658). Chaque lecture s'arrête vers 19 000 caractères. Le collègue IA sait alors où elle
-s'est arrêtée, et peut reprendre à cette cellule. Il peut aussi lire à partir de la feuille et de la
-cellule que vous lui indiquez : « Lis la feuille 2 de maquette.xlsx à partir de C700 ». Chaque valeur
-garde son adresse dans le classeur d'origine (`Investissement!C700 = …`). Le collègue IA sait aussi
-ce qu'il n'a pas lu. La feuille se donne par son rang (1 pour la première), comme dans les titres
-« Feuille 2 sur 3 ». Une pièce jointe, elle, ne se relit pas à partir d'une cellule.
+**Un grand classeur se lit en plusieurs fois**, qu'il soit joint à la conversation (#1316) ou rangé
+dans OneDrive, SharePoint, Fichiers ou Google Drive (#658). Chaque nouvelle lecture s'arrête vers
+19 000 caractères. Le collègue IA sait alors où elle s'est arrêtée, et peut reprendre à cette
+cellule. Il peut aussi lire à partir de la feuille et de la cellule que vous lui indiquez : « Lis la
+feuille 2 de maquette.xlsx à partir de C700 ». Chaque valeur garde son adresse dans le classeur
+d'origine (`Investissement!C700 = …`). Le collègue IA sait aussi ce qu'il n'a pas lu. La feuille se
+donne par son rang (1 pour la première), comme dans les titres « Feuille 2 sur 3 ».
+
+Le collègue IA ne relit que les pièces jointes que la conversation lui montre, et seulement celles
+que vous pouvez ouvrir. Dans un sujet, ce sont les pièces de ce sujet. Un spécialiste consulté par un
+chef d'équipe ne relit pas de pièce jointe.
 
 Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
 de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
