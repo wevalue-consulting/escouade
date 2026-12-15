@@ -226,6 +226,7 @@ const MUTANTS: Mutant[] = [
     name: "une ligne de la marque écrite par le collègue consulté, sans source lue, est relue (#1521)",
     group: "mention",
     file: SOURCES_LUES,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     from: "    ? `${corps}\\n`\n",
     to: "    ? corps\n",
     suites: [PARTIE_STRUCTUREE],
