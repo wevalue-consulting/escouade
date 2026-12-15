@@ -433,6 +433,22 @@ async function errorDetail(response: Response): Promise<string> {
  * (`laSuiteErrorDetail`, déjà nettoyé), pour que l'appelant distingue un refus d'une réponse qui
  * n'est pas arrivée, et dise le refus sans le conseil de `refusalFor`.
  */
+/**
+ * Escouade (#1417) : où chercher un document dont la création a peut-être abouti, sa réponse perdue.
+ * À la racine, la liste des documents récents le montre. Sous un parent, elle ne voit que le premier
+ * niveau : seule la liste des enfants du parent (`list_child_documents`) le montre.
+ */
+function siCreation(method: "GET" | "POST" | "PATCH", path: string): string {
+  const parent =
+    method === "POST"
+      ? /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1]
+      : undefined;
+  const ou = parent
+    ? `list the documents under its parent (list_child_documents with documentId ${parent})`
+    : "list the recent documents";
+  return `If this was a creation, ${ou} before trying again: it may have been created.`;
+}
+
 async function docs(
   connection: Connection,
   environment: Environment,
@@ -494,12 +510,16 @@ async function docs(
         : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
+    const said =
+      error instanceof Error && error.name === "TimeoutError"
+        ? "Docs did not answer in time."
+        : `Docs could not be reached${reseauDit(error)}`;
+    // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non.
     return {
       ok: false,
-      message:
-        error instanceof Error && error.name === "TimeoutError"
-          ? "Docs did not answer in time."
-          : `Docs could not be reached${reseauDit(error)}`,
+      message: options.write
+        ? `${said}${/[.!?]$/.test(said) ? "" : "."} ${siCreation(method, path)}`
+        : said,
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -525,9 +545,8 @@ async function docs(
       ok: false,
       message: {
         too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
-        timeout:
-          "Docs did not finish its answer in time. If this was a creation, list the recent documents before trying again: it may have been created.",
-        cut: "The connection to Docs was lost while reading its answer. If this was a creation, list the recent documents before trying again: it may have been created.",
+        timeout: `Docs did not finish its answer in time. ${siCreation(method, path)}`,
+        cut: `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`,
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };

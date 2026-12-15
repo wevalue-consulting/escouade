@@ -9,8 +9,13 @@ import {
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { PARTAGE_PARENT_CHANGE } from "@openbot/shared/lasuite-docs";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
+import {
+  createApprovalResumeTick,
+  RESUME_CUT_OFF_LINE,
+} from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -22,6 +27,7 @@ import {
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
+import type { ChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createThreadRoutes } from "../src/channels/thread-routes";
 import { createCredentialStore } from "../src/credentials";
@@ -58,7 +64,9 @@ import {
   REFUSAL_MARKER,
   vendorAnswer,
 } from "../src/plugins/tools";
+import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createTeamBots } from "../src/team-bots/team-bots";
+import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
 import {
@@ -1919,5 +1927,248 @@ describe("#1416 · le partage du parent change entre la carte et l'accord", () =
     } finally {
       parent.title = titre;
     }
+  });
+});
+
+/*
+ * Escouade (#1417) : UNE COUPURE ENTRE LE POST ET LE PATCH. Créer un document avec son contenu prend
+ * deux appels : le POST crée le document (nommé d'après son fichier, `.md` compris), puis le PATCH lui
+ * donne son titre (#637). Le serveur s'arrête entre les deux. Sa reprise reste prise, son bail passé :
+ * la boucle d'un processus neuf la lit coupée (#457, `cutOff`) et ne la refait jamais. Aucun second
+ * POST, la ligne de coupure est dite une fois, et le même appel rejoué n'écrit rien. Le document
+ * existe, sous son titre provisoire.
+ */
+describe("#1417 · une création coupée entre le POST et le PATCH, reprise par un processus neuf", () => {
+  /** Ce qu'un redémarrage relance : service, magasin et exécuteur neufs, sur la même base. */
+  const redemarrer = () => {
+    const serviceNeuf = createApprovalService(
+      createApprovalStore(database),
+      undefined,
+      undefined,
+      { docsOrigin: fake.docsOrigin },
+    );
+    const storeNeuf = createServerPluginStore({
+      singleUser: false,
+      unaskedOwnAccount: createTeamBots({
+        database,
+        connectedServers: async () => new Set([serverId]),
+      }).unaskedOwnAccount,
+      declaredSourceServices: services.declared,
+      sourceServicesOf: services.servicesOf,
+      brokerProvider: "composio",
+      database,
+      auditStore: createAuditStore(database),
+      credentials: createCredentialStore(database),
+      encryptionKey: ENCRYPTION_KEY,
+      policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+      approvalGate: (candidate) => serviceNeuf.gate(candidate),
+      exchangeRefreshToken: (input) => exchangeRefreshTokenOverHttp(input),
+    });
+    const callInNeuf = (actorId: string, continuation: ApprovalContinuation) =>
+      withApprovalContext(continuation, () =>
+        storeNeuf.callTool({
+          ref: `${serverId}/${continuation.toolName.split("__")[2] ?? ""}`,
+          args: continuation.args as Record<string, unknown>,
+          botId,
+          actorId,
+        }),
+      );
+    const executeNeuf = createApprovedActionExecutor({
+      sourceFor: async () => true,
+      gate: serviceNeuf.gate,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: (input) => storeNeuf.callTool(input),
+      credentialActorFor: async (id) => id,
+      spendOneTimeConsent: async () => undefined,
+      coordinationCall: async () => null,
+      answer: vendorAnswer,
+      privateShareToolRef: "bot/private_share",
+      refusalMarker: REFUSAL_MARKER,
+      personInitiator: { kind: "person" },
+    });
+    return { service: serviceNeuf, callIn: callInNeuf, execute: executeNeuf };
+  };
+
+  const executeApproved = createApprovedActionExecutor({
+    sourceFor: async () => true,
+    gate: service.gate,
+    computerTools: async () => [],
+    hostTools: () => [],
+    callTool: (input) => store.callTool(input),
+    credentialActorFor: async (id) => id,
+    spendOneTimeConsent: async () => undefined,
+    coordinationCall: async () => null,
+    answer: vendorAnswer,
+    privateShareToolRef: "bot/private_share",
+    refusalMarker: REFUSAL_MARKER,
+    personInitiator: { kind: "person" },
+  });
+
+  const fileDeReprise = createWorkQueue(database);
+
+  /** La reprise prise par un serveur qui va s'arrêter ; la fonction rendue fait passer son bail. */
+  const prisePuisArret = async (requestId: string) => {
+    const [item] = await fileDeReprise.claim({
+      kind: "approval.resume",
+      owner: `docs-${suite}-arrete`,
+      leaseMs: 60_000,
+      only: sql`"work_items"."key" = ${requestId}`,
+    });
+    if (!item) throw new Error("Reprise attendue en file.");
+    return async () => {
+      await database
+        .update(workItems)
+        .set({
+          leaseUntil: sql`now() - interval '1 second'`,
+          updatedAt: sql`now() - interval '1 second'`,
+          runAt: new Date("1979-01-01T00:00:00Z"),
+        })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, requestId),
+          ),
+        );
+    };
+  };
+
+  /** Une passe de la boucle de reprise d'un processus neuf, et ce qu'elle a fait. */
+  const passeDeLaBoucle = async () => {
+    const neuf = redemarrer();
+    const executes: unknown[] = [];
+    const tours: unknown[] = [];
+    const avis: { id: string; text: string }[] = [];
+    const runner: TurnRunner = async (input) => {
+      tours.push(input);
+      return { replyText: "Repris." };
+    };
+    await createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
+      ecart: async () => null,
+      approvalQueue: fileDeReprise,
+      approvalOwner: `docs-${suite}-neuf`,
+      approvalService: neuf.service,
+      executeApprovedAction: async (action) => {
+        executes.push(action);
+        return neuf.execute(action);
+      },
+      database,
+      auditStore: createAuditStore(database),
+      responsibilityStore: {} as ResponsibilityStore,
+      groupConversations: {
+        continueWaiting: <T>(_approvalId: string, run: () => Promise<T>) =>
+          run(),
+        closeWaiting: async () => false,
+      },
+      approvalContinuationRunner: runner,
+      channelStore: {
+        recordActivity: async () => {},
+      } as unknown as ChannelStore,
+      actorFor: async (id) => ({ id, role: "user" }),
+      sourceForCoordinationRun: async () => ({ channelId: `canal-${suite}` }),
+      notify: async (_scope, input) => {
+        avis.push({ id: input.id, text: input.text });
+      },
+    })();
+    return { neuf, executes, tours, avis };
+  };
+
+  test("aucun second POST, la coupure dite une fois, et le rejeu n'écrit rien", async () => {
+    const title = "Relevé du comité, coupure";
+    const continuation = inConversation("create_document", {
+      title,
+      content: "Décisions du comité.",
+      parentId: SHARED_PARENT,
+    });
+    expect((await settled(callIn(aliceId, continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const request = (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("Carte attendue.");
+    expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
+      "approved",
+    );
+    const arreter = await prisePuisArret(request.id);
+    const posts = () =>
+      fake.requests.filter(
+        (r) =>
+          r.method === "POST" &&
+          r.path === `/external_api/v1.0/documents/${SHARED_PARENT}/children/`,
+      ).length;
+    const postsAvant = posts();
+    const crees = fake.created.length;
+    // Le serveur arrêté crée le document, puis reste pris dans le renommage.
+    const relacher = fake.holdRenames();
+    const premiers: string[] = [];
+    const premier = settled(
+      service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () => executeApproved(action)),
+        execute: executeApproved,
+        continue: async ({ result }) => {
+          premiers.push(result.content);
+        },
+      }),
+    );
+    try {
+      const patchEnCours = () =>
+        fake.requests.some(
+          (r) =>
+            r.method === "PATCH" &&
+            r.path ===
+              `/external_api/v1.0/documents/${fake.created[crees]?.id}/`,
+        );
+      for (let attente = 0; !patchEnCours() && attente < 400; attente += 1)
+        await Bun.sleep(25);
+      expect(patchEnCours()).toBe(true);
+      expect(posts()).toBe(postsAvant + 1);
+      await arreter();
+      const avant = await approvals.get(aliceId, request.id);
+      expect(avant.status).toBe("consumed");
+      expect(avant.result).toBeFalsy();
+      // Le document existe déjà, sous le nom de son fichier : son titre provisoire.
+      const cree = fake.created[crees];
+      expect(cree).toMatchObject({ parentId: SHARED_PARENT });
+      expect(fake.documents.get(cree?.id ?? "")?.title).not.toBe(title);
+      const ecritures = fake.requests.filter((r) => r.method !== "GET").length;
+
+      const passe = await passeDeLaBoucle();
+
+      // Ni création refaite, ni tour repris : la coupure est dite, une fois.
+      expect(passe.executes).toEqual([]);
+      expect(passe.tours).toEqual([]);
+      expect(passe.avis).toEqual([
+        { id: `approval:${request.id}:cut-off`, text: RESUME_CUT_OFF_LINE },
+      ]);
+      const close = await approvals.get(aliceId, request.id);
+      expect(close.status).toBe("completed");
+      expect(close.result?.error).toContain("cut off");
+      // Le même appel, rejoué dans le processus neuf : la demande est close, rien ne part.
+      const rejeu = await settled(passe.neuf.callIn(aliceId, continuation));
+      expect(rejeu.error).toBeInstanceOf(ApprovalAlreadyAnsweredError);
+      expect((rejeu.error as Error).message).toBe(close.result?.error ?? "");
+      // Une passe de plus ne reprend rien.
+      const encore = await passeDeLaBoucle();
+      expect(encore.executes).toEqual([]);
+      expect(encore.avis).toEqual([]);
+      expect(fake.requests.filter((r) => r.method !== "GET").length).toBe(
+        ecritures,
+      );
+      expect(posts()).toBe(postsAvant + 1);
+      expect(fake.created).toHaveLength(crees + 1);
+    } finally {
+      // Le serveur arrêté, s'il revenait, n'écrase pas la réponse et ne reprend pas le fil.
+      relacher();
+      await premier;
+    }
+    expect(premiers).toEqual([]);
+    expect((await approvals.get(aliceId, request.id)).result?.error).toContain(
+      "cut off",
+    );
+    expect(posts()).toBe(postsAvant + 1);
+    expect(fake.created).toHaveLength(crees + 1);
   });
 });

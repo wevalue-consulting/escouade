@@ -123,6 +123,8 @@ export function startFakeLaSuite(input: {
   let renameAnswerUnreadable = false;
   /** Revue de la PR 644 : quand un statut est posé, chaque renommage est refusé par lui. */
   let renameFailure: number | null = null;
+  /** #1417 : tant qu'elle est posée, chaque renommage attend avant d'être traité. */
+  let renameHold: Promise<void> | null = null;
   /**
    * Revue de la PR 644 : quand un identifiant est posé, la réponse à une création le donne à la
    * place de celui du document créé (un Docs qui rendrait, par exemple, l'identifiant du parent).
@@ -512,6 +514,8 @@ export function startFakeLaSuite(input: {
         segments[0] === "documents" &&
         UUID.test(segments[1] ?? "")
       ) {
+        // #1417 : une coupure entre la création et le renommage.
+        if (renameHold) await renameHold;
         if (!partialUpdateOpen) {
           return json(403, {
             detail: "You do not have permission to perform this action.",
@@ -714,6 +718,20 @@ export function startFakeLaSuite(input: {
     /** #637 : le renommage passe, mais sa réponse ne se lit pas (autre chose que du JSON). */
     setRenameAnswerUnreadable(unreadable: boolean) {
       renameAnswerUnreadable = unreadable;
+    },
+    /**
+     * #1417 : retient chaque renommage (`PATCH /documents/{id}/`) jusqu'à l'appel de la fonction
+     * rendue, pour couper une création entre son POST et son PATCH.
+     */
+    holdRenames(): () => void {
+      let release: () => void = () => undefined;
+      renameHold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        renameHold = null;
+        release();
+      };
     },
     /** Revue de la PR 644 : chaque renommage refusé par ce statut, ou aucun (`null`). */
     setRenameFailure(status: number | null) {
