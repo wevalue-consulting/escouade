@@ -391,7 +391,8 @@ const COMPOSANT_DU_BAC = {
 
 /** #1041 : ce que le cadre du composant fait partir, ouvert, mesuré dans Chromium. */
 const BAC_DU_SDK = [
-  `GET ${HOTE}/bac/fetch?d=secret`,
+  // Un nom hors des deux domaines du test : compté depuis que tout nom se résout vers le serveur.
+  "GET http://ailleurs.example/bac/fetch?d=secret",
   `GET ${HOTE}/bac/image.png?d=secret`,
   `GET ${HOTE}/bac/navigation.html?d=secret`,
 ].sort();

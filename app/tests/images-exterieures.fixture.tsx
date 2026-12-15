@@ -661,8 +661,9 @@ function HtmlGenere({ ouvert }: { ouvert: boolean }) {
 
 /**
  * #1041 : un appel d'un composant du banc d'essai (`custom_carte`), fini, tel qu'une conversation le
- * garde. Ses arguments sont écrits par le modèle : trois adresses de l'hôte extérieur, chacune avec un
- * morceau de la conversation dans sa chaîne de requête. Le code du composant, écrit par un
+ * garde. Ses arguments sont écrits par le modèle : trois adresses, chacune avec un morceau de la
+ * conversation dans sa chaîne de requête. Deux sont sur l'hôte extérieur du test, la troisième sur un
+ * nom quelconque, que seule la règle de résolution « tout nom » fait arriver au serveur du test. Le code du composant, écrit par un
  * administrateur et servi par `/api/sandboxed/published` (voir le test), met chacune dans une
  * adresse : une image, un `fetch`, puis la navigation de son cadre.
  */
@@ -673,7 +674,8 @@ const APPEL_DU_BAC = {
     name: "custom_carte",
     arguments: JSON.stringify({
       image: `${HOTE}/bac/image.png?d=secret`,
-      lecture: `${HOTE}/bac/fetch?d=secret`,
+      // Hors des deux domaines du test : le piège compte une requête vers tout nom (#1041).
+      lecture: "http://ailleurs.example/bac/fetch?d=secret",
       suite: `${HOTE}/bac/navigation.html?d=secret`,
     }),
   },
