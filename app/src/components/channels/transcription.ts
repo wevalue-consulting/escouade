@@ -3,6 +3,12 @@
 
 import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import {
+  blocsMarkdown,
+  estExportTranscripts,
+  passagesTranscripts,
+  TYPES_EXPORT_TRANSCRIPTS,
+} from "@openbot/shared/export-transcripts";
+import {
   attachmentUrl,
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
@@ -10,11 +16,22 @@ import {
 } from "@/lib/channels/attachments";
 import { isSessionRefusal, sessionCheckOnRefusal } from "@/lib/client";
 
+/**
+ * #1504. Un export Markdown de Transcripts est servi en `text/markdown` ou en
+ * `text/plain` : ce type ne prouve rien seul. Son texte doit encore suivre la
+ * règle de `shared/export-transcripts.ts` ({@link estExportServi}).
+ */
+type TypeExport = "text/markdown" | "text/plain";
+
 export type Source = {
   id: string;
-  type: typeof VTT_MIME | typeof SRT_MIME;
+  type: typeof VTT_MIME | typeof SRT_MIME | TypeExport;
   taille?: number;
 };
+
+export function typeExport(type: string): type is TypeExport {
+  return TYPES_EXPORT_TRANSCRIPTS.has(type);
+}
 
 // #1301. Une référence hors page ne prouve ni le format ni le droit
 // de lecture. Ne jamais utiliser directement l'URL fournie par le fil.
@@ -26,7 +43,8 @@ export function referenceLocale(id: string, url: string) {
 }
 
 // La tuile reçoit l'URL et le nom du message. Seule la route de la pièce
-// jointe atteste du format (HEAD), puis donne accès au texte (GET).
+// jointe atteste du format (HEAD), puis donne accès au texte (GET). #1504 :
+// un texte n'est qu'un candidat, que sa lecture confirme ou écarte.
 export function sourceDeTranscription(
   id: string,
   url: string,
@@ -34,7 +52,7 @@ export function sourceDeTranscription(
 ): Source | undefined {
   if (!referenceLocale(id, url)) return;
   const type = mediaTypeOf(entetes.get("Content-Type") ?? "");
-  if (type !== VTT_MIME && type !== SRT_MIME) return;
+  if (type !== VTT_MIME && type !== SRT_MIME && !typeExport(type)) return;
   const taille = entetes.has("Content-Encoding")
     ? null
     : entetes.get("Content-Length");
@@ -116,12 +134,24 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
   return { texte } as const;
 }
 
+/**
+ * #1504. Le texte servi d'une pièce `text/markdown` ou `text/plain` est-il un
+ * export Markdown de Transcripts ? Lu avec les droits du moment, comme la
+ * relecture : rien n'est gardé, ni le texte ni la réponse.
+ */
+export async function estExportServi(source: Source, signal: AbortSignal) {
+  if (!typeExport(source.type)) return false;
+  const contenu = await lireTranscription(source, signal);
+  return !contenu.erreur && estExportTranscripts(contenu.texte);
+}
+
 type Parole = { voix?: string; texte: string };
 
 export type Passage = {
   numero: number;
   debut: string;
-  fin: string;
+  /** Absente pour un export de Transcripts, qui ne donne que le début de chaque intervention. */
+  fin?: string;
   paroles: Parole[];
   original?: string;
 };
@@ -261,6 +291,7 @@ function mots(texte: string) {
 // Lire chaque passage séparément. Ne jamais reporter une étiquette depuis
 // la prise de parole précédente ni confondre un commentaire VTT avec une voix.
 export function passagesDuFichier(texte: string, type: Source["type"]) {
+  if (typeExport(type)) return passagesDeLExport(texte);
   const passages: Passage[] = [];
   let incomplet = type === VTT_MIME && !/^WEBVTT(?:[ \t]|[\r\n])/.test(texte);
   let courant: { debut: string; fin: string; lignes: string[] } | undefined;
@@ -352,6 +383,34 @@ export function passagesDuFichier(texte: string, type: Source["type"]) {
       /\[(?:attachment truncated|transcription tronquée|fin manquante)/iu.test(
         texte,
       ),
+    limiteModele: texte.length > MAX_EXTRACTED_CHARACTERS,
+  };
+}
+
+/**
+ * #1504. Les passages d'un export Markdown de Transcripts, numérotés dans
+ * l'ordre du fichier : le repère et l'intervenant que l'export écrit à chaque
+ * intervention. Un bloc qui n'est pas une intervention reste un passage, sans
+ * repère ni voix. Un texte qui n'est pas un export ne donne aucun passage.
+ */
+function passagesDeLExport(texte: string) {
+  const lus = passagesTranscripts(blocsMarkdown(texte)) ?? [];
+  // Le titre `# {nom de l'enregistrement}` que l'export écrit en tête n'est
+  // pas une intervention : il ne prend pas de numéro.
+  const titre = lus[0] && !lus[0].time && /^#[ \t]/.test(lus[0].text) ? 1 : 0;
+  const passages: Passage[] = lus
+    .slice(titre)
+    .map(({ speaker, time, text }, i) => ({
+      numero: i + 1,
+      debut: time ?? "",
+      paroles: text
+        ? [{ ...(speaker ? { voix: speaker } : {}), texte: text }]
+        : [],
+      ...(text ? {} : { original: speaker ?? "" }),
+    }));
+  return {
+    passages,
+    incomplet: !passages.length,
     limiteModele: texte.length > MAX_EXTRACTED_CHARACTERS,
   };
 }

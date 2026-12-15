@@ -75,6 +75,7 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
+import { useExportTranscripts } from "./export-transcripts";
 import { readsScannedPdf } from "./pdf-ocr-hint";
 import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
@@ -1858,9 +1859,24 @@ export function Composer({
   // #1198 : avant le premier envoi, le poste indique le format. Dans un
   // fil existant, seul le type reconnu par le serveur fait foi.
   const source = staged.length === 1 ? staged[0]?.source : undefined;
-  const transcript = firstFile?.file
-    ? transcriptMimeType(firstFile.file.type, firstFile.file.name)
-    : source?.type === "url" && transcriptMimeType(source.mimeType ?? "", "");
+  // #1504. Un export Markdown de Transcripts vaut un SRT : son texte le dit,
+  // jamais son nom. Dans un sujet existant, seule la pièce servie fait foi.
+  const rangee = staged[0]?.metadata?.attachmentId;
+  const exportTranscripts = useExportTranscripts(
+    firstFile?.file,
+    !firstFile?.file &&
+      source?.type === "url" &&
+      typeof rangee === "string" &&
+      source.value === attachmentUrl(rangee)
+      ? { id: rangee, mimeType: source.mimeType ?? "" }
+      : undefined,
+  );
+  const transcript =
+    exportTranscripts ||
+    (firstFile?.file
+      ? transcriptMimeType(firstFile.file.type, firstFile.file.name)
+      : source?.type === "url" &&
+        transcriptMimeType(source.mimeType ?? "", ""));
   const meetingSuggestion =
     transcript &&
     canSend &&

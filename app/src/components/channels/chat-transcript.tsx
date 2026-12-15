@@ -230,9 +230,11 @@ import {
   turnsOf,
 } from "./transcript-turns";
 import {
+  estExportServi,
   referenceLocale,
   type Source,
   sourceDeTranscription,
+  typeExport,
 } from "./transcription";
 import { type SourceDocs, useLecturesDocs } from "./transcription-docs";
 import { VoiceChatCard } from "./voice-chat-card";
@@ -1578,14 +1580,22 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
     setProbe(undefined);
 
     let cancelled = false;
+    const lecture = new AbortController();
     void probeDocument(url)
-      .then((response) => {
+      .then(async (response) => {
         if (cancelled) return;
         const gone = response.status === 404;
         if (gone) return setProbe({ url, id, gone });
         if (response.status !== 200 || url !== attachmentUrl(id)) return;
         const source = sourceDeTranscription(id, url, response.headers);
         const type = mediaTypeOf(response.headers.get("Content-Type") ?? "");
+        // #1504. Un texte n'ouvre la relecture que si son contenu est un
+        // export Markdown de Transcripts. Le nom ne compte pas.
+        if (source && typeExport(source.type)) {
+          if (await estExportServi(source, lecture.signal))
+            if (!cancelled) setProbe({ url, id, gone, source });
+          return;
+        }
         if (source) return setProbe({ url, id, gone, source });
         if (type !== XLSX_MIME && type !== ODS_MIME) return;
         const header = response.headers.get(SPREADSHEET_CUT_HEADER);
@@ -1599,6 +1609,7 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
 
     return () => {
       cancelled = true;
+      lecture.abort();
     };
   }, [ask, url, id]);
 

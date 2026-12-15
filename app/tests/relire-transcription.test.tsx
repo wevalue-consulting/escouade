@@ -1378,3 +1378,167 @@ test("sans repère dans la réponse, on peut chercher des mots au clavier sans r
   ]);
   client.clear();
 });
+
+/**
+ * #1504. Un export Markdown de Transcripts, au format exact de `buildTranscriptMarkdown` : `# {titre}`,
+ * puis `**{repère} · Participant {n}** {texte} `, en `MM:SS` pendant la première heure, en `HH:MM:SS`
+ * ensuite.
+ */
+const exportMd = [
+  "# Conseil du 12 mars",
+  "**00:05 · Participant 1**  Bonjour à tous. ",
+  "**01:27 · Participant 2**  Le vote est reporté à septembre. ",
+  "**12:40 · Participant 1**  Nous passons au budget. ",
+  "**01:02:03 · Participant 2**  Merci, la séance est levée. ",
+].join("\n\n");
+const programme =
+  "# Programme\n\n**09:00 · Accueil** Café.\n\n**10:00 · Séance** Le vote.";
+
+test("#1504, l'export Markdown donne des passages numérotés, avec repère et intervenant", () => {
+  for (const type of ["text/markdown", "text/plain"] as const) {
+    const { passages, incomplet } = passagesDuFichier(exportMd, type);
+    expect(incomplet).toBe(false);
+    expect(
+      passages.map((p) => [p.numero, p.debut, p.fin, p.paroles[0]?.voix]),
+    ).toEqual([
+      [1, "00:05", undefined, "Participant 1"],
+      [2, "01:27", undefined, "Participant 2"],
+      [3, "12:40", undefined, "Participant 1"],
+      [4, "01:02:03", undefined, "Participant 2"],
+    ]);
+    // 01:27 est une minute et vingt-sept secondes, pas une heure et vingt-sept minutes.
+    expect(rechercherPassages(passages, "", "01:27").trouves).toEqual([
+      passages[1],
+    ]);
+    expect(rechercherPassages(passages, "", "00:01:27").trouves).toEqual([
+      passages[1],
+    ]);
+    expect(rechercherPassages(passages, "", "01:02:03").trouves).toEqual([
+      passages[3],
+    ]);
+    expect(
+      rechercherPassages(passages, "« le vote est reporté »", "").trouves,
+    ).toEqual([]);
+    expect(
+      rechercherPassages(passages, "« Le vote est reporté »", "").trouves,
+    ).toEqual([passages[1]]);
+  }
+  expect(passagesDuFichier(programme, "text/markdown").passages).toEqual([]);
+});
+
+test("#1504, seul un texte servi qui est un export ouvre la relecture sur la tuile", async () => {
+  for (const [contenu, type, relire] of [
+    [exportMd, "text/markdown", true],
+    [exportMd, "text/plain", true],
+    [programme, "text/markdown", false],
+    ["# Notes\n\nLe vote est reporté.", "text/markdown", false],
+  ] as const) {
+    envoyer = () => reponse(contenu, type);
+    const client = new QueryClient();
+    const vue = render(
+      <QueryClientProvider client={client}>
+        <TranscriptAttachments
+          attachments={[
+            {
+              id: "tour:1",
+              attachmentId: id,
+              url,
+              filename: "conseil.md",
+              modality: "document",
+            },
+          ]}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(appels.map((a) => a.init?.method)).toEqual(["HEAD", "GET"]),
+    );
+    if (relire)
+      expect(
+        await vue.findByRole("button", {
+          name: "Relire la transcription conseil.md",
+        }),
+      ).toBeTruthy();
+    else {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(vue.queryByRole("button", { name: /^Relire/ })).toBeNull();
+      expect(vue.getByText("conseil.md")).toBeTruthy();
+    }
+    vue.unmount();
+    client.clear();
+    appels = [];
+  }
+});
+
+test("#1504, au clavier : une citation exacte, puis 01:02:03, le contexte et la copie dans l'export", async () => {
+  envoyer = () => reponse(exportMd, "text/markdown");
+  const user = userEvent.setup({ document });
+  const ecrire = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
+    undefined,
+  );
+  try {
+    const vue = render(
+      <RechercheTranscription source={{ id, type: "text/markdown" }} />,
+    );
+    await vue.findByText("4 passages");
+    const ecoule = vue.getByText(
+      "Chaque repère indique le temps écoulé depuis le début de l'enregistrement, pas l'heure de la réunion.",
+    );
+    expect(
+      vue.getByLabelText("Début du passage").getAttribute("aria-describedby"),
+    ).toBe(ecoule.id);
+    await user.click(vue.getByLabelText("Citation ou extrait"));
+    await user.keyboard("Le vote est reporté{Enter}");
+    await vue.findByText("Un passage retrouvé");
+    expect(vue.getByText("[2] 01:27")).toBeTruthy();
+    expect(vue.getByText("Participant 2")).toBeTruthy();
+    const contexte = vue.getByRole("button", {
+      name: "Voir le contexte à 01:27",
+    });
+    contexte.focus();
+    await user.keyboard("{Enter}");
+    await vue.findByText("Avant ce passage");
+    expect(vue.getByText("[1] 00:05")).toBeTruthy();
+    expect(vue.getByText("[3] 12:40")).toBeTruthy();
+    await user.click(vue.getByLabelText("Citation ou extrait"));
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    expect(
+      (vue.getByLabelText("Citation ou extrait") as HTMLInputElement).value,
+    ).toBe("");
+    await user.click(vue.getByLabelText("Début du passage"));
+    await user.keyboard("01:02:03{Enter}");
+    await vue.findByText("[4] 01:02:03");
+    expect(vue.getByText("Un passage retrouvé")).toBeTruthy();
+    expect(vue.queryByText("[2] 01:27")).toBeNull();
+    const copier = vue.getByRole("button", {
+      name: "Copier le passage à 01:02:03",
+    });
+    copier.focus();
+    await user.keyboard("{Enter}");
+    await vue.findByText("Copié");
+    expect(ecrire.mock.calls).toEqual([
+      ["[01:02:03] Participant 2 : Merci, la séance est levée."],
+    ]);
+    expect(appels.every((a) => a.url === url && a.init?.method === "GET")).toBe(
+      true,
+    );
+  } finally {
+    ecrire.mockRestore();
+  }
+});
+
+test("#1504, un autre compte reçoit un refus sans texte, et un texte qui n'est pas un export ne s'affiche pas", async () => {
+  envoyer = () => reponse(exportMd, "text/markdown", 404);
+  const vue = render(
+    <RechercheTranscription source={{ id, type: "text/markdown" }} />,
+  );
+  await vue.findByText(/Lecture impossible/);
+  expect(vue.queryByText(/Le vote est reporté/)).toBeNull();
+  vue.unmount();
+  envoyer = () => reponse(programme, "text/markdown");
+  const autre = render(
+    <RechercheTranscription source={{ id, type: "text/markdown" }} />,
+  );
+  await autre.findByText(/Lecture impossible/);
+  expect(autre.queryByText(/Le vote/)).toBeNull();
+});

@@ -16,6 +16,7 @@ import {
   VTT_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
+import { TYPES_EXPORT_TRANSCRIPTS } from "@openbot/shared/export-transcripts";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
@@ -68,6 +69,7 @@ import {
   uploadClaim,
 } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { estExportTranscriptsRange } from "./export-transcripts";
 import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
@@ -156,8 +158,14 @@ export function loadActorAttachment(database: Database, actorId: string) {
 
 /**
  * #1303. La personne écrit seule à ce collègue dans un fil neuf. Le type vient
- * de la vérification à l'envoi du fichier. Aucun octet n'est lu ici. Les droits
- * et la pièce restent vérifiés par loadAttachmentForTurn au moment de la lecture.
+ * de la vérification à l'envoi du fichier. Les droits et la pièce restent
+ * vérifiés par loadAttachmentForTurn au moment de la lecture.
+ *
+ * Escouade (#1504) : un SRT ou un WebVTT se reconnaît à son type, sans lire
+ * ses octets. Un texte (`text/markdown`, `text/plain`) n'est une transcription
+ * que si ses octets sont un export Markdown de Transcripts, par la règle que le
+ * navigateur suit pour proposer le bouton : ils sont relus ici, une fois la
+ * pièce trouvée, et rien n'en va au modèle.
  */
 async function firstTranscript(
   database: Database,
@@ -168,7 +176,11 @@ async function firstTranscript(
 ): Promise<{ longue: boolean } | null> {
   if (!isUuidShaped(id)) return null;
   const [match] = await database
-    .select({ id: attachments.id, sizeBytes: attachments.sizeBytes })
+    .select({
+      id: attachments.id,
+      sizeBytes: attachments.sizeBytes,
+      mimeType: attachments.mimeType,
+    })
     .from(attachments)
     .innerJoin(channels, eq(channels.id, attachments.channelId))
     .innerJoin(channelThreads, eq(channelThreads.channelId, channels.id))
@@ -176,7 +188,11 @@ async function firstTranscript(
       and(
         eq(attachments.id, id),
         eq(attachments.uploadedBy, actorId),
-        inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
+        inArray(attachments.mimeType, [
+          SRT_MIME,
+          VTT_MIME,
+          ...TYPES_EXPORT_TRANSCRIPTS,
+        ]),
         isNull(channels.deletedAt),
         eq(channelThreads.userId, actorId),
         eq(channelThreads.threadId, threadId),
@@ -198,7 +214,16 @@ async function firstTranscript(
    * caractères : une transcription dite courte est lue d'un coup. Une transcription dite longue qui
    * tient entière (des accents) reçoit l'outil sans note de coupe, et n'a pas à l'appeler.
    */
-  return match ? { longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS } : null;
+  if (!match) return null;
+  if (match.mimeType !== SRT_MIME && match.mimeType !== VTT_MIME) {
+    const [range] = await database
+      .select({ bytes: attachments.bytes })
+      .from(attachments)
+      .where(eq(attachments.id, match.id));
+    if (!range || !estExportTranscriptsRange(match.mimeType, range.bytes))
+      return null;
+  }
+  return { longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS };
 }
 
 /**
