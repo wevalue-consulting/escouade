@@ -21,6 +21,17 @@ import {
   outlookInconnus,
   outlookSansDisponibilites,
 } from "@openbot/shared/agenda-creneaux";
+import {
+  OUTLOOK_ANNULE,
+  OUTLOOK_PLUS_D_EVENEMENTS,
+  outlookAffiche,
+  outlookId,
+  outlookInvites,
+  outlookLieu,
+  outlookOrganisateur,
+  outlookPlage,
+  SEPARATEUR,
+} from "@openbot/shared/agenda-evenements";
 import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
@@ -885,17 +896,17 @@ function eventLine(event: CalendarEvent): string {
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    `${event.start.dateTime}Z → ${event.end.dateTime}Z`,
+    outlookPlage(event.start.dateTime, event.end.dateTime),
   ];
   const location = cleanField(event.location?.displayName);
-  if (location) parts.push(`at ${markdownText(location)}`);
-  if (event.organizer) parts.push(`organizer ${who(event.organizer)}`);
-  if (event.showAs) parts.push(`shown as ${event.showAs}`);
-  if (event.isCancelled) parts.push("cancelled");
+  if (location) parts.push(outlookLieu(markdownText(location)));
+  if (event.organizer) parts.push(outlookOrganisateur(who(event.organizer)));
+  if (event.showAs) parts.push(outlookAffiche(event.showAs));
+  if (event.isCancelled) parts.push(OUTLOOK_ANNULE);
   const attendees = (event.attendees ?? []).map(who);
-  if (attendees.length > 0) parts.push(`attendees: ${attendees.join(", ")}`);
-  if (event.id) parts.push(`id: ${event.id}`);
-  return `- ${parts.join(" · ")}`;
+  if (attendees.length > 0) parts.push(outlookInvites(attendees.join(", ")));
+  if (event.id) parts.push(outlookId(event.id));
+  return `- ${parts.join(SEPARATEUR)}`;
 }
 
 /** Les identifiants gardés par l'audit : bornés, jamais vides. */
@@ -1474,8 +1485,7 @@ async function appeler(
       return failure(listed.message);
     }
     const lines = listed.events.map(eventLine);
-    if (listed.more)
-      lines.push("[more events exist in this window: ask for a shorter one]");
+    if (listed.more) lines.push(OUTLOOK_PLUS_D_EVENEMENTS);
     return {
       ...asResult(lines.join("\n")),
       identifiers: { eventIds: capped(listed.events.map((event) => event.id)) },

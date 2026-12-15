@@ -30,6 +30,7 @@ import {
   caldavNoteEcartes,
   creneauLigne,
 } from "@openbot/shared/agenda-creneaux";
+import { caldavAgendaInconnu } from "@openbot/shared/agenda-evenements";
 import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
@@ -738,6 +739,101 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
       expect(r.text).toContain(
         "calendar collegue (not readable) was not read: availability there is unknown.",
       );
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("#1614 : les événements, les agendas et les refus sont écrits pour le modèle mot pour mot", async () => {
+    const serveur = demarrerCalDavDeTest({
+      agendas: [
+        ...agendasFictifs(),
+        {
+          id: "collegue",
+          nom: "Collègue",
+          ecriture: false,
+          sansDroit: true,
+          objets: new Map(),
+        },
+      ],
+    });
+    const appel = appelDans(serveur);
+    const decembre = {
+      start: "2026-12-16T00:00:00+01:00",
+      end: "2026-12-19T00:00:00+01:00",
+    };
+    try {
+      // Le texte d'avant #1614, au caractère près : le fil le relit sans le changer.
+      expect((await appel("list_calendars")).text).toBe(
+        [
+          "The person's calendars. Times are shown and written in Europe/Paris.",
+          "- travail · Travail · read and write",
+          "- service · Service · read only: no entry can be created here; offer an .ics file to import instead",
+          "- collegue · Collègue · not readable",
+        ].join("\n"),
+      );
+      expect(
+        (
+          await appel("list_events", {
+            start: "2026-10-19T00:00:00+02:00",
+            end: "2026-10-27T00:00:00+01:00",
+          })
+        ).text,
+      ).toBe(
+        [
+          "Events from 2026-10-19T00:00+02:00 to 2026-10-27T00:00+01:00, times in Europe/Paris, in calendars travail, service.",
+          "\\- 2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00 · Point d'équipe hebdomadaire · calendar travail · occurrence of a recurring series · at Salle Jean Moulin · organiser alice@essai.example · attendees: bruno@essai.example · uid essai-serie-hebdo",
+          "\\- 2026-10-26T14:00+01:00 → 2026-10-26T15:00+01:00 · Point d'équipe hebdomadaire (déplacé l'après-midi) · calendar travail · occurrence of a recurring series, moved from 2026-10-26T10:00+01:00 · at Salle Jean Moulin · uid essai-serie-hebdo",
+          "Note: calendar collegue (not readable) was not read: availability there is unknown.",
+        ].join("\n"),
+      );
+      expect((await appel("list_events", decembre)).text).toBe(
+        [
+          "Events from 2026-12-16T00:00+01:00 to 2026-12-19T00:00+01:00, times in Europe/Paris, in calendars travail, service.",
+          "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion de cadrage (annulée) · calendar travail · single event · cancelled (not busy) · uid essai-annule",
+          "\\- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy (private event: no details) · calendar service · single event · uid essai-prive-tiers",
+          "\\- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité de service · calendar service · single event · organiser bruno@essai.example · uid essai-comite",
+          "\\- 2026-12-18 (all day) · Formation hors site · calendar travail · single event · shown as free · uid essai-journee",
+          "Note: calendar collegue (not readable) was not read: availability there is unknown.",
+        ].join("\n"),
+      );
+      expect(
+        (
+          await appel("list_events", {
+            start: "2026-12-20T00:00:00+01:00",
+            end: "2026-12-21T00:00:00+01:00",
+            calendar: "travail",
+          })
+        ).text,
+      ).toBe(
+        "Events from 2026-12-20T00:00+01:00 to 2026-12-21T00:00+01:00, times in Europe/Paris, in calendars travail.\nNo event in this period.",
+      );
+      // Les refus du code commun à list_events et find_free_slots.
+      for (const [outil, args, texte] of [
+        [
+          "list_events",
+          { ...decembre, calendar: 5 },
+          "calendar must be a calendar id from list_calendars.",
+        ],
+        [
+          "list_events",
+          { ...decembre, calendar: "inconnu`x" },
+          "No calendar of the person has the id inconnu\\`x. Call list_calendars.",
+        ],
+        [
+          "find_free_slots",
+          { ...decembre, durationMinutes: 30, calendars: [] },
+          "calendars must list 1 to 20 calendar ids from list_calendars.",
+        ],
+      ] as const) {
+        const refus = await appel(outil, args);
+        expect(refus.isError).toBe(true);
+        expect(refus.text).toBe(texte);
+      }
+      expect(
+        (await appel("list_events", { ...decembre, calendar: "inconnu`x" }))
+          .text,
+      ).toBe(caldavAgendaInconnu("inconnu\\`x"));
     } finally {
       serveur.arreter();
     }

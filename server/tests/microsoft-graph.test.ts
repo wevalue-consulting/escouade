@@ -11,6 +11,12 @@ import {
   OUTLOOK_DUREE_INVALIDE,
   OUTLOOK_DUREE_TROP_LONGUE,
 } from "@openbot/shared/agenda-creneaux";
+import {
+  outlookAffiche,
+  outlookId,
+  outlookPlage,
+  SEPARATEUR,
+} from "@openbot/shared/agenda-evenements";
 import { eventOf } from "../src/approvals/event";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import {
@@ -520,6 +526,23 @@ describe("l'agenda", () => {
       });
       expect(tooShort.text).not.toContain("→");
     }
+  });
+
+  test("#1614 : les événements lus sont écrits pour le modèle mot pour mot, en UTC", async () => {
+    const result = await callTool(alice, "list_events", {
+      start: "2026-12-07T00:00:00Z",
+      end: "2026-12-08T00:00:00Z",
+    });
+    // Le texte d'avant #1614, au caractère près : le fil le relit sans le changer.
+    expect(result.text).toBe(
+      [
+        "- [Comité](https://outlook.example.test/calendar/event-alice-1) · 2026-12-07T09:00:00Z → 2026-12-07T10:00:00Z · shown as busy · id: event-alice-1",
+        "- [Bloc libre](https://outlook.example.test/calendar/event-alice-free) · 2026-12-07T10:00:00Z → 2026-12-07T11:00:00Z · shown as free · id: event-alice-free",
+      ].join("\n"),
+    );
+    expect(result.text.split("\n")[0]).toBe(
+      `- [Comité](https://outlook.example.test/calendar/event-alice-1)${SEPARATEUR}${outlookPlage("2026-12-07T09:00:00", "2026-12-07T10:00:00")}${SEPARATEUR}${outlookAffiche("busy")}${SEPARATEUR}${outlookId("event-alice-1")}`,
+    );
   });
 
   test("#1613 : les créneaux sont écrits pour le modèle par les phrases que relit le fil", async () => {
