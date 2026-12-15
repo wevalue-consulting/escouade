@@ -22,13 +22,17 @@ import {
   PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
+import { readAttachedSpreadsheet } from "../src/channels/classeur-joint";
 import {
   documentPartNote,
   OFFICE_RESULT_CHARACTERS,
   textPart,
   textStartArgument,
 } from "../src/documents/office-result";
-import { extractOfficeText } from "../src/documents/office-text";
+import {
+  extractOfficeText,
+  type OfficeExtractor,
+} from "../src/documents/office-text";
 import { callTool as callGoogle } from "../src/plugins/google-drive-rest";
 import { callTool as callFichiers } from "../src/plugins/lasuite-drive";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
@@ -522,6 +526,31 @@ describe("Escouade (#1547) : la suite d'un long document, par startCharacter", (
       expect((await result).isError).toBe(true);
       expect(calls).toHaveLength(0);
     }
+  });
+});
+
+describe("Escouade (#1547) : un classeur joint relu (#1316) se lit une seule fois", () => {
+  test("une seule lecture, à la limite d'un appel (revue de la PR 1563)", async () => {
+    const limits: (number | undefined)[] = [];
+    const extract: OfficeExtractor = (bytes, options) => {
+      limits.push(options?.maxCharacters);
+      return extractOfficeText(bytes, options);
+    };
+    const id = "11111111-1547-4547-8547-111111111111";
+    const result = await readAttachedSpreadsheet({
+      args: { attachmentId: id },
+      load: async () => ({
+        name: "grand-livre.xlsx",
+        mimeType: XLSX_MIME,
+        bytes: Buffer.from(LONG_BOOK_AS_DOC),
+      }),
+      known: new Set([id]),
+      reader: "alice",
+      extract,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.note).toContain("Pour lire la suite : startSheet 1");
+    expect(limits).toEqual([OFFICE_RESULT_CHARACTERS]);
   });
 });
 

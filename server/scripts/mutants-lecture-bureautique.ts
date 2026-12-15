@@ -822,6 +822,14 @@ const MUTANTS: Mutant[] = [
     suites: [SUITE_DOCUMENT_SUITE],
   },
   {
+    name: "un classeur joint relu ne se dit pas classeur : il passe deux fois par le lecteur isolé, la première à 120 000 caractères (revue de la PR 1563)",
+    group: "suite",
+    file: CLASSEUR_JOINT,
+    from: "    claimsSpreadsheet: true,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
     name: "Microsoft 365 ne passe pas startCharacter au lecteur (#1547)",
     group: "suite",
     file: GRAPH,

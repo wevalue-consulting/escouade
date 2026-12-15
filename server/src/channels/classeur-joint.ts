@@ -143,6 +143,8 @@ export async function readAttachedSpreadsheet(input: {
     name,
     reader,
     source: "la conversation",
+    // Escouade (#1547) : un classeur, déjà vérifié à son type : une seule lecture, à la limite d'un appel.
+    claimsSpreadsheet: true,
     ...(start.start === undefined ? {} : { start: start.start }),
     ...(input.extract === undefined ? {} : { extract: input.extract }),
   });

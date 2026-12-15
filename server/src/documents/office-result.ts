@@ -422,9 +422,10 @@ export async function officeToolResult(input: {
   /**
    * Escouade (#1547) : le fichier se dit classeur (`claimsToBeSpreadsheet`), par son type ou son
    * nom. Il choisit la limite de la lecture : celle d'un appel pour un classeur, celle d'une pièce
-   * jointe pour un document, dont la part est découpée ensuite.
+   * jointe pour un document, dont la part est découpée ensuite. Obligatoire : un appelant qui
+   * l'oublierait ferait lire chaque classeur deux fois (revue de la PR 1563).
    */
-  claimsSpreadsheet?: boolean;
+  claimsSpreadsheet: boolean;
   extract?: OfficeExtractor;
 }): Promise<McpCallResult> {
   const { response, head, name, reader, source, start } = input;
@@ -450,7 +451,7 @@ export async function officeToolResult(input: {
   const DOCUMENT_LIMIT = MAX_EXTRACTED_CHARACTERS;
   const limitFor = (spreadsheet: boolean) =>
     spreadsheet ? OFFICE_RESULT_CHARACTERS : DOCUMENT_LIMIT;
-  const claimed = input.claimsSpreadsheet === true;
+  const claimed = input.claimsSpreadsheet;
   let read = await readAt(limitFor(claimed));
   if (!read.ok) return refusal(officeFileRefusal(read.reason, name));
   const spreadsheet = isSpreadsheet(read.value.format);
