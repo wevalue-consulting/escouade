@@ -3135,7 +3135,9 @@ compte connecté est bien le vôtre.
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
   du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
-  regarder dans un dossier.
+  regarder dans un dossier. Dans la conversation, ces étapes se lisent en français :
+  **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu d'un dossier** et **Lire un
+  fichier** (#1461).
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
   à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur la carte
   **Déposer un fichier dans Fichiers**. Vérifiez la destination, le nom du fichier et le contenu
