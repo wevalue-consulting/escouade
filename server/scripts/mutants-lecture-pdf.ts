@@ -13,7 +13,9 @@
  *    celui de `cleanText`, et son mutant fait aussi tourner la suite de `read_file` ;
  *  - depuis #359, les ignorables par défaut partent avec les caractères de format, sauf le trait
  *    d'union conditionnel, les liants et les sélecteurs de variante (que leur règle de #335 trie),
- *    et le texte d'un fichier texte joint à une conversation passe par `cleanText`, avant la coupe.
+ *    et le texte d'un fichier texte joint à une conversation passe par `cleanText`, avant la coupe ;
+ *  - depuis #1591, les pages lues sans texte (une page scannée dans un document tapé) sont relevées
+ *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -37,6 +39,8 @@ const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
 const GRAPH_PDF_SUITE = "server/tests/microsoft-graph-pdf.test.ts";
 const RELANCES_SUITE = "server/tests/relances-lecture.test.ts";
 const PARTS_SUITE = "server/tests/attachment-parts.test.ts";
+const PDF_CHILD = "server/src/documents/pdf-text-child.ts";
+const PARTS_SUITE_PDF = "server/tests/pdf-attachments.test.ts";
 
 /** La règle des caractères invisibles de `cleanText` (#111, #335, #359), telle que le code l'écrit. */
 const INVISIBLES =
@@ -209,6 +213,39 @@ const MUTANTS: Mutant[] = [
     from: "const name = cleanField(file?.name) || String(args.itemId);",
     to: "const name = file?.name || String(args.itemId);",
     suites: [GRAPH_PDF_SUITE],
+  },
+  // Escouade (#1591) : les pages lues sans texte sont relevées, revérifiées et nommées dans la note.
+  {
+    name: "l'enfant ne relève plus les pages lues sans texte : une page scannée arrive vide, sans note",
+    group: "pages-sans-texte",
+    file: PDF_CHILD,
+    from: "    else pagesWithoutText.push(number);\n",
+    to: "",
+    suites: [PDF_TEXT_SUITE, GRAPH_PDF_SUITE],
+  },
+  {
+    name: "le parent croit la liste des pages sans texte que donne l'enfant, sans la revérifier",
+    group: "pages-sans-texte",
+    file: PDF_TEXT,
+    from: "      pagesWithoutTextFit(v.pagesWithoutText, v.pagesRead))",
+    to: "      true)",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "la note ne nomme plus les pages lues sans texte",
+    group: "pages-sans-texte",
+    file: PDF_TEXT,
+    from: '  if (sansTexte !== "") notes.push(sansTexte);',
+    to: "",
+    suites: [PDF_TEXT_SUITE, PARTS_SUITE_PDF, GRAPH_PDF_SUITE],
+  },
+  {
+    name: "la note nomme toutes les suites de pages sans texte, sans borne",
+    group: "pages-sans-texte",
+    file: PDF_TEXT,
+    from: "  const named = runs.slice(0, MAX_PAGE_RUNS);",
+    to: "  const named = runs;",
+    suites: [PDF_TEXT_SUITE],
   },
 ];
 

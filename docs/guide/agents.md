@@ -439,8 +439,8 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   🙏 « Merci » ou ⏳ « Je m'en occupe », à côté de 👀. Votre lecteur d'écran la lit par son libellé
   suivi du nom du collègue IA, par exemple « D'accord, réaction de Démarches ». Elle paraît sans
   recharger la page, ici et sur vos autres onglets ou appareils. Il en pose une au plus par message :
-  une nouvelle remplace la précédente. Elle reste avec la conversation, et part avec elle quand elle
-  est supprimée.
+  une nouvelle remplace la précédente. Elle reste avec la conversation, et reste en base quand la
+  conversation est supprimée (voir [Supprimer une conversation](#supprimer-une-conversation)).
   - Il réagit au dernier message que vous lui avez envoyé pendant son tour. Sans message de votre
     part pendant ce tour, il réagit à celui qui l'a lancé, si c'est vous qui l'avez lancé. Dans une
     tâche programmée, un relais ou un point de suivi, il ne réagit qu'à un message que vous lui
@@ -542,14 +542,15 @@ arrive comme d'habitude. Avant, il échouait sans rien vous dire. Il n'a pas d'a
 tour à lui échoue, aucun avis ne vous arrive.
 
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
-retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
+retirez. Sinon, il reste avec la conversation, et reste en base quand elle est supprimée (voir
+[Supprimer une conversation](#supprimer-une-conversation)). Dans une
 conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la
 conversation de groupe (voir
 [Écrire pendant qu'un collègue IA travaille](#écrire-pendant-quun-collègue-ia-travaille)).
 
 **Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
-attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
-partent avec elle quand elle est supprimée.
+attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation, et
+restent en base quand elle est supprimée.
 
 ### Hors ligne
 
@@ -561,6 +562,13 @@ d'écran l'annonce sans couper ce qu'il lit (#527, #556).
 Si vous gardez un groupe ouvert pendant une coupure, Escouade actualise le fil au retour
 de la connexion. Vous pouvez lire les réponses arrivées entre-temps sans recharger la page.
 Le texte encore dans la zone de saisie reste un brouillon.
+
+Quand le serveur ne répond plus, réseau coupé ou non, l'écran le dit en français, jamais par le
+texte du navigateur (« Failed to fetch », « Load failed ») (#1612). Une page ou une liste qui n'a pas
+pu se charger nomme ce qui manque, puis dit que le serveur n'a pas pu être joint, ou que vous êtes
+hors ligne : réessayez au retour du réseau. Une décision ou une modification coupée en route a pu
+arriver au serveur avant la coupure : l'écran ne dit pas qu'elle a échoué, il dit que la réponse
+n'est pas arrivée. Vérifiez si le changement a été pris en compte avant de recommencer.
 
 Pour la carte **Envoyer un courriel**, Escouade ne garde pas votre décision en attente
 quand il vous sait hors ligne. [Vérifiez où en est l'envoi](#courriel-et-coupure-de-réseau)
@@ -608,6 +616,13 @@ Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit s
 serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversation enregistrée et ne
 relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
 nouvelle.
+
+Votre appareil peut aussi se croire en ligne alors que le serveur ne répond plus : un VPN qui tombe,
+un serveur qui redémarre. Si votre demande ne part pas, ou si la réponse s'interrompt en chemin, la
+phrase sous votre message dit que le serveur n'a pas pu être joint et que la réponse n'est pas
+arrivée. Vérifiez votre connexion, puis utilisez **Réessayer** (#1625). Le début de réponse déjà
+affiché est remplacé par la nouvelle. L'écran ne montre jamais le texte anglais du navigateur
+(« Failed to fetch », « network error »).
 
 ### Au chargement
 
@@ -660,6 +675,13 @@ les 30 premières pages d'un fichier sont lues. De même pour
 un PDF scanné dont une page ne se lit pas : enregistrez-le à nouveau en PDF. Si la phrase dit que la
 lecture du texte dans les images est arrêtée sur le serveur, prévenez votre administrateur : en
 attendant, joignez la version d'origine.
+
+**Une page scannée dans un PDF qui a du texte** (une annexe signée glissée dans un document tapé,
+une diapositive qui n'est qu'une image) : le PDF est lu, sauf cette page. Le collègue IA reçoit le
+numéro de chaque page lue sans texte, et il sait que son contenu n'a pas été lu : il peut vous le
+dire, au lieu de la prendre pour une page blanche (#1591). Il en va de même d'un PDF lu dans
+OneDrive, SharePoint, Fichiers ou la messagerie. Pour que la page soit lue, joignez la version
+d'origine, ou, sur une instance où l'OCR est activé, cette page seule enregistrée en PDF.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
@@ -1016,7 +1038,9 @@ différer de ceux de la réunion.
     **Bilan des actions**, qui restent réservés au SRT et au VTT. Un fichier Markdown ordinaire,
     ou un programme de journée aux heures en gras (`**09:00 · Accueil**`), n'est pas un export.
     Le serveur le reconnaît à ses premières interventions : afficher la conversation ne télécharge
-    pas le fichier.
+    pas le fichier. Réenregistré en Windows-1252 (« ANSI »), par exemple en « Texte brut » depuis
+    Word, il garde **Préparer le compte rendu** et **Relire**, et **Relire** montre ses accents
+    (#1618).
   - **JSON (`.json`)** est lu comme un texte, sans rien de plus.
 
 Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
@@ -1034,6 +1058,11 @@ Escouade lit les sous-titres **SubRip** (`.srt`) ou **WebVTT** (`.vtt`) en UTF-8
 un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. Vous pouvez aussi
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
+
+Le fichier part vers Escouade dès que vous le joignez. Si le réseau coupe pendant cet envoi, le
+fichier quitte le champ du message et un bandeau le dit au-dessus : « L'envoi a été coupé avant la
+fin », ou « Vous êtes hors ligne » quand votre navigateur n'a plus de réseau. Joignez-le à nouveau
+une fois la connexion revenue.
 
 ### Vérifier trois citations
 
@@ -1076,8 +1105,10 @@ s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage re
 aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
 le nombre de passages est annoncé après une courte pause.
 
-1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
-   et les accents. Essayez « La proposition de report à septembre est écartée. »
+1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les accents.
+   Les majuscules ne comptent pas : une citation qui commence par une majuscule au milieu
+   d'une phrase de la transcription est retrouvée. Essayez « La proposition de report à
+   septembre est écartée. »
 2. Dans **Début du passage**, indiquez le repère du brouillon, par exemple `00:04`, puis
    choisissez **Rechercher**. Le texte est retrouvé à `00:00:07,100`. Escouade vous signale
    le décalage. Un repère sans millisecondes désigne toute la seconde de début.
@@ -1309,6 +1340,15 @@ l'étape le dit : aucune nouvelle entrée n'a été créée, et une invitation n
 renvoyée. Pour un agenda en lecture seule, l'étape est bloquée et montre l'entrée à
 importer vous-même.
 
+Avant de proposer une heure, le collègue IA cherche souvent des créneaux libres. Ouvrez l'étape
+**Chercher des créneaux libres** pour les lire, dans l'agenda du service comme dans Outlook :
+« mercredi 16 décembre 2026, de 09:00 à 09:30 ». Les heures sont celles de votre fuseau horaire,
+celui de votre navigateur, que l'étape nomme. Outlook les rend en heure universelle : l'étape les
+convertit, et un créneau de 08:00 en heure universelle se lit 09:00 à Paris en hiver. Si vos
+disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas être lu ou qu'un
+invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
+n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
+
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
 Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
@@ -1354,6 +1394,17 @@ Quand une action vous revient et que vous avez choisi **Je l'ai fait moi-même**
 indique **Fait par vous** : le collègue IA ne l'a pas faite, et rien n'est à vérifier de son côté.
 Pour un courriel, le fil dit aussi **Vous avez traité le courriel vous-même** : le collègue IA
 n'a envoyé aucun courriel.
+
+Une demande peut être retirée pendant qu'elle attend votre validation : vous avez enregistré
+une règle qui l'autorise désormais, vous avez désactivé la validation avant les modifications,
+ou le collègue IA consulté s'est arrêté. Rien n'a alors été fait. Le bilan indique **Envoi
+retiré, non envoyé** pour un courriel, **Brouillon retiré, non enregistré** pour un brouillon et
+**Demande retirée, non faite** pour les autres actions. Dans le fil, la carte du courriel dit
+**Demande retirée : le courriel n'a pas été envoyé.** Le collègue IA peut ensuite refaire
+l'action de lui-même. Si une règle ou la validation désactivée l'y autorise, il la refait sans
+carte, et cette nouvelle action n'apparaît pas dans le bilan. Avant de la demander de nouveau,
+lisez la suite du fil et, pour un courriel, votre dossier **Envoyés**, pour ne pas l'envoyer
+deux fois.
 
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
@@ -1631,7 +1682,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
 | Un document lu dans Docs de La Suite | environ 20 000 caractères par lecture. Un document plus long se lit en plusieurs fois, bout à bout, sans répéter ni sauter de texte ; une transcription Visio ou Transcripts, sans répéter ni sauter de passage |
-| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'où il est allé : jusqu'à quelle page d'un PDF, jusqu'à quelle partie d'un
@@ -1643,11 +1694,14 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
-- **Un long document Word rangé dans OneDrive, SharePoint, Fichiers ou Google Drive**, au-delà
-  d'environ 19 000 caractères : téléchargez-le, puis joignez-le à la conversation, où il est lu
-  jusqu'à 120 000 caractères. Plus long encore, faites la synthèse en plusieurs fois : copiez
-  quelques parties, avec leurs titres, dans un document Word à part, et joignez-le. Les parties
-  citées gardent leur titre.
+- **Un long document Word ou OpenDocument, ou une longue présentation, rangés dans OneDrive,
+  SharePoint, Fichiers ou Google Drive** se lisent en plusieurs fois (#1547), comme s'ils étaient
+  joints : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne, et le
+  collègue IA sait d'où reprendre. Il relit le fichier à partir de là, sans répéter ni sauter de
+  texte, jusqu'à 120 000 caractères, la limite d'une pièce jointe (une trentaine de pages pleines).
+  Demandez-lui de lire le document en entier avant d'en faire la synthèse. Plus long encore, faites
+  la synthèse en plusieurs fois : copiez quelques parties, avec leurs titres, dans un document Word
+  à part, et joignez-le. Les parties citées gardent leur titre.
 - **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
   du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
   version d'origine : le document Word ou OpenDocument lui-même, ou un PDF exporté depuis son
@@ -1907,6 +1961,14 @@ Si une lecture demande votre validation, le spécialiste s'arrête avant, sans r
 le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » **Demander à
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
+**Une application à connecter.** Si le spécialiste n'a pas pu lire une de ses applications parce
+que vous ne l'avez pas encore connectée (par exemple Docs, la première fois que l'Assistant général
+consulte Documentation), que votre compte est à reconnecter, ou que son compte d'équipe n'est pas
+connecté, la carte de cette application s'affiche sous la ligne des étapes, sans rien déplier, avec
+son bouton : **Connecter Docs**, **Reconnecter** ou **Demander l'accès**. Elle vaut pour ce
+spécialiste, et dit ce qui est vrai au moment où vous la lisez. Une fois l'application connectée,
+redemandez au collègue IA de la conversation : il consulte à nouveau (#1584).
+
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
 programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou
 relié à un agent externe, n'est pas consulté. Sur certains déploiements, un collègue IA créé dans
@@ -2078,6 +2140,10 @@ demande comme un clic, et **Ctrl+Entrée** comme un envoi et une suppression (#8
 même quelle que soit la façon dont le collègue IA nomme la touche tenue : **Ctrl** ou **Maj** de
 gauche ou de droite, **Cmd**, **Option**, en majuscules ou en minuscules (#978). Une combinaison
 qu'Escouade ne sait pas lire, comme **Entrée** suivie d'une lettre, vous demande à chaque fois.
+Ses touches se pressent l'une après l'autre, et Escouade ne sait pas quel élément reçoit les
+suivantes : **Tab** puis **Entrée** dans un champ active l'élément suivant, peut-être un bouton
+**Supprimer**. La carte vous le dit ; et si votre administrateur vous laisse faire vous-même une
+catégorie d'actions, comme les suppressions, la touche vous revient aussi (#1006).
 
 Quand le collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel a le
 focus, et la carte le nomme : le champ où le collègue IA vient de taper, ou l'élément sur lequel il
@@ -2251,6 +2317,24 @@ même sans nom devant. Une commande qui ne porte que des variables passe toujour
 Dans le doute, l'action est refusée : un texte comme « Le mot de passe : 12 caractères au moins »
 ou une adresse d'exemple `postgres://user:password@localhost` l'est aussi. Demandez au collègue IA
 de reformuler, d'écrire le fichier par son outil d'écriture de fichier, ou faites-le vous-même.
+
+Depuis #928, trois formes de plus sont masquées et refusées d'avance : un nom de mot de passe suivi
+de sa valeur sans deux-points ni « est » (« MDP hunter2-Secret », `PASSWORD 'hunter2'`), une clé
+secrète d'AWS seule (quarante signes comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`) et un numéro
+de carte de paiement (seize chiffres, ou quinze pour American Express, dont la clé de contrôle est
+juste). Le collègue IA ne peut donc plus taper un numéro de carte dans une page de paiement : saisissez-le
+vous-même. « MDP oublié », « le mot de passe M365 », « 2FA », un SIRET, un IBAN et l'empreinte d'un
+commit passent comme avant ; la date d'expiration et le cryptogramme qui suivent un numéro de carte
+restent lisibles. Un numéro de dossier de seize chiffres qui a le début et la clé de contrôle d'une
+carte est refusé comme elle, jusque dans une adresse ; un libellé entre guillemets après « mot de
+passe » (`password "Show"`) aussi. Un mot de passe fait de mots seuls (« MDP Soleil ») reste
+lisible : n'écrivez pas de mot de passe dans une conversation.
+
+Depuis #1568, une valeur entre guillemets espacés après « Mot de passe : » ou `token:` (« Mot de
+passe : « Soleil2024 » », `password: “ hunter2 ”`) est masquée jusqu'au guillemet qui la ferme :
+le registre n'en montrait que le guillemet ouvrant masqué, et le mot de passe en clair. L'action qui
+la porte était déjà refusée d'avance, et le reste. Un guillemet fermant seul plus loin sur la ligne
+(`password: abc et puis il a dit » fin`) peut faire masquer aussi ce qui le précède.
 
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
 de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
@@ -2798,6 +2882,12 @@ indisponible), l'incident est journalisé et la conversation reste supprimée.
 
 Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 
+Supprimer n'efface pas la conversation de la base de l'instance. L'application ne la montre plus,
+mais son contenu y reste, pour l'instant sans durée : les messages, les pièces jointes, les messages
+encore en attente, la transcription d'un appel vocal. Qui a accès à la base de l'instance ou à ses
+sauvegardes peut encore le lire. Seuls les fils des sous-agents et des consultations sont effacés. Le
+détail est au guide du RSSI : [Une conversation supprimée](rssi.md#une-conversation-supprimée).
+
 ## Conversation de groupe
 
 **Disponible.** Une conversation de groupe réunit plusieurs collègues IA et, si vous le voulez,
@@ -2869,8 +2959,8 @@ lui-même.
 Si vous quittez le service, le groupe reste consultable en lecture seule. Vous pouvez relire son
 historique. Lors du passage à plusieurs services, un groupe existant prend le premier service dans
 l'ordre déclaré auquel appartiennent tous ses membres. Si aucun service ne leur est commun, le
-groupe reste en lecture seule. Ces deux cas sont détaillés plus bas (voir
-[Groupe en lecture seule](#groupe-en-lecture-seule)).
+groupe reste en lecture seule. Il l'est aussi pour tous quand son service n'est plus déclaré. Ces
+trois cas sont détaillés plus bas (voir [Groupe en lecture seule](#groupe-en-lecture-seule)).
 
 Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
@@ -2886,12 +2976,13 @@ Toute personne qui peut écrire dans le groupe peut supprimer la conversation. E
 
 ### Groupe en lecture seule
 
-**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les deux cas
+**Disponible.** Sur une instance à services, un groupe passe en lecture seule dans les trois cas
 ci-dessous. Il reste dans votre liste, sous **Groupes**, et vous pouvez relire son historique. En
-haut de la conversation, une ligne dit pourquoi il est en lecture seule et pourquoi il reste dans
-votre liste. La zone de saisie disparaît. **Personnes dans ce groupe** montre ses membres et redit
-pourquoi, sans **Ajouter**, **Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus
-que d'épingler ou de désépingler la conversation.
+haut de la conversation, une ligne dit pourquoi il est en lecture seule, s'il l'est pour vous seul
+ou pour tous ses membres, et pourquoi il reste dans votre liste. La zone de saisie disparaît.
+**Personnes dans ce groupe** montre ses membres et redit ces trois choses, sans **Ajouter**,
+**Retirer** ni **Quitter**. Le clic droit sur sa ligne ne propose plus que d'épingler ou de
+désépingler la conversation.
 
 - **Vous avez quitté le service du groupe.** Le groupe n'est en lecture seule que pour les membres
   sortis du service. Vous ne pouvez plus y écrire, y ajouter ou en retirer une personne, le quitter
@@ -2905,6 +2996,13 @@ que d'épingler ou de désépingler la conversation.
   même si ses membres partagent un service plus tard. Personne ne peut plus y écrire, y ajouter ou
   en retirer une personne, le quitter ni le supprimer : il reste dans la liste de chacun de ses
   membres.
+- **Son service n'est plus déclaré.** Si l'administration retire le service du groupe de la liste
+  des services de l'instance (`OPENBOT_SERVICES`), le groupe passe en lecture seule pour tous ses
+  membres, même pour ceux que l'annuaire range encore dans ce service. En haut de la conversation,
+  le service s'affiche suivi de « (service retiré) », comme sur l'écran des droits d'un collègue IA.
+  Personne ne peut y écrire, y ajouter ou en retirer une personne, le quitter ni le supprimer,
+  pas même la personne qui l'a créé : il reste dans la liste de chacun de ses membres. Si le service
+  est de nouveau déclaré, le groupe repasse en écriture pour les membres qui en font partie.
 
 ### Écrire pendant qu'un collègue IA travaille
 
@@ -3348,7 +3446,8 @@ compte connecté est bien le vôtre.
   à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
   environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
-  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation PowerPoint
+  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658), un long document ou une
+  longue présentation aussi, jusqu'à 120 000 caractères (#1547). Une présentation PowerPoint
   ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
   lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
@@ -3417,7 +3516,10 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   que la carte ne pourrait pas montrer en entier sous ce parent (#1439) : trop long, avec des
   caractères cachés, ou avec une valeur qui ressemble à un mot de passe, une clé ou un jeton.
   **Bloqué : Déposer un fichier** dit de même qu'un dépôt dans un dossier ne tiendrait pas en
-  entier sur la carte. Dites au collègue IA comment procéder.
+  entier sur la carte. Dites au collègue IA comment procéder. Elle dit aussi, en français, un
+  dépôt arrêté avant la carte (#1606) : un nom qui ne finit pas en `.md`, `.txt` ou `.csv`, par
+  exemple un compte rendu demandé en Word ; un contenu vide ; un contenu de plus de 1 Mo ; ou un
+  dépôt que votre déploiement n'a pas ouvert, que seul un administrateur peut ouvrir.
 - **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
   répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
@@ -3579,7 +3681,8 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
   présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
-  notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
+  notes de l'orateur (#1407). Un long document ou une longue présentation se lit en plusieurs fois,
+  jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1547). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
 - **Longues listes** (#1567) : une recherche de fichiers ou de courriels, et la liste de vos
   derniers courriels, se lisent par pages de 25. Quand Microsoft 365 en trouve davantage, le
   collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans conclure qu'un
@@ -3705,12 +3808,24 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   Une adresse indiquée dans un courriel ne prouve pas l’identité de son auteur. Si la recherche
   est partielle, précisez la période ou ajoutez un mot. Pour relire un message après l’avoir
   déplacé, cherchez-le dans son nouveau dossier.
+- **Les non lus d'une période** (#1610). La recherche peut ne garder que les courriels que vous
+  n'avez pas encore lus, seuls ou avec une date, une adresse ou un mot : « Triez mes courriels non
+  lus des sept derniers jours » ne lui fait plus ranger comme non lus ceux que vous avez déjà
+  ouverts. C'est ce que demandent la proposition **Trier mes courriels de la semaine** de
+  l'Assistant général et sa méthode **Trier la messagerie**. Chercher ne marque rien comme lu.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
-  les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
+  les résumer. Un message lu par lui n'est pas marqué comme lu. Un courriel écrit seulement en
+  HTML, même accompagné d'une pièce jointe ou d'un logo dans la signature, est lu par son texte,
+  sans la mise en forme (#1588). Si ce HTML ne peut pas être converti en texte, le collègue IA le
+  sait et ne prend pas le message pour un courriel vide. Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
+- **Une recherche refusée** : si votre messagerie refuse de chercher dans un dossier, le collègue
+  IA vous dit que rien n'a été lu, aussi quand il rassemble les derniers messages pour un résumé. Il
+  ne vous dit jamais que le dossier est vide (#1589). Réessayez plus tard, ou ouvrez le dossier
+  dans votre messagerie.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons. Dans la conversation, l'étape
   **Déplacer un courriel** dit le dossier de départ et celui d'arrivée, ou qu'aucun courriel ne
@@ -3744,6 +3859,12 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   ouvrez Escouade pour vérifier l'adresse et décider. Si le résultat est incertain,
   contrôlez l'envoi auprès de votre messagerie avant de recommencer. Vers une adresse extérieure, vous
   écrivez vous-même depuis votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
+  Un envoi porte 2 000 caractères de texte au plus, ce que la carte montre en entier. Un compte
+  rendu plus long n'est pas envoyé, et rien ne vous est soumis. Escouade dit alors au collègue IA de
+  ne pas le raccourcir sans votre accord, et de vous proposer un court message avec le lien du
+  compte rendu déposé dans Docs, ou un brouillon que vous relisez et envoyez depuis votre
+  messagerie (#1621). C'est une consigne qu'il lit : si la carte montre un compte rendu plus court
+  que celui que vous avez relu, refusez.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
@@ -4253,4 +4374,7 @@ paraît tout de suite.
   [Mots de passe et connexions](#mots-de-passe-et-connexions)). Il ne voit pas non plus les jetons de
   vos comptes connectés.
 - Il ne contourne pas les règles fixées par votre administration : une action refusée par une règle
-  est refusée, et le registre dit quelle règle l'a bloquée.
+  est refusée, et le registre dit quelle règle l'a bloquée. Dans la conversation, l'action est
+  marquée **Bloqué**, avec la raison de la règle, qu'elle soit un changement (une commande, un
+  fichier, un champ) ou une page à ouvrir (#946). Dans une tâche qui tourne sans Escouade ouvert,
+  elle reste **Sans succès** ou **Non exécuté**, et la réponse du collègue IA dit pourquoi.

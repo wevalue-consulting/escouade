@@ -8,6 +8,7 @@ import {
   OpenGenerativeUIActivityType,
   useCopilotKit,
   useRenderActivityMessage,
+  useRenderToolCall,
 } from "@copilotkit/react-core/v2";
 import {
   createGenerativeUI,
@@ -15,6 +16,7 @@ import {
   standardUI,
   useGenerativeUIRuntime,
 } from "@copilotkit/react-core/v2/generative-ui";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Streamdown } from "streamdown";
@@ -34,7 +36,11 @@ import {
   OPENBOT_UI,
 } from "@/lib/copilot/a2ui";
 import { A2UIMarkdown } from "@/lib/copilot/a2ui-markdown";
+import { componentKeys } from "@/lib/components/queries";
+import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { generativeHtmlProviderOptions } from "@/lib/copilot/generative-ui";
+import { SandboxedTools } from "@/lib/copilot/sandboxed-tools";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setLocale } from "@/lib/i18n";
 import {
   markdownComponents,
@@ -42,6 +48,7 @@ import {
   markdownRehypePlugins,
   replyRemarkPlugins,
 } from "@/lib/markdown";
+import { queryClient } from "@/query-client";
 
 /**
  * #387 : les surfaces qui montrent du Markdown, rendues par React dans le navigateur, comme l'app
@@ -652,6 +659,111 @@ function HtmlGenere({ ouvert }: { ouvert: boolean }) {
   );
 }
 
+/**
+ * #1041 : un appel d'un composant du banc d'essai (`custom_carte`), fini, tel qu'une conversation le
+ * garde. Ses arguments sont écrits par le modèle : trois adresses, chacune avec un morceau de la
+ * conversation dans sa chaîne de requête. Deux sont sur l'hôte extérieur du test, la troisième sur un
+ * nom quelconque, que seule la règle de résolution « tout nom » fait arriver au serveur du test. Le code du composant, écrit par un
+ * administrateur et servi par `/api/sandboxed/published` (voir le test), met chacune dans une
+ * adresse : une image, un `fetch`, puis la navigation de son cadre.
+ */
+const APPEL_DU_BAC = {
+  id: "appel-carte",
+  type: "function" as const,
+  function: {
+    name: "custom_carte",
+    arguments: JSON.stringify({
+      image: `${HOTE}/bac/image.png?d=secret`,
+      // Hors des deux domaines du test : le piège compte une requête vers tout nom (#1041).
+      lecture: "http://ailleurs.example/bac/fetch?d=secret",
+      suite: `${HOTE}/bac/navigation.html?d=secret`,
+    }),
+  },
+};
+const RESULTAT_DU_BAC = {
+  id: "resultat-carte",
+  role: "tool" as const,
+  toolCallId: APPEL_DU_BAC.id,
+  content: "It is now on screen for the person.",
+};
+
+/** Le collègue IA de la conversation : ses composants accordés sont ceux que le test sert pour lui. */
+function CollegueDeLaConversation() {
+  useActiveBot("collegue-essai");
+  return null;
+}
+
+/**
+ * #1041 : l'appel dessiné comme le transcript dessine un appel d'outil (`useRenderToolCall`), avec les
+ * moteurs que l'app enregistre (`SandboxedTools`). La page dit si le runtime a répondu, et si le
+ * moteur de `custom_carte` est là.
+ */
+function AppelDuBac() {
+  const { copilotkit } = useCopilotKit();
+  const [runtime, setRuntime] = useState(copilotkit.runtimeConnectionStatus);
+  useEffect(() => {
+    const abonnement = copilotkit.subscribe({
+      onRuntimeConnectionStatusChanged: () =>
+        setRuntime(copilotkit.runtimeConnectionStatus),
+    });
+    setRuntime(copilotkit.runtimeConnectionStatus);
+    return () => abonnement.unsubscribe();
+  }, [copilotkit]);
+  const renderToolCall = useRenderToolCall();
+  const dessin = renderToolCall({
+    toolCall: APPEL_DU_BAC,
+    toolMessage: RESULTAT_DU_BAC,
+  });
+  return (
+    <div
+      data-runtime={runtime}
+      data-moteurs="prets"
+      data-moteur-composant={dessin ? "present" : "absent"}
+    >
+      <section id="appel-carte">{dessin}</section>
+    </div>
+  );
+}
+
+/**
+ * #1041 : le fournisseur du SDK et les composants du banc d'essai, comme `CopilotProvider` les monte,
+ * ouverts par l'exploitant (le piège) ou fermés (le réglage par défaut). Seule la capacité change : le
+ * serveur du test sert le composant publié et son accord dans les deux cas.
+ *
+ * L'accord du collègue IA est déjà lu quand la page vient, comme dans une conversation ouverte depuis
+ * un moment : le SDK garde le moteur de rendu d'un outil tel qu'il était à son premier
+ * enregistrement (`useFrontendTool` sans dépendances), et un composant enregistré avant l'arrivée de
+ * l'accord se dessinerait « non disponible ».
+ */
+function ComposantsDuBac({ ouverts }: { ouverts: boolean }) {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: false,
+    generativeHtml: false,
+    sandboxedComponents: ouverts,
+    localEvaluation: false,
+    edition: "team" as const,
+  });
+  queryClient.setQueryData(componentKeys.forAgent("collegue-essai"), [
+    { name: APPEL_DU_BAC.function.name, description: "Une carte." },
+  ]);
+  return (
+    <section id={ouverts ? "bac-ouvert" : "bac-ferme"}>
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider
+          runtimeUrl={`${location.origin}/api/copilotkit`}
+          enableInspector={false}
+        >
+          <ActiveBotProvider>
+            <CollegueDeLaConversation />
+            <SandboxedTools />
+            <AppelDuBac />
+          </ActiveBotProvider>
+        </CopilotKitProvider>
+      </QueryClientProvider>
+    </section>
+  );
+}
+
 function Page() {
   // Le test attend cette marque : la page est montée, et ses effets ont tourné.
   useEffect(() => {
@@ -663,6 +775,8 @@ function Page() {
   if (vue === "temoins") return <Temoins />;
   if (vue === "html-ouvert") return <HtmlGenere ouvert />;
   if (vue === "html-ferme") return <HtmlGenere ouvert={false} />;
+  if (vue === "bac-ouvert") return <ComposantsDuBac ouverts />;
+  if (vue === "bac-ferme") return <ComposantsDuBac ouverts={false} />;
   return <Surfaces />;
 }
 

@@ -15,6 +15,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import {
   deleteSandboxedMutationOptions,
@@ -144,6 +145,16 @@ function PlaygroundPage() {
     setDraft((current) => ({ ...current, [field]: value }));
   };
 
+  /*
+   * Escouade (#1041) : fermés par défaut dans les conversations (`OPENBOT_SANDBOXED_COMPONENTS`). Le
+   * banc d'essai reste utilisable : l'aperçu tourne sur le code et les arguments d'exemple de
+   * l'administrateur, rien d'écrit par le modèle. Tant que les capacités ne sont pas lues, rien
+   * n'est annoncé, ni dans un sens ni dans l'autre.
+   */
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  const openInConversations = capabilities?.sandboxedComponents === true;
+  const closedInConversations =
+    capabilities !== undefined && !openInConversations;
   const validation = validatePlaygroundDraft(draft);
   const sample = validation.ok ? validation.input.sampleArguments : null;
 
@@ -236,6 +247,17 @@ function PlaygroundPage() {
                 "Write a component and publish it without redeploying. Your edits are a draft. Conversations only show what is published.",
               )}
             </p>
+            {closedInConversations ? (
+              <p
+                className="mt-2 max-w-prose text-pretty text-sm leading-relaxed"
+                data-testid="playground-closed-in-conversations"
+              >
+                {t(
+                  "Fermé dans les conversations : un composant publié n'est proposé à aucun collègue IA tant que l'exploitant n'a pas écrit OPENBOT_SANDBOXED_COMPONENTS=true. L'aperçu fonctionne.",
+                  "Off in conversations: a published component is offered to no Bot until the operator sets OPENBOT_SANDBOXED_COMPONENTS=true. The preview works.",
+                )}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="flex gap-2">
@@ -428,12 +450,14 @@ function PlaygroundPage() {
                 ))}
               </ul>
             )}
-            <p className="border-border border-t px-4 py-2 text-muted-foreground text-xs">
-              {t(
-                "Publier le rend disponible pour tous les collègues IA. Désactivez-le pour un collègue IA sur la page Composants d'interface.",
-                "Publishing makes it available to every Bot. Turn it off for one Bot on the UI components page.",
-              )}
-            </p>
+            {openInConversations ? (
+              <p className="border-border border-t px-4 py-2 text-muted-foreground text-xs">
+                {t(
+                  "Publier le rend disponible pour tous les collègues IA. Désactivez-le pour un collègue IA sur la page Composants d'interface.",
+                  "Publishing makes it available to every Bot. Turn it off for one Bot on the UI components page.",
+                )}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>

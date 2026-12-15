@@ -28,7 +28,9 @@ une démonstration.
   ([Configuration](../configuration.md)). C'est lui qui livre l'Assistant général, en tête, et ses
   collègues.
 - **Les données ouvertes de l'État ouvertes** : `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes` dans
-  `.env`. Le profil souverain (`.env.souverain.example`) le fait déjà.
+  `.env`, sans accent. Le profil souverain (`.env.souverain.example`) le fait déjà. Si **Données
+  ouvertes** n'est pas proposée dans **Administration → Applications**, lisez le journal du
+  serveur au démarrage : un nom mal écrit y est dit (`public-sources-unknown`, #1577).
 - **L'application ajoutée et accordée** : **Administration → Applications**, ajout de **Données
   ouvertes** (sans adresse ni clé), puis ses outils accordés sur la page de l'**Assistant général**
   ([Ouvrir les données ouvertes de l'État](administrateurs.md#ouvrir-les-données-ouvertes-de-létat)).
@@ -38,6 +40,8 @@ une démonstration.
   (`BOT_MODEL`, liste par `scripts/albert-models.sh`, voir `.env.souverain.example`). Notez-le pour
   le rejeu. Ce que l'équipe a vérifié de chaque modèle est dans [Modèles](modeles.md) : un modèle
   dont le premier compte rendu y est « Essayée, sans succès » ne convient pas au troisième temps.
+  Si Albert ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
+  (`model-unavailable`, #1578) : changez `BOT_MODEL`, qui passe devant `default_model` du paquet.
 - **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
   jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
   suivante, prenez un autre compte de test, ou passez par **Découvrir** (premier temps).
@@ -130,7 +134,8 @@ sur la première instance (#874). Visez moins d'une minute de réponse.
   de Données ouvertes ne lui sont pas accordés. La démonstration continue avec la réponse du
   collègue consulté ; corrigez le réglage après (« Ce que l'instance doit avoir »).
 - **« Données ouvertes est fermé sur ce déploiement »** : `OPENBOT_PUBLIC_SOURCES` ne nomme pas
-  `donnees-ouvertes`. Rien n'est parti. Passez au troisième temps.
+  `donnees-ouvertes`. Rien n'est parti. Passez au troisième temps. Après la démonstration, le
+  journal du serveur au démarrage dit si le nom est mal écrit (`public-sources-unknown`).
 - **Pas de mention Lu à la source** : le lien a été réécrit. Envoyez « Recopiez la ligne Source :
   telle que l'outil l'a rendue, avec son lien. » La mention n'apparaît que sur la page de la
   conversation, jamais dans une conversation de groupe.

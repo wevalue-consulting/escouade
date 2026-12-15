@@ -46,6 +46,8 @@ const fake = startFakeMicrosoft({
         pdf("01PDFSCAN", "scan.pdf", pdfFixtures.scanned()),
         pdf("01PDFFAUX", "faux.pdf", "Je ne suis pas un PDF."),
         pdf("01PDFLONG", "long.pdf", pdfFixtures.long()),
+        // Escouade (#1591) : la page 2 est une image seule.
+        pdf("01PDFMIXTE", "conseil.pdf", pdfFixtures.mixed()),
         // Graph annonce plus de 8 Mo : refusé avant tout téléchargement, même si le contenu est petit.
         pdf("01PDFGROS", "enorme.pdf", pdfFixtures.text(), {
           size: MAX_PDF_BYTES + 1,
@@ -165,6 +167,28 @@ describe("read_file et les PDF", () => {
     expect(result.text).toStartWith("long.pdf (PDF, 60 pages)");
     expect(result.text).toMatch(
       /\n\n\[PDF coupé : lu jusqu'à la page \d+ sur 60, limite de 19000 caractères atteinte\. La suite du document n'a pas été lue\.\]$/,
+    );
+  });
+
+  test("une page scannée au milieu : la note après le texte dit qu'elle n'a pas été lue (#1591)", async () => {
+    const result = await read("01PDFMIXTE");
+    expect(result.isError).toBe(false);
+    expect(result.truncated).toBe(false);
+    expect(result.text).toBe(
+      [
+        "conseil.pdf (PDF, 3 pages)",
+        "",
+        "[Page 1 sur 3]",
+        "Note de présentation du conseil.",
+        "",
+        "[Page 2 sur 3]",
+        "",
+        "",
+        "[Page 3 sur 3]",
+        "Page trois : délibération.",
+        "",
+        "[Page 2 sans texte lisible : son contenu n'a pas été lu. C'est une page blanche, ou une image (souvent un scan) dont le texte n'est pas lu.]",
+      ].join("\n"),
     );
   });
 

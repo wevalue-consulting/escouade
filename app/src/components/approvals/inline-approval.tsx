@@ -261,6 +261,27 @@ function forCall(
   return pending.length === 1 ? pending[0] : undefined;
 }
 
+/**
+ * #1599. Une demande retirée pendant qu'elle attendait la personne : une règle
+ * enregistrée l'autorise désormais, la validation est désactivée, ou le
+ * collègue IA consulté s'est arrêté (`withdrawPending`, côté serveur). Elle est
+ * close sans décision ni exécution, avec la raison pour résultat : l'action n'a
+ * pas eu lieu, avant comme après la reprise de la conversation.
+ */
+export function demandeRetiree({
+  decision,
+  status,
+  consumedAt,
+  result,
+}: ApprovalRequest) {
+  return (
+    !decision &&
+    !consumedAt &&
+    !!result &&
+    (status === "denied" || status === "completed")
+  );
+}
+
 // #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
 // ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
 export function draftReceipt(request: ApprovalRequest): {
@@ -269,6 +290,7 @@ export function draftReceipt(request: ApprovalRequest): {
     | "awaiting"
     | "handled"
     | "declined"
+    | "withdrawn"
     | "saved"
     | "uncertain";
   label: string;
@@ -298,6 +320,18 @@ export function draftReceipt(request: ApprovalRequest): {
     return {
       outcome: "declined",
       label: t("Brouillon refusé", "Draft declined"),
+    };
+  if (demandeRetiree(request))
+    return {
+      outcome: "withdrawn",
+      label: t(
+        "Brouillon retiré, non enregistré",
+        "Draft withdrawn, not saved",
+      ),
+      detail: t(
+        "La demande a été retirée avant votre validation.",
+        "The request was withdrawn before your approval.",
+      ),
     };
   const allowed =
     decision === "allow_once" ||
@@ -403,6 +437,16 @@ function MailReview({ request }: { request: ApprovalRequest }) {
           )}
         </p>
       </div>
+    );
+  // #1599. Retirée avant toute décision : rien n'est parti, rien d'incertain.
+  if (demandeRetiree(request))
+    return (
+      <p className="my-1.5 text-sm">
+        {t(
+          "Demande retirée : le courriel n'a pas été envoyé.",
+          "Request withdrawn: the email was not sent.",
+        )}
+      </p>
     );
   if (
     request.decision === "allow_once" &&

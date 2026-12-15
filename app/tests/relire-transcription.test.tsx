@@ -74,8 +74,13 @@ let realFetch: typeof fetch;
  * de Transcripts est posé par la règle partagée que la route applique, sur le
  * même début du fichier.
  */
-function reponse(texte = srt, type: string = SRT_MIME, status = 200) {
-  const octets = new TextEncoder().encode(texte);
+function reponse(
+  texte: string | Uint8Array<ArrayBuffer> = srt,
+  type: string = SRT_MIME,
+  status = 200,
+) {
+  const octets =
+    typeof texte === "string" ? new TextEncoder().encode(texte) : texte;
   const exportTranscripts =
     TYPES_EXPORT_TRANSCRIPTS.has(type) &&
     debutEstExportTranscripts(
@@ -280,8 +285,10 @@ test("pas de lecture partielle, mal encodée, hors limite ni d'autre format", as
   ).toBe("partielle");
   envoyer = () => reponse("x".repeat(MAX_FILE_BYTES + 1));
   expect((await lire()).erreur).toBe("partielle");
+  // #1618. Un fichier qui commence en UTF-8 et ne l'est plus plus loin. Un premier caractère qui
+  // n'est pas de l'UTF-8, lui, se lit en Windows-1252, comme au serveur.
   envoyer = () =>
-    new Response(Uint8Array.from([0xff]), {
+    new Response(Uint8Array.from([0xc3, 0xa9, 0xff]), {
       headers: { "Content-Type": SRT_MIME },
     });
   await expect(lire()).rejects.toThrow();
@@ -1436,8 +1443,12 @@ test("#1504, l'export Markdown donne des passages numérotés, avec repère et i
     expect(rechercherPassages(passages, "", "01:02:03").trouves).toEqual([
       passages[3],
     ]);
+    // #1627. La casse ne compte pas ; des mots absents restent introuvables.
     expect(
       rechercherPassages(passages, "« le vote est reporté »", "").trouves,
+    ).toEqual([passages[1]]);
+    expect(
+      rechercherPassages(passages, "« Le vote est adopté »", "").trouves,
     ).toEqual([]);
     expect(
       rechercherPassages(passages, "« Le vote est reporté »", "").trouves,
@@ -1589,6 +1600,60 @@ test("#1514, la pièce rangée d'un sujet est reconnue par un HEAD, sans GET, et
     expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "HEAD"]]);
     appels = [];
   }
+});
+
+// #1618. Le même export, passé par Word ou un ancien Bloc-notes : un octet par caractère.
+const exportAnsi = Uint8Array.from(
+  Array.from(exportMd, (c) => c.charCodeAt(0)),
+);
+
+test("#1618, un export enregistré en Windows-1252 : la tuile propose Relire, et la relecture lit ses passages avec leurs accents", async () => {
+  expect(exportAnsi).toHaveLength(exportMd.length);
+  envoyer = () => reponse(exportAnsi, "text/markdown");
+  expect(
+    await estExportServi(
+      { id, type: "text/markdown" },
+      new AbortController().signal,
+    ),
+  ).toBe(true);
+  expect(
+    await lireTranscription(
+      { id, type: "text/markdown", taille: exportAnsi.length },
+      new AbortController().signal,
+    ),
+  ).toEqual({ texte: exportMd });
+  appels = [];
+
+  const client = new QueryClient();
+  const user = userEvent.setup({ document });
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <TranscriptAttachments
+        attachments={[
+          {
+            id: "tour:1",
+            attachmentId: id,
+            url,
+            filename: "conseil.md",
+            modality: "document",
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(
+    await vue.findByRole("button", {
+      name: "Relire la transcription conseil.md",
+    }),
+  );
+  await vue.findByText("4 passages");
+  await user.click(vue.getByLabelText("Citation ou extrait"));
+  await user.keyboard("Le vote est reporté{Enter}");
+  await vue.findByText("Un passage retrouvé");
+  expect(vue.getByText("[2] 01:27")).toBeTruthy();
+  expect(vue.getByText(/Le vote est reporté à septembre/)).toBeTruthy();
+  expect(vue.queryByText(/Lecture impossible/)).toBeNull();
+  client.clear();
 });
 
 test("#1514, les boutons d'un passage sans repère et de deux passages au même repère ont des noms complets et distincts", async () => {

@@ -17,6 +17,11 @@
  * Désormais, le focus du siège est perdu : une touche sans ref qui presserait l'élément au focus est
  * refusée sans être faite (`FOCUS_UNKNOWN`), comme une ref périmée, jusqu'à un instantané demandé
  * après l'échec, ou une frappe ou une touche par ref notée après lui.
+ *
+ * Escouade (#846, suites de la revue de la PR 843) : le refus dit vrai quand seule la note a échoué ;
+ * un instantané que la base n'enregistre pas ne rend pas le focus connu ; et un refus de
+ * l'ordinateur (ref périmée pour lui, personne aux commandes, instantané exigé après la main
+ * rendue) perd le focus comme un échec, par choix (point 4, `computer/gateway.ts`).
  */
 import { describe, expect, test } from "bun:test";
 import { recognizedSend } from "../src/approvals/policy";
@@ -30,6 +35,7 @@ import type { AuditEventInput } from "../src/audit";
 import {
   ComputerStoppedError,
   ComputerUnavailableError,
+  HumanHasControlError,
   StaleSnapshotError,
 } from "../src/computer/client";
 import { botSeat, seatText } from "../src/computer/computer-key";
@@ -79,15 +85,26 @@ function retenue() {
 /** Laisse passer tout ce qui n'attend pas une promesse retenue. */
 const unInstant = () => Bun.sleep(20);
 
-/** Comment l'ordinateur fait échouer une action. */
-type Echec = "erreur" | "délai" | "coupure";
+/**
+ * Comment l'ordinateur fait échouer une action. Les trois derniers sont des refus de l'ordinateur,
+ * avant que rien n'atteigne la page (409, agent-computer/src/index.ts) : une ref périmée pour lui,
+ * une personne aux commandes, l'instantané qu'il exige après la main rendue (#846).
+ */
+type Echec =
+  | "erreur"
+  | "délai"
+  | "coupure"
+  | "périmée"
+  | "aux commandes"
+  | "instantané exigé";
 
 /**
  * Un ordinateur qui note les actions qui l'atteignent, peut en retenir une (`retenir`, par chemin,
  * instantané compris) et la faire échouer (`echouer`, par chemin, une fois) ; il suit Arrêter
  * pendant qu'il la retient. Une porte qui note ce qu'elle reçoit et laisse passer. Un instantané
- * gardé qui peut refuser la note du focus (`noteEnPanne`). `instantanes` : ce que rend chaque
- * instantané, dans l'ordre (le dernier se répète).
+ * gardé qui peut refuser la note du focus (`panne.note`) et l'enregistrement d'un instantané
+ * (`panne.instantane`, #846). `instantanes` : ce que rend chaque instantané, dans l'ordre (le
+ * dernier se répète).
  */
 async function setup(
   instantanes: SnapshotResult[] = [instantane("e7")],
@@ -139,6 +156,32 @@ async function setup(
       if (echec === "délai")
         throw new DOMException("The operation timed out.", "TimeoutError");
       if (echec === "coupure") throw new TypeError("fetch failed");
+      if (echec === "périmée")
+        return Response.json(
+          {
+            error: `Nothing on this page has the ref ${String(body.ref)}. Take a new snapshot and use the refs it returns.`,
+            stale: true,
+          },
+          { status: 409 },
+        );
+      if (echec === "aux commandes")
+        return Response.json(
+          {
+            error: "A person has control of this browser.",
+            humanHasControl: true,
+          },
+          { status: 409 },
+        );
+      if (echec === "instantané exigé")
+        return Response.json(
+          {
+            error:
+              "Take a fresh browser snapshot after handback before acting.",
+            stale: true,
+            snapshotRequired: true,
+          },
+          { status: 409 },
+        );
       return Response.json({ error: "The action failed." }, { status: 502 });
     }
     if (path === "key" && typeof body.ref === "string") {
@@ -159,9 +202,14 @@ async function setup(
     return undefined;
   };
   const memoire = createInMemorySnapshotStore();
-  const panne = { note: false };
+  const panne = { note: false, instantane: false };
   const store: SnapshotStore = {
     ...memoire,
+    save: async (computerId, snapshot) => {
+      if (panne.instantane)
+        throw new Error("Connection terminated unexpectedly");
+      await memoire.save(computerId, snapshot);
+    },
     moveFocus: async (computerId, focus) => {
       if (panne.note) throw new Error("Connection terminated unexpectedly");
       await memoire.moveFocus(computerId, focus);
@@ -334,6 +382,28 @@ describe("une frappe dans « Message » qui atteint l'ordinateur puis échoue, e
     refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
     expect(monte.calls.map((call) => call.path)).toEqual(["type"]);
   });
+
+  /*
+   * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur, alors que rien
+   * n'a atteint la page, perd le focus comme un échec. Gardé par choix (voir
+   * `computer/gateway.ts`) : ces refus font presque toujours reprendre un instantané avant la
+   * touche utile, qui rend le focus connu, et la passerelle ne croit pas sur parole que le 409
+   * d'un autre processus vient d'avant le `fill`.
+   */
+  test.each([
+    ["périmée", StaleSnapshotError],
+    ["aux commandes", HumanHasControlError],
+    ["instantané exigé", StaleSnapshotError],
+  ] as const)(
+    "refus de l'ordinateur, %s : rien n'a atteint la page, et la touche est refusée de même (#846)",
+    async (echec, attendue) => {
+      const monte = await setup();
+      const { tapee, touche } = await frappeEnEchecPuisEntree(monte, echec);
+      expect(tapee).toBeInstanceOf(attendue);
+      refuseeFocusPerdu(touche);
+      expect(monte.calls.map((call) => call.path)).toEqual(["type"]);
+    },
+  );
 
   test("une touche par ref en échec perd aussi le focus : Playwright met l'élément au focus avant d'appuyer", async () => {
     const monte = await setup();
@@ -510,6 +580,31 @@ describe("ce qui rend le focus connu (#841)", () => {
     refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
   });
 
+  /*
+   * Escouade (#846, revue de la PR 843) : l'instantané gardé reste celui d'avant, qui marque
+   * « Rechercher ». Rendre le focus connu avant de l'enregistrer ferait juger Entrée sur cette marque,
+   * sans carte, alors que la frappe en échec a pu remplir « Message ».
+   */
+  test("un instantané demandé après l'échec, que la base n'enregistre pas, ne rend pas le focus connu : la touche reste refusée (#846)", async () => {
+    const monte = await setup([instantane("e7"), instantane("e1", 8)]);
+    monte.echouer.type = "délai";
+    await erreur(taper(monte.gateway, "e1", "Bonjour"));
+    monte.panne.instantane = true;
+    expect(await erreur(monte.gateway.snapshot(SEAT))).toBeInstanceOf(Error);
+    expect(marques(await monte.store.load(seatText(SEAT)))).toEqual(["e7"]);
+    refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+    expect(monte.calls.map((call) => call.path)).toEqual(["type"]);
+    // La base revenue, l'instantané suivant est enregistré, et rend le focus connu.
+    monte.panne.instantane = false;
+    await monte.gateway.snapshot(SEAT);
+    await presser(monte.gateway, "Enter");
+    expect(monte.calls.at(-1)?.body).toEqual({
+      key: "Enter",
+      focused: "e1",
+      snapshotId: 8,
+    });
+  });
+
   test("une frappe faite après l'échec : Entrée sans ref se juge sur son champ", async () => {
     const monte = await setup();
     monte.echouer.type = "délai";
@@ -544,6 +639,37 @@ describe("ce qui rend le focus connu (#841)", () => {
     await erreur(taper(monte.gateway, "e1", "Bonjour"));
     await presser(monte.gateway, "Tab", "e2");
     refuseeFocusPerdu(await erreur(presser(monte.gateway, "Enter")));
+  });
+});
+
+describe("le refus dit vrai, que la frappe ait échoué ou que seule sa note ait échoué (#846)", () => {
+  test("après une frappe en échec, il dit qu'elle a pu échouer après avoir atteint la page", async () => {
+    const monte = await setup();
+    const { touche } = await frappeEnEchecPuisEntree(monte, "délai");
+    refuseeFocusPerdu(touche);
+    expect((touche as Error).message).toContain(
+      "failed after it may have reached the page",
+    );
+  });
+
+  test("après une frappe faite dont la note a échoué, il ne dit pas seulement qu'elle a échoué : il dit qu'elle a pu être faite sans que le focus soit noté", async () => {
+    const monte = await setup();
+    monte.panne.note = true;
+    const avant = console.error;
+    console.error = () => {};
+    try {
+      const [tapee, touche] = await Promise.all([
+        taper(monte.gateway, "e1", "Le compte rendu est en ligne."),
+        erreur(presser(monte.gateway, "Enter")),
+      ]);
+      expect(tapee).toMatchObject({ action: "type" });
+      refuseeFocusPerdu(touche);
+      expect((touche as Error).message).toContain(
+        "was done but where it left the focus could not be recorded",
+      );
+    } finally {
+      console.error = avant;
+    }
   });
 });
 

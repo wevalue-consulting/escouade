@@ -3,6 +3,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  creneauLigne,
+  FENETRE_A_L_ENVERS,
+  FENETRE_ILLISIBLE,
+  fenetreTropLongue,
+  OUTLOOK_DUREE_INVALIDE,
+  OUTLOOK_DUREE_TROP_LONGUE,
+} from "@openbot/shared/agenda-creneaux";
 import { eventOf } from "../src/approvals/event";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import {
@@ -512,6 +520,46 @@ describe("l'agenda", () => {
       });
       expect(tooShort.text).not.toContain("→");
     }
+  });
+
+  test("#1613 : les créneaux sont écrits pour le modèle par les phrases que relit le fil", async () => {
+    const result = await callTool(alice, "find_free_slots", {
+      start: "2026-12-07T08:00:00Z",
+      end: "2026-12-07T13:00:00Z",
+      durationMinutes: 60,
+      attendees: ["collegue@example.test"],
+    });
+    expect(result.text).toBe(
+      [
+        creneauLigne("2026-12-07T08:00:00.000Z", "2026-12-07T09:00:00.000Z"),
+        creneauLigne("2026-12-07T10:00:00.000Z", "2026-12-07T11:00:00.000Z"),
+        creneauLigne("2026-12-07T12:00:00.000Z", "2026-12-07T13:00:00.000Z"),
+      ].join("\n"),
+    );
+    const avant = fake.requests.length;
+    const cas: [Record<string, unknown>, string][] = [
+      [{ durationMinutes: 4 }, OUTLOOK_DUREE_INVALIDE],
+      [{ end: "2026-12-07T07:00:00Z" }, FENETRE_A_L_ENVERS],
+      [{ start: "demain" }, FENETRE_ILLISIBLE],
+      [{ end: "2027-03-01T08:00:00Z" }, fenetreTropLongue(62)],
+    ];
+    for (const [args, texte] of cas) {
+      const refus = await callTool(alice, "find_free_slots", {
+        start: "2026-12-07T08:00:00Z",
+        end: "2026-12-07T13:00:00Z",
+        durationMinutes: 60,
+        ...args,
+      });
+      expect(refus.isError).toBe(true);
+      expect(refus.text).toBe(texte);
+    }
+    expect(fake.requests.length).toBe(avant);
+    const courte = await callTool(alice, "find_free_slots", {
+      start: "2026-12-07T08:00:00Z",
+      end: "2026-12-07T08:30:00Z",
+      durationMinutes: 60,
+    });
+    expect(courte.text).toBe(OUTLOOK_DUREE_TROP_LONGUE);
   });
 
   test("propose des créneaux où la personne et ses collègues sont libres", async () => {

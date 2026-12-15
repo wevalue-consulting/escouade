@@ -62,6 +62,8 @@ type ChildResult =
       pages: number;
       pagesRead: number;
       truncated: false | "pages" | "characters";
+      /** Escouade (#1591) : les pages lues qui n'ont donné aucun texte, dans l'ordre. */
+      pagesWithoutText: number[];
     }
   | { ok: false; reason: "encrypted" | "protected" | "malformed" }
   /**
@@ -153,6 +155,8 @@ async function extract(
   let pagesRead = 0;
   let pagesWithText = 0;
   let pagesFailed = 0;
+  /** Escouade (#1591) : une page lue sans texte (image seule, page blanche, page illisible). */
+  const pagesWithoutText: number[] = [];
   let truncated: false | "pages" | "characters" = false;
 
   for (let number = 1; number <= lastPage; number++) {
@@ -167,6 +171,7 @@ async function extract(
     }
     pagesRead = number;
     if (body.length > 0) pagesWithText++;
+    else pagesWithoutText.push(number);
 
     const block = `${number > 1 ? "\n\n" : ""}[Page ${number} sur ${pages}]\n${body}`;
     const room = limits.maxCharacters - text.length;
@@ -191,7 +196,7 @@ async function extract(
       : { ok: false, reason: "scanned" };
   }
 
-  return { ok: true, text, pages, pagesRead, truncated };
+  return { ok: true, text, pages, pagesRead, truncated, pagesWithoutText };
 }
 
 closeTheNetwork();

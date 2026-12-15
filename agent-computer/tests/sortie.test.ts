@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -114,6 +115,41 @@ describe("SORTIE_HOTES, la liste de l'exploitant", () => {
     expect(egressDecision(dessous, "gouv.fr", 443).allowed).toBe(false);
     // Le refus de toujours tient même pour un nom admis.
     expect(egressDecision(policy, "169.254.169.254", 80).allowed).toBe(false);
+  });
+
+  /**
+   * Escouade (#959) : la ligne d'exemple du profil souverain est la liste d'exemple du guide de
+   * l'administrateur, dans le même ordre. Elle se lit, et elle admet le nouveau domaine de Service
+   * Public, vers lequel l'ancien redirige : avec l'ancien seul, un exploitant qui la décommentait
+   * fermait `www.service-public.gouv.fr` au mandataire de sortie.
+   */
+  test("la ligne d'exemple du profil souverain est la liste d'exemple du guide, et admet le nouveau domaine de Service Public (#959)", () => {
+    const racine = join(import.meta.dir, "..", "..");
+    const profil = readFileSync(join(racine, ".env.souverain.example"), "utf8");
+    const exemple = profil.match(/^# SORTIE_HOTES=(.+)$/m)?.[1] ?? "";
+    const guide = readFileSync(
+      join(racine, "docs", "guide", "administrateurs.md"),
+      "utf8",
+    );
+    const bloc =
+      guide.match(
+        /\*\*Une liste d'exemple\.\*\*[\s\S]*?```text\n([\s\S]*?)```/,
+      )?.[1] ?? "";
+    const domaines = (texte: string) =>
+      texte.split(/[\s,]+/).filter((domaine) => domaine !== "");
+    expect(domaines(bloc)).toContain("service-public.gouv.fr");
+    expect(domaines(exemple)).toEqual(domaines(bloc));
+    const { policy } = admis(exemple);
+    for (const hote of [
+      "service-public.gouv.fr",
+      "www.service-public.gouv.fr",
+      "www.service-public.fr",
+      "www.legifrance.gouv.fr",
+    ])
+      expect({
+        hote,
+        admis: egressDecision(policy, hote, 443).allowed,
+      }).toEqual({ hote, admis: true });
   });
 
   test("* admet l'internet public, jamais une adresse privée ou réservée, sauf écrite", () => {

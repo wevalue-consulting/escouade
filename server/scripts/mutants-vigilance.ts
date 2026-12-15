@@ -83,7 +83,10 @@
  * touche par ref en échec, ou la note du focus en échec, qui perd le focus du siège : la touche sans
  * ref qui presserait l'élément au focus est refusée, sans être jugée sur la marque d'avant, jusqu'à
  * un instantané demandé après l'échec ou une frappe notée après lui, et une prise réentrante du
- * tour comptée une fois au journal (#841, mutants 416 et suivants) ; puis, un instantané qui prend
+ * tour comptée une fois au journal (#841, mutants 416 et suivants ; et, après la revue de la PR 843,
+ * le refus qui dit vrai quand seule la note du focus a échoué, un instantané que la base
+ * n'enregistre pas qui ne rend pas le focus connu, et un refus de l'ordinateur qui le perd comme un
+ * échec, #846, `MUTANTS_846`, ajoutés à la fin de la liste) ; puis, un instantané qui prend
  * son tour sur le siège, avant ou après une frappe ou une touche et jamais pendant, dans la file du
  * processus seulement, sans requête au verrou de Postgres, qu'Arrêter interrompt en attendant, et
  * l'heure de sa demande lue avant son tour (#845, mutants 427 et suivants) ; enfin, le repérage
@@ -150,8 +153,16 @@
  * et aux mots de l'action mais pas dans ses arguments, sauf « Envoyez-nous » ; l'heure d'un envoi
  * programmé dite par un délai, « plus tard aujourd'hui », midi, minuit, « 9 a.m. » ou « 08.00 »,
  * mais pas une date à points ni un jour sans heure ; une publication programmée par un clic ; et la
- * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués en
- * dernier).
+ * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués après
+ * `MUTANTS_978`) ; enfin, un nom de mot de passe suivi de sa valeur sans séparateur, une clé
+ * secrète d'AWS nue et un numéro de carte de paiement, masqués au registre et refusés avant la
+ * carte, sans qu'un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes le soient, et sans rien faire perdre aux
+ * masques d'avant (#928, `MUTANTS_928`, joués après `MUTANTS_816`, et suivis de `MUTANTS_846`) ;
+ * enfin, une combinaison de touches que la porte ne sait pas lire, dont l'élément qui reçoit les
+ * touches après la première n'est pas connu, décidée par le réglage le plus strict de
+ * l'administrateur, toutes catégories comprises, et une carte qui le dit, en anglais, en français et
+ * dans « Pourquoi ? » (#1006, `MUTANTS_1006`, joués en dernier, après `MUTANTS_846`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -245,6 +256,7 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
 const GATE_REFUSAL_CONVERSATION_SUITE =
@@ -292,6 +304,8 @@ const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
 const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
+/** Escouade (#749) : le catalogue des refus que « Ce qui se passerait » lit, sorti de `what-if.ts`. */
+const REFUS_CONSIGNES = "server/src/refus-consignes.ts";
 const HOST_BROKER = "server/src/host-access/broker.ts";
 const HOST_TOOLS = "server/src/host-access/tools.ts";
 const ACTIVITY = "server/src/activity/activity.ts";
@@ -316,6 +330,11 @@ const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
 const DROPDOWN_LIST = "agent-computer/src/dropdown-list.ts";
 const TOUCHES = "shared/touches.ts";
 const TOUCHES_SUITE = "server/tests/touches-de-cote.test.ts";
+const FRENCH_REASONS_APP_SUITE =
+  "app/tests/carte-validation-en-francais.test.tsx";
+const REASONS_SUITE = "server/tests/raisons-carte-validation.test.ts";
+const WHAT_IF_CHECK = "server/src/what-if-check.ts";
+const REASONS_FR = "app/src/lib/i18n/approval-reasons.ts";
 const IMPERATIF_SUITE = "server/tests/imperatif-heure-publication.test.ts";
 
 type MutantDeVigilance = Mutant & {
@@ -1392,7 +1411,7 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "« Ce qui se passerait » ne connaît plus le refus d'un envoi que la carte couperait",
     group: "refus",
-    file: WHAT_IF,
+    file: REFUS_CONSIGNES,
     from: "  cut_on_card: {\n",
     to: "  cut_on_card_oublie: {\n",
     suites: [SEND_WHOLE_SUITE],
@@ -3344,11 +3363,13 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FOCUS_SUITE],
   },
   {
-    name: "tout élément qui a le focus se juge, quelle que soit la touche : Alt+Entrée sans ref sur le bouton « Supprimer », qu'elle ne clique pas, est refusée par la règle qui le nomme, ou ouvre la carte de « Payer »",
+    name: "tout élément qui a le focus se juge, quelle que soit la touche : Maj+Entrée sans ref dans la zone « Message », ou Entrée dans « Objet », qui ne les pressent pas, sont refusées par la règle qui les nomme (nom remis par #1006)",
     group: "défaut",
     file: GATEWAY,
     // Réécrit sur le code de #828 : la zone de message qui a le focus se juge aussi, sous une touche
-    // d'envoi (`pressesElement`).
+    // d'envoi (`pressesElement`). Escouade (#1006, revue de la PR 988) : depuis #835, Alt+Entrée
+    // presse un bouton, qui peut être un lien ; le nom disait le contraire, et rien ne tuait le
+    // mutant. Il vise maintenant une touche qui ne presse pas l'élément au focus.
     from: "      onFocus && pressesElement(onFocus.candidate) ? onFocus : undefined;\n",
     to: "      onFocus;\n",
     suites: [FOCUS_SEND_SUITE],
@@ -6566,6 +6587,49 @@ const MUTANTS: MutantDeVigilance[] = [
 ];
 
 /**
+ * Escouade (#846, suites de la revue de la PR 843) : le refus d'une touche sans ref au focus perdu
+ * qui dit vrai quand seule la note du focus a échoué, un instantané que la base n'enregistre pas qui
+ * ne rend pas le focus connu, et un refus de l'ordinateur, alors que rien n'a atteint la page, qui
+ * perd le focus comme un échec (point 4, gardé). À part, ajoutés à la fin de la liste : deux PR qui
+ * ajoutent des mutants au banc en même temps ne se touchent pas, et les numéros déjà sur `main` ne
+ * bougent pas.
+ */
+const MUTANTS_846: MutantDeVigilance[] = [
+  {
+    name: "le refus au focus perdu dit qu'une frappe a échoué quand seule sa note a échoué : le collègue IA recommence une frappe faite, et envoie deux fois avec Entrée (#846)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "either failed after it may have reached the page, or was done but where it left the focus could not be recorded.",
+    to: "failed after it may have reached the page.",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un instantané rend le focus connu avant d'être enregistré : la base ne répond pas, l'instantané gardé marque encore « Rechercher », et Entrée sans ref s'y juge, sans carte, après une frappe en échec dans « Message » (#846)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    await snapshots.save(seatText(seat), {\n",
+    to: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n      focusLost.delete(seatText(seat));\n    await snapshots.save(seatText(seat), {\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un refus de l'ordinateur pour une ref périmée, ou pour l'instantané qu'il exige après la main rendue, ne perd plus le focus : la passerelle croit sur parole que son 409 vient d'avant le `fill` (#846, point 4)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      if (focusOn) focusLost.set(seatText(seat), ++focusClock);\n",
+    to: "      if (focusOn && !(error instanceof StaleSnapshotError))\n        focusLost.set(seatText(seat), ++focusClock);\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "une personne aux commandes ne perd plus le focus : la passerelle croit sur parole que le refus de l'ordinateur vient d'avant le `fill` (#846, point 4)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      if (focusOn) focusLost.set(seatText(seat), ++focusClock);\n",
+    to: '      if (focusOn && (error as Error).name !== "HumanHasControlError")\n        focusLost.set(seatText(seat), ++focusClock);\n',
+    suites: [FAILED_ACTION_SUITE],
+  },
+];
+
+/**
  * Escouade (#835) : les suites de la revue de la PR 833. À part, joués après tous les autres, comme
  * ceux de #811 (`MUTANTS_811`, PR 971) : deux PR qui ajoutent des mutants au banc en même temps ne
  * se touchent pas. Quand les deux tableaux sont là, `MUTANTS_811` passe après ceux-ci, fusionnés
@@ -6873,16 +6937,21 @@ const MUTANTS_978: MutantDeVigilance[] = [
     name: "une combinaison illisible passe par une règle qui autorise les envois : `Tab+Enter` part sans carte (#978)",
     group: "défaut",
     file: POLICY,
-    from: "  const always = alwaysAsks(candidate) ?? unreadableKeyAsks(candidate, kind);\n",
-    to: "  const always = alwaysAsks(candidate);\n",
+    // Texte remis sur le code de #1006, qui décide une combinaison illisible avant tout le reste
+    // (`unreadableKeySetting`).
+    from: "  if (unreadableKey(candidate)) {\n",
+    to: "  if (false) {\n",
     suites: [TOUCHES_SUITE],
   },
   {
     name: "la carte d'une combinaison illisible offre une réponse durable : « Toujours autoriser » la laisserait passer ensuite (#978)",
     group: "défaut",
     file: POLICY,
-    from: "    kind: asked,\n    closed: true,\n",
-    to: "    kind: asked,\n",
+    // Texte remis sur le code de #1006 (`unreadableKeySetting`).
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    closed: true,\n    reason: `${KIND_PHRASES[kind]} asks you every time. ${UNKNOWN_ELEMENT}`,\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    reason: `${KIND_PHRASES[kind]} asks you every time. ${UNKNOWN_ELEMENT}`,\n",
     suites: [TOUCHES_SUITE],
   },
   {
@@ -6931,8 +7000,95 @@ const MUTANTS_978: MutantDeVigilance[] = [
     name: "une règle qui autorise passe avant la carte d'une combinaison illisible : `Tab+Enter` part sans carte sous « Toujours autoriser » les envois (#978, revue de la PR 988)",
     group: "défaut",
     file: POLICY,
-    from: "  if (always) {\n",
-    to: "  if (always && !matched) {\n",
+    // Texte remis sur le code de #1006 : la combinaison illisible ne passe plus par `if (always)`,
+    // mais par `unreadableKeySetting`, plus haut. Le même mutant de `if (always)` reste dans
+    // `mutants-invitation.ts`, où #1006 le tue.
+    from: "  if (unreadableKey(candidate)) {\n",
+    to: "  if (unreadableKey(candidate) && !matched) {\n",
+    suites: [TOUCHES_SUITE],
+  },
+];
+
+/**
+ * Escouade (#1006, relevé par la revue de la PR 988) : une combinaison illisible vise un élément
+ * inconnu, et la porte applique le réglage le plus strict de l'administrateur, toutes catégories
+ * comprises, en disant l'élément inconnu ; « Pourquoi ? » l'explique comme elle. À part, joués en
+ * dernier : deux PR qui ajoutent des mutants au banc en même temps ne se touchent pas, et les numéros
+ * déjà sur `main` ne bougent pas.
+ */
+const MUTANTS_1006: MutantDeVigilance[] = [
+  {
+    name: "l'élément inconnu ne compte plus : `Tab+Enter` dans « Objet » demande comme un envoi quand les suppressions sont laissées aux membres (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (yours)\n",
+    to: "  if (false)\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "ce que la touche sait ne passe plus d'abord : `Tab+Enter` dans « Message », les envois laissés aux membres, prend la phrase et la catégorie de l'élément inconnu (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (known?.behaviour === "hand_off") return known;\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la seconde catégorie que la touche sait est oubliée : `Enter+a` sur « Supprimer », les suppressions laissées aux membres, se dit d'un élément inconnu (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: "    also ? closedKind(also, actionKinds) : undefined,\n",
+    to: "    undefined,\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une règle « Vous laisser la main » ne passe plus avant la carte d'une combinaison illisible : la personne pourrait l'autoriser (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: '    if (setting.behaviour === "ask" && handedOff) return handedOff;\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la carte d'une combinaison illisible ne dit plus l'élément inconnu : elle se lit comme celle d'un envoi (#1006)",
+    group: "carte",
+    file: POLICY,
+    from: '    reasonId: "key_element_unknown",\n',
+    to: '    reasonId: "kind_asks_every_time",\n',
+    suites: [TOUCHES_SUITE, REASONS_SUITE],
+  },
+  {
+    name: "la touche laissée à la personne pour l'élément inconnu se dit comme une catégorie qu'elle sait : la carte française dirait « Supprimer quelque chose : c'est à vous de le faire » d'un `Tab+Enter` dans un champ (#1006)",
+    group: "carte",
+    file: POLICY,
+    from: '      reasonId: "key_element_unknown_yours",\n',
+    to: '      reasonId: "kind_yours_set",\n',
+    suites: [TOUCHES_SUITE, REASONS_SUITE],
+  },
+  {
+    name: "la carte française ne dit plus l'élément inconnu : « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. » d'un `Tab+Enter` (#1006)",
+    group: "carte",
+    file: REASONS_FR,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    `${categorie} vous est soumis à chaque fois. ${ELEMENT_INCONNU}`,\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    `${categorie} vous est soumis à chaque fois.`,\n",
+    suites: [FRENCH_REASONS_APP_SUITE],
+  },
+  {
+    name: "la carte française n'élide plus : « Il pourrait s'agir de envoyer quelque chose… » (#1006)",
+    group: "carte",
+    file: REASONS_FR,
+    from: `test(categorie) ? "d'" : "de "}`,
+    to: `test(categorie) ? "de " : "de "}`,
+    suites: [FRENCH_REASONS_APP_SUITE],
+  },
+  {
+    name: "« Pourquoi ? » lit une combinaison illisible par ses seules catégories : il dit « demander » quand la porte la laisse à la personne (#1006)",
+    group: "défaut",
+    file: WHAT_IF_CHECK,
+    from: "    if (safety && unreadableKey(candidate)) {\n",
+    to: "    if (false) {\n",
     suites: [TOUCHES_SUITE],
   },
 ];
@@ -7316,6 +7472,198 @@ const MUTANTS_816: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#928, revue de la PR 925) : un nom de mot de passe suivi de sa valeur sans séparateur
+ * (« MDP hunter2-Secret »), une clé secrète d'AWS nue et un numéro de carte de paiement, masqués et
+ * refusés ; un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes, « MDP oublié », « mot de passe M365 »,
+ * une année, une valeur entre guillemets faite de mots courants, lisibles ; une date d'expiration
+ * après la carte, et la suite d'une carte après un masque ; et les textes des bancs de hasard où un
+ * nouveau masque, lu dans chaque passage, arrêtait celui d'avant (revue de la PR 1545). À part,
+ * joués en dernier : deux PR qui ajoutent des mutants au banc en même temps ne se touchent pas.
+ */
+const MUTANTS_928: MutantDeVigilance[] = [
+  {
+    name: "un numéro de carte n'est plus masqué : « le code de la carte est 4970 1012 3456 7893 » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    numeroDeCarte(numero) ? MASQUE : numero,\n",
+    to: "    numero,\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la clé de Luhn n'est plus vérifiée : « 4970 1012 3456 7890 », qui n'est pas une carte, est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return debut.test(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le début d'une carte n'est plus vérifié : un numéro de dossier qui commence par une année, à la clé juste, est masqué (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return cleDeLuhn(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un groupe de chiffres avant le numéro ne l'écarte plus : la fin d'un IBAN ou d'un plus long nombre est masquée comme une carte (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?<!\\\\p{N}${SUITE_D_UN_NOMBRE})",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un cinquième groupe de quatre chiffres n'écarte plus un numéro groupé : le début d'un plus long nombre est masqué comme une carte (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "{3}(?!${SEPARATEUR_DE_CARTE}\\\\p{N}{4})",
+    to: "{3}",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "des décimales n'écartent plus un numéro : la somme « 4970101234567893,50 € » est masquée comme une carte (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "{4}))(?![\\\\p{L}\\\\p{N}_])(?![.,]\\\\p{N})`,",
+    to: "{4}))(?![\\\\p{L}\\\\p{N}_])`,",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une clé secrète d'AWS nue n'est plus masquée : wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    masquerLesClesNues(masquerLesCartes(texte)),\n",
+    to: "    masquerLesCartes(texte),\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la variété d'une clé n'est plus vérifiée : un nom de code de quarante signes fait de mots est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    variete(cle) >= VARIETE_D_UNE_CLE\n",
+    to: "    true\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une capitale n'est plus exigée : quarante minuscules et chiffres tirés au hasard sont pris pour une clé d'AWS (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    CAPITALE.test(cle) &&\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le nom suivi d'un blanc ne se lit plus : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return masquerApresUnBlanc(\n    masquerLesClesNues(masquerLesCartes(texte)),\n    formesPermises,\n  );\n",
+    to: "  return masquerLesClesNues(masquerLesCartes(texte));\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: 'les formes de #928 se lisent dans chaque passage : « "Password 5secret =" … » arrête le masque que main prolongeait, et le secret qui suit reste lisible (#928, revue de la PR 1545)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    let suivant = unPassage(rendu, formesPermises);\n",
+    to: "    let suivant = masquerLesFormesNues(\n      unPassage(rendu, formesPermises),\n      formesPermises,\n    );\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "les formes de #928 ne se lisent plus : un mot de passe sans séparateur, une clé nue et une carte passent en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (suivant === rendu)\n        suivant = masquerLesFormesNues(rendu, formesPermises);\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un mot fait de lettres seules a la forme d'un mot de passe : « MDP oublié » est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return LETTRE_OU_CHIFFRE.test(mot) && SIGNE_DANS_LE_MOT.test(mot);\n",
+    to: "  return LETTRE_OU_CHIFFRE.test(mot);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une lettre et un chiffre ne font plus un mot de passe : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (LETTRE.test(mot) && CHIFFRE.test(mot)) return true;\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un mot court a la forme d'un mot de passe : « mot de passe M365 », « 2FA » ou « WPA2 » sont masqués et refusés (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const LONGUEUR_D_UN_MOT_DE_PASSE = 6;\n",
+    to: "const LONGUEUR_D_UN_MOT_DE_PASSE = 1;\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un nom courant a la forme d'un mot de passe : « le mot de passe Office365 expire » est masqué et refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    NOMS_QUI_EN_ONT_LA_FORME.has(mot.toLowerCase())\n",
+    to: "    false\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une année est un code : « mot de passe 2026 de la DSI » est masqué et refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const CHIFFRES_SEULS = /^(?!(?:19|20)\\d\\d$)\\p{N}{4,}$/u;\n",
+    to: "const CHIFFRES_SEULS = /^\\p{N}{4,}$/u;\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur entre guillemets faite de mots courants est masquée : « un mot de passe « fort » » est refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (guillemet ? motsCourantsSeuls(valeur) : !formeDUnMotDePasse(valeur))\n",
+    to: "    if (guillemet ? false : !formeDUnMotDePasse(valeur))\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur entre guillemets doit aussi avoir la forme d'un mot de passe : PASSWORD 'abc' passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (guillemet ? motsCourantsSeuls(valeur) : !formeDUnMotDePasse(valeur))\n",
+    to: "    if (!formeDUnMotDePasse(valeur))\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur dans laquelle commence un masque se reprend : « MDP x1[private value] » devient « MDP [private value] value] » (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (fin === -1 || texte.slice(debut, fin + MASQUE.length).includes(MASQUE))\n",
+    to: "    if (fin === -1)\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la suite d'une carte après un masque ne se masque plus : « password: 4970 1012 3456 7893 » laisse lisibles les trois derniers groupes (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    .replace(RESTE_D_UNE_CARTE, MASQUE);\n",
+    to: ";\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un cinquième groupe après un masque n'arrête plus la suite d'une carte : « password: 4970 1012 3456 7893 1234 » masque un plus long nombre (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "\\d{5})(?![\\\\p{L}\\\\p{N}_])(?!${SEPARATEUR_DE_CARTE}\\\\p{N}{4})(?![.,]",
+    to: "\\d{5})(?![\\\\p{L}\\\\p{N}_])(?![.,]",
+    suites: [SECRETS_928_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7324,6 +7672,9 @@ await jouerLesMutants(
     ...MUTANTS_811,
     ...MUTANTS_978,
     ...MUTANTS_816,
+    ...MUTANTS_928,
+    ...MUTANTS_846,
+    ...MUTANTS_1006,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

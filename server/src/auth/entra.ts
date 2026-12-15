@@ -9,6 +9,7 @@ import {
   namesNoDirectory,
 } from "../config";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { sessions } from "../db/schema";
 import { OAUTH_REQUEST_TIMEOUT_MS } from "../timeouts";
 import { emailAddressAllowed, emailDomainAllowed } from "./email-domain";
@@ -272,7 +273,8 @@ export function createEntra(options: {
           JSON.stringify({
             type: "entra-token-sign-in-refused",
             note: `A valid Entra token arrived for somebody ${productName()} has not seen, and signing them in was refused.`,
-            error: error instanceof Error ? error.message : String(error),
+            // Escouade (#984) : le refus garde ses mots, un échec de la base perd sa requête et ses valeurs.
+            error: reasonWithoutStatement(error),
           }),
         );
         return null;
@@ -338,7 +340,8 @@ export function createEntra(options: {
     } | null;
 
     if (!response.ok) {
-      const error = typeof body?.error === "string" ? body.error : null;
+      // Le code que Microsoft renvoie (`invalid_grant`…), une chaîne : pas une erreur levée.
+      const oauthError = typeof body?.error === "string" ? body.error : null;
       const codes = Array.isArray(body?.error_codes) ? body.error_codes : [];
       // The codes reach the operator; the description and its trace ids stay with Microsoft.
       console.warn(
@@ -346,7 +349,7 @@ export function createEntra(options: {
           type: "entra-token-refused",
           step,
           status: response.status,
-          error,
+          error: oauthError,
           errorCodes: codes,
           suberror: typeof body?.suberror === "string" ? body.suberror : null,
         }),
@@ -365,14 +368,15 @@ export function createEntra(options: {
           ? "no-api-consent"
           : "no-consent"
         : step === "sign-in" &&
-            (codes.includes(500011) || error === "invalid_resource")
+            (codes.includes(500011) || oauthError === "invalid_resource")
           ? "no-api"
-          : error === "invalid_grant" || error === "interaction_required"
+          : oauthError === "invalid_grant" ||
+              oauthError === "interaction_required"
             ? "sign-in-expired"
             : "refused";
       throw new EntraTokenRefusedError(
         reason,
-        `Microsoft would not issue the token (${response.status}${error ? `, ${error}` : ""}).`,
+        `Microsoft would not issue the token (${response.status}${oauthError ? `, ${oauthError}` : ""}).`,
       );
     }
     if (typeof body?.access_token !== "string" || !body.access_token) {

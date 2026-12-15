@@ -4,6 +4,12 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import { CHAINE_PROP, chaineDesProps } from "@openbot/shared/chaine";
+import {
+  addressedTo,
+  type ConnectPrompt,
+  connectAppRefusal,
+  SHOW_APP_ACCESS_TOOL,
+} from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
 import {
   ligneDesSourcesLues,
@@ -2012,5 +2018,228 @@ describe("une consultation, d'un processus à l'autre", () => {
     );
     // Relue comme la personne, elle sortirait de la lecture seule.
     expect(readRunAssertion(signe, KEY)?.initiator).toEqual(initiator);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#1584) : une application que la personne doit connecter, vue depuis le fil du collègue
+ * consulté, que personne ne regarde.
+ * ---------------------------------------------------------------------------------------------- */
+
+describe("une application à connecter pendant une consultation (#1584)", () => {
+  /** Le refus tel que la porte des applications l'écrit au collègue qui appelle (`failedCall`). */
+  const refusDeConnexion = (
+    collegue: string,
+    carte: Partial<ConnectPrompt> = {},
+  ) =>
+    `${REFUSAL_MARKER} ${addressedTo(
+      connectAppRefusal({
+        serverId: "lasuite-docs",
+        title: "Docs",
+        message:
+          "You have not connected your Docs account. Connect it and ask again.",
+        ...carte,
+      }),
+      collegue,
+    )}`;
+
+  /** Le collègue lancé appelle des outils, reçoit ces résultats, puis répond ou échoue. */
+  const appelle =
+    (
+      appels: { nom: string; resultat: string }[],
+      fin: { reponse: string } | { echec: string },
+    ): Conduite =>
+    (agent, observer) => {
+      agent.messages = [
+        ...agent.messages,
+        {
+          id: "a",
+          role: "assistant",
+          content: "",
+          toolCalls: appels.map((un, index) => ({
+            id: `appel-${index}`,
+            type: "function",
+            function: { name: un.nom, arguments: "{}" },
+          })),
+        },
+        ...appels.map((un, index) => ({
+          id: `o-${index}`,
+          role: "tool",
+          toolCallId: `appel-${index}`,
+          // Le fil garde la chaîne encodée une fois de plus en JSON.
+          content: JSON.stringify(un.resultat),
+        })),
+        ...("reponse" in fin
+          ? [{ id: "r", role: "assistant", content: fin.reponse }]
+          : []),
+      ] as typeof agent.messages;
+      if ("echec" in fin) observer.error(new Error(fin.echec));
+      else observer.complete();
+    };
+
+  const DOCS_LIRE = "mcp__lasuite-docs__search_documents";
+
+  test("le refus faute de connexion revient dans la consultation, au nom du collègue consulté", async () => {
+    const { subagents } = banc({
+      conduite: () =>
+        appelle([{ nom: DOCS_LIRE, resultat: refusDeConnexion("veille") }], {
+          reponse: "Je n'ai pas pu lire Docs : le compte n'est pas connecté.",
+        }),
+    });
+    const result = lu(
+      await execute(subagents.toolForRun(PARENT), appel("veille")),
+    );
+    expect("answer" in result).toBe(true);
+    expect(result.aConnecter).toEqual([
+      {
+        serverId: "lasuite-docs",
+        title: "Docs",
+        message:
+          "You have not connected your Docs account. Connect it and ask again.",
+        agentId: "veille",
+      },
+    ]);
+  });
+
+  test("une par application, au nom du collègue consulté même quand le refus en nomme un autre, et aussi quand la consultation échoue", async () => {
+    const { subagents } = banc({
+      conduite: () =>
+        appelle(
+          [
+            { nom: DOCS_LIRE, resultat: refusDeConnexion("") },
+            {
+              nom: DOCS_LIRE,
+              resultat: refusDeConnexion("autre", { reason: "reconnect" }),
+            },
+            {
+              nom: "mcp__grist__list_documents",
+              resultat: refusDeConnexion("veille", {
+                serverId: "grist",
+                title: "Grist",
+                reason: "shared",
+              }),
+            },
+          ],
+          { echec: "le modèle a cessé de répondre" },
+        ),
+    });
+    const brut = await execute(subagents.toolForRun(PARENT), appel("veille"));
+    // Tel que le collègue qui consulte le lit, avant toute relecture de l'écran.
+    expect(
+      (
+        JSON.parse(brut) as { aConnecter: { agentId?: string }[] }
+      ).aConnecter.map((carte) => carte.agentId),
+    ).toEqual(["veille", "veille"]);
+    const result = lu(brut);
+    expect("error" in result).toBe(true);
+    expect(
+      result.aConnecter?.map(({ serverId, agentId, reason }) => ({
+        serverId,
+        agentId,
+        reason,
+      })),
+    ).toEqual([
+      { serverId: "lasuite-docs", agentId: "veille", reason: "reconnect" },
+      { serverId: "grist", agentId: "veille", reason: "shared" },
+    ]);
+  });
+
+  test("show_app_access ne compte que quand il dit l'application hors de portée", async () => {
+    const acces = (blocked: boolean) =>
+      connectAppRefusal({
+        serverId: "lasuite-docs",
+        title: "Docs",
+        message: "Docs.",
+        agentId: "veille",
+        reason: "access",
+        blocked,
+      });
+    const consulter = async (resultat: string) => {
+      const { subagents } = banc({
+        conduite: () =>
+          appelle([{ nom: SHOW_APP_ACCESS_TOOL, resultat }], {
+            reponse: "Docs.",
+          }),
+      });
+      return lu(await execute(subagents.toolForRun(PARENT), appel("veille")));
+    };
+    expect((await consulter(acces(false))).aConnecter).toBeUndefined();
+    expect(
+      (await consulter(acces(true))).aConnecter?.map((carte) => carte.serverId),
+    ).toEqual(["lasuite-docs"]);
+  });
+
+  test("ni un résultat d'outil ordinaire qui ressemble à une carte, ni un sous-agent", async () => {
+    // Le texte d'un autre outil, sans la marque de refus : celui de quelqu'un d'autre.
+    const { subagents } = banc({
+      conduite: () =>
+        appelle(
+          [
+            {
+              nom: DOCS_LIRE,
+              resultat: refusDeConnexion("veille").slice(
+                REFUSAL_MARKER.length + 1,
+              ),
+            },
+          ],
+          { reponse: "Lu." },
+        ),
+    });
+    const lecture = lu(
+      await execute(subagents.toolForRun(PARENT), appel("veille")),
+    );
+    expect(lecture.aConnecter).toBeUndefined();
+    // Un sous-agent, copie du collègue qui demande : sa conversation dessine déjà ses propres cartes.
+    const copie = banc({
+      conduite: () =>
+        appelle([{ nom: DOCS_LIRE, resultat: refusDeConnexion(CHEF) }], {
+          reponse: "Non connecté.",
+        }),
+    });
+    const sousAgent = lu(
+      await execute(copie.subagents.toolForRun(PARENT), appel()),
+    );
+    expect(sousAgent.aConnecter).toBeUndefined();
+  });
+
+  test("relu par l'écran : une carte mal formée est écartée, et la carte est toujours celle du collègue consulté", () => {
+    const relu = readSubagentResult(
+      JSON.stringify({
+        answer: "Lu.",
+        threadId: "t",
+        steps: 1,
+        colleague: { id: "veille", name: "Veille" },
+        aConnecter: [
+          {
+            serverId: "lasuite-docs",
+            title: "Docs",
+            message: "m",
+            agentId: "chef",
+          },
+          { serverId: 3, title: "Docs" },
+          "pas une carte",
+          { serverId: "grist", title: "" },
+        ],
+      }),
+    );
+    expect(relu?.aConnecter).toEqual([
+      {
+        serverId: "lasuite-docs",
+        title: "Docs",
+        message: "m",
+        agentId: "veille",
+      },
+    ]);
+    // Sans collègue nommé, un sous-agent : rien.
+    const sousAgent = readSubagentResult(
+      JSON.stringify({
+        answer: "Lu.",
+        threadId: "t",
+        steps: 1,
+        aConnecter: [{ serverId: "lasuite-docs", title: "Docs", message: "m" }],
+      }),
+    );
+    if (!sousAgent) throw new Error("pas un résultat");
+    expect(sousAgent.aConnecter).toBeUndefined();
   });
 });

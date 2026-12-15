@@ -197,7 +197,8 @@ export async function stampSignIn(
       JSON.stringify({
         type: "sign-in-stamp-write-failed",
         userId,
-        error: String(error),
+        // Escouade (#984) : la raison, sans la requête ni ses valeurs.
+        error: reasonWithoutStatement(error),
       }),
     );
   }

@@ -109,6 +109,13 @@ const FILTRES = "app/src/components/audit/audit-filters.tsx";
 const REGISTRE_SERVEUR = "server/src/audit.ts";
 const QUESTION_AU_REGISTRE = "server/src/audit-ask.ts";
 const PAGE_DU_REGISTRE = "app/src/components/manage/audit-page.tsx";
+/*
+ * Escouade (#945) : la liste des tours sans témoin, que lisent la couleur de « Lancé par », la vue
+ * « Sans témoin » et la consigne d'une question au registre, et leurs deux tests.
+ */
+const SANS_TEMOIN = "shared/audit-filters.ts";
+const SANS_TEMOIN_ECRAN = "app/tests/audit-sans-temoin.test.tsx";
+const SANS_TEMOIN_CONSIGNE = "server/tests/audit-ask.test.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -121,7 +128,9 @@ type Mutant = {
     | "retour"
     | "carte"
     | "registre"
-    | "filtre";
+    | "filtre"
+    // Escouade (#1584) : la carte de connexion du collègue consulté.
+    | "connexion";
   file: string;
   from: string;
   to: string;
@@ -805,12 +814,13 @@ const MUTANTS: Mutant[] = [
     suites: [REGISTRE],
   },
   {
-    name: "le registre ne marque pas une consultation comme sans personne qui regarde",
+    // Escouade (#945) : la couleur, la vue « Sans témoin » et la consigne lisent une seule liste.
+    name: "le registre ne compte pas une consultation parmi les tours sans témoin",
     group: "carte",
-    file: CELLULES,
-    from: '    event.initiatorKind === "consultation";',
-    to: "    false;",
-    suites: [REGISTRE],
+    file: SANS_TEMOIN,
+    from: '  "consultation",\n',
+    to: "",
+    suites: [REGISTRE, SANS_TEMOIN_ECRAN, SANS_TEMOIN_CONSIGNE],
   },
   // #127 : la carte d'une consultation, le message d'attente, et « Demander à ».
   {
@@ -1429,6 +1439,55 @@ const MUTANTS: Mutant[] = [
     from: "const retrait = retraitDeConsultation(action);",
     to: "const retrait = undefined;",
     suites: [INTEGRATION],
+  },
+  // Escouade (#1584) : la carte de connexion du collègue consulté. En fin de liste, sans renuméroter.
+  {
+    name: "la consultation ne rend pas les applications à connecter du collègue consulté",
+    group: "connexion",
+    file: SUBAGENT,
+    from: "              ...(aConnecter.length ? { aConnecter } : {}),\n",
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "show_app_access qui dit l'application prête compte comme une application à connecter",
+    group: "connexion",
+    file: SUBAGENT,
+    from: 'if (!carte || (carte.reason === "access" && carte.blocked !== true))',
+    to: "if (!carte)",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "le résultat ordinaire d'un outil qui ressemble à une carte compte",
+    group: "connexion",
+    file: SUBAGENT,
+    from: "      : outils.get(message.toolCallId) === SHOW_APP_ACCESS_TOOL\n",
+    to: "      : true\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la carte relevée garde le collègue que nomme le refus",
+    group: "connexion",
+    file: SUBAGENT,
+    from: "parApplication.set(carte.serverId, { ...carte, agentId: collegue });",
+    to: "parApplication.set(carte.serverId, carte);",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "l'écran relit la carte au nom que dit l'entrée",
+    group: "connexion",
+    file: RESULTAT,
+    from: "        agentId: collegue,\n",
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la conversation ne dessine pas la carte de connexion d'une consultation",
+    group: "connexion",
+    file: ACTIVITE,
+    from: "{consulte ? <ConnexionsDesConsultations steps={steps} /> : null}",
+    to: "{null}",
+    suites: [CARTE_CONSULTATION],
   },
 ];
 

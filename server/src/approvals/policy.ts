@@ -7,16 +7,17 @@ import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
 import { nommerDestinataires } from "./destinataires-ecrits";
 import { outsideContentAsks } from "./outside-content";
-import type {
-  ActionKind,
-  ActionKindPolicy,
-  ApprovalCandidate,
-  ApprovalConversationGrant,
-  ApprovalPolicyOutcome,
-  ApprovalRule,
-  ApprovalTeamRule,
-  HostCommandPolicy,
-  RuleBehaviour,
+import {
+  ACTION_KINDS,
+  type ActionKind,
+  type ActionKindPolicy,
+  type ApprovalCandidate,
+  type ApprovalConversationGrant,
+  type ApprovalPolicyOutcome,
+  type ApprovalRule,
+  type ApprovalTeamRule,
+  type HostCommandPolicy,
+  type RuleBehaviour,
 } from "./types";
 
 /**
@@ -1585,7 +1586,8 @@ export function pressesElement(candidate: ApprovalCandidate): boolean {
  * - sur un élément qu'une touche presse comme un clic, la catégorie de ce clic en seconde
  *   ({@link followsLink}), sur l'élément de la ref ou celui qui a le focus (`govern`,
  *   computer/gateway.ts, qui juge une telle touche au focus quelle que soit sa dernière partie) ;
- * - et une carte à chaque fois, fermée, que rien n'autorise d'avance ({@link unreadableKeyAsks}).
+ * - et une carte à chaque fois, fermée, que rien n'autorise d'avance, sous le réglage le plus
+ *   strict de l'administrateur, toutes catégories comprises ({@link unreadableKeySetting}, #1006).
  */
 export function unreadableKey(candidate: ApprovalCandidate): boolean {
   const key = (candidate.args as { key?: unknown } | null | undefined)?.key;
@@ -1597,28 +1599,67 @@ export function unreadableKey(candidate: ApprovalCandidate): boolean {
 }
 
 /**
- * Escouade (#978) : la carte d'une combinaison illisible ({@link unreadableKey}), demandée à chaque
- * fois, comme une action toujours soumise (`alwaysAsks`, always-ask.ts) : carte fermée, que ni une
- * règle, ni une réponse durable, ni une catégorie rouverte par l'administrateur, ni la Vigilance
- * renforcée désactivée ne passent. Seul l'emporte ce qui est plus strict : laisser l'action à la
- * personne. Elle porte la catégorie de la touche, un envoi au moins, et sa phrase de catégorie
- * fermée (« … asks you every time. »).
+ * Escouade (#1006, relevé par la revue de la PR 988) : ce qui décide d'une combinaison illisible
+ * ({@link unreadableKey}), avant toute règle, réponse durable ou relecture.
+ *
+ * Playwright presse ses parties l'une après l'autre (`keyParts`, `shared/touches.ts`). Après la
+ * première, l'élément qui reçoit les suivantes n'est plus sûr : `Tab+Enter` presse l'élément suivant
+ * dans l'ordre de tabulation, que l'instantané ne nomme pas ; une Entrée ou une flèche peut ouvrir
+ * un dialogue ou un menu, ou s'y déplacer. La porte ne lit pas cet élément (aucune touche n'a de
+ * liste fiable de ce qui déplace le focus) : elle dit ce qu'elle sait, et applique le réglage le plus
+ * strict de l'administrateur.
+ *
+ * - Ce qu'elle sait d'abord : ses catégories ({@link judgedKinds}), un envoi au moins, et celle d'un
+ *   clic sur l'élément de la ref ou du focus. Si l'une est laissée aux membres (« Les membres le font
+ *   eux-mêmes »), la touche aussi, avec la phrase de sa catégorie (`kind_yours_set`).
+ * - Puis ce qu'elle ne sait pas : l'élément inconnu peut être de toute catégorie. Si l'administrateur
+ *   en a laissé une aux membres, la touche aussi, avec une phrase qui dit pourquoi
+ *   (`key_element_unknown_yours`), et cette catégorie, la première dans l'ordre de `ACTION_KINDS`.
+ * - Sinon une carte à chaque fois, fermée, que rien n'autorise d'avance, même quand l'administrateur
+ *   a tout ouvert, avec la catégorie qu'elle sait et une phrase qui dit l'élément inconnu
+ *   (`key_element_unknown`). Seule une règle « Vous laisser la main » passe avant elle
+ *   ({@link decideLayers}), comme avant le « Demander » d'une catégorie.
+ *
+ * Plus strict que ce qu'une touche lisible demande, sans rien coûter : le collègue IA presse ses
+ * touches une à une, chacune jugée sur l'élément qu'elle presse.
  */
-function unreadableKeyAsks(
-  candidate: ApprovalCandidate,
-  kind: ActionKind | undefined,
-): ApprovalPolicyOutcome | undefined {
-  if (!unreadableKey(candidate)) return undefined;
-  const asked = kind ?? "sending";
+export function unreadableKeySetting(
+  kind: ActionKind,
+  also: ActionKind | undefined,
+  actionKinds: Partial<Record<ActionKind, ActionKindPolicy>> | undefined,
+): ApprovalPolicyOutcome {
+  const known = stricterSetting(
+    closedKind(kind, actionKinds),
+    also ? closedKind(also, actionKinds) : undefined,
+  );
+  if (known?.behaviour === "hand_off") return known;
+  const yours = ACTION_KINDS.find(
+    (other) => closedKind(other, actionKinds)?.behaviour === "hand_off",
+  );
+  if (yours)
+    return {
+      behaviour: "hand_off",
+      source: "safety",
+      kind: yours,
+      reason: `${UNKNOWN_ELEMENT} It could be ${KIND_PHRASES[yours].toLowerCase()}, which your admin set to be yours to do.`,
+      reasonId: "key_element_unknown_yours",
+    };
   return {
     behaviour: "ask",
     source: "safety",
-    kind: asked,
+    kind,
     closed: true,
-    reason: closedReason(asked, "ask", false),
-    reasonId: "kind_asks_every_time",
+    reason: `${KIND_PHRASES[kind]} asks you every time. ${UNKNOWN_ELEMENT}`,
+    reasonId: "key_element_unknown",
   };
 }
+
+/**
+ * Escouade (#1006) : ce que la porte ne sait pas d'une combinaison illisible, en anglais. « Pourquoi ? »
+ * le reprend (`what-if-check.ts`).
+ */
+export const UNKNOWN_ELEMENT =
+  "This key combination presses its keys one after another, and the element that receives them after the first one isn't known.";
 
 /**
  * What the action is called, apart from what it carries: a connector tool's own name, split into
@@ -2194,6 +2235,24 @@ async function decideLayers(input: {
           ...kindOf,
         } satisfies ApprovalPolicyOutcome)
       : undefined;
+  /*
+   * Escouade (#1006, relevé par la revue de la PR 988) : une combinaison illisible, avant tout le
+   * reste (`unreadableKeySetting`) : l'élément qui en reçoit les touches après la première n'est pas
+   * connu, et le réglage le plus strict de l'administrateur, toutes catégories comprises, s'applique.
+   * Avant #1006, seul celui de ses catégories comptait : `Tab+Enter` dans un champ demandait comme un
+   * envoi, même quand l'élément suivant était « Supprimer » et les suppressions laissées aux membres.
+   * Une règle « Vous laisser la main » passe avant sa carte, comme avant le « Demander » d'une
+   * catégorie (#177).
+   */
+  if (unreadableKey(candidate)) {
+    const setting = unreadableKeySetting(
+      kind ?? "sending",
+      also,
+      input.actionKinds,
+    );
+    if (setting.behaviour === "ask" && handedOff) return handedOff;
+    return naming(setting);
+  }
   if (safety) {
     /*
      * Escouade (#808) : et le réglage de l'administrateur le plus strict des deux catégories. « Les
@@ -2230,10 +2289,10 @@ async function decideLayers(input: {
    * Une action qui demande à chaque fois (l'invitation Microsoft 365) : après ce qui est plus strict,
    * avant tout ce qui pourrait l'autoriser. Voir `always-ask.ts`.
    *
-   * Escouade (#978) : une touche dont la porte ne sait pas lire la combinaison aussi
-   * (`unreadableKeyAsks`).
+   * Escouade (#1006) : une touche dont la porte ne sait pas lire la combinaison (#978) a sa carte plus
+   * haut (`unreadableKeySetting`).
    */
-  const always = alwaysAsks(candidate) ?? unreadableKeyAsks(candidate, kind);
+  const always = alwaysAsks(candidate);
   if (always) {
     // Escouade : le réglage d'administrateur de son type peut la rendre plus stricte (laisser
     // l'action à la personne), jamais l'ouvrir ; s'il demande aussi, la phrase de la règle reste.

@@ -14,7 +14,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { TurnStoppedError } from "@openbot/toolkit/run-turn";
-import { auditRoutineStore } from "../src/admin/controls";
+import { auditRoutineStore, retirerEtArreter } from "../src/admin/controls";
 import { inscrireLArret } from "../src/agents/tour-arrete";
 import type { AuditStore } from "../src/audit";
 
@@ -96,12 +96,40 @@ export function nomsPris(texte: string): string[] {
   );
 }
 
+type Appel = { ou: string; appel: string; noms: string[] };
+
+/**
+ * L'appel au journal qui commence à la ligne `n`, entier et sans ses commentaires, ou rien si cette
+ * ligne n'en ouvre pas.
+ */
+function appelA(lignes: string[], n: number): string | undefined {
+  const debut = lignes[n]?.search(/console\.(?:error|warn|log)\(/) ?? -1;
+  if (debut === -1) return undefined;
+  const texte = lignes
+    .slice(n, n + 20)
+    .join("\n")
+    .slice(debut);
+  let profondeur = 0;
+  let fin = texte.length;
+  for (let k = 0; k < texte.length; k++) {
+    if (texte[k] === "(") profondeur++;
+    if (texte[k] === ")" && --profondeur === 0) {
+      fin = k + 1;
+      break;
+    }
+  }
+  return texte
+    .slice(0, fin)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+}
+
 /**
  * Chaque `console.error`, `console.warn` ou `console.log` qui suit une écriture, l'appel entier, et
  * les noms d'erreur que les `catch` ont pris entre l'écriture et lui.
  */
-function appelsAuJournal(): { ou: string; appel: string; noms: string[] }[] {
-  const trouves: { ou: string; appel: string; noms: string[] }[] = [];
+function appelsAuJournal(): Appel[] {
+  const trouves: Appel[] = [];
   for (const chemin of fichiers(SOURCES)) {
     const lignes = readFileSync(chemin, "utf8").split("\n");
     const vus = new Set<number>();
@@ -109,32 +137,66 @@ function appelsAuJournal(): { ou: string; appel: string; noms: string[] }[] {
       if (!ECRITURE.test(ligne)) return;
       for (let n = index; n < Math.min(index + FENETRE, lignes.length); n++) {
         if (vus.has(n)) continue;
-        const debut = lignes[n]?.search(/console\.(?:error|warn|log)\(/) ?? -1;
-        if (debut === -1) continue;
+        const appel = appelA(lignes, n);
+        if (appel === undefined) continue;
         vus.add(n);
-        const texte = lignes
-          .slice(n, n + 20)
-          .join("\n")
-          .slice(debut);
-        let profondeur = 0;
-        let fin = texte.length;
-        for (let k = 0; k < texte.length; k++) {
-          if (texte[k] === "(") profondeur++;
-          if (texte[k] === ")" && --profondeur === 0) {
-            fin = k + 1;
-            break;
-          }
-        }
         trouves.push({
           ou: `${relative(SOURCES, chemin)}:${n + 1}`,
-          appel: texte
-            .slice(0, fin)
-            .replace(/\/\*[\s\S]*?\*\//g, "")
-            .replace(/\/\/.*$/gm, ""),
+          appel,
           noms: nomsPris(lignes.slice(index, n + 1).join("\n")),
         });
       }
     });
+  }
+  return trouves;
+}
+
+/**
+ * Escouade (#984) : dans ces dossiers, chaque appel au journal est lu, qu'il suive une écriture au
+ * registre ou non, quel que soit le nom de sa ligne. Une erreur levée là vient souvent de la base :
+ * le retrait par l'annuaire (`offboard-retire-failed`, qui ne suit aucune écriture et dont le nom ne
+ * dit pas le registre), la lecture des réglages, la date d'une connexion. Y passer par
+ * `reasonWithoutStatement` ne coûte rien : il rend tel quel le message de toute autre erreur.
+ */
+const LUS_EN_ENTIER = ["admin", "auth", "identity", "people"];
+
+/** Ce que la lecture prend pour une erreur brute, et qui n'en est pas une. */
+const PAS_UNE_ERREUR_BRUTE: Record<string, string> = {
+  "identity-github-callback-failed":
+    "le message d'un `GithubOAuthError` seulement, une phrase fixe de ce module ; de toute autre erreur, son nom",
+};
+
+/** Celles que la lecture doit voir, sans quoi elle ne lirait rien. */
+const APPELS_ATTENDUS_EN_ENTIER = [
+  "offboard-retire-failed",
+  "offboard-computers-failed",
+  "enterprise-controls-refresh-failed",
+  "capability-check-failed",
+  "sign-in-stamp-write-failed",
+  "entra-token-sign-in-refused",
+];
+
+/** Le nombre de lignes, avant un appel, où chercher le `catch` qui a pris son erreur. */
+const FENETRE_DU_CATCH = 20;
+
+/** Chaque appel au journal de ces dossiers, et les noms d'erreur pris par un `catch` juste avant. */
+function appelsDesDossiers(dossiers: readonly string[]): Appel[] {
+  const trouves: Appel[] = [];
+  for (const dossier of dossiers) {
+    for (const chemin of fichiers(join(SOURCES, dossier))) {
+      const lignes = readFileSync(chemin, "utf8").split("\n");
+      lignes.forEach((_, n) => {
+        const appel = appelA(lignes, n);
+        if (appel === undefined) return;
+        trouves.push({
+          ou: `${relative(SOURCES, chemin)}:${n + 1}`,
+          appel,
+          noms: nomsPris(
+            lignes.slice(Math.max(0, n - FENETRE_DU_CATCH), n + 1).join("\n"),
+          ),
+        });
+      });
+    }
   }
   return trouves;
 }
@@ -146,14 +208,22 @@ function appelsAuJournal(): { ou: string; appel: string; noms: string[] }[] {
  */
 const NOMS_D_ERREUR = ["error", "err", "e", "failure", "cause"];
 function brute(appel: string, pris: readonly string[] = []): boolean {
-  if (/reasonWithoutStatement\(|withoutStatement\(/.test(appel)) return false;
+  /*
+   * Escouade (#984) : ce qui passe par `reasonWithoutStatement` est retiré avant la lecture, et cela
+   * seulement. Un appel qui y passe une fois ne dit rien du reste de l'appel : une autre propriété
+   * peut encore recopier l'erreur (`cause: String(error)`).
+   */
+  const lu = appel.replace(
+    /\b(?:reasonW|w)ithoutStatement\([^()]*\)/g,
+    "sansRequete",
+  );
   const ERREUR = `(?:${[...new Set([...NOMS_D_ERREUR, ...pris])]
     .map((nom) => nom.replace(/\$/g, "\\$"))
     .join("|")})`;
   return (
-    new RegExp(`[(,{]\\s*${ERREUR}\\s*[,)}]`).test(appel) ||
-    new RegExp(`String\\(${ERREUR}\\)`).test(appel) ||
-    new RegExp(`\\b${ERREUR}\\.(?:message|stack)\\b`).test(appel)
+    new RegExp(`[(,{]\\s*${ERREUR}\\s*[,)}]`).test(lu) ||
+    new RegExp(`String\\(${ERREUR}\\)`).test(lu) ||
+    new RegExp(`\\b${ERREUR}\\.(?:message|stack)\\b`).test(lu)
   );
 }
 
@@ -250,6 +320,17 @@ describe("les appels au journal qui suivent une écriture au registre", () => {
     expect(brute("console.error(JSON.stringify({ error: error.name }))")).toBe(
       false,
     );
+    // Escouade (#984) : une propriété qui y passe n'excuse pas l'autre.
+    expect(
+      brute(
+        "console.error(JSON.stringify({ error: String(error), cause: reasonWithoutStatement(error.cause) }))",
+      ),
+    ).toBe(true);
+    expect(
+      brute(
+        "console.error(JSON.stringify({ error: reasonWithoutStatement(error), cause: reasonWithoutStatement(error.cause) }))",
+      ),
+    ).toBe(false);
     // Escouade (#909) : sous un autre nom, celui que son `catch` lui a donné.
     expect(nomsPris(".catch((raison) =>\n  console.error(")).toEqual([
       "raison",
@@ -261,6 +342,38 @@ describe("les appels au journal qui suivent une écriture au registre", () => {
     expect(
       brute('console.error("x", reasonWithoutStatement(raison))', ["raison"]),
     ).toBe(false);
+  });
+});
+
+describe("les appels au journal de l'administration, de l'authentification, de l'identité et des personnes", () => {
+  const appels = appelsDesDossiers(LUS_EN_ENTIER);
+
+  test("sont tous lus, même sans écriture au registre avant eux", () => {
+    for (const attendu of APPELS_ATTENDUS_EN_ENTIER)
+      expect(appels.some(({ appel }) => appel.includes(`"${attendu}"`))).toBe(
+        true,
+      );
+  });
+
+  test("ne reçoivent aucune erreur brute", () => {
+    expect(
+      appels
+        .filter(
+          ({ appel, noms }) =>
+            brute(appel, noms) &&
+            !Object.keys(PAS_UNE_ERREUR_BRUTE).some((type) =>
+              appel.includes(`"${type}"`),
+            ),
+        )
+        .map(({ ou }) => ou),
+    ).toEqual([]);
+  });
+
+  test("chaque exception de la lecture existe encore", () => {
+    for (const type of Object.keys(PAS_UNE_ERREUR_BRUTE))
+      expect(appels.some(({ appel }) => appel.includes(`"${type}"`))).toBe(
+        true,
+      );
   });
 });
 
@@ -365,5 +478,37 @@ describe("une ligne d'échec d'écriture au registre, à l'exécution", () => {
     );
     const lignes = await journal(() => routines.remove("personne-1", "r-1"));
     sansRequete(lignes, "routine-audit-write-failed");
+  });
+
+  /*
+   * Escouade (#984) : un échec de la base pendant le retrait par l'annuaire. Avant, la ligne
+   * recopiait `String(error)` : la requête, et l'identifiant de l'accès qu'elle retirait.
+   */
+  test("le retrait par l'annuaire (offboard-retire-failed) garde la plainte du pilote, sans la requête, et arrête quand même les ordinateurs", async () => {
+    let arretes = 0;
+    const lignes = await journal(() =>
+      retirerEtArreter("personne-1", {
+        retirer: async () => {
+          throw echecDeRequete();
+        },
+        arreter: async () => {
+          arretes++;
+        },
+      }),
+    );
+    sansRequete(lignes, "offboard-retire-failed");
+    expect(arretes).toBe(1);
+  });
+
+  test("l'arrêt de ses ordinateurs (offboard-computers-failed) garde la plainte du pilote, sans la requête", async () => {
+    const lignes = await journal(() =>
+      retirerEtArreter("personne-1", {
+        retirer: async () => undefined,
+        arreter: async () => {
+          throw echecDeRequete();
+        },
+      }),
+    );
+    sansRequete(lignes, "offboard-computers-failed");
   });
 });

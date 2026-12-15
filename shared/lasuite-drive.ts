@@ -16,6 +16,30 @@ export const DOSSIER_NON_MONTRE = {
   fin: ` characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Ask the person how to proceed before changing the destination or content.`,
 } as const;
 
+/**
+ * #1606. Le plus gros fichier déposé dans Fichiers, en octets UTF-8 : un texte que le modèle écrit,
+ * pas une archive. Bien au-dessous de ce que Fichiers accepte (`DATA_UPLOAD_MAX_MEMORY_SIZE`, 2 Go
+ * par défaut). Ici pour que la phrase du refus et sa reconnaissance par l'app aient la même limite.
+ */
+export const MAX_DEPOT_OCTETS = 1_000_000;
+
+/**
+ * #1606. Les refus d'un dépôt avant la carte (`uploadRefusal`, `server/src/plugins/lasuite-drive.ts`),
+ * écrits pour le collègue IA, en anglais. L'app ne reconnaît que ces textes exacts et les dit à la
+ * personne dans sa langue (`outcomeForPerson`). `tropLong` porte entre ses deux parties la taille du
+ * contenu, un nombre seul.
+ */
+export const REFUS_DEPOT_AVANT_CARTE = {
+  ferme:
+    "Putting files in Drive is closed on this deployment: its administrator has not named Drive's object storage (LASUITE_DRIVE_STORAGE_URL). Nothing was uploaded.",
+  nom: "upload_file needs a file name of 1 to 255 characters ending in .md, .txt, .csv. Nothing was uploaded.",
+  vide: "upload_file needs some content: Drive does not keep an empty file. Nothing was uploaded.",
+  tropLong: {
+    debut: "The content is too long for one file (",
+    fin: ` bytes, at most ${MAX_DEPOT_OCTETS}). Nothing was uploaded.`,
+  },
+} as const;
+
 /** #1244. Le stockage a accepté le contenu, mais le dépôt reste à vérifier dans Fichiers. */
 export const DEPOT_A_VERIFIER =
   "La confirmation du dépôt n'est pas arrivée. Vérifiez le dossier dans Fichiers avant de déposer une autre copie.";
