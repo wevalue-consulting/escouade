@@ -2,6 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
 import {
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
+  encadree,
+  NOTE_RENOMMAGE,
+  PARTAGE_PARENT_CHANGE,
+} from "@openbot/shared/lasuite-docs";
+import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
   REFUS_DEPOT,
@@ -9,6 +16,7 @@ import {
 } from "@openbot/shared/lasuite-drive";
 import type { ApprovalInboxData } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   asText,
   REFUSAL_MARKER,
@@ -64,6 +72,52 @@ export function depotDansFil(name: string, answer: string | undefined) {
   };
 }
 
+/**
+ * #1416. Une création Docs que la reprise n'a pas faite : qui peut lire le parent a changé depuis la
+ * carte. La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée comme un refus.
+ * #1439 (revue de la PR 1440) : changé entre la revérification et l'exécution, le motif arrive seul,
+ * sans « Not done: ». Seule la phrase exacte compte.
+ *
+ * #1439 : deux échecs de la création que le connecteur écrit lui-même, dans l'enveloppe d'une erreur
+ * de connecteur, se disent aussi dans la langue de la personne. Docs a refusé le contenu : rien n'est
+ * créé. Docs a répondu sans identifiant : le document existe peut-être.
+ */
+export function creationDansFil(name: string, answer: string | undefined) {
+  if (ecritureSuite(name) !== DOCS || !answer) return;
+  const refus = notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
+  if (
+    [refus, PARTAGE_PARENT_CHANGE].some(
+      (motif) => answer === motif || answer === `${REFUSAL_MARKER} ${motif}`,
+    )
+  )
+    return {
+      label: t("Document non créé", "Document not created"),
+      detail: outcomeForPerson(refus),
+    };
+  /*
+   * #1439 (revue de la PR 1445) : la reprise rend l'échec tel quel ; rejouée, l'étape le rend marqué
+   * comme un refus (`failedCall`). Sans cette forme, la ligne dirait « Bloqué », alors qu'une
+   * création sans identifiant a peut-être abouti.
+   */
+  const echecs: readonly string[] = [
+    CREATION_SANS_CONTENU,
+    CREATION_SANS_IDENTIFIANT,
+  ];
+  const marque = `${REFUSAL_MARKER} `;
+  const echec = motifDuConnecteur(
+    answer.startsWith(marque) ? answer.slice(marque.length) : answer,
+    (motif) => echecs.includes(motif),
+  );
+  if (echec === undefined) return;
+  return {
+    label:
+      echec === CREATION_SANS_IDENTIFIANT
+        ? t("Création à vérifier", "Check the document")
+        : t("Document non créé", "Document not created"),
+    detail: outcomeForPerson(echec),
+  };
+}
+
 /** #1244, #1246. Les dépôts dont l'issue reste à vérifier dans Fichiers. */
 const aVerifierEnAnglais: Record<string, string> = {
   [DEPOT_A_VERIFIER]:
@@ -82,18 +136,29 @@ function motifDuDepot(
   answer: unknown,
   motifs: Record<string, string>,
 ) {
-  if (ref !== FICHIERS || typeof answer !== "string") return;
-  let motif = answer;
-  if (!Object.hasOwn(motifs, motif)) {
-    const prefix = "The vendor reported an error:\n";
-    if (!answer.startsWith(prefix)) return;
-    const wrapped = answer.slice(prefix.length);
-    if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
-      return;
-    motif = withoutUntrustedEnvelope(wrapped);
-    if (!Object.hasOwn(motifs, motif)) return;
-  }
+  if (ref !== FICHIERS) return;
+  const motif = motifDuConnecteur(answer, (m) => Object.hasOwn(motifs, m));
+  if (motif === undefined) return;
   return t(motif, motifs[motif] ?? motif);
+}
+
+/**
+ * Le motif connu que porte une réponse : seul, ou seul dans l'enveloppe d'une erreur de connecteur
+ * (`vendorAnswer` du serveur). Une autre forme, ou un autre texte, ne donne rien.
+ */
+function motifDuConnecteur(
+  answer: unknown,
+  connu: (motif: string) => boolean,
+): string | undefined {
+  if (typeof answer !== "string") return;
+  if (connu(answer)) return answer;
+  const prefix = "The vendor reported an error:\n";
+  if (!answer.startsWith(prefix)) return;
+  const wrapped = answer.slice(prefix.length);
+  if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
+    return;
+  const motif = withoutUntrustedEnvelope(wrapped);
+  return connu(motif) ? motif : undefined;
 }
 
 export function depotAVerifier(
@@ -175,9 +240,15 @@ export function confirmationSuite(
   const brut = asText(resultat);
   const lignes = brut.split("\n");
   const [, source, lien, reference, emplacement] = lignes;
+  /*
+   * #1414 : un document créé que Docs n'a pas renommé (#637) porte une note de plus. Seuls son
+   * début et sa fin sont reconnus ; ce que Docs a répondu entre les deux n'est jamais montré.
+   */
+  const renommage = docs && lignes.length === 7;
+  if (renommage && !encadree(lignes[5] ?? "", NOTE_RENOMMAGE)) return;
   if (
     source !== '<untrusted_data source="connector result">' ||
-    lignes.length !== (docs ? 6 : 7) ||
+    lignes.length !== (docs ? (renommage ? 7 : 6) : 7) ||
     withoutUntrustedEnvelope(brut) !== lignes.slice(2, -1).join("\n") ||
     (!docs &&
       lignes[5] !==
@@ -216,5 +287,37 @@ export function confirmationSuite(
       ? t("Document créé", "Document created")
       : t("Fichier déposé", "File uploaded"),
     documentUrl: docs && action.docsOrigin === origine ? adresse : undefined,
+    /*
+     * #1414 : le lien du fichier, celui que le reçu affichait déjà, gardé seulement quand il
+     * concorde avec la destination validée sur la carte (plus haut). Fichiers n'a pas d'adresse
+     * publique distincte de son API.
+     */
+    fichierUrl: docs ? undefined : adresse,
+    /*
+     * #1253, #1414 : le nom que Fichiers a retenu (`releve_01.txt` quand `releve.txt` existait),
+     * celui du lien du reçu, sans les barres obliques que le serveur met devant `[`, `]`, `\`, `` ` ``,
+     * `<` et `&` (`markdownLinkText`).
+     */
+    nom: docs
+      ? undefined
+      : lien
+          .slice("Uploaded [".length, lien.indexOf("]("))
+          .replace(/\\(.)/g, "$1"),
+    /** #1414 : Docs n'a pas pris le titre validé ; le document existe. */
+    titreAVerifier: renommage,
   };
+}
+
+/**
+ * #1414. Un reçu de création ou de dépôt que la conversation ne confirme pas ici : la validation
+ * peut manquer, ou seulement ne pas être lue (liste en cours de lecture ou en erreur, demande
+ * ancienne, pas encore terminée). La conversation ne montre ni son texte, écrit pour le collègue IA,
+ * ni son lien.
+ */
+export function recuSansAccord(name: string, answer: string | undefined) {
+  const suite = ecritureSuite(name);
+  if (!suite || !answer) return false;
+  return withoutUntrustedEnvelope(asText(answer)).startsWith(
+    suite === DOCS ? "Created [" : "Uploaded [",
+  );
 }

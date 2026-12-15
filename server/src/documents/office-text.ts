@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Escouade (#571) : lire le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), dans le
- * conteneur, sans rien envoyer nulle part.
+ * conteneur, sans rien envoyer nulle part ; et, par la même porte, un classeur (`.xlsx`, `.ods`) ou
+ * une présentation (`.pptx`, `.odp`, #1407).
  *
  * `extractOfficeText` est la seule porte, comme `extractPdfText` pour le PDF : la pièce jointe d'une
  * conversation (`channels/attachments.ts`, `channels/attachment-parts.ts`), `read_file` de
@@ -49,8 +50,10 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   mediaTypeOf,
+  ODP_MIME,
   ODS_MIME,
   ODT_MIME,
+  PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import {
@@ -69,7 +72,7 @@ import {
 } from "./restriction-modification";
 import { hasCompoundFileSignature, hasZipSignature } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods" | "pptx" | "odp";
 
 /** Le type MIME rangé pour chaque format, celui que la lecture a trouvé dans l'archive. */
 export const OFFICE_FORMAT_MIME: Readonly<Record<OfficeFormat, string>> = {
@@ -77,6 +80,8 @@ export const OFFICE_FORMAT_MIME: Readonly<Record<OfficeFormat, string>> = {
   odt: ODT_MIME,
   xlsx: XLSX_MIME,
   ods: ODS_MIME,
+  pptx: PPTX_MIME,
+  odp: ODP_MIME,
 };
 
 /** Comment le format se dit, au modèle comme à la personne. */
@@ -85,11 +90,31 @@ export const OFFICE_FORMAT_LABEL: Readonly<Record<OfficeFormat, string>> = {
   odt: "document OpenDocument",
   xlsx: "classeur Excel",
   ods: "classeur OpenDocument",
+  pptx: "présentation PowerPoint",
+  odp: "présentation OpenDocument",
+};
+
+/**
+ * Escouade (#1407) : le nom du format est féminin (« une présentation »), pour accorder les phrases
+ * qui le reprennent (« jointe », « elle »).
+ */
+export const OFFICE_FORMAT_FEMININE: Readonly<Record<OfficeFormat, boolean>> = {
+  docx: false,
+  odt: false,
+  xlsx: false,
+  ods: false,
+  pptx: true,
+  odp: true,
 };
 
 /** Un classeur, dont les valeurs sont rendues avec leur feuille et leur cellule. */
 export function isSpreadsheet(format: OfficeFormat): boolean {
   return format === "xlsx" || format === "ods";
+}
+
+/** Escouade (#1407) : une présentation, lue diapositive par diapositive. */
+export function isPresentation(format: OfficeFormat): boolean {
+  return format === "pptx" || format === "odp";
 }
 
 /** Où la lecture d'un classeur s'est arrêtée : la feuille (rang sur le nombre) et la cellule. */
@@ -215,6 +240,34 @@ export type OfficeText = {
    * la restriction n'est pas vérifiée.
    */
   restriction?: WordEditRestriction;
+  /**
+   * Escouade (#1434) : le texte de recherche d'un document Word, seulement quand l'appel le demande
+   * (`searchText: true`) : partie par partie, le corps, tous les en-têtes et pieds de page, les
+   * commentaires et les notes, texte masqué compris, sans marque, en deux vues (modifications
+   * suivies acceptées, ou refusées). `complete` est faux si une vue a dépassé la limite de
+   * caractères, ou si une partie manque ou ne se lit pas. `images` dit, partie par partie, si elle
+   * porte une image ou un objet dont le texte ne se lit pas (#1444). Il ne sert qu'à chercher une
+   * mention (`inventaire-lot.ts`) : il ne va jamais au modèle.
+   */
+  searchText?: OfficeSearchText;
+};
+
+/** Escouade (#1434) : les parties du texte de recherche, dans l'ordre où la mention y est cherchée. */
+export const OFFICE_SEARCH_PARTS = [
+  "body",
+  "header",
+  "footer",
+  "comments",
+  "notes",
+] as const;
+export type OfficeSearchPart = (typeof OFFICE_SEARCH_PARTS)[number];
+
+/** Escouade (#1434) : le texte de recherche d'un document Word (voir `OfficeText`). */
+export type OfficeSearchText = {
+  complete: boolean;
+  parts: Record<OfficeSearchPart, { accepted: string; original: string }>;
+  /** Escouade (#1444) : les parties qui portent une image ou un objet dont le texte ne se lit pas. */
+  images: Record<OfficeSearchPart, boolean>;
 };
 
 export type OfficeRefusal =
@@ -248,9 +301,50 @@ const CHILD_REFUSALS: ReadonlySet<string> = new Set([
 
 const FORMATS: ReadonlySet<string> = new Set(Object.keys(OFFICE_FORMAT_MIME));
 
-/** La sortie de l'enfant au plus : 6 octets par caractère échappé en JSON, plus l'enveloppe. */
-function outputCeiling(limits: OfficeReaderLimits): number {
-  return limits.maxCharacters * 6 + 4096;
+/**
+ * La sortie de l'enfant au plus : 6 octets par caractère échappé en JSON, plus l'enveloppe. Avec le
+ * texte de recherche (#1434), ses deux vues s'ajoutent au texte, chacune sous la même limite.
+ */
+function outputCeiling(limits: OfficeReaderLimits, search: boolean): number {
+  return limits.maxCharacters * 6 * (search ? 3 : 1) + 4096;
+}
+
+/**
+ * Escouade (#1434) : le texte de recherche revérifié, ou `null` s'il ne tient pas : chaque partie
+ * attendue, deux chaînes, et chaque vue, toutes parties confondues, sous la limite de caractères ;
+ * pour chaque partie aussi, un booléen qui dit si elle porte une image (#1444).
+ */
+function searchTextOf(
+  value: unknown,
+  limits: OfficeReaderLimits,
+): OfficeSearchText | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { complete, parts, images } = value as Record<string, unknown>;
+  if (typeof complete !== "boolean") return null;
+  if (typeof parts !== "object" || parts === null) return null;
+  if (typeof images !== "object" || images === null) return null;
+  const checked = {} as OfficeSearchText["parts"];
+  const withImages = {} as OfficeSearchText["images"];
+  let accepted = 0;
+  let original = 0;
+  for (const part of OFFICE_SEARCH_PARTS) {
+    const views = (parts as Record<string, unknown>)[part];
+    if (typeof views !== "object" || views === null) return null;
+    const { accepted: kept, original: before } = views as Record<
+      string,
+      unknown
+    >;
+    if (typeof kept !== "string" || typeof before !== "string") return null;
+    accepted += kept.length;
+    original += before.length;
+    checked[part] = { accepted: kept, original: before };
+    const image = (images as Record<string, unknown>)[part];
+    if (typeof image !== "boolean") return null;
+    withImages[part] = image;
+  }
+  if (accepted > limits.maxCharacters || original > limits.maxCharacters)
+    return null;
+  return { complete, parts: checked, images: withImages };
 }
 
 const MEMORY_POLL_MS = 50;
@@ -283,6 +377,7 @@ function childAnswer(
   answer: unknown,
   limits: OfficeReaderLimits,
   start: SheetStartRequest | null,
+  search: boolean,
 ): OfficeExtraction {
   if (typeof answer !== "object" || answer === null)
     return { ok: false, reason: "failed" };
@@ -339,6 +434,13 @@ function childAnswer(
   // devient un doute, jamais « aucune » ; le texte, lui, reste lu.
   if (value.format === "docx")
     value.restriction = checkedRestriction(reply.restriction);
+  // Escouade (#1434) : le texte de recherche n'est repris que s'il a été demandé, et seulement
+  // d'un document Word. Demandé et absent, ou mal formé, la lecture échoue : rien n'en tient lieu.
+  if (search && value.format === "docx") {
+    const searchText = searchTextOf(reply.searchText, limits);
+    if (searchText === null) return { ok: false, reason: "failed" };
+    value.searchText = searchText;
+  }
   // Le départ d'un classeur : le compte de ses feuilles, que la note répète, est un entier borné.
   if (start !== null && isSpreadsheet(value.format)) {
     const { sheets } = reply;
@@ -364,6 +466,7 @@ async function runChild(
   limits: OfficeReaderLimits,
   childScript: string,
   start: SheetStartRequest | null,
+  search: boolean,
 ): Promise<OfficeExtraction> {
   const child = Bun.spawn(
     [
@@ -378,6 +481,7 @@ async function runChild(
         maxEntryBytes: limits.maxEntryBytes,
         maxTotalBytes: limits.maxTotalBytes,
         ...(start === null ? {} : { start }),
+        ...(search ? { search: true } : {}),
       }),
     ],
     {
@@ -417,7 +521,7 @@ async function runChild(
       const { done, value } = await reader.read();
       if (done) break;
       received += value.byteLength;
-      if (received > outputCeiling(limits)) {
+      if (received > outputCeiling(limits, search)) {
         kill("failed");
         break;
       }
@@ -437,6 +541,7 @@ async function runChild(
       JSON.parse(Buffer.concat(chunks).toString("utf8")),
       limits,
       start,
+      search,
     );
   } catch {
     return { ok: false, reason: "failed" };
@@ -453,6 +558,11 @@ export type OfficeReadOptions = {
   maxCharacters?: number;
   reader?: string;
   start?: SheetStartRequest;
+  /**
+   * Escouade (#1434) : rendre aussi le texte de recherche d'un document Word (`OfficeText`). Sans
+   * effet sur le texte rendu, ni sur les autres formats.
+   */
+  searchText?: boolean;
 };
 
 export type OfficeExtractor = (
@@ -478,13 +588,14 @@ export function createOfficeExtractor(
     bytes: Uint8Array,
     call: OfficeReaderLimits,
     start: SheetStartRequest | null,
+    search: boolean,
   ): Promise<OfficeExtraction> => {
     if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
     // Toute erreur devient « failed » : un enfant qui ne se lance pas ne fait ni échouer le tour
     // qui relit un document de l'historique, ni répondre 500 à l'envoi.
     const outcome = await queue.add(async (): Promise<OfficeExtraction> => {
       try {
-        return await runChild(bytes, call, childScript, start);
+        return await runChild(bytes, call, childScript, start, search);
       } catch {
         return { ok: false, reason: "failed" };
       }
@@ -516,7 +627,8 @@ export function createOfficeExtractor(
     if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
 
     const reader = options.reader;
-    if (reader === undefined) return enqueue(bytes, call, start);
+    const search = options.searchText === true;
+    if (reader === undefined) return enqueue(bytes, call, start, search);
     const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
     if (lane.pending >= limits.maxPerReader)
       return { ok: false, reason: "busy" };
@@ -528,7 +640,7 @@ export function createOfficeExtractor(
     if (behind) waitingInLanes++;
     const turn = lane.tail.then(() => {
       if (behind) waitingInLanes--;
-      return enqueue(bytes, call, start);
+      return enqueue(bytes, call, start, search);
     });
     lane.tail = turn.catch(() => undefined);
     try {
@@ -554,7 +666,7 @@ export function claimsToBeOffice(
   return (
     (ACCEPTED_OFFICE_MIME as readonly string[]).includes(
       mediaTypeOf(claimedType ?? ""),
-    ) || /\.(?:docx|odt|xlsx|ods)$/i.test(name)
+    ) || /\.(?:docx|odt|xlsx|ods|pptx|odp)$/i.test(name)
   );
 }
 
@@ -579,16 +691,19 @@ const LEGACY_MIME: ReadonlySet<string> = new Set([
   "application/vnd.ms-word",
   "application/vnd.ms-excel",
   "application/x-msexcel",
+  // Escouade (#1407) : l'ancien PowerPoint (`.ppt`).
+  "application/vnd.ms-powerpoint",
+  "application/mspowerpoint",
 ]);
 
-/** Un fichier qui se dit dans l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`). */
+/** Un fichier qui se dit dans l'ancien format binaire de Word, d'Excel ou de PowerPoint (`.doc`, `.xls`, `.ppt`). */
 export function claimsToBeLegacyOffice(
   claimedType: string | undefined,
   name: string,
 ): boolean {
   return (
     LEGACY_MIME.has(mediaTypeOf(claimedType ?? "")) ||
-    /\.(?:doc|xls)$/i.test(name)
+    /\.(?:doc|xls|ppt)$/i.test(name)
   );
 }
 
@@ -713,6 +828,13 @@ function officeTextCutNote(
   }
   if (read.truncated === false) return "";
   const { readPercent } = read.truncated;
+  // Escouade (#1407) : une présentation se lit diapositive par diapositive, chacune avec ses notes et
+  // ses commentaires ; la part lue se compte en diapositives.
+  if (isPresentation(read.format)) {
+    if (readPercent >= 100)
+      return `[Présentation coupée : limite de ${limits.maxCharacters} caractères atteinte. Toutes les diapositives ont été lues, avec leurs notes et leurs commentaires ; seule la note de fin sur ce qui est masqué peut manquer.]`;
+    return `[Présentation coupée : limite de ${limits.maxCharacters} caractères atteinte vers ${readPercent} % des diapositives. La suite n'a pas été lue, ni les notes de l'orateur et les commentaires des diapositives qui suivent.]`;
+  }
   if (readPercent >= 100) {
     return `[Document coupé : limite de ${limits.maxCharacters} caractères atteinte. Le texte a été lu en entier, mais la fin de ses commentaires, modifications suivies ou notes manque.]`;
   }
@@ -727,8 +849,8 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
   const unread = `${productName()} n'a pas lu « ${name} »`;
   const cause: Record<OfficeRefusal, string> = {
     "too-large": `${unread} : il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo pour un document.`,
-    "not-office": `${unread} : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible.`,
-    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt (un classeur en .xlsx ou en .ods), il pourrait l'être.`,
+    "not-office": `${unread} : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx), une présentation PowerPoint (.pptx) ni un document, un classeur ou une présentation OpenDocument (.odt, .ods, .odp) lisible.`,
+    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt (un classeur en .xlsx ou en .ods, une présentation en .pptx ou en .odp), il pourrait l'être.`,
     encrypted: `${unread} : ce document est protégé par un mot de passe.`,
     "unzipped-too-large": `${unread} : une fois décompressé, il est trop volumineux pour être lu.`,
     malformed: `${unread} : ce document est endommagé ou mal formé.`,

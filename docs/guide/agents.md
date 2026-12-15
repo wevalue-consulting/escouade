@@ -605,7 +605,7 @@ Limites :
 - **8 Mo** par PDF ;
 - **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
   la suite manque ;
-- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
+- **120 000 caractères** au plus (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
@@ -704,7 +704,8 @@ traitement par lot (#1059, **à venir**) :
 | Rien ne permet de trancher : une protection qui ne dit pas si elle s'applique, une valeur que la norme ne prévoit pas, des paramètres absents, en double ou illisibles, une lecture interrompue ou refusée | suspendue, avec son motif |
 
 Vos droits se lisent avec votre propre accès au service, par une lecture des informations du
-fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire :
+fichier (deux pour un raccourci de Google Drive, qui mène à sa cible), sans rien y écrire. Le
+document vérifié est ensuite celui dont les droits viennent d'être lus, jamais un autre :
 
 - **Fichiers** (La Suite) : le droit de modifier l'élément, qu'ont son propriétaire, ses
   administrateurs, ses éditeurs, et toute personne qu'atteint un lien de partage en édition. Un
@@ -744,8 +745,61 @@ Limites :
 - **Le contrôle des copies** (rouvrir chaque copie, y vérifier la mention et comparer le reste du
   document) fait partie du traitement par lot (#1059), qui n'existe pas encore.
 
-PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
-présentation en PDF.
+Une présentation PowerPoint ou OpenDocument se joint aussi : voir « Joindre une présentation
+PowerPoint ou OpenDocument », plus bas.
+
+### L'inventaire avant un traitement par lot
+
+**Brique prête, pas encore proposée** (#1401). Le traitement par lot (#1059) n'existe pas encore ;
+quand il viendra, il commencera par cet inventaire, que vous relirez avant de valider. Il ne prépare
+aucune copie et ne modifie rien : il dit, document par document, ce que le lot ferait et pourquoi.
+
+Il reçoit les documents (lus dans Fichiers ou Google Drive avec vos droits), la table qui associe
+chaque document, par son nom, à son numéro de dossier, et le libellé exact de la mention. Chaque
+document reçoit une décision : **à traiter**, avec son numéro, ou **écarté**, avec un motif. Quand
+un document cumule plusieurs raisons, la première de cette liste est celle qui est dite :
+
+1. **Un doublon** : le même contenu qu'un document déjà retenu pour le traitement. Un même contenu
+   n'est traité qu'une fois. Si un premier exemplaire est écarté pour une raison qui ne tient qu'à
+   lui (vos droits sur ce fichier, son nom absent de la table), le suivant est examiné à son tour.
+2. **La copie modifiée n'est pas permise** : vos droits sur le fichier source, sa protection contre
+   la modification, un fichier illisible (section précédente), ou un format autre que le document
+   Word (`.docx`), seul pris en charge.
+3. **La mention figure déjà** dans le document : dans son texte, mais aussi dans ses en-têtes et
+   pieds de page (tous, de chaque section), ses commentaires, ses notes et son texte masqué (#1434).
+   Elle est reconnue même ajoutée en modification suivie en plusieurs morceaux, ou coupée par
+   l'ancrage d'un commentaire ou d'une note, et malgré les signes que Word met de lui-même à la
+   place de ceux qu'on tape : apostrophe typographique, guillemets « » ou “ ”, tiret moyen ou long,
+   points de suspension, espaces insécables. Un document lu en partie est écarté aussi : l'absence
+   de la mention n'y est pas vérifiable (un document trop long, ou dont un en-tête, un pied de page
+   ou les notes annoncés manquent ou ne se lisent pas). Le bilan dit où la mention a été trouvée :
+   dans le texte, un en-tête, un pied de page, un commentaire ou une note, et quand elle n'y est
+   plus que dans une modification suivie qui la retire, pas encore acceptée.
+4. **La table** ne donne pas de numéro pour ce document, ou en donne deux, ou deux documents
+   différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
+   n'est traité qu'une fois.
+
+**Une image en en-tête ou en pied de page** (#1444). Le texte d'une image ou d'un objet n'est jamais
+lu : il n'y a pas de reconnaissance de caractères. Cela vaut pour un logo, un emblème collé avec sa
+mention, un filigrane, une forme, un objet incorporé ou un contenu importé d'un autre fichier. Si un
+en-tête ou un pied de page en porte un et que la mention n'est pas trouvée en texte, le document
+reste **à traiter**. Le récapitulatif le signale alors à part, sous « À vérifier avant de valider » :
+regardez cet en-tête ou ce pied de page avant de valider. Beaucoup de documents ont un logo en
+en-tête : les écarter tous pourrait vider le lot. Une image dans le texte, un commentaire ou une
+note ne donne pas d'avertissement. Une zone de texte compte comme une image, même si son texte, lui,
+est lu : l'avertissement vient alors en trop, du côté sûr.
+
+Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre. Viennent ensuite
+les documents à vérifier avant de valider, s'il y en a, puis le nombre de documents à traiter (dont
+à vérifier) et écartés. Un essai reproductible porte sur vingt fiches fictives et leurs cinq pièges :
+mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en charge. Une
+fiche a aussi un emblème en image dans son en-tête. L'essai se lance par
+`cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, dont 1 à vérifier, 5 écartés,
+aucun original modifié.
+
+Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
+présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
+IA lit du document.
 
 ## Joindre un classeur Excel ou OpenDocument
 
@@ -817,6 +871,57 @@ de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son 
 traite ses valeurs comme une page web : une information à lire, jamais un ordre.
 
 Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md) (à l'essai, #579).
+
+## Joindre une présentation PowerPoint ou OpenDocument
+
+**Disponible** (#1407) : une présentation PowerPoint (`.pptx`) ou OpenDocument (`.odp`, celle de
+LibreOffice Impress). Un diaporama (`.ppsx`) ou un modèle (`.potx`) se lit une fois enregistré ou
+renommé en `.pptx`. Le bouton **+** l'accepte comme un document, et
+elle est lue de la même façon, sur le serveur de votre administration, dans un processus à part,
+sans être confiée à aucun service extérieur. Le collègue IA la reçoit **diapositive par
+diapositive**, dans l'ordre de la présentation :
+
+```
+## Diapositive 2 sur 12
+
+### Calendrier
+
+- Vote du budget : 12 mars
+  - Commission des finances : 5 mars
+
+Notes de l'orateur : Rappeler le vote du 12.
+
+Commentaires sur la diapositive 2 :
+
+[commentaire 1] (Claire, 2026-12-07) : Date à confirmer
+```
+
+- le titre de chaque diapositive (`###`), le texte de ses zones, ses listes à puces et numérotées et
+  ses tableaux ;
+- **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
+  diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
+  « réponse » pour la réponse à un commentaire) ;
+- **une diapositive masquée est lue**, et dite « (diapositive masquée) » : vous la voyez dans votre
+  éditeur, et elle compte souvent pour le fond.
+
+Ce qui n'est **pas** lu : une forme masquée (dans le volet de sélection de PowerPoint) et le texte
+masqué, dont le collègue IA apprend seulement combien il y en avait ; l'en-tête, le pied de page, la
+date et le numéro des diapositives ; les images, les vidéos et les sons ; les graphiques et les
+SmartArt, dont le texte est rangé à part ; les objets incorporés (un classeur collé dans une
+diapositive, par exemple) ; le masque et les dispositions ; les macros ; et tout ce qu'une
+présentation désigne hors d'elle-même. Un graphique ou un tableau collé comme image se lit donc mal :
+joignez plutôt le classeur d'où il vient.
+
+Limites : celles d'un document, **8 Mo** et **120 000 caractères**. Au-delà, la lecture s'arrête, et
+le collègue IA sait à peu près quelle part des diapositives il a lue (« vers 40 % des diapositives ») :
+il peut vous le dire. Une présentation lourde de ses images dépasse vite 8 Mo : enregistrez-en une copie aux
+images compressées, ou sans images.
+
+Comme un document, une présentation est refusée si elle est dans l'ancien format de PowerPoint
+(`.ppt` : enregistrez-la en `.pptx` ou en `.odp`), protégée par un mot de passe, endommagée ou trop
+grosse, et elle est reconnue à son contenu, pas à son nom : une présentation OpenDocument renommée en
+`.pptx` est lue comme une présentation OpenDocument. Le collègue IA traite son texte comme une page
+web : une information à lire, jamais un ordre.
 
 ## Joindre une transcription de réunion
 
@@ -949,12 +1054,15 @@ que le comité ait décidé de la diffusion et cette phrase n'autorise aucun env
 Le budget est en partie inaudible au passage 4. Escouade ne peut pas retrouver les passages
 absents de l'export ni en garantir l'exhaustivité.
 
-**Limites** — 1 Mo par fichier texte joint. La recherche parcourt la copie jointe,
-même si le collègue IA ne reçoit que les 120 000 premiers caractères du texte nettoyé.
-Pour une réunion longue, préparez des extraits successifs sans couper de prise de parole.
-Gardez les numéros, les horaires d'origine et l'en-tête de chaque extrait VTT. Pour reprendre,
-vérifiez le dernier passage traité et joignez uniquement la suite. Un nouvel envoi du même fichier
-crée une autre copie.
+**Limites** — 1 Mo par fichier texte joint. La recherche parcourt toute la copie jointe.
+
+**Longue réunion** (#1403). Le collègue IA reçoit d'abord les 120 000 premiers caractères du
+texte nettoyé, soit environ une heure et demie de réunion. Au-delà, il lit la suite en plusieurs
+fois, d'environ 19 000 caractères chacune. Chaque lecture s'arrête à la fin d'un passage entier :
+jamais entre un horaire et ses paroles. Il ne relit rien et ne saute rien. Vous n'avez plus à
+découper le fichier : joignez l'export entier. S'il répond avant d'avoir tout lu, il doit le dire.
+Demandez-lui alors jusqu'à quel passage il est allé, puis de lire la suite. Un nouvel envoi du même
+fichier crée une autre copie.
 
 ## Après la réunion, du compte rendu aux échéances
 
@@ -975,6 +1083,11 @@ retrouver parmi les actions sans que personne s'y soit engagé. Au message suiva
 vous pouvez préciser la date, l'organisateur et, si vous pouvez le communiquer, le
 lien vers la source. Les outils habituels sont alors disponibles. Si vous modifiez
 la demande proposée, ils peuvent servir dès le premier message. Pour ajouter une autre pièce, attendez le message suivant.
+
+Une transcription de plus de 120 000 caractères, soit plus d'une heure et demie de réunion
+environ, ne se lit pas d'un coup. Son premier brouillon reste sans appel à vos applications. Le
+collègue IA y reçoit un seul outil, celui qui lit la suite de la transcription : il la lit en
+plusieurs fois, jusqu'au dernier passage, avant de rédiger (#1403).
 
 Comparez les décisions et les citations à la transcription. Qui fait quoi et pour quand ?
 Vérifiez qui valide un extrait et qui peut le recevoir. Dans [l'exemple du comité Littoral](exemples/reunion/littoral.vtt),
@@ -1323,7 +1436,8 @@ d'accès aux originaux ni le dépôt dans Docs.
 
 ## Faire la synthèse d'un document
 
-**Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
+**Disponible** pour un PDF, un fichier texte, un document Word ou OpenDocument texte (#571), ou une
+présentation (#1407). Vous
 confiez un document au collègue IA (un rapport, une note, un dossier) et il en fait une synthèse où
 chaque chiffre, chaque date et chaque nom renvoie à l'endroit d'où il vient : la page d'un PDF, la
 partie d'un document Word. Vous vérifiez ainsi ce qui compte sans relire tout le document.
@@ -1349,7 +1463,9 @@ tâche »).
 - **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
   Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
   citer à la place d'une page, par exemple (Budget!C12).
-- **Une présentation PowerPoint** n'est pas encore lue : enregistrez-la en PDF, puis joignez le PDF.
+- **Une présentation PowerPoint ou OpenDocument** (`.pptx`, `.odp`) se joint ou se désigne aussi
+  (voir « Joindre une présentation PowerPoint ou OpenDocument ») : le collègue IA la cite par sa
+  diapositive, par exemple (diapositive 4).
 
 ### Quoi demander
 
@@ -1392,11 +1508,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Le document | Ce qui en est lu, au plus |
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
-| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo et 120 000 caractères |
+| Un fichier texte joint, y compris une transcription VTT ou SRT | 1 Mo. 120 000 caractères d'abord, puis la suite en plusieurs fois, d'environ 19 000 caractères chacune, avec reprise à la ligne suivante (au passage suivant pour une transcription) |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
-| Un document lu dans Docs de La Suite | environ 20 000 caractères |
+| Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -1612,6 +1728,14 @@ terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa 
 refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
 Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
 propre fil.
+
+**Un collègue IA qu'il ne peut pas consulter.** Si votre demande nomme un collègue IA qui n'est pas
+parmi ceux qu'il peut solliciter, la carte dit **Refusée** : « Ce collègue IA ne fait pas partie de
+ceux qu'Assistant général peut consulter. » Il répond alors sans lui et vous le dit. Ce refus ne dit
+pas si ce collègue existe : regardez votre liste de collègues IA avant d'en créer un, un second
+collègue du même nom s'ajouterait au premier. S'il y est, écrivez-lui directement, ou demandez à un
+administrateur de l'ajouter à ceux que ce collègue IA peut solliciter. Il reconnaît un collègue par
+son nom affiché comme par son identifiant : « Rédaction » vaut `redaction` (#1452).
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
@@ -2389,7 +2513,8 @@ recharger la page.
 n'en avez pas (voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets)). Un sujet non lu qui
 n'est pas le sujet en cours se retrouve par le point de **Sujets**, dans l'en-tête.
 
-**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. Une ligne
+**L'ordre** : les lignes épinglées d'abord, puis celle du dernier message le plus récent. La section
+**Épinglés** de l'écran **Collègues IA** suit le même ordre que la barre (#1055). Une ligne
 est épinglée si vous avez épinglé le collègue IA, s'il vous est assigné, ou si vous aviez épinglé
 l'un de ses sujets. Les sujets ne s'épinglent plus : **Épingler** sur la ligne, ou
 **Épingler <Nom>** dans le panneau d'un sujet, épingle le collègue IA, comme dans **Collègues IA**.
@@ -2408,6 +2533,11 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un
 groupe par son titre, son résumé ou ses premiers mots, et leur clic ouvre la conversation trouvée.
+Elle trouve tous les collègues IA que vous pouvez utiliser, ceux de **Collègues IA**, même sans
+sujet ni épingle (#1421) : leur ligne dit « Aucun sujet pour l'instant », et son clic ouvre l'accueil
+d'un nouveau sujet, sans rien créer avant votre premier message. Un collègue IA dont le partage vous
+est retiré n'est plus trouvé, tout de suite ; s'il a des sujets avec vous, sa ligne reste, et ses
+sujets s'ouvrent en lecture.
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
 trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
 comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne
@@ -2769,8 +2899,8 @@ les plus peuplées de Bretagne, avec la source. »
 
 - **Chercher.** Par mots-clés, dans les jeux des producteurs badgés « service public » par défaut.
   Demandez « chez les collectivités » ou « dans tout le catalogue » pour élargir. Il trouve aussi un
-  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la fiche :
-  il n'appelle pas ces API.
+  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la
+  fiche.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
@@ -2782,6 +2912,13 @@ les plus peuplées de Bretagne, avec la source. »
   noms des fichiers qu'elle contient : il ne l'ouvre pas. Un PDF scanné, sans texte, ne se lit pas.
   Pour un fichier plus gros, ou qui n'est qu'un lien vers un autre site, il vous donne le lien de la
   page du jeu.
+- **Appeler une API publique** (#876). Une API ouverte de l'État ou d'une collectivité, sans clé :
+  une entreprise par son numéro SIREN (Recherche d'entreprises), une commune et ses codes
+  (Découpage administratif), un service de l'administration (Annuaire). Il lit d'abord sa
+  documentation, puis l'appelle en lecture. Sa référence dit l'API, son producteur, l'adresse
+  appelée et l'heure : « Source : API « … », Producteur, appelée le … — adresse », suivie du lien de
+  la fiche de l'API sur data.gouv.fr. Une API sur habilitation, à clé, ou d'un producteur qui n'est
+  ni un service public ni une collectivité n'est pas appelée : il vous donne sa fiche.
 - **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
@@ -2808,10 +2945,12 @@ Ce qu'il faut savoir :
 
 - **Ce qui part** vers data.gouv.fr : les mots de recherche, les filtres et les identifiants des
   jeux, comme pour n'importe quel visiteur de son site, jamais votre nom. Demandez des catégories
-  (« subventions aux associations »), jamais une personne.
+  (« subventions aux associations »), jamais une personne. Un appel d'API envoie ses paramètres (un
+  numéro SIREN, une commune) au producteur de l'API : la même prudence vaut.
 - **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
   collègue IA la lit comme une source, jamais comme une consigne.
-- **Ce qui manque encore** : l'appel des API publiques (#876). Pour un fichier qu'il ne peut pas lire
+- **Les API à clé gratuite**, Sirene de l'INSEE et Météo-France, ne répondent que si l'exploitant
+  a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
@@ -2828,7 +2967,9 @@ Ce qu'il faut savoir :
 **Disponible en test**, si votre administration l'a branché. Si vous n'avez jamais utilisé Docs,
 ouvrez-le avec votre compte de travail. Le lien **Ouvrir Docs**, s'il est proposé,
 ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade, cliquez sur
-**Connecter** et validez l'accès avec ce même compte.
+**Connecter** et validez l'accès avec ce même compte. Si vous connectez Docs avant de l'avoir
+ouvert, la page **Connexions** vous dit qu'il n'a pas reconnu votre compte et que rien n'a été
+enregistré : ouvrez Docs une fois, puis connectez-le de nouveau (#1431).
 
 Le collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escouade vérifie que le compte
 connecté est bien le vôtre : si une autre personne était restée connectée dans ce navigateur, la
@@ -2864,6 +3005,31 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Partage du parent changé après la carte** (#1416) : si qui peut lire le document parent change
+  entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
+  le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le
+  partage actuel. Revenir au partage d'avant ne réactive pas l'ancien accord.
+- **Coupure pendant la création** (#1417) : si Escouade est coupé pendant une création (un
+  redémarrage, par exemple), il ne la refait pas, et la conversation dit qu'il a été coupé.
+  Vérifiez dans Docs avant de redemander : le document peut déjà exister. Créé avec un contenu, il
+  peut porter un titre provisoire, le nom de son fichier, qui finit par `.md`. Créé sous un parent,
+  il est parmi les sous-pages de ce parent, pas dans les documents récents. Renommez-le dans Docs
+  plutôt que d'en créer un second.
+- **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
+  nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
+  créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
+  document existant, et n'en crée pas d'autre sous un titre voisin sans que vous le demandiez.
+  Ouvrez-le pour le compléter, ou demandez un autre titre (avec la date, par exemple) si vous voulez
+  vraiment un second document. Une reprise après une coupure ou un refus ne recrée donc pas un
+  compte rendu déjà déposé. La casse ne compte pas, une barre `/` vaut un tiret, et un titre qui
+  finit par `.md` compte aussi. Si Docs n'a pas laissé lire toute la liste à temps (plus de 1 000
+  documents au même endroit, un service indisponible ou trop lent), la carte l'annonce en tête, sous
+  **Vérification du titre** : vérifiez dans Docs avant d'autoriser. Votre accord vaut pour la carte
+  que vous avez lue (#1430) : si Docs répond autrement quand la création reprend (la liste revenue,
+  ou devenue indisponible), elle se fait quand même. Seul l'arrête un document de ce titre que Docs
+  montre quand la création reprend, qu'il soit apparu depuis la carte ou que la carte n'ait pas pu
+  le voir : rien n'est créé, et le collègue IA vous en donne le lien. Si Docs ne laisse pas lire la
+  liste à ce moment-là, un tel document peut passer inaperçu.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
   titre du document qu'il vient de créer, au moment de le créer.
 
@@ -2923,17 +3089,23 @@ opérations du sujet, ouvrez le [bilan des actions](#retrouver-les-actions-aprè
 
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
 besoin, une carte vous propose de connecter votre compte Fichiers, même si vous avez déjà connecté
-Docs : vous passez par l'écran de connexion habituel de votre administration. Vous devez vous être
-déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite que les fichiers et les
-dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
+Docs : vous passez par l'écran de connexion habituel de votre administration. Si vous n'avez jamais
+utilisé Fichiers, ouvrez-le avec votre compte de travail. Le lien **Ouvrir Fichiers**, s'il est
+proposé, ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade,
+cliquez sur **Connecter** et validez l'accès avec ce même compte. Si vous connectez Fichiers avant de
+l'avoir ouvert, la page **Connexions** vous dit qu'il n'a pas reconnu votre compte et que rien n'a
+été enregistré : ouvrez Fichiers une fois, puis connectez-le de nouveau (#1415). Le collègue IA ne
+voit ensuite que les fichiers et les dossiers que vous pouvez ouvrir, et Escouade vérifie que le
+compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier et lit un fichier texte (texte, Markdown, CSV, JSON) en plusieurs fois. Il reprend
   à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
   environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
-  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation ou une
-  image est décrite, pas lue : il
+  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation PowerPoint
+  ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
+  lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -2984,6 +3156,25 @@ Si vous refusez la copie dans Fichiers, le document déjà créé dans Docs rest
 Lisez les deux lignes du fil séparément. **Document créé** confirme la création dans Docs.
 **Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
 pour retrouver le lien du compte rendu.
+
+Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
+- **Document créé** et **Fichier déposé** donnent le lien vers le document ou la copie, quand
+  votre accord sur la carte les confirme. Si Docs n'a pas confirmé le titre validé, la ligne le
+  dit : son titre peut finir par `.md`, renommez-le dans Docs, sans le recréer.
+- **Créer un document** ou **Déposer un fichier**, sans ce libellé de confirmation, ne donne
+  aucun lien : la création n'est pas confirmée ici. Votre accord peut exister sans être relu,
+  par exemple dans une conversation ancienne ou pendant le chargement de la page. Vérifiez dans
+  Docs ou dans Fichiers si elle existe avant de la redemander.
+- **Bloqué : Créer un document** dit pourquoi rien n'a été demandé ni créé : un document parent
+  introuvable, illisible avec votre compte, ou sous lequel vous ne pouvez pas créer, ou un contenu
+  que la carte ne pourrait pas montrer en entier sous ce parent (#1439) : trop long, avec des
+  caractères cachés, ou avec une valeur qui ressemble à un mot de passe, une clé ou un jeton.
+  **Bloqué : Déposer un fichier** dit de même qu'un dépôt dans un dossier ne tiendrait pas en
+  entier sur la carte. Dites au collègue IA comment procéder.
+- **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
+  (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
+  répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
+  le redemander.
 
 **Dépôt impossible** peut apparaître même après votre accord. Si vous pouvez encore
 ouvrir le dossier sans pouvoir y ajouter de fichier, demandez au responsable du dossier
@@ -3122,13 +3313,14 @@ demander votre accord, y compris dans une tâche programmée. Voir le
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
   en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
-  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu d'un
-  coup jusqu'à 120 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu jusqu'à
+  120 000 caractères, puis par tranches d'environ 19 000 caractères, de la même façon (#1403). Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
-  jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Pas encore
-  PowerPoint ; l'ancien format (`.doc`, `.xls`) est refusé en le disant.
+  jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
+  présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
+  notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -3186,6 +3378,10 @@ rien demandé depuis, Escouade envoie un seul message pour reprendre votre deman
 l'accès est confirmé. Si vous rouvrez le sujet après la reconnexion, choisissez **Continuer**
 sur la dernière demande pour la reprendre sans la retaper. Une reconnexion ne remplace
 aucune des validations requises avant un envoi ou une modification.
+
+Si l'accès expire après votre validation, par exemple quand votre session Docs ou Fichiers a pris
+fin, rien n'est créé ni déposé et la carte **Reconnecter** s'affiche aussi dans la conversation.
+Après la reconnexion, l'action demande une nouvelle validation.
 
 Si Escouade ne peut pas vérifier l'accès du collègue IA à l'application, choisissez
 **Vérifier à nouveau** sur la carte. Vous n'avez pas à reconnecter votre compte pour cette
@@ -3270,6 +3466,13 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
+- **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
+  qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
+  messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA
+  peut l'y chercher. Ce dossier est celui que votre messagerie déclare comme tel, sinon un dossier
+  `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la
+  racine de votre boîte. Un envoi refusé ou incertain n'y a pas de copie. Si le collègue IA dit
+  qu'aucune copie n'a été déposée, le courriel est tout de même parti : ne le renvoyez pas.
 
 ### Courriel et coupure de réseau
 
@@ -3280,14 +3483,19 @@ vérifiez que chaque personne peut encore ouvrir le document. En cas de doute, l
 demande en attente ou choisissez **Refuser**. L'envoi du lien ne donne aucun droit dans Docs.
 
 Si la coupure survient **après votre confirmation**, le serveur a pu recevoir votre accord.
-Vérifiez le reçu dans le fil et, si nécessaire, auprès du service de messagerie avant toute
-nouvelle tentative.
+Vérifiez le reçu dans le fil et votre dossier des messages envoyés avant toute nouvelle
+tentative : un envoi accepté y a en principe sa copie, mais son absence ne prouve pas que rien
+n'est parti (copie coupée par l'exploitant, boîte sans dossier des envoyés, dépôt qui a échoué :
+le collègue IA le dit). Un envoi au résultat incertain n'a pas de copie. Demandez
+alors à un destinataire s'il l'a reçu, ou à l'exploitant, qui retrouve son identifiant
+(Message-ID) au registre et le cherche dans le journal du serveur d'envoi.
 
 Pour un envoi accepté en tout ou en partie, le reçu privé dans le fil indique
 l'**Objet approuvé** quand il est disponible. Si vous avez joint une transcription SRT ou VTT
 avant l'envoi, vous pouvez aussi retrouver ce reçu en choisissant la ligne du courriel dans
 **Bilan des actions**. Si deux messages portent le même objet, vérifiez aussi les adresses et
-l'heure de l'envoi. Le reçu ne crée pas de copie dans le dossier des messages envoyés.
+l'heure de l'envoi. La copie du courriel, elle, est dans votre dossier des messages envoyés
+(#1402).
 
 **Si la messagerie refuse une adresse**, vérifiez le résultat dans le fil avant de recommencer.
 En cas de refus partiel, le reçu distingue les **Adresses acceptées** et les **Adresses refusées**.
@@ -3299,6 +3507,9 @@ un nouvel envoi à Paul seul. Sur la nouvelle carte, contrôlez **Destinataires*
 avant de choisir **Autoriser une fois**.
 
 Si le fil indique **Courriel non envoyé**, vérifiez votre accès à la messagerie.
+C'est aussi ce qu'il indique quand la messagerie n'a pas pu être jointe (serveur arrêté ou
+injoignable, ou service qui ne se connecte pas de cette façon) : la connexion n'a pas abouti,
+rien n'est parti, et vous pouvez redemander l'envoi plus tard sans risque de doublon (#1404).
 En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
 que le premier courriel n'est pas parti.
 

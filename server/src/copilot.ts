@@ -118,8 +118,16 @@ import {
   attachedSpreadsheetTools,
   READ_ATTACHED_SPREADSHEET,
 } from "./channels/classeur-joint";
-import { minutesAttachment } from "./channels/first-minutes";
+import {
+  BrouillonSansOutilsDuNavigateur,
+  minutesAttachment,
+} from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
+import {
+  attachedTextCut,
+  attachedTextTools,
+  READ_ATTACHED_TEXT,
+} from "./channels/texte-joint";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
@@ -1350,11 +1358,15 @@ export type LoadAttachment = ((
   threadId: string,
 ) => Promise<StoredAttachment | null>) & {
   readonly reader: string;
+  /**
+   * #1303. La transcription du premier brouillon, ou null. Escouade (#1403) : `longue` quand elle
+   * peut dépasser le plafond d'une pièce jointe, et que le brouillon doit pouvoir en lire la suite.
+   */
   firstTranscript?: (
     threadId: string,
     agentId: string,
     id: string,
-  ) => Promise<boolean>;
+  ) => Promise<{ longue: boolean } | null>;
 };
 
 /**
@@ -1472,6 +1484,11 @@ async function inlineAttachments(
    * pas, puisque rien ne le permettrait.
    */
   relitLesClasseurs = false,
+  /**
+   * Escouade (#1403) : ce tour a l'outil qui relit un fichier texte joint (`read_attached_text`). Un
+   * fichier texte coupé l'est alors à la fin d'une ligne, et sa note dit où reprendre.
+   */
+  relitLesTextes = false,
 ): Promise<Message[]> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
@@ -1480,6 +1497,7 @@ async function inlineAttachments(
   // Escouade : `load.reader`, pour que les PDF relus passent dans la voie de la personne.
   const budget = newInlineBudget(undefined, load.reader);
   if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
+  if (relitLesTextes) budget.texteRelisible = attachedTextCut;
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.
@@ -1885,7 +1903,12 @@ async function buildAgent(
    * what keeps a narrowed run from being told it holds something it was not offered.
    */
   const withTools = (
-    offered: GrantedTool[] | "minutes",
+    /*
+     * #1303. "minutes" : le premier brouillon, sans aucun outil. Escouade (#1403) : `{ minutes }`, le
+     * premier brouillon d'une transcription trop longue pour une seule lecture, avec ces seuls outils,
+     * ceux qui lisent la suite de la pièce : toujours aucune application.
+     */
+    offered: GrantedTool[] | "minutes" | { readonly minutes: GrantedTool[] },
     request?: RunAgentInput,
     signal?: AbortSignal,
     pinned?: ReadonlySet<string>,
@@ -1900,8 +1923,12 @@ async function buildAgent(
     /** Escouade (#1347) : les méthodes que ce tour lit lui-même. Aucune pour le premier brouillon. */
     avecMethodes = false,
   ) => {
-    const minutes = offered === "minutes";
-    const tools = minutes ? [] : offered;
+    const minutes = !Array.isArray(offered);
+    const tools = Array.isArray(offered)
+      ? offered
+      : offered === "minutes"
+        ? []
+        : offered.minutes;
     const input = minutes && request ? { ...request, tools: [] } : request;
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
@@ -2004,7 +2031,14 @@ async function buildAgent(
       // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
       ...(remise ? { remise } : {}),
       // Escouade (#429) : ses réactions sur les messages de la personne.
-      ...(minutes ? { answerOnly: true } : reactions ? { reactions } : {}),
+      // Escouade (#1403) : un brouillon qui a l'outil de lecture peut l'appeler avant de répondre.
+      ...(minutes
+        ? tools.length === 0
+          ? { answerOnly: true }
+          : {}
+        : reactions
+          ? { reactions }
+          : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -2021,6 +2055,7 @@ async function buildAgent(
                 threadId,
                 markAttachmentsSent,
                 tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+                tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
               )
             : messages,
         ),
@@ -2085,16 +2120,36 @@ async function buildAgent(
       // Ni sélection ni délégation. Une panne de la vérification interrompt le tour.
       if (checkDraft) {
         const id = minutesAttachment(input);
-        if (id && (await checkDraft(input.threadId, agent.id, id))) {
+        const draft = id
+          ? await checkDraft(input.threadId, agent.id, id)
+          : null;
+        if (draft) {
           signal.throwIfAborted();
-          return withTools(
-            "minutes",
+          /*
+           * Escouade (#1403) : une transcription qui peut dépasser le plafond d'une pièce jointe garde
+           * son premier brouillon sans application, mais avec l'outil qui en lit la suite : sinon il
+           * serait rédigé sur sa seule partie lue.
+           */
+          const lire =
+            draft.longue && loadAttachment
+              ? attachedTextTools({
+                  messages: input.messages,
+                  threadId: input.threadId,
+                  load: loadAttachment,
+                  ...(initiator ? { initiator } : {}),
+                })
+              : [];
+          const brouillon = withTools(
+            lire.length > 0 ? { minutes: lire } : "minutes",
             input,
             signal,
             undefined,
             runModel,
             timeZone,
           );
+          return lire.length > 0
+            ? new BrouillonSansOutilsDuNavigateur(brouillon)
+            : brouillon;
         }
       }
       const pickedSkill = pickedSkillFor(input);
@@ -2129,13 +2184,22 @@ async function buildAgent(
        * pièce jointe. Voir `channels/classeur-joint.ts`.
        */
       const relire = loadAttachment
-        ? attachedSpreadsheetTools({
-            messages: input.messages,
-            threadId: input.threadId,
-            load: loadAttachment,
-            reader: loadAttachment.reader,
-            ...(initiator ? { initiator } : {}),
-          })
+        ? [
+            ...attachedSpreadsheetTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              reader: loadAttachment.reader,
+              ...(initiator ? { initiator } : {}),
+            }),
+            // Escouade (#1403) : et celui qui relit un fichier texte joint, une transcription par exemple.
+            ...attachedTextTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              ...(initiator ? { initiator } : {}),
+            }),
+          ]
         : [];
       // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
       const tools = [
@@ -2762,6 +2826,7 @@ function remoteAgentWithStandingRole(
               markAttachmentsSent,
               // Escouade (#1316) : la note dit comment relire un classeur joint si ce tour le peut.
               tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+              tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
             )
           : Promise.resolve(history)
         ).then((inlined) => inlineToolImages(inlined)),
@@ -2951,13 +3016,22 @@ function remoteAgentWithStandingRole(
                    * `channels/classeur-joint.ts`.
                    */
                   const relire = loadAttachment
-                    ? attachedSpreadsheetTools({
-                        messages: input.messages,
-                        threadId: input.threadId,
-                        load: loadAttachment,
-                        reader: loadAttachment.reader,
-                        ...(initiator ? { initiator } : {}),
-                      })
+                    ? [
+                        ...attachedSpreadsheetTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          reader: loadAttachment.reader,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                        // Escouade (#1403) : et celui qui relit un fichier texte joint.
+                        ...attachedTextTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                      ]
                     : [];
                   /*
                    * What the browser offers and the coordination tools are always sent, so the

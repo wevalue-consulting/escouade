@@ -749,6 +749,8 @@ function texteAComparer(action: ApprovalRequest["action"]) {
     const parent = champs.get("parentId");
     const url = action.suiteDestinationUrl;
     const cles = ["parentTitle", "parentAccess", "title", "content"];
+    // #1413 : la vérification partielle d'un homonyme, seule ligne facultative.
+    const verification = champs.get("titleCheck");
     if (
       action.scope !== "lasuite-docs" ||
       action.effect !== "write" ||
@@ -757,7 +759,9 @@ function texteAComparer(action: ApprovalRequest["action"]) {
       typeof url !== "string" ||
       !/^https?:\/\//.test(url) ||
       !url.endsWith(`/${parent.trim().toLowerCase()}/`) ||
-      champs.size !== cles.length + 1 ||
+      (verification !== undefined &&
+        (typeof verification !== "string" || !verification.trim())) ||
+      champs.size !== cles.length + 1 + (verification === undefined ? 0 : 1) ||
       cles.some((cle) => {
         const valeur = champs.get(cle);
         return typeof valeur !== "string" || !valeur.trim();

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#874, #877, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes
- * de l'État lues à la source.
+ * Escouade (#874, #876, #877, spec 29 §1 à §5) : l'application « Données ouvertes », les données
+ * ouvertes de l'État lues à la source.
  *
- * HUIT OUTILS, EN LECTURE. Chercher dans tout le catalogue de data.gouv.fr (`search_datasets`), lire
+ * DIX OUTILS, EN LECTURE. Chercher dans tout le catalogue de data.gouv.fr (`search_datasets`), lire
  * la fiche d'un jeu (`get_dataset`), trouver un producteur (`search_organizations`) ou une API
  * publique (`search_apis`), interroger un tableau sans le télécharger, par l'API tabulaire : le lire
- * (`query_table`), le décrire (`describe_table`), compter ou sommer par groupe (`count_table`) ; et
- * lire un fichier hébergé qui n'est pas un tableau (`read_file`, #877). Rien ne s'écrit nulle part.
+ * (`query_table`), le décrire (`describe_table`), compter ou sommer par groupe (`count_table`) ;
+ * lire un fichier hébergé qui n'est pas un tableau (`read_file`, #877) ; appeler une API ouverte de
+ * l'État en GET (`call_open_api`) et lire sa documentation (`get_api_doc`, #876). Rien ne s'écrit
+ * nulle part.
  *
  * CE QUI SORT, ET VERS OÙ. Voir `./donnees-ouvertes-acces.ts` : trois hôtes écrits dans le code, des
  * GET bornés (15 s, 2 Mo, 10 par seconde). Chaque identifiant que le modèle donne est vérifié avant
@@ -20,6 +22,14 @@
  * déploiement (`adresseDuFichier`), sans sa requête ni son fragment. Un fichier qui n'est qu'un lien
  * vers un autre site n'est jamais appelé.
  *
+ * LES API OUVERTES (#876). `call_open_api` et `get_api_doc` appellent en plus l'hôte d'une API lu
+ * dans sa fiche du catalogue, relue à chaque appel, d'un producteur « service public » ou
+ * « collectivité territoriale », par la seule voie de `./donnees-ouvertes-api.ts` (nom résolu,
+ * adresse publique vérifiée, connexion à cette adresse, chemin borné, aucune redirection suivie) :
+ * une API ouverte sans clé, ou une API à clé gratuite (#878) dont l'exploitant a posé la clé, Sirene
+ * de l'INSEE ou Météo-France. La clé ne part que dans un en-tête, vers l'origine et sous le chemin
+ * que `./donnees-ouvertes-cles.ts` écrit pour elle. Aucune autre API n'est appelée.
+ *
  * CE QUE LIT LE MODÈLE. Un texte court, pensé pour la citation, pas le JSON de data.gouv.fr. Il se
  * termine par sa référence : « Source : « Titre du jeu », Producteur, licence, mis à jour le … —
  * lien ». Le titre, le producteur, la licence et la date viennent de la fiche, jamais du modèle ; la
@@ -30,7 +40,10 @@
  * extérieur, que `vendorAnswer` (`./tools.ts`) enveloppe comme tel et coupe à 20 000 caractères.
  *
  * LE REGISTRE. Chaque appel y laisse ses identifiants (`identifiers`) : jeux, fichier, nombre de
- * lignes rendues. Jamais les mots de recherche ni les filtres, jamais le contenu rendu.
+ * lignes rendues, API appelée. Jamais les mots de recherche, les filtres, ni le chemin ou les
+ * paramètres d'un appel d'API, jamais le contenu rendu. Un refus va au registre avec sa phrase : aucune
+ * ne les reprend, et une réponse d'API qui refuse la demande (un 404, un 400) est rendue comme une
+ * réponse, pas comme un échec, parce que son texte peut les citer.
  */
 import {
   ligneDesSourcesLues,
@@ -66,6 +79,30 @@ import {
   lireOctets,
   MAX_OCTETS,
 } from "./donnees-ouvertes-acces";
+import {
+  ADRESSE_MAX,
+  adresseDansLApi,
+  adresseLueDansLaFiche,
+  CHEMIN_MAX,
+  type CleJointe,
+  cheminLu,
+  type Limite,
+  limiteLue,
+  lireAupresDeLApi,
+  PARAMETRES_MAX,
+  requeteLue,
+  VALEUR_DE_PARAMETRE_MAX,
+} from "./donnees-ouvertes-api";
+import {
+  type ApiACle,
+  apiACleDeLaFiche,
+  cleDe,
+  documentationDuPortail,
+  enteteDeCle,
+  sansLesCles,
+  sousLaCle,
+  surLePortail,
+} from "./donnees-ouvertes-cles";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { decodeTextFile } from "./text-lines";
 
@@ -81,6 +118,8 @@ export const OUTILS_DONNEES_OUVERTES = Object.freeze({
   decrireTableau: "describe_table",
   compterTableau: "count_table",
   lireFichier: "read_file",
+  appelerApi: "call_open_api",
+  documenterApi: "get_api_doc",
 } as const);
 
 /** Jeux, producteurs ou API par page de recherche. */
@@ -155,6 +194,12 @@ const RESOURCE = {
   description:
     "The file's identifier (`rid`, a UUID), as get_dataset lists it with the files of a dataset.",
 };
+
+const API = {
+  type: "string",
+  description:
+    "The API's identifier in the data.gouv.fr API catalogue (24 hexadecimal characters), as search_apis gives it.",
+} as const;
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -239,7 +284,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: OUTILS_DONNEES_OUVERTES.chercherApi,
     description:
-      "Search the catalogue of public APIs on data.gouv.fr. Returns each API with its access (open, free key, or authorisation), producer, base address and documentation. This application does not call the APIs themselves.",
+      "Search the catalogue of public APIs on data.gouv.fr. Returns each API with its access (open, free key, or authorisation), producer, base address and documentation, and says which ones call_open_api can call: from a public-service or local-authority producer, open without a key, or with a free key that the operator has set (INSEE's Sirene, Météo-France).",
     inputSchema: {
       type: "object",
       properties: {
@@ -329,11 +374,54 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: OUTILS_DONNEES_OUVERTES.lireFichier,
     description:
-      "Read a file hosted by data.gouv.fr that query_table cannot query: a PDF (text, page by page), a Word, Excel or OpenDocument file, a text file (JSON, CSV, XML…), or a ZIP archive (its file names only, never unpacked). Files of 2 MB at most; a link to another site is not followed. Returns the text and the reference to cite.",
+      "Read a file hosted by data.gouv.fr that query_table cannot query: a PDF (text, page by page), a Word, Excel, PowerPoint or OpenDocument file, a text file (JSON, CSV, XML…), or a ZIP archive (its file names only, never unpacked). Files of 2 MB at most; a link to another site is not followed. Returns the text and the reference to cite.",
     inputSchema: {
       type: "object",
       properties: { resource: RESOURCE },
       required: ["resource"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.appelerApi,
+    description:
+      "Call an open API of the French State or of a local authority found with search_apis: GET only, and only an API whose producer data.gouv.fr badges as public service or local authority, open without a key or with a free key that the operator has set (INSEE's Sirene, Météo-France). The API's address is read from the catalogue at each call; give the path under it and the query parameters (read get_api_doc first). Escouade adds the operator's key itself: never put a key in the path or the query. Returns the API's answer as it is, cut at 20,000 characters, and the reference to cite.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        api: API,
+        path: {
+          type: "string",
+          maxLength: CHEMIN_MAX,
+          description:
+            "The path under the API's address, starting with /, for example /search. No query string here.",
+        },
+        query: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: `Query parameters by name, ${PARAMETRES_MAX} at most.`,
+        },
+      },
+      required: ["api"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OUTILS_DONNEES_OUVERTES.documenterApi,
+    description:
+      "Read the OpenAPI documentation of an API found with search_apis, summarised: its GET paths and their parameters, to call it right with call_open_api. Same APIs as call_open_api.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        api: API,
+        path_prefix: {
+          type: "string",
+          maxLength: CHEMIN_MAX,
+          description:
+            "Only the paths that start with this prefix, for a large API.",
+        },
+      },
+      required: ["api"],
       additionalProperties: false,
     },
   },
@@ -1029,7 +1117,10 @@ const ACCES: Readonly<Record<string, string>> = Object.freeze({
   restricted: "sur habilitation",
 });
 
-/** Une adresse https rendue par le catalogue, affichée seulement, jamais appelée. */
+/**
+ * Une adresse rendue par le catalogue, affichée seulement. `call_open_api` et `get_api_doc` relisent
+ * les leurs dans la fiche de l'API, sous les gardes de `./donnees-ouvertes-api.ts` (#876).
+ */
 function adresseAffichee(valeur: unknown): string | undefined {
   if (typeof valeur !== "string" || valeur.length > 500) return undefined;
   try {
@@ -1094,6 +1185,11 @@ async function chercherApi(
         : undefined,
       doc ? `documentation : ${doc}` : undefined,
       debit ? `limite : ${debit}` : undefined,
+      appelable(a)
+        ? a.access_type === "open"
+          ? "s'appelle par call_open_api"
+          : "s'appelle par call_open_api, avec la clé de l'exploitant"
+        : undefined,
       `identifiant ${id}`,
       lienApi,
     ].filter(Boolean);
@@ -1107,7 +1203,7 @@ async function chercherApi(
   const tete =
     lignes.length === 0
       ? "Aucune API trouvée. Essayer d'autres mots."
-      : `${nombre(corps.total)} API trouvée${corps.total === 1 ? "" : "s"} ; page ${numero}. Cette application ne les appelle pas elle-même.`;
+      : `${nombre(corps.total)} API trouvée${corps.total === 1 ? "" : "s"} ; page ${numero}. call_open_api appelle une API d'un producteur « service public » ou « collectivité territoriale », ouverte sans clé, ou à clé gratuite quand l'exploitant a posé sa clé (Sirene de l'INSEE, Météo-France), et get_api_doc en lit la documentation ; les autres ne sont pas appelées.`;
   return rendu(
     [tete, ...lignes],
     `Source : catalogue des API de data.gouv.fr, ${hotes.site}/dataservices`,
@@ -1810,7 +1906,7 @@ async function texteDuFichier(
   if (!enTexte)
     return {
       ok: false,
-      raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document ou un classeur (.docx, .odt, .xlsx, .ods), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
+      raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document, un classeur ou une présentation (.docx, .odt, .xlsx, .ods, .pptx, .odp), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
     };
   if (octets.includes(0))
     return {
@@ -1898,6 +1994,511 @@ async function lireFichier(
   );
 }
 
+// --- Les API ouvertes de l'État (partie 2, §5, #876) ------------------------------------------
+
+/**
+ * Les producteurs dont une API s'appelle : badgés « service public » ou « collectivité territoriale »
+ * sur data.gouv.fr (question 4 de la spec 29, décision D15 de `docs/decisions.md`). Toutes les API
+ * ouvertes ouvriraient des hôtes privés lus dans un catalogue que personne ne relit.
+ */
+const BADGES_APPELABLES: ReadonlySet<string> = new Set([
+  "public-service",
+  "local-authority",
+]);
+
+const HORODATAGE = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "long",
+  timeStyle: "short",
+  timeZone: "Europe/Paris",
+});
+
+const ACCEPT_API =
+  "application/json, application/geo+json;q=0.9, text/csv;q=0.5, text/plain;q=0.5, */*;q=0.1";
+
+const ACCEPT_DOC =
+  "application/json, application/yaml;q=0.9, application/x-yaml;q=0.9, text/yaml;q=0.9, text/plain;q=0.5";
+
+/** Ce qu'une réponse d'API peut être pour être lue : du JSON, du XML, du CSV ou du texte. */
+const TYPE_TEXTE =
+  /^(?:application\/(?:[a-z0-9.+-]*\+)?(?:json|xml)|application\/(?:x-)?ndjson|text\/(?:plain|csv|xml|tab-separated-values))$/;
+
+type FicheApi = {
+  id: string;
+  titre: string;
+  producteur: string;
+  /** La fiche de l'API sur data.gouv.fr, composée ici sur l'hôte du site. */
+  lien: string;
+  /** L'adresse de base, relue dans la fiche et vérifiée (`adresseLueDansLaFiche`). */
+  base: URL;
+  documentation: unknown;
+  limite: Limite | null;
+  /** L'API à clé gratuite dont elle relève (#878), quand elle n'est pas ouverte sans clé. */
+  cle: ApiACle | null;
+  /**
+   * La description OpenAPI déjà lue sur le portail pour trouver l'adresse de l'API (#878), et son
+   * adresse : `get_api_doc` la reprend au lieu de la relire.
+   */
+  descriptionDuPortail: {
+    adresse: URL;
+    description: Record<string, unknown>;
+  } | null;
+};
+
+function badgesDe(fiche: Record<string, unknown>): string[] {
+  return liste(objet(fiche.organization).badges)
+    .map((badge) => objet(badge).kind)
+    .filter((kind): kind is string => typeof kind === "string");
+}
+
+/** Vrai pour une API de la recherche que `call_open_api` appellerait (le reste se vérifie à l'appel). */
+function appelable(fiche: Record<string, unknown>): boolean {
+  if (!badgesDe(fiche).some((badge) => BADGES_APPELABLES.has(badge)))
+    return false;
+  if (fiche.access_type === "open") return true;
+  if (fiche.access_type !== "open_with_account") return false;
+  const cle = apiACleDeLaFiche(fiche.base_api_url);
+  return cle !== null && cleDe(cle) !== null;
+}
+
+/**
+ * L'adresse d'une API de Météo-France que sa fiche ne donne pas (#878) : la fiche donne la page de
+ * l'API sur le portail, et l'adresse se lit dans la description OpenAPI (`servers`), à l'adresse
+ * exacte du portail que `./donnees-ouvertes-cles.ts` écrit. Seule est retenue une adresse que
+ * `adresseLueDansLaFiche` accepte et qui est sous l'origine et le chemin de la clé.
+ */
+async function baseDuPortail(
+  cle: ApiACle,
+  documentation: unknown,
+  arret: AbortSignal | undefined,
+): Promise<
+  | {
+      ok: true;
+      adresse: URL;
+      documentation: URL;
+      description: Record<string, unknown>;
+    }
+  | { ok: false; echec: Extract<Lecture, { ok: false }> }
+> {
+  const sur = `Sa fiche donne la page de l'API sur le portail de ${cle.nom}, pas son adresse`;
+  const doc = documentationDuPortail(cle, documentation);
+  if (!doc)
+    return {
+      ok: false,
+      echec: {
+        ok: false,
+        raison: `${sur}, et sa documentation n'est pas à une adresse du portail qu'Escouade lise.`,
+      },
+    };
+  const reponse = await lireAupresDeLApi(doc, ACCEPT_DOC, {
+    arret,
+    limite: null,
+  });
+  if (!reponse.ok)
+    return {
+      ok: false,
+      echec: { ...reponse, raison: `${sur}. ${reponse.raison}` },
+    };
+  const decode = decodeTextFile(reponse.octets);
+  const spec =
+    reponse.statut < 400 && decode.kind === "text"
+      ? documentationLue(decode.text)
+      : null;
+  for (const serveur of liste(spec?.servers)) {
+    const lue = adresseLueDansLaFiche(objet(serveur).url);
+    if (spec && lue.ok && sousLaCle(cle, lue.adresse))
+      return {
+        ok: true,
+        adresse: lue.adresse,
+        documentation: doc,
+        description: spec,
+      };
+  }
+  return {
+    ok: false,
+    echec: {
+      ok: false,
+      raison: `${sur}, et sa documentation ne donne aucune adresse en https sous ${cle.origine}${cle.prefixe}.`,
+    },
+  };
+}
+
+/**
+ * La fiche d'une API, relue dans le catalogue à chaque appel, et ce qui permet de l'appeler. Refusée,
+ * sans appel vers l'API : un identifiant qui ne se lit pas, une API retirée, archivée ou privée, une
+ * API qui n'est ni ouverte sans clé, ni l'une des API à clé gratuite dont l'exploitant a posé la clé
+ * (#878), un producteur qui n'est badgé ni « service public » ni « collectivité territoriale » (ou un
+ * compte personnel), une adresse de base que `adresseLueDansLaFiche` refuse, et, pour une API à clé,
+ * une adresse hors de l'origine et du chemin de sa clé.
+ */
+async function ficheDeLApi(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<
+  { ok: true; fiche: FicheApi } | { ok: false; refus: McpCallResult }
+> {
+  const id =
+    typeof args.api === "string" ? idSur(args.api.trim(), ID_JEU) : undefined;
+  if (!id)
+    return {
+      ok: false,
+      refus: echec(
+        "api est l'identifiant d'une API du catalogue (24 caractères hexadécimaux), tel que search_apis le donne : rien n'est parti.",
+      ),
+    };
+  const ids = { apis: [id] };
+  const lu = await lireJson(new URL(`/api/1/dataservices/${id}/`, hotes.site), {
+    arret,
+  });
+  if (!lu.ok) return { ok: false, refus: echecDeLecture(lu, ids) };
+  const a = objet(lu.corps);
+  if (idSur(a.id, ID_JEU) !== id)
+    return {
+      ok: false,
+      refus: echec(
+        "La fiche de cette API ne se lit pas : rien n'est parti.",
+        ids,
+      ),
+    };
+  const titre = ligne(a.title, 200) ?? "API sans titre";
+  const lien = `${hotes.site}/dataservices/${idSur(a.slug, SLUG) ?? id}`;
+  const nommee = `L'API « ${titre} » (${lien})`;
+  const refus = (phrase: string) => ({
+    ok: false as const,
+    refus: echec(`${nommee} ${phrase}`, ids),
+  });
+  if (a.deleted_at || a.archived_at || a.private === true)
+    return refus(
+      "est retirée, archivée ou privée sur data.gouv.fr : Escouade ne l'appelle pas.",
+    );
+  let cle: ApiACle | null = null;
+  if (a.access_type !== "open") {
+    if (a.access_type === "restricted") {
+      const demande = adresseAffichee(a.authorization_request_url);
+      return refus(
+        `demande une habilitation : Escouade ne l'appelle pas${demande ? `. Elle se demande sur ${demande}` : ""}.`,
+      );
+    }
+    if (a.access_type !== "open_with_account")
+      return refus(
+        "n'est pas dite ouverte sans clé dans le catalogue : Escouade ne l'appelle pas.",
+      );
+    cle = apiACleDeLaFiche(a.base_api_url);
+    if (!cle)
+      return refus(
+        "demande une clé, même gratuite, qu'Escouade n'a pas : elle n'en a que pour Sirene de l'INSEE et Météo-France, et ne l'appelle pas.",
+      );
+    if (!cleDe(cle))
+      return refus(
+        `demande la clé de ${cle.nom}, que l'exploitant n'a pas posée (${cle.variable}) : Escouade ne l'appelle pas.`,
+      );
+  }
+  if (!badgesDe(a).some((badge) => BADGES_APPELABLES.has(badge)))
+    return refus(
+      "est publiée par un producteur que data.gouv.fr ne badge ni « service public » ni « collectivité territoriale » : Escouade ne l'appelle pas. Elle se consulte depuis sa fiche.",
+    );
+  let base: URL;
+  let descriptionDuPortail: FicheApi["descriptionDuPortail"] = null;
+  if (cle && surLePortail(cle, a.base_api_url)) {
+    const lue = await baseDuPortail(cle, a.machine_documentation_url, arret);
+    if (!lue.ok) return { ok: false, refus: echecDeLecture(lue.echec, ids) };
+    base = lue.adresse;
+    descriptionDuPortail = {
+      adresse: lue.documentation,
+      description: lue.description,
+    };
+  } else {
+    const lue = adresseLueDansLaFiche(a.base_api_url);
+    if (!lue.ok) return refus(`n'est pas appelée. ${lue.raison}`);
+    base = lue.adresse;
+  }
+  if (cle && !sousLaCle(cle, base))
+    return refus(
+      `n'est pas appelée : son adresse n'est pas celle de ${cle.nom}, seule à recevoir la clé de l'exploitant.`,
+    );
+  return {
+    ok: true,
+    fiche: {
+      id,
+      titre,
+      producteur: producteurDe(a),
+      lien,
+      base,
+      documentation: a.machine_documentation_url,
+      limite: limiteLue(a.rate_limiting),
+      cle,
+      descriptionDuPortail,
+    },
+  };
+}
+
+function sourceDeLApi(f: FicheApi): SourceLue {
+  return { lien: f.lien, titre: f.titre, producteur: f.producteur };
+}
+
+/** L'heure d'un appel, en français et à l'heure de Paris. */
+function horodatage(): string {
+  return `${HORODATAGE.format(new Date())} (heure de Paris)`;
+}
+
+async function appelerApi(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const chemin = cheminLu(args.path);
+  if (chemin === null)
+    return echec(
+      `path est un chemin sous l'adresse de l'API : il commence par /, sans .. ni //, sans ? ni #, sans point ni barre encodés, ${CHEMIN_MAX} caractères au plus. Les paramètres de requête vont dans query. Rien n'est parti.`,
+    );
+  const requete = requeteLue(args.query);
+  if (requete === null)
+    return echec(
+      `query est un objet de ${PARAMETRES_MAX} paramètres au plus : chaque nom en lettres, chiffres, _ . - [ ], chaque valeur un texte, un nombre ou un booléen de ${VALEUR_DE_PARAMETRE_MAX} caractères au plus, ou une liste de 10 de ces valeurs. Rien n'est parti.`,
+    );
+  const lue = await ficheDeLApi(hotes, args, arret);
+  if (!lue.ok) return lue.refus;
+  const f = lue.fiche;
+  const ids = { apis: [f.id] };
+  const adresse = adresseDansLApi(f.base, chemin, requete);
+  if (!adresse)
+    return echec(
+      `Le chemin et les paramètres sortent de l'adresse de l'API, ou la font dépasser ${ADRESSE_MAX} caractères : rien n'est parti.`,
+      ids,
+    );
+  let cle: CleJointe | undefined;
+  if (f.cle) {
+    const entetes = enteteDeCle(f.cle, adresse);
+    if (!entetes)
+      return echec(
+        `La clé de ${f.cle.nom} ne part que sous ${f.cle.origine}${f.cle.prefixe}, et seulement quand l'exploitant l'a posée (${f.cle.variable}) : rien n'est parti.`,
+        ids,
+      );
+    cle = { entetes, variable: f.cle.variable };
+  }
+  const reponse = await lireAupresDeLApi(adresse, ACCEPT_API, {
+    arret,
+    limite: f.limite,
+    cle,
+  });
+  if (!reponse.ok) return echecDeLecture(reponse, ids);
+  const type = reponse.type.split(";")[0]?.trim() ?? "";
+  if (!TYPE_TEXTE.test(type))
+    return echec(
+      `L'API a répondu par un contenu ${type ? `de type ${ligne(type, 80)}` : "sans type"}, qui n'est ni du JSON, ni du XML, ni du CSV, ni du texte : il n'a pas été lu.`,
+      ids,
+    );
+  const decode = decodeTextFile(reponse.octets);
+  if (decode.kind !== "text")
+    return echec(
+      "La réponse de l'API ne se lit pas comme un texte : elle n'a pas été lue.",
+      ids,
+    );
+  const brut = cleanText(decode.text);
+  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;
+  const masquee =
+    texte === brut ? "" : ", la clé de l'exploitant qu'elle reprenait masquée";
+  const tete =
+    reponse.statut >= 400
+      ? `L'API « ${f.titre} » refuse la demande (${reponse.statut}). Sa réponse, telle quelle${masquee} :`
+      : `Réponse de l'API « ${f.titre} » (${reponse.statut}), telle quelle${masquee} :`;
+  const longue =
+    texte.length > TEXTE_DU_FICHIER_MAX
+      ? [
+          "Elle est longue : seul son début tient ici. Demander moins, avec les paramètres de pagination ou de filtre de l'API (get_api_doc).",
+        ]
+      : [];
+  return rendu(
+    [tete, ...longue, "", texte || "(réponse vide)"],
+    `Source : API « ${f.titre} », ${f.producteur}, appelée le ${horodatage()} — ${adresse.href}\nFiche de l'API : ${f.lien}`,
+    ids,
+    [sourceDeLApi(f)],
+  );
+}
+
+const METHODES_HTTP: ReadonlySet<string> = new Set([
+  "get",
+  "put",
+  "post",
+  "delete",
+  "options",
+  "head",
+  "patch",
+  "trace",
+]);
+const DOC_CHEMINS_MAX = 80;
+const DOC_PARAMETRES_MAX = 25;
+
+/** Une description OpenAPI (3) ou Swagger (2), en JSON ou en YAML, ou `null`. */
+function documentationLue(texte: string): Record<string, unknown> | null {
+  let lue: unknown;
+  try {
+    lue = JSON.parse(texte);
+  } catch {
+    try {
+      // Bun.YAML refuse un document qui démultiplie ses alias (« Excessive aliasing », mesuré le 14/12).
+      lue = Bun.YAML.parse(texte);
+    } catch {
+      return null;
+    }
+  }
+  const spec = objet(lue);
+  if (typeof spec.openapi !== "string" && typeof spec.swagger !== "string")
+    return null;
+  if (Object.keys(objet(spec.paths)).length === 0) return null;
+  return spec;
+}
+
+/** Un paramètre, sa référence suivie un niveau dans la même description (`#/components/parameters/…`). */
+function parametreResolu(
+  spec: Record<string, unknown>,
+  brut: unknown,
+): Record<string, unknown> {
+  const p = objet(brut);
+  if (typeof p.$ref !== "string") return p;
+  const morceaux = p.$ref
+    .split("/")
+    .map((morceau) => morceau.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const nom = morceaux.at(-1) ?? "";
+  if (p.$ref.startsWith("#/components/parameters/"))
+    return objet(objet(objet(spec.components).parameters)[nom]);
+  if (p.$ref.startsWith("#/parameters/"))
+    return objet(objet(spec.parameters)[nom]);
+  return {};
+}
+
+/** Le résumé de la description : les chemins en GET et leurs paramètres ; le reste compté. */
+function resumeOpenApi(
+  spec: Record<string, unknown>,
+  f: FicheApi,
+  filtre: string,
+): string[] {
+  const info = objet(spec.info);
+  const norme = ligne(spec.openapi ?? spec.swagger, 20);
+  const version = ligne(info.version, 40);
+  const lignes = [
+    `Documentation de l'API « ${f.titre} » (${f.producteur})${norme ? `, OpenAPI ${norme}` : ""}${version ? `, version ${version}` : ""}.`,
+    `Adresse de l'API : ${f.base.href}. Les chemins ci-dessous s'ajoutent à cette adresse : call_open_api prend l'identifiant de l'API (${f.id}), le chemin (path) et les paramètres de requête (query). Seules les opérations GET s'appellent, et un paramètre d'en-tête ou de corps ne se donne pas.`,
+  ];
+  const description = ligne(info.description, 500);
+  if (description) lignes.push(description);
+  let rendus = 0;
+  let reste = 0;
+  let autres = 0;
+  for (const [chemin, brut] of Object.entries(objet(spec.paths))) {
+    if (!chemin.startsWith("/")) continue;
+    const operations = objet(brut);
+    for (const methode of Object.keys(operations))
+      if (methode !== "get" && METHODES_HTTP.has(methode)) autres++;
+    if (!operations.get || typeof operations.get !== "object") continue;
+    if (filtre && !chemin.startsWith(filtre)) continue;
+    if (rendus >= DOC_CHEMINS_MAX) {
+      reste++;
+      continue;
+    }
+    rendus++;
+    const op = objet(operations.get);
+    const resume = ligne(op.summary, 200) ?? ligne(op.description, 200);
+    lignes.push("", `GET ${ligne(chemin, 300)}${resume ? ` — ${resume}` : ""}`);
+    const parametres = [
+      ...liste(operations.parameters),
+      ...liste(op.parameters),
+    ]
+      .map((p) => parametreResolu(spec, p))
+      .filter((p) => ligne(p.name, 80) !== undefined);
+    for (const p of parametres.slice(0, DOC_PARAMETRES_MAX)) {
+      const type = ligne(objet(p.schema).type ?? p.type, 30);
+      const description = ligne(p.description, 160);
+      lignes.push(
+        `- ${ligne(p.name, 80)} (${ligne(p.in, 20) ?? "?"}${type ? `, ${type}` : ""}${p.required === true ? ", requis" : ""})${description ? ` : ${description}` : ""}`,
+      );
+    }
+    if (parametres.length > DOC_PARAMETRES_MAX)
+      lignes.push(
+        `- et ${parametres.length - DOC_PARAMETRES_MAX} autres paramètres.`,
+      );
+  }
+  if (rendus === 0)
+    lignes.push(
+      "",
+      filtre
+        ? "Aucune opération GET sous ce préfixe."
+        : "Aucune opération GET n'est décrite.",
+    );
+  if (reste > 0)
+    lignes.push(
+      "",
+      `${nombre(reste)} autres chemins en GET ne sont pas listés : demander ceux d'un préfixe avec path_prefix.`,
+    );
+  if (autres > 0)
+    lignes.push(
+      "",
+      `${nombre(autres)} opérations autres que GET ne sont pas listées : Escouade ne les appelle pas.`,
+    );
+  return lignes;
+}
+
+async function documenterApi(
+  hotes: HotesDonneesOuvertes,
+  args: Record<string, unknown>,
+  arret: AbortSignal | undefined,
+): Promise<McpCallResult> {
+  const filtre = cheminLu(args.path_prefix);
+  if (filtre === null)
+    return echec(
+      "path_prefix est un début de chemin, qui commence par / : rien n'est parti.",
+    );
+  const lue = await ficheDeLApi(hotes, args, arret);
+  if (!lue.ok) return lue.refus;
+  const f = lue.fiche;
+  const ids = { apis: [f.id] };
+  if (f.descriptionDuPortail)
+    return documentationRendue(
+      f,
+      f.descriptionDuPortail.description,
+      f.descriptionDuPortail.adresse,
+      filtre,
+    );
+  const doc = adresseLueDansLaFiche(f.documentation);
+  if (!doc.ok)
+    return echec(
+      `L'API « ${f.titre} » n'a pas de description OpenAPI qu'Escouade lise. ${doc.raison} Sa documentation se consulte depuis sa fiche, ${f.lien}.`,
+      ids,
+    );
+  const reponse = await lireAupresDeLApi(doc.adresse, ACCEPT_DOC, {
+    arret,
+    limite: null,
+  });
+  if (!reponse.ok) return echecDeLecture(reponse, ids);
+  const decode = decodeTextFile(reponse.octets);
+  const spec =
+    reponse.statut < 400 &&
+    !reponse.type.startsWith("text/html") &&
+    decode.kind === "text"
+      ? documentationLue(decode.text)
+      : null;
+  if (!spec)
+    return echec(
+      `La documentation de l'API « ${f.titre} » n'est pas une description OpenAPI lisible (JSON ou YAML) : elle n'a pas été lue. Elle se consulte depuis sa fiche, ${f.lien}.`,
+      ids,
+    );
+  return documentationRendue(f, spec, doc.adresse, filtre);
+}
+
+function documentationRendue(
+  f: FicheApi,
+  spec: Record<string, unknown>,
+  adresse: URL,
+  filtre: string,
+): McpCallResult {
+  return rendu(
+    resumeOpenApi(spec, f, filtre),
+    `Source : documentation de l'API « ${f.titre} », ${f.producteur}, lue le ${horodatage()} — ${adresse.href}\nFiche de l'API : ${f.lien}`,
+    { apis: [f.id] },
+    [sourceDeLApi(f)],
+  );
+}
+
 // --- L'appel ------------------------------------------------------------------------------------
 
 type Connection = {
@@ -1927,6 +2528,8 @@ const OUTILS: Readonly<
   [OUTILS_DONNEES_OUVERTES.lireFichier]: lireFichier,
   [OUTILS_DONNEES_OUVERTES.decrireTableau]: decrireTableau,
   [OUTILS_DONNEES_OUVERTES.compterTableau]: compterTableau,
+  [OUTILS_DONNEES_OUVERTES.appelerApi]: appelerApi,
+  [OUTILS_DONNEES_OUVERTES.documenterApi]: documenterApi,
 });
 
 /**

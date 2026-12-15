@@ -288,7 +288,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {

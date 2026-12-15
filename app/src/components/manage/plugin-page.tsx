@@ -25,7 +25,11 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
-import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
+import {
+  SuiteFirstConnection,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import {
   SourceServices,
@@ -452,7 +456,8 @@ export function PluginPage({
     },
   });
   const entry = plugins.data?.catalogue.find((item) => item.key === key);
-  const firstDocsConnection = !youConnected && entry?.key === "lasuite-docs";
+  // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
+  const firstSuiteVisit = youConnected ? null : suiteFirstVisit(entry?.key);
   const server = plugins.data?.servers.find((item) => item.id === key);
   /*
    * Everybody on the roster, and anybody hidden from it who holds one of this app's grants,
@@ -1366,11 +1371,14 @@ export function PluginPage({
                 ) : (
                   <Item size="sm">
                     <ItemContent
-                      className={firstDocsConnection ? "basis-60" : undefined}
+                      className={firstSuiteVisit ? "basis-60" : undefined}
                     >
                       <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-                      {firstDocsConnection ? (
-                        <DocsFirstConnection origin={entry.docsOrigin} />
+                      {firstSuiteVisit && entry ? (
+                        <SuiteFirstConnection
+                          app={firstSuiteVisit}
+                          origin={suiteOrigin(firstSuiteVisit, entry)}
+                        />
                       ) : (
                         <ItemDescription>
                           {personal
@@ -1396,7 +1404,7 @@ export function PluginPage({
                       )}
                     </ItemContent>
                     <ItemActions
-                      className={firstDocsConnection ? "ml-auto" : undefined}
+                      className={firstSuiteVisit ? "ml-auto" : undefined}
                     >
                       {youConnected ? (
                         <>

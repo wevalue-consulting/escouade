@@ -21,8 +21,8 @@ import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import { forgetOfficeTexts } from "../src/channels/office-attachments";
 import {
   type DecisionCopieModifiee,
-  decisionCopieModifiee as decisionAvecDroits,
-  verifierAvantCopieModifiee as verifierAvecDroits,
+  sourceLue,
+  verifierAvantCopieModifiee as verifierAvecSource,
 } from "../src/documents/copie-modifiee";
 import type { DroitsSource } from "../src/documents/droits-source";
 import {
@@ -70,12 +70,25 @@ const SOURCE_MODIFIABLE: DroitsSource = {
   etat: "modifiable",
   service: "fichiers",
 };
-const decisionCopieModifiee = (lecture: OfficeExtraction) =>
-  decisionAvecDroits(lecture, SOURCE_MODIFIABLE);
+/** #1400 : une source comme le connecteur la fabrique, modifiable, avec ces octets. */
+const sourceModifiable = (octets: Uint8Array) =>
+  sourceLue({
+    service: "fichiers",
+    fichier: "fiche-12",
+    droits: SOURCE_MODIFIABLE,
+    contenu: { ok: true, octets },
+  });
+/** La décision pour cette lecture, par la seule porte publique. */
+const decisionCopieModifiee = async (lecture: OfficeExtraction) =>
+  (
+    await verifierAvecSource(sourceModifiable(new Uint8Array()), {
+      extract: async () => lecture,
+    })
+  ).decision;
 const verifierAvantCopieModifiee = (
   octets: Uint8Array,
   options: { extract?: OfficeExtractor } = {},
-) => verifierAvecDroits(octets, { droits: SOURCE_MODIFIABLE, ...options });
+) => verifierAvecSource(sourceModifiable(octets), options);
 
 const LIMITS: OfficeLimits = {
   maxCharacters: OFFICE_LIMITS.maxCharacters,
@@ -506,7 +519,7 @@ describe("ce que le serveur croit de l'enfant", () => {
         text: "x",
         restriction: { state: "unknown", doubt: "unverified" },
       });
-      expect(decisionCopieModifiee(read).copie).toBe("suspendue");
+      expect((await decisionCopieModifiee(read)).copie).toBe("suspendue");
     }
   });
 
@@ -520,7 +533,9 @@ describe("ce que le serveur croit de l'enfant", () => {
     );
     if (!read.ok) throw new Error("refusé");
     expect(read.value.restriction).toBeUndefined();
-    expect(decisionCopieModifiee(read).cause).toBe("format-non-verifie");
+    expect((await decisionCopieModifiee(read)).cause).toBe(
+      "format-non-verifie",
+    );
   });
 
   test("checkedRestriction : seuls des codes connus passent, rangés dans l'ordre et sans doublon", () => {
@@ -559,9 +574,11 @@ describe("la décision avant une copie modifiée", () => {
     value: { text: "x", format: "docx", truncated: false, restriction },
   });
 
-  test("permise seulement sans restriction ou avec une protection explicitement inactive", () => {
-    expect(decisionCopieModifiee(ok({ state: "none" })).copie).toBe("permise");
-    expect(decisionCopieModifiee(ok({ state: "inactive" }))).toEqual({
+  test("permise seulement sans restriction ou avec une protection explicitement inactive", async () => {
+    expect((await decisionCopieModifiee(ok({ state: "none" }))).copie).toBe(
+      "permise",
+    );
+    expect(await decisionCopieModifiee(ok({ state: "inactive" }))).toEqual({
       copie: "permise",
       cause: "restriction-inactive",
       motif:
@@ -569,10 +586,13 @@ describe("la décision avant une copie modifiée", () => {
     });
     for (const kind of RESTRICTION_KINDS)
       expect(
-        decisionCopieModifiee(ok({ state: "active", kinds: [kind] })).copie,
+        (await decisionCopieModifiee(ok({ state: "active", kinds: [kind] })))
+          .copie,
       ).toBe("suspendue");
     for (const doubt of RESTRICTION_DOUBTS)
-      expect(decisionCopieModifiee(ok({ state: "unknown", doubt }))).toEqual({
+      expect(
+        await decisionCopieModifiee(ok({ state: "unknown", doubt })),
+      ).toEqual({
         copie: "suspendue",
         cause: "restriction-indeterminee",
         motif: expect.stringContaining(
@@ -581,9 +601,9 @@ describe("la décision avant une copie modifiée", () => {
       });
   });
 
-  test("un document Word lu sans restriction (lecteur injecté, lecture gardée d'avant) laisse un doute", () => {
+  test("un document Word lu sans restriction (lecteur injecté, lecture gardée d'avant) laisse un doute", async () => {
     expect(
-      decisionCopieModifiee({
+      await decisionCopieModifiee({
         ok: true,
         value: { text: "x", format: "docx", truncated: false },
       }),
@@ -595,27 +615,31 @@ describe("la décision avant une copie modifiée", () => {
     });
   });
 
-  test("le motif dit chaque restriction active, en français", () => {
+  test("le motif dit chaque restriction active, en français", async () => {
     expect(
-      decisionCopieModifiee(
-        ok({
-          state: "active",
-          kinds: ["comments", "formatting", "write-password"],
-        }),
+      (
+        await decisionCopieModifiee(
+          ok({
+            state: "active",
+            kinds: ["comments", "formatting", "write-password"],
+          }),
+        )
       ).motif,
     ).toBe(
       "Copie modifiée suspendue : ce document Word est protégé contre la modification (seuls les commentaires y sont permis, sa mise en forme est limitée aux styles permis et un mot de passe est demandé pour le modifier). Il peut être lu. Le document n'est pas modifié, et sa protection n'est pas retirée.",
     );
     expect(
-      decisionCopieModifiee(
-        ok({ state: "unknown", doubt: "enforcement-missing" }),
+      (
+        await decisionCopieModifiee(
+          ok({ state: "unknown", doubt: "enforcement-missing" }),
+        )
       ).motif,
     ).toBe(
       "Copie modifiée suspendue : la restriction de modification de ce document Word n'a pas pu être vérifiée (sa protection ne dit pas si elle est appliquée). Il peut être lu. Rien n'en est modifié tant qu'elle ne l'est pas.",
     );
   });
 
-  test("tout refus de lecture suspend : une vérification qui n'a pas eu lieu ne vaut pas absence de restriction", () => {
+  test("tout refus de lecture suspend : une vérification qui n'a pas eu lieu ne vaut pas absence de restriction", async () => {
     const reasons: OfficeRefusal[] = [
       "too-large",
       "not-office",
@@ -630,7 +654,7 @@ describe("la décision avant une copie modifiée", () => {
       "unconfined",
     ];
     for (const reason of reasons) {
-      const decision = decisionCopieModifiee({ ok: false, reason });
+      const decision = await decisionCopieModifiee({ ok: false, reason });
       expect({ reason, copie: decision.copie, cause: decision.cause }).toEqual({
         reason,
         copie: "suspendue",
@@ -650,7 +674,7 @@ describe("la décision avant une copie modifiée", () => {
       motif:
         "Copie modifiée suspendue : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est un document OpenDocument. Ce document peut être lu ; sa copie modifiée reste à préparer à la main.",
     });
-    const classeur = decisionCopieModifiee({
+    const classeur = await decisionCopieModifiee({
       ok: true,
       value: { text: "x", format: "xlsx", truncated: false },
     });

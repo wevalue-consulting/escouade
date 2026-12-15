@@ -110,7 +110,8 @@ import { PluginRefusedError } from "./plugin-store/model";
  * contenu de la pièce qu'il lit, jamais celui des autres pièces du message (#350).
  *
  * LES CONNEXIONS (#317). Les autres outils IMAP (`list_folders`, `search_mail`, `move_mail`,
- * `create_draft`) ouvrent deux connexions à la fois au plus par personne, à part de la file des
+ * `create_draft`, et la copie d'un envoi accepté dans les envoyés, #1402) ouvrent deux connexions à
+ * la fois au plus par personne, à part de la file des
  * lectures. L'attente d'une place est bornée (60 secondes), et un appel annulé (Stop) sort de la file
  * tout de suite. Une lecture de message déjà commencée s'arrête aussi : sa connexion est fermée. Une
  * écriture déjà commencée va à son terme : arrêtée en route, on ne saurait plus si elle a eu lieu.
@@ -735,7 +736,13 @@ async function avecBoite<T>(
   arret?.addEventListener("abort", fermer, { once: true });
   try {
     arret?.throwIfAborted();
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (error) {
+      // #1404. La connexion ou l'authentification n'a pas abouti : `travail` n'a pas commencé, rien
+      // n'est lu ni écrit. Un échec plus tard peut, lui, suivre une écriture.
+      throw marqueeAvantTravail(error);
+    }
     try {
       return await travail(client);
     } finally {
@@ -1905,14 +1912,48 @@ export function dossierBrouillons(
   liste: readonly Dossier[],
   prefixe = "",
 ): string | null {
-  const marque = liste.find((dossier) => porteAttribut(dossier, "\\Drafts"));
+  return dossierDeRole(liste, prefixe, "\\Drafts", NOMS_BROUILLONS);
+}
+
+/**
+ * Les noms que le repli de {@link dossierEnvoyes} admet, tels quels : ceux que posent Dovecot,
+ * OX App Suite, Exchange, Thunderbird et leurs traductions françaises.
+ */
+const NOMS_ENVOYES: ReadonlySet<string> = new Set([
+  "Sent",
+  "Sent Items",
+  "Sent Messages",
+  "Envoyés",
+  "Éléments envoyés",
+  "Messages envoyés",
+]);
+
+/**
+ * Le dossier où l'envoi dépose sa copie (#1402) : la règle stricte de {@link dossierBrouillons},
+ * pour `\Sent`. Celui que le serveur déclare, sinon un dossier du premier niveau de l'espace personnel
+ * nommé exactement comme l'un de {@link NOMS_ENVOYES}, jamais un dossier rangé sous un autre.
+ */
+export function dossierEnvoyes(
+  liste: readonly Dossier[],
+  prefixe = "",
+): string | null {
+  return dossierDeRole(liste, prefixe, "\\Sent", NOMS_ENVOYES);
+}
+
+function dossierDeRole(
+  liste: readonly Dossier[],
+  prefixe: string,
+  attribut: string,
+  noms: ReadonlySet<string>,
+): string | null {
+  const marque = liste.find((dossier) => porteAttribut(dossier, attribut));
   if (marque) return marque.path;
   const nomme = liste.find((dossier) => {
     const nom =
       prefixe && dossier.path.startsWith(prefixe)
         ? dossier.path.slice(prefixe.length)
         : dossier.path;
-    return NOMS_BROUILLONS.has(nom);
+    return noms.has(nom);
   });
   return nomme ? nomme.path : null;
 }
@@ -2040,14 +2081,134 @@ async function moveMail(
   };
 }
 
+/**
+ * Ce que devient la copie d'un envoi accepté dans le dossier des messages envoyés de la personne
+ * (#1402), pour le modèle et le registre (`sentCopy`) :
+ * - `saved` : déposée, marquée lue ;
+ * - `present` : le dossier porte déjà ce Message-ID (une messagerie qui garde elle-même la copie) ;
+ * - `off` : l'exploitant a coupé la copie (`MESSAGERIE_COPIE_ENVOYES=non`) ;
+ * - `no_folder` : la boîte n'a pas de dossier des envoyés reconnu ({@link dossierEnvoyes}) ;
+ * - `failed` : la copie n'a pas pu être déposée, ou pas confirmée.
+ */
+type CopieEnvoyee =
+  | { etat: "saved"; dossier: string; uid?: number }
+  | { etat: "present"; dossier: string }
+  | { etat: "off" | "no_folder" | "failed" };
+
+/**
+ * Dépose dans le dossier des messages envoyés de la personne les octets exacts qu'un envoi accepté a
+ * remis au serveur SMTP (#1402), comme le fait un logiciel de messagerie : OX App Suite, Dovecot,
+ * BlueMind, Zimbra et Exchange sur site ne gardent pas eux-mêmes ce qu'on leur soumet en SMTP. Sans
+ * cette copie, la personne ne retrouvait pas dans sa messagerie le compte rendu envoyé depuis
+ * Escouade, ni le collègue IA par `search_mail`.
+ *
+ * Après l'acceptation seulement : un envoi refusé, incertain ou non parti n'a pas de copie, qui
+ * ferait croire à un envoi. Rien n'y est relancé : un échec ici ne change pas l'issue de l'envoi, il
+ * se dit. Pas de doublon : un dossier qui porte déjà ce Message-ID n'en reçoit pas un second. La
+ * connexion passe sous la borne des autres outils IMAP (#317), sans signal d'arrêt : l'envoi est fait.
+ */
+async function deposerCopie(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  personne: string,
+  brut: Buffer,
+  messageId: string,
+): Promise<CopieEnvoyee> {
+  if (!configuration.copieEnvoyes) return { etat: "off" };
+  try {
+    const faite = await connexions(personne, () =>
+      avecBoite(
+        configuration.imap,
+        acces,
+        async (client): Promise<CopieEnvoyee> => {
+          const liste = await dossiers(client);
+          const chemin = dossierEnvoyes(liste, client.namespace?.prefix ?? "");
+          const dossier = liste.find((connu) => connu.path === chemin);
+          // Jamais une boîte d'envoi ni la corbeille, même déclarée `\Sent` (`move_mail`).
+          if (!chemin || !dossier || destinationRefusee(dossier))
+            return { etat: "no_folder" };
+          await client.mailboxOpen(chemin, { readOnly: true });
+          // Bornée aux messages arrivés depuis la veille : la copie qu'une messagerie garde d'elle-même
+          // vient d'arriver, et un gros dossier des envoyés n'est pas parcouru en entier.
+          const deja = await client.search(
+            {
+              header: { "message-id": messageId },
+              since: new Date(Date.now() - 86_400_000),
+            },
+            { uid: true },
+          );
+          if (deja && deja.length > 0)
+            return { etat: "present", dossier: chemin };
+          const ajoute = await client.append(chemin, brut, ["\\Seen"]);
+          // #1309 : sans confirmation, `append` rend false.
+          if (!ajoute) return { etat: "failed" };
+          return {
+            etat: "saved",
+            dossier: chemin,
+            ...(ajoute.uid ? { uid: ajoute.uid } : {}),
+          };
+        },
+      ),
+    );
+    return "fait" in faite ? faite.fait : { etat: "failed" };
+  } catch {
+    return { etat: "failed" };
+  }
+}
+
+/** La phrase du modèle et les identifiants du registre pour la copie d'un envoi (#1402). */
+function copieDite(copie: CopieEnvoyee): {
+  phrase: string;
+  identifiers: Record<string, string>;
+} {
+  if (copie.etat === "saved" || copie.etat === "present") {
+    // Le nom vient du serveur, et un tiers a pu le choisir (#310).
+    const nom = `${nomDeDossier(copie.dossier)}${mentionDuNom(copie.dossier)}`;
+    return {
+      phrase:
+        copie.etat === "saved"
+          ? `A copy is saved in ${nom}${copie.uid ? ` (uid ${copie.uid})` : ""}.`
+          : `${nom} already holds this message, so no second copy was saved.`,
+      identifiers: {
+        sentCopy: copie.etat,
+        sentFolder: nomDeDossier(copie.dossier),
+        ...(copie.etat === "saved" && copie.uid
+          ? { sentUid: String(copie.uid) }
+          : {}),
+      },
+    };
+  }
+  const phrases = {
+    off: "No copy was saved in the Sent folder: on this deployment the mail server keeps it.",
+    no_folder:
+      "No copy was saved: this mailbox has no Sent folder that the server declares or that is named Sent or Envoyés.",
+    failed:
+      "No copy could be saved in the Sent folder. The mail itself was accepted: do not send it again.",
+  } as const;
+  return {
+    phrase: phrases[copie.etat],
+    identifiers: { sentCopy: copie.etat },
+  };
+}
+
 async function sendMail(
   configuration: ConfigurationMessagerie,
   acces: AccesMessagerie,
   args: Record<string, unknown>,
+  personne: string,
 ): Promise<McpCallResult> {
   // De nouveau ici, avec la configuration de cet instant : ce qui a changé pendant que la carte
   // attendait est refusé maintenant.
   const envoi = envoiDe(args, configuration);
+  /*
+   * #1402. Le message est composé une fois, Message-ID compris : ces octets partent en SMTP, et les
+   * mêmes vont dans le dossier des messages envoyés. Un message brut, nodemailer ne le relit pas :
+   * l'enveloppe est celle qu'il tirait lui-même des en-têtes (`getEnvelope`, domaine en punycode).
+   */
+  const noeud = composer(acces, envoi).compile();
+  const messageId = noeud.messageId();
+  const enveloppe = noeud.getEnvelope();
+  const brut = await noeud.build();
   const smtp = configuration.smtp;
   const transport = nodemailer.createTransport({
     host: smtp.host,
@@ -2064,14 +2225,11 @@ async function sendMail(
     socketTimeout: DELAI_MS,
     tls: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
   });
-  let info: { messageId?: string; accepted?: unknown[]; rejected?: unknown[] };
+  let info: { accepted?: unknown[]; rejected?: unknown[] };
   try {
     info = await transport.sendMail({
-      from: acces.adresse,
-      to: envoi.to,
-      ...(envoi.cc.length > 0 ? { cc: envoi.cc } : {}),
-      subject: envoi.subject,
-      text: envoi.body,
+      envelope: enveloppe,
+      raw: brut,
       disableFileAccess: true,
       disableUrlAccess: true,
     });
@@ -2100,13 +2258,20 @@ async function sendMail(
       }
     }
     const mail =
-      estAuthentification(error) || avantToutEchange(error)
+      estAuthentification(error) ||
+      avantToutEchange(error) ||
+      avantConnexion(error)
         ? notSentMail()
         : uncertainMail();
     return withMail(
       {
         ...echec(error, "send_mail"),
-        identifiers: { smtpOutcome: mail.outcome },
+        // #1402. Un envoi peut-être parti garde son Message-ID au registre : l'exploitant le
+        // cherche dans le journal du serveur d'envoi, la personne dans la boîte d'un destinataire.
+        identifiers: {
+          smtpOutcome: mail.outcome,
+          ...(mail.outcome === "uncertain" ? { messageId } : {}),
+        },
       },
       mail,
     );
@@ -2120,16 +2285,19 @@ async function sendMail(
         text: "Le résultat de l'envoi est incertain. Vérifiez la messagerie avant toute nouvelle tentative.",
         isError: true,
         truncated: false,
-        identifiers: { smtpOutcome: "uncertain" },
+        identifiers: { smtpOutcome: "uncertain", messageId },
       },
       uncertainMail(),
     );
   }
   const partial = mail.outcome === "partial";
+  const copie = copieDite(
+    await deposerCopie(configuration, acces, personne, brut, messageId),
+  );
   return withMail(
     {
       ...asResult(
-        `The mail server accepted ${mail.accepted.length} address(es). Delivery is not confirmed.${partial ? ` Refused: ${mail.rejected.map(markdownText).join(", ")}.` : ""}`,
+        `The mail server accepted ${mail.accepted.length} address(es). Delivery is not confirmed.${partial ? ` Refused: ${mail.rejected.map(markdownText).join(", ")}.` : ""} ${copie.phrase}`,
       ),
       ...(partial
         ? {
@@ -2137,9 +2305,10 @@ async function sendMail(
           }
         : {}),
       identifiers: {
-        ...(info.messageId ? { messageId: info.messageId } : {}),
+        messageId,
         recipients: capped(envoi.destinataires),
         smtpOutcome: mail.outcome,
+        ...copie.identifiers,
       },
     },
     mail,
@@ -2177,6 +2346,71 @@ function avantToutEchange(error: unknown): boolean {
     record.code === "ETLS" ||
     record.code === "EDNS" ||
     record.code === "ENOAUTH"
+  );
+}
+
+/** #1404. La marque d'un échec IMAP survenu avant tout travail dans la boîte ({@link avecBoite}). */
+const AVANT_TRAVAIL = Symbol("échec avant tout travail IMAP");
+
+function marqueeAvantTravail(error: unknown): unknown {
+  if (error && typeof error === "object")
+    return Object.assign(error, { [AVANT_TRAVAIL]: true });
+  return Object.assign(new Error(String(error)), { [AVANT_TRAVAIL]: true });
+}
+
+/**
+ * Les délais de la mise en place d'une connexion SMTP chez nodemailer (`timeoutType`) : se
+ * connecter, attendre le salut du serveur, chiffrer par STARTTLS. Tous avant l'authentification.
+ * Pas `SOCKET_TIMEOUT`, qui peut survenir en plein envoi.
+ */
+const DELAIS_DE_MISE_EN_PLACE: ReadonlySet<string> = new Set([
+  "CONNECT_TIMEOUT",
+  "GREETING_TIMEOUT",
+  "UPGRADE_TIMEOUT",
+]);
+
+/**
+ * #1404. Un échec de la connexion elle-même, donc avant tout envoi et toute écriture : le serveur
+ * refuse la connexion ou ne la prend pas (port fermé, hôte injoignable, service qui ne parle ni IMAP
+ * ni SMTP : `syscall: "connect"` de Node), ou ne salue pas à temps ; ou, en IMAP, tout échec de
+ * `connect()` d'imapflow ({@link avecBoite}). La commande `CONN` de nodemailer ne suffit pas : il la
+ * pose aussi sur une coupure en plein envoi, qui reste incertaine.
+ */
+function avantConnexion(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string | symbol, unknown>;
+  return (
+    record[AVANT_TRAVAIL] === true ||
+    record.syscall === "connect" ||
+    // Un nom qui donne plusieurs adresses : nodemailer les essaie toutes, et l'échec de chacune
+    // revient dans une `AggregateError` sans `syscall`, que ses sous-erreurs portent (revue de la
+    // PR 1429). Toutes doivent être des échecs de connexion.
+    (Array.isArray(record.errors) &&
+      record.errors.length > 0 &&
+      record.errors.every(
+        (sous) =>
+          !!sous &&
+          typeof sous === "object" &&
+          (sous as { syscall?: unknown }).syscall === "connect",
+      )) ||
+    (typeof record.timeoutType === "string" &&
+      DELAIS_DE_MISE_EN_PLACE.has(record.timeoutType)) ||
+    saluDeTravers(record)
+  );
+}
+
+/**
+ * Un serveur qui salue autrement qu'en SMTP (un serveur IMAP ou SSH derrière `MESSAGERIE_SMTP_URL`) :
+ * le salut est le premier échange, rien n'est parti. nodemailer lève alors `EPROTOCOL` sous `CONN`
+ * avec « Invalid greeting », qu'il lève aussi, sous le même code, sur une réponse inattendue plus
+ * tard : seul ce début de message les distingue. Un test le joue contre un vrai faux serveur.
+ */
+function saluDeTravers(record: Record<string | symbol, unknown>): boolean {
+  return (
+    record.code === "EPROTOCOL" &&
+    record.command === "CONN" &&
+    typeof record.message === "string" &&
+    record.message.startsWith("Invalid greeting")
   );
 }
 
@@ -2246,6 +2480,17 @@ function echec(error: unknown, outil: string): McpCallResult {
       isError: true,
       truncated: false,
     };
+  if (avantConnexion(error)) {
+    // Le code système (ECONNREFUSED) dit mieux ce qui s'est passé que celui de nodemailer (ESOCKET).
+    const systeme =
+      codeDe({ code: (error as { originalCode?: unknown }).originalCode }) ??
+      code;
+    return {
+      text: `La messagerie n'a pas pu être jointe${systeme ? ` (${systeme})` : ""} : la connexion n'a pas abouti, et rien n'a été lu, écrit ni envoyé. Un nouvel essai plus tard peut aboutir. Si cela dure, l'exploitant vérifie que MESSAGERIE_IMAP_URL et MESSAGERIE_SMTP_URL désignent un service IMAP et SMTP joignable.`,
+      isError: true,
+      truncated: false,
+    };
+  }
   return {
     text: `La messagerie n'a pas répondu comme prévu${code ? ` (${code})` : ""}.${apres}`,
     isError: true,
@@ -2389,7 +2634,7 @@ export async function callTool(
         return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
       }
       avantSmtp = false;
-      return await sendMail(configuration, acces, args);
+      return await sendMail(configuration, acces, args, personne as string);
     } catch (error) {
       if (error instanceof Arret) throw error;
       // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.

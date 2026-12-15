@@ -311,12 +311,12 @@ const appel = (
 // --- Les outils ---------------------------------------------------------------------------------
 
 describe("la liste des outils", () => {
-  test("huit outils, ceux que l'entrée du catalogue nomme en lecture", async () => {
+  test("dix outils, ceux que l'entrée du catalogue nomme en lecture", async () => {
     const noms = (await listTools()).map((tool) => tool.name).sort();
     expect(noms).toEqual(
       [...(catalogueEntry("donnees-ouvertes")?.readTools ?? [])].sort(),
     );
-    expect(noms.length).toBe(8);
+    expect(noms.length).toBe(10);
   });
 });
 
@@ -923,11 +923,11 @@ describe("l'entrée du catalogue", () => {
     expect(closedEntryRefusal(entry, ouvert)).toBeNull();
   });
 
-  test("ses huit outils sont des lectures ; un autre nom est une écriture", async () => {
+  test("ses dix outils sont des lectures ; un autre nom est une écriture", async () => {
     const entry = catalogueEntry("donnees-ouvertes");
     for (const tool of await listTools())
       expect(classifyTool(entry, tool.name, true)).toBe("read");
-    expect(classifyTool(entry, "call_open_api", true, "read")).toBe("write");
+    expect(classifyTool(entry, "post_to_api", true, "read")).toBe("write");
   });
 });
 

@@ -26,13 +26,28 @@
  * service où le fichier est rangé dit que la personne peut le modifier (`droits-source.ts`). Une
  * consultation seule, ou des droits qu'il ne dit pas, la suspendent, quel que soit le fichier.
  *
+ * LES DROITS ET LES OCTETS VIENNENT DU MÊME FICHIER (#1400). La décision ne reçoit ni des droits ni
+ * des octets à part : elle reçoit une {@link SourceLue}, que seul le connecteur du service fabrique,
+ * en lisant les deux par le même identifiant (`lireSourceFichiers`, `lireSourceGoogleDrive`, ou
+ * {@link sourceMicrosoft365}, qui ne lit rien). Une source qui ne vient pas de là (un objet recopié,
+ * forcé par un `as`) suspend la copie : on ne peut pas présenter les droits d'un fichier avec le
+ * contenu d'un autre. `droits-source.test.ts` vérifie qu'aucun autre module du serveur ne fabrique
+ * de source.
+ *
  * LE MOTIF est une phrase en français, faite de codes revérifiés (`restriction-modification.ts`) :
  * rien du fichier n'y passe, pas même son nom, que le bilan écrit à côté.
  */
-import { type DroitsSource, droitsSourceTexte } from "./droits-source";
+import {
+  DROITS_MICROSOFT_365,
+  type DroitsSource,
+  droitsSourceTexte,
+  type ServiceSource,
+} from "./droits-source";
 import {
   extractOfficeText,
+  isPresentation,
   isSpreadsheet,
+  OFFICE_FORMAT_FEMININE,
   OFFICE_FORMAT_LABEL,
   OFFICE_LIMITS,
   type OfficeExtraction,
@@ -87,9 +102,9 @@ const ORIGINAL =
 const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
   "too-large": `il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo d'un document`,
   "not-office":
-    "ce n'est pas un document Word (.docx), ni un document ou un classeur lisible",
+    "ce n'est pas un document Word (.docx), ni un document, un classeur ou une présentation lisible",
   legacy:
-    "il est dans un ancien format de Word ou d'Excel (.doc, .xls), ou protégé par un mot de passe",
+    "il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), ou protégé par un mot de passe",
   encrypted: "il est protégé par un mot de passe",
   "unzipped-too-large": "une fois décompressé, il est trop volumineux",
   malformed: "il est endommagé ou mal formé",
@@ -101,13 +116,102 @@ const LECTURE_IMPOSSIBLE: Readonly<Record<OfficeRefusal, string>> = {
     "ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture",
 };
 
+/** Le contenu du fichier source, ou ce qui a empêché de le lire. */
+export type ContenuSource =
+  | { ok: true; octets: Uint8Array }
+  | { ok: false; refus: OfficeRefusal };
+
+declare const LUE_PAR_SON_CONNECTEUR: unique symbol;
+
+/**
+ * Un fichier source lu pour une copie modifiée (#1400) : les droits de la personne et le contenu,
+ * lus par le connecteur de son service sur le même fichier. `fichier` est l'identifiant de ce qui a
+ * été lu : pour un raccourci de Google Drive, sa cible.
+ */
+export type SourceLue = {
+  readonly service: ServiceSource;
+  readonly fichier: string;
+  readonly droits: DroitsSource;
+  readonly contenu: ContenuSource;
+  readonly [LUE_PAR_SON_CONNECTEUR]: true;
+};
+
+/**
+ * Les sources fabriquées par {@link sourceLue}, et elles seules, avec ce qui a été lu : une copie
+ * figée des droits et une copie des octets, que personne d'autre ne tient. La décision ne lit que
+ * cette copie : modifier ensuite l'objet rendu (ses octets, ses droits, même en profondeur) ne change
+ * pas ce qui est décidé.
+ */
+const SOURCES_LUES = new WeakMap<
+  object,
+  { droits: DroitsSource; contenu: ContenuSource }
+>();
+
+/** Une copie qui ne partage rien avec l'original : droits figés, octets recopiés. */
+function copieDeLecture(lu: { droits: DroitsSource; contenu: ContenuSource }) {
+  return {
+    droits: Object.freeze({ ...lu.droits }) as DroitsSource,
+    contenu: Object.freeze(
+      lu.contenu.ok
+        ? // `new Uint8Array(…)` recopie : un `Buffer` (ce que rend un téléchargement) partagerait
+          // sa mémoire par `slice()`.
+          { ok: true as const, octets: new Uint8Array(lu.contenu.octets) }
+        : { ok: false as const, refus: lu.contenu.refus },
+    ) as ContenuSource,
+  };
+}
+
+/**
+ * Fabrique une source lue. RÉSERVÉ AUX CONNECTEURS, qui y passent les droits et le contenu qu'ils
+ * viennent de lire sur le même fichier, par le même identifiant (`lasuite-drive.ts`,
+ * `google-drive-rest.ts`). `droits-source.test.ts` refuse tout autre module du serveur qui l'appelle.
+ */
+export function sourceLue(lu: {
+  service: ServiceSource;
+  fichier: string;
+  droits: DroitsSource;
+  contenu: ContenuSource;
+}): SourceLue {
+  const gardee = copieDeLecture(lu);
+  const rendue = copieDeLecture(gardee);
+  const source = Object.freeze({
+    service: lu.service,
+    fichier: lu.fichier,
+    droits: rendue.droits,
+    contenu: rendue.contenu,
+  }) as SourceLue;
+  SOURCES_LUES.set(source, gardee);
+  return source;
+}
+
+/**
+ * Microsoft 365 : aucun champ de Graph ne dit ce qu'une personne peut faire d'un fichier
+ * (`droits-source.ts`). Rien n'est lu, ni droits ni contenu : la copie est suspendue.
+ */
+export function sourceMicrosoft365(fichier: string): SourceLue {
+  return sourceLue({
+    service: "microsoft-365",
+    fichier,
+    droits: DROITS_MICROSOFT_365,
+    contenu: { ok: false, refus: "failed" },
+  });
+}
+
+/** Une source qui n'a pas été fabriquée par son connecteur : ses droits ne disent rien du contenu. */
+const SOURCE_NON_LIEE: DecisionCopieModifiee = Object.freeze({
+  copie: "suspendue",
+  cause: "droits-source-indetermines",
+  motif: `${SUSPENDUE} : les droits sur le fichier source et son contenu n'ont pas été lus ensemble par le connecteur de son service. Rien n'est modifié, et aucun droit n'est élargi.`,
+});
+
 /**
  * La décision, d'après les droits de la personne sur la source (#1381) puis la lecture du fichier par
  * `extractOfficeText`. Pure : les mêmes droits et la même lecture donnent toujours la même décision.
- * `droits` n'a pas de valeur par défaut : un appelant ne peut pas les oublier. Quand les deux
- * suspendent, les droits sur la source se disent d'abord : ils viennent du service, avant le fichier.
+ * Elle n'est pas exportée (#1400) : on n'y arrive que par {@link verifierAvantCopieModifiee}, avec
+ * des droits et une lecture qui viennent du même fichier. Quand les deux suspendent, les droits sur
+ * la source se disent d'abord : ils viennent du service, avant le fichier.
  */
-export function decisionCopieModifiee(
+function decisionCopieModifiee(
   lecture: OfficeExtraction,
   droits: DroitsSource,
 ): DecisionCopieModifiee {
@@ -135,11 +239,16 @@ function decisionRestrictionFichier(
     };
   const { format } = lecture.value;
   if (format !== "docx") {
-    const sorte = isSpreadsheet(format) ? "Ce classeur" : "Ce document";
+    const sorte = isSpreadsheet(format)
+      ? "Ce classeur"
+      : isPresentation(format)
+        ? "Cette présentation"
+        : "Ce document";
+    const article = OFFICE_FORMAT_FEMININE[format] ? "une" : "un";
     return {
       copie: "suspendue",
       cause: "format-non-verifie",
-      motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est un ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu ; sa copie modifiée reste à préparer à la main.`,
+      motif: `${SUSPENDUE} : la restriction de modification n'est vérifiée que pour un document Word (.docx), et ce fichier est ${article} ${OFFICE_FORMAT_LABEL[format]}. ${sorte} peut être lu${OFFICE_FORMAT_FEMININE[format] ? "e" : ""} ; sa copie modifiée reste à préparer à la main.`,
     };
   }
   // Un document Word lu sans restriction (un lecteur injecté, une lecture gardée d'avant #1077) :
@@ -182,22 +291,60 @@ function decisionRestrictionFichier(
 export type VerificationCopieModifiee = {
   decision: DecisionCopieModifiee;
   lecture: OfficeExtraction;
+  /**
+   * Les octets vérifiés (#1400), seulement quand la copie est permise, sinon `null` : une copie
+   * neuve de ce que la source a gardé à sa lecture, celle qui a été lue et décidée. C'est sur eux,
+   * et sur eux seuls, que le lot prépare sa copie, jamais sur `source.contenu`, que l'appelant a pu
+   * réécrire en place après la lecture.
+   */
+  octets: Uint8Array | null;
 };
 
 /**
- * Lit le fichier (le lecteur isolé du serveur, dans la voie de la personne si `reader` la nomme),
- * puis décide, avec les droits de la personne sur la source que le connecteur vient de lire
- * (`lireDroitsSourceFichiers`, `lireDroitsSourceGoogleDrive`, `DROITS_MICROSOFT_365`). À appeler
- * juste avant de préparer chaque copie modifiée, jamais une fois pour un lot entier : une décision ne
- * se garde pas d'un passage à l'autre, et les droits non plus. Les octets ne sont pas modifiés.
+ * Lit le contenu de la source (le lecteur isolé du serveur, dans la voie de la personne si `reader`
+ * la nomme), puis décide avec les droits que son connecteur a lus sur le même fichier
+ * (`lireSourceFichiers`, `lireSourceGoogleDrive`, {@link sourceMicrosoft365}). À appeler juste avant
+ * de préparer chaque copie modifiée, avec une source lue juste avant, jamais une fois pour un lot
+ * entier : une décision ne se garde pas d'un passage à l'autre, et les droits non plus. Les octets ne
+ * sont pas modifiés. Une source qui ne vient pas de son connecteur suspend la copie, sans lecture.
+ * `texteDeRecherche` (#1434) demande au lecteur, dans la même lecture des mêmes octets, le texte de
+ * recherche d'un document Word (`OfficeText.searchText`) : l'inventaire d'un lot y cherche la
+ * mention. Il ne change pas la décision, sauf quand sa relecture fait dépasser le délai ou la mémoire
+ * de la lecture : celle-ci est alors refusée, et la copie suspendue, du côté sûr.
  */
 export async function verifierAvantCopieModifiee(
-  octets: Uint8Array,
-  options: { droits: DroitsSource; extract?: OfficeExtractor; reader?: string },
+  source: SourceLue,
+  options: {
+    extract?: OfficeExtractor;
+    reader?: string;
+    texteDeRecherche?: boolean;
+  } = {},
 ): Promise<VerificationCopieModifiee> {
-  const lecture = await (options.extract ?? extractOfficeText)(
-    octets,
-    options.reader === undefined ? {} : { reader: options.reader },
-  );
-  return { decision: decisionCopieModifiee(lecture, options.droits), lecture };
+  const lu = SOURCES_LUES.get(source);
+  if (lu === undefined)
+    return {
+      decision: SOURCE_NON_LIEE,
+      lecture: { ok: false, reason: "failed" },
+      octets: null,
+    };
+  // La copie gardée à la lecture, jamais l'objet rendu, qu'un appelant a pu modifier.
+  const lecture: OfficeExtraction = lu.contenu.ok
+    ? await (options.extract ?? extractOfficeText)(
+        new Uint8Array(lu.contenu.octets),
+        {
+          ...(options.reader === undefined ? {} : { reader: options.reader }),
+          ...(options.texteDeRecherche === true ? { searchText: true } : {}),
+        },
+      )
+    : { ok: false, reason: lu.contenu.refus };
+  const decision = decisionCopieModifiee(lecture, lu.droits);
+  return {
+    decision,
+    lecture,
+    // Une copie neuve de la copie gardée : rien de ce qu'un lecteur ou un appelant a pu toucher.
+    octets:
+      decision.copie === "permise" && lu.contenu.ok
+        ? new Uint8Array(lu.contenu.octets)
+        : null,
+  };
 }

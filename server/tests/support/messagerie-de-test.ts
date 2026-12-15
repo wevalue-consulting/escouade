@@ -492,6 +492,11 @@ export const BROUILLONS_PIEGES = {
  * `courier` range les dossiers comme Courier-IMAP, sous INBOX : le serveur annonce l'espace personnel
  * « INBOX. » (NAMESPACE, RFC 2342), séparateur « . », et le dossier des brouillons est `INBOX.Drafts`.
  * Le premier niveau de `create_draft` se compte depuis cet espace (#335).
+ *
+ * `envoyes` ajoute un dossier des messages envoyés (#1402), absent par défaut : `Sent`, déclaré
+ * `\Sent`, sauf si `marque` vaut `false` (l'envoi le cherche alors par son nom). `copieParLeServeur`
+ * fait garder au serveur la copie de chaque envoi reçu en SMTP, avant de le confirmer, comme le font
+ * certaines messageries : l'envoi ne doit pas en déposer une seconde.
  */
 export async function demarrerMessagerieDeTest(
   options: {
@@ -504,6 +509,7 @@ export async function demarrerMessagerieDeTest(
     courier?: boolean;
     refusSmtp?: ReadonlySet<string>;
     coupureApresDonnees?: string;
+    envoyes?: { nom?: string; marque?: boolean; copieParLeServeur?: boolean };
   } = {},
 ): Promise<{
   imapPort: number;
@@ -586,6 +592,14 @@ export async function demarrerMessagerieDeTest(
               flags: [],
             })),
           },
+          ...(options.envoyes
+            ? {
+                [enUtf7Imap(options.envoyes.nom ?? "Sent")]:
+                  options.envoyes.marque === false
+                    ? {}
+                    : { "special-use": "\\Sent" },
+              }
+            : {}),
           [enUtf7Imap(DOSSIER_PIEGE.nom)]: {},
           [enUtf7Imap(DOSSIER_HOMONYME.nom)]: {},
           ...Object.fromEntries(
@@ -631,6 +645,20 @@ export async function demarrerMessagerieDeTest(
   };
   await new Promise<void>((resolve) => imap.listen(0, "127.0.0.1", resolve));
 
+  const ouvrir = async () => {
+    const client = new ImapFlow({
+      host: "127.0.0.1",
+      port: imap.address().port,
+      secure: false,
+      doSTARTTLS: false,
+      auth: { user: IDENTIFIANT, pass: MOT_DE_PASSE },
+      logger: false,
+    });
+    client.on("error", () => undefined);
+    await client.connect();
+    return client;
+  };
+
   const recus: EnvoiRecu[] = [];
   let connexions = 0;
   let authentificationsSmtp = 0;
@@ -662,8 +690,26 @@ export async function demarrerMessagerieDeTest(
     onData(stream, session, callback) {
       const morceaux: Buffer[] = [];
       stream.on("data", (morceau: Buffer) => morceaux.push(morceau));
-      stream.on("end", () => {
+      stream.on("end", async () => {
         const from = session.envelope.mailFrom;
+        // Une messagerie qui garde elle-même la copie de ce qu'on lui soumet (#1402).
+        if (options.envoyes?.copieParLeServeur) {
+          try {
+            const client = await ouvrir();
+            try {
+              await client.append(
+                `${espace.prefixe}${options.envoyes.nom ?? "Sent"}`,
+                Buffer.concat(morceaux),
+                ["\\Seen"],
+              );
+            } finally {
+              await client.logout();
+            }
+          } catch (erreur) {
+            // Le test échoue net, au lieu d'attendre le délai de l'envoi.
+            return callback(erreur as Error);
+          }
+        }
         recus.push({
           utilisateur: String(session.user ?? ""),
           de: from ? from.address : "",
@@ -708,19 +754,7 @@ export async function demarrerMessagerieDeTest(
       // Le clair n'est admis que pour un hôte nommé ici, comme le http.
       MCP_ALLOWED_HOSTS: "127.0.0.1",
     }),
-    ouvrir: async () => {
-      const client = new ImapFlow({
-        host: "127.0.0.1",
-        port: imapPort,
-        secure: false,
-        doSTARTTLS: false,
-        auth: { user: IDENTIFIANT, pass: MOT_DE_PASSE },
-        logger: false,
-      });
-      client.on("error", () => undefined);
-      await client.connect();
-      return client;
-    },
+    ouvrir,
     arreter: async () => {
       await new Promise<void>((resolve) => smtp.close(() => resolve()));
       await new Promise<void>((resolve) => imap.close(() => resolve()));

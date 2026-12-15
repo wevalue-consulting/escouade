@@ -27,6 +27,8 @@ const fields = new Set([
   "content",
   "parentTitle",
   "parentAccess",
+  // #1413 : la vérification partielle d'un homonyme, lue avant la carte.
+  "titleCheck",
 ]);
 
 /**

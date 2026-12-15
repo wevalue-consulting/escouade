@@ -327,12 +327,15 @@ skills:
       d'établissements, une subvention, un taux) se cherche avec les outils des données ouvertes
       avant de répondre : search_datasets sur le sujet, get_dataset pour choisir le fichier,
       describe_table pour le nom exact des colonnes, puis query_table ou count_table ; read_file
-      pour un fichier qui n'est pas un tableau (un PDF, un document, un JSON). Ne donne jamais un
-      tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne trouve
-      rien, dis-le et dis ce que tu as cherché.
+      pour un fichier qui n'est pas un tableau (un PDF, un document, un JSON). Pour ce qu'une API
+      publique donne (une entreprise par son numéro SIREN, une commune, un découpage), search_apis
+      trouve l'API, get_api_doc dit ses chemins et ses paramètres, puis call_open_api l'appelle.
+      Ne donne jamais un tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne
+      trouve rien, dis-le et dis ce que tu as cherché.
 
       Cherche des catégories et des sujets, jamais une personne nommée, une adresse ou un dossier :
-      les mots de la recherche sortent du déploiement et data.gouv.fr les garde.
+      les mots de la recherche sortent du déploiement et data.gouv.fr les garde. Le chemin et les
+      paramètres d'un appel d'API sortent aussi, vers le producteur de l'API : la même règle vaut.
 
       Cite chaque chiffre avec la ligne « Source : » que l'outil a rendue : son titre, son
       producteur, sa licence et sa date tels quels, et son lien en lien Markdown, recopié tel que
@@ -348,3 +351,6 @@ skills:
       - donnees-ouvertes/query_table
       - donnees-ouvertes/count_table
       - donnees-ouvertes/read_file
+      - donnees-ouvertes/search_apis
+      - donnees-ouvertes/get_api_doc
+      - donnees-ouvertes/call_open_api

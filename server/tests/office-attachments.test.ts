@@ -13,7 +13,9 @@ import {
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  ODP_MIME,
   ODT_MIME,
+  PPTX_MIME,
 } from "@openbot/shared/attachments";
 import { sniffMimeType } from "../src/channels/attachment-mime";
 import {
@@ -36,7 +38,7 @@ import {
   type OfficeText,
 } from "../src/documents/office-text";
 import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
-import { docx, odt, wp } from "./fixtures/office";
+import { ap, docx, odp, odt, pptx, psp, wp } from "./fixtures/office";
 
 afterEach(() => forgetOfficeTexts());
 
@@ -124,6 +126,32 @@ describe("ce que le modèle reçoit d'un document joint", () => {
       text.startsWith("Document OpenDocument joint « compte-rendu.odt » :\n\n"),
     ).toBe(true);
     expect(text).toContain("Présents : 4.");
+  });
+
+  test("une présentation se dit comme telle, accordée (#1407)", async () => {
+    const text = await resolveOne(randomUUID(), {
+      mimeType: PPTX_MIME,
+      name: "plan.pptx",
+      bytes: Buffer.from(
+        pptx([{ shapes: psp(ap("Plan"), { placeholder: "title" }) }]),
+      ),
+    });
+    const split = text.indexOf("\n\n");
+    expect(text.slice(0, split)).toBe(
+      "Présentation PowerPoint jointe « plan.pptx » :",
+    );
+    const envelope = text.slice(split + 2);
+    expect(isMarkedUntrusted(envelope, "document attachment")).toBe(true);
+    expect(envelope).toContain("## Diapositive 1 sur 1\n\n### Plan");
+    expect(
+      await resolveOne(randomUUID(), {
+        mimeType: ODP_MIME,
+        name: "vide.odp",
+        bytes: Buffer.from(odp("")),
+      }),
+    ).toBe(
+      "Présentation OpenDocument jointe « vide.odp » : elle ne contient aucun texte.",
+    );
   });
 
   test("un document qui essaie de fermer l'enveloppe et de donner des ordres reste dedans", async () => {

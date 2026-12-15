@@ -11,7 +11,7 @@ import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { MICROSOFT_EVENT } from "@openbot/shared/microsoft-event";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   isConsultationInitiator,
   luEnConsultation,
@@ -1162,6 +1162,15 @@ export function callMethods(context: StoreContext) {
       let answeredUpload:
         | { partial: boolean; mayHaveUploaded: boolean }
         | undefined;
+      // #1413 : comme un dépôt, une création Docs déjà répondue ne cherche pas d'homonyme d'elle-même.
+      const creationDocs =
+        access.transport === "lasuite-docs" && toolName === "create_document";
+      let answeredCreation: { partial: boolean } | undefined;
+      // #1416, #1430 : une création validée, que sa reprise vérifie ou exécute, avec ce que sa carte
+      // a montré : le partage du parent, et si la vérification du titre était partielle.
+      let approvedCreation:
+        | { parentAccess: string | null; partial: boolean }
+        | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -1202,8 +1211,59 @@ export function callMethods(context: StoreContext) {
               )
               .limit(1);
           }
+          if (options.approvalGate && creationDocs && call) {
+            [answeredCreation] = await database
+              .select({
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  isNotNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+          }
+          if (
+            options.approvalGate &&
+            creationDocs &&
+            call &&
+            !answeredCreation
+          ) {
+            const [validee] = await database
+              .select({
+                parentAccess: sql<
+                  string | null
+                >`${approvalRequests.action}->'args'->>'parentAccess'`,
+                partial: sql<boolean>`(${approvalRequests.action}->'args'->>'titleCheck') IS NOT NULL`,
+              })
+              .from(approvalRequests)
+              .where(
+                and(
+                  eq(approvalRequests.ownerUserId, input.actorId),
+                  eq(approvalRequests.runId, call.runId),
+                  eq(approvalRequests.toolCallId, call.toolCallId),
+                  inArray(approvalRequests.status, ["approved", "consumed"]),
+                  isNull(approvalRequests.result),
+                ),
+              )
+              .limit(1);
+            if (validee)
+              approvedCreation = {
+                parentAccess:
+                  typeof validee.parentAccess === "string"
+                    ? validee.parentAccess
+                    : null,
+                partial: validee.partial === true,
+              };
+          }
           return {
             ...(answeredUpload ? { answeredUpload } : {}),
+            ...(answeredCreation ? { answeredCreation } : {}),
+            ...(approvedCreation ? { approvedCreation } : {}),
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
             ...(currentService ? { sourceService: currentService } : {}),
@@ -1240,7 +1300,11 @@ export function callMethods(context: StoreContext) {
           payload: {
             ...decided,
             decision: { ...decided.decision, carriedOut: false },
-            refusal: "before_approval_read",
+            // #1439 (revue de la PR 1440) : une création Docs validée, relue à sa reprise, est
+            // refusée après l'accord, pas avant la carte.
+            refusal: approvedCreation
+              ? "after_approval_read"
+              : "before_approval_read",
           },
         });
         throw new PluginRefusedError(shownRead.refusal, null);
@@ -1725,6 +1789,10 @@ export function callMethods(context: StoreContext) {
       if (answeredUpload)
         throw new ApprovalAlreadyAnsweredError(
           "This upload has already been answered. It was not repeated.",
+        );
+      if (answeredCreation)
+        throw new ApprovalAlreadyAnsweredError(
+          "This creation has already been answered. It was not repeated.",
         );
 
       /*

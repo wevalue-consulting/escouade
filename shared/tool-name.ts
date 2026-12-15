@@ -1080,6 +1080,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Read an attached spreadsheet",
     attempted: "Read an attached spreadsheet",
   },
+  // Escouade (#1403) : relire un fichier texte joint, une transcription par exemple (`server/src/channels/texte-joint.ts`).
+  read_attached_text: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
+    attempted: "Read an attached file",
+  },
 
   // Its memory of you.
   recall_personal_memory: {

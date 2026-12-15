@@ -21,7 +21,6 @@ import {
   mintRunAssertion,
   readRunAssertion,
 } from "../src/agents/callback-token";
-import { runModeOf } from "../src/agents/run-mode";
 import {
   CONSULTATION_OWN_READS,
   consultationInitiator,
@@ -31,12 +30,13 @@ import {
 } from "../src/agents/consultation";
 import {
   type Coequipier,
-  echecs,
   type Equipes,
+  echecs,
   messageDeConsultation,
   refus,
 } from "../src/agents/equipe";
 import { refusalSentence } from "../src/agents/provider-refusal";
+import { runModeOf } from "../src/agents/run-mode";
 import {
   createSubagents,
   SUBAGENT_HANDED_BACK,
@@ -360,6 +360,26 @@ describe("ce qui se décide avant de lancer", () => {
     expect(result).toMatchObject({
       colleague: { id: "subventions", name: "Subventions" },
       answer: markUntrusted("Réponse de subventions.", "Subventions's answer"),
+    });
+  });
+
+  // Escouade (#1452) : le nom affiché d'un collègue de la liste vaut son identifiant.
+  test("le collègue nommé par son nom affiché est lancé du premier coup", async () => {
+    const redaction: Coequipier = {
+      ...VEILLE,
+      id: "redaction",
+      name: "Rédaction",
+    };
+    const { subagents, construits } = banc({
+      equipe: equipeFactice({ membres: [SUBVENTIONS, redaction] }),
+    });
+    const result = lu(
+      await execute(subagents.toolForRun(PARENT), appel("Rédaction")),
+    );
+    expect(construits.map((input) => input.agentId)).toEqual(["redaction"]);
+    expect(result).toMatchObject({
+      colleague: { id: "redaction", name: "Rédaction" },
+      answer: markUntrusted("Réponse de redaction.", "Rédaction's answer"),
     });
   });
 

@@ -284,7 +284,8 @@ réponse :
 
 - `call_open_api` : `api` (l'identifiant de l'API dans le catalogue), `path`, `query` (paramètres
   de requête). GET seulement, sans corps ni en-tête fournis par le modèle.
-- L'API doit être `open` dans le catalogue, et son producteur badgé « service public » ou
+- L'API doit être `open` dans le catalogue (ou à clé gratuite, avec la clé de l'exploitant : dernier
+  point), et son producteur badgé « service public » ou
   « collectivité territoriale » (question 4). L'adresse appelée est sa `base_api_url`, relue dans le
   catalogue au moment de l'appel ; le `path` ne peut pas en sortir (pas de `..`, pas d'hôte, pas de
   schéma). L'hôte doit être public : les règles de `customUrlRefusal` valent, et plus qu'elles, qui ne
@@ -297,8 +298,13 @@ réponse :
   référence : l'API, son producteur, l'adresse appelée et l'heure.
 - `get_api_doc` : la documentation OpenAPI de l'API, résumée (chemins, paramètres), pour que le
   collègue IA sache quoi appeler.
-- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) attendent l'issue 5 : une clé par API,
-  posée par l'exploitant dans la configuration, jamais dans la conversation.
+- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) : une clé par API, posée par
+  l'exploitant dans le coffre de l'instance (`DONNEES_OUVERTES_CLE_SIRENE`,
+  `DONNEES_OUVERTES_CLE_METEO_FRANCE`), jamais dans la conversation (question 7). Livrées par #878.
+  La clé ne part que dans l'en-tête que l'API documente, vers l'origine et sous le chemin écrits dans
+  le code pour elle, jamais vers l'adresse qu'une fiche donnerait. Météo-France : ses fiches donnent
+  la page de l'API sur son portail ; l'adresse se lit dans la description OpenAPI que la fiche donne,
+  sur le portail, et n'est retenue que sous l'origine de la clé.
 
 ### 6. Ouvrir, accorder, voir
 
@@ -307,12 +313,12 @@ réponse :
   `.env.souverain.example`, avec une ligne qui dit ce qui sort
   et vers qui ; ouverte sur la première instance (dépôt privé de l'instance). Un seul interrupteur
   ouvre tout le catalogue : décision de Yacine.
-- **L'administrateur** ajoute l'application dans Administration > Applications. La spec propose
+- **L'administrateur** ajoute l'application dans Administration > Applications. La spec proposait
   qu'une source publique sans clé, en lecture seule, soit accordée par le paquet à ses collègues IA
   qui la demandent (Veille et Documentation, puis Subventions et Courrier pour les entreprises et les
   adresses) : ce serait une exception à la règle « le paquet n'accorde aucun outil »
-  (`tenant-package.ts:207-210`). Question 3. Sans elle, l'administrateur accorde les outils à la main,
-  comme pour Grist.
+  (`tenant-package.ts:207-210`). La question 3 a tranché : pas d'exception. L'administrateur accorde
+  les outils à la main, comme pour Grist.
 - **La personne** voit dans la conversation l'appel d'outil comme pour toute application, la
   référence dans la réponse, et la mention « Lu à la source ».
 - **Le registre** garde chaque appel : l'outil, le jeu ou l'API, la ressource, le nombre de lignes
@@ -404,9 +410,18 @@ s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplac
 3. **Le paquet peut-il accorder une source publique en lecture ?** Proposé : oui, pour une source
    sans clé et sans outil d'écriture, ouverte par l'exploitant ; une exception écrite à la règle de
    la spec 05, avec son test.
+   **Tranchée : non.** Le paquet n'accorde aucun outil, sans exception, comme le veut la règle de la
+   spec 05. L'ouverture par l'exploitant et l'accord par un administrateur restent deux gestes
+   distincts : c'est le second qui décide quel collègue IA fait partir des mots de recherche vers
+   data.gouv.fr. Arbitrage de la session de pilotage le 14 décembre 2026
+   ([commentaire sur #1393](https://github.com/wevalue-consulting/escouade/issues/1393#issuecomment-7714904330)), confirmé par Félix le 15 décembre 2026 vers 8 h 35 UTC (QCM de la session de pilotage du Mac).
 4. **Quelles API appeler ?** Proposé : `open` et producteur badgé « service public » ou
    « collectivité territoriale ». Ou toutes les
    `open` ? Ou une liste tenue dans le code (une douzaine d'API utiles) ?
+   **Tranchée : la réponse proposée** (`docs/decisions.md`, D15). Toutes les `open` ouvriraient des
+   hôtes privés lus dans un catalogue que personne ne relit ; une liste dans le code serait à tenir à
+   chaque nouvelle API publique. Arbitrage de la session de pilotage le 14 décembre 2026
+   ([commentaire sur #876](https://github.com/wevalue-consulting/escouade/issues/876#issuecomment-7713722815)), confirmé par Félix le 15 décembre 2026 vers 8 h 35 UTC (QCM de la session de pilotage du Mac). Livrée par #876.
 5. **Les comptes et sommes** quand data.gouv.fr n'a pas activé les agrégations : calculés par
    Escouade jusqu'à 5 000 lignes (proposé), ou refusés ?
 6. **L'ordre avec la spec 25.** La variable `OPENBOT_PUBLIC_SOURCES` et la mention « Lu à la
@@ -414,6 +429,10 @@ s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplac
    specs qui la livre.
 7. **Les clés gratuites** (Sirene, Météo-France) : une variable par API, ou une liste
    `DONNEES_OUVERTES_CLES` ? À trancher dans l'issue 5.
+   **Tranchée : une variable par API** (`docs/decisions.md`, D16 ; par exemple
+   `DONNEES_OUVERTES_CLE_SIRENE`), chacune dans le coffre de l'instance. Chaque clé se pose, se fait tourner et se retire seule ; une API sans sa
+   variable reste fermée ; une liste unique mêlerait plusieurs secrets dans une même valeur. Arbitrage
+   de la session de pilotage le 14 décembre 2026 ([commentaire sur #878](https://github.com/wevalue-consulting/escouade/issues/878#issuecomment-7714907596)), confirmé par Félix le 15 décembre 2026 vers 8 h 35 UTC (QCM de la session de pilotage du Mac).
 8. **L'application, ou l'entrée du §7 complétée ?** Une fois l'entrée du §7 en service, l'issue 1
    mesure ce qui manque (la mention, les bornes, la qualité des réponses) et choisit : l'application
    entière du §1, ou une application réduite à la partie structurée et aux appels d'API, à côté du
@@ -458,11 +477,12 @@ Dans l'ordre de valeur, la première d'abord :
 2. **Données ouvertes : la compétence et le paquet** : `cite-open-data`, les consignes de Veille et
    de Documentation, et l'accord du paquet si la question 3 le permet. Palier B, v1. Après l'issue 1.
 3. **Données ouvertes, partie 2 : appeler les API ouvertes de l'État** (§5). Zone sensible. Palier
-   B, v1. Après l'issue 1 ; attend la question 4.
+   B, v1. Après l'issue 1 ; attend la question 4. Faite : #876 (question 4 tranchée, D15).
 4. **Données ouvertes : les fichiers hors tableau** (PDF, JSON, ZIP hébergés par data.gouv.fr), lus
    comme une pièce jointe, avec les mêmes bornes. Palier C.
 5. **Données ouvertes : les API à clé gratuite** (Sirene de l'INSEE, Météo-France), clé de
-   l'exploitant. Palier C. Attend : la question 7, et la clé (geste de l'exploitant).
+   l'exploitant. Palier C. Question 7 tranchée : une variable par API. Faite : #878, sur réponses
+   simulées ; l'essai réel attend la clé (geste de l'exploitant).
 6. **Retirer l'entrée du serveur MCP officiel**, si la question 8 choisit l'application entière,
    quand l'issue 1 est déployée. Palier C. Faite : #879.
 

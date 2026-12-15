@@ -943,7 +943,8 @@ const CATALOGUE = {
   ),
 
   // Escouade (#571) : les refus d'un document Word ou OpenDocument joint, une raison de
-  // `OfficeRefusal` chacun (`server/src/documents/office-text.ts`).
+  // `OfficeRefusal` chacun (`server/src/documents/office-text.ts`). Un classeur et une présentation
+  // (#1407) passent par les mêmes refus.
   "attachment.office_too_large": pdf<{ name: string; limitBytes: number }>(
     (file, p) =>
       `${file} dépasse la limite de ${mo(p.limitBytes)} pour un document. Retirez-en les images, ou enregistrez-le en PDF, puis joignez-le à nouveau.`,
@@ -953,16 +954,16 @@ const CATALOGUE = {
   ),
   "attachment.office_not_office": pdf(
     (file) =>
-      `${file} n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible. Ouvrez-le et enregistrez-le dans l'un de ces formats, puis joignez-le à nouveau.`,
+      `${file} n'est pas un document Word (.docx), un classeur Excel (.xlsx), une présentation PowerPoint (.pptx) ni un document, un classeur ou une présentation OpenDocument (.odt, .ods, .odp) lisible. Ouvrez-le et enregistrez-le dans l'un de ces formats, puis joignez-le à nouveau.`,
     (file) =>
-      `${file} isn't a readable Word document (.docx), Excel workbook (.xlsx), or OpenDocument document or spreadsheet (.odt, .ods). Open it and save it in one of these formats, then attach it again.`,
+      `${file} isn't a readable Word document (.docx), Excel workbook (.xlsx), PowerPoint presentation (.pptx), or OpenDocument document, spreadsheet or presentation (.odt, .ods, .odp). Open it and save it in one of these formats, then attach it again.`,
     NAME,
   ),
   "attachment.office_legacy": pdf(
     (file) =>
-      `${file} est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Ouvrez-le et enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods), sans mot de passe, puis joignez-le à nouveau.`,
+      `${file} est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), qui n'est pas lu, ou bien il est protégé par un mot de passe. Ouvrez-le et enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods, une présentation en .pptx ou en .odp), sans mot de passe, puis joignez-le à nouveau.`,
     (file) =>
-      `${file} is in an old Word or Excel format (.doc, .xls), which isn't read, or it is protected by a password. Open it and save it as .docx or .odt (a workbook as .xlsx or .ods), without a password, then attach it again.`,
+      `${file} is in an old Word or Excel format (.doc, .xls) or an old PowerPoint format (.ppt), which isn't read, or it is protected by a password. Open it and save it as .docx or .odt (a workbook as .xlsx or .ods, a presentation as .pptx or .odp), without a password, then attach it again.`,
     NAME,
   ),
   "attachment.office_encrypted": pdf(

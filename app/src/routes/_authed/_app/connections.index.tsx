@@ -19,7 +19,13 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { RowMark } from "@/components/layout/row-mark";
-import { DocsFirstConnection } from "@/components/plugins/docs-first-connection";
+import {
+  OpenSuiteLink,
+  type SuiteApp,
+  SuiteFirstConnection,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
 import { providerIcon } from "@/components/settings/linked-accounts";
 import {
@@ -334,6 +340,41 @@ export function otherAccountNoticeFor(
   return keyedLookup(OTHER_ACCOUNT_NOTICES, outcome)?.() ?? null;
 }
 
+/**
+ * Escouade (#1415, #1431) : le retour d'un consentement que le fournisseur a refusé parce qu'il ne
+ * connaît pas encore la personne (Docs ou Fichiers, avant sa première visite ; `firstVisitUrlFor`
+ * côté serveur). Comme {@link OTHER_ACCOUNT_NOTICES} : une liste fermée de codes, lue par
+ * `keyedLookup` ; un code inconnu ne dessine rien.
+ */
+const FIRST_VISIT_APPS: ReadonlyMap<string, FirstVisitApp> = new Map([
+  ["first-visit-lasuite-docs", "lasuite-docs"],
+  ["first-visit-lasuite-drive", "lasuite-drive"],
+]);
+
+/** Les applications dont le retour sait dire qu'elles ne connaissent pas encore la personne. */
+type FirstVisitApp = SuiteApp;
+
+/** L'application à ouvrir une première fois, pour un code que le retour a envoyé, ou null. */
+export function firstVisitAppFor(
+  outcome: string | undefined,
+): FirstVisitApp | null {
+  if (!outcome) return null;
+  return keyedLookup(FIRST_VISIT_APPS, outcome) ?? null;
+}
+
+/** La phrase du retour de Docs ou de Fichiers, écrite au moment où la page la dessine. */
+export function firstVisitNotice(app: FirstVisitApp): string {
+  return app === "lasuite-docs"
+    ? t(
+        `Docs n'a pas reconnu votre compte : rien n'a été enregistré. Si vous n'avez jamais utilisé Docs, ouvrez-le une fois avec votre compte de travail, puis revenez dans ${PRODUCT} et connectez de nouveau Docs. Si le message revient, prévenez l'administrateur.`,
+        `Docs didn't recognize your account, so nothing was saved. If you haven't used Docs before, open it once with your work account, then return to ${PRODUCT} and connect Docs again. If this keeps happening, ask an admin.`,
+      )
+    : t(
+        `Fichiers n'a pas reconnu votre compte : rien n'a été enregistré. Si vous n'avez jamais utilisé Fichiers, ouvrez-le une fois avec votre compte de travail, puis revenez dans ${PRODUCT} et connectez de nouveau Fichiers. Si le message revient, prévenez l'administrateur.`,
+        `Drive didn't recognize your account, so nothing was saved. If you haven't used Drive before, open it once with your work account, then return to ${PRODUCT} and connect Drive again. If this keeps happening, ask an admin.`,
+      );
+}
+
 /** The same marks the admin connector list uses: these are the same vendors seen from your side. */
 const MARKS: ReadonlyMap<
   string,
@@ -475,6 +516,10 @@ function RouteComponent() {
     paths.edition,
   );
   const otherAccountNotice = otherAccountNoticeFor(arrival.outcome);
+  const firstVisitApp = firstVisitAppFor(arrival.outcome);
+  const firstVisitEntry = plugins.data?.catalogue.find(
+    (item) => item.key === firstVisitApp,
+  );
   /*
    * Apps that need a key or an OAuth client typed first stay out of the personal grid until asked
    * for, or searched for by name. See `personalConnectionRows`.
@@ -557,6 +602,23 @@ function RouteComponent() {
       {otherAccountNotice ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {otherAccountNotice}
+        </p>
+      ) : null}
+      {/*
+       * Escouade (#1415) : le fournisseur ne connaît pas encore la personne. Le lien mène à
+       * l'instance de la configuration, que le catalogue rend ; sans elle, la phrase seule.
+       */}
+      {firstVisitApp ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {firstVisitNotice(firstVisitApp)}{" "}
+          <OpenSuiteLink
+            app={firstVisitApp}
+            origin={
+              firstVisitEntry
+                ? suiteOrigin(firstVisitApp, firstVisitEntry)
+                : undefined
+            }
+          />
         </p>
       ) : null}
       {notice ? (
@@ -818,16 +880,16 @@ function ConnectionItem({
       </ItemActions>
     </Item>
   );
-  // Le lien vers Docs reste hors de la tuile cliquable.
-  if (
-    row.state === "available" &&
-    row.mark.kind === "catalogue" &&
-    row.key === "lasuite-docs"
-  )
+  // Le lien vers Docs ou Fichiers reste hors de la tuile cliquable.
+  const suite =
+    row.state === "available" && row.mark.kind === "catalogue"
+      ? suiteFirstVisit(row.key)
+      : null;
+  if (suite)
     return (
       <div className="flex min-w-0 flex-col gap-2">
         {tile}
-        <DocsFirstConnection origin={row.docsOrigin} />
+        <SuiteFirstConnection app={suite} origin={suiteOrigin(suite, row)} />
       </div>
     );
   return tile;

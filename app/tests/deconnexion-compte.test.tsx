@@ -87,6 +87,15 @@ const CATALOGUE = [
     ...entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
     docsOrigin: "https://docs.ministere.test",
   },
+  {
+    ...entry(
+      "lasuite-drive",
+      "Fichiers",
+      "La Suite numérique",
+      "revoked_session",
+    ),
+    driveOrigin: "https://fichiers.ministere.test",
+  },
 ];
 
 function server(key: string): PluginServer {
@@ -300,6 +309,53 @@ describe("Première connexion à Docs", () => {
     await view.findByRole("button", { name: "Connected" });
     expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
     expect(view.queryByText(/used Docs before/)).toBeNull();
+  });
+});
+
+// #1415 : Fichiers, comme Docs, ne connaît une personne qu'après sa première visite.
+describe("Première connexion à Fichiers", () => {
+  test("la page de Fichiers : lien vers son instance avant de connecter, sans lancer la connexion", async () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      const { view } = draw("lasuite-drive");
+      const link = await view.findByRole("link", { name: /Ouvrir Fichiers/ });
+      expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toContain("noreferrer");
+      expect(
+        view.getByText(/Si vous n'avez jamais utilisé Fichiers/).textContent,
+      ).toContain(`compte de travail, puis revenez dans ${PRODUCT}`);
+      expect(view.queryByRole("link", { name: /Ouvrir Docs/ })).toBeNull();
+      expect(view.getByRole("button", { name: "Connecter" })).toBeTruthy();
+      expect(writes).toEqual([]);
+    } finally {
+      setLocale(before);
+    }
+  });
+
+  test("la consigne disparaît une fois Fichiers connecté", async () => {
+    connected = ["lasuite-drive"];
+    const { view } = draw("lasuite-drive");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+    expect(view.queryByText(/used Drive before/)).toBeNull();
+  });
+
+  test("la page d'administration de Fichiers donne la même aide, au même endroit", async () => {
+    const { view } = drawAdmin("lasuite-drive");
+    const link = await view.findByRole("link", { name: /Open Drive/ });
+    expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+    expect(view.getByText(/If you haven't used Drive before/)).toBeTruthy();
+    expect(writes).toEqual([]);
+  });
+
+  test("une fois Fichiers connecté, la page d'administration ne la donne plus", async () => {
+    connected = ["lasuite-drive"];
+    const { view } = drawAdmin("lasuite-drive");
+    await view.findByRole("button", { name: "Disconnect" });
+    expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+    expect(view.queryByText(/used Drive before/)).toBeNull();
   });
 });
 

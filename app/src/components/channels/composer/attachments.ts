@@ -181,6 +181,9 @@ export const FILE_PICKER_ACCEPT = [
   // Escouade (#571, tableur) : les classeurs Excel et OpenDocument, chaque valeur avec sa cellule.
   ".xlsx",
   ".ods",
+  // Escouade (#1407) : les présentations PowerPoint et OpenDocument, diapositive par diapositive.
+  ".pptx",
+  ".odp",
   ".png",
   ".jpg",
   ".jpeg",

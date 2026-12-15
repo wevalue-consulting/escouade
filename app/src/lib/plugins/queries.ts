@@ -193,6 +193,8 @@ export type DisconnectRevocation =
 export type CatalogueItem = {
   /** Origine de navigation de Docs, si configurée. */
   docsOrigin?: string;
+  /** #1415 : origine de navigation de Fichiers, si configurée. */
+  driveOrigin?: string;
   key: string;
   title: string;
   vendor: string;
