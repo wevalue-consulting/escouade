@@ -2326,22 +2326,20 @@ test("#1416, une création Docs non faite parce que le partage du parent a chang
   const refus = notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
   // La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée (`failedCall`).
   const view = draw(
-    <>
-      {[
-        refus,
-        JSON.stringify(refus),
-        `Refused. ${refus}`,
-        // #1439 : changé entre la revérification et l'exécution, le motif arrive seul.
-        PARTAGE_PARENT_CHANGE,
-        `Refused. ${PARTAGE_PARENT_CHANGE}`,
-      ].map((result) => (
-        <ServerToolLine
-          key={result}
-          name="mcp__lasuite-docs__create_document"
-          result={result}
-        />
-      ))}
-    </>,
+    [
+      refus,
+      JSON.stringify(refus),
+      `Refused. ${refus}`,
+      // #1439 : changé entre la revérification et l'exécution, le motif arrive seul.
+      PARTAGE_PARENT_CHANGE,
+      `Refused. ${PARTAGE_PARENT_CHANGE}`,
+    ].map((result) => (
+      <ServerToolLine
+        key={result}
+        name="mcp__lasuite-docs__create_document"
+        result={result}
+      />
+    )),
   );
   const lignes = view.getAllByText("Document non créé");
   expect(lignes).toHaveLength(5);
@@ -2429,4 +2427,38 @@ test("#1439, un échec de connecteur qui n'est pas exactement la phrase du serve
   );
   expect(view.queryByText("Création à vérifier")).toBeNull();
   expect(view.queryByText("Document non créé")).toBeNull();
+});
+
+test("#1439, un échec de la création Docs garde son libellé, rendu tel quel, rejoué ou dans l'enveloppe", async () => {
+  const name = "mcp__lasuite-docs__create_document";
+  const user = userEvent.setup({ document });
+  for (const [motif, etiquette, mots] of [
+    [
+      CREATION_SANS_CONTENU,
+      "Document non créé",
+      "Cette instance de Docs n'accepte pas de contenu",
+    ],
+    [
+      CREATION_SANS_IDENTIFIANT,
+      "Création à vérifier",
+      "il a peut-être été créé",
+    ],
+  ] as const) {
+    // La reprise rend l'échec tel quel ; rejouée, l'étape le rend marqué (`failedCall`).
+    const view = draw(
+      [motif, `Refused. ${motif}`, erreurDeConnecteur(motif)].map((result) => (
+        <ServerToolLine key={result} name={name} result={result} />
+      )),
+    );
+    const ici = within(view.container);
+    const lignes = ici.getAllByText(etiquette);
+    expect(lignes).toHaveLength(3);
+    expect(ici.queryByText("Bloqué : Créer un document")).toBeNull();
+    for (const ligne of lignes) {
+      await user.click(ligne);
+      const texte = ligne.closest("details")?.textContent ?? "";
+      expect(texte).toContain(mots);
+      expect(texte).not.toMatch(ANGLAIS_1439);
+    }
+  }
 });

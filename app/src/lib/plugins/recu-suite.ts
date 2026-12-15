@@ -94,8 +94,19 @@ export function creationDansFil(name: string, answer: string | undefined) {
       label: t("Document non créé", "Document not created"),
       detail: outcomeForPerson(refus),
     };
-  const echec = motifDuConnecteur(answer, (motif) =>
-    [CREATION_SANS_CONTENU, CREATION_SANS_IDENTIFIANT].includes(motif),
+  /*
+   * #1439 (revue de la PR 1445) : la reprise rend l'échec tel quel ; rejouée, l'étape le rend marqué
+   * comme un refus (`failedCall`). Sans cette forme, la ligne dirait « Bloqué », alors qu'une
+   * création sans identifiant a peut-être abouti.
+   */
+  const echecs: readonly string[] = [
+    CREATION_SANS_CONTENU,
+    CREATION_SANS_IDENTIFIANT,
+  ];
+  const marque = `${REFUSAL_MARKER} `;
+  const echec = motifDuConnecteur(
+    answer.startsWith(marque) ? answer.slice(marque.length) : answer,
+    (motif) => echecs.includes(motif),
   );
   if (echec === undefined) return;
   return {

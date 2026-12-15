@@ -524,8 +524,8 @@ const NON_MONTRE_POUR_PERSONNE: ReadonlyArray<
   [
     CONTENU_NON_MONTRE,
     {
-      en: "Under a parent document, the card must show all of the content, uncut and unmasked: everyone who can open the parent reads it at once. This content did not allow it (too long, or with hidden characters). Nothing was asked or created. Tell the Bot whether to choose another place, shorten or split the text.",
-      fr: "Sous un document parent, la carte doit montrer tout le contenu, sans coupure ni masque : toutes les personnes qui ouvrent le parent le liront aussitôt. Ce contenu ne le permettait pas (trop long, ou avec des caractères cachés). Rien n'a été demandé ni créé. Dites au collègue IA s'il faut choisir un autre emplacement, raccourcir ou découper le texte.",
+      en: "Under a parent document, the card must show all of the content, uncut and unmasked: everyone who can open the parent reads it at once. This content did not allow it (too long, with hidden characters, or with a value that looks like a password, a key or a token). Nothing was asked or created. Tell the Bot whether to choose another place, shorten or split the text.",
+      fr: "Sous un document parent, la carte doit montrer tout le contenu, sans coupure ni masque : toutes les personnes qui ouvrent le parent le liront aussitôt. Ce contenu ne le permettait pas (trop long, avec des caractères cachés, ou avec une valeur qui ressemble à un mot de passe, une clé ou un jeton). Rien n'a été demandé ni créé. Dites au collègue IA s'il faut choisir un autre emplacement, raccourcir ou découper le texte.",
     },
   ],
   [

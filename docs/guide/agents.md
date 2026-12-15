@@ -3135,8 +3135,8 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   Docs ou dans Fichiers si elle existe avant de la redemander.
 - **Bloqué : Créer un document** dit pourquoi rien n'a été demandé ni créé : un document parent
   introuvable, illisible avec votre compte, ou sous lequel vous ne pouvez pas créer, ou un contenu
-  que la carte ne pourrait pas montrer en entier sous ce parent (trop long, ou avec des caractères
-  cachés) (#1439). **Bloqué : Déposer un fichier** dit de même qu'un dépôt dans un dossier ne
+  que la carte ne pourrait pas montrer en entier sous ce parent (#1439) : trop long, avec des
+  caractères cachés, ou avec une valeur qui ressemble à un mot de passe, une clé ou un jeton. **Bloqué : Déposer un fichier** dit de même qu'un dépôt dans un dossier ne
   tiendrait pas en entier sur la carte. Dites au collègue IA comment procéder.
 - **Document non créé** dit aussi que votre instance de Docs refuse un contenu à la création
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a

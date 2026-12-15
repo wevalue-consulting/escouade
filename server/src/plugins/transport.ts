@@ -214,7 +214,8 @@ export type VendorTransport = {
    * d'un dépôt (`lasuite-drive.ts`).
    *
    * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
-   * Le refus est consigné au registre en `before_approval_read`. Escouade (#379) : elle porte
+   * Le refus est consigné au registre en `before_approval_read` ; #1439 : pour une création Docs
+   * validée, relue à sa reprise, en `after_approval_read`. Escouade (#379) : elle porte
    * l'arrêt du tour (`signal`), qui coupe cette lecture ; l'appel arrêté est alors refusé, sans
    * carte.
    */

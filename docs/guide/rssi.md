@@ -1294,7 +1294,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   document parent, la carte nomme aussi ce parent par son titre et dit qui le
   voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
   recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
-  parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
+  parent illisible est refusé avant la carte (`refusal: before_approval_read`). Relu à la reprise
+  d'un accord (partage du parent changé, document de même titre apparu), le refus tombe après
+  l'accord et se consigne en `refusal: after_approval_read` (#1439). Sous un document
   parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
   masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
