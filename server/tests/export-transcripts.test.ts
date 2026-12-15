@@ -15,7 +15,11 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   SRT_MIME,
 } from "@openbot/shared/attachments";
-import { estExportTranscripts } from "@openbot/shared/export-transcripts";
+import {
+  DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  debutEstExportTranscripts,
+  estExportTranscripts,
+} from "@openbot/shared/export-transcripts";
 import {
   newInlineBudget,
   resolveAttachmentParts,
@@ -431,5 +435,74 @@ describe("le premier brouillon reconnaît l'export rangé par ses octets (#1504)
         "**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
       ),
     ).toBe(false);
+  });
+});
+
+describe("la route signale un export par son seul début (#1514)", () => {
+  const octets = (texte: string) => new TextEncoder().encode(texte);
+  const N = DEBUT_EXPORT_TRANSCRIPTS_OCTETS;
+  const debut = (texte: string) => {
+    const tout = octets(texte);
+    return debutEstExportTranscripts(tout.subarray(0, N), tout.length <= N);
+  };
+  const exportComite = exportMarkdown("Comité", COMITE);
+  const exportLong = exportMarkdown(TITRE_LONG, COMITE_LONG);
+
+  test("un fichier entier suit exactement la règle du texte entier", () => {
+    for (const texte of [
+      exportComite,
+      exportMarkdown("Transcript", COMITE.slice(0, 1)),
+      "# Notes\n\nLe vote est reporté.",
+      "# Programme\n\n**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
+      "**00:05 · Participant 1** Seul passage.",
+      "",
+    ]) {
+      expect(octets(texte).length).toBeLessThanOrEqual(N);
+      expect(debut(texte)).toBe(estExportTranscripts(texte));
+    }
+  });
+
+  test("un export plus long que le début lu est signalé, un texte ordinaire aussi long ne l'est pas", () => {
+    expect(octets(exportLong).length).toBeGreaterThan(N);
+    expect(debut(exportLong)).toBe(true);
+    const notes = `# Notes\n\n${"Le vote est reporté à septembre. ".repeat(2000)}`;
+    expect(octets(notes).length).toBeGreaterThan(N);
+    expect(debut(notes)).toBe(false);
+  });
+
+  test("le dernier bloc, coupé, ne compte pas : un tour qui n'en est pas un ne devient pas un tour", () => {
+    // Le second bloc n'est pas un tour (`**…**` collé au texte) ; coupé juste après `**`, il en aurait
+    // la forme. Le fichier entier n'est pas un export, son début ne doit pas l'être non plus.
+    const premier = "**00:05 · Participant 1** Bonjour.";
+    const marque = "**01:27 · Participant 2**";
+    const texte = `${premier}\n\n${marque}${"x".repeat(N)}`;
+    expect(estExportTranscripts(texte)).toBe(false);
+    const coupe = octets(`${premier}\n\n${marque}`).length;
+    expect(
+      debutEstExportTranscripts(octets(texte).subarray(0, coupe), false),
+    ).toBe(false);
+    // Le même début, donné comme fichier entier, serait un export : c'est bien la coupe qui décide.
+    expect(
+      debutEstExportTranscripts(octets(texte).subarray(0, coupe), true),
+    ).toBe(true);
+  });
+
+  test("un caractère coupé à la fin du début est mis de côté, un octet invalide donne non", () => {
+    const accentue = `${exportComite}\n\nÉ`;
+    const tout = octets(accentue);
+    // Coupé au milieu du É, sur deux octets.
+    expect(debutEstExportTranscripts(tout.subarray(0, -1), false)).toBe(true);
+    const invalide = new Uint8Array([...octets(exportComite), 0xff]);
+    expect(debutEstExportTranscripts(invalide, true)).toBe(false);
+  });
+
+  test("la marque d'ordre des octets en tête est retirée, comme dans le navigateur", () => {
+    const avecMarque = new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...octets(exportComite),
+    ]);
+    expect(debutEstExportTranscripts(avecMarque, true)).toBe(true);
   });
 });

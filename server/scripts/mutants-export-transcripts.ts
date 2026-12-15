@@ -91,6 +91,14 @@ const MUTANTS: Mutant[] = [
     to: "${TRANSCRIPTS_TIMESTAMPS} Cite it exactly as written, with the passage number. ${TRANSCRIPTS_SPEAKERS}",
     suites: [UNITE],
   },
+  {
+    name: "#1514 : le dernier bloc, coupé, du début d'un fichier long compte pour décider l'en-tête de l'export",
+    group: "début",
+    file: PARTAGE,
+    from: "  return passagesTranscripts(blocsMarkdown(texte).slice(0, -1)) !== null;\n",
+    to: "  return passagesTranscripts(blocsMarkdown(texte)) !== null;\n",
+    suites: [UNITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([TOUR]) });

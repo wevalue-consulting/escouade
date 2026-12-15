@@ -987,6 +987,8 @@ différer de ceux de la réunion.
     signalement des passages manquants, ni la comparaison depuis une carte de validation ou le
     **Bilan des actions**, qui restent réservés au SRT et au VTT. Un fichier Markdown ordinaire,
     ou un programme de journée aux heures en gras (`**09:00 · Accueil**`), n'est pas un export.
+    Le serveur le reconnaît à ses premières interventions : afficher la conversation ne télécharge
+    pas le fichier.
   - **JSON (`.json`)** est lu comme un texte, sans rien de plus.
 
 Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
@@ -1039,7 +1041,9 @@ indique `00:58.00`. Vérifiez le décalage et le sens des propos dans le fichier
 Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
-Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer.
+Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
+**Copier le passage** et **Voir le contexte** avec le numéro du passage, suivi de son repère
+s'il en a un.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »

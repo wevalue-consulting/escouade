@@ -4,6 +4,12 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
+import {
+  DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  debutEstExportTranscripts,
+  EXPORT_TRANSCRIPTS_HEADER,
+  TYPES_EXPORT_TRANSCRIPTS,
+} from "@openbot/shared/export-transcripts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -25,6 +31,7 @@ import {
 } from "@/components/channels/relire-transcription";
 import {
   citationsDuBrouillon,
+  estExportServi,
   lireTranscription,
   passagesDuFichier,
   rechercherPassages,
@@ -62,12 +69,25 @@ const id = "11b84cec-bd3b-41fd-a506-994a95d73db3";
 const source = { id, type: SRT_MIME } as const;
 const url = attachmentUrl(id);
 let realFetch: typeof fetch;
+/**
+ * La route de la pièce, comme le serveur la sert : #1514, l'en-tête d'un export
+ * de Transcripts est posé par la règle partagée que la route applique, sur le
+ * même début du fichier.
+ */
 function reponse(texte = srt, type: string = SRT_MIME, status = 200) {
+  const octets = new TextEncoder().encode(texte);
+  const exportTranscripts =
+    TYPES_EXPORT_TRANSCRIPTS.has(type) &&
+    debutEstExportTranscripts(
+      octets.subarray(0, DEBUT_EXPORT_TRANSCRIPTS_OCTETS),
+      octets.length <= DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+    );
   return new Response(texte, {
     status,
     headers: {
       "Content-Type": type,
-      "Content-Length": String(new TextEncoder().encode(texte).length),
+      "Content-Length": String(octets.length),
+      ...(exportTranscripts ? { [EXPORT_TRANSCRIPTS_HEADER]: "1" } : {}),
     },
   });
 }
@@ -386,7 +406,7 @@ test("au clavier, copier le seul passage SRT choisi conserve son début et ses l
   try {
     const vue = render(<RechercheTranscription source={source} />);
     const bouton = await vue.findByRole("button", {
-      name: "Copier le passage à 00:00:07,100",
+      name: "Copier le passage 2 à 00:00:07,100",
     });
     expect(ecrire).not.toHaveBeenCalled();
     bouton.focus();
@@ -426,7 +446,7 @@ test("VTT, copier les voix visibles en anglais sans les balises ni les passages 
       <RechercheTranscription source={{ id, type: VTT_MIME }} />,
     );
     const bouton = await vue.findByRole("button", {
-      name: "Copy passage at 00:01:27.000",
+      name: "Copy passage 2 at 00:01:27.000",
     });
     expect(vue.getAllByRole("button", { name: /^Copy passage/ })).toHaveLength(
       2,
@@ -488,7 +508,7 @@ test("après un refus de copie, le passage reste lisible et une nouvelle tentati
   try {
     const vue = render(<RechercheTranscription source={source} />);
     const bouton = await vue.findByRole("button", {
-      name: "Copier le passage à 00:00:11,040",
+      name: "Copier le passage 3 à 00:00:11,040",
     });
     const texte = vue.getByText(/Je préparerai/);
     fireEvent.click(bouton);
@@ -522,10 +542,10 @@ test("deux citations identiques, un refus tardif ne remplace pas le résultat de
       <RechercheTranscription source={{ id, type: VTT_MIME }} />,
     );
     const premier = await vue.findByRole("button", {
-      name: "Copier le passage à 00:04.010",
+      name: "Copier le passage 1 à 00:04.010",
     });
     const second = vue.getByRole("button", {
-      name: "Copier le passage à 00:00:07.000",
+      name: "Copier le passage 2 à 00:00:07.000",
     });
     fireEvent.click(premier);
     expect(vue.queryByText("Copié")).toBeNull();
@@ -1426,12 +1446,32 @@ test("#1504, l'export Markdown donne des passages numérotés, avec repère et i
   expect(passagesDuFichier(programme, "text/markdown").passages).toEqual([]);
 });
 
-test("#1504, seul un texte servi qui est un export ouvre la relecture sur la tuile", async () => {
+// #1514. Un export long : ses premiers tours tiennent dans le début que lit le
+// serveur, la suite le dépasse.
+const exportLong = [
+  exportMd,
+  ...Array.from(
+    { length: 800 },
+    (_, i) =>
+      `**02:${String(i % 60).padStart(2, "0")}:00 · Participant 1**  Point ${i} de l'ordre du jour, sans décision. `,
+  ),
+].join("\n\n");
+const notesLongues = `# Notes\n\n${"Le vote est reporté. ".repeat(4000)}`;
+
+test("#1504, #1514 : seul un texte servi qui est un export ouvre la relecture sur la tuile, sans être téléchargé", async () => {
+  expect(new TextEncoder().encode(exportLong).length).toBeGreaterThan(
+    DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  );
+  expect(new TextEncoder().encode(notesLongues).length).toBeGreaterThan(
+    DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  );
   for (const [contenu, type, relire] of [
     [exportMd, "text/markdown", true],
     [exportMd, "text/plain", true],
+    [exportLong, "text/markdown", true],
     [programme, "text/markdown", false],
     ["# Notes\n\nLe vote est reporté.", "text/markdown", false],
+    [notesLongues, "text/plain", false],
   ] as const) {
     envoyer = () => reponse(contenu, type);
     const client = new QueryClient();
@@ -1451,7 +1491,7 @@ test("#1504, seul un texte servi qui est un export ouvre la relecture sur la tui
       </QueryClientProvider>,
     );
     await waitFor(() =>
-      expect(appels.map((a) => a.init?.method)).toEqual(["HEAD", "GET"]),
+      expect(appels.map((a) => a.init?.method)).toEqual(["HEAD"]),
     );
     if (relire)
       expect(
@@ -1464,6 +1504,8 @@ test("#1504, seul un texte servi qui est un export ouvre la relecture sur la tui
       expect(vue.queryByRole("button", { name: /^Relire/ })).toBeNull();
       expect(vue.getByText("conseil.md")).toBeTruthy();
     }
+    // Le HEAD suffit : aucun GET ne suit, le texte n'est pas téléchargé.
+    expect(appels.map((a) => a.init?.method)).toEqual(["HEAD"]);
     vue.unmount();
     client.clear();
     appels = [];
@@ -1493,7 +1535,7 @@ test("#1504, au clavier : une citation exacte, puis 01:02:03, le contexte et la 
     expect(vue.getByText("[2] 01:27")).toBeTruthy();
     expect(vue.getByText("Participant 2")).toBeTruthy();
     const contexte = vue.getByRole("button", {
-      name: "Voir le contexte à 01:27",
+      name: "Voir le contexte du passage 2 à 01:27",
     });
     contexte.focus();
     await user.keyboard("{Enter}");
@@ -1511,7 +1553,7 @@ test("#1504, au clavier : une citation exacte, puis 01:02:03, le contexte et la 
     expect(vue.getByText("Un passage retrouvé")).toBeTruthy();
     expect(vue.queryByText("[2] 01:27")).toBeNull();
     const copier = vue.getByRole("button", {
-      name: "Copier le passage à 01:02:03",
+      name: "Copier le passage 4 à 01:02:03",
     });
     copier.focus();
     await user.keyboard("{Enter}");
@@ -1525,6 +1567,76 @@ test("#1504, au clavier : une citation exacte, puis 01:02:03, le contexte et la 
   } finally {
     ecrire.mockRestore();
   }
+});
+
+test("#1514, la pièce rangée d'un sujet est reconnue par un HEAD, sans GET, et seulement sur l'en-tête du serveur", async () => {
+  for (const [contenu, type, statut, attendu] of [
+    [exportMd, "text/markdown", 200, true],
+    [exportLong, "text/markdown", 200, true],
+    [programme, "text/markdown", 200, false],
+    [notesLongues, "text/markdown", 200, false],
+    [exportMd, "text/markdown", 404, false],
+    // Le type servi doit être celui de la pièce rangée.
+    [exportMd, "text/plain", 200, false],
+  ] as const) {
+    envoyer = () => reponse(contenu, type, statut);
+    expect(
+      await estExportServi(
+        { id, type: "text/markdown" },
+        new AbortController().signal,
+      ),
+    ).toBe(attendu);
+    expect(appels.map((a) => [a.url, a.init?.method])).toEqual([[url, "HEAD"]]);
+    appels = [];
+  }
+});
+
+test("#1514, les boutons d'un passage sans repère et de deux passages au même repère ont des noms complets et distincts", async () => {
+  envoyer = () =>
+    reponse(
+      [
+        "# Conseil du 12 mars",
+        "**00:05 · Participant 1**  Le vote est reporté. ",
+        "Note ajoutée après la séance : le vote est reporté.",
+        "**00:05 · Participant 2**  Le vote est reporté à septembre. ",
+      ].join("\n\n"),
+      "text/markdown",
+    );
+  const vue = render(
+    <RechercheTranscription source={{ id, type: "text/markdown" }} />,
+  );
+  const user = userEvent.setup({ document });
+  await vue.findByText("3 passages");
+  await user.click(vue.getByLabelText("Citation ou extrait"));
+  await user.keyboard("vote est reporté{Enter}");
+  await vue.findByText(/^3 passages possibles/);
+  const noms = (motif: RegExp) =>
+    vue
+      .getAllByRole("button", { name: motif })
+      .map((bouton) => bouton.getAttribute("aria-label"));
+  expect(noms(/^Copier le passage/)).toEqual([
+    "Copier le passage 1 à 00:05",
+    "Copier le passage 2",
+    "Copier le passage 3 à 00:05",
+  ]);
+  expect(noms(/^Voir le contexte/)).toEqual([
+    "Voir le contexte du passage 1 à 00:05",
+    "Voir le contexte du passage 2",
+    "Voir le contexte du passage 3 à 00:05",
+  ]);
+  fireEvent.click(
+    vue.getByRole("button", { name: "Voir le contexte du passage 2" }),
+  );
+  expect(
+    await vue.findByRole("button", {
+      name: "Masquer le contexte du passage 2",
+    }),
+  ).toBeTruthy();
+  for (const nom of [
+    ...noms(/^Copier le passage/),
+    ...noms(/^(Voir|Masquer) le contexte/),
+  ])
+    expect(nom).not.toMatch(/ à $|à\s*$/);
 });
 
 test("#1504, un autre compte reçoit un refus sans texte, et un texte qui n'est pas un export ne s'affiche pas", async () => {

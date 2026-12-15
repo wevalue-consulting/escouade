@@ -4,7 +4,7 @@
 import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import {
   blocsMarkdown,
-  estExportTranscripts,
+  EXPORT_TRANSCRIPTS_HEADER,
   passagesTranscripts,
   TYPES_EXPORT_TRANSCRIPTS,
 } from "@openbot/shared/export-transcripts";
@@ -135,14 +135,35 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
 }
 
 /**
- * #1504. Le texte servi d'une pièce `text/markdown` ou `text/plain` est-il un
- * export Markdown de Transcripts ? Lu avec les droits du moment, comme la
- * relecture : rien n'est gardé, ni le texte ni la réponse.
+ * #1514. La réponse de la route d'une pièce `text/markdown` ou `text/plain`
+ * dit-elle un export Markdown de Transcripts ? Le serveur pose
+ * {@link EXPORT_TRANSCRIPTS_HEADER} par la règle de
+ * `shared/export-transcripts.ts`, sur le `HEAD` comme sur le `GET`.
+ */
+export function reponseDitExport(source: Source, entetes: Headers) {
+  return (
+    typeExport(source.type) && entetes.get(EXPORT_TRANSCRIPTS_HEADER) === "1"
+  );
+}
+
+/**
+ * #1504, #1514. Le texte servi d'une pièce `text/markdown` ou `text/plain`
+ * est-il un export Markdown de Transcripts ? Un `HEAD`, avec les droits du
+ * moment : le serveur répond par un en-tête, sans que le texte soit téléchargé.
+ * La relecture, elle, relit le texte entier et repasse la règle.
  */
 export async function estExportServi(source: Source, signal: AbortSignal) {
   if (!typeExport(source.type)) return false;
-  const contenu = await lireTranscription(source, signal);
-  return !contenu.erreur && estExportTranscripts(contenu.texte);
+  const reponse = await demanderPiece(source.id, "HEAD", signal);
+  if (reponse?.status !== 200) return false;
+  const piece = sourceDeTranscription(
+    source.id,
+    attachmentUrl(source.id),
+    reponse.headers,
+  );
+  return (
+    piece?.type === source.type && reponseDitExport(piece, reponse.headers)
+  );
 }
 
 type Parole = { voix?: string; texte: string };

@@ -230,8 +230,8 @@ import {
   turnsOf,
 } from "./transcript-turns";
 import {
-  estExportServi,
   referenceLocale,
+  reponseDitExport,
   type Source,
   sourceDeTranscription,
   typeExport,
@@ -1580,9 +1580,8 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
     setProbe(undefined);
 
     let cancelled = false;
-    const lecture = new AbortController();
     void probeDocument(url)
-      .then(async (response) => {
+      .then((response) => {
         if (cancelled) return;
         const gone = response.status === 404;
         if (gone) return setProbe({ url, id, gone });
@@ -1590,10 +1589,11 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
         const source = sourceDeTranscription(id, url, response.headers);
         const type = mediaTypeOf(response.headers.get("Content-Type") ?? "");
         // #1504. Un texte n'ouvre la relecture que si son contenu est un
-        // export Markdown de Transcripts. Le nom ne compte pas.
+        // export Markdown de Transcripts. Le nom ne compte pas. #1514 : le
+        // serveur le dit par un en-tête du même HEAD, sans télécharger le texte.
         if (source && typeExport(source.type)) {
-          if (await estExportServi(source, lecture.signal))
-            if (!cancelled) setProbe({ url, id, gone, source });
+          if (reponseDitExport(source, response.headers))
+            setProbe({ url, id, gone, source });
           return;
         }
         if (source) return setProbe({ url, id, gone, source });
@@ -1609,7 +1609,6 @@ function useDocumentProbe(url: string, id: string, ask: boolean) {
 
     return () => {
       cancelled = true;
-      lecture.abort();
     };
   }, [ask, url, id]);
 

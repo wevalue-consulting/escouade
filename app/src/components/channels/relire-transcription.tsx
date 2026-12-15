@@ -173,6 +173,15 @@ function Paroles({ passage }: { passage: Passage }) {
   );
 }
 
+/**
+ * #1514. Ce qui distingue les boutons d'un passage pour un lecteur d'écran : son
+ * numéro, puis son repère s'il en a un. Deux passages au même repère gardent des
+ * noms distincts, et un passage sans repère ne finit pas sur « à ».
+ */
+function nomDuPassage({ numero, debut }: Passage, a: "à" | "at") {
+  return debut ? `${numero} ${a} ${debut}` : String(numero);
+}
+
 function Intervention({ passage }: { passage: Passage }) {
   return (
     <>
@@ -336,8 +345,8 @@ function Resultats({
                     size="xs"
                     className="px-0"
                     aria-label={t(
-                      `Copier le passage à ${p.debut}`,
-                      `Copy passage at ${p.debut}`,
+                      `Copier le passage ${nomDuPassage(p, "à")}`,
+                      `Copy passage ${nomDuPassage(p, "at")}`,
                     )}
                     onClick={() => copier(p)}
                   >
@@ -359,12 +368,12 @@ function Resultats({
                       aria-label={
                         ouvert === p.numero
                           ? t(
-                              `Masquer le contexte à ${p.debut}`,
-                              `Hide context at ${p.debut}`,
+                              `Masquer le contexte du passage ${nomDuPassage(p, "à")}`,
+                              `Hide context of passage ${nomDuPassage(p, "at")}`,
                             )
                           : t(
-                              `Voir le contexte à ${p.debut}`,
-                              `Show context at ${p.debut}`,
+                              `Voir le contexte du passage ${nomDuPassage(p, "à")}`,
+                              `Show context of passage ${nomDuPassage(p, "at")}`,
                             )
                       }
                       onClick={() => {
