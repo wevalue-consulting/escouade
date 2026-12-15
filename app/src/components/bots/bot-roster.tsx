@@ -40,6 +40,7 @@ import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { colleaguesQueryOptions } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { plural, t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
@@ -61,6 +62,18 @@ export function BotRoster() {
   const agents = useQuery(agentListQueryOptions());
   const hidden = useQuery(agentListQueryOptions(true));
   const attention = useQuery(botAttentionQueryOptions());
+  /*
+   * Escouade (#1055) : l'ordre de la barre de gauche, que la section Épinglés reprend. La page lit ce
+   * que la barre a chargé et tient à jour : elle ne le relit pas en arrivant, et n'ajoute pas son
+   * propre minuteur pendant qu'un collègue IA travaille. Elle ne le charge que si la barre ne l'a pas
+   * encore fait.
+   */
+  const barOrder = useQuery({
+    ...colleaguesQueryOptions(),
+    refetchOnMount: false,
+    refetchInterval: false,
+    select: (rows) => rows.map((row) => row.agentId),
+  });
   const list = useNeedsYou();
   const boardSettled = useNeedsYouBoardSettled();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.agentId, bot]));
@@ -71,7 +84,8 @@ export function BotRoster() {
    * shift of 0.181 on a laptop, over the 0.1 limit. Now the page draws its lists once the board knows
    * whether it has anything; they arrive together, under the title, and nothing moves.
    */
-  if (agents.isPending || !boardSettled) return null;
+  // Escouade (#1055) : et l'ordre de la barre, pour que les épinglés ne changent pas de place.
+  if (agents.isPending || !boardSettled || barOrder.isPending) return null;
   // Only when nothing ever loaded: a failed background refetch keeps the roster it had.
   if (agents.data === undefined) {
     return (
@@ -84,7 +98,11 @@ export function BotRoster() {
     );
   }
   // Every Bot stays in its own section; what it waits on is on the board above, by name.
-  const { pinned, yours, shared } = groupRoster(agents.data);
+  const { pinned, yours, shared } = groupRoster(
+    agents.data,
+    undefined,
+    barOrder.data,
+  );
   const yoursPinned = pinned.some((agent) => agent.mine);
 
   return (

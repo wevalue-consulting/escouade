@@ -2,6 +2,15 @@
 // Copyright (c) 2026 WeValue Consulting
 import { createHash } from "node:crypto";
 import { de } from "@openbot/shared/elision";
+import {
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
+  NOTE_RENOMMAGE,
+  PARENT_ILLISIBLE,
+  PARENT_INVALIDE,
+  PARTAGE_PARENT_CHANGE,
+  SOUS_PARENT_INTERDIT,
+} from "@openbot/shared/lasuite-docs";
 import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
@@ -33,6 +42,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
+import type { AccountOfAnswer } from "./transport";
 
 export { documentIdSegment };
 
@@ -160,7 +170,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_document",
-    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person must approve each creation on a card. At the top level, long content is previewed and only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the card must show the entire content (up to ${MAX_STRING_LENGTH} UTF-16 code units). Anything that looks like a password, key or token blocks this creation. If blocked, stop and ask the person before changing the destination, editing or splitting the text. It cannot change, move, share or delete any document, except to give the document it has just created its title.`,
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person must approve each creation on a card. At the top level, long content is previewed and only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the card must show the entire content (up to ${MAX_STRING_LENGTH} UTF-16 code units). Anything that looks like a password, key or token blocks this creation. If blocked, stop and ask the person before changing the destination, editing or splitting the text. It cannot change, move, share or delete any document, except to give the document it has just created its title. If a creation was cut off or got no answer, the document may already exist under a provisional title ending in .md: look under the parent with list_child_documents, or among the recent documents at the top level, before creating it again.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -189,7 +199,24 @@ const TOOLS: readonly McpTool[] = Object.freeze([
  * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celle d'avant la carte
  * comprise, jamais la création (`write`, voir `docs`) : voir `arret-des-appels.ts`.
  */
-type Connection = { url: string; token?: string; signal?: AbortSignal };
+type Connection = {
+  url: string;
+  token?: string;
+  signal?: AbortSignal;
+  /**
+   * Escouade (#1413) : cet appel de création a déjà une réponse enregistrée. La lecture d'avant la
+   * carte repasse alors par les droits et l'empreinte sans chercher d'homonyme : le document que cet
+   * appel a créé n'est pas un doublon de lui-même. `partial` redit la vérification partielle de la
+   * carte, pour que l'empreinte reste la même.
+   */
+  answeredCreation?: { partial: boolean };
+  /**
+   * Escouade (#1416) : cet appel de création est validé et pas encore répondu (sa reprise le vérifie
+   * ou l'exécute). `parentAccess` est la ligne « qui le voit » que la carte acceptée a montrée, null
+   * à la racine. #1430 : `partial` dit si cette carte annonçait une vérification partielle du titre.
+   */
+  approvedCreation?: { parentAccess: string | null; partial: boolean };
+};
 type Environment = Record<string, string | undefined>;
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
@@ -396,6 +423,22 @@ async function errorDetail(response: Response): Promise<string> {
 }
 
 /**
+ * Escouade (#1417) : où chercher un document dont la création a peut-être abouti, sa réponse perdue.
+ * À la racine, la liste des documents récents le montre. Sous un parent, elle ne voit que le premier
+ * niveau : seule la liste des enfants du parent (`list_child_documents`) le montre.
+ */
+function siCreation(method: "GET" | "POST" | "PATCH", path: string): string {
+  const parent =
+    method === "POST"
+      ? /^\/documents\/([0-9a-f-]{36})\/children\/$/.exec(path)?.[1]
+      : undefined;
+  const ou = parent
+    ? `list the documents under its parent (list_child_documents with documentId ${parent})`
+    : "list the recent documents";
+  return `If this was a creation, ${ou} before trying again: it may have been created.`;
+}
+
+/**
  * Une requête à l'API externe de Docs, avec le jeton de la personne, sur un chemin écrit ici.
  *
  * L'adresse de la connexion doit être celle de la configuration La Suite : une autre, venue d'une
@@ -471,12 +514,16 @@ async function docs(
         : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
+    const said =
+      error instanceof Error && error.name === "TimeoutError"
+        ? "Docs did not answer in time."
+        : `Docs could not be reached${reseauDit(error)}`;
+    // #1417 : une écriture partie sans réponse a pu aboutir ; une lecture, non.
     return {
       ok: false,
-      message:
-        error instanceof Error && error.name === "TimeoutError"
-          ? "Docs did not answer in time."
-          : `Docs could not be reached${reseauDit(error)}`,
+      message: options.write
+        ? `${said}${/[.!?]$/.test(said) ? "" : "."} ${siCreation(method, path)}`
+        : said,
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -502,9 +549,13 @@ async function docs(
       ok: false,
       message: {
         too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
-        timeout:
-          "Docs did not finish its answer in time. If this was a creation, list the recent documents before trying again: it may have been created.",
-        cut: "The connection to Docs was lost while reading its answer. If this was a creation, list the recent documents before trying again: it may have been created.",
+        // #1417, #1430 : seule une écriture a pu créer quelque chose ; une lecture le dit sans plus.
+        timeout: options.write
+          ? `Docs did not finish its answer in time. ${siCreation(method, path)}`
+          : "Docs did not finish its answer in time.",
+        cut: options.write
+          ? `The connection to Docs was lost while reading its answer. ${siCreation(method, path)}`
+          : "The connection to Docs was lost while reading its answer.",
         not_json: "Docs answered with something other than JSON.",
       }[parsed.reason],
     };
@@ -524,15 +575,21 @@ async function docs(
  *
  * Docs connaît une personne quand elle s'y est déjà connectée : son adresse vient alors du
  * fournisseur d'identité. Docs ne crée pas de compte depuis l'API externe : sinon il refuse le jeton,
- * et la connexion est refusée faute de compte connu, ce que ferait de toute façon chaque appel. L'action `get_me` doit rester ouverte dans
- * `EXTERNAL_API` (elle l'est par défaut).
+ * et la connexion est refusée faute de compte connu, ce que ferait de toute façon chaque appel.
+ * L'action `get_me` doit rester ouverte dans `EXTERNAL_API` (elle l'est par défaut).
+ *
+ * Escouade (#1431) : ce refus (401) rend `unknown_to_vendor`, comme pour Fichiers (#1415). Le jeton
+ * vient d'être délivré à la personne par le fournisseur d'identité de Docs ; Docs le refuse quand il
+ * ne connaît pas encore cette personne, qui ne l'a jamais ouvert (`refusalFor` lit le 401 de la même
+ * façon). La personne lit alors d'ouvrir Docs une fois, puis de reconnecter. Le 401 « session du
+ * navigateur » de Fichiers (#355) vient de sa recherche indexée, pas de `users/me/` : Docs n'en a pas.
  */
 export async function accountOf(
   connection: Connection,
   environment: Environment = process.env,
-): Promise<readonly string[] | null> {
+): Promise<AccountOfAnswer> {
   const answer = await docs(connection, environment, "GET", "/users/me/");
-  if (!answer.ok) return null;
+  if (!answer.ok) return answer.status === 401 ? "unknown_to_vendor" : null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }
@@ -598,6 +655,8 @@ export async function lireAccesDocs(
 type ListedDocument = {
   id?: unknown;
   title?: unknown;
+  /** Escouade (#1413) : 1 au premier niveau de Docs. */
+  depth?: unknown;
   updated_at?: unknown;
   numchild?: unknown;
 };
@@ -809,7 +868,98 @@ function renameNote(status: number | undefined, detail = ""): string {
       : status === 403
         ? `Docs refused to rename it (403${said ? `: ${said}` : ""}), so its title in Docs ends in .md. This Docs instance probably does not open renaming to its external API: to name documents created with content without .md, the Docs administrator adds partial_update to the documents actions of EXTERNAL_API`
         : `Docs did not rename it (it answered ${answered}), so its title in Docs ends in .md`;
-  return `Note: the document was created, but ${what}. Docs names a document created with content after its Markdown file. The person can rename it in Docs. Do not create it again: it already exists.`;
+  // #1414 : la conversation reconnaît cette note à son début et à sa fin (`shared/lasuite-docs.ts`).
+  return `${NOTE_RENOMMAGE.debut}${what}${NOTE_RENOMMAGE.fin}`;
+}
+
+/**
+ * Escouade (#1413) : un document de même titre au même endroit arrête la création avant la carte,
+ * comme un homonyme dans un dossier de Fichiers (#1081). Une reprise ou une demande répétée ne crée
+ * donc pas un second compte rendu à côté du premier. Les titres sont comparés tels que Docs les
+ * écrit (`documentTitle`), et un document dont le renommage a échoué garde « .md » (`renameNote`) :
+ * il compte aussi.
+ */
+export function refusDocumentHomonyme(lien: string): string {
+  return `Un document porte déjà ce titre à cet endroit dans Docs : ${lien}. Aucun document créé, et aucun autre ne doit l'être sous un titre voisin sans une demande explicite de la personne. Ouvrez-le pour le compléter, ou demandez un autre titre si un second document est voulu.`;
+}
+
+/** Escouade (#1413) : la carte le dit quand la recherche d'un homonyme n'a pas pu aller au bout. */
+export const VERIFICATION_TITRE_PARTIELLE =
+  "Vérification partielle. Un document du même titre peut déjà exister à cet endroit. Vérifiez dans Docs avant d'autoriser la création.";
+
+/** Docs 6.1.1 pagine par 20, jusqu'à 200 avec `page_size` (`core/api/viewsets.py`, `Pagination`). */
+const HOMONYME_PAGE = 200;
+/** Au-delà, la vérification est dite partielle sur la carte. */
+const HOMONYME_PAGES = 5;
+
+/**
+ * Escouade (#1413) : un titre tel que la comparaison le lit, pour le titre proposé comme pour ceux de
+ * la liste. La même mise en forme que `documentTitle` (une barre devient un tiret, les blancs sont
+ * resserrés), sur une ligne, sans tenir compte de la casse : « Compte rendu » et « compte rendu » sont
+ * le même document pour la personne.
+ */
+function titreCompare(value: string): string {
+  const ligne = surUneLigne(value);
+  return (documentTitle(ligne) ?? ligne.trim()).toLocaleLowerCase("fr");
+}
+
+/**
+ * Escouade (#1413) : le document de même titre parmi ceux que liste `path`, ou `partial` quand la
+ * liste n'a pas pu être lue en entier. Le titre proposé n'est jamais envoyé à Docs en filtre avant
+ * l'accord, comme pour Fichiers : la liste est lue, et comparée ici. À la racine (`racine`), la liste
+ * de Docs garde le plus haut document lisible de chaque arbre, qui peut être une sous-page : seuls
+ * ceux de profondeur 1 comptent (`depth`, `ListDocumentSerializer` de Docs 6.1.1). Un 401 dit que
+ * Docs n'accepte pas la connexion de la personne : la création échouerait aussi, et son message
+ * (première visite comprise) est rendu tel quel.
+ */
+async function homonyme(
+  connection: Connection,
+  environment: Environment,
+  path: string,
+  query: Record<string, string>,
+  titre: string,
+  racine: boolean,
+): Promise<{ id: string | null; partial: boolean } | { refusal: string }> {
+  const cherche = titreCompare(titre);
+  for (let page = 1; page <= HOMONYME_PAGES; page += 1) {
+    const lu = await docs(connection, environment, "GET", path, {
+      query: {
+        ...query,
+        /*
+         * #1430 : à la racine, par date de création et non de modification (le tri par défaut de
+         * Docs) : un document modifié pendant la lecture ne glisse pas d'une page à l'autre. Le plus
+         * récent d'abord : une liste trop longue pour être lue en entier couvre encore les dernières
+         * créations, où un doublon d'une création redemandée se trouve. Sous un parent, Docs 6.1.1
+         * ignore `ordering` (l'action `children` trie par `path`, du plus ancien au plus récent, un
+         * ordre qu'une modification ne change pas) : rien n'est envoyé.
+         */
+        ...(racine ? { ordering: "-created_at" } : {}),
+        page_size: String(HOMONYME_PAGE),
+        page: String(page),
+      },
+    });
+    if (!lu.ok)
+      return lu.status === 401
+        ? { refusal: lu.message }
+        : { id: null, partial: true };
+    for (const document of listedDocuments(lu.body)) {
+      if (racine && typeof document.depth === "number" && document.depth !== 1)
+        continue;
+      if (typeof document.title !== "string") continue;
+      const listed = titreCompare(document.title);
+      if (listed === cherche || listed === `${cherche}.md`) {
+        const id = documentIdSegment(document.id);
+        if (id) return { id, partial: false };
+      }
+    }
+    const next =
+      lu.body !== null && typeof lu.body === "object" && !Array.isArray(lu.body)
+        ? (lu.body as { next?: unknown }).next
+        : null;
+    if (typeof next !== "string" || next === "")
+      return { id: null, partial: false };
+  }
+  return { id: null, partial: true };
 }
 
 /** Les seules clés que `create_document` lit, dans l'ordre où la carte les montre. */
@@ -863,13 +1013,17 @@ export function parentAccessLine(parent: {
  *
  * Refusé avant la carte, pour que la personne ne valide jamais ce que Docs refuserait ensuite : un
  * parent qui ne se lit pas (supprimé, sans accès, identifiant mal formé), ou sous lequel elle ne peut
- * pas créer (`abilities.children_create`). La connexion n'est ouverte que s'il y a un parent à lire.
+ * pas créer (`abilities.children_create`). Refusé aussi quand un document de même titre est déjà là
+ * où celui-ci serait créé (#1413, `sansHomonyme`) : sous le parent, ou à la racine parmi les documents
+ * que la personne a créés. La connexion s'ouvre donc pour toute création au titre valable.
  */
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
   connection: () => Promise<Connection>,
   environment: Environment = process.env,
+  /** #1430 : le délai de toute la lecture d'avant la carte ; un test le raccourcit. */
+  delaiLectureMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
   if (toolName !== "create_document") return null;
   const shown: Record<string, unknown> = {};
@@ -889,23 +1043,36 @@ export async function readBeforeApproval(
     const ecrit = documentTitle(sansEchappementMarkdown(shown.title));
     if (ecrit !== null) shown.title = ecrit;
   }
+  const titre =
+    typeof shown.title === "string" ? documentTitle(shown.title) : null;
   if (
     args.parentId === undefined ||
     args.parentId === null ||
     args.parentId === ""
-  )
-    return { args: shown };
+  ) {
+    if (titre === null) return { args: shown };
+    // Escouade (#1413) : à la racine, parmi les documents de premier niveau que la personne a créés.
+    // La connexion s'ouvre donc aussi à la racine, pour cette seule lecture.
+    const ouverte = await connection();
+    return await sansHomonyme(
+      ouverte,
+      bornee(ouverte, delaiLectureMs),
+      environment,
+      shown,
+      "/documents/",
+      { is_creator_me: "true" },
+      titre,
+    );
+  }
   const parentId = documentIdSegment(args.parentId);
-  if (!parentId)
-    return {
-      refusal:
-        "parentId must be the documentId of an existing document, from a search or a list. Nothing was asked or created.",
-    };
+  if (!parentId) return { refusal: PARENT_INVALIDE };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
   const ouverte = await connection();
+  // #1430 : un seul délai pour toute la lecture d'avant la carte (le parent, puis ses enfants).
+  const lecture = bornee(ouverte, delaiLectureMs);
   const read = await docs(
-    ouverte,
+    lecture,
     environment,
     "GET",
     `/documents/${parentId}/`,
@@ -914,7 +1081,7 @@ export async function readBeforeApproval(
     return { refusal: phraseAppelArrete("Docs") };
   if (!read.ok)
     return {
-      refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list. Ask the person before changing the destination.`,
+      refusal: `${PARENT_ILLISIBLE.debut}${read.message}${PARENT_ILLISIBLE.fin}`,
     };
   const parent = (read.body ?? {}) as {
     title?: unknown;
@@ -923,10 +1090,7 @@ export async function readBeforeApproval(
     abilities?: { children_create?: unknown };
   };
   if (parent.abilities?.children_create === false)
-    return {
-      refusal:
-        "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Ask the person before changing the destination.",
-    };
+    return { refusal: SOUS_PARENT_INTERDIT };
   /*
    * Le titre du parent, écrit par qui l'a créé, sur la carte que la personne valide : sur une ligne et
    * sans caractère invisible (`surUneLigne`, #346 point 2), comme le nom d'un dossier de Fichiers.
@@ -938,6 +1102,83 @@ export async function readBeforeApproval(
       : "") || "(sans titre)";
   shown.parentTitle = title;
   shown.parentAccess = parentAccessLine(parent);
+  /*
+   * Escouade (#1416) : à la reprise, qui peut lire le parent n'est plus ce que la carte acceptée a
+   * montré. L'empreinte changerait aussi, mais la personne ne lirait que « la cible a changé » : elle
+   * lit pourquoi, et quoi faire. Rien n'est créé. Les autres changements gardent le refus générique.
+   */
+  if (
+    typeof ouverte.approvedCreation?.parentAccess === "string" &&
+    ouverte.approvedCreation.parentAccess !== shown.parentAccess
+  )
+    return { refusal: PARTAGE_PARENT_CHANGE };
+  if (titre === null) return { args: shown };
+  return await sansHomonyme(
+    ouverte,
+    lecture,
+    environment,
+    shown,
+    `/documents/${parentId}/children/`,
+    {},
+    titre,
+  );
+}
+
+/**
+ * Escouade (#1430) : la connexion de la lecture d'avant la carte, bornée par un seul délai pour toutes
+ * ses requêtes (le parent, puis jusqu'à cinq pages de liste), comme celle d'un dépôt dans Fichiers.
+ * L'arrêt du tour la coupe aussi. Le délai dépassé pendant la liste rend la vérification partielle.
+ */
+function bornee(ouverte: Connection, delaiMs: number): Connection {
+  return { ...ouverte, signal: delaiOuArret(delaiMs, ouverte.signal) };
+}
+
+/**
+ * Escouade (#1413) : la carte, sauf si un document de même titre est déjà là où celui-ci serait créé.
+ * Une liste qui n'a pas pu être lue en entier n'arrête rien : la carte le dit (`titleCheck`). Une
+ * réponse déjà enregistrée pour cet appel ne cherche pas d'homonyme (`answeredCreation`).
+ *
+ * #1430 : à la reprise d'un accord (`approvedCreation`), la ligne `titleCheck` suit celle de la carte
+ * acceptée, quelle que soit la lecture d'alors : une liste lue en partie à la carte puis en entier à
+ * la reprise, ou l'inverse, ne change pas l'empreinte, et l'accord donné n'est pas refusé. Un homonyme
+ * trouvé, créé entre-temps, refuse toujours.
+ */
+async function sansHomonyme(
+  ouverte: Connection,
+  lecture: Connection,
+  environment: Environment,
+  shown: Record<string, unknown>,
+  path: string,
+  query: Record<string, string>,
+  titre: string,
+): Promise<{ args: Record<string, unknown> } | { refusal: string }> {
+  if (ouverte.answeredCreation) {
+    if (ouverte.answeredCreation.partial)
+      shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
+    return { args: shown };
+  }
+  const trouve = await homonyme(
+    lecture,
+    environment,
+    path,
+    query,
+    titre,
+    path === "/documents/",
+  );
+  if (ouverte.signal?.aborted) return { refusal: phraseAppelArrete("Docs") };
+  if ("refusal" in trouve) return trouve;
+  if (trouve.id) {
+    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+    return {
+      refusal: refusDocumentHomonyme(
+        origin ? documentLink(origin, trouve.id) : `documentId ${trouve.id}`,
+      ),
+    };
+  }
+  const partielle = ouverte.approvedCreation
+    ? ouverte.approvedCreation.partial
+    : trouve.partial;
+  if (partielle) shown.titleCheck = VERIFICATION_TITRE_PARTIELLE;
   return { args: shown };
 }
 
@@ -1167,15 +1408,13 @@ async function appeler(
     });
     if (!result.ok) {
       if (result.message.includes("file upload is not allowed")) {
-        return failure(
-          "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.",
-        );
+        return failure(CREATION_SANS_CONTENU);
       }
       return failure(result.message);
     }
     const created = result.body as { id?: unknown; title?: unknown };
     const id = documentIdSegment(created.id);
-    if (!id) return failure("Docs answered without the new document's id.");
+    if (!id) return failure(CREATION_SANS_IDENTIFIANT);
     const origin = laSuiteFor(environment)?.docsOrigin ?? "";
     let createdTitle =
       typeof created.title === "string" && created.title.trim() !== ""

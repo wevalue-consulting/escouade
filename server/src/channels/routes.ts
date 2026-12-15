@@ -379,11 +379,12 @@ export type ChannelStore = {
    * Escouade (#506, spec 15 §3) : la barre de gauche, une ligne par collègue IA (`colleagueRows`,
    * channels/collegues.ts), lue en quelques lectures groupées, quel que soit le nombre de
    * conversations : un collègue IA dont le dernier sujet est au-delà des 50 premières a sa ligne.
-   * `includeHidden` garde les collègues IA masqués sans non-lu, pour la recherche.
+   * `includeHidden` garde les collègues IA masqués sans non-lu, et `withoutSubject` ceux que la
+   * personne peut utiliser sans sujet ni épingle, pour la recherche (#1421).
    */
   colleagues(
     actor: AgentActor,
-    options?: { includeHidden?: boolean },
+    options?: { includeHidden?: boolean; withoutSubject?: boolean },
   ): Promise<ColleagueRow[]>;
   /**
    * Escouade (#506, question 6 de la spec 15) : épingler la ligne épingle le collègue IA (comme dans
@@ -855,7 +856,10 @@ export function createChannelStore(
     restoreCurrentSubject: (actor, discardedChannelId, previous) =>
       restoreCurrentSubject(database, actor.id, discardedChannelId, previous),
 
-    async colleagues(actor, { includeHidden = false } = {}) {
+    async colleagues(
+      actor,
+      { includeHidden = false, withoutSubject = false } = {},
+    ) {
       /*
        * Escouade (#506, spec 15 §3) : toutes les conversations de la personne avec un collègue IA
        * seul, une ligne chacune, sans page : une ligne de la barre réunit tous ses sujets, et un
@@ -1009,7 +1013,7 @@ export function createChannelStore(
           withWork: new Set(work.keys()),
           pending,
         },
-        { includeHidden },
+        { includeHidden, withoutSubject },
       );
     },
 
@@ -2257,8 +2261,15 @@ export function createChannelRoutes(
       return context.json({ colleagues: [], channels: [], more: false });
     try {
       const [rows, page] = await Promise.all([
-        // Un collègue IA masqué se trouve aussi par son nom : chercher, c'est le demander.
-        store.colleagues(context.var.actor, { includeHidden: true }),
+        /*
+         * Un collègue IA masqué se trouve aussi par son nom : chercher, c'est le demander. Escouade
+         * (#1421) : et tout collègue IA qu'elle peut utiliser, même sans sujet ni épingle, comme dans
+         * Collègues IA. Sinon, sur un compte neuf, la recherche n'en trouvait aucun.
+         */
+        store.colleagues(context.var.actor, {
+          includeHidden: true,
+          withoutSubject: true,
+        }),
         store.list(context.var.actor, { search: text, limit: SEARCH_PAGE }),
       ]);
       return context.json({

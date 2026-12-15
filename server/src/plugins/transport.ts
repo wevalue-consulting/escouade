@@ -19,6 +19,16 @@ import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as searxng from "./searxng";
 
 /**
+ * Escouade (#1415) : la réponse de {@link VendorTransport.accountOf}. Les adresses du compte, null
+ * quand le fournisseur ne les dit pas, ou `unknown_to_vendor` quand il refuse (401) le jeton d'accès
+ * que l'échange du code vient de rendre : le fournisseur d'identité l'a délivré à la personne, et le
+ * service ne la connaît pas encore. Fichiers ne crée le compte d'une personne qu'à sa première visite
+ * dans son interface, et Docs de même. Docs (#1431) et Fichiers (#1415) le rendent ; le retour le
+ * traite comme un compte inconnu, et seule la phrase lue par la personne change (`account-check.ts`).
+ */
+export type AccountOfAnswer = readonly string[] | null | "unknown_to_vendor";
+
+/**
  * How this deployment reaches one vendor: which protocol, from the kind `./access` resolved.
  *
  * WHY THIS EXISTS. Every connector used to be MCP, so "the transport" was an import. Google's Drive
@@ -176,7 +186,7 @@ export type VendorTransport = {
   accountOf?(connection: {
     url: string;
     token: string;
-  }): Promise<readonly string[] | null>;
+  }): Promise<AccountOfAnswer>;
   /**
    * Escouade : la raison de refuser cet appel AVANT de le soumettre à la personne, ou null quand il
    * peut l'être. Demandée par le magasin juste avant la carte de validation, après la règle et
@@ -204,7 +214,8 @@ export type VendorTransport = {
    * d'un dépôt (`lasuite-drive.ts`).
    *
    * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
-   * Le refus est consigné au registre en `before_approval_read`. Escouade (#379) : elle porte
+   * Le refus est consigné au registre en `before_approval_read` ; #1439 : pour une création Docs
+   * validée, relue à sa reprise, en `after_approval_read`. Escouade (#379) : elle porte
    * l'arrêt du tour (`signal`), qui coupe cette lecture ; l'appel arrêté est alors refusé, sans
    * carte.
    */

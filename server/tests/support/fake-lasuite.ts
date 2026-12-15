@@ -11,7 +11,10 @@
  * - une personne ne voit que les documents auxquels elle a accès ; un document qu'elle ne peut pas
  *   ouvrir répond 403, un document inconnu 404 ;
  * - une liste est paginée (`{count, next, previous, results}`) et ne montre que les documents de
- *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ;
+ *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ; Escouade
+ *   (#1413) : `?is_creator_me=true` ne garde que ceux que la personne a créés, et `page_size` (20 par
+ *   défaut, `maxPageSize` au plus) et `page` découpent la liste en pages, avec `next`. Sans l'un ni
+ *   l'autre, toute la liste tient dans une page, comme avant ;
  * - créer avec un fichier : l'extension doit être `.md` ou `.docx`, et le titre du document est le
  *   nom du fichier, extension comprise ; sans fichier, le titre envoyé ;
  * - sous un parent, il faut pouvoir modifier le parent, et l'enfant hérite de ses accès ;
@@ -98,6 +101,8 @@ export function startFakeLaSuite(input: {
    * accès. Une personne absente n'a pas d'adresse connue : `users/me` répond 404, comme avant.
    */
   emails?: Record<string, string>;
+  /** #1413 : le plus grand `page_size` accepté, 200 comme dans Docs v6.1.1. */
+  maxPageSize?: number;
 }) {
   const emails = input.emails ?? {};
   /**
@@ -118,6 +123,8 @@ export function startFakeLaSuite(input: {
   let renameAnswerUnreadable = false;
   /** Revue de la PR 644 : quand un statut est posé, chaque renommage est refusé par lui. */
   let renameFailure: number | null = null;
+  /** #1417 : tant qu'elle est posée, chaque renommage attend avant d'être traité. */
+  let renameHold: Promise<void> | null = null;
   /**
    * Revue de la PR 644 : quand un identifiant est posé, la réponse à une création le donne à la
    * place de celui du document créé (un Docs qui rendrait, par exemple, l'identifiant du parent).
@@ -163,22 +170,73 @@ export function startFakeLaSuite(input: {
       headers: { "content-type": "application/json" },
     });
 
+  /** #1413 : 1 au premier niveau, comme `depth` dans les listes de Docs. */
+  const depthOf = (document: FakeDocument): number => {
+    const parent = document.parentId
+      ? documents.get(document.parentId)
+      : undefined;
+    return parent ? depthOf(parent) + 1 : 1;
+  };
+  /** #1413 : quand un statut est posé, chaque liste (racine ou enfants) répond par lui. */
+  let listFailure: number | null = null;
   const summary = (document: FakeDocument) => ({
     id: document.id,
     title: document.title,
+    depth: depthOf(document),
     numchild: [...documents.values()].filter(
       (child) => child.parentId === document.id,
     ).length,
     created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
     updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
   });
-  const page = (items: FakeDocument[]) =>
-    json(200, {
+  /**
+   * #1430 : l'ordre de la liste de la racine, comme l'`OrderingFilter` de Docs v6.1.1 : `ordering`
+   * parmi `created_at`, `updated_at` et `title`, `-` devant pour l'ordre inverse. Absent ou inconnu,
+   * le plus récemment modifié d'abord. La liste des enfants l'ignore, comme Docs : elle reste dans
+   * l'ordre où les enfants ont été ajoutés, celui de leur `path`.
+   */
+  const ordered = (items: FakeDocument[], url?: URL) => {
+    const asked = url?.searchParams.get("ordering") ?? "";
+    const field = asked.replace(/^-/, "");
+    const known = ["created_at", "updated_at", "title"].includes(field);
+    const key = (document: FakeDocument) =>
+      field === "created_at"
+        ? (document.createdAt ?? "2026-12-01T09:00:00Z")
+        : field === "title"
+          ? document.title
+          : (document.updatedAt ?? "2026-12-01T09:00:00Z");
+    if (!known) return items;
+    const descending = asked.startsWith("-");
+    return [...items].sort(
+      (a, b) => (descending ? -1 : 1) * key(a).localeCompare(key(b)),
+    );
+  };
+  const page = (items: FakeDocument[], url?: URL) => {
+    if (listFailure !== null)
+      return json(listFailure, { detail: "Service unavailable." });
+    const asked = url?.searchParams;
+    if (!asked || (!asked.has("page_size") && !asked.has("page")))
+      return json(200, {
+        count: items.length,
+        next: null,
+        previous: null,
+        results: items.map(summary),
+      });
+    const size = Math.min(
+      Number(asked.get("page_size") ?? 20) || 20,
+      input.maxPageSize ?? 200,
+    );
+    const number = Number(asked.get("page") ?? 1) || 1;
+    const shown = items.slice((number - 1) * size, number * size);
+    const following = new URL(url.toString());
+    following.searchParams.set("page", String(number + 1));
+    return json(200, {
       count: items.length,
-      next: null,
+      next: number * size < items.length ? following.toString() : null,
       previous: null,
-      results: items.map(summary),
+      results: shown.map(summary),
     });
+  };
 
   const docs = Bun.serve({
     port: 0,
@@ -244,11 +302,21 @@ export function startFakeLaSuite(input: {
         segments[0] === "documents"
       ) {
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
+        const mine = url.searchParams.get("is_creator_me") === "true";
+        // #1413 : comme Docs, le plus haut document lisible de chaque arbre, qui peut être une
+        // sous-page dont la personne ne lit pas le parent (`depth` le dit).
         const visible = [...documents.values()]
-          .filter((document) => !document.parentId && canRead(document))
+          .filter((document) => {
+            if (!canRead(document)) return false;
+            const parent = document.parentId
+              ? documents.get(document.parentId)
+              : undefined;
+            return !parent || !canRead(parent);
+          })
+          .filter((document) => !mine || document.readers[0] === owner)
           .filter((document) => document.title.toLowerCase().includes(title))
           .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-        return page(visible);
+        return page(ordered(visible, url), url);
       }
 
       // POST /documents/ et POST /documents/{id}/children/
@@ -468,6 +536,8 @@ export function startFakeLaSuite(input: {
         segments[0] === "documents" &&
         UUID.test(segments[1] ?? "")
       ) {
+        // #1417 : une coupure entre la création et le renommage.
+        if (renameHold) await renameHold;
         if (!partialUpdateOpen) {
           return json(403, {
             detail: "You do not have permission to perform this action.",
@@ -553,6 +623,7 @@ export function startFakeLaSuite(input: {
             [...documents.values()].filter(
               (child) => child.parentId === document.id && canRead(child),
             ),
+            url,
           );
         }
       }
@@ -638,6 +709,14 @@ export function startFakeLaSuite(input: {
     refreshTokenLive(token: string) {
       return refreshTokens.has(token);
     },
+    /**
+     * #1418 : la session hors ligne de cette personne a expiré chez le fournisseur d'identité. Ses
+     * jetons de rafraîchissement, quels qu'ils soient après rotation, répondent `invalid_grant`.
+     */
+    expireRefreshTokensOf(owner: string) {
+      for (const [token, of] of refreshTokens)
+        if (of === owner) refreshTokens.delete(token);
+    },
     failRevocationWith(status: number | null) {
       failRevocationWith = status;
     },
@@ -651,12 +730,30 @@ export function startFakeLaSuite(input: {
       documentAccessOpen = open;
     },
     /** #637 : `partial_update` présente ou non dans les actions de `EXTERNAL_API`. */
+    /** #1413 : chaque liste répond par ce statut, ou normalement avec null. */
+    setListFailure(status: number | null) {
+      listFailure = status;
+    },
     setPartialUpdateOpen(open: boolean) {
       partialUpdateOpen = open;
     },
     /** #637 : le renommage passe, mais sa réponse ne se lit pas (autre chose que du JSON). */
     setRenameAnswerUnreadable(unreadable: boolean) {
       renameAnswerUnreadable = unreadable;
+    },
+    /**
+     * #1417 : retient chaque renommage (`PATCH /documents/{id}/`) jusqu'à l'appel de la fonction
+     * rendue, pour couper une création entre son POST et son PATCH.
+     */
+    holdRenames(): () => void {
+      let release: () => void = () => undefined;
+      renameHold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        renameHold = null;
+        release();
+      };
     },
     /** Revue de la PR 644 : chaque renommage refusé par ce statut, ou aucun (`null`). */
     setRenameFailure(status: number | null) {

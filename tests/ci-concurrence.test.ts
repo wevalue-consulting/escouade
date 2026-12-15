@@ -17,8 +17,8 @@ import { join } from "node:path";
  * - sur une PR, un groupe par PR, et un push plus récent annule le passage en cours ;
  * - sur main, un seul groupe pour tous les push, sans rien annuler en cours : le passage qui tourne
  *   va au bout, un seul attend, ceux du milieu tombent ;
- * - le commit d'un journal des versions, la nuit et `workflow_dispatch` : un groupe par passage, que
- *   rien n'annule ;
+ * - le commit d'un journal des versions, la nuit, `workflow_dispatch` et la file de fusion
+ *   (`merge_group`, #1371) : un groupe par passage, que rien n'annule ;
  * - le titre du journal que lit l'expression est celui que le CLAUDE.md lui donne.
  */
 
@@ -61,8 +61,9 @@ const egal = (a: Valeur, b: Valeur) =>
 
 /**
  * Évalue une expression de GitHub Actions réduite à ce qu'écrit `ci.yml` : `||`, `&&`, `!`, `==`,
- * `!=`, parenthèses, chaînes, nombres, contextes pointés et `startsWith`. Un nom ou une fonction
- * qu'elle ne connaît pas fait échouer le test, au lieu de valoir `null` en silence.
+ * `!=`, parenthèses, chaînes, nombres, `true`, `false`, `null`, contextes pointés et `startsWith`.
+ * Un nom ou une fonction qu'elle ne connaît pas fait échouer le test, au lieu de valoir `null` en
+ * silence.
  */
 function evaluer(expression: string, contexte: Contexte): Valeur {
   const liste = jetons(expression);
@@ -83,11 +84,21 @@ function evaluer(expression: string, contexte: Contexte): Valeur {
     return gauche;
   };
   const et = (): Valeur => {
-    let gauche = non();
+    let gauche = comparaison();
     while (voir() === "&&") {
       lire();
-      const droite = non();
+      const droite = comparaison();
       gauche = vrai(gauche) ? droite : gauche;
+    }
+    return gauche;
+  };
+  // Comme chez GitHub, `!` lie plus fort que `==` : `!a == b` vaut `(!a) == b`.
+  const comparaison = (): Valeur => {
+    const gauche = non();
+    if (voir() === "==" || voir() === "!=") {
+      const operateur = lire();
+      const droite = non();
+      return operateur === "==" ? egal(gauche, droite) : !egal(gauche, droite);
     }
     return gauche;
   };
@@ -96,16 +107,7 @@ function evaluer(expression: string, contexte: Contexte): Valeur {
       lire();
       return !vrai(non());
     }
-    return comparaison();
-  };
-  const comparaison = (): Valeur => {
-    const gauche = primaire();
-    if (voir() === "==" || voir() === "!=") {
-      const operateur = lire();
-      const droite = primaire();
-      return operateur === "==" ? egal(gauche, droite) : !egal(gauche, droite);
-    }
-    return gauche;
+    return primaire();
   };
   const primaire = (): Valeur => {
     const jeton = lire();
@@ -118,6 +120,9 @@ function evaluer(expression: string, contexte: Contexte): Valeur {
     }
     if (jeton.startsWith("'")) return jeton.slice(1, -1).replaceAll("''", "'");
     if (/^\d+$/.test(jeton)) return Number(jeton);
+    if (jeton === "true") return true;
+    if (jeton === "false") return false;
+    if (jeton === "null") return null;
     if (voir() === "(") {
       lire();
       const lus: Valeur[] = [ou()];
@@ -258,6 +263,26 @@ describe("le groupe de concurrence de ci.yml (#1369)", () => {
         passage({ event_name, ref: "refs/heads/main", run_id: 21 }).groupe,
       ).toBe("ci-21");
     }
+  });
+
+  test("un passage de la file de fusion a son propre groupe, que rien n'annule (#1371)", () => {
+    const file = (run_id: number) =>
+      passage({
+        event_name: "merge_group",
+        ref: `refs/heads/gh-readonly-queue/main/pr-${run_id}-0123456789abcdef`,
+        run_id,
+      });
+    expect(file(30)).toEqual({ groupe: "ci-30", annuleEnCours: false });
+    expect(file(31).groupe).toBe("ci-31");
+  });
+
+  test("l'évaluateur lie `!` plus fort que `==`, comme GitHub", () => {
+    const contexte = { "github.event_name": "push" };
+    // `(!'push') == true` vaut false ; `!('push' == true)` vaudrait true : ce cas sépare les deux
+    // priorités, quand `!github.event_name == false` vaut true dans les deux lectures.
+    expect(evaluer("!github.event_name == true", contexte)).toBe(false);
+    expect(evaluer("!github.event_name == false", contexte)).toBe(true);
+    expect(evaluer("!(github.event_name == 'push')", contexte)).toBe(false);
   });
 
   test("le titre du journal que lit l'expression est celui du CLAUDE.md", () => {

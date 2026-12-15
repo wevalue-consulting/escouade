@@ -58,7 +58,7 @@ ligne.
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'exploitant déclare une origine dans `LASUITE_GRIST_URL` (HTTPS, ou HTTP pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Sur une instance à services, `LASUITE_GRIST_SERVICES` associe chaque organisation au compte qui lui est dédié. En mode historique, `LASUITE_GRIST_ORG` et `LASUITE_GRIST_API_KEY` désignent une seule organisation et son compte. Les appels vont à l'API de cette origine (`/api`) avec la clé de l'organisation concernée. Aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
-| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Une tâche issue d'un point de suivi n'y accède pas non plus, même à la reprise. Le refus est inscrit au registre sous `outside_session`. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
+| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; un envoi accepté est déposé, tel qu'il est parti, dans le dossier des messages envoyés de l'agent, sur le même serveur IMAP (#1402, `MESSAGERIE_COPIE_ENVOYES=non` le coupe) ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Une tâche issue d'un point de suivi n'y accède pas non plus, même à la reprise. Le refus est inscrit au registre sous `outside_session`. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts` et, pour la copie dans les envoyés, `server/tests/messagerie-envoyes.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Agenda de l'organisation (CalDAV) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `AGENDA_CALDAV_URL` (https, ou http pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud). Puis, avec l'accès de la personne de la session (en Basic), vers l'origine de cette adresse et nulle part ailleurs : une redirection n'est suivie que vers la même origine, et un compte ou un dossier d'agendas désigné sur un autre hôte est refusé avant tout envoi. L'accès de chaque agent (identifiant et secret : mot de passe d'application OX, jeton de channel Calendars) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/agenda-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Un événement dont la classe n'est pas publique ne remonte au modèle qu'en créneau occupé. Chaque écriture (rappel sans invité, invitation) est soumise à l'agent à chaque fois (carte fermée) et déposée sans jamais écraser (`If-None-Match: *`) : une invitation peut partir du serveur d'agenda vers ses invités, une seule fois. Une routine ou une responsabilité lancée sans l'agent n'ouvre pas son agenda (`outside_session`). Le registre garde l'agenda et la référence (UID), jamais un objet, un lieu ni une description. Vérifié contre un serveur simulé par `server/tests/caldav.test.ts` et `server/tests/agenda-caldav.integration.test.ts`, et contre Radicale par `server/scripts/essai-agenda-caldav.sh`. Voir la [configuration](../configuration.md#agenda-de-lorganisation-caldav--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés, sans variable qui les rouvre seule.** `OPENBOT_UPSTREAM_FEATURES` les rouvre (clés `composio`, `arcade`), sans prise en charge : sans elle, le démarrage retire `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_BROKER_PROVIDER` qui nomme l'un d'eux, et les nomme dans un avertissement (#206). Rouvert, aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Un test démarre le serveur complet avec les variables de chaque fonction fermée par cette porte, du bureau et du mobile, et vérifie qu'aucun de leurs clients n'est construit et qu'aucune connexion ne sort de la boucle locale (`server/tests/egress-non-retenu.integration.test.ts`). **Images rendues par un outil** (#983) : avec un courtier Composio construit, le serveur télécharge l'image qu'un résultat d'outil désigne par `{ "s3url": …, "mimetype": "image/…" }` pour la montrer au modèle, seulement depuis `storage.composio.dev` et l'hôte Cloudflare R2 où Composio dépose ses fichiers (`server/src/tool-images.ts`), en https, sans redirection, vers une adresse publique vérifiée, 8 Mo au plus. La requête part vers l'adresse trouvée, chemin compris, avec l'adresse IP du serveur. Cette forme se reconnaît au texte seul : un courriel, une page ou une commande qu'un outil rend peuvent la porter. Sans courtier Composio construit (clé `composio` de `OPENBOT_UPSTREAM_FEATURES`, `COMPOSIO_API_KEY` posée, et Composio comme courtier actif, pas Arcade), rien n'est téléchargé : le lien reste le texte du résultat, et aucune requête ne part. Vérifié par `server/tests/images-d-outils-courtier.test.ts`, sur le chemin réel d'un collègue IA intégré et d'un collègue IA externe, avec un témoin où le courtier est construit, et par le test du serveur complet ci-dessus, dont la conversation porte un tel résultat d'outil ; banc de mutants `server/scripts/mutants-fonctions-non-retenues.ts`. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Retirées : l'application mobile n'est pas livrée.** `EXPO_PROJECT_ID`, `EXPO_ACCESS_TOKEN` et `OPENBOT_EXPO_PUSH` sont toujours retirées au démarrage, même à `true`, et nommées dans un avertissement ; aucune clé de `OPENBOT_UPSTREAM_FEATURES` ne les rouvre (#206). Rien ne part chez Expo. |
@@ -1295,7 +1295,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   document parent, la carte nomme aussi ce parent par son titre et dit qui le
   voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
   recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
-  parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
+  parent illisible est refusé avant la carte (`refusal: before_approval_read`). Relu à la reprise
+  d'un accord (partage du parent changé, document de même titre apparu), le refus tombe après
+  l'accord et se consigne en `refusal: after_approval_read` (#1439). Sous un document
   parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
   masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
@@ -1939,8 +1941,10 @@ plus haut) : `messagerie.integration.test.ts`.
 Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`), et un
 classeur, Excel (`.xlsx`) ou OpenDocument (`.ods`), joint à une conversation ou lu par un connecteur
 (`read_file` de Microsoft 365, la lecture d'un fichier de Fichiers, `read_file_content` de Google
-Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Il suit l'enveloppe du
-PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « Les classeurs ».
+Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Depuis #1407, une
+présentation, PowerPoint (`.pptx`) ou OpenDocument (`.odp`), l'est aussi. Il suit l'enveloppe du
+PDF, point par point. Ce qui est propre aux classeurs et aux présentations est dit plus bas, dans
+« Les classeurs » et « Les présentations ».
 
 - **Un processus à part, sans secret ni réseau.** Chaque lecture lance un processus Bun distinct
   (`office-text-child.ts`), sans aucune variable du serveur : sa seule variable est `DO_NOT_TRACK=1`.
@@ -1981,7 +1985,8 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
 - **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
   commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
   jamais mêlés au texte ; le texte d'une zone de texte.
-- **Le texte masqué n'est pas lu**, et le modèle est prévenu qu'il y en a : un passage masqué est une
+- **Le texte masqué n'est pas lu** pour le modèle (seul le texte de recherche de #1434, plus bas, qui
+  ne va jamais au modèle, le lit), et le modèle est prévenu qu'il y en a : un passage masqué est une
   façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même
   (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style. Côté
   Word : le style de caractère du passage, le style de son paragraphe, celui d'un tableau qui le
@@ -2004,7 +2009,8 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   archive ZIP est refusé. Un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
   `application/octet-stream`, `application/zip`) est envoyé à la lecture s'il a cette signature : son
   nom le fait lire, jamais accepter. Le type rangé en base est celui que la lecture a trouvé dans l'archive
-  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`), et
+  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`,
+  `.ppt`), et
   l'enveloppe d'un document Office chiffré, qui a la même signature, sont refusés sans lancer de
   processus, avec une phrase qui le dit.
 - **Injection.** Le texte d'un document joint arrive au modèle dans l'enveloppe des contenus non
@@ -2044,9 +2050,39 @@ PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « 
   rôles (tous pour le propriétaire, seulement ceux qui la concernent pour une autre personne), et
   Escouade n'en reconstitue pas un droit, qui pourrait en donner un qu'elle n'a pas. Un fichier de
   Microsoft 365 est donc toujours « non vérifié », sans appel, et sa copie suspendue. Aucun
-  droit n'est demandé ni élargi. « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
+  droit n'est demandé ni élargi. Les droits et le contenu viennent du même fichier (#1400) : la
+  décision ne reçoit ni l'un ni l'autre à part, mais une source lue (`SourceLue`), que seul le
+  connecteur fabrique (`lireSourceFichiers`, `lireSourceGoogleDrive`, `sourceMicrosoft365`). Pour
+  Fichiers, l'élément lu donne les droits et l'adresse de son propre contenu, revérifiée comme pour
+  `read_file` ; pour Google Drive, le contenu (`alt=media`) est celui du fichier dont les droits
+  viennent d'être lus, la cible pour un raccourci. Le contenu est téléchargé jusqu'à 8 Mo, sans
+  suivre de redirection, ni appeler une adresse hors de la route de Fichiers ; au-delà, ou refusé,
+  la copie est suspendue. La décision ne lit que la copie que la source a gardée à sa lecture
+  (droits figés, octets recopiés) : modifier ensuite l'objet rendu, même en profondeur, n'y change
+  rien. Une copie permise rend avec elle une copie neuve des octets vérifiés : c'est sur eux, et non
+  sur l'objet rendu, que le lot préparera sa copie. Une source recopiée ou mêlée (les droits d'un
+  fichier, le contenu d'un autre) n'est pas reconnue : la copie est suspendue, et
+  `droits-source.test.ts` refuse tout autre module du serveur qui nomme `sourceLue`, même importé
+  sous un autre nom (un accès par une clé calculée lui échapperait ; la garde à l'exécution, elle,
+  suspend toute source qu'elle n'a pas fabriquée).
+  « Marquer comme final », une propriété et non une protection, et `DocSecurity` de
   `docProps/app.xml` ne sont pas lus. Les paramètres sont lus après le texte : au-delà de la borne
   de décompression, le texte reste lu ; le délai et la mémoire, eux, valent pour toute la lecture.
+- **Le texte de recherche d'un document Word** (#1434). L'inventaire d'un traitement par lot y
+  cherche la mention avant de dire « à traiter ». Le même processus isolé le lit, dans la même
+  lecture des mêmes octets, sous les mêmes limites, et seulement quand l'appel le demande : rien ne
+  change pour une pièce jointe ni pour le texte rendu au modèle, et ce texte ne va jamais au modèle.
+  Il réunit, partie par partie (pour dire où la mention a été trouvée), le corps, chacun des
+  en-têtes et pieds de page, les commentaires et les notes, texte masqué compris, sans marque, en
+  deux vues (modifications suivies acceptées, ou refusées), chacune bornée par la limite de
+  caractères, toutes parties confondues ; le contenu de repli d'une zone de texte (`mc:Fallback`)
+  n'y est pas lu deux fois. Le serveur ne le reprend que demandé, d'un document Word, et revérifié
+  (chaque partie attendue, des chaînes, un booléen, les totaux bornés) : demandé et absent ou mal
+  formé, la lecture échoue. Une vue coupée à la limite, une partie annoncée par une relation qui
+  manque, ou une partie qui ne se lit pas (la borne de décompression atteinte en la relisant) le
+  rendent incomplet, sans faire échouer la lecture du document : l'absence de la mention n'est
+  alors pas prouvée, et le document est écarté. Le délai et la mémoire, eux, valent pour toute la
+  lecture, relecture comprise : les dépasser fait refuser la lecture, et la copie est suspendue.
 
 ### Les classeurs
 
@@ -2174,6 +2210,31 @@ qui lui est propre :
     - La note d'un classeur joint lu en partie dit comment lire la suite seulement si le tour a
       l'outil : `startSheet`, `startCell`, le nom de l'outil et l'identifiant de la pièce, un UUID
       déjà revérifié par le chargement. Rien d'autre du fichier.
+  - **Un fichier texte joint se relit par `read_attached_text`** (#1403) : une transcription SRT
+    ou WebVTT, un texte, du Markdown, un CSV ou du JSON, à partir d'une ligne (`startLine`), environ
+    19 000 caractères par appel, en lignes entières. Pour une transcription, la lecture s'arrête
+    aussi à la fin d'un passage entier. Le patron est celui de `read_attached_spreadsheet`, sans
+    lecteur isolé : le texte est décodé et nettoyé dans le serveur (`decodeTextFile`, puis
+    `cleanText`), comme la remise des pièces le fait déjà à chaque tour.
+    - **Le contrôle d'accès est celui de la remise des pièces au modèle**, comme pour un classeur
+      joint : les octets ne viennent que de `loadAttachmentForTurn`, avec la personne et le fil du
+      tour. Une pièce d'une autre conversation ou d'un autre compte reçoit la même réponse qu'un
+      identifiant inconnu. Des tests le vérifient sur la base, à travers l'outil tel que le tour le
+      reçoit (`server/tests/texte-joint.test.ts`).
+    - **Un outil par tour**, offert, borné et refusé comme celui des classeurs : seulement au tour
+      dont les messages nomment une pièce jointe, et seulement pour les pièces qu'ils nomment. Ni un
+      spécialiste consulté ni un point de suivi ne le reçoivent. Un collègue IA distant le reçoit, et
+      son appel est exécuté par le serveur : il peut lire la suite d'une pièce texte que la remise
+      lui donnait déjà, rien d'autre. Une pièce qui n'est pas du texte est refusée sans être lue.
+    - **La coupe de la pièce dépend de l'outil.** Quand le tour l'a, la pièce texte s'arrête à la fin
+      d'une ligne (d'un passage pour une transcription), et sa note dit la ligne où reprendre, le nom
+      de l'outil et l'identifiant de la pièce, un UUID déjà revérifié par le chargement : des
+      nombres, rien d'autre du fichier. Sans l'outil, la coupe reste au caractère, comme avant.
+    - **Le premier brouillon de « Préparer le compte rendu »** (#1303) reste sans application. Sur
+      une transcription de plus de 120 000 octets, il reçoit ce seul outil, et les outils que le
+      navigateur offre au tour lui sont retirés (`BrouillonSansOutilsDuNavigateur`). Le résultat
+      est dans l'enveloppe des contenus non fiables, la note après elle ; un refus, qui cite le nom
+      du fichier, est enveloppé aussi.
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
@@ -2184,15 +2245,78 @@ qui lui est propre :
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
 `office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
-`classeur-joint.test.ts` (un classeur joint relu, #1316), `restriction-modification.test.ts` (la
+`classeur-joint.test.ts` (un classeur joint relu, #1316), `texte-joint.test.ts` (un fichier texte
+joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
-Drive simulé, #1381), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
+fiches fictives rangées dans le faux Fichiers, #1401), `texte-de-recherche.test.ts` (le texte où
+l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, modifications suivies,
+#1434), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
 `server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
 par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
 temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
-modification, droits sur la source) :
+modification, droits sur la source, inventaire d'un lot, texte de recherche) :
 `server/scripts/mutants-lecture-bureautique.ts`.
+
+### Les présentations
+
+Depuis #1407, une présentation passe par le même processus, les mêmes limites et la même enveloppe
+qu'un document (`server/src/documents/office-markdown.ts`, « Les présentations »). Ce qui lui est
+propre :
+
+- **Diapositive par diapositive**, dans l'ordre de la présentation (`p:sldIdLst` de PowerPoint,
+  l'ordre des `draw:page` d'OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la
+  diapositive, le texte de ses zones, ses listes et ses tableaux. Une diapositive que la liste ne
+  nomme pas n'est pas lue ; nommée deux fois, elle l'est une fois. Les puces et la numérotation que
+  la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules
+  les zones de corps et de contenu sont tenues pour des listes, sauf `a:buNone`.
+- **Les notes de l'orateur et les commentaires** suivent le texte de leur diapositive, chacun sous
+  son titre, jamais mêlés à lui. PowerPoint : la page de notes reliée à la diapositive, toutes ses
+  formes (zone de corps et zones de texte libres) sauf l'image de la diapositive, l'en-tête, le pied
+  de page, la date et le numéro ; les commentaires d'avant 2018 (`p:cm`) et les « modernes »
+  (`p188:cm`), chacun suivi de ses réponses, et la liste de leurs auteurs. OpenDocument :
+  `presentation:notes`, `officeooo:annotation` (LibreOffice) et `office:annotation` (ODF 1.3). Tout
+  est dans l'enveloppe des contenus non fiables, notes et commentaires compris.
+- **Une diapositive masquée est lue**, et dite « (diapositive masquée) » (`show="0"` de PowerPoint ;
+  un style de page `presentation:visibility="hidden"`) : la personne la voit dans son éditeur, comme
+  une feuille masquée d'un classeur.
+- **Une forme masquée n'est pas lue**, comme un texte masqué : `p:cNvPr hidden="1"` (le volet de
+  sélection de PowerPoint), d'une forme ou d'un groupe, et `draw:display="none"` d'OpenDocument, ou
+  `"printer"` (une forme imprimée mais jamais montrée à l'écran), sur la diapositive comme dans ses
+  notes, son titre ou ses commentaires. Le texte masqué d'OpenDocument (`text:display="none"`) suit
+  la règle des documents. La fin du texte
+  dit combien de formes et de passages masqués n'ont pas été lus. Limite : une forme placée hors de
+  la diapositive, ou couverte par une autre, n'est pas masquée au sens du format, et elle est lue ;
+  une forme seulement masquée par un calque de LibreOffice Draw l'est aussi.
+- **Jamais lus** : l'en-tête, le pied de page, la date et le numéro de diapositive (zones réservées
+  `hdr`, `ftr`, `dt`, `sldNum` ; cadres `header`, `footer`, `date-time`, `page-number`), le contenu
+  de repli `mc:Fallback` (qui doublerait le texte du choix), les animations et les transitions.
+- **Jamais ouverts** : les images, les vidéos et les sons, les graphiques et les SmartArt (leur texte
+  est dans des parties à part), les objets incorporés ou liés (`p:oleObj`, `draw:object`,
+  `draw:plugin`), le masque et les dispositions, la macro d'un `.pptm` (`vbaProject.bin`) et les
+  modules Basic d'un `.odp`. Seules sont ouvertes la présentation, ses diapositives, leurs pages de
+  notes, leurs commentaires et la liste de leurs auteurs, et seulement si ce sont des parties XML.
+  Une relation `TargetMode="External"` n'est jamais suivie : un test fait lire une présentation qui
+  désigne un serveur local (image, vidéo, page de notes, commentaires, auteurs) et vérifie qu'aucune
+  requête n'y arrive ; un autre range des parties illisibles là où sont ces contenus, et la lecture
+  réussit, donc rien ne les a ouvertes.
+- **Coupe** : au-delà de 120 000 caractères (environ 19 000 par un connecteur), la note dit la part
+  des diapositives lue, hors de l'enveloppe. Pour un `.pptx`, elle se compte en diapositives ; pour
+  un `.odp`, en octets de `content.xml` (styles automatiques compris) : la part dite est approchée.
+- **Formats acceptés** : `.pptx` et `.odp`, et leurs deux types. Un diaporama (`.ppsx`), un modèle
+  (`.potx`) ou une présentation à macros (`.pptm`) ne passent pas les portes d'entrée (pièce jointe,
+  connecteurs) ; renommés en `.pptx`, ils sont reconnus au contenu de l'archive et lus, macro jamais
+  ouverte.
+- **Limites** : les réponses des anciens commentaires en fil (PowerPoint 2013 à 2019, `p:cm` avec
+  `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ». Les
+  fichiers des tests sont écrits par programme ; ceux de Word, Excel, PowerPoint et LibreOffice
+  viennent avec #1406 et #1408.
+
+Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
+`office-attachments.test.ts`, `office-attachments-routes.test.ts` et
+`microsoft-graph-office.test.ts`. Les mutants : le groupe « présentations » du banc
+`mutants-lecture-bureautique.ts`.
 
 ## Grist
 
@@ -4604,9 +4728,6 @@ le serveur complet, n'est pas rejoué par mutant.
   et SMTP (disponible en test) : envoi soumis à validation, refus de tout destinataire extérieur à
   l'organisation. Aujourd'hui, Microsoft 365 est disponible en test, sans envoi. Un écran où l'agent
   pose lui-même l'accès à sa messagerie, aujourd'hui posé par l'exploitant.
-- Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
-  Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
-  et les classeurs Word, Excel et OpenDocument sont lus.
 - Sortie réseau de l'image tout-en-un fermée sans règle de la plateforme : aujourd'hui, seule la
   composition avec le serveur dedans ferme celle des ordinateurs (#550).
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons

@@ -793,7 +793,7 @@ describe("une ligne par collègue IA (#506)", () => {
     ).toBe(404);
   });
 
-  test("la recherche demande un texte, pas trop long, et cherche les masqués par leur nom", async () => {
+  test("la recherche demande un texte, pas trop long, et cherche les masqués et ceux sans sujet par leur nom", async () => {
     const asked: unknown[] = [];
     const app = appFor(
       fakeStore({
@@ -813,7 +813,7 @@ describe("une ligne par collègue IA (#506)", () => {
       more: true,
     });
     expect(asked).toEqual([
-      ["colleagues", { includeHidden: true }],
+      ["colleagues", { includeHidden: true, withoutSubject: true }],
       ["list", { search: "budget", limit: 50 }],
     ]);
     expect((await app.request("/search")).status).toBe(400);

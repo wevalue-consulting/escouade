@@ -18,6 +18,11 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
+  type ContenuSource,
+  type SourceLue,
+  sourceLue,
+} from "../documents/copie-modifiee";
+import {
   type DroitsSource,
   droitsFichiers,
   droitsIllisibles,
@@ -65,6 +70,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import type { AccountOfAnswer } from "./transport";
 import {
   MAX_START_LINE,
   readLines,
@@ -204,7 +210,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument et les classeurs Excel ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule. Décrit les autres formats, dont les présentations et les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
     inputSchema: {
       type: "object",
       properties: {
@@ -497,13 +503,22 @@ async function drive(
  * Escouade (#74) : l'adresse du compte Fichiers auquel ce jeton appartient (`GET users/me/`, action
  * `get_me`, ouverte par défaut), ou null quand Fichiers ne la dit pas. Lue au retour d'un
  * consentement, avant de ranger le jeton, comme pour Docs.
+ *
+ * Escouade (#1415) : un 401 rend `unknown_to_vendor`. Le jeton vient d'être délivré à la personne par
+ * le fournisseur d'identité de Fichiers ; Fichiers le refuse quand il ne connaît pas encore cette
+ * personne, qui ne l'a jamais ouvert (`refusalFor` lit le 401 de la même façon). La personne lit
+ * alors d'ouvrir Fichiers une fois, puis de reconnecter. Le 401 qui demande une session du
+ * navigateur (#355) n'en est pas : la personne est connue.
  */
 export async function accountOf(
   connection: Connection,
   environment: Environment = process.env,
-): Promise<readonly string[] | null> {
+): Promise<AccountOfAnswer> {
   const answer = await drive(connection, environment, "GET", "/users/me/");
-  if (!answer.ok) return null;
+  if (!answer.ok)
+    return answer.status === 401 && !answer.browserSessionOnly
+      ? "unknown_to_vendor"
+      : null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }
@@ -1753,23 +1768,69 @@ async function appeler(
 }
 
 /**
- * Escouade (#1381) : les droits de la personne sur un fichier de Fichiers, avant une copie modifiée
- * (`documents/droits-source.ts`). Une lecture de l'élément (`GET /items/{id}/`, l'action `retrieve`,
- * ouverte par défaut), avec le jeton de la personne, par la même porte que les autres lectures : seul
- * `abilities.update` en est retenu. Un identifiant qui n'en est pas un, un refus ou une réponse
- * illisible donnent un doute, jamais un droit de modifier. Le traitement par lot (#1059) l'appellera
- * juste avant chaque copie ; rien ne l'appelle encore.
+ * Escouade (#1381, #1400) : un fichier de Fichiers lu pour une copie modifiée, ses droits et son
+ * contenu ensemble (`documents/copie-modifiee.ts`). Une seule lecture de l'élément (`GET /items/{id}/`,
+ * l'action `retrieve`, ouverte par défaut), avec le jeton de la personne, par la même porte que les
+ * autres lectures : elle donne `abilities.update` (les droits, `documents/droits-source.ts`) et
+ * l'adresse du contenu de CE fichier, revérifiée comme pour `read_file` (`contentUrlAdmitted`), dont
+ * les octets sont téléchargés jusqu'à la limite d'un document. Droits et contenu viennent donc du même
+ * élément. Un identifiant qui n'en est pas un, un refus, une réponse illisible ou pour un autre
+ * élément donnent un doute, jamais un droit de modifier ; un contenu qui ne se télécharge pas est dit
+ * illisible. Rien n'est écrit chez Fichiers. Le traitement par lot (#1059) l'appellera juste avant
+ * chaque copie ; rien ne l'appelle encore.
  */
-export async function lireDroitsSourceFichiers(
+export async function lireSourceFichiers(
   connection: Connection,
   fileId: string,
   environment: Environment = process.env,
-): Promise<DroitsSource> {
+): Promise<SourceLue> {
+  const nonLu = (droits: DroitsSource) =>
+    sourceLue({
+      service: "fichiers",
+      fichier: fileId,
+      droits,
+      contenu: { ok: false, refus: "failed" },
+    });
   const id = documentIdSegment(fileId);
-  if (id === null || id !== fileId) return droitsIllisibles("fichiers");
+  if (id === null || id !== fileId) return nonLu(droitsIllisibles("fichiers"));
   const read = await drive(connection, environment, "GET", `/items/${id}/`);
-  if (!read.ok) return droitsIllisibles("fichiers");
-  const item = read.body as { id?: unknown } | null;
-  if (item?.id !== id) return droitsFichiers(null);
-  return droitsFichiers(item);
+  if (!read.ok) return nonLu(droitsIllisibles("fichiers"));
+  const item = read.body as { id?: unknown; url?: unknown } | null;
+  if (item?.id !== id) return nonLu(droitsFichiers(null));
+  const droits = droitsFichiers(item);
+  return sourceLue({
+    service: "fichiers",
+    fichier: id,
+    droits,
+    contenu: await contenuPourCopie(connection, environment, item.url, id),
+  });
+}
+
+/** Le contenu d'un fichier de Fichiers, à l'adresse que son élément vient de donner (#1400). */
+async function contenuPourCopie(
+  connection: Connection,
+  environment: Environment,
+  url: unknown,
+  id: string,
+): Promise<ContenuSource> {
+  const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+  const target = contentUrlAdmitted(url, origin, id);
+  if (!target) return { ok: false, refus: "failed" };
+  try {
+    const response = await fetch(target, {
+      headers: { authorization: `Bearer ${connection.token ?? ""}` },
+      redirect: "manual",
+      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, refus: "failed" };
+    }
+    const octets = await readBytesAtMost(response, MAX_OFFICE_BYTES);
+    return octets === null
+      ? { ok: false, refus: "too-large" }
+      : { ok: true, octets };
+  } catch {
+    return { ok: false, refus: "failed" };
+  }
 }

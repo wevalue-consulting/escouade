@@ -132,8 +132,10 @@ import { useOnline } from "@/lib/online";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
+  creationDansFil,
   depotDansFil,
   ecritureSuite,
+  recuSansAccord,
 } from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -2425,6 +2427,72 @@ const ToolRow = memo(function ToolRow({
 }, sameToolRow);
 
 /**
+ * Escouade (#1414) : le reçu d'une création dans Docs ou d'un dépôt dans Fichiers, dans la langue
+ * de la personne. Le lien est celui que la validation confirme (`confirmationSuite`) ; une note de
+ * renommage dit seulement que le titre reste à vérifier, sans ce que Docs a répondu.
+ */
+function RecuSuite({
+  confirmation,
+  docs,
+}: {
+  confirmation?: ReturnType<typeof confirmationSuite>;
+  docs: boolean;
+}) {
+  if (!confirmation)
+    return (
+      <p>
+        {docs
+          ? t(
+              "Création non confirmée ici. Vérifiez dans Docs si le document existe avant de le demander à nouveau.",
+              "Creation not confirmed here. Check in Docs whether the document exists before asking for it again.",
+            )
+          : t(
+              "Dépôt non confirmé ici. Vérifiez dans Fichiers si le fichier existe avant de le demander à nouveau.",
+              "Upload not confirmed here. Check in Files whether the file exists before asking for it again.",
+            )}
+      </p>
+    );
+  const lien = docs ? confirmation.documentUrl : confirmation.fichierUrl;
+  return (
+    <div className="space-y-2">
+      <p>
+        {docs
+          ? t(
+              "Le document est créé dans Docs.",
+              "The document was created in Docs.",
+            )
+          : t(
+              `Le fichier « ${confirmation.nom} » est déposé dans Fichiers. Fichiers le vérifie avant de le servir : il s'ouvre une fois cette vérification faite.`,
+              `The file “${confirmation.nom}” was uploaded to Files. Files checks new files before it serves them: it opens once that check is done.`,
+            )}
+      </p>
+      {confirmation.titreAVerifier ? (
+        <p>
+          {t(
+            "Docs n'a pas confirmé le titre validé : son titre peut finir par « .md ». Vous pouvez le renommer dans Docs. Inutile de le recréer : il existe déjà.",
+            "Docs did not confirm the approved title: it may end in .md. You can rename it in Docs. No need to create it again: it already exists.",
+          )}
+        </p>
+      ) : null}
+      {lien ? (
+        <a
+          className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
+          href={lien}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {docs
+            ? t("Ouvrir le document dans Docs", "Open the document in Docs")
+            : t("Ouvrir le fichier dans Fichiers", "Open the file in Files")}
+          <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+          <span className="sr-only">{t(" (nouvel onglet)", " (new tab)")}</span>
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * A tool the runtime executed, drawn for the person watching.
  *
  * Named from the reader's side: what was done, against which server, with the server's own words
@@ -2450,7 +2518,8 @@ export function ServerToolLine({
   const running = result === undefined;
   const named = readToolName(name, running);
   const label = confirmation?.label ?? named.label;
-  const creationDocs = ecritureSuite(name) === "lasuite-docs/create_document";
+  const suite = ecritureSuite(name);
+  const creationDocs = suite === "lasuite-docs/create_document";
   const folders = useContext(FolderNamesContext);
   // #1095 : sans carte privée rattachée à cet appel, même une réponse
   // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.
@@ -2521,7 +2590,7 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
-  const depot = depotDansFil(name, answer);
+  const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
   if (depot)
     return (
       <ToolLine label={depot.label} detail={named.detail}>
@@ -2540,6 +2609,25 @@ export function ServerToolLine({
       </ToolLine>
     );
   }
+  /*
+   * Escouade (#1414) : une création dans Docs ou un dépôt dans Fichiers se lit dans la langue de la
+   * personne. Le reçu est écrit pour le collègue IA ; confirmé par sa validation, il garde son lien.
+   * Sans confirmation, il n'en a aucun, et la ligne ne dit pas que la validation manque : la liste des
+   * validations peut être en cours de lecture, en erreur, ou ne plus la contenir (revue de la PR 1435).
+   */
+  if (
+    suite &&
+    !running &&
+    !refused &&
+    !failed &&
+    !unfinished &&
+    (confirmation || recuSansAccord(name, answer))
+  )
+    return (
+      <ToolLine label={label} {...(detail ? { detail } : {})}>
+        <RecuSuite confirmation={confirmation} docs={creationDocs} />
+      </ToolLine>
+    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the
@@ -2614,17 +2702,6 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
-      ) : creationDocs && confirmation?.documentUrl ? (
-        <a
-          className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
-          href={confirmation.documentUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {t("Ouvrir le document dans Docs", "Open the document in Docs")}
-          <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
-          <span className="sr-only">{t(" (nouvel onglet)", " (new tab)")}</span>
-        </a>
       ) : shown && (isEventTool(name) || creationDocs) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}

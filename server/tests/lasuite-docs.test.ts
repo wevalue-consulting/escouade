@@ -3,12 +3,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
+  accountOf,
   callTool,
   documentIdSegment,
   documentTitle,
   MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
   readBeforeApproval,
+  refusDocumentHomonyme,
+  VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
 import {
   CORPS_A_ADRESSE,
@@ -130,6 +133,59 @@ afterAll(() => {
   fake.stop();
   // Aucun test n'a demandé un chemin que le module n'écrit pas : partage, suppression, modification.
   expect(fake.forbiddenRequests).toEqual([]);
+});
+
+/**
+ * #1431 : le compte de la personne, lu au retour d'un consentement. Docs, comme Fichiers (#1415),
+ * refuse (401) le jeton d'une personne qu'il ne connaît pas encore : il ne crée son compte qu'à sa
+ * première visite.
+ */
+describe("le compte de la personne (#74, #1431)", () => {
+  const comptes = startFakeLaSuite({
+    documents: [],
+    emails: { alice: "alice@ministere.test" },
+  });
+  const environnement = comptes.environment();
+  afterAll(() => comptes.stop());
+
+  test("une personne que Docs connaît : son adresse", async () => {
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: comptes.issueAccessToken("alice") },
+        environnement,
+      ),
+    ).toEqual(["alice@ministere.test"]);
+  });
+
+  test("un jeton que Docs refuse : la personne lui est inconnue", async () => {
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: "jeton-inconnu" },
+        environnement,
+      ),
+    ).toBe("unknown_to_vendor");
+  });
+
+  test("une adresse que Docs ne dit pas, ou une connexion vers un autre Docs, ne le disent pas", async () => {
+    // Bruno n'a pas d'adresse connue : `users/me/` répond 404.
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: comptes.issueAccessToken("bruno") },
+        environnement,
+      ),
+    ).toBeNull();
+    // Une autre adresse que celle de la configuration : refusée avant le réseau, sans statut.
+    expect(
+      await accountOf(
+        { url: fake.docsApiUrl, token: comptes.issueAccessToken("alice") },
+        environnement,
+      ),
+    ).toBeNull();
+    // Sans jeton : rien ne part.
+    expect(
+      await accountOf({ url: comptes.docsApiUrl, token: "" }, environnement),
+    ).toBeNull();
+  });
 });
 
 describe("lire, avec le jeton de la personne", () => {
@@ -659,7 +715,8 @@ describe("créer, au nom de la personne", () => {
    * aussi, une fois le document renommé.
    */
   test("POINT 8 (#381) : la carte montre le titre que Docs écrit (`Compte rendu 2026/12`)", async () => {
-    const title = "  Compte rendu\t2026/12  ";
+    // #1413 : « Compte rendu 2026-12 » existe déjà à la racine (plus haut) : un autre titre ici.
+    const title = "  Point d'étape\t2026/12  ";
     const carte = await readBeforeApproval(
       "create_document",
       { title, content: "- Go" },
@@ -667,7 +724,7 @@ describe("créer, au nom de la personne", () => {
       ENVIRONMENT,
     );
     expect(carte).toEqual({
-      args: { title: "Compte rendu 2026-12", content: "- Go" },
+      args: { title: "Point d'étape 2026-12", content: "- Go" },
     });
     const montre = carte && "args" in carte ? carte.args : { title };
     // Avec un contenu : créé avec le titre de la carte suivi de `.md`, puis renommé (#637) au titre
@@ -675,24 +732,25 @@ describe("créer, au nom de la personne", () => {
     expect(
       (await callTool(alice(), "create_document", montre, ENVIRONMENT)).isError,
     ).toBe(false);
-    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12.md");
+    expect(fake.created.at(-1)?.title).toBe("Point d'étape 2026-12.md");
     expect(fake.documents.get(String(fake.created.at(-1)?.id))?.title).toBe(
-      "Compte rendu 2026-12",
+      "Point d'étape 2026-12",
     );
-    // Sans contenu : le titre écrit est exactement celui de la carte.
+    // Sans contenu : le titre écrit est exactement celui de la carte. Un autre titre, puisque
+    // « Point d'étape 2026-12 » vient d'être créé au même endroit (#1413).
     const vide = await readBeforeApproval(
       "create_document",
-      { title },
+      { title: "  Ordre du jour\t2026/12  " },
       async () => alice(),
       ENVIRONMENT,
     );
     const montreVide = vide && "args" in vide ? vide.args : { title };
-    expect(montreVide).toEqual({ title: "Compte rendu 2026-12" });
+    expect(montreVide).toEqual({ title: "Ordre du jour 2026-12" });
     expect(
       (await callTool(alice(), "create_document", montreVide, ENVIRONMENT))
         .isError,
     ).toBe(false);
-    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12");
+    expect(fake.created.at(-1)?.title).toBe("Ordre du jour 2026-12");
     // Un titre que Docs refuserait (trop long) reste tel quel sur la carte, et l'appel le refuse.
     const long = "Compte rendu/".repeat(100);
     const carteLongue = await readBeforeApproval(
@@ -874,6 +932,10 @@ describe("créer, au nom de la personne", () => {
       );
       expect(result.isError).toBe(true);
       expect(result.text).toContain("CONVERSION_UPLOAD_ENABLED");
+      // #1439 : la phrase, écrite dans `shared/`, reste mot pour mot celle que le collègue IA lisait.
+      expect(result.text).toBe(
+        "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.",
+      );
     } finally {
       fake.setConversionUploadEnabled(true);
     }
@@ -1373,4 +1435,511 @@ describe("Docs injoignable : le message du runtime (#381, point 7)", () => {
         "Docs could not be reached.",
       );
   });
+});
+
+/*
+ * Escouade (#1413) : un document de même titre là où celui-ci serait créé arrête la création avant la
+ * carte. Une doublure à part, qui pagine par un document, pour suivre les pages jusqu'à la limite.
+ */
+describe("#1413 · un document de même titre au même endroit", () => {
+  const PARENT = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
+  const enfant = (n: number, title: string) => ({
+    id: `eeeeeeee-2222-4222-8222-${String(n).padStart(12, "0")}`,
+    title,
+    content: "x",
+    readers: ["alice"],
+    editors: ["alice"],
+    parentId: PARENT,
+  });
+  const pages = startFakeLaSuite({
+    maxPageSize: 1,
+    documents: [
+      {
+        id: PARENT,
+        title: "Comités",
+        content: null,
+        readers: ["alice"],
+        editors: ["alice"],
+      },
+      enfant(1, "Comité 1"),
+      enfant(2, "Comité 2"),
+      // Un renommage refusé laisse « .md » (#637) : le document compte aussi.
+      enfant(3, "Comité Atlas.md"),
+      // Écrit dans Docs avec une barre, que le titre proposé change en tiret.
+      enfant(4, "Comité 2026/12"),
+      enfant(5, "Comité 5"),
+      enfant(6, "Comité 6"),
+      {
+        id: "eeeeeeee-3333-4333-8333-eeeeeeeeeeee",
+        title: "Relevé de Bruno",
+        content: "x",
+        readers: ["bruno", "alice"],
+        editors: ["bruno"],
+      },
+      // Une sous-page qu'Alice a créée sous le document de Carole, qu'elle ne lit plus : Docs la
+      // liste à sa racine, de profondeur 2. Elle n'est pas à la racine.
+      {
+        id: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
+        title: "Budget de Carole",
+        content: "x",
+        readers: ["carole"],
+        editors: ["carole"],
+      },
+      {
+        id: "eeeeeeee-5555-4555-8555-eeeeeeeeeeee",
+        title: "Annexe",
+        content: "x",
+        readers: ["alice"],
+        editors: ["alice"],
+        parentId: "eeeeeeee-4444-4444-8444-eeeeeeeeeeee",
+      },
+    ],
+  });
+  const env = pages.environment();
+  const elle = () => ({
+    url: pages.docsApiUrl,
+    token: pages.issueAccessToken("alice"),
+  });
+  const lire = (args: Record<string, unknown>, connexion = elle) =>
+    readBeforeApproval("create_document", args, async () => connexion(), env);
+  afterAll(() => pages.stop());
+
+  test("sous le parent, trouvé à la troisième page, avec « .md » : refusé avant la carte, avec son lien", async () => {
+    const avant = pages.requests.length;
+    expect(
+      await lire({
+        title: " Comité  Atlas ",
+        content: "- a",
+        parentId: PARENT,
+      }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000003/`,
+      ),
+    });
+    const lues = pages.requests.slice(avant);
+    // Le parent, puis ses enfants page après page : le titre n'est jamais envoyé en filtre.
+    expect(lues.map(({ path, query }) => ({ path, query }))).toEqual([
+      { path: `/external_api/v1.0/documents/${PARENT}/`, query: {} },
+      ...[1, 2, 3].map((page) => ({
+        path: `/external_api/v1.0/documents/${PARENT}/children/`,
+        // #1430 : sans `ordering`, que Docs ignore sous un parent.
+        query: { page_size: "200", page: String(page) },
+      })),
+    ]);
+    expect(pages.created).toEqual([]);
+  });
+
+  test("la casse et la barre oblique ne font pas un autre titre", async () => {
+    expect(
+      await lire({ title: "COMITÉ atlas", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000003/`,
+      ),
+    });
+    expect(
+      await lire({ title: "Comité 2026-12", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-2222-4222-8222-000000000004/`,
+      ),
+    });
+  });
+
+  test("à la racine, une sous-page listée par Docs (profondeur 2) n'est pas un homonyme", async () => {
+    const avant = pages.requests.length;
+    expect(await lire({ title: "Annexe" })).toEqual({
+      args: { title: "Annexe" },
+    });
+    // La sous-page était bien dans la liste (deux pages d'un document : « Comités », puis
+    // « Annexe ») : c'est sa profondeur qui l'écarte.
+    expect(pages.requests.slice(avant).map(({ query }) => query.page)).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  test("une personne que Docs ne reconnaît pas : refusé avant la carte, avec la phrase de Docs", async () => {
+    const inconnue = () => ({ url: pages.docsApiUrl, token: "jeton-inconnu" });
+    const lu = await lire({ title: "Compte rendu" }, inconnue);
+    expect(lu && "refusal" in lu ? lu.refusal : lu).toContain(
+      "Docs did not accept this person's sign-in",
+    );
+  });
+
+  test("au-delà de cinq pages sans homonyme : la carte dit que la vérification est partielle", async () => {
+    expect(
+      await lire({ title: "Comité 7", content: "- a", parentId: PARENT }),
+    ).toEqual({
+      args: {
+        title: "Comité 7",
+        content: "- a",
+        parentId: PARENT,
+        parentTitle: "Comités",
+        parentAccess: expect.any(String),
+        titleCheck: VERIFICATION_TITRE_PARTIELLE,
+      },
+    });
+  });
+
+  test("à la racine : seuls les documents que la personne a créés comptent", async () => {
+    // « Relevé de Bruno » est partagé avec Alice, mais créé par Bruno : il n'est pas à sa racine.
+    expect(await lire({ title: "Relevé de Bruno" })).toEqual({
+      args: { title: "Relevé de Bruno" },
+    });
+    // Bruno, lui, l'a créé à sa racine.
+    const lui = () => ({
+      url: pages.docsApiUrl,
+      token: pages.issueAccessToken("bruno"),
+    });
+    expect(await lire({ title: "Relevé de Bruno" }, lui)).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${pages.docsOrigin}/docs/eeeeeeee-3333-4333-8333-eeeeeeeeeeee/`,
+      ),
+    });
+  });
+
+  test("une création déjà répondue ne cherche pas d'homonyme d'elle-même, et garde sa carte", async () => {
+    const avant = pages.requests.length;
+    const deja = (partial: boolean) => () => ({
+      ...elle(),
+      answeredCreation: { partial },
+    });
+    expect(
+      await lire({ title: "Comité Atlas", parentId: PARENT }, deja(false)),
+    ).toEqual({
+      args: {
+        title: "Comité Atlas",
+        parentId: PARENT,
+        parentTitle: "Comités",
+        parentAccess: expect.any(String),
+      },
+    });
+    expect(
+      await lire({ title: "Comité Atlas", parentId: PARENT }, deja(true)),
+    ).toMatchObject({ args: { titleCheck: VERIFICATION_TITRE_PARTIELLE } });
+    // Seul le parent est relu, pour les droits et l'empreinte.
+    expect(pages.requests.slice(avant).map(({ path }) => path)).toEqual([
+      `/external_api/v1.0/documents/${PARENT}/`,
+      `/external_api/v1.0/documents/${PARENT}/`,
+    ]);
+  });
+});
+
+/*
+ * Escouade (#1417) : une création dont la réponse est perdue a peut-être abouti. Le texte dit où la
+ * chercher : sous un parent, la liste de ses enfants, que la liste des documents récents ne voit pas ;
+ * à la racine, les documents récents. Une lecture, restée sans réponse ou coupée pendant sa réponse,
+ * ne le dit pas (#1430, revue de la PR 1442).
+ */
+describe("#1417 · où chercher une création dont la réponse est perdue", () => {
+  const PARENT = "cccccccc-7777-4777-8777-cccccccccccc";
+  const coupee = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id": '));
+        },
+        pull(controller) {
+          controller.error(new Error("socket hang up"));
+        },
+      }),
+      { status: 201 },
+    );
+  const creer = async (
+    args: Record<string, unknown>,
+    answer: () => Response | Promise<Response>,
+  ) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => answer()) as unknown as typeof fetch;
+    try {
+      return await callTool(alice(), "create_document", args, ENVIRONMENT);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const sousLeParent = `list the documents under its parent (list_child_documents with documentId ${PARENT})`;
+
+  test("sous un parent, une réponse coupée renvoie aux enfants du parent", async () => {
+    const result = await creer(
+      { title: "Relevé", content: "- a", parentId: PARENT },
+      coupee,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `The connection to Docs was lost while reading its answer. If this was a creation, ${sousLeParent} before trying again: it may have been created.`,
+    );
+    expect(result.text).not.toContain("recent documents");
+  });
+
+  test("sous un parent, une écriture restée sans réponse le dit aussi", async () => {
+    const result = await creer(
+      { title: "Relevé", content: "- a", parentId: PARENT },
+      () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    );
+    expect(result.text).toBe(
+      `Docs did not answer in time. If this was a creation, ${sousLeParent} before trying again: it may have been created.`,
+    );
+  });
+
+  test("à la racine, la réponse coupée renvoie aux documents récents", async () => {
+    const result = await creer({ title: "Relevé", content: "- a" }, coupee);
+    expect(result.text).toContain(
+      "If this was a creation, list the recent documents before trying again: it may have been created.",
+    );
+    expect(result.text).not.toContain("list_child_documents");
+  });
+
+  test("une lecture restée sans réponse ne parle pas de création", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    try {
+      const result = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(result.text).toBe("Docs did not answer in time.");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("une lecture coupée pendant sa réponse ne parle pas de création (#1430)", async () => {
+    const real = globalThis.fetch;
+    const lire = async (error: Error) => {
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"results": ['));
+            },
+            pull(controller) {
+              controller.error(error);
+            },
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch;
+      try {
+        return await callTool(
+          alice(),
+          "list_recent_documents",
+          {},
+          ENVIRONMENT,
+        );
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    expect((await lire(new Error("socket hang up"))).text).toBe(
+      "The connection to Docs was lost while reading its answer.",
+    );
+    expect(
+      (await lire(new DOMException("The operation timed out.", "TimeoutError")))
+        .text,
+    ).toBe("Docs did not finish its answer in time.");
+  });
+});
+
+/*
+ * Escouade (#1430) : la lecture d'avant la carte, à la racine, triée par date de création, le plus
+ * récent d'abord, et bornée par un seul délai. Une doublure qui pagine par un document : la
+ * vérification lit cinq pages au plus.
+ */
+describe("#1430 · la liste lue avant la carte", () => {
+  const racine = (
+    n: number,
+    title: string,
+    createdAt: string,
+    updatedAt: string,
+  ) => ({
+    id: `ffffffff-1111-4111-8111-${String(n).padStart(12, "0")}`,
+    title,
+    content: "x",
+    readers: ["alice"],
+    editors: ["alice"],
+    createdAt,
+    updatedAt,
+  });
+  const liste = startFakeLaSuite({
+    maxPageSize: 1,
+    documents: [
+      // Six notes anciennes, modifiées hier : le tri par défaut de Docs les lit d'abord.
+      ...[1, 2, 3, 4, 5, 6].map((n) =>
+        racine(
+          n,
+          `Note ${n}`,
+          `2026-11-0${n}T09:00:00Z`,
+          `2026-12-1${n % 4}T09:00:00Z`,
+        ),
+      ),
+      // Créé le plus récemment, mais modifié il y a longtemps : la septième page par modification.
+      racine(7, "Bilan annuel", "2026-12-09T09:00:00Z", "2026-10-01T09:00:00Z"),
+      // Un parent et trois enfants, pour le délai d'ensemble sous un parent (revue de la PR 1443).
+      {
+        ...racine(
+          8,
+          "Comités 2026",
+          "2026-01-05T09:00:00Z",
+          "2026-01-05T09:00:00Z",
+        ),
+      },
+      ...[1, 2, 3].map((n) => ({
+        ...racine(
+          10 + n,
+          `Comité ${n}`,
+          "2026-02-01T09:00:00Z",
+          "2026-02-01T09:00:00Z",
+        ),
+        parentId: "ffffffff-1111-4111-8111-000000000008",
+      })),
+    ],
+  });
+  const env = liste.environment();
+  const elle = () => ({
+    url: liste.docsApiUrl,
+    token: liste.issueAccessToken("alice"),
+  });
+  afterAll(() => liste.stop());
+
+  test("à la racine, la liste est lue par date de création, le plus récent d'abord : la création la plus récente est trouvée", async () => {
+    const avant = liste.requests.length;
+    expect(
+      await readBeforeApproval(
+        "create_document",
+        { title: "Bilan annuel", content: "- a" },
+        async () => elle(),
+        env,
+      ),
+    ).toEqual({
+      refusal: refusDocumentHomonyme(
+        `${liste.docsOrigin}/docs/ffffffff-1111-4111-8111-000000000007/`,
+      ),
+    });
+    const lues = liste.requests.slice(avant);
+    expect(lues).toHaveLength(1);
+    expect(lues[0]?.query).toMatchObject({
+      is_creator_me: "true",
+      ordering: "-created_at",
+      page: "1",
+    });
+  });
+
+  test("le délai d'ensemble dépassé pendant la liste : la vérification est dite partielle, sans attendre le délai d'une requête", async () => {
+    const real = globalThis.fetch;
+    // La deuxième page ne répond jamais : seul l'arrêt de la requête la termine.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      if (String(input).includes("page=2"))
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      return real(input, init);
+    }) as typeof fetch;
+    const debut = performance.now();
+    try {
+      expect(
+        await readBeforeApproval(
+          "create_document",
+          { title: "Inventaire", content: "- a" },
+          async () => elle(),
+          env,
+          1_000,
+        ),
+      ).toEqual({
+        args: {
+          title: "Inventaire",
+          content: "- a",
+          titleCheck: VERIFICATION_TITRE_PARTIELLE,
+        },
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(performance.now() - debut).toBeLessThan(5_000);
+  });
+
+  test("sous un parent, le même délai couvre le parent et ses enfants : dépassé pendant la liste, la vérification est dite partielle", async () => {
+    const PARENT = "ffffffff-1111-4111-8111-000000000008";
+    const real = globalThis.fetch;
+    // La deuxième page des enfants ne répond jamais : seul l'arrêt de la requête la termine.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const adresse = String(input);
+      if (adresse.includes("/children/") && adresse.includes("page=2"))
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      return real(input, init);
+    }) as typeof fetch;
+    const debut = performance.now();
+    let lu: Awaited<ReturnType<typeof readBeforeApproval>>;
+    try {
+      lu = await readBeforeApproval(
+        "create_document",
+        { title: "Comité 4", content: "- a", parentId: PARENT },
+        async () => elle(),
+        env,
+        1_000,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(performance.now() - debut).toBeLessThan(5_000);
+    expect(lu).toMatchObject({
+      args: {
+        title: "Comité 4",
+        content: "- a",
+        parentId: PARENT,
+        parentTitle: "Comités 2026",
+        titleCheck: VERIFICATION_TITRE_PARTIELLE,
+      },
+    });
+    expect(lu && "args" in lu ? typeof lu.args.parentAccess : "").toBe(
+      "string",
+    );
+  });
+});
+
+/*
+ * Escouade (#1439) : la phrase d'une création à laquelle Docs a répondu sans identifiant, écrite dans
+ * `shared/`, reste mot pour mot celle que le collègue IA lisait.
+ */
+test("#1439 : Docs répond à la création sans identifiant, la phrase ne change pas", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ title: "Relevé" }), {
+      status: 201,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
+  try {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Relevé", content: "- a" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe("Docs answered without the new document's id.");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

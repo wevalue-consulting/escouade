@@ -721,6 +721,29 @@ Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité p
 d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
 modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
 
+Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
+nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
+(#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
+disent aussi ce que veut dire le préfixe d'un nom : `openai/` ou `anthropic/` est le type de point
+d'accès du fournisseur (`BOT_PROVIDER`), pas l'entreprise qui fait tourner le modèle. Un modèle de
+Mistral servi par un point d'accès compatible avec l'API d'OpenAI s'écrit donc `openai/…`.
+
+La section « Utilisation » nomme chaque modèle de la même façon, son nom complet en tête de la ligne
+quand le nom propre en diffère. Elle compte ce nom tel qu'il est écrit : avec son préfixe pour un
+collègue IA intégré (`openai/zai-glm-5-4`), tel que sa réponse le donne pour un collègue IA distant.
+Chaque ligne finit par l'origine de ce nom, en mots :
+
+| Ligne | Ce qu'elle veut dire |
+|---|---|
+| modèle réglé avant l'exécution | le modèle d'un collègue IA intégré : celui que la personne a choisi dans la conversation, sinon le modèle par défaut |
+| modèle lu dans la réponse | le modèle qu'un collègue IA distant a donné dans sa réponse |
+| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<identifiant du collègue IA>` |
+
+La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
+proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
+liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
+pas.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
@@ -749,7 +772,8 @@ hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un
 compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
-dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+dans l'écran, qui le dit. L'écran la donne en entier, chaque modèle nommé comme dans le dialogue (voir
+plus haut, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
 enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
 qui voit tous les modèles de son fournisseur.
@@ -1342,7 +1366,7 @@ d'exécution, il ne lit pas, comme sans Landlock.
 
 Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
 seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
-serveur pour recevoir des signaux. La CI le vérifie à chaque passage, dans les deux images, sur le
+serveur pour recevoir des signaux. La CI le vérifie avant chaque fusion, dans les deux images, sur le
 noyau des machines de GitHub. Pour savoir où en est votre instance, lancez la vérification dans le
 conteneur, sous l'utilisateur du serveur :
 
@@ -3753,7 +3777,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    `"document_access": {"enabled": True, "actions": ["list"]}` à `EXTERNAL_API`. Escouade n'y
    appelle que cette liste, jamais un ajout, une modification ou une suppression d'accès. Sans elle,
    l'accès d'un destinataire reste « inconnu », sauf pour un document public ou que seule la
-   personne peut ouvrir.
+   personne peut ouvrir. Avant chaque création, Escouade lit la liste des documents là où le nouveau
+   serait créé, pour ne pas en créer un second au même titre (#1413) : sous un parent, l'action
+   `children` qui sert à créer ; à la racine, l'action `list` des documents, ouverte par défaut.
+   Fermée, la création n'est pas arrêtée, mais la carte dit que la vérification est partielle.
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -3790,8 +3817,10 @@ la carte précise le nombre d'accès nommés (personnes ou équipes) et qui d'au
 document par son lien. Docs compte les accès du parent et de ses ancêtres. Une personne nommée
 à deux niveaux compte donc deux fois. Escouade lit ce parent avec le compte de la personne juste
 avant la carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
-refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
-**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). La même lecture,
+refaite à la reprise d'un accord, se consigne en `refusal: after_approval_read` quand elle refuse
+(#1439). La carte n'offre que **Autoriser une fois** et **Refuser**. Elle coupe un texte au-delà de
+2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
 document dans Docs avant de le partager.
 
@@ -4039,9 +4068,10 @@ caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'
 (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
 `.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
-RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
-le nom, le type, la taille et le lien.
+RSSI, « Les documents Word et OpenDocument joints »). Depuis #1407, un `.pptx` ou un `.odp` l'est
+aussi, diapositive par diapositive, avec ses notes de l'orateur. Le collègue IA sait où la lecture
+s'est arrêtée. Les autres fichiers (les images, par exemple) sont décrits, pas lus : le collègue IA
+en donne le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -4360,7 +4390,8 @@ lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
 un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
-(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+(depuis #571), une présentation PowerPoint ou OpenDocument aussi (depuis #1407). Un PDF ou une image
+déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
@@ -4399,8 +4430,9 @@ compte avait donné au projet d'Escouade.
 ## Brancher la messagerie (IMAP et SMTP)
 
 **Disponible en test.** Un collègue IA cherche, lit, résume, classe les courriels d'un agent et lui
-prépare des brouillons, dans sa boîte sur la messagerie de l'administration (Zimbra, BlueMind,
-Exchange sur site), par IMAP et SMTP. Il envoie aussi, mais seulement dans l'organisation et après la
+prépare des brouillons, dans sa boîte sur la messagerie de l'administration (OX App Suite de La
+Suite de l'État, Zimbra, BlueMind, Exchange sur site), par IMAP et SMTP : voir aussi
+[La Messagerie de La Suite](#la-messagerie-de-la-suite). Il envoie aussi, mais seulement dans l'organisation et après la
 validation de l'agent, à chaque fois. Escouade parle lui-même IMAP et SMTP : aucun serveur MCP à part,
 aucun service tiers. Exchange Online (Microsoft Graph) n'est pas couvert ici.
 
@@ -4455,11 +4487,27 @@ d'application, si la messagerie en délivre).
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
 
+**Si la messagerie ne répond pas.** Quand le serveur refuse la connexion, ne répond pas, ne salue
+pas à temps ou ne parle pas IMAP ou SMTP (une messagerie qui n'ouvre que son API web), le collègue
+IA lit « La messagerie n'a pas pu être jointe », avec le code système (`ECONNREFUSED`,
+`ETIMEDOUT`…), et rien n'est lu, écrit ni envoyé : le reçu d'un envoi dit « non envoyé », pas
+« incertain » (#1404). Vérifiez que `MESSAGERIE_IMAP_URL` et `MESSAGERIE_SMTP_URL` désignent un
+service IMAP et SMTP joignable depuis le serveur d'Escouade.
+
 **Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
 lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
 taille), lire le texte d'une pièce jointe PDF ou texte (`read_attachment`), rassembler les derniers
 messages d'un dossier pour les résumer, préparer un brouillon dans le dossier des brouillons,
-déplacer un message d'un dossier à un autre, et envoyer.
+déplacer un message d'un dossier à un autre, et envoyer. Après un envoi accepté, Escouade dépose
+le courriel tel qu'il est parti (mêmes octets, même Message-ID, marqué lu) dans le dossier des
+messages envoyés de l'agent, comme un logiciel de messagerie (#1402) : OX App Suite, Dovecot,
+BlueMind, Zimbra et Exchange sur site ne gardent pas eux-mêmes ce qu'on leur soumet en SMTP. Ce
+dossier est celui que le serveur déclare `\Sent`, sinon un dossier du premier niveau nommé
+exactement `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou
+`Messages envoyés`. Un dossier qui porte déjà ce Message-ID n'en reçoit pas un second : la
+recherche ne voit qu'une copie déjà présente au moment du dépôt, parmi les messages arrivés depuis
+la veille. Pour une messagerie qui garde elle-même la copie, surtout si elle la dépose après coup,
+`MESSAGERIE_COPIE_ENVOYES=non` coupe le dépôt.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
 choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
 qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une lecture ne
@@ -4571,13 +4619,16 @@ demande une nouvelle validation.
 **Limites connues.**
 
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.
-- Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
-  y est ou non.
+- La copie d'un envoi accepté dans le dossier des messages envoyés (#1402) suppose un dossier que le
+  serveur déclare `\Sent` ou qui porte l'un des noms usuels ; sinon le collègue IA dit qu'aucune
+  copie n'a été déposée. Une messagerie qui dépose elle-même sa copie après coup en aura deux :
+  `MESSAGERIE_COPIE_ENVOYES=non`.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA lit qu'il
   a peut-être eu lieu, avec pour consigne de vérifier avant de réessayer. C'est une consigne qu'il
   lit, pas un contrôle : rien n'empêche techniquement un nouvel envoi identique (#516). Quand la
-  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable), la
-  réponse qu'il lit dit que rien n'est parti.
+  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable) ou
+  n'aboutit pas (serveur qui refuse, ne répond pas ou ne salue pas en SMTP, #1404), la réponse
+  qu'il lit dit que rien n'est parti.
 - Une messagerie qui envoie ce qu'on dépose dans un dossier (l'option `OUTBOX` de Courier-IMAP,
   par exemple) ne doit pas avoir cette option ouverte. Escouade refuse les dossiers nommés comme une
   boîte d'envoi (Outbox, Boîte d'envoi, À envoyer…) ou marqués `\Outbox`, ne déplace aucun
@@ -4588,6 +4639,56 @@ demande une nouvelle validation.
   compte » des collègues IA d'équipe n'est pas posée avant une lecture. Chaque envoi reste soumis.
 - Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
   Microsoft 365 ci-dessus (sans envoi).
+
+### La Messagerie de La Suite
+
+**La Suite numérique de l'État.** Sa messagerie repose sur OX App Suite, avec Dovecot pour IMAP
+et Postfix pour SMTP ([dépôt `suitenumerique/messagerie`](https://github.com/suitenumerique/messagerie)).
+Escouade s'y branche comme à toute messagerie IMAP et SMTP, par les trois étapes plus haut :
+
+- **Serveurs.** Les adresses IMAP et SMTP de soumission se demandent à l'opérateur. Relevé du
+  14 décembre 2026, sans identifiant : IMAP sur le port 993 et SMTP sur le port 465, chiffrés dès
+  la connexion. On écrit donc `imaps://…` et `smtps://…`. Escouade exige un certificat valide pour
+  le nom écrit : demandez à l'opérateur le nom que couvre le sien.
+- **Authentification.** Escouade présente un identifiant et un mot de passe (`PLAIN`, sinon
+  `LOGIN`), méthodes que ces serveurs annoncent. Ils annoncent aussi `OAUTHBEARER`, qu'Escouade ne
+  prend pas en charge : il faudrait savoir quel fournisseur émet les jetons que Dovecot accepte
+  (ProConnect ou un fournisseur propre à OX). `XOAUTH2` n'est pas annoncé.
+- **Mot de passe d'application.** Préférez un mot de passe propre à la boîte et révocable à celui
+  de l'agent. La Régie gère les boîtes par dimail, l'API de provisionnement d'OX
+  ([interopérabilité dimail](https://github.com/suitenumerique/people/blob/main/docs/interoperability/dimail.md)).
+  C'est l'API de dimail qui crée des mots de passe d'application par boîte, de type `imap`
+  notamment ([schéma de l'API dimail](https://api.osprod.dimail1.numerique.gouv.fr/openapi.json),
+  `POST /domains/{domain_name}/mailboxes/{user_name}/app_passwords`) ; La Régie n'en propose pas
+  (relevé du 14 décembre 2026). Il va au coffre par `messagerie-acces.ts` (étape 3). À demander à
+  l'opérateur : qui crée ce mot de passe, si un mot de passe de type `imap` vaut aussi pour la
+  soumission SMTP (dimail n'a pas de type `smtp`, et Escouade présente le même accès aux deux
+  serveurs), et s'il admet qu'un logiciel tiers se connecte en IMAP et en SMTP.
+- **Copie des envois.** OX ne garde pas, d'ordinaire, ce qu'on lui soumet en SMTP : Escouade dépose
+  lui-même la copie d'un envoi accepté dans les envoyés de l'agent (#1402). Si deux copies
+  apparaissent au premier essai, posez `MESSAGERIE_COPIE_ENVOYES=non`.
+- **Ce que le collègue IA y fait** : les outils et les limites décrits plus haut, sans différence.
+- **Limites connues.** Escouade n'a pas encore été essayé sur une boîte réelle de ce service. Les
+  essais ont été faits sur un Dovecot local, le même logiciel que sa partie IMAP, avec un serveur
+  SMTP de laboratoire.
+
+**Messages, de la Suite territoriale : non pris en charge.** Messages ne sert aucun client IMAP ou
+POP3, par choix ([README de Messages](https://github.com/suiteterritoriale/messages#based-on-standards)).
+Pour les messages eux-mêmes, son API externe ne fait aujourd'hui qu'envoyer
+([`submit.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/api/viewsets/submit.py),
+`POST /api/v1.0/submit/`) ; leur lecture est prévue, mais commentée dans le code
+([`enums.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/enums.py)),
+et la réception passe par des webhooks sortants. Escouade ne peut donc ni chercher ni lire les
+échanges d'une boîte Messages.
+
+Ce que voit l'administrateur s'il essaie : la configuration ne vérifie que la forme des trois
+adresses. Des adresses vers Messages sont donc admises, et l'application s'active comme une autre.
+L'échec n'apparaît qu'au premier usage, dans la réponse du collègue IA et au registre : « La
+messagerie n'a pas pu être jointe » quand aucun serveur IMAP ne répond (#1404), ou « La connexion à
+la messagerie a échoué avant toute authentification » quand le chiffrement est impossible ou l'hôte
+introuvable. Dans les deux cas, rien n'est lu, écrit ni envoyé. Un adaptateur limité à l'envoi
+viendra si un client de la Suite territoriale le demande (décision du pilote sur #1050,
+14 décembre 2026).
 
 ## Brancher l'agenda (CalDAV)
 

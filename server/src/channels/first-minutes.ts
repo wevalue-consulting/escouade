@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
-import type { RunAgentInput } from "@ag-ui/client";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  type RunAgentInput,
+} from "@ag-ui/client";
 import { isMinutesRequest } from "@openbot/shared/meeting-minutes";
+import type { Observable } from "rxjs";
 import { attachmentIdsIn } from "./attachment-parts";
 
 /** #1303. Reconnaître la demande avant de résoudre le contenu non fiable de la pièce. */
@@ -33,4 +38,31 @@ export function minutesAttachment(
   )
     return;
   return attachmentIdsIn([file])[0];
+}
+
+/**
+ * Escouade (#1403) : le premier brouillon d'une transcription longue, qui garde l'outil qui en lit la
+ * suite (`read_attached_text`). Le brouillon court ne reçoit aucun outil (`answerOnly`), ni du
+ * collègue ni du navigateur. Celui-ci n'a que l'outil de lecture : les outils que le navigateur offre
+ * au tour sont retirés de sa demande, comme `withTools` les retire de sa configuration.
+ */
+export class BrouillonSansOutilsDuNavigateur extends AbstractAgent {
+  private readonly inner: AbstractAgent;
+
+  constructor(inner: AbstractAgent) {
+    super({
+      ...(inner.agentId === undefined ? {} : { agentId: inner.agentId }),
+      description: inner.description,
+    });
+    this.inner = inner;
+  }
+
+  run(input: RunAgentInput): Observable<BaseEvent> {
+    return this.inner.run({ ...input, tools: [] });
+  }
+
+  abortRun(): void {
+    this.inner.abortRun();
+    super.abortRun();
+  }
 }

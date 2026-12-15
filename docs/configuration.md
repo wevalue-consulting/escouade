@@ -606,9 +606,13 @@ ouvriraient le partage à tout client admis.
 Deux comportements de Docs à connaître :
 
 - **Une personne doit s'être connectée une fois à Docs** avant que son collègue IA puisse l'utiliser :
-  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401, et la connexion de Docs
-  est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte (`users/me/`) pour
-  le comparer à la personne (`mcp.account_refused`, `account_unknown`).
+  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401 à `users/me/`, et la
+  connexion de Docs est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte
+  pour le comparer à la personne (`mcp.account_refused`, `account_unknown`, sans révocation). La
+  personne revient sur **Connexions** (`?connected=first-visit-lasuite-docs`), où elle lit d'ouvrir
+  Docs une fois avec son compte de travail, puis de le connecter de nouveau, avec le lien **Ouvrir
+  Docs** vers l'origine de `LASUITE_DOCS_URL` (#1431). Ses écrans de connexion donnent la même aide
+  avant (#1211). Un autre refus de Docs, ou une panne, garde l'échec ordinaire.
 - **Un document créé avec son contenu est renommé aussitôt** : Docs nomme un document importé
   d'après le fichier envoyé, extension comprise, n'accepte que `.md` ou `.docx`, et ne laisse pas
   choisir un autre titre dans le même appel. Escouade renomme donc le document qu'elle vient de
@@ -760,8 +764,13 @@ pas lire le contenu.
 Quatre comportements de Fichiers à connaître :
 
 - **Une personne doit s'être connectée une fois à Fichiers** avant que son collègue IA puisse
-  l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, la connexion de Fichiers
-  est refusée dès le retour du consentement (`mcp.account_refused`, `account_unknown`).
+  l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, Fichiers répond 401 à
+  `users/me/`, et la connexion de Fichiers est refusée dès le retour du consentement
+  (`mcp.account_refused`, `account_unknown`, sans révocation). La personne revient sur **Connexions**
+  (`?connected=first-visit-lasuite-drive`), où elle lit d'ouvrir Fichiers une fois avec son compte de
+  travail, puis de le connecter de nouveau, avec le lien **Ouvrir Fichiers** vers l'origine de
+  `LASUITE_DRIVE_URL`. Ses écrans de connexion donnent la même aide avant (#1415). Un autre refus
+  de Fichiers, ou une panne, garde l'échec ordinaire.
 - **Un fichier déposé est analysé avant d'être servi** (antivirus de Fichiers) : tant que l'analyse
   dure, il est listé mais pas lisible.
 - **Un dépôt interrompu laisse un élément inachevé** (`pending`), que Fichiers ne liste pas et que
@@ -865,8 +874,9 @@ réseau Docker de Grist (`grist_grist`), où il n'y a que Grist. Voir le
 ## Messagerie de l'organisation (IMAP et SMTP) : l'accès de chaque personne
 
 Un collègue IA cherche, lit, résume et classe les courriels d'un agent, lui prépare des brouillons,
-et envoie dans l'organisation après sa validation, sur la messagerie de l'administration (Zimbra,
-BlueMind, Exchange sur site). L'application est servie dans le déploiement
+et envoie dans l'organisation après sa validation, sur la messagerie de l'administration (OX App
+Suite de La Suite de l'État, Zimbra, BlueMind, Exchange sur site ; Messages, de la Suite
+territoriale, n'est pas pris en charge : il n'a pas d'IMAP). L'application est servie dans le déploiement
 (`server/src/plugins/messagerie.ts`), qui parle IMAP et SMTP lui-même : aucun serveur MCP à part,
 aucun service tiers. Pas à pas : [guide de l'administrateur](guide/administrateurs.md#brancher-la-messagerie-imap-et-smtp).
 
@@ -880,6 +890,7 @@ complétée ni devinée, et le modèle comme l'administrateur lisent laquelle es
 |---|---|
 | `MESSAGERIE_IMAP_URL` | Le serveur IMAP : `imaps://hôte[:port]` (TLS dès la connexion, 993 par défaut) ou `imap://hôte[:port]` (STARTTLS exigé, 143 par défaut). Sans identifiant, chemin, paramètre ni fragment ; jamais l'adresse des identifiants du cloud. Le clair (sans STARTTLS) n'est admis que pour un hôte nommé dans `MCP_ALLOWED_HOSTS`. Certificat vérifié, TLS 1.2 au moins. |
 | `MESSAGERIE_SMTP_URL` | Le serveur SMTP de soumission : `smtps://hôte[:port]` (465 par défaut) ou `smtp://hôte[:port]` (STARTTLS exigé, 587 par défaut). Mêmes règles. |
+| `MESSAGERIE_COPIE_ENVOYES` | Facultative : `oui` (par défaut) ou `non`. Après un envoi accepté, Escouade dépose le courriel tel qu'il est parti dans le dossier des messages envoyés de l'agent (`\Sent`, sinon un dossier du premier niveau nommé `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés`), sans doublon : un dossier qui porte déjà son Message-ID n'en reçoit pas un second (#1402). `non` le coupe, pour une messagerie qui garde elle-même la copie de ce qu'on lui soumet en SMTP. Une autre valeur ferme l'application. |
 | `MESSAGERIE_DOMAINES` | Les domaines de l'organisation, séparés par des virgules. Les seuls vers lesquels un envoi peut partir et un brouillon être adressé. Exacts, sans joker : `ministere.fr` n'admet ni `prefecture.ministere.fr` ni `ministere.fr.ailleurs.fr`, chacun s'écrit. Une adresse routée (`%` ou `!` avant l'`@`, route source) est refusée. |
 
 **L'accès de chaque agent** n'est pas une variable : il est dans le coffre du déploiement (table
@@ -896,19 +907,20 @@ session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le r
 | Condensé à résumer | 10 messages au plus, les 600 premiers caractères de chacun. |
 | Message lu | 10 Mo au plus ; les pièces jointes sont numérotées et nommées. |
 | Lectures simultanées | Un message lu en entier (`read_mail`, `read_attachment`, `summarize_mail`) occupe le serveur le temps de sa lecture : 54 à 62 Mo au plus fort pour un message de 10 Mo (#404 : pic de mémoire résidente d'une seule lecture, dans un processus neuf, médiane de cinq). Avant #404, mesuré de la même façon, 62 à 77 Mo : la source était gardée en un bloc à côté de son analyse ; elle arrive désormais en flux, par morceaux de 1 Mo, et un message de plus de 1 Mo demande un aller-retour de plus au serveur par mégaoctet. L'ordre de grandeur de #299, 30 à 60 Mo, venait d'une autre méthode (des lectures simultanées, relevées dans un processus déjà chauffé) : il ne se compare pas à ces chiffres. `read_mail` et `summarize_mail` ne gardent des pièces jointes que leur liste : leur contenu est compté au passage, jamais gardé (#317). `read_attachment` ne garde que le contenu de la pièce qu'il lit, jamais celui des autres pièces du message (#350). Le déploiement lit 4 messages à la fois. Une personne en lit un à la fois : ses autres lectures attendent derrière la première, 8 au plus en cours ou en attente. La file du déploiement ne compte qu'une demande par personne : 16 personnes au plus y attendent leur tour, et les lectures qui attendent derrière une autre de la même personne ne comptent pas dans ces 16. Une demande attend sa place 60 secondes au plus. Au-delà de ces bornes, rien n'est lu, et le collègue IA lit pourquoi, avec « un nouvel essai peut aboutir » : 8 lectures de messages de la personne étaient déjà en cours ou en attente ; trop de messages étaient en cours de lecture sur le déploiement (file pleine, ou place pas venue en 60 secondes) ; ou, si l'attente a échu dans la voie de la personne, une ou plusieurs lectures qu'elle a demandées avant celle-ci (jusqu'à 7, lues une à la fois) n'étaient pas finies au bout de 60 secondes (#350). Une demande qui attend n'a encore ouvert aucune connexion ; annulée (bouton Stop), elle sort de la file tout de suite. Une lecture en cours, annulée, s'arrête : sa connexion est fermée (un PDF déjà en lecture va à son terme, 20 secondes au plus). |
-| Connexions des autres outils | `list_folders`, `search_mail`, `move_mail` et `create_draft` ouvrent 2 connexions IMAP à la fois au plus par personne, à part des lectures : ils ne les retardent pas, et elles ne les retardent pas. Les suivants attendent 60 secondes au plus, puis le collègue IA dit qu'un nouvel essai peut aboutir ; annulés, ils sortent de l'attente tout de suite. Une personne tient donc au plus 3 connexions IMAP à la fois par serveur Escouade (1 de lecture, 2 pour les autres outils), sous la limite par défaut de Dovecot (`mail_max_userip_connections`, 10). L'envoi passe par SMTP, hors de cette borne. |
+| Connexions des autres outils | `list_folders`, `search_mail`, `move_mail` et `create_draft` ouvrent 2 connexions IMAP à la fois au plus par personne, à part des lectures : ils ne les retardent pas, et elles ne les retardent pas. Les suivants attendent 60 secondes au plus, puis le collègue IA dit qu'un nouvel essai peut aboutir ; annulés, ils sortent de l'attente tout de suite. Une personne tient donc au plus 3 connexions IMAP à la fois par serveur Escouade (1 de lecture, 2 pour les autres outils), sous la limite par défaut de Dovecot (`mail_max_userip_connections`, 10). L'envoi passe par SMTP, hors de cette borne ; la copie d'un envoi accepté dans les envoyés (#1402) passe sous elle, et si aucune place ne se libère en 60 secondes, elle n'est pas déposée et le collègue IA le dit. |
 | Pièce jointe lue (`read_attachment`) | PDF et texte seulement, lus sur place, jamais envoyés ailleurs (l'OCR compris, même ouvert par `OCR_*`). Un PDF : les limites des PDF joints (8 Mo, 300 pages, 20 secondes, 512 Mo). Un texte : 1 Mo, décodé dans le jeu de caractères qu'il annonce (UTF-8 sinon). 19 000 caractères rendus au plus, coupure dite. |
-| Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. |
+| Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. Accepté, il a sa copie dans le dossier des messages envoyés, sauf `MESSAGERIE_COPIE_ENVOYES=non` ; refusé ou incertain, il n'en a pas. Un dépôt de copie qui échoue ne change pas l'issue de l'envoi : le collègue IA dit que le courriel est parti et qu'il ne faut pas le renvoyer. Le Message-ID d'un envoi incertain reste au registre (#1402). |
 | Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |
 | Classement | Jamais vers la corbeille ni vers une boîte d'envoi (par son nom ou l'attribut `\Outbox`) ; un brouillon ne se déplace pas. |
-| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. |
+| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. Une connexion qui n'aboutit pas (port fermé, hôte injoignable, serveur qui ne salue pas à temps, service qui ne parle ni IMAP ni SMTP) aussi : « La messagerie n'a pas pu être jointe », rien n'est lu, écrit ni envoyé, et le reçu d'un envoi dit « non envoyé ». Une coupure après le début de l'échange reste incertaine (#1404). |
 | Résultat pour le modèle | Coupé à 20 000 caractères, coupure dite. |
 
 ### Flux sortants
 
 Du serveur Escouade : le serveur IMAP de `MESSAGERIE_IMAP_URL` et le serveur SMTP de
 `MESSAGERIE_SMTP_URL`, avec l'accès de la personne de la session, et rien d'autre. Ce qui part vers
-IMAP : les noms de dossiers, les uid, les mots d'une recherche, et le brouillon déposé. Ce qui part
+IMAP : les noms de dossiers, les uid, les mots d'une recherche, le brouillon déposé, et la copie
+d'un envoi accepté, déposée dans le dossier des messages envoyés (#1402). Ce qui part
 vers SMTP : l'envoi validé, depuis l'adresse de la personne, vers les seuls destinataires de la carte.
 L'adresse enregistrée en base pour l'application (`builtin://messagerie`) n'est jamais composée. Une
 pièce jointe reçue est lue dans le conteneur et ne part nulle part : ni vers SMTP, ni vers l'OCR de

@@ -4,6 +4,8 @@ import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
 } from "@openbot/shared/approval-card-limits";
+import { CONTENU_NON_MONTRE } from "@openbot/shared/lasuite-docs";
+import { DOSSIER_NON_MONTRE } from "@openbot/shared/lasuite-drive";
 import { INVITATION_REASON } from "@openbot/shared/microsoft-event";
 import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
 import { MAX_STRING_LENGTH } from "../plugins/content-governance";
@@ -87,16 +89,16 @@ export function notShownWholeRefusal(
   )
     return null;
   if (shownWhole(args)) return null;
+  // #1439 : les phrases de Docs et de Fichiers sont écrites dans `shared/`, où la conversation les
+  // reconnaît pour les dire à la personne dans sa langue (`outcomeForPerson`).
   if (entry?.key === "lasuite-docs" && tool === "create_document") {
     if (longDocsPreview(args)) return null;
-    return `Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ${MAX_STRING_LENGTH} UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.`;
+    return `${CONTENU_NON_MONTRE.debut}${MAX_STRING_LENGTH}${CONTENU_NON_MONTRE.fin}`;
   }
   // #1057. Retirer folderId changerait la destination du dépôt.
-  const suite =
-    entry?.key === "lasuite-drive" && tool === "upload_file"
-      ? "Ask the person how to proceed before changing the destination or content."
-      : `Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
-  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. ${suite}`;
+  if (entry?.key === "lasuite-drive" && tool === "upload_file")
+    return `${DOSSIER_NON_MONTRE.debut}${APPROVAL_PREVIEW_CHARS}${DOSSIER_NON_MONTRE.fin}`;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Shorten it, flatten what is nested and leave such values out, or leave ${argument} out.`;
 }
 
 /**

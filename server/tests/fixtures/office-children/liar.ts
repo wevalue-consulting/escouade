@@ -5,6 +5,29 @@
 // plafond de sortie : c'est la vérification de la réponse, et elle seule, qui doit la rejeter.
 const lie = (await Bun.stdin.text()).split("lie:")[1]?.trim() ?? "";
 const limits = JSON.parse(process.argv[2] ?? "{}") as { maxCharacters: number };
+type Views = { accepted: string; original: string };
+/** Les cinq parties du texte de recherche (#1434), vides sauf celles données. */
+function searchParts(given: Partial<Record<string, Views>>) {
+  const empty = { accepted: "", original: "" };
+  return {
+    body: given.body ?? empty,
+    header: given.header ?? empty,
+    footer: given.footer ?? empty,
+    comments: given.comments ?? empty,
+    notes: given.notes ?? empty,
+  };
+}
+/** Une lecture de document Word, avec un texte de recherche complet fait de ces parties. */
+function docxWithSearch(given: Partial<Record<string, Views>>) {
+  return {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+    searchText: { complete: true, parts: searchParts(given) },
+  };
+}
 const answers: Record<string, unknown> = {
   characters: {
     ok: true,
@@ -12,7 +35,8 @@ const answers: Record<string, unknown> = {
     text: "x".repeat(limits.maxCharacters + 1),
     truncated: false,
   },
-  format: { ok: true, format: "pptx", text: "x", truncated: false },
+  // Escouade (#1407) : `pptx` est lu depuis ; l'ancien `ppt`, jamais.
+  format: { ok: true, format: "ppt", text: "x", truncated: false },
   // Escouade (#571, tableur) : une cellule qui n'en est pas une, ou un nom de feuille glissé dans la
   // note de coupe, qui est hors de l'enveloppe des contenus non fiables.
   sheet: {
@@ -125,6 +149,35 @@ const answers: Record<string, unknown> = {
     truncated: false,
     restriction: { state: "active", kinds: ["read-only"] },
   },
+  // Escouade (#1434) : le texte de recherche d'un document Word, absent, trop long (une vue ou
+  // l'autre, toutes parties confondues), mal typé, sans l'une de ses parties, ou rendu sans avoir
+  // été demandé.
+  searchTextMissing: {
+    ok: true,
+    format: "docx",
+    text: "x",
+    truncated: false,
+    restriction: { state: "none" },
+  },
+  searchTextLong: docxWithSearch({
+    header: { accepted: "x".repeat(limits.maxCharacters), original: "" },
+    footer: { accepted: "x", original: "" },
+  }),
+  searchTextLongOriginal: docxWithSearch({
+    body: { accepted: "", original: "x".repeat(limits.maxCharacters + 1) },
+  }),
+  searchTextType: {
+    ...docxWithSearch({}),
+    searchText: { complete: "oui", parts: searchParts({}) },
+  },
+  searchTextPartMissing: {
+    ...docxWithSearch({}),
+    searchText: {
+      complete: true,
+      parts: { body: { accepted: "a", original: "a" } },
+    },
+  },
+  searchTextGood: docxWithSearch({ body: { accepted: "a", original: "o" } }),
 };
 await Bun.write(Bun.stdout, JSON.stringify(answers[lie] ?? {}));
 

@@ -166,8 +166,9 @@ export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
 /*
  * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting, #571) : les documents de
- * traitement de texte, Word (`.docx`) et OpenDocument (`.odt`), et les classeurs, Excel (`.xlsx`)
- * et OpenDocument (`.ods`).
+ * traitement de texte, Word (`.docx`) et OpenDocument (`.odt`), les classeurs, Excel (`.xlsx`)
+ * et OpenDocument (`.ods`), et les présentations, PowerPoint (`.pptx`) et OpenDocument (`.odp`,
+ * #1407).
  *
  * Comme pour un PDF, le type annoncé ne suffit pas : le serveur ne range un fichier sous l'un de ces
  * types que si ses premiers octets sont ceux d'une archive ZIP (`sniffMimeType`), puis que sa
@@ -181,12 +182,18 @@ export const ODT_MIME = "application/vnd.oasis.opendocument.text";
 export const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export const ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet";
+/** Escouade (#1407) : les présentations, PowerPoint (`.pptx`) et OpenDocument (`.odp`). */
+export const PPTX_MIME =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const ODP_MIME = "application/vnd.oasis.opendocument.presentation";
 
 export const ACCEPTED_OFFICE_MIME = [
   DOCX_MIME,
   ODT_MIME,
   XLSX_MIME,
   ODS_MIME,
+  PPTX_MIME,
+  ODP_MIME,
 ] as const;
 
 /**
@@ -262,8 +269,9 @@ const ZIP_MIME: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Escouade (#571) : un document ou un classeur Word, Excel ou OpenDocument que le poste n'a pas su
- * typer. Un poste qui n'associe aucun type à `.docx`, `.odt`, `.xlsx` ou `.ods` (Windows sans Office,
+ * Escouade (#571) : un document, un classeur ou une présentation (#1407), Word, Excel, PowerPoint ou
+ * OpenDocument, que le poste n'a pas su typer. Un poste qui n'associe aucun type à `.docx`, `.odt`,
+ * `.xlsx`, `.ods`, `.pptx` ou `.odp` (Windows sans Office,
  * par exemple) l'envoie sans type, avec
  * un type qui ne dit rien, ou comme une simple archive ZIP. Son nom suffit alors à le faire LIRE, pas
  * à le faire accepter : le serveur exige encore la signature ZIP, et c'est la lecture, dans un
@@ -272,7 +280,7 @@ const ZIP_MIME: ReadonlySet<string> = new Set([
  */
 export function mayBeUntypedOffice(mimeType: string, name: string): boolean {
   return (
-    /\.(?:docx|odt|xlsx|ods)$/i.test(name) &&
+    /\.(?:docx|odt|xlsx|ods|pptx|odp)$/i.test(name) &&
     (namesNoFormat(mimeType) || ZIP_MIME.has(mediaTypeOf(mimeType)))
   );
 }
@@ -320,7 +328,10 @@ export type AttachmentKind =
   | "image"
   | "text"
   | "pdf"
-  /** Escouade (#571) : un document Word ou OpenDocument, dont le serveur extrait le texte. */
+  /**
+   * Escouade (#571) : un document, un classeur ou une présentation (#1407), Word, Excel, PowerPoint ou
+   * OpenDocument, dont le serveur extrait le texte.
+   */
   | "office"
   | "unsupported-image"
   | "unsupported";

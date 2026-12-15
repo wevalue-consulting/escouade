@@ -46,6 +46,8 @@ export type ConnectionRow = {
    */
   notConnected?: boolean;
   docsOrigin?: string;
+  /** #1415 : origine de navigation de Fichiers, si configurée. */
+  driveOrigin?: string;
   /** What draws the row's mark: a catalogue icon, an app's logo, or an identity provider's icon. */
   mark:
     | { kind: "catalogue"; key: string }
@@ -156,6 +158,7 @@ export function connectionRows(input: {
         title: entry.title,
         summary: entry.summary,
         docsOrigin: entry.docsOrigin,
+        driveOrigin: entry.driveOrigin,
         state: input.connected.has(entry.key) ? "connected" : "available",
         notConnected: !input.connected.has(entry.key),
         mark: { kind: "catalogue", key: entry.key },
@@ -280,6 +283,7 @@ function personalAppRow(
       state: input.connected.has(entry.key) ? "connected" : "available",
       action: "connect",
       docsOrigin: entry.docsOrigin,
+      driveOrigin: entry.driveOrigin,
       notConnected:
         input.added.has(entry.key) && !input.connected.has(entry.key),
     };

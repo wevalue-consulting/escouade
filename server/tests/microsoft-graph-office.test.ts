@@ -14,8 +14,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
+  ODP_MIME,
   ODS_MIME,
   ODT_MIME,
+  PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
@@ -23,7 +25,19 @@ import { callTool } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { withReadRetries } from "../src/plugins/transient";
 import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
-import { docx, ods, odt, wp, xlsx, xrow } from "./fixtures/office";
+import {
+  ap,
+  docx,
+  odp,
+  odpFrame,
+  ods,
+  odt,
+  pptx,
+  psp,
+  wp,
+  xlsx,
+  xrow,
+} from "./fixtures/office";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 import { fillOfficeLane } from "./support/office-lane";
 
@@ -180,6 +194,29 @@ const fake = startFakeMicrosoft({
           },
         ),
         file("01DOC", "ancien.doc", LEGACY, { mimeType: "application/msword" }),
+        // Escouade (#1407) : les présentations, et l'ancien PowerPoint.
+        file(
+          "01PPTX",
+          "plan.pptx",
+          pptx([
+            {
+              shapes: `${psp(ap("Plan"), { placeholder: "title" })}${psp(ap("Voirie"), { placeholder: "obj" })}`,
+              notes: psp(ap("Citer le vote."), { placeholder: "body" }),
+            },
+          ]),
+          { mimeType: PPTX_MIME },
+        ),
+        file(
+          "01ODP",
+          "seance.odp",
+          odp(
+            `<draw:page draw:name="p1">${odpFrame("<text:p>Séance</text:p>", "title")}</draw:page>`,
+          ),
+          { mimeType: ODP_MIME },
+        ),
+        file("01PPT", "ancien.ppt", LEGACY, {
+          mimeType: "application/vnd.ms-powerpoint",
+        }),
         file("01FAUX", "faux.docx", "Je ne suis pas un document."),
         file("01LONG", "long.docx", LONG),
         file("01GROS", "enorme.docx", docx(wp("x")), {
@@ -376,6 +413,26 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(fake.downloads.length).toBe(before);
   });
 
+  test("une présentation PowerPoint ou OpenDocument (#1407) : diapositive par diapositive, avec ses notes", async () => {
+    expect((await read("01PPTX")).text).toBe(
+      "plan.pptx\n(présentation PowerPoint)\n\n## Diapositive 1 sur 1\n\n### Plan\n\n- Voirie\n\nNotes de l'orateur : Citer le vote.",
+    );
+    expect((await read("01ODP")).text).toBe(
+      "seance.odp\n(présentation OpenDocument)\n\n## Diapositive 1 sur 1\n\n### Séance",
+    );
+  });
+
+  test("l'ancien PowerPoint (.ppt, #1407) : refusé en le disant, sans être téléchargé", async () => {
+    const before = fake.downloads.length;
+    const result = await read("01PPT");
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain(
+      "Escouade n'a pas lu « ancien.ppt » : il est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt)",
+    );
+    expect(fake.downloads.length).toBe(before);
+  });
+
   test("l'ancien format : refusé en le disant, sans être téléchargé", async () => {
     const before = fake.downloads.length;
     const result = await read("01DOC");
@@ -392,7 +449,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(result.isError).toBe(true);
     expect(result.definitive).toBe(true);
     expect(result.text).toBe(
-      "Escouade n'a pas lu « faux.docx » : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible.",
+      "Escouade n'a pas lu « faux.docx » : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx), une présentation PowerPoint (.pptx) ni un document, un classeur ou une présentation OpenDocument (.odt, .ods, .odp) lisible.",
     );
   });
 

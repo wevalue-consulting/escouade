@@ -183,9 +183,14 @@ export function AttachmentStrip({
                   className="truncate text-muted-foreground text-xs"
                   title={
                     file.mayTruncate === true
-                      ? t(
-                          "Le collègue IA ne lit que les 120 000 premiers caractères de ce fichier.",
-                          "The Bot reads only the first 120,000 characters of this file.",
+                      ? /*
+                         * Escouade (#1403) : la pièce jointe s'arrête à 120 000 caractères, et le
+                         * collègue IA relit la suite d'un fichier texte, une transcription par
+                         * exemple, avec `read_attached_text`.
+                         */
+                        t(
+                          "Au-delà de 120 000 caractères, le collègue IA lit ce fichier en plusieurs fois.",
+                          "Past 120,000 characters, the Bot reads this file in several parts.",
                         )
                       : undefined
                   }

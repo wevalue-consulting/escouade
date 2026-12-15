@@ -826,23 +826,25 @@ describe("les documents qu'on ne lit pas", () => {
     );
   });
 
-  test("une archive qui n'est ni un document ni un classeur : un ZIP, une présentation, un ODF d'un autre type", async () => {
+  test("une archive qui n'est ni un document, ni un classeur, ni une présentation : un ZIP, un autre type OOXML, un ODF d'un autre type", async () => {
     expect(
       refusal(await extractOfficeText(zip([{ name: "a.txt", data: "b" }]))),
     ).toBe("not-office");
-    const sheet = zip([
+    // Escouade (#1407) : une présentation se lit depuis (`office-presentations.test.ts`) ; un dessin
+    // Visio ou OpenDocument, non.
+    const drawing = zip([
       {
         name: "[Content_Types].xml",
-        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>',
+        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/visio/document.xml" ContentType="application/vnd.ms-visio.drawing.main+xml"/></Types>',
       },
-      { name: "ppt/presentation.xml", data: "<presentation/>" },
+      { name: "visio/document.xml", data: "<VisioDocument/>" },
     ]);
-    expect(refusal(await extractOfficeText(sheet))).toBe("not-office");
+    expect(refusal(await extractOfficeText(drawing))).toBe("not-office");
     expect(
       refusal(
         await extractOfficeText(
           odt("<text:p>x</text:p>", {
-            mimetype: "application/vnd.oasis.opendocument.presentation",
+            mimetype: "application/vnd.oasis.opendocument.graphics",
           }),
         ),
       ),

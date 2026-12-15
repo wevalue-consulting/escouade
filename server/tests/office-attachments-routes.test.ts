@@ -10,8 +10,10 @@ import { randomUUID } from "node:crypto";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
+  ODP_MIME,
   ODS_MIME,
   ODT_MIME,
+  PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { readPersonMessage } from "@openbot/shared/person-messages";
@@ -34,7 +36,20 @@ import {
   channels,
   users,
 } from "../src/db/schema";
-import { docx, ods, odt, wp, xlsx, xrow, zip } from "./fixtures/office";
+import {
+  ap,
+  docx,
+  odp,
+  odpFrame,
+  ods,
+  odt,
+  pptx,
+  psp,
+  wp,
+  xlsx,
+  xrow,
+  zip,
+} from "./fixtures/office";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { fillOfficeLane } from "./support/office-lane";
 
@@ -271,6 +286,32 @@ describe("joindre un document Word ou OpenDocument", () => {
     expect(response.status).toBe(201);
     expect(((await response.json()) as { mimeType: string }).mimeType).toBe(
       ODS_MIME,
+    );
+  });
+
+  test("une présentation est acceptée et rangée sous le type qu'a trouvé la lecture : un .odp renommé .pptx est rangé OpenDocument (#1407)", async () => {
+    const { userId, channelId } = await memberChannel();
+    const deck = await upload(
+      userId,
+      channelId,
+      pptx([{ shapes: psp(ap("Plan"), { placeholder: "title" }) }]),
+      "plan.pptx",
+    );
+    expect(deck.status).toBe(201);
+    expect(((await deck.json()) as { mimeType: string }).mimeType).toBe(
+      PPTX_MIME,
+    );
+    const renamed = await upload(
+      userId,
+      channelId,
+      odp(
+        `<draw:page draw:name="p1">${odpFrame("<text:p>Séance</text:p>", "title")}</draw:page>`,
+      ),
+      "seance.pptx",
+    );
+    expect(renamed.status).toBe(201);
+    expect(((await renamed.json()) as { mimeType: string }).mimeType).toBe(
+      ODP_MIME,
     );
   });
 

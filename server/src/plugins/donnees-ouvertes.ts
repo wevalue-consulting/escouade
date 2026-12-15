@@ -361,7 +361,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: OUTILS_DONNEES_OUVERTES.lireFichier,
     description:
-      "Read a file hosted by data.gouv.fr that query_table cannot query: a PDF (text, page by page), a Word, Excel or OpenDocument file, a text file (JSON, CSV, XML…), or a ZIP archive (its file names only, never unpacked). Files of 2 MB at most; a link to another site is not followed. Returns the text and the reference to cite.",
+      "Read a file hosted by data.gouv.fr that query_table cannot query: a PDF (text, page by page), a Word, Excel, PowerPoint or OpenDocument file, a text file (JSON, CSV, XML…), or a ZIP archive (its file names only, never unpacked). Files of 2 MB at most; a link to another site is not followed. Returns the text and the reference to cite.",
     inputSchema: {
       type: "object",
       properties: { resource: RESOURCE },
@@ -1889,7 +1889,7 @@ async function texteDuFichier(
   if (!enTexte)
     return {
       ok: false,
-      raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document ou un classeur (.docx, .odt, .xlsx, .ods), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
+      raison: `Le fichier « ${nom} »${f.format ? ` (${f.format})` : ""} n'est ni un PDF, ni un document, un classeur ou une présentation (.docx, .odt, .xlsx, .ods, .pptx, .odp), ni une archive ZIP, ni un texte (JSON, CSV, XML…) : il n'a pas été lu.`,
     };
   if (octets.includes(0))
     return {

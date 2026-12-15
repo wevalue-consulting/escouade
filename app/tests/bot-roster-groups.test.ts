@@ -77,3 +77,26 @@ test("a Bot waiting on the person is in Needs you only, ahead of every other sec
   expect(groups.pinned).toEqual([]);
   expect(ids(groups.yours)).toEqual(["quiet"]);
 });
+
+test("#1055 : les épinglés suivent l'ordre de la barre de gauche, ceux qu'elle ne liste pas après", () => {
+  const groups = groupRoster(
+    [
+      bot({ id: "ancien", pinned: true }),
+      bot({ id: "hors-barre", pinned: true }),
+      bot({ id: "recent", pinned: true }),
+      bot({ id: "assigne", assignedToMe: true }),
+      bot({ id: "libre", mine: true }),
+    ],
+    undefined,
+    // La barre : épinglés d'abord, par dernier message.
+    ["recent", "assigne", "ancien", "libre"],
+  );
+  expect(ids(groups.pinned)).toEqual([
+    "recent",
+    "assigne",
+    "ancien",
+    "hors-barre",
+  ]);
+  // Les autres sections gardent l'ordre de la liste.
+  expect(ids(groups.yours)).toEqual(["libre"]);
+});
