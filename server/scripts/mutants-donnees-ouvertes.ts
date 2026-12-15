@@ -297,14 +297,6 @@ const MUTANTS: Mutant[] = [
     suites: [APPLICATION],
   },
   {
-    name: "un classeur protégé par un mot de passe est dit dans un ancien format (#1555)",
-    group: "fichiers",
-    file: OUTILS,
-    from: "      raison: officeFileRefusal(compoundFileRefusal(octets), nom),\n",
-    to: '      raison: officeFileRefusal("legacy", nom),\n',
-    suites: [APPLICATION],
-  },
-  {
     name: "un nom qui rend une adresse privée parmi des publiques est appelé",
     group: "api",
     file: SORTIE_API,
@@ -447,6 +439,15 @@ const MUTANTS: Mutant[] = [
     from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
     to: "  const texte = brut;\n",
     suites: [CLES],
+  },
+  // #1555 : rangé en fin de liste, pour que son numéro ne croise pas ceux qu'une autre PR insère.
+  {
+    name: "un classeur protégé par un mot de passe est dit dans un ancien format (#1555)",
+    group: "fichiers",
+    file: OUTILS,
+    from: "      raison: officeFileRefusal(compoundFileRefusal(octets), nom),\n",
+    to: '      raison: officeFileRefusal("legacy", nom),\n',
+    suites: [APPLICATION],
   },
 ];
 
