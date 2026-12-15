@@ -4229,7 +4229,7 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 Pour Notion, l'exploitant pose une variable dans `.env`, puis redémarre Escouade :
 `OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` ou `google-drive notion` s'il ouvre aussi
 Google Drive). Une clé mal écrite n'ouvre rien, et le journal du démarrage la nomme
-(`catalogue-apps-unknown`). Sans elle, Notion est fermé : il n'apparaît pas dans
+(`catalogue-apps-unknown`). Sans la variable, Notion est fermé : il n'apparaît pas dans
 **Administration → Applications**, et ne peut pas être ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 Une instance qui se sert déjà de Notion pose la variable avant la version qui le ferme. Sinon, sa
 ligne reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont
