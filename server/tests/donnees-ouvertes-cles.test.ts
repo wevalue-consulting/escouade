@@ -17,6 +17,8 @@
  *   exacte du portail, et n'est retenue qu'en https sous l'origine de la clé.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { callTool, oublierLesFiches } from "../src/plugins/donnees-ouvertes";
 import { oublierLesAppels } from "../src/plugins/donnees-ouvertes-acces";
 import {
@@ -24,8 +26,6 @@ import {
   oublierLesAppelsAuxApi,
   remplacerLaResolution,
 } from "../src/plugins/donnees-ouvertes-api";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   APIS_A_CLE,
   apiACleDeLaFiche,
