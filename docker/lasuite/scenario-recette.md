@@ -50,7 +50,8 @@ prend la place du résultat attendu. À la racine de Fichiers, cette limite ne j
      - un fichier texte « cadrage-atlas.txt » dans « Culture ».
 5. **Escouade.**
    - Le `.env` du [README](README.md) (Docs et Fichiers), sans `LASUITE_OIDC_REVOCATION_URL`, comme
-     le README. Ajoutez un modèle qui accepte les appels d'outils (`OPENAI_BASE_URL`,
+     le README, avec ses deux réglages pour le profil souverain (`PROCONNECT_DOMAIN` en commentaire,
+     `OPENBOT_SERVICES=instance`), sans lesquels le serveur refuse de démarrer. Ajoutez un modèle qui accepte les appels d'outils (`OPENAI_BASE_URL`,
      `OPENAI_API_KEY`, `BOT_MODEL`).
    - Deux personnes dans Escouade, en mode équipe : Alice, à l'adresse `alice@escouade.test`, et
      Bruno, à `bruno@escouade.test`. Ce sont les adresses de leurs comptes Keycloak. Escouade refuse
