@@ -1456,8 +1456,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
   - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
     l'État.
 - **Les messages écrits pendant un tour** (#427) : ils attendent en base (`queued_messages`), dans
-  le fil de la personne, et suivent la conversation : supprimés avec elle, effacés dès que leur
-  texte est dans l'historique ou que la personne les retire. Limites : 10 messages par fil, 16 000
+  le fil de la personne, et suivent la conversation. Effacés dès que leur texte est dans
+  l'historique ou que la personne les retire, ils restent en base quand la conversation est
+  supprimée : voir [Une conversation supprimée](#une-conversation-supprimée). Limites : 10 messages par fil, 16 000
   caractères par message (aussi contrainte de la base), 8 pièces jointes pour toute la file. Une
   prise n'emporte jamais davantage, même quand un envoi raté rendu à la file en laisse plus : le
   reste part au tour suivant. Les pièces jointes d'un message en attente ne sont pas effacées par le
@@ -4716,6 +4717,41 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
 (`server/tests/rechiffrement-v1.integration.test.ts`), banc de mutants
 `server/scripts/mutants-rechiffrement-v1.ts`.
 
+## Une conversation supprimée
+
+Supprimer une conversation la masque, sans l'effacer (#770). La route
+(`DELETE /api/channels/:channelId`) ne pose que la date de suppression (`channels.deleted_at`,
+`softDelete` de `server/src/channels/routes.ts`). Les écrans et les routes des conversations (la
+liste, la lecture, les pièces jointes, la file des messages) l'écartent ensuite, pour tous ses
+membres. Aucun balayage ne l'efface plus tard, et aucune durée ne s'applique : ce qui suit reste en
+base, et dans ses sauvegardes, tant que l'exploitant ne l'efface pas lui-même.
+
+- **Reste en base, sans durée :**
+  - la conversation : son titre, l'aperçu de son dernier message, ses membres et ses collègues IA
+    (`channels`, `channel_memberships`, `channel_agents`) ;
+  - le fil de chaque membre, et dans un groupe celui de chaque collègue IA pour chaque membre : les
+    messages et les événements des tours (`local_threads`, `local_thread_runs`, reliés par
+    `channel_threads` et `group_bot_threads`), et les messages du groupe (`group_messages`) ;
+  - les pièces jointes, octets compris (`attachments`) ;
+  - les messages écrits pendant un tour et pas encore partis (`queued_messages`). Leurs clés
+    étrangères en cascade ne jouent qu'à un effacement réel de la conversation
+    (`server/drizzle/0102_file_des_messages.sql`), qui n'arrive pas ;
+  - la transcription et le résumé d'un appel vocal (`voice_sessions`) ;
+  - les analyses de l'apprentissage (`apprentissage_analyses`, sans texte de la conversation).
+    Elles comptent encore dans les plafonds du jour, mais une conversation supprimée n'est plus
+    analysée (`server/src/apprentissage/store.ts`) ;
+  - les lignes du registre qui la concernent, jusqu'à leur purge (`AUDIT_RETENTION_DAYS`, voir
+    [Le registre d'audit](#le-registre-daudit)).
+- **Effacé :** les fils des sous-agents et des consultations lancés dans la conversation, avec les
+  événements de leurs tours (`purgeConversationSubthreads` de `server/src/channels/subthreads.ts` ;
+  `local_thread_runs` suit en cascade). Un sous-agent qui finit après la suppression voit son fil
+  effacé à sa fin (`subagentGuard`). Si l'effacement échoue, la conversation reste supprimée, et le
+  journal du serveur porte `subthread-purge-failed`.
+
+Pour le registre des traitements, la durée de conservation d'une conversation supprimée est donc
+celle de la base et de ses sauvegardes. Un effacement réel après un délai est proposé dans la spec
+26, pas encore adoptée (#765) ; la durée à retenir est une décision qui n'est pas prise.
+
 ## Sauvegardes de la base d'Escouade
 
 - Validez la destination, les personnes habilitées, la durée de conservation et l'expiration
@@ -4766,6 +4802,9 @@ Le détail des règles est dans `server/src/rechiffrement-v1.ts`. Testé contre 
   `approval.guidance_changed` du registre (par l'API : le filtre « Type » de l'écran ne les propose
   pas). Une consigne qui vise un sujet plutôt qu'une sorte d'action renseigne les administrateurs
   sur les actions des autres (#679, [Le registre d'audit](#le-registre-daudit)).
+- La conservation des conversations supprimées : masquées, pas effacées, sans durée, sauvegardes
+  comprises (#770). À inscrire au registre des traitements : voir [Une conversation
+  supprimée](#une-conversation-supprimée).
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme

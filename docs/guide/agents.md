@@ -2772,6 +2772,12 @@ indisponible), l'incident est journalisé et la conversation reste supprimée.
 
 Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 
+Supprimer n'efface pas la conversation de la base de l'instance. L'application ne la montre plus,
+mais son contenu y reste, pour l'instant sans durée : les messages, les pièces jointes, les messages
+encore en attente, la transcription d'un appel vocal. Qui a accès à la base de l'instance ou à ses
+sauvegardes peut encore le lire. Seuls les fils des sous-agents et des consultations sont effacés. Le
+détail est au guide du RSSI : [Une conversation supprimée](rssi.md#une-conversation-supprimée).
+
 ## Conversation de groupe
 
 **Disponible.** Une conversation de groupe réunit plusieurs collègues IA et, si vous le voulez,
