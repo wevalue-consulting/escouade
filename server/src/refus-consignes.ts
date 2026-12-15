@@ -3,9 +3,9 @@
 /**
  * Escouade (#749) : les refus que le registre consigne, et ce que « Pourquoi ? » en dit.
  *
- * Un module sans autre dépendance que le vocabulaire partagé de « Ce qui se passerait » : le lecteur
- * (`what-if.ts`) et l'écrivain (`plugins/plugin-store/calls.ts`) l'importent tous deux, sans que
- * l'écrivain tire le lecteur et tout ce qu'il importe.
+ * Un module sans autre dépendance que le vocabulaire partagé de « Ce qui se passerait » : le
+ * lecteur (`what-if.ts`) et l'écrivain (`plugins/plugin-store/calls.ts`) l'importent tous deux,
+ * sans que l'écrivain tire le lecteur et tout ce qu'il importe.
  */
 import type { WhatIfLayerId } from "@openbot/shared/what-if";
 
@@ -121,10 +121,15 @@ export const REFUSALS = {
     summary:
       "It would have used another person's account, and an app only works with the account of the person asking.",
   },
-  // Le cloisonnement par service.
+  /*
+   * Le cloisonnement par service : à l'appel, à la reprise d'un accord, et à la remise d'un
+   * résultat Grist dont le fil a perdu le service. La phrase ne dit pas si un appel approuvé avait
+   * déjà eu lieu.
+   */
   other_service: {
     layer: null,
-    summary: "It tried to reach outside the service it was working for.",
+    summary:
+      "The app, or what it returned, wasn't open to the services the person was working for in that conversation.",
   },
   // #82 : un collègue consulté ne fait que lire.
   consultation_not_a_read: {
@@ -138,23 +143,22 @@ export const REFUSALS = {
     summary:
       "It tried to use an app that only works while the person is in the conversation, from a run they weren't in.",
   },
-  // Spec 05 : ce que seule l'application sait (Grist), vérifié avant la carte.
+  // Spec 05 : ce que seule l'application sait (Grist), vérifié avant la carte, puis à la reprise.
   before_approval: {
     layer: null,
     summary:
-      "The app's own checks showed it couldn't be done as it would have been approved, so it was refused before its approval card.",
+      "The app's own checks, such as Grist's, refused it, before its approval card or when an approval was carried out.",
   },
   // Un effet aussitôt visible à d'autres doit tenir en entier sur la carte.
   not_shown_whole: {
     layer: null,
-    summary:
-      "Its approval card couldn't have shown all of it, so it was refused before the card.",
+    summary: "Its approval card couldn't show all of it, so it was refused.",
   },
-  // #73 : la lecture d'avant la carte, avec le compte de la personne.
+  // #73 : la lecture d'avant la carte, avec le compte de la personne, refaite à la reprise.
   before_approval_read: {
     layer: null,
     summary:
-      "What its approval card had to show, read with the person's account, failed or showed it couldn't be done, so it was refused before the card.",
+      "Reading what its approval card shows, with the person's account, failed or showed it couldn't go ahead, before the card or when an approval was carried out.",
   },
   // #1439 : la même lecture, refaite à la reprise d'une création approuvée.
   after_approval_read: {
