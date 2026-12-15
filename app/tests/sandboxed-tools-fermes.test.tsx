@@ -151,3 +151,22 @@ test("ouverts par l'exploitant : le composant publié est proposé au modèle", 
     queryClient.clear();
   }
 });
+
+/*
+ * Revue de la PR 1631 : la réouverture, lue telle que le serveur l'annonce, et non posée dans le cache.
+ * Sans ce test, une app qui ne lirait plus `sandboxedComponents` sur `/api/capabilities` les
+ * laisserait fermés pour de bon, malgré `OPENBOT_SANDBOXED_COMPONENTS=true`.
+ */
+test("ouverts sur /api/capabilities : la page les lit, puis propose le composant publié", async () => {
+  annonce = { generativeUi: false, sandboxedComponents: true, edition: "team" };
+  const queryClient = monter();
+  try {
+    await waitFor(() => expect(proposes).toEqual([PUBLIE.name]));
+    expect(demandes.slice(0, 2)).toEqual([
+      "/api/capabilities",
+      "/api/sandboxed/published",
+    ]);
+  } finally {
+    queryClient.clear();
+  }
+});
