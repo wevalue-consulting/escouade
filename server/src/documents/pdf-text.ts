@@ -160,6 +160,13 @@ export type PdfText = {
   pagesRead: number;
   /** `false` si tout a été lu ; sinon ce qui a arrêté la lecture. */
   truncated: false | "pages" | "characters";
+  /**
+   * Escouade (#1591) : les pages lues qui n'ont donné aucun texte, en ordre croissant. Une page faite
+   * d'une image seule (un scan glissé dans un document tapé), une page blanche, ou une page que
+   * pdf.js n'a pas pu lire : sa marque « [Page N sur M] » arrive seule au modèle, et
+   * {@link pdfCutNote} dit qu'elle n'a pas été lue. Absente quand l'OCR a lu le PDF.
+   */
+  pagesWithoutText?: readonly number[];
 };
 
 export type PdfRefusal =
@@ -263,8 +270,26 @@ function isPdfText(value: unknown, limits: PdfLimits): value is PdfText {
     v.pagesRead <= Math.min(v.pages, limits.maxPages) &&
     (v.truncated === false ||
       v.truncated === "pages" ||
-      v.truncated === "characters")
+      v.truncated === "characters") &&
+    (v.pagesWithoutText === undefined ||
+      pagesWithoutTextFit(v.pagesWithoutText, v.pagesRead))
   );
+}
+
+/**
+ * Escouade (#1591) : une liste de pages sans texte que l'enfant a le droit de donner : des numéros de
+ * pages lues, en ordre strictement croissant, et au moins une page lue qui a du texte (sinon le PDF
+ * est refusé comme scanné, il n'arrive pas ici).
+ */
+function pagesWithoutTextFit(value: unknown, pagesRead: number): boolean {
+  if (!Array.isArray(value) || value.length >= pagesRead) return false;
+  let previous = 0;
+  for (const page of value) {
+    if (!Number.isInteger(page) || page <= previous || page > pagesRead)
+      return false;
+    previous = page;
+  }
+  return true;
 }
 
 /**
@@ -623,6 +648,9 @@ async function runChild(
       pages: reply.pages,
       pagesRead: reply.pagesRead,
       truncated: reply.truncated,
+      ...(reply.pagesWithoutText === undefined
+        ? {}
+        : { pagesWithoutText: reply.pagesWithoutText }),
     };
     if (isPdfText(value, limits)) {
       return { ok: true, value: { ...value, text: cleanText(value.text) } };
@@ -738,19 +766,70 @@ export const extractPdfText: PdfExtractor = createPdfExtractor();
 
 /**
  * La note de coupe, ajoutée par l'appelant APRÈS l'enveloppe des contenus non fiables : elle vient de
- * nous, pas du PDF. Vide si tout a été lu.
+ * nous, pas du PDF. Vide si tout a été lu et que chaque page lue a donné du texte.
+ *
+ * Escouade (#1591) : elle dit aussi quelles pages lues n'ont donné aucun texte. Sans elle, une page
+ * scannée au milieu d'un document tapé arrivait au modèle comme une page vide, et rien ne le
+ * distinguait d'une page blanche ni d'un document lu en entier.
  */
 export function pdfCutNote(
   read: PdfText,
   limits: Pick<PdfLimits, "maxCharacters"> = PDF_LIMITS,
 ): string {
+  const notes: string[] = [];
   if (read.truncated === "characters") {
-    return `[PDF coupé : lu jusqu'à la page ${read.pagesRead} sur ${read.pages}, limite de ${limits.maxCharacters} caractères atteinte. La suite du document n'a pas été lue.]`;
+    notes.push(
+      `[PDF coupé : lu jusqu'à la page ${read.pagesRead} sur ${read.pages}, limite de ${limits.maxCharacters} caractères atteinte. La suite du document n'a pas été lue.]`,
+    );
+  } else if (read.truncated === "pages") {
+    notes.push(
+      `[PDF coupé : seules les ${read.pagesRead} premières pages sur ${read.pages} ont été lues.]`,
+    );
   }
-  if (read.truncated === "pages") {
-    return `[PDF coupé : seules les ${read.pagesRead} premières pages sur ${read.pages} ont été lues.]`;
+  const sansTexte = pagesWithoutTextNote(read.pagesWithoutText ?? []);
+  if (sansTexte !== "") notes.push(sansTexte);
+  return notes.join("\n");
+}
+
+/**
+ * Escouade (#1591) : au plus tant de suites de pages nommées dans la note ; les autres sont comptées.
+ * La note tient ainsi en quelques centaines de caractères, dans la marge que les connecteurs laissent
+ * après le texte (`PDF_RESULT_CHARACTERS`), même pour un PDF dont une page sur deux est une image.
+ */
+const MAX_PAGE_RUNS = 10;
+
+/** Les pages sans texte, en suites : « 2 », « 4 à 7 ». */
+function pageRuns(pages: readonly number[]): { first: number; last: number }[] {
+  const runs: { first: number; last: number }[] = [];
+  for (const page of pages) {
+    const run = runs.at(-1);
+    if (run !== undefined && page === run.last + 1) run.last = page;
+    else runs.push({ first: page, last: page });
   }
-  return "";
+  return runs;
+}
+
+/** Escouade (#1591) : la phrase sur les pages lues sans texte, ou rien s'il n'y en a pas. */
+function pagesWithoutTextNote(pages: readonly number[]): string {
+  if (pages.length === 0) return "";
+  const runs = pageRuns(pages);
+  const named = runs.slice(0, MAX_PAGE_RUNS);
+  const list = named
+    .map(({ first, last }) =>
+      first === last ? `${first}` : `${first} à ${last}`,
+    )
+    .join(", ");
+  const left = runs
+    .slice(MAX_PAGE_RUNS)
+    .reduce((count, { first, last }) => count + last - first + 1, 0);
+  const more =
+    left === 0
+      ? ""
+      : ` et ${left} autre${left > 1 ? "s" : ""} page${left > 1 ? "s" : ""}`;
+  if (pages.length === 1) {
+    return `[Page ${list} sans texte lisible : son contenu n'a pas été lu. C'est une page blanche, ou une image (souvent un scan) dont le texte n'est pas lu.]`;
+  }
+  return `[Pages ${list}${more} sans texte lisible : leur contenu n'a pas été lu. Ce sont des pages blanches, ou des images (souvent un scan) dont le texte n'est pas lu.]`;
 }
 
 /**

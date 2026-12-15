@@ -556,6 +556,7 @@ describe("les plafonds", () => {
   test("un PDF lu en entier n'a pas de note de coupe", async () => {
     const read = await extractPdfText(pdfFixtures.text());
     if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.pagesWithoutText).toEqual([]);
     expect(pdfCutNote(read.value)).toBe("");
   });
 
@@ -607,7 +608,17 @@ describe("les plafonds", () => {
     // Chaque mensonge tient sous le plafond de sortie : c'est la vérification de la réponse, et elle
     // seule, qui doit le rejeter.
     const extract = createPdfExtractor({ maxCharacters: 1_000 }, child("liar"));
-    for (const lie of ["characters", "pages", "truncated", "refusal"]) {
+    for (const lie of [
+      "characters",
+      "pages",
+      "truncated",
+      "refusal",
+      // Escouade (#1591) : les pages sans texte.
+      "without-text-beyond",
+      "without-text-unsorted",
+      "without-text-all",
+      "without-text-shape",
+    ]) {
       const read = await extract(new TextEncoder().encode(`%PDF-lie:${lie}`));
       expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
     }
@@ -738,6 +749,77 @@ describe("les plafonds", () => {
     },
     { timeout: 10_000 },
   );
+});
+
+describe("les pages sans texte d'un PDF lu (#1591)", () => {
+  test("une page scannée au milieu d'un document tapé : le texte garde sa marque, la note la nomme", async () => {
+    const read = await extractPdfText(pdfFixtures.mixed());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+
+    expect(read.value.truncated).toBe(false);
+    expect(read.value.pagesWithoutText).toEqual([2]);
+    expect(parPage(read.value.text).get(2)?.trim()).toBe("");
+    expect(pdfCutNote(read.value)).toBe(
+      "[Page 2 sans texte lisible : son contenu n'a pas été lu. C'est une page blanche, ou une image (souvent un scan) dont le texte n'est pas lu.]",
+    );
+  });
+
+  test("plusieurs pages : en suites, les dix premières nommées, les autres comptées", async () => {
+    const extract = createPdfExtractor();
+    const few = await extract(pdfFixtures.everyOtherPageScanned(7));
+    if (!few.ok) throw new Error(`refusé : ${few.reason}`);
+    expect(few.value.pagesWithoutText).toEqual([2, 4, 6]);
+    expect(pdfCutNote(few.value)).toBe(
+      "[Pages 2, 4, 6 sans texte lisible : leur contenu n'a pas été lu. Ce sont des pages blanches, ou des images (souvent un scan) dont le texte n'est pas lu.]",
+    );
+
+    // Vingt-cinq pages : douze pages sans texte, chacune seule dans sa suite.
+    const many = await extract(pdfFixtures.everyOtherPageScanned(25));
+    if (!many.ok) throw new Error(`refusé : ${many.reason}`);
+    expect(pdfCutNote(many.value)).toBe(
+      "[Pages 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 et 2 autres pages sans texte lisible : leur contenu n'a pas été lu. Ce sont des pages blanches, ou des images (souvent un scan) dont le texte n'est pas lu.]",
+    );
+
+    // Des pages qui se suivent forment une suite.
+    expect(
+      pdfCutNote({
+        text: "x",
+        pages: 9,
+        pagesRead: 9,
+        truncated: false,
+        pagesWithoutText: [2, 3, 4, 7, 9],
+      }),
+    ).toStartWith("[Pages 2 à 4, 7, 9 sans texte lisible");
+  });
+
+  test("avec une coupe, les deux notes : la coupe d'abord, puis les pages sans texte lues", async () => {
+    const extract = createPdfExtractor({ maxPages: 4 });
+    const read = await extract(pdfFixtures.everyOtherPageScanned(7));
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.pagesWithoutText).toEqual([2, 4]);
+    expect(pdfCutNote(read.value)).toBe(
+      [
+        "[PDF coupé : seules les 4 premières pages sur 7 ont été lues.]",
+        "[Pages 2, 4 sans texte lisible : leur contenu n'a pas été lu. Ce sont des pages blanches, ou des images (souvent un scan) dont le texte n'est pas lu.]",
+      ].join("\n"),
+    );
+  });
+
+  test("la note tient dans la marge des connecteurs, même quand une page sur deux est une image", () => {
+    const pages = Array.from({ length: 150 }, (_, at) => 2 * at + 2);
+    const note = pdfCutNote(
+      {
+        text: "x",
+        pages: 300,
+        pagesRead: 300,
+        truncated: "characters",
+        pagesWithoutText: pages,
+      },
+      { maxCharacters: 19_000 },
+    );
+    expect(note).toContain("et 140 autres pages");
+    expect(note.length).toBeLessThan(500);
+  });
 });
 
 describe("l'isolement du processus qui lit", () => {

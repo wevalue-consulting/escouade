@@ -661,6 +661,13 @@ un PDF scanné dont une page ne se lit pas : enregistrez-le à nouveau en PDF. S
 lecture du texte dans les images est arrêtée sur le serveur, prévenez votre administrateur : en
 attendant, joignez la version d'origine.
 
+**Une page scannée dans un PDF qui a du texte** (une annexe signée glissée dans un document tapé,
+une diapositive qui n'est qu'une image) : le PDF est lu, sauf cette page. Le collègue IA reçoit le
+numéro de chaque page lue sans texte, et il sait que son contenu n'a pas été lu : il peut vous le
+dire, au lieu de la prendre pour une page blanche (#1591). Il en va de même d'un PDF lu dans
+OneDrive, SharePoint, Fichiers ou la messagerie. Pour que la page soit lue, joignez la version
+d'origine, ou, sur une instance où l'OCR est activé, cette page seule enregistrée en PDF.
+
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
 PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.
