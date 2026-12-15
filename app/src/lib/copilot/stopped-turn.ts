@@ -48,8 +48,8 @@ export function stoppedReason(
   if (provider) return provider;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
-  const offline = lostOffline(said);
-  if (offline) return offline;
+  const lost = lostOnTheWay(said);
+  if (lost) return lost;
   return (
     said.trim() ||
     t(
@@ -129,23 +129,35 @@ function backEndUnreachable(said: string): string | null {
 }
 
 /**
- * Escouade (#527) : ce que dit le navigateur quand une requête n'a pas pu passer, dans Chrome et
- * Edge, Firefox, Safari. Le texte brut, en anglais, ne disait rien à la personne.
+ * Escouade (#527, #1625) : ce que dit le navigateur quand une requête n'a pas pu passer, ou quand le
+ * flux d'une réponse est coupé au milieu, dans Chrome et Edge (« Failed to fetch », « network
+ * error »), Firefox (« NetworkError when attempting to fetch resource. », « Error in input
+ * stream ») et Safari (« Load failed », « The network connection was lost. »). Le texte brut, en
+ * anglais, ne disait rien à la personne.
  */
 const FETCH_FAILED =
-  /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|network error)$/i;
+  /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|network error|Error in input stream|The network connection was lost\.?)$/i;
 
 /**
- * Escouade (#527) : un tour coupé parce que le navigateur a perdu le réseau. Seulement quand il se
- * sait hors ligne : en ligne, la même erreur dit autre chose (un serveur injoignable), et le texte
- * d'origine reste. La demande a pu arriver au serveur avant la coupure : la phrase dit que la réponse
- * n'est pas arrivée ici, ce qui est vrai dans les deux cas.
+ * Escouade (#527, #1625) : un tour coupé en route, avant son début ou au milieu de son flux.
+ *
+ * Hors ligne, la phrase le dit. En ligne, le navigateur n'a pas pu joindre le serveur, ou la liaison
+ * a été coupée en chemin (un VPN qui tombe, un serveur redémarré) : la phrase dit de vérifier la
+ * connexion. La demande a pu arriver au serveur avant la coupure : les deux phrases disent que la
+ * réponse n'est pas arrivée ici, ce qui est vrai dans tous les cas. Le texte d'origine va à la
+ * console, pour qui cherche la cause.
  */
-function lostOffline(said: string): string | null {
-  if (isOnline() || !FETCH_FAILED.test(said.trim())) return null;
+function lostOnTheWay(said: string): string | null {
+  if (!FETCH_FAILED.test(said.trim())) return null;
+  if (!isOnline())
+    return t(
+      "Vous êtes hors ligne : la réponse n'a pas pu arriver jusqu'ici. Réessayez au retour du réseau.",
+      "You're offline, so the answer couldn't reach you. Try again once you're back online.",
+    );
+  console.warn("The turn was cut off on its way.", said);
   return t(
-    "Vous êtes hors ligne : la réponse n'a pas pu arriver jusqu'ici. Réessayez au retour du réseau.",
-    "You're offline, so the answer couldn't reach you. Try again once you're back online.",
+    `${PRODUCT} n'a pas pu joindre son serveur : la réponse n'a pas pu arriver jusqu'ici. Vérifiez votre connexion, puis réessayez.`,
+    `${PRODUCT} couldn't reach its server, so the answer couldn't reach you. Check your connection, then try again.`,
   );
 }
 

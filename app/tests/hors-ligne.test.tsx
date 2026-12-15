@@ -20,6 +20,7 @@ import {
 } from "@/components/channels/offline-notice";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { setLocale } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -208,21 +209,36 @@ test("online, a message is sent at once, as before", async () => {
   expect(view.queryByText("Waiting for the network")).toBeNull();
 });
 
-test("a turn cut off by the network says so in words, only while offline", () => {
-  // What the browsers say when a request cannot get through: Chrome and Edge, Firefox, Safari.
+test("a turn cut off by the network says so in words, offline and online (#1625)", () => {
+  // What the browsers say when a request cannot get through, or when a stream is cut part way:
+  // Chrome and Edge, Firefox, Safari.
   const failures = [
     new TypeError("Failed to fetch"),
     new TypeError("NetworkError when attempting to fetch resource."),
     new TypeError("Load failed"),
+    new TypeError("network error"),
+    new TypeError("Error in input stream"),
+    new TypeError("The network connection was lost."),
   ];
   network(false);
   for (const failure of failures)
     expect(stoppedReason(failure)).toBe(
       "You're offline, so the answer couldn't reach you. Try again once you're back online.",
     );
-  // Online, the same words mean something else, and are passed on as they were.
+  // Online, the server could not be reached, or the link to it broke on the way: never the browser's words.
   network(true);
-  expect(stoppedReason(new TypeError("Failed to fetch"))).toBe(
-    "Failed to fetch",
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const failure of failures)
+      expect(stoppedReason(failure)).toBe(
+        `${PRODUCT} couldn't reach its server, so the answer couldn't reach you. Check your connection, then try again.`,
+      );
+  } finally {
+    console.warn = warn;
+  }
+  // Anything else is still passed on in its own words.
+  expect(stoppedReason(new TypeError("Something else broke"))).toBe(
+    "Something else broke",
   );
 });
