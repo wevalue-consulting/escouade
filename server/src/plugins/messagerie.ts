@@ -1915,10 +1915,16 @@ async function summarizeMail(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      const trouves =
-        (await client.search(nonLus ? { seen: false } : { all: true }, {
-          uid: true,
-        })) || [];
+      // Comme `search_mail` (#1589) : un refus du serveur (`false`) n'est jamais une boîte vide, et
+      // `strict` fait échouer une réponse illisible ou incomplète au lieu d'une liste courte.
+      const trouves = await client.search(
+        nonLus ? { seen: false } : { all: true },
+        { uid: true, strict: true },
+      );
+      if (!trouves)
+        return echouer(
+          "Le serveur de messagerie a refusé la recherche : aucun message n'a été lu.",
+        );
       const choisis = [...trouves].sort((a, b) => b - a).slice(0, limite);
       const lus: string[] = [];
       for (const uid of choisis) {
