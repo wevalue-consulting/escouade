@@ -13,6 +13,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { AuditStore } from "../../audit";
 import type { Database } from "../../db/client";
+import { reasonWithoutStatement } from "../../db/query-failure";
 import { enterpriseSettings, mcpServers, mcpTools } from "../../db/schema";
 import { inscription } from "../../trace-obligatoire";
 import { type CatalogueEntry, catalogueEntry } from "../catalogue";
@@ -132,8 +133,33 @@ export type RefusDeLecture =
  * registre qu'elle est défaite et pourquoi. Lancé après chaque relecture des outils, et après qu'un
  * serveur a changé d'adresse. Une confirmation posée entre la lecture et la suppression n'est pas
  * effacée : la suppression ne vise que la valeur relue.
+ *
+ * NE LÈVE JAMAIS. Il passe après une relecture déjà validée, ou un ajout déjà inscrit : une panne
+ * ici ne doit pas faire passer pour manqué ce qui a eu lieu. Elle part au journal du serveur
+ * (`read-confirmation-sweep-failed`), sans la requête ; la confirmation restée en base reste sans
+ * effet, et la relecture suivante la retire.
  */
 export async function balayerLecturesConfirmees(
+  database: Database,
+  auditStore: AuditStore,
+  serverId: string,
+  par: string,
+): Promise<void> {
+  try {
+    await balayer(database, auditStore, serverId, par);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "read-confirmation-sweep-failed",
+        server: serverId,
+        note: "Read confirmations that may no longer apply were not checked; they have no effect anyway, since every decision compares them with the tool as recorded.",
+        error: reasonWithoutStatement(error),
+      }),
+    );
+  }
+}
+
+async function balayer(
   database: Database,
   auditStore: AuditStore,
   serverId: string,

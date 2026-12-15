@@ -15,17 +15,25 @@ import type { MCPToolDefinition } from "@copilotkit/aimock/mcp";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
-import type { ApprovalCandidate } from "../src/approvals/types";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalCandidate,
+  withApprovalContext,
+} from "../src/approvals/types";
 import { type AuditStore, createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
+  approvalRequests,
   auditEvents,
   enterpriseSettings,
   mcpServers,
   mcpTools,
   pluginGrants,
+  users,
 } from "../src/db/schema";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
@@ -243,10 +251,23 @@ beforeAll(async () => {
     .insert(agents)
     .values({ id: BOT, name: "Veille", type: "built_in", configuration: {} })
     .onConflictDoNothing();
+  await database
+    .insert(users)
+    .values({
+      id: PERSON,
+      email: `${PERSON}@example.test`,
+      name: PERSON,
+      emailVerified: true,
+    })
+    .onConflictDoNothing();
 });
 
 beforeEach(async () => {
-  since = new Date();
+  // L'heure de la base, que le registre inscrit : pas celle du processus de test.
+  const [row] = await database.execute<{ now: Date | string }>(
+    sql`select now() as now`,
+  );
+  since = new Date(row?.now ?? Date.now());
   await serve([rechercher, ecrire, effacer]);
   await addServer();
 });
@@ -265,6 +286,10 @@ afterAll(async () => {
   globalThis.fetch = realFetch;
   await mock.stop();
   await database.delete(agents).where(eq(agents.id, BOT));
+  await database
+    .delete(approvalRequests)
+    .where(eq(approvalRequests.ownerUserId, PERSON));
+  await database.delete(users).where(eq(users.id, PERSON));
   await database.$client.end();
 });
 
@@ -493,5 +518,82 @@ describe("la confirmation est défaite quand l'outil change", () => {
     expect(await confirmationRow(RECHERCHER)).toBeDefined();
     expect(await effectOfCall(RECHERCHER)).toBe("write");
     expect((await toolOf(RECHERCHER)).effect).toBe("write");
+  });
+});
+
+/**
+ * La vraie porte des validations, celle du déploiement, avec « Vigilance renforcée » active comme
+ * dans le profil souverain : la carte s'ouvre pour un outil non confirmé, et ne s'ouvre pas pour le
+ * même outil confirmé. Aucune règle d'équipe ni personnelle n'est posée.
+ */
+describe("avec la vraie porte des validations", () => {
+  const service = createApprovalService(
+    createApprovalStore(database, { askBeforeChangesDefault: true }),
+  );
+  const gated = createPluginStore({
+    brokerProvider: "composio",
+    database,
+    auditStore: createAuditStore(database),
+    credentials: {} as never,
+    encryptionKey: "x".repeat(44),
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    approvalGate: (candidate) => service.gate(candidate),
+    callVendor: async () => ({ text: "[pas de fournisseur]", isError: false }),
+  });
+
+  const inConversation = (name: string) =>
+    withApprovalContext(
+      {
+        runId: randomUUID(),
+        threadId: `lecture-${suite}-${randomUUID()}`,
+        toolCallId: randomUUID(),
+        toolName: `mcp__${SERVER}__${name}`,
+        args: { query: "bail commercial" },
+        messages: [
+          {
+            id: "u1",
+            role: "user",
+            content: "Cherche la jurisprudence sur le bail commercial.",
+          },
+        ],
+        state: {},
+        context: [],
+        forwardedProps: {},
+      },
+      () =>
+        gated.callTool({
+          ref: `${SERVER}/${name}`,
+          args: { query: "bail commercial" },
+          botId: BOT,
+          actorId: PERSON,
+        }),
+    );
+
+  const pending = async () =>
+    (
+      await database
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.ownerUserId, PERSON),
+            eq(approvalRequests.status, "pending"),
+          ),
+        )
+    ).length;
+
+  test("un outil non confirmé ouvre une carte ; confirmé, il s'appelle sans carte", async () => {
+    const before = await pending();
+    const unconfirmed = await inConversation(RECHERCHER).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(unconfirmed).toBeInstanceOf(HeadlessToolSuspension);
+    expect(await pending()).toBe(before + 1);
+
+    expect((await confirm(RECHERCHER)).status).toBe(200);
+    const result = await inConversation(RECHERCHER);
+    expect(result.text).toContain("[pas de fournisseur]");
+    expect(await pending()).toBe(before + 1);
   });
 });
