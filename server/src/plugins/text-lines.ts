@@ -15,9 +15,12 @@
  * La mémoire reste bornée comme dans `readOpening` : les lignes d'avant le départ sont comptées,
  * jamais gardées, et la lecture s'arrête dès que la place est dépassée ; le reste du corps n'est
  * pas téléchargé. Les lignes d'avant le départ, elles, se téléchargent : le délai de la requête
- * borne ce parcours.
+ * borne ce parcours. Escouade (#1582) : un fichier composite, lui, se télécharge jusqu'à 8 Mo, pour
+ * dire s'il est chiffré (`compoundReason`).
  */
+import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import { cutAtCodeUnits } from "../channels/text";
+import { compoundFileRefusal } from "../documents/fichier-composite";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
 
 /** Le plus grand numéro de ligne de départ admis. */
@@ -84,8 +87,13 @@ export type TextLines =
    * Escouade (#654) : le fichier commence par la signature d'un fichier composite (D0 CF 11 E0) :
    * un classeur `.xls` ou un document `.doc`, même renommé, ou un document Office chiffré. Rien
    * n'en est lu.
+   *
+   * Escouade (#1582) : `reason` dit lequel (`compoundFileRefusal`). Le reste du fichier est
+   * téléchargé, jusqu'à `MAX_OFFICE_BYTES`, pour en lire le répertoire, jamais décodé ni montré : un
+   * document chiffré est `encrypted`, tout autre fichier composite, ou un fichier plus gros que ce
+   * plafond, `legacy`, comme avant.
    */
-  | { kind: "legacy-office" };
+  | { kind: "legacy-office"; reason: "encrypted" | "legacy" };
 
 /** Les octets de la signature d'un fichier composite (`hasCompoundFileSignature`). */
 const SIGNATURE_BYTES = 8;
@@ -107,6 +115,8 @@ const SIGNATURE_BYTES = 8;
 class TextFileDecoder {
   /** Le fichier commence par la signature d'un fichier composite. */
   legacyOffice = false;
+  /** Escouade (#1582) : les octets reçus quand la signature a été lue, début du fichier composite. */
+  compoundStart: Uint8Array = new Uint8Array(0);
   /** Le codage choisi : null tant que tout ce qui a été lu est de l'ASCII. */
   private encoding: "utf-8" | "windows-1252" | null = null;
   private signatureRead = false;
@@ -131,6 +141,7 @@ class TextFileDecoder {
       this.signatureRead = true;
       if (hasCompoundFileSignature(bytes)) {
         this.legacyOffice = true;
+        this.compoundStart = bytes;
         return "";
       }
     }
@@ -245,7 +256,11 @@ export async function readLines(
     for (;;) {
       const { done, value } = await reader.read();
       const chunk = decoder.decode(value, done);
-      if (decoder.legacyOffice) return { kind: "legacy-office" };
+      if (decoder.legacyOffice)
+        return {
+          kind: "legacy-office",
+          reason: await compoundReason(decoder.compoundStart, reader, done),
+        };
       let at = 0;
       while (line < startLine && at < chunk.length) {
         const end = chunk.indexOf("\n", at);
@@ -279,6 +294,37 @@ export async function readLines(
   if (text === "" && startLine > 1)
     return { kind: "beyond", lines: startLine - 1 };
   return decoded(linesAtEnd(text, startLine, skipped, maxCharacters));
+}
+
+/**
+ * Escouade (#1582) : la raison du refus d'un fichier composite lu comme un texte. Les octets déjà
+ * reçus (`start`), puis la suite du corps jusqu'à `MAX_OFFICE_BYTES` au plus, le plafond d'un
+ * document : un document Office chiffré est `encrypted`, tout autre `legacy`
+ * (`compoundFileRefusal`). Au-delà du plafond, la suite n'est pas tirée et le fichier reste
+ * `legacy`, comme avant. Rien n'est décodé ni montré.
+ */
+async function compoundReason(
+  start: Uint8Array,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  done: boolean,
+): Promise<"encrypted" | "legacy"> {
+  const chunks: Uint8Array[] = [start];
+  let received = start.byteLength;
+  for (let ended = done; !ended; ) {
+    const next = await reader.read();
+    ended = next.done;
+    if (next.value === undefined) continue;
+    received += next.value.byteLength;
+    if (received > MAX_OFFICE_BYTES) return "legacy";
+    chunks.push(next.value);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return compoundFileRefusal(bytes);
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   type ThreadLock,
   type TurnAdmission,
 } from "@openbot/toolkit/ports";
+import { estReponseCoupee } from "@openbot/toolkit/reponse-coupee";
 import {
   observeDetachedRun,
   type PlatformRun,
@@ -973,6 +974,12 @@ function settled(
     paused.addEventListener("abort", onPause, { once: true });
     subscription = events.subscribe({
       next: (event) => {
+        /*
+         * Escouade (#1575) : une réponse coupée à sa longueur maximale n'est pas un échec. Le tour a
+         * eu lieu, sa réponse partielle et la phrase qui le dit sont dans la conversation. Relancé,
+         * il serait coupé au même endroit, à chaque essai, pour un appel complet au modèle.
+         */
+        if (estReponseCoupee(event)) return;
         if (event.type === EventType.RUN_ERROR) {
           failure = new Error(
             (event as { message?: string }).message ??

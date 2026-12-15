@@ -7,12 +7,17 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
+import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { productName } from "@openbot/shared/product-name";
 import { z } from "zod";
 import { withEvent } from "../approvals/event";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import {
+  APPROVAL_PREVIEW_CHARS,
+  currentApprovalContext,
+} from "../approvals/types";
 import {
   officeToolResult,
   officeWithoutReader,
@@ -37,6 +42,7 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
+import { decalage, murDe } from "./caldav-ics";
 import {
   MAX_COMPUTER_FILE_BYTES,
   type SaveFileToComputer,
@@ -110,6 +116,19 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** Combien de messages, d'événements ou de fichiers une liste rend. */
 const PAGE_SIZE = 25;
 
+/**
+ * Escouade (#1567) : la dernière page qu'une recherche ou une liste de courriels lit, soit 1 000
+ * résultats. Au-delà, la personne cherche dans Outlook, OneDrive ou SharePoint.
+ */
+const MAX_LIST_PAGE = 40;
+
+/** Escouade (#1567) : l'argument `page` des trois listes, que le modèle reprend de la note. */
+const LIST_PAGE_SCHEMA = {
+  type: "integer",
+  description:
+    "The page of this list to read, from 1, as given by the note of the previous page. Omit for the first page.",
+} as const;
+
 /** Combien d'événements on lit pour calculer des disponibilités. */
 const BUSY_PAGE_SIZE = 100;
 
@@ -149,13 +168,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_recent_mail",
     description:
-      "List the most recent messages in the person's Outlook inbox, newest first, with sender, subject, date and id. Reads only.",
-    inputSchema: { type: "object", properties: {} },
+      "List the most recent messages in the person's Outlook inbox, newest first, with sender, subject, date and id, 25 per page: a note after the result says when the list goes on, and the page that reads on. Reads only.",
+    inputSchema: { type: "object", properties: { page: LIST_PAGE_SCHEMA } },
   },
   {
     name: "search_mail",
     description:
-      "Search the person's Outlook mailbox (subject, body, sender). Returns matching messages with sender, subject, date and id. Reads only.",
+      "Search the person's Outlook mailbox (subject, body, sender). Returns matching messages with sender, subject, date and id, 25 per page: a note after the result says when more messages match, and the page that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -164,6 +183,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           description:
             "Words to look for, for example a name, a subject or a phrase.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["query"],
     },
@@ -273,7 +293,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_files",
     description:
-      "Search the OneDrive and SharePoint files the person can already open. Returns names, links, dates and the driveId and itemId that read_file takes. Reads only.",
+      "Search the OneDrive and SharePoint files the person can already open. Returns names, links, dates and the driveId and itemId that read_file takes, 25 per page: a note after the result says when more files match, and the page that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -281,6 +301,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "Words to look for in file names and contents.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["query"],
     },
@@ -496,6 +517,62 @@ export function timeWindow(
   return { ok: true, start, end };
 }
 
+/** `+02:00` : le décalage d'un fuseau IANA à un instant. */
+function decalageTexte(ms: number, zone: string): string {
+  const minutes = Math.round(decalage(ms, zone) / 60_000);
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? "-" : "+"}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+/** `2027-04-03T15:00+02:00` : l'heure murale d'un instant dans un fuseau IANA, et son décalage. */
+function heureDans(ms: number, zone: string): string {
+  const m = murDe(ms, zone);
+  const deux = (n: number) => String(n).padStart(2, "0");
+  return `${m.year}-${deux(m.month)}-${deux(m.day)}T${deux(m.hour)}:${deux(m.minute)}${m.second ? `:${deux(m.second)}` : ""}${decalageTexte(ms, zone)}`;
+}
+
+/** Le décalage écrit au bout d'une date (`Z`, `+01:00`, `+0100`), en millisecondes, ou null. */
+function decalageEcrit(valeur: unknown): number | null {
+  const lu = String(valeur)
+    .trim()
+    .match(/(?:([zZ])|([+-])(\d{2}):?(\d{2}))$/);
+  if (!lu) return null;
+  if (lu[1]) return 0;
+  const minutes = Number(lu[3]) * 60 + Number(lu[4]);
+  return (lu[2] === "-" ? -1 : 1) * minutes * 60_000;
+}
+
+/**
+ * Escouade (#1583) : le début ou la fin d'une invitation écrits avec un décalage qui n'est pas celui
+ * du fuseau de la personne à cette date, dit au modèle ; ou null.
+ *
+ * La carte montre l'heure et le décalage tels que le modèle les écrit (`eventTime`,
+ * `shared/microsoft-event.ts`) ; Graph reçoit l'instant, qu'Outlook montre dans le fuseau de la
+ * personne. « Le 3 avril à 14 h » écrit `+01:00` (l'heure d'hiver pour une date d'été), ou une heure
+ * de Paris écrite `Z`, faisait valider 14 h et inscrire 15 h, chez la personne et chez ses invités.
+ * Le fuseau est celui que le navigateur de la personne dit pour le tour (`person-time-zone.ts`), le
+ * même que le modèle reçoit pour « 9 h » (`todayGuidance`) ; un tour qui n'en dit pas garde l'heure
+ * écrite telle quelle. L'agenda CalDAV fait le même contrôle, dans le fuseau de l'agenda
+ * (`ecritureDe`, `caldav.ts`).
+ */
+function horsDuFuseau(
+  args: Record<string, unknown>,
+  span: { start: Date; end: Date },
+): string | null {
+  const zone = runTimeZone(currentApprovalContext()?.forwardedProps);
+  if (!zone) return null;
+  for (const [nom, instant] of [
+    ["start", span.start.getTime()],
+    ["end", span.end.getTime()],
+  ] as const) {
+    if (decalageEcrit(args[nom]) === decalage(instant, zone)) continue;
+    const attendu = decalageTexte(instant, zone);
+    const local = heureDans(instant, zone);
+    return `${nom} is written with a UTC offset that is not the person's (${zone}) on that date (${attendu}): as written, it is ${local} there, which is what Outlook would show them. Write the time with ${attendu}, keeping the time of day the person gave; if the time came from a tool in UTC, write ${local}. If the person named another time zone, convert the time into theirs.`;
+  }
+  return null;
+}
+
 // Une invitation doit partir aux heures validées, à la seconde exacte.
 // Même contrôle avant la carte et à la reprise de l’écriture.
 function eventWindow(
@@ -509,6 +586,8 @@ function eventWindow(
       message:
         "create_event requires whole seconds for start and end. Fractional seconds cannot be sent.",
     };
+  const fuseau = horsDuFuseau(args, span);
+  if (fuseau) return { ok: false, message: fuseau };
   return span;
 }
 
@@ -815,20 +894,104 @@ const capped = (ids: (string | undefined)[]) =>
 const MESSAGE_FIELDS =
   "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview,webLink,parentFolderId";
 
+/**
+ * Escouade (#1567) : la page demandée d'une liste, de 1 à {@link MAX_LIST_PAGE}, ou null. Absente,
+ * la première. Même règle que les listes de Docs (#1539).
+ */
+function listPageOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,3}$/.test(value.trim())
+      ? Number(value.trim())
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_LIST_PAGE
+    ? number
+    : null;
+}
+
+/** Le refus d'une page hors bornes, rendu avant toute requête. */
+const pageRefusal = () =>
+  failure(
+    `page must be a whole number from 1 to ${MAX_LIST_PAGE}, as given by the note of the previous page.`,
+  );
+
+/**
+ * Escouade (#1567) : la note d'une liste qui continue, hors de l'enveloppe des contenus extérieurs,
+ * comme celle de Docs (#1539). `total` : le nombre de résultats que Graph estime, ou null.
+ */
+function partialNote(
+  what: "Outlook list" | "OneDrive and SharePoint search",
+  item: "message" | "file",
+  tool: string,
+  page: number,
+  total: number | null,
+): string {
+  const pages = total !== null ? Math.ceil(total / PAGE_SIZE) : null;
+  const where =
+    pages !== null && pages > page
+      ? `This is page ${page} of about ${pages} (Microsoft 365 estimates ${total} ${item}s in all).`
+      : `This is page ${page}.`;
+  const next =
+    page < MAX_LIST_PAGE
+      ? ` To read on, call ${tool} with the same arguments and page ${page + 1}.`
+      : ` No further page is read here: the person checks the rest in ${item === "message" ? "Outlook" : "OneDrive or SharePoint"}.`;
+  return `Partial ${what}. Do not assume a ${item} is absent. ${where}${next}`;
+}
+
+/**
+ * Une liste de messages, une page à la fois.
+ *
+ * Escouade (#1567) : Graph rend une page (`$top`) et annonce la suite par `@odata.nextLink`. Seule
+ * la présence de cette adresse compte : elle n'est jamais suivie, ni rendue au modèle (« aucune
+ * adresse de page suivante ne vient du modèle », en tête de ce fichier). La page suivante est
+ * redemandée ici, sur le même chemin écrit dans ce fichier, avec `$skip`, calculé depuis un numéro
+ * de page vérifié avant toute requête. Avant, seule la première page était lue, sans le dire : le
+ * collègue IA pouvait conclure qu'un courriel manquait.
+ */
 async function listMessages(
   connection: Connection,
+  tool: "list_recent_mail" | "search_mail",
   path: string,
   query: Record<string, string>,
+  pageArgument: unknown,
 ): Promise<McpCallResult> {
+  const page = listPageOf(pageArgument);
+  if (page === null) return pageRefusal();
   const result = await graph(connection, "GET", path, {
-    query: { $top: String(PAGE_SIZE), $select: MESSAGE_FIELDS, ...query },
+    query: {
+      $top: String(PAGE_SIZE),
+      ...(page > 1 ? { $skip: String((page - 1) * PAGE_SIZE) } : {}),
+      $select: MESSAGE_FIELDS,
+      ...query,
+    },
   });
   if (!result.ok) return failure(result.message);
-  const body = await json<{ value?: Message[] }>(result.response);
+  const body = await json<{ value?: Message[]; "@odata.nextLink"?: unknown }>(
+    result.response,
+  );
   const messages = body?.value ?? [];
-  return {
-    ...asResult(messages.map(messageLine).join("\n")),
+  const more = text(body?.["@odata.nextLink"]) !== null;
+  if (messages.length === 0 && page > 1 && !more)
+    return asResult(
+      `Page ${page} of this list has no message: it ends before. Call ${tool} again without page to read it from the start.`,
+    );
+  const answer = {
+    // Une page vide qui annonce une suite ne dit pas « rien trouvé » : la note dit de lire la suite.
+    ...asResult(
+      messages.length === 0 && more
+        ? "No message could be shown on this page."
+        : messages.map(messageLine).join("\n"),
+    ),
     identifiers: { messageIds: capped(messages.map((message) => message.id)) },
+  };
+  if (!more) return answer;
+  return {
+    ...answer,
+    truncated: true,
+    note: partialNote("Outlook list", "message", tool, page, null),
   };
 }
 
@@ -1085,9 +1248,13 @@ async function appeler(
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
   if (toolName === "list_recent_mail") {
-    return await listMessages(connection, "/me/mailFolders/inbox/messages", {
-      $orderby: "receivedDateTime desc",
-    });
+    return await listMessages(
+      connection,
+      toolName,
+      "/me/mailFolders/inbox/messages",
+      { $orderby: "receivedDateTime desc" },
+      args.page,
+    );
   }
 
   if (toolName === "search_mail") {
@@ -1096,9 +1263,13 @@ async function appeler(
     // Entre guillemets pour Graph ; un guillemet dans la recherche fermerait la phrase.
     const phrase = query.replace(/["\\]/g, " ").trim();
     if (!phrase) return failure("A search needs something to search for.");
-    return await listMessages(connection, "/me/messages", {
-      $search: `"${phrase}"`,
-    });
+    return await listMessages(
+      connection,
+      toolName,
+      "/me/messages",
+      { $search: `"${phrase}"` },
+      args.page,
+    );
   }
 
   if (toolName === "read_mail") {
@@ -1205,7 +1376,8 @@ async function appeler(
       const draft = await jsonApresEcriture<Message>(result.response);
       const link = markdownAutolink(draft?.webLink);
       return {
-        text: `Reply draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+        // #1543 : la phrase est écrite dans `shared/`, et le fil la relit pour la personne.
+        text: brouillonOutlookEnregistre(true, link, draft?.id || undefined),
         isError: false,
         truncated: false,
         identifiers: {
@@ -1249,7 +1421,7 @@ async function appeler(
     const draft = await jsonApresEcriture<Message>(result.response);
     const link = markdownAutolink(draft?.webLink);
     return {
-      text: `Draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+      text: brouillonOutlookEnregistre(false, link, draft?.id || undefined),
       isError: false,
       truncated: false,
       identifiers: {
@@ -1450,13 +1622,21 @@ async function appeler(
   if (toolName === "search_files") {
     const query = text(args.query);
     if (!query) return failure("A search needs something to search for.");
+    /*
+     * Escouade (#1567) : la recherche se lit par pages de {@link PAGE_SIZE}. Graph dit qu'elle
+     * continue par `moreResultsAvailable` et en estime le total (`total`) ; la page suivante est
+     * redemandée par `from`, calculé ici depuis un numéro de page vérifié avant toute requête.
+     * Avant, seule la première page était lue, sans le dire.
+     */
+    const page = listPageOf(args.page);
+    if (page === null) return pageRefusal();
     const result = await graph(connection, "POST", "/search/query", {
       body: {
         requests: [
           {
             entityTypes: ["driveItem"],
             query: { queryString: query.slice(0, 500) },
-            from: 0,
+            from: (page - 1) * PAGE_SIZE,
             size: PAGE_SIZE,
           },
         ],
@@ -1464,13 +1644,34 @@ async function appeler(
     });
     if (!result.ok) return failure(result.message);
     const body = await json<{
-      value?: { hitsContainers?: { hits?: DriveHit[] }[] }[];
+      value?: {
+        hitsContainers?: {
+          hits?: DriveHit[];
+          moreResultsAvailable?: unknown;
+          total?: unknown;
+        }[];
+      }[];
     }>(result.response);
-    const hits = (body?.value ?? []).flatMap((answer) =>
-      (answer.hitsContainers ?? []).flatMap(
-        (container) => container.hits ?? [],
-      ),
+    const containers = (body?.value ?? []).flatMap(
+      (answer) => answer.hitsContainers ?? [],
     );
+    const hits = containers.flatMap((container) => container.hits ?? []);
+    const more = containers.some(
+      (container) => container.moreResultsAvailable === true,
+    );
+    const total =
+      containers
+        .map((container) => container.total)
+        .find(
+          (value): value is number =>
+            typeof value === "number" &&
+            Number.isSafeInteger(value) &&
+            value > 0,
+        ) ?? null;
+    if (hits.length === 0 && page > 1 && !more)
+      return asResult(
+        `Page ${page} of this search has no file: it ends before. Call search_files again without page to read it from the start.`,
+      );
     const lines = hits.map(({ resource }) => {
       // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé. Son adresse dans
       // SharePoint le porte aussi : elle passe par `markdownLinkDestination` (#346, point 6).
@@ -1488,8 +1689,13 @@ async function appeler(
       if (resource?.id) parts.push(`itemId: ${resource.id}`);
       return `- ${parts.join(" · ")}`;
     });
-    return {
-      ...asResult(lines.join("\n")),
+    const answer = {
+      // Une page vide qui annonce une suite ne dit pas « rien trouvé » : la note dit de lire la suite.
+      ...asResult(
+        lines.length === 0 && more
+          ? "No file could be shown on this page."
+          : lines.join("\n"),
+      ),
       identifiers: {
         files: capped(
           hits.map(({ resource }) =>
@@ -1499,6 +1705,18 @@ async function appeler(
           ),
         ),
       },
+    };
+    if (!more) return answer;
+    return {
+      ...answer,
+      truncated: true,
+      note: partialNote(
+        "OneDrive and SharePoint search",
+        "file",
+        "search_files",
+        page,
+        total,
+      ),
     };
   }
 
@@ -1795,9 +2013,10 @@ async function appeler(
         identifiers,
       };
     }
-    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte.
+    // Escouade (#654) : un `.xls`, même nommé `.csv`, n'est pas lu comme un texte. Escouade (#1582) :
+    // un document chiffré ainsi renommé est dit protégé par un mot de passe (`reason`).
     if (lu.kind === "legacy-office")
-      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
+      return { ...refusal(officeFileRefusal(lu.reason, inline)), identifiers };
     const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
     /*
      * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien

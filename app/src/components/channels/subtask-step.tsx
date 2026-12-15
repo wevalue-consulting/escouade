@@ -22,6 +22,7 @@ import {
   texteDemanderA,
 } from "@/lib/subagents/demander-a";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
+import { AppAccessCard } from "./app-access-card";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import { NomDuConsultantContext } from "./consultant-name";
 import {
@@ -196,6 +197,39 @@ export function SubtaskStep({
         </div>
       </details>
     </li>
+  );
+}
+
+/**
+ * Escouade (#1584) : les applications qu'un collègue consulté n'a pas pu utiliser faute d'un geste de
+ * la personne (connecter son compte, le reconnecter, demander l'accès). Le refus est resté dans son
+ * fil, que personne ne regarde ; le serveur le rend avec la consultation (`aConnecter`). La carte de
+ * connexion se dessine ici, sous la ligne du tour, comme une validation en attente : une question
+ * que la personne ne voit qu'en dépliant la ligne est une conversation arrêtée sans le dire. Une
+ * carte par collègue et par application, pour le collègue consulté.
+ */
+export function ConnexionsDesConsultations({
+  steps,
+}: {
+  steps: readonly StepDetails[];
+}) {
+  const vues = new Set<string>();
+  const cartes = steps.flatMap((step) => {
+    const result = step.subtask?.result;
+    if (!result?.colleague) return [];
+    return (result.aConnecter ?? []).flatMap((carte) => {
+      const cle = `${result.colleague?.id}:${carte.serverId}`;
+      if (vues.has(cle)) return [];
+      vues.add(cle);
+      return [{ cle, carte }];
+    });
+  });
+  return (
+    <>
+      {cartes.map(({ cle, carte }) => (
+        <AppAccessCard key={cle} prompt={carte} />
+      ))}
+    </>
   );
 }
 

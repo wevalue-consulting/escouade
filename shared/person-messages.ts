@@ -152,6 +152,18 @@ const CATALOGUE = {
     en: () =>
       "The model stopped responding. This turn has ended. Check which actions already took place before continuing.",
   } satisfies Entry<Record<never, never>>,
+  /**
+   * Escouade (#1575) : le fournisseur a arrêté la réponse à sa longueur maximale (`finishReason`
+   * « length »). Le texte déjà écrit reste affiché ; le tour finit sur ce RUN_ERROR
+   * (`toolkit/src/copilotkit/reponse-coupee.ts`).
+   */
+  "conversation.model_output_cut": {
+    params: {},
+    fr: () =>
+      "La réponse s'arrête ici : elle a atteint la longueur maximale que le modèle peut écrire en une fois. Ce qui précède est incomplet. Demandez la suite, ou une réponse plus courte.",
+    en: () =>
+      "The response stops here: it reached the most the model can write at once. What came before is incomplete. Ask for the rest, or for a shorter response.",
+  } satisfies Entry<Record<never, never>>,
   "conversation.model_save_failed": {
     params: {},
     fr: () => "Impossible d'enregistrer le modèle. Réessayez.",

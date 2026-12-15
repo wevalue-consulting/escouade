@@ -385,6 +385,25 @@ function MailReview({ request }: { request: ApprovalRequest }) {
         )}
       </p>
     );
+  // #1571. « Je l'ai fait moi-même » : aucun reçu d'envoi n'existe, et il
+  // n'y a rien d'incertain. Le collègue IA n'a rien envoyé.
+  if (request.decision === "handled")
+    return (
+      <div className="my-1.5 space-y-1 text-sm">
+        <p className="font-medium">
+          {t(
+            "Vous avez traité le courriel vous-même",
+            "You handled the email yourself",
+          )}
+        </p>
+        <p>
+          {t(
+            "Le collègue IA n'a envoyé aucun courriel.",
+            "The AI colleague sent no email.",
+          )}
+        </p>
+      </div>
+    );
   if (
     request.decision === "allow_once" &&
     !request.result &&

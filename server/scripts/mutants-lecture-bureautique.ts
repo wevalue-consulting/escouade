@@ -65,7 +65,10 @@
  *    modifié, un original se retrouve par son service et son identifiant, un relevé vide ne dit pas
  *    les originaux intacts, et l'inventaire rend bien son relevé ; le relevé et la relecture lisent
  *    les octets gardés par le connecteur, une source hors connecteur n'est jamais vérifiée, et un
- *    même fichier reçu deux fois compte un original (#1528).
+ *    même fichier reçu deux fois compte un original (#1528) ;
+ *  - un document Office chiffré, renommé en texte (#1582) : Fichiers, Microsoft 365 et Google Drive
+ *    le disent protégé, pas d'un ancien format ; le fichier composite se lit jusqu'au plafond d'un
+ *    document, pas au-delà.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -95,6 +98,7 @@ const COPILOT = "server/src/copilot.ts";
 const DROITS_SOURCE = "server/src/documents/droits-source.ts";
 const INVENTAIRE = "server/src/documents/inventaire-lot.ts";
 const ORIGINAUX = "server/src/documents/originaux-lot.ts";
+const TEXT_LINES = "server/src/plugins/text-lines.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -114,6 +118,7 @@ const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
 const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 const TEXTE_RECHERCHE_SUITE = "server/tests/texte-de-recherche.test.ts";
 const ORIGINAUX_SUITE = "server/tests/originaux-lot.test.ts";
+const TEXTE_CODAGE_SUITE = "server/tests/lecture-texte-codage.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1855,6 +1860,54 @@ const MUTANTS: Mutant[] = [
     from: "      lues.every((lue) => lisible(lue) && lue.sha256 === premiere.sha256)",
     to: "      lues.every((lue) => !lisible(lue) || lue.sha256 === premiere.sha256)",
     suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un document chiffré renommé en texte est dit d'un ancien format par la lecture des lignes",
+    group: "chiffré",
+    file: TEXT_LINES,
+    from: "          reason: await compoundReason(decoder.compoundStart, reader, done),",
+    to: '          reason: "legacy",',
+    suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "Fichiers dit d'un ancien format un document chiffré renommé en texte",
+    group: "chiffré",
+    file: LASUITE_DRIVE,
+    from: "officeFileRefusal(lines.reason, inline)",
+    to: 'officeFileRefusal("legacy", inline)',
+    suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "Microsoft 365 dit d'un ancien format un document chiffré renommé en texte",
+    group: "chiffré",
+    file: GRAPH,
+    from: "      return { ...refusal(officeFileRefusal(lu.reason, inline)), identifiers };",
+    to: '      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };',
+    suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "Google Drive dit d'un ancien format un document chiffré renommé en texte",
+    group: "chiffré",
+    file: GOOGLE_DRIVE,
+    from: "        ...failure(officeFileRefusal(read.reason, shownName)),",
+    to: '        ...failure(officeFileRefusal("legacy", shownName)),',
+    suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "un fichier composite renommé en texte se télécharge sans plafond",
+    group: "chiffré",
+    file: TEXT_LINES,
+    from: '    if (received > MAX_OFFICE_BYTES) return "legacy";',
+    to: "",
+    suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "le début d'un fichier composite est perdu : un document chiffré passe pour un ancien format",
+    group: "chiffré",
+    file: TEXT_LINES,
+    from: "  const chunks: Uint8Array[] = [start];",
+    to: "  const chunks: Uint8Array[] = [];",
+    suites: [TEXTE_CODAGE_SUITE],
   },
 ];
 

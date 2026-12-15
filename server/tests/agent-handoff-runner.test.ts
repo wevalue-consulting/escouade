@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { readRunAssertion } from "../src/agents/callback-token";
-import { ThreadBusyError } from "../src/agents/handoff-delivery";
+import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
+import { personMessageText } from "@openbot/shared/person-messages";
+import { REPONSE_COUPEE } from "@openbot/toolkit/reponse-coupee";
+import { Observable } from "rxjs";
+import {
+  createHandoffDelivery,
+  ThreadBusyError,
+} from "../src/agents/handoff-delivery";
 import {
   createHandoffRunner,
   type HandoffWork,
 } from "../src/agents/handoff-runner";
 import { signHandoffDeliveryRun } from "../src/agents/handoff-signing";
+import { serverTurnAdmission } from "../src/agents/turn-admission";
 import type { AuditStore } from "../src/audit";
 import type { WorkItem, WorkQueue } from "../src/work/queue";
 
@@ -758,6 +766,124 @@ describe("telling the asking conversation", () => {
     expect(report.delivered).toEqual(["researcher"]);
     expect(calls).toEqual([
       { verb: "finish", key: "run-1:abc", owner: "replica-a" },
+    ]);
+  });
+});
+
+/**
+ * Escouade (#1575) : une réponse coupée à sa longueur maximale n'est pas relancée. La même demande
+ * serait coupée au même endroit, et chaque essai coûterait un appel complet au modèle (jusqu'à
+ * cinq avant). Le tour a eu lieu : sa réponse partielle et la phrase qui le dit sont dans la
+ * conversation.
+ */
+describe("une réponse coupée à sa longueur maximale (#1575)", () => {
+  test("un seul essai, un seul appel au modèle : le relais est fini, pas remis en file", async () => {
+    const tours: string[] = [];
+    const livraison = createHandoffDelivery({
+      ecart: async () => null,
+      admission: serverTurnAdmission,
+      agentFor: async () => {
+        const agent = {
+          threadId: "",
+          messages: [] as unknown[],
+          setMessages(messages: unknown[]) {
+            agent.messages = messages;
+          },
+        };
+        return agent as unknown as AbstractAgent;
+      },
+      history: async () => [],
+      newRunId: () => "run-2",
+      mintThreadId: () => "scratch-thread",
+      lock: {
+        acquire: async () => ({ runId: "platform-run" }),
+        renew: async () => {},
+        release: async () => {},
+      },
+      runner: {
+        run: (request) => {
+          tours.push(request.threadId);
+          return new Observable<BaseEvent>((sortie) => {
+            for (const event of [
+              { type: "RUN_STARTED" },
+              { type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" },
+              {
+                type: "TEXT_MESSAGE_CONTENT",
+                messageId: "m",
+                delta: "Décisions : le départ du samedi est avancé à",
+              },
+              { type: "TEXT_MESSAGE_END", messageId: "m" },
+              {
+                type: "RUN_ERROR",
+                code: REPONSE_COUPEE,
+                message: personMessageText(REPONSE_COUPEE, {}, "fr"),
+              },
+            ])
+              sortie.next(event as unknown as BaseEvent);
+            sortie.complete();
+          });
+        },
+      },
+    });
+    const {
+      runner: sweep,
+      calls,
+      events,
+    } = runner({
+      deliver: async ({ work, message }) => {
+        await livraison.deliver({ work, message, assertion: "signed" });
+      },
+    });
+
+    await sweep.sweep();
+
+    expect(tours).toEqual(["scratch-thread"]);
+    expect(calls).toEqual([
+      { verb: "finish", key: "run-1:abc", owner: "replica-a" },
+    ]);
+    expect(events).not.toContain("agent.handoff_failed");
+  });
+
+  test("une autre erreur du tour reste un échec, remis en file", async () => {
+    const livraison = createHandoffDelivery({
+      ecart: async () => null,
+      admission: serverTurnAdmission,
+      agentFor: async () =>
+        ({
+          threadId: "",
+          messages: [],
+          setMessages() {},
+        }) as unknown as AbstractAgent,
+      history: async () => [],
+      newRunId: () => "run-2",
+      mintThreadId: () => "scratch-thread",
+      lock: {
+        acquire: async () => ({ runId: "platform-run" }),
+        renew: async () => {},
+        release: async () => {},
+      },
+      runner: {
+        run: () =>
+          new Observable<BaseEvent>((sortie) => {
+            sortie.next({
+              type: "RUN_ERROR",
+              code: "conversation.model_stalled",
+              message: "Le modèle ne répond plus.",
+            } as unknown as BaseEvent);
+            sortie.complete();
+          }),
+      },
+    });
+    const { runner: sweep, calls } = runner({
+      deliver: async ({ work, message }) => {
+        await livraison.deliver({ work, message, assertion: "signed" });
+      },
+    });
+
+    await sweep.sweep();
+
+    expect(calls).toEqual([
+      { verb: "release", key: "run-1:abc", owner: "replica-a" },
     ]);
   });
 });

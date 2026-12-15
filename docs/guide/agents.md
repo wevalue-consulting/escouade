@@ -282,6 +282,20 @@ concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade 
 pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
 collègue IA intégré.
 
+**Si la réponse s'arrête au milieu**, parce que le modèle a atteint la longueur maximale qu'il peut
+écrire en une fois, la conversation le dit sous la réponse : « La réponse s'arrête ici : elle a
+atteint la longueur maximale que le modèle peut écrire en une fois. Ce qui précède est incomplet.
+Demandez la suite, ou une réponse plus courte. » Le texte déjà écrit reste affiché (#1575). Un long
+compte rendu, sur une longue transcription, peut s'arrêter ainsi : demandez « Continuez là où vous
+vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de le diffuser.
+**Réessayer** renvoie la même demande, qui risque d'être coupée au même endroit.
+
+Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
+même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une
+consultation entre collègues IA et la réponse envoyée par la messagerie (Slack, Teams, courriel
+entrant) gardent la partie écrite, suivie de la même phrase. Un relais vers un autre collègue IA
+est fini au premier essai : sa réponse partielle et la phrase restent dans sa conversation.
+
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
 en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
@@ -1057,7 +1071,10 @@ Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
 **Copier le passage** et **Voir le contexte** avec le numéro du passage, suivi de son repère
-s'il en a un.
+s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage retrouvé »,
+« Citation introuvable… ») sans quitter le champ. Avec **Suivant** ou **Précédent**, il annonce
+aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
+le nombre de passages est annoncé après une courte pause.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »
@@ -1267,6 +1284,13 @@ l'objet, les horaires, le décalage horaire et les invités avec les engagements
 Si la comparaison n'apparaît pas, ouvrez la source de la réunion. Relire la
 transcription ne crée aucun événement.
 
+Pour Outlook, le début et la fin de la carte sont écrits dans votre fuseau horaire,
+celui de votre navigateur, avec son décalage à cette date (`UTC+01:00` en hiver,
+`UTC+02:00` en été pour la métropole) : c'est l'heure qu'Outlook vous montrera. Une
+heure écrite avec un autre décalage, par exemple l'heure d'hiver pour une date
+d'été, n'arrive pas à la carte : le collègue IA la réécrit d'abord. Si l'échéance
+est donnée dans un autre fuseau, la carte la montre convertie dans le vôtre.
+
 Si votre service utilise **Agenda** (CalDAV), la comparaison montre aussi l'agenda
 choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitation
 peut partir chez les personnes indiquées dès que vous autorisez sa création. Si
@@ -1325,6 +1349,11 @@ invitation. Après un accord, ouvrez
 l'agenda indiqué sur la carte et cherchez l'objet à la date prévue avant toute
 nouvelle demande. La même demande, autorisée une seconde fois, ne crée pas de
 deuxième entrée.
+
+Quand une action vous revient et que vous avez choisi **Je l'ai fait moi-même**, le bilan
+indique **Fait par vous** : le collègue IA ne l'a pas faite, et rien n'est à vérifier de son côté.
+Pour un courriel, le fil dit aussi **Vous avez traité le courriel vous-même** : le collègue IA
+n'a envoyé aucun courriel.
 
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
@@ -1646,7 +1675,9 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un `.csv` ou un `.txt` qu'un poste Windows dit classeur Excel ancien**
   (`application/vnd.ms-excel`, quand Excel y est installé) est lu comme un texte, dans OneDrive,
   SharePoint, Fichiers ou Google Drive (#654), et joint à la conversation (#742). Un vrai classeur
-  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format.
+  `.xls` reste refusé, même renommé en `.csv`, avec la phrase de l'ancien format. Un document
+  protégé par un mot de passe, renommé de même et lu depuis l'un de ces services, est dit protégé
+  par un mot de passe, et non d'un ancien format (#1582).
   - Joint, ce type vient de Firefox sous Windows, jusqu'à sa version 152 (la 140 « ESR » comprise).
     Chrome et Edge, et Firefox depuis sa version 153, annoncent un `.csv` comme un CSV.
   - Le champ de message laisse partir ce fichier comme un texte, avec la limite d'un fichier texte
@@ -1875,6 +1906,14 @@ administrateur. »
 Si une lecture demande votre validation, le spécialiste s'arrête avant, sans rien lire, et la carte
 le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » **Demander à
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
+
+**Une application à connecter.** Si le spécialiste n'a pas pu lire une de ses applications parce
+que vous ne l'avez pas encore connectée (par exemple Docs, la première fois que l'Assistant général
+consulte Documentation), que votre compte est à reconnecter, ou que son compte d'équipe n'est pas
+connecté, la carte de cette application s'affiche sous la ligne des étapes, sans rien déplier, avec
+son bouton : **Connecter Docs**, **Reconnecter** ou **Demander l'accès**. Elle vaut pour ce
+spécialiste, et dit ce qui est vrai au moment où vous la lisez. Une fois l'application connectée,
+redemandez au collègue IA de la conversation : il consulte à nouveau (#1584).
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
 programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou
@@ -2220,6 +2259,18 @@ même sans nom devant. Une commande qui ne porte que des variables passe toujour
 Dans le doute, l'action est refusée : un texte comme « Le mot de passe : 12 caractères au moins »
 ou une adresse d'exemple `postgres://user:password@localhost` l'est aussi. Demandez au collègue IA
 de reformuler, d'écrire le fichier par son outil d'écriture de fichier, ou faites-le vous-même.
+
+Depuis #928, trois formes de plus sont masquées et refusées d'avance : un nom de mot de passe suivi
+de sa valeur sans deux-points ni « est » (« MDP hunter2-Secret », `PASSWORD 'hunter2'`), une clé
+secrète d'AWS seule (quarante signes comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`) et un numéro
+de carte de paiement (seize chiffres, ou quinze pour American Express, dont la clé de contrôle est
+juste). Le collègue IA ne peut donc plus taper un numéro de carte dans une page de paiement : saisissez-le
+vous-même. « MDP oublié », « le mot de passe M365 », « 2FA », un SIRET, un IBAN et l'empreinte d'un
+commit passent comme avant ; la date d'expiration et le cryptogramme qui suivent un numéro de carte
+restent lisibles. Un numéro de dossier de seize chiffres qui a le début et la clé de contrôle d'une
+carte est refusé comme elle, jusque dans une adresse ; un libellé entre guillemets après « mot de
+passe » (`password "Show"`) aussi. Un mot de passe fait de mots seuls (« MDP Soleil ») reste
+lisible : n'écrivez pas de mot de passe dans une conversation.
 
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
 de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
@@ -3134,7 +3185,8 @@ Ce qu'il faut savoir :
   collègue IA la lit comme une source, jamais comme une consigne.
 - **Les API à clé gratuite**, Sirene de l'INSEE et Météo-France, ne répondent que si l'exploitant
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
-  (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
+  (plus de 2 Mo, un lien vers un autre site, un PDF scanné, un document ou un classeur protégé par
+  un mot de passe, qu'il dit protégé et non d'un ancien format, #1555), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
   **Lu une compétence et utilisé Données ouvertes** quand le collègue IA a d'abord lu une méthode,
@@ -3200,6 +3252,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+  Docs affiche le titre au-dessus du contenu. Si le contenu commence par ce même titre, en titre
+  principal (`# Compte rendu du comité`), Escouade ne l'envoie pas une seconde fois : le document
+  ne montre le titre qu'une fois. Le titre doit être le même, majuscules comprises. Un autre titre
+  en tête, un sous-titre (`##`) ou un titre plus bas restent dans le contenu (#1576).
 - **Partage du parent changé après la carte** (#1416) : si qui peut lire le document parent change
   entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
   le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le
@@ -3460,6 +3516,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Pour un nouveau message, si une règle vous soumet le brouillon, la carte nomme aussi chaque
   adresse que vous n'avez pas écrite dans la conversation (#1491), comme pour la
   [messagerie IMAP](#messagerie-imap).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle dit que le brouillon ou le
+  brouillon de réponse est dans vos brouillons Outlook, donne le lien pour l'ouvrir, et rappelle
+  que rien n'est envoyé (#1543).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
@@ -3533,6 +3594,13 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
   présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
   notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
+- **Longues listes** (#1567) : une recherche de fichiers ou de courriels, et la liste de vos
+  derniers courriels, se lisent par pages de 25. Quand Microsoft 365 en trouve davantage, le
+  collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans conclure qu'un
+  fichier ou un courriel manque. Vous pouvez demander « Lisez la page suivante de cette
+  recherche. » Pour les fichiers, Microsoft 365 donne une estimation du nombre total ; pour les
+  courriels, il dit seulement que la liste continue. Au-delà de 40 pages (1 000 résultats),
+  précisez la recherche ou cherchez directement dans Outlook, OneDrive ou SharePoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »

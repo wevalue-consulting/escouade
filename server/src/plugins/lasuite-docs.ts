@@ -200,7 +200,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         content: {
           type: "string",
           description:
-            "The document's content, in Markdown (headings, lists, tables, links).",
+            "The document's content, in Markdown (headings, lists, tables, links). Docs shows the title above it: do not repeat the title as a first heading.",
         },
         parentId: {
           type: "string",
@@ -1042,6 +1042,64 @@ function titreCompare(value: string): string {
   return (documentTitle(ligne) ?? ligne.trim()).toLocaleLowerCase("fr");
 }
 
+/** Un espace ou une tabulation, les seuls blancs d'un titre Markdown. */
+const blanc = (signe: string | undefined) => signe === " " || signe === "\t";
+
+/**
+ * La position qui suit les lignes vides (blancs et `\r` seulement) à partir de `debut`. Un seul
+ * passage sur le texte, sans expression rationnelle : le contenu va jusqu'à un million de signes.
+ */
+function apresLignesVides(content: string, debut: number): number {
+  let ligne = debut;
+  for (let i = debut; i < content.length; i += 1) {
+    const signe = content[i];
+    if (signe === "\n") ligne = i + 1;
+    else if (!blanc(signe) && signe !== "\r") return ligne;
+  }
+  return ligne;
+}
+
+/**
+ * Le texte d'un titre de niveau 1 (`# …`, jusqu'à trois espaces devant, sa suite de `#` fermante
+ * facultative), ou null. La ligne est déjà bornée en longueur.
+ */
+function texteDuTitre(ligne: string): string | null {
+  let i = 0;
+  while (i < 3 && ligne[i] === " ") i += 1;
+  if (ligne[i] !== "#") return null;
+  i += 1;
+  if (i < ligne.length && !blanc(ligne[i])) return null;
+  let fin = ligne.length;
+  while (fin > i && (blanc(ligne[fin - 1]) || ligne[fin - 1] === "\r"))
+    fin -= 1;
+  let diese = fin;
+  while (diese > i && ligne[diese - 1] === "#") diese -= 1;
+  if (diese < fin && (diese === i || blanc(ligne[diese - 1]))) fin = diese;
+  return ligne.slice(i, fin).trim();
+}
+
+/**
+ * Escouade (#1576) : le contenu à envoyer à Docs, sans son premier titre quand celui-ci redit le
+ * titre du document. Docs montre le titre au-dessus du contenu et convertit `# …` en titre de
+ * niveau 1 : un compte rendu rédigé dans la conversation, qui commence par son titre, le montrait
+ * deux fois. Seule la première ligne non vide est lue, et seulement si elle tient dans la longueur
+ * d'un titre (revue de la PR 1579 : une expression sur le contenu entier prenait un temps
+ * quadratique). Le titre doit être le même, majuscules comprises, une fois écrit comme Docs
+ * l'écrira (`documentTitle`). Un titre de niveau 1 différent, un titre de niveau 2 ou un titre plus
+ * bas dans le texte restent.
+ */
+export function sansTitreRepete(content: string, title: string): string {
+  const debut = apresLignesVides(content, 0);
+  const saut = content.indexOf("\n", debut);
+  const fin = saut === -1 ? content.length : saut;
+  if (fin - debut > MAX_TITLE_LENGTH + 16) return content;
+  const texte = texteDuTitre(content.slice(debut, fin));
+  if (texte === null) return content;
+  const attendu = documentTitle(title);
+  if (attendu === null || documentTitle(texte) !== attendu) return content;
+  return content.slice(apresLignesVides(content, saut === -1 ? fin : saut + 1));
+}
+
 /**
  * Escouade (#1413) : le document de même titre parmi ceux que liste `path`, ou `partial` quand la
  * liste n'a pas pu être lue en entier. Le titre proposé n'est jamais envoyé à Docs en filtre avant
@@ -1532,15 +1590,17 @@ async function appeler(
     /*
      * Avec un contenu : un fichier Markdown, que Docs convertit (son service de conversion) et dont
      * il prend le nom pour titre, `.md` compris, avant que le document soit renommé (#637). Sans
-     * contenu : un document vide, avec son titre.
+     * contenu : un document vide, avec son titre. #1576 : sans le premier titre qui redit celui du
+     * document, que Docs montre déjà au-dessus du contenu.
      */
-    const withFile = content.trim() !== "";
+    const envoye = sansTitreRepete(content, title);
+    const withFile = envoye.trim() !== "";
     let body: FormData | object;
     if (withFile) {
       const form = new FormData();
       form.append(
         "file",
-        new File([content], markdownFileName(title), { type: "text/markdown" }),
+        new File([envoye], markdownFileName(title), { type: "text/markdown" }),
       );
       body = form;
     } else {

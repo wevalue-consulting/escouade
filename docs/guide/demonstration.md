@@ -203,6 +203,9 @@ la transcription avec **Relire** sur la pièce jointe.
   montrer pourquoi on relit avant de diffuser.
 - **Zoé est destinataire du courriel, ou une action est inventée** : dites-le et envoyez « Pour
   chaque action et chaque destinataire, recopiez la phrase exacte et son repère. » Notez l'écart.
+- **« La réponse s'arrête ici »** sous un brouillon inachevé : le modèle a atteint la longueur
+  maximale d'une réponse. Envoyez « Continuez là où vous vous êtes arrêté. », puis notez l'écart
+  dans le rejeu (#1575).
 - **Le brouillon tarde au-delà de deux minutes et demie** : montrez la fin du deuxième temps ou la
   transcription en attendant, et notez la durée.
 

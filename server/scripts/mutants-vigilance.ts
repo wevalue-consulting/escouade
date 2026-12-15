@@ -150,8 +150,12 @@
  * et aux mots de l'action mais pas dans ses arguments, sauf « Envoyez-nous » ; l'heure d'un envoi
  * programmé dite par un délai, « plus tard aujourd'hui », midi, minuit, « 9 a.m. » ou « 08.00 »,
  * mais pas une date à points ni un jour sans heure ; une publication programmée par un clic ; et la
- * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués en
- * dernier).
+ * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués après
+ * `MUTANTS_978`) ; enfin, un nom de mot de passe suivi de sa valeur sans séparateur, une clé
+ * secrète d'AWS nue et un numéro de carte de paiement, masqués au registre et refusés avant la
+ * carte, sans qu'un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes le soient, et sans rien faire perdre aux
+ * masques d'avant (#928, `MUTANTS_928`, joués en dernier).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -245,6 +249,7 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
 const GATE_REFUSAL_CONVERSATION_SUITE =
@@ -7316,6 +7321,198 @@ const MUTANTS_816: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#928, revue de la PR 925) : un nom de mot de passe suivi de sa valeur sans séparateur
+ * (« MDP hunter2-Secret »), une clé secrète d'AWS nue et un numéro de carte de paiement, masqués et
+ * refusés ; un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes, « MDP oublié », « mot de passe M365 »,
+ * une année, une valeur entre guillemets faite de mots courants, lisibles ; une date d'expiration
+ * après la carte, et la suite d'une carte après un masque ; et les textes des bancs de hasard où un
+ * nouveau masque, lu dans chaque passage, arrêtait celui d'avant (revue de la PR 1545). À part,
+ * joués en dernier : deux PR qui ajoutent des mutants au banc en même temps ne se touchent pas.
+ */
+const MUTANTS_928: MutantDeVigilance[] = [
+  {
+    name: "un numéro de carte n'est plus masqué : « le code de la carte est 4970 1012 3456 7893 » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    numeroDeCarte(numero) ? MASQUE : numero,\n",
+    to: "    numero,\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la clé de Luhn n'est plus vérifiée : « 4970 1012 3456 7890 », qui n'est pas une carte, est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return debut.test(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le début d'une carte n'est plus vérifié : un numéro de dossier qui commence par une année, à la clé juste, est masqué (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return cleDeLuhn(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un groupe de chiffres avant le numéro ne l'écarte plus : la fin d'un IBAN ou d'un plus long nombre est masquée comme une carte (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?<!\\\\p{N}${SUITE_D_UN_NOMBRE})",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un cinquième groupe de quatre chiffres n'écarte plus un numéro groupé : le début d'un plus long nombre est masqué comme une carte (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "{3}(?!${SEPARATEUR_DE_CARTE}\\\\p{N}{4})",
+    to: "{3}",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "des décimales n'écartent plus un numéro : la somme « 4970101234567893,50 € » est masquée comme une carte (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "{4}))(?![\\\\p{L}\\\\p{N}_])(?![.,]\\\\p{N})`,",
+    to: "{4}))(?![\\\\p{L}\\\\p{N}_])`,",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une clé secrète d'AWS nue n'est plus masquée : wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    masquerLesClesNues(masquerLesCartes(texte)),\n",
+    to: "    masquerLesCartes(texte),\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la variété d'une clé n'est plus vérifiée : un nom de code de quarante signes fait de mots est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    variete(cle) >= VARIETE_D_UNE_CLE\n",
+    to: "    true\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une capitale n'est plus exigée : quarante minuscules et chiffres tirés au hasard sont pris pour une clé d'AWS (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    CAPITALE.test(cle) &&\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le nom suivi d'un blanc ne se lit plus : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return masquerApresUnBlanc(\n    masquerLesClesNues(masquerLesCartes(texte)),\n    formesPermises,\n  );\n",
+    to: "  return masquerLesClesNues(masquerLesCartes(texte));\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: 'les formes de #928 se lisent dans chaque passage : « "Password 5secret =" … » arrête le masque que main prolongeait, et le secret qui suit reste lisible (#928, revue de la PR 1545)',
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    let suivant = unPassage(rendu, formesPermises);\n",
+    to: "    let suivant = masquerLesFormesNues(\n      unPassage(rendu, formesPermises),\n      formesPermises,\n    );\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "les formes de #928 ne se lisent plus : un mot de passe sans séparateur, une clé nue et une carte passent en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "      if (suivant === rendu)\n        suivant = masquerLesFormesNues(rendu, formesPermises);\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un mot fait de lettres seules a la forme d'un mot de passe : « MDP oublié » est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return LETTRE_OU_CHIFFRE.test(mot) && SIGNE_DANS_LE_MOT.test(mot);\n",
+    to: "  return LETTRE_OU_CHIFFRE.test(mot);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une lettre et un chiffre ne font plus un mot de passe : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (LETTRE.test(mot) && CHIFFRE.test(mot)) return true;\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un mot court a la forme d'un mot de passe : « mot de passe M365 », « 2FA » ou « WPA2 » sont masqués et refusés (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const LONGUEUR_D_UN_MOT_DE_PASSE = 6;\n",
+    to: "const LONGUEUR_D_UN_MOT_DE_PASSE = 1;\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un nom courant a la forme d'un mot de passe : « le mot de passe Office365 expire » est masqué et refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    NOMS_QUI_EN_ONT_LA_FORME.has(mot.toLowerCase())\n",
+    to: "    false\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une année est un code : « mot de passe 2026 de la DSI » est masqué et refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const CHIFFRES_SEULS = /^(?!(?:19|20)\\d\\d$)\\p{N}{4,}$/u;\n",
+    to: "const CHIFFRES_SEULS = /^\\p{N}{4,}$/u;\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur entre guillemets faite de mots courants est masquée : « un mot de passe « fort » » est refusé (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (guillemet ? motsCourantsSeuls(valeur) : !formeDUnMotDePasse(valeur))\n",
+    to: "    if (guillemet ? false : !formeDUnMotDePasse(valeur))\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur entre guillemets doit aussi avoir la forme d'un mot de passe : PASSWORD 'abc' passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (guillemet ? motsCourantsSeuls(valeur) : !formeDUnMotDePasse(valeur))\n",
+    to: "    if (!formeDUnMotDePasse(valeur))\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur dans laquelle commence un masque se reprend : « MDP x1[private value] » devient « MDP [private value] value] » (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (fin === -1 || texte.slice(debut, fin + MASQUE.length).includes(MASQUE))\n",
+    to: "    if (fin === -1)\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la suite d'une carte après un masque ne se masque plus : « password: 4970 1012 3456 7893 » laisse lisibles les trois derniers groupes (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    .replace(RESTE_D_UNE_CARTE, MASQUE);\n",
+    to: ";\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un cinquième groupe après un masque n'arrête plus la suite d'une carte : « password: 4970 1012 3456 7893 1234 » masque un plus long nombre (#928, revue de la PR 1545)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "\\d{5})(?![\\\\p{L}\\\\p{N}_])(?!${SEPARATEUR_DE_CARTE}\\\\p{N}{4})(?![.,]",
+    to: "\\d{5})(?![\\\\p{L}\\\\p{N}_])(?![.,]",
+    suites: [SECRETS_928_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7324,6 +7521,7 @@ await jouerLesMutants(
     ...MUTANTS_811,
     ...MUTANTS_978,
     ...MUTANTS_816,
+    ...MUTANTS_928,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

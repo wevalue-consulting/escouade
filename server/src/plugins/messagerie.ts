@@ -1340,13 +1340,13 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
     : null;
 }
 
+/** Un texte caché retiré d'une partie HTML (#1597), selon que la partie est sous une alternative. */
+type CacheRetire = { horsAlternative: boolean; dansAlternative: boolean };
+
 /**
  * Ce que l'analyse d'un message rend : ses en-têtes, son texte, ses pièces jointes dans l'ordre, et
  * la pièce demandée avec son contenu.
  */
-/** Un texte caché retiré d'une partie HTML (#1597), selon que la partie est sous une alternative. */
-type CacheRetire = { horsAlternative: boolean; dansAlternative: boolean };
-
 type Analyse = {
   entetes: Headers;
   texte: string | undefined;
