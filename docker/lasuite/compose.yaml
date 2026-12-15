@@ -9,6 +9,9 @@
 # - Docs : http://localhost:8071, connexion par Keycloak (alice / bruno, mot de passe « escouade »).
 # - Fichiers : http://localhost:8072, même connexion.
 # - Keycloak : http://localhost:8083, royaume `lasuite`, console d'administration admin / admin.
+#   Second royaume `escouade-connexion` : la connexion des personnes à Escouade elle-même (client
+#   `escouade-connexion`, fournisseur `okta` de Better Auth), avec les mêmes personnes et les mêmes
+#   adresses que `lasuite` (#1526).
 # - Stockage objet de Fichiers : http://localhost:9002, où partent les fichiers déposés (adresses
 #   pré-signées).
 #
@@ -216,6 +219,9 @@ services:
       - "127.0.0.1:8083:8080"
     volumes:
       - ./keycloak/realm-lasuite.json:/opt/keycloak/data/import/realm-lasuite.json:ro
+      # La connexion à Escouade (#1526). Importé au démarrage s'il n'existe pas encore, même sur une
+      # pile dont le royaume `lasuite` existe déjà.
+      - ./keycloak/realm-escouade-connexion.json:/opt/keycloak/data/import/realm-escouade-connexion.json:ro
 
   backend:
     image: lasuite/impress-backend:v6.1.1
