@@ -90,12 +90,6 @@ let direct: string[] = [];
  * from a check-in: then a look, a navigation among them, goes through the gate too.
  */
 let everyStep = false;
-/**
- * How the computer answers a page opened straight from the browser. Unset, it opens the page. A case
- * sets it to turn the navigation back to the gate, as the computer does after the Bot read
- * third-party content (`directNavigationNeedsConversation`, server/src/computer/routes.ts).
- */
-let navigateDirect: (() => Response) | null = null;
 /** The approval inbox, as the server answers it. */
 let inbox: { id: string; status: string; action: Record<string, unknown> }[] =
   [];
@@ -355,7 +349,6 @@ beforeAll(() => {
           });
         if (route === "/status")
           return NativeResponse.json({ botId: bot, state: "ready" });
-        if (route === "/navigate" && navigateDirect) return navigateDirect();
         // Opening a page, as `agent-computer` answers it: where it landed, its title and its text.
         if (route === "/navigate")
           return NativeResponse.json({
@@ -408,7 +401,6 @@ beforeEach(() => {
   gated = [];
   direct = [];
   everyStep = false;
-  navigateDirect = null;
   inbox = [];
   onDecision = () => {};
   gate = () =>
@@ -1883,7 +1875,9 @@ test("Escouade (#802) : a message the gate refuses before its card, because the 
  * « Non exécuté » ou « A ouvert, sans succès ». La route répond maintenant comme les routes directes
  * de l'ordinateur : 403, la raison, et la règle (`computerRefusal`, server/src/computer/gateway.ts ;
  * le rouge avant et le vert après sont éprouvés côté serveur, `refus-regle-route-validations.test.ts`).
- * Ces cas épinglent le dessin de cette réponse : « Bloqué », avec la raison de la règle.
+ * Ces cas épinglent le dessin de cette réponse : « Bloqué », avec la raison de la règle. Une règle
+ * d'action refuse avant la porte, et répond donc ainsi par la route des validations ; une navigation
+ * refusée par le réseau, rarement, car la porte demande d'abord après toute page lue.
  */
 function computerRefuses(body: { error: string; rule?: string | null }) {
   return NativeResponse.json(body, { status: 403 });
@@ -1920,21 +1914,15 @@ test("Escouade (#946) : a command an action rule refuses, through the approval r
   expect(entries(view)[0]).toContain(reason);
 });
 
-test("Escouade (#946) : a page the network policy refuses, sent to the approval route after third-party content, shows as blocked with why, not as a page that didn't open", async () => {
+test("Escouade (#946) : a page the approval route refuses with a 403 shows as blocked with why, not as a page that didn't open", async () => {
   /*
-   * After the Bot read third-party content, the computer turns a navigation sent straight to it back
-   * to the gate, without opening anything (`needsConversation`). The browser sends it again through
-   * the approval route, which runs it when nothing asks: there the network policy refuses it.
+   * The drawing of a 403 on a browser step, not a path the gate takes often. A navigation the
+   * network policy refuses rarely gets this answer: once the Bot has read a page, the gate asks
+   * first (202, a card), and the refusal comes after the person allows it, by the resume. An action
+   * rule, which refuses before the gate, answers this way; the network reason stands in for one here.
+   * `everyStep` only sends the navigation to the gate.
    */
-  navigateDirect = () =>
-    NativeResponse.json(
-      {
-        error: "This action needs your approval in a chat with this Bot.",
-        needsConversation: true,
-        notPerformed: true,
-      },
-      { status: 409 },
-    );
+  everyStep = true;
   const reason =
     "That address is inside Escouade's own network, so the Bot can't open it.";
   const reply = "I can't open internal addresses.";
@@ -1952,11 +1940,8 @@ test("Escouade (#946) : a page the network policy refuses, sent to the approval 
   const view = render(app());
   await ask(view, "Open the admin page.");
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
-  // Tried straight at the computer once, turned back, then sent to the gate.
-  expect(direct.filter((route) => route === "/navigate")).toEqual([
-    "/navigate",
-  ]);
   expect(gated.map((step) => step.toolName)).toEqual(["computer_navigate"]);
+  expect(direct.filter((route) => route === "/navigate")).toEqual([]);
 
   const line = await lineSaying(view, reason);
   expect(line).toContain("Opened page");

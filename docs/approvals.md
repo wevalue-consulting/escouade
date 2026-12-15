@@ -505,11 +505,13 @@ Trois règles valent pour la carte d'un envoi reconnu :
     exécuté », une page « A ouvert, sans succès ». Il se dessine « Bloqué », avec la raison
     (`failedComputerCall` lit un refus à 403). Éprouvé côté serveur, route des validations et route
     directe pour le même appel (`server/tests/refus-regle-route-validations.test.ts`, banc
-    `mutants-refus-regle.ts`), et dans la conversation pour une commande et pour une navigation
-    renvoyée à la porte après un contenu tiers lu
-    (`app/tests/computer-activity-conversation.test.tsx`). Une panne de l'ordinateur reste une
-    panne, et un refus de la porte reste un 400. Une navigation que la personne autorise sur sa
-    carte, puis que le réseau refuse, passe par la reprise, et non par cette réponse.
+    `mutants-refus-regle.ts`), et dans la conversation, où une commande et une page refusées en 403
+    se dessinent « Bloqué » (`app/tests/computer-activity-conversation.test.tsx`). Une panne de
+    l'ordinateur reste une panne, et un refus de la porte reste un 400. Le gain porte surtout sur
+    les règles d'action, qui refusent avant la porte, et sur l'espace de travail. Une navigation
+    que le réseau refuse n'arrive que rarement à cette réponse : après toute page lue, la porte
+    demande d'abord (202, une carte), et le refus vient après l'accord de la personne, par la
+    reprise.
   - **Une commande sur l'ordinateur de l'agent, de même** (#800). Une commande que le collègue IA
     lance dans un dossier que l'agent lui a partagé, sur son propre ordinateur (`host/run_command`,
     `callHost` dans `host-access/broker.ts`), passe par la même porte. Le réglage des commandes de
