@@ -103,6 +103,51 @@ describe("l'essai rejouable contre la messagerie de test", () => {
     });
   });
 
+  test("une copie gardée par le serveur : retirée au nettoyage, les envoyés rendus tels qu'ils étaient", async () => {
+    await avecBoite(
+      { envoyes: { copieParLeServeur: true }, livraison: true },
+      async (boite) => {
+        const avant = await etatDe(boite);
+        const bilan = await jouerEssaiMessagerie({
+          environnement: boite.environnement(),
+          acces: ACCES,
+          envoyer: true,
+          attenteReceptionMs: 5_000,
+        });
+        expect(bilan.reussi).toBe(true);
+        const detail = (nom: string) =>
+          bilan.etapes.find((e) => e.nom === nom)?.detail ?? "";
+        expect(detail("envoi")).toContain("copie dans les envoyés : present");
+        expect(detail("nettoyage")).toBe(
+          "retirés : dossier d'essai, brouillon, copie d'envoi, message reçu",
+        );
+        expect(await etatDe(boite)).toEqual(avant);
+      },
+    );
+  });
+
+  test("la copie coupée (MESSAGERIE_COPIE_ENVOYES=non) : le bilan dit qu'elle n'est ni vérifiée ni retirée", async () => {
+    await avecBoite({ envoyes: {}, livraison: true }, async (boite) => {
+      const avant = await etatDe(boite);
+      const bilan = await jouerEssaiMessagerie({
+        environnement: {
+          ...boite.environnement(),
+          MESSAGERIE_COPIE_ENVOYES: "non",
+        },
+        acces: ACCES,
+        envoyer: true,
+        attenteReceptionMs: 5_000,
+      });
+      expect(bilan.etapes.find((e) => e.nom === "envoi")?.detail).toContain(
+        "copie dans les envoyés : off (MESSAGERIE_COPIE_ENVOYES=non : la copie que garderait le serveur n'est ni vérifiée ni retirée)",
+      );
+      expect(bilan.etapes.find((e) => e.nom === "nettoyage")?.detail).toBe(
+        "retirés : dossier d'essai, brouillon, message reçu",
+      );
+      expect(await etatDe(boite)).toEqual(avant);
+    });
+  });
+
   test("sans envoi demandé : l'étape est sautée et rien ne part vers le serveur SMTP", async () => {
     await avecBoite({ envoyes: {} }, async (boite) => {
       const bilan = await jouerEssaiMessagerie({

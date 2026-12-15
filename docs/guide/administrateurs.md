@@ -4714,8 +4714,9 @@ par le connecteur lui-même, sans modèle ni carte de validation, et dit, étape
    SMTP, sa copie dans les envoyés et sa réception, relue dans la boîte de réception ;
 8. un envoi vers un port fermé de la machine qui joue l'essai, qui doit dire « non envoyé ». Rien
    ne part alors vers la messagerie ;
-9. le nettoyage : le dossier d'essai, le brouillon, la copie de l'envoi et le message reçu, retrouvés
-   par leur identifiant (Message-ID), propre à chaque passage.
+9. le nettoyage : le dossier d'essai, le brouillon, la copie de l'envoi (déposée par Escouade ou
+   gardée par le serveur) et le message reçu, retrouvés par leur identifiant (Message-ID), propre à
+   chaque passage.
 
 Sur la machine du serveur, avec les variables de la messagerie du `.env` :
 
@@ -4724,6 +4725,16 @@ cd server
 read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
   | ESSAI_MESSAGERIE_ADRESSE=essai@ministere.fr ESSAI_MESSAGERIE_ENVOI=essai@ministere.fr \
     bun --env-file=../.env scripts/essai-messagerie.ts
+```
+
+Avec la composition Docker, le script et le scénario sont dans l'image du serveur, qui a déjà les
+variables de la messagerie : même tube, et les variables de l'essai passées par `-e`.
+
+```bash
+read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
+  | docker compose exec -T -w /app/server \
+      -e ESSAI_MESSAGERIE_ADRESSE=essai@ministere.fr -e ESSAI_MESSAGERIE_ENVOI=essai@ministere.fr \
+      server bun scripts/essai-messagerie.ts
 ```
 
 - **L'accès** de la boîte d'essai se lit sur l'entrée standard, comme pour `messagerie-acces.ts` :
@@ -4741,6 +4752,8 @@ read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT"
 **Ses limites.** L'acceptation par le serveur SMTP ne prouve pas la remise : seule la réception,
 relue dans la boîte d'essai, la constate, et seulement pour cette boîte, qui s'écrit à elle-même.
 Une remise à une autre boîte, et le filtrage du service vers l'extérieur, ne sont pas essayés.
+Avec `MESSAGERIE_COPIE_ENVOYES=non`, Escouade ne nomme aucun dossier des envoyés : la copie que le
+serveur garde n'est ni vérifiée ni retirée, et le bilan le dit ; l'exploitant la retire à la main.
 L'essai ne joue ni le collègue IA ni la carte de validation, que les tests du dépôt couvrent. Un
 message reçu après le délai d'attente reste dans la boîte de réception : le bilan le dit, et
 l'exploitant le retire à la main.

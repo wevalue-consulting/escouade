@@ -47,8 +47,10 @@ import type {
  *     sa copie dans les envoyés, et sa réception relue dans la boîte de réception ;
  *  8. `port-ferme` : `send_mail` vers un port fermé de la machine qui joue l'essai, qui doit dire
  *     « non envoyé ». Rien ne part vers le service de messagerie à cette étape ;
- *  9. `nettoyage` : le dossier d'essai retiré, et le brouillon, la copie d'envoi et le message reçu,
- *     retrouvés par leur Message-ID, propre à ce passage.
+ *  9. `nettoyage` : le dossier d'essai retiré, et le brouillon, la copie d'envoi (déposée par le
+ *     connecteur ou gardée par le serveur) et le message reçu, retrouvés par leur Message-ID, propre à
+ *     ce passage. Avec `MESSAGERIE_COPIE_ENVOYES=non`, le connecteur ne nomme aucun dossier des
+ *     envoyés : la copie que le serveur garderait n'est ni vérifiée ni retirée, et le bilan le dit.
  *
  * LE BILAN ne dit ni l'accès, ni une adresse, ni un objet, ni un corps : des noms d'étapes, des
  * méthodes, des drapeaux, des uid, des comptes et des issues. Le texte d'une erreur du connecteur y
@@ -565,7 +567,10 @@ export async function jouerEssaiMessagerie(options: {
       } else {
         const copie = identifiant(envoi, "sentCopy") ?? "inconnue";
         const dossierCopie = identifiant(envoi, "sentFolder");
-        if (dossierCopie && copie === "saved")
+        // La copie déposée par le connecteur (`saved`) ou gardée par le serveur (`present`) : les
+        // deux nomment leur dossier. Coupée (`off`), aucun dossier n'est nommé : celle que le serveur
+        // garderait n'est ni vérifiée ni retirée, et le bilan le dit.
+        if (dossierCopie && (copie === "saved" || copie === "present"))
           aRetirer.push({
             dossier: dossierCopie,
             messageId,
@@ -593,7 +598,9 @@ export async function jouerEssaiMessagerie(options: {
           copieOk && recuDans !== null ? "reussie" : "echouee",
           [
             "accepté par le serveur SMTP (une acceptation, pas une remise)",
-            `copie dans les envoyés : ${copie}`,
+            copie === "off"
+              ? "copie dans les envoyés : off (MESSAGERIE_COPIE_ENVOYES=non : la copie que garderait le serveur n'est ni vérifiée ni retirée)"
+              : `copie dans les envoyés : ${copie}`,
             recuDans !== null
               ? `reçu dans la boîte de réception en ${Math.ceil(recuDans / 1000)} s`
               : "pas reçu dans la boîte de réception dans le délai",

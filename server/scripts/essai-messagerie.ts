@@ -25,14 +25,15 @@
  * Le bilan (`tests/support/essai-messagerie.ts`) dit chaque étape sans accès, adresse, objet ni
  * corps. Code de sortie : 0 si aucune étape n'échoue, 1 sinon, 2 si l'essai n'a pas commencé.
  */
-import {
-  bilanEnTexte,
-  jouerEssaiMessagerie,
-} from "../tests/support/essai-messagerie";
+
 import { messagerieFor, messagerieSetupCause } from "../src/plugins/catalogue";
 import { adresseNue, horsOrganisation } from "../src/plugins/messagerie";
 import { accesLuSurEntree } from "../src/plugins/messagerie-coffre";
 import { MESSAGERIE_VARIABLES } from "../src/plugins/messagerie-config";
+import {
+  bilanEnTexte,
+  jouerEssaiMessagerie,
+} from "../tests/support/essai-messagerie";
 
 function arreter(message: string): never {
   console.error(message);
