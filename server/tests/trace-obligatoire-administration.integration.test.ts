@@ -7,17 +7,20 @@
  * LE REGISTRE EN PANNE. Un déclencheur posé pour ce fichier sur `audit_events` refuse toute ligne
  * dont l'auteur est l'administratrice `PANNE`, tirée au hasard : les autres suites, et les autres
  * personnes, écrivent comme avant. Il vérifie aussi, pour l'administratrice `TEMOIN`, que la ligne
- * `capability.changed` voit l'interrupteur pas encore validé, ce qui n'est vrai que sur la
- * transaction du changement. Il est retiré à la fin.
+ * `capability.changed` voit l'interrupteur qu'elle nomme : elle s'écrit après lui, pas avant. Qu'elle
+ * soit sur la même transaction, c'est le refus de `PANNE` qui le prouve : il défait l'interrupteur.
+ * Il est retiré à la fin.
  *
  * Pour chaque changement (ouvrir une permission, en retirer l'interrupteur, un lot qui ouvre, un
- * réglage, une politique réseau posée ou retirée) : 503 `audit.write_failed`, et rien n'a changé
- * dans la base. Pour chaque geste d'arrêt (fermer une permission, un lot qui ne fait que fermer) :
- * le geste est fait, la réponse le dit, et la ligne manquée part au journal du serveur.
+ * réglage, une politique réseau posée ou retirée, rendre l'authentification unique facultative) :
+ * 503 `audit.write_failed`, et rien n'a changé dans la base. Pour chaque geste d'arrêt (fermer une
+ * permission, un lot qui ne fait que fermer, rendre l'authentification unique obligatoire, avec la
+ * fin des sessions ouvertes autrement) : le geste est fait, la réponse le dit, et la ligne manquée
+ * part au journal du serveur.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createCapabilityChangeRoutes } from "../src/admin/capability-translate";
 import {
@@ -33,6 +36,8 @@ import {
   capabilitySettings,
   enterpriseSettings,
   networkPolicies,
+  sessions,
+  ssoProviders,
 } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { removePeople, seedPeople } from "./support/people";
@@ -65,6 +70,10 @@ let interrupteurAvant:
   | { capability: string; allowed: boolean; updatedBy: string | null }[]
   | undefined;
 let reglageAvant: (typeof enterpriseSettings.$inferSelect)[] = [];
+/** Rendre l'authentification unique obligatoire demande un fournisseur : celui de ce fichier. */
+const FOURNISSEUR = `test909-fournisseur-${suffixe}`;
+/** Une session ouverte sans authentification unique, que l'obligation doit finir. */
+const SESSION = randomUUID();
 
 let controls: EnterpriseControls;
 
@@ -86,7 +95,12 @@ beforeAll(async () => {
   reglageAvant = await database
     .select()
     .from(enterpriseSettings)
-    .where(eq(enterpriseSettings.key, "inactive_computer_days"));
+    .where(
+      inArray(enterpriseSettings.key, [
+        "inactive_computer_days",
+        "sso_required",
+      ]),
+    );
   await database.execute(
     sql.raw(`
       create function public.${FONCTION}() returns trigger language plpgsql as $f$
@@ -140,9 +154,16 @@ afterAll(async () => {
     await database.insert(capabilitySettings).values({ ...ROLE, ...row });
   await database
     .delete(enterpriseSettings)
-    .where(eq(enterpriseSettings.key, "inactive_computer_days"));
+    .where(
+      inArray(enterpriseSettings.key, [
+        "inactive_computer_days",
+        "sso_required",
+      ]),
+    );
   for (const row of reglageAvant)
     await database.insert(enterpriseSettings).values(row);
+  await database.delete(ssoProviders).where(eq(ssoProviders.id, FOURNISSEUR));
+  await database.delete(sessions).where(eq(sessions.id, SESSION));
   await removePeople(database, [PANNE, TEMOIN]);
   await database.$client.end({ timeout: 5 });
 });
@@ -345,5 +366,50 @@ describe("une politique réseau, registre en panne", () => {
       .from(networkPolicies)
       .where(eq(networkPolicies.scopeId, GROUPE));
     expect(restees).toEqual([{ mode: "allowlist_only" }]);
+  });
+});
+
+/*
+ * En dernier : l'obligation finit toutes les sessions ouvertes sans authentification unique. Le
+ * réglage est rendu tel que ce fichier l'a trouvé, et son fournisseur retiré.
+ */
+describe("l'authentification unique, registre en panne", () => {
+  test("la rendre obligatoire est un geste d'arrêt : faite, les sessions finies, les lignes manquées au journal", async () => {
+    await database.insert(ssoProviders).values({
+      id: FOURNISSEUR,
+      issuer: "https://idp.test909.invalid",
+      providerId: FOURNISSEUR,
+      domain: `${FOURNISSEUR}.invalid`,
+    });
+    await database.insert(sessions).values({
+      id: SESSION,
+      userId: TEMOIN,
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+
+    const { resultat, lignes } = await journal(() =>
+      appFor(panne)("/settings/ssoRequired", "PUT", { value: true }),
+    );
+
+    expect(resultat.status).toBe(200);
+    expect((await controls.store.settings()).ssoRequired).toBe(true);
+    const restees = await database
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, SESSION));
+    expect(restees).toEqual([]);
+    expect(lignes).toContain("admin-audit-write-failed");
+    expect(lignes).toContain("enterprise.setting_changed");
+    expect(lignes).toContain("auth.sessions_revoked");
+    expect(lignes).not.toContain("insert into");
+  });
+
+  test("la rendre facultative est un changement : 503, et elle reste obligatoire", async () => {
+    const reponse = await appFor(panne)("/settings/ssoRequired", "PUT", {
+      value: false,
+    });
+    await refuse(reponse);
+    expect((await controls.store.settings()).ssoRequired).toBe(true);
   });
 });

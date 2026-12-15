@@ -8,9 +8,9 @@
  * Escouade (#909) : un changement et sa trace s'écrivent dans la même transaction
  * (`trace-obligatoire.ts`). Ouvrir une permission, changer un réglage, poser ou retirer une politique
  * réseau : si le registre refuse la ligne, rien n'est enregistré, et la route répond 503
- * `audit.write_failed`. Fermer une permission, et finir les sessions quand l'authentification unique
- * devient obligatoire, sont des gestes d'arrêt : faits même quand le registre est en panne, leur
- * ligne écrite après eux au mieux (`admin-audit-write-failed` au journal du serveur).
+ * `audit.write_failed`. Fermer une permission, et rendre l'authentification unique obligatoire (avec
+ * la fin des sessions ouvertes autrement), sont des gestes d'arrêt : faits même quand le registre
+ * est en panne, leur ligne écrite après eux au mieux (`admin-audit-write-failed` au journal).
  */
 import { personError } from "@openbot/shared/person-messages";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
@@ -376,35 +376,54 @@ export function createEnterpriseAdminRoutes(
         409,
       );
     const before = (await controls.store.settings())[key];
+    const ligne: AuditEventInput = {
+      eventType: "enterprise.setting_changed",
+      targetType: "enterprise_setting",
+      targetId: key,
+      actorUserId: context.var.actor.id,
+      payload: {
+        setting: key,
+        before,
+        after: parsed.data,
+        by: context.var.actor.email,
+      },
+    };
     /*
      * Escouade (#909) : un réglage est un changement, quel que soit son sens. Couper l'enregistrement
      * des actions ou une liste autorisée relâche la sécurité autant qu'en ajouter la resserre : aucun
-     * ne passe sans sa trace.
+     * ne passe sans sa trace. Une exception : rendre l'authentification unique obligatoire ne fait que
+     * fermer (les sessions ouvertes autrement finissent, plus bas), et ne l'ouvre à personne. C'est
+     * un geste d'arrêt, fait même quand le registre est en panne, sa ligne écrite après lui au mieux.
+     * La rendre facultative, elle, est un changement.
      */
-    try {
+    const arret = key === "ssoRequired" && parsed.data === true;
+    if (arret) {
       await controls.store.setSetting(
         key,
         parsed.data as never,
         context.var.actor.email,
-        inscription(controls.deps.auditStore, () => ({
-          eventType: "enterprise.setting_changed",
-          targetType: "enterprise_setting",
-          targetId: key,
-          actorUserId: context.var.actor.id,
-          payload: {
-            setting: key,
-            before,
-            after: parsed.data,
-            by: context.var.actor.email,
-          },
-        })),
       );
-    } catch (error) {
-      const refus = refusSansTrace(context, error);
-      if (refus) return refus;
-      throw error;
+    } else {
+      try {
+        await controls.store.setSetting(
+          key,
+          parsed.data as never,
+          context.var.actor.email,
+          inscription(controls.deps.auditStore, () => ligne),
+        );
+      } catch (error) {
+        const refus = refusSansTrace(context, error);
+        if (refus) return refus;
+        throw error;
+      }
     }
     await controls.refresh();
+    if (arret)
+      await auMieux(
+        controls.deps.auditStore,
+        "admin-audit-write-failed",
+        ligne,
+      );
     // Sign-in is checked only when a session is made, so turning SSO-required on must end the
     // sessions made before it, or everyone already signed in another way stays in. Every time it is
     // saved on, not only on the change: a failed attempt is then put right by saving again.

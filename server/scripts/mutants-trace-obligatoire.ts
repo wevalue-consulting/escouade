@@ -21,7 +21,8 @@
  * - **refus partiel** : un arrêt fait puis le reste refusé se dit tel quel, et l'écran le montre ;
  * - **administration** (#909) : ouvrir une permission, en retirer l'interrupteur, un lot qui ouvre,
  *   un réglage, une politique réseau posée ou retirée sont des changements, écrits avec leur trace ;
- *   fermer une permission, ou un lot qui ne fait que fermer, est un geste d'arrêt ;
+ *   fermer une permission, un lot qui ne fait que fermer, rendre l'authentification unique
+ *   obligatoire sont des gestes d'arrêt ;
  * - **journal, lecture** (#909) : la lecture du code voit une erreur brute qui suit une écriture
  *   dans la transaction d'un changement (`inscrire`, `inscription(`), son refus
  *   (`journaliserLeRefus(`), et une erreur brute sous le nom que son `catch` lui donne.
@@ -404,6 +405,22 @@ const MUTANTS: Mutant[] = [
     file: ROUTES_ADMIN,
     from: "    if (input.allowed === false) {",
     to: "    if (input.allowed !== true) {",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "rendre l'authentification unique obligatoire attend le registre",
+    group: "administration",
+    file: ROUTES_ADMIN,
+    from: '    const arret = key === "ssoRequired" && parsed.data === true;',
+    to: "    const arret = false;",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "rendre l'authentification unique facultative passe pour un arrêt, sans sa trace",
+    group: "administration",
+    file: ROUTES_ADMIN,
+    from: '    const arret = key === "ssoRequired" && parsed.data === true;',
+    to: '    const arret = key === "ssoRequired";',
     suites: [ADMINISTRATION],
   },
   {
