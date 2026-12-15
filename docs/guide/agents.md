@@ -1695,7 +1695,10 @@ qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq m�
 compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
 **Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
 rapporte à l'une d'elles, il la lit d'abord, puis la suit lui-même, sans consulter d'autre collègue.
-Le fil de son travail le montre, avec la ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+Le fil de son travail le montre, avec la ligne **A lu une compétence**. Quand cette lecture se replie
+avec les appels qui la suivent, la ligne résumée la nomme d'abord, par exemple **Lu une compétence et
+utilisé Données ouvertes**, et ne la compte pas comme un outil (#1538). Taper `/compte-rendu-reunion`,
+par exemple, reste possible.
 
 - **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
   ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions
@@ -3111,7 +3114,9 @@ Ce qu'il faut savoir :
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
-- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
+- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
+  **Lu une compétence et utilisé Données ouvertes** quand le collègue IA a d'abord lu une méthode,
+  comme **Citer une donnée publique** (#1538). Une
   conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
   **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
   ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour

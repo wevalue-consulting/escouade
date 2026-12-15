@@ -12,6 +12,7 @@ import {
   GRIST_ADD_TOOL,
   GRIST_UPDATE_TOOL,
 } from "@openbot/shared/grist-update";
+import { LOAD_SKILL } from "@openbot/shared/methodes";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -20,6 +21,7 @@ import {
 } from "@openbot/shared/subagent";
 import { answersTheModel, connectorName } from "@openbot/shared/tool-name";
 import {
+  IconBook,
   IconFileText,
   IconFolder,
   IconPlug,
@@ -328,7 +330,9 @@ type StepKind =
   | "pattern"
   | "directory"
   // Part of the work given to a subagent: a fresh run of the same Bot. See `SubtaskStep`.
-  | "subtask";
+  | "subtask"
+  // Escouade (#1538) : la lecture d'une compétence (`load_skill`), dite par ses mots dans le résumé.
+  | "skill";
 
 export type StepDetails = {
   eventCallId?: string;
@@ -574,7 +578,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   if (!name.startsWith("mcp__"))
     return {
       ...outcome,
-      kind: "tool",
+      kind: name === LOAD_SKILL ? "skill" : "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       label:
         (refused ? ownToolAttempt(name) : null) ??
@@ -824,6 +828,18 @@ function siteOf(href: string | undefined): string {
 export function summarise(steps: readonly StepDetails[]): string {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
+  /*
+   * Escouade (#1538) : la lecture d'une compétence se dit par ses mots, et d'abord, puisque la méthode
+   * se lit avant le travail qu'elle guide : « Lu une compétence et utilisé Données ouvertes ». Elle
+   * n'entre pas dans « utilisé N outils », qui ne dirait rien à la personne.
+   */
+  const skills = of("skill").length;
+  if (skills)
+    phrases.push(
+      skills === 1
+        ? t("lu une compétence", "read a skill")
+        : t(`lu ${skills} compétences`, `read ${skills} skills`),
+    );
   // Claude Code's own words for a run of reads and searches.
   const files = of("file").length;
   if (files)
@@ -952,6 +968,7 @@ const KIND_ICONS = {
   pattern: IconSearch,
   directory: IconFolder,
   subtask: IconSubtask,
+  skill: IconBook,
 } as const;
 
 export function StepIcon({
