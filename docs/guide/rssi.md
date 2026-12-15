@@ -3064,6 +3064,21 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     linéaire (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
     passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte ». Vérifié par
     `server/tests/repere-secret-928.test.ts`.
+  - **Une valeur entre guillemets espacés** (#1568). Après un nom de secret et son `:` ou son `=`,
+    une valeur entre guillemets français espacés, comme les écrit un traitement de texte, restait
+    lisible au registre, dans le texte envoyé au modèle et sur les cartes qui montrent la cible
+    masquée : « Mot de passe : « Soleil2024 » » devenait « Mot de passe : [private value]
+    Soleil2024 » ». De même `token: « abc123def »`, avec des espaces insécables, et
+    `password: “ hunter2 ”`. La valeur est désormais masquée jusqu'au guillemet qui la ferme, sur
+    sa ligne : « Mot de passe : [private value] ». Le texte était déjà refusé avant la carte, et le
+    reste : rien n'est refusé en plus. Une ligne du registre écrite avant ce changement se remasque
+    à la lecture de même. Restent comme avant : le fermant d'une citation ouverte avant la valeur
+    (« « Le mot de passe : abc pour le wifi » dit-il » garde « pour le wifi » lisible), une valeur
+    jamais fermée, fermée à la ligne d'après ou de plus de 200 signes, et une valeur après une
+    option (`--password « … »`). Ce masque passe après tous les autres : sur près de 1 350 000
+    textes tirés au hasard, aucun secret que `main` masquait ne devient lisible, aucun refus n'est
+    perdu, et le masque reste idempotent et linéaire. Le détail est dans `docs/approvals.md`, « Une
+    valeur entre guillemets espacés ». Vérifié par `server/tests/repere-secret-1568.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste

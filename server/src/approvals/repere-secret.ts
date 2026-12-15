@@ -3339,6 +3339,131 @@ function masquerLesFormesNues(texte: string, formesPermises: boolean): string {
 }
 
 /**
+ * Escouade (#1568, relevé par la revue de la PR 1545) : les guillemets qu'un traitement de texte
+ * espace de leur valeur, chacun avec celui qui le ferme : le guillemet français, et l'anglais.
+ */
+const GUILLEMETS_ESPACES: readonly (readonly [string, string])[] = [
+  ["«", "»"],
+  ["“", "”"],
+];
+
+/** Escouade (#1568) : un blanc entre un séparateur et sa valeur, insécable compris ({@link BLANCS}). */
+const BLANC_D_UNE_PHRASE = new RegExp(BLANCS);
+
+/** Escouade (#1568) : une fin de ligne ; une valeur entre guillemets ne la passe pas. */
+function finDeLigne(car: string): boolean {
+  return car === "\n" || car === "\r" || car === "\u2028" || car === "\u2029";
+}
+
+/**
+ * Escouade (#1568) : {@link masquerLaSuiteDesGuillemets} pour une paire de guillemets. Chaque ligne
+ * qui porte un masque se lit une fois, et chaque valeur sur {@link LONGUEUR_D_UNE_VALEUR} signes au
+ * plus : le masque reste linéaire.
+ */
+function masquerJusquAuFermant(
+  texte: string,
+  ouvrant: string,
+  fermant: string,
+): string {
+  let rendu = "";
+  let copie = 0;
+  // La ligne du masque lu : sa fin (l'indice de sa fin de ligne, ou la longueur du texte) et le
+  // nombre de ses fermants.
+  let finDeLaLigne = -1;
+  let fermantsDeLaLigne = 0;
+  // De son début jusqu'à `lu` : les guillemets ouverts qu'aucun fermant n'a encore fermés, et les
+  // fermants.
+  let lu = 0;
+  let ouverts = 0;
+  let fermantsLus = 0;
+  for (
+    let debut = texte.indexOf(MASQUE);
+    debut !== -1;
+    debut = texte.indexOf(MASQUE, Math.max(debut + 1, copie))
+  ) {
+    if (debut > finDeLaLigne) {
+      let debutDeLaLigne = Math.max(finDeLaLigne + 1, lu);
+      for (let i = debutDeLaLigne; i < debut; i++)
+        if (finDeLigne(texte.charAt(i))) debutDeLaLigne = i + 1;
+      finDeLaLigne = debut;
+      while (
+        finDeLaLigne < texte.length &&
+        !finDeLigne(texte.charAt(finDeLaLigne))
+      )
+        finDeLaLigne++;
+      fermantsDeLaLigne = 0;
+      for (let i = debutDeLaLigne; i < finDeLaLigne; i++)
+        if (texte.charAt(i) === fermant) fermantsDeLaLigne++;
+      lu = debutDeLaLigne;
+      ouverts = 0;
+      fermantsLus = 0;
+    }
+    for (; lu < debut; lu++) {
+      const car = texte.charAt(lu);
+      if (car === ouvrant) ouverts++;
+      else if (car === fermant) {
+        fermantsLus++;
+        if (ouverts > 0) ouverts--;
+      }
+    }
+    // Le masque suit un séparateur (`:`, `=`, `=>`) et ses blancs : il a pris la valeur d'un nom,
+    // ici son guillemet ouvrant. Un masque qui suit un mot (un jeton, une clé, une carte dans une
+    // phrase) n'ouvre pas de valeur.
+    let avant = debut;
+    while (avant > 0 && BLANC_D_UNE_PHRASE.test(texte.charAt(avant - 1)))
+      avant--;
+    const separateur = texte.charAt(avant - 1);
+    if (separateur !== ":" && separateur !== "=" && separateur !== ">")
+      continue;
+    if (separateur === ">" && texte.charAt(avant - 2) !== "=") continue;
+    // La valeur va jusqu'au premier fermant de la ligne, sans autre guillemet ouvrant avant lui.
+    let fin = debut + MASQUE.length;
+    const limite = Math.min(finDeLaLigne, fin + LONGUEUR_D_UNE_VALEUR);
+    while (
+      fin < limite &&
+      texte.charAt(fin) !== fermant &&
+      texte.charAt(fin) !== ouvrant
+    )
+      fin++;
+    if (texte.charAt(fin) !== fermant) continue;
+    // Ce fermant ferme une citation ouverte avant le masque sur sa ligne, quand les fermants qui le
+    // suivent ne suffisent pas à la fermer : « « Le mot de passe : abc pour le wifi » dit-il ».
+    if (ouverts > fermantsDeLaLigne - fermantsLus - 1) continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = fin + 1;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
+ * Escouade (#1568, relevé par la revue de la PR 1545) : la suite d'une valeur entre guillemets
+ * espacés ({@link GUILLEMETS_ESPACES}), dont le masque d'avant ne prenait que le guillemet ouvrant.
+ * Dans « Mot de passe : « Soleil2024 » », `token: « abc123def »` ou `password: “ hunter2 ”`, le
+ * masque d'un nom lit la valeur jusqu'à l'espace : il rendait « Mot de passe : [private value]
+ * Soleil2024 » », et le mot de passe restait lisible au registre et dans le texte envoyé au modèle.
+ * Le texte, qui portait un masque, était refusé avant la carte.
+ *
+ * Ce masque ne lit qu'un texte que tous les autres laissent tel quel ({@link stable}), où le
+ * guillemet ouvrant n'est donc plus : il lit un masque qui suit un séparateur (`:`, `=`, `=>`) et
+ * ses blancs, suivi, sur sa ligne, de la valeur et du guillemet qui la ferme, à
+ * {@link LONGUEUR_D_UNE_VALEUR} signes au plus et sans autre guillemet ouvrant entre eux, et les
+ * remplace par un seul masque : « Mot de passe : [private value] ». Pas quand ce fermant ferme une
+ * citation ouverte avant le masque, sur sa ligne, que les fermants qui le suivent ne ferment pas :
+ * dans « « Le mot de passe : abc pour le wifi » dit-il », il ne suit pas une valeur. Ni après un
+ * masque qui suit un mot : un jeton, une clé ou une carte dans une phrase n'ouvre pas de valeur. Il
+ * n'ajoute un masque qu'à un texte qui en porte déjà un, donc déjà refusé : rien n'est refusé en
+ * plus. Et il masque de même une ligne du registre écrite avant lui, qui se remasque à la lecture :
+ * elle se lit comme le texte entier masqué aujourd'hui.
+ */
+function masquerLaSuiteDesGuillemets(texte: string): string {
+  let rendu = texte;
+  for (const [ouvrant, fermant] of GUILLEMETS_ESPACES)
+    if (rendu.includes(fermant) && rendu.includes(MASQUE))
+      rendu = masquerJusquAuFermant(rendu, ouvrant, fermant);
+  return rendu;
+}
+
+/**
  * Repasse le masque, `passages` fois au plus, jusqu'à ce que le texte ne change plus : le texte
  * stable, ou `undefined` s'il change encore au dernier passage.
  *
@@ -3363,6 +3488,10 @@ function masquerLesFormesNues(texte: string, formesPermises: boolean): string {
  * qui se prolongeait sur `main` au passage suivant jusqu'à la fin de la ligne, s'arrêtait : la
  * suite restait lisible. Ici, le texte de `main` est atteint d'abord, et ils n'y ajoutent que des
  * `[private value]`.
+ *
+ * Escouade (#1568) : la suite d'une valeur entre guillemets espacés
+ * ({@link masquerLaSuiteDesGuillemets}) passe après eux, quand ils laissent à leur tour le texte tel
+ * quel : elle lit le masque que les autres ont posé sur le guillemet ouvrant.
  */
 function stable(
   texte: string,
@@ -3385,6 +3514,9 @@ function stable(
       // masques d'avant, celui de #907 compris, laissent tel quel.
       if (suivant === rendu)
         suivant = masquerLesFormesNues(rendu, formesPermises);
+      // Escouade (#1568) : puis la suite d'une valeur entre guillemets espacés, sur le texte que tous
+      // les autres masques laissent tel quel.
+      if (suivant === rendu) suivant = masquerLaSuiteDesGuillemets(rendu);
       if (suivant === rendu) return rendu;
     }
     rendu = suivant;
