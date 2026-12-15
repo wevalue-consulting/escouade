@@ -3803,9 +3803,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   quand l'instantané ne marquait aucun élément, et l'ordinateur la pressait dans la zone remplie.
   L'instantané prend maintenant son tour dans la file du serveur : pris après la frappe, il marque la
   zone, et Entrée demande ; pris avant, la frappe, dont la ref vient d'un instantané remplacé, est
-  refusée sans être faite. Seul, il n'attend rien et ne demande rien à PostgreSQL, et Arrêter
-  interrompt son attente. Une action de l'ordinateur qui dépasse son plafond
-  (`BROWSER_TURN_LIMIT_MS`) reste un cas théorique, décrit dans `docs/approvals.md`.
+  refusée sans être faite. Seul, il n'attend rien et prend son tour sans le verrou de PostgreSQL
+  (il y écrit toujours sa ligne), et Arrêter interrompt son attente. Une action de l'ordinateur qui
+  dépasse son plafond (`BROWSER_TURN_LIMIT_MS`) reste un cas théorique, décrit dans
+  `docs/approvals.md`.
 - **Dr Éclosion, le collègue IA qui fabrique les collègues IA** (#851, demande de Yacine) : le paquet
   par défaut le livre à côté de l'Assistant général. Il porte seul `bot-creator` et `skill-creator`,
   que l'Assistant général perd au redéploiement ; celui-ci renvoie désormais vers lui. Ses consignes

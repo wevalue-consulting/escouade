@@ -2059,20 +2059,40 @@ donc perdu, quelle que soit l'erreur, avant que l'action rende son tour (`focusL
 `computer/gateway.ts`). Tant qu'il l'est, une touche sans ref qui presserait l'élément au focus
 (Entrée, Espace, `\n`, `\r`, avec ou sans touche tenue) est refusée sans être faite, ni jugée sur la
 marque d'avant : 409 `stale` sur la route directe, et le collègue IA lit qu'il doit reprendre un
-instantané, ou passer la ref de l'élément (`FOCUS_UNKNOWN`). Sa ligne au registre dit l'échec, sans
-élément. Le focus redevient connu avec un instantané demandé après la perte, que l'ordinateur prend
-après l'action en échec puisqu'il les fait dans l'ordre d'arrivée, ou avec une frappe ou une touche
-par ref notée après elle ; un instantané demandé avant, même rendu après, a pu être pris avant le
-`fill`, et ne compte pas. Depuis #845, un instantané lancé avec la frappe attend son tour derrière
-elle, et part chez l'ordinateur après son échec ; il ne compte toujours pas. Le serveur renonce au
-délai de 45 s alors que l'ordinateur peut faire la frappe encore, et, passé son propre plafond, il
-prendrait l'instantané avant le `fill` (« Ce qui n'est pas reconnu »). Les autres touches sans ref
-(une lettre, Tab), les touches par ref et les autres sièges ne changent pas, et un clic en échec ne perd pas le focus, comme un clic fait ne le
-note pas. Une frappe dont la note échoue rend tout de même son résultat, puisqu'elle a eu lieu :
-une erreur ferait recommencer au collègue IA une frappe faite, deux fois un envoi avec Entrée. Le
-serveur écrit alors `computer-focus-note-failed` dans son journal. Cette perte est gardée dans le
-processus, comme la file des tours : les appels d'un même tour arrivent au processus qui le fait
-tourner, et elle doit tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
+instantané, ou passer la ref de l'élément (`FOCUS_UNKNOWN`). Le refus nomme les deux causes, une
+frappe ou une touche par ref en échec, ou faite sans que sa note passe, sans dire laquelle : le
+collègue IA a lu le résultat de la sienne, et un refus qui dirait « échouée » après une frappe faite
+la lui ferait recommencer (#846). Sa ligne au registre dit l'échec, sans élément. Le focus redevient
+connu avec un instantané demandé après la perte, que l'ordinateur prend après l'action en échec
+puisqu'il les fait dans l'ordre d'arrivée, ou avec une frappe ou une touche par ref notée après
+elle ; un instantané demandé avant, même rendu après, a pu être pris avant le `fill`, et ne compte
+pas. Un instantané que la base n'enregistre pas ne compte pas non plus : l'instantané gardé reste
+celui d'avant, avec sa marque (#846). Depuis #845, un instantané lancé avec la frappe attend son
+tour derrière elle, et part chez l'ordinateur après son échec ; il ne compte toujours pas. Le
+serveur renonce au délai de 45 s alors que l'ordinateur peut faire la frappe encore, et, passé son
+propre plafond, il prendrait l'instantané avant le `fill` (« Ce qui n'est pas reconnu »). Les autres
+touches sans ref (une lettre, Tab), les touches par ref et les autres sièges ne changent pas, et un
+clic en échec ne perd pas le focus, comme un clic fait ne le note pas. Une frappe dont la note
+échoue rend tout de même son résultat, puisqu'elle a eu lieu : une erreur ferait recommencer au
+collègue IA une frappe faite, deux fois un envoi avec Entrée. Le serveur écrit alors
+`computer-focus-note-failed` dans son journal. Cette perte est gardée dans le processus, comme la
+file des tours : les appels d'un même tour arrivent au processus qui le fait tourner, et elle doit
+tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
+
+Un refus de l'ordinateur perd aussi le focus, alors que rien n'a atteint la page : un 409 pour une
+ref périmée chez lui, pour une personne aux commandes, ou pour l'instantané qu'il exige après la
+main rendue (#846, point 4 de la revue de la PR 843). C'est voulu. L'affiner ne gagnerait presque
+rien : ces refus font reprendre un instantané avant la touche utile (le refus le dit, ou
+l'ordinateur l'exige après la main rendue), et cet instantané rend le focus connu. Seule exception,
+une demande d'aide qui expire, ou qu'on annule avant que la personne la prenne : l'ordinateur
+n'exige rien, et Entrée sans ref est refusée une fois de plus, par un refus qui demande
+l'instantané. Il coûterait une garantie : la passerelle croirait sur parole un autre processus,
+d'une image qui peut ne pas être la sienne, que son 409 vient d'avant le `fill`. C'est vrai
+aujourd'hui (le tour, la main et la ref sont vérifiés avant, `agent-computer/src/index.ts`), mais un
+409 `unfinished` vient d'après, et une erreur venue d'après l'action sous l'un de ces noms
+rouvrirait Entrée sans carte dans « Message » remplie. Un refus de la passerelle elle-même (ref
+périmée pour elle, porte des validations, personne qui refuse la carte) vient avant tout appel à
+l'ordinateur : il ne perd pas le focus.
 
 Une touche en échec ne laisse rien d'enfoncé (#997, relevé par le codeur de #978). Playwright
 (`Keyboard.press`, 1.62.1) coupe la touche sur « + », enfonce chaque partie l'une après l'autre,
@@ -2592,12 +2612,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
   dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
   elle, et part sans vérification si elle ne demande rien. Une frappe ou une touche par ref en
-  échec (délai dépassé, connexion coupée, Arrêter, base qui ne répond pas) perd le focus du siège
-  (#841, revue de la PR 840) : Entrée ou Espace sans ref est refusée jusqu'au prochain instantané
-  ou à une frappe notée, plutôt que jugée sur la marque d'avant. Cette perte est gardée dans le
-  processus du serveur, comme la file des tours : un redémarrage du serveur l'oublie, et un autre
-  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Un
-  instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
+  échec (délai dépassé, connexion coupée, Arrêter, refus de l'ordinateur, base qui ne répond pas)
+  perd le focus du siège (#841, revue de la PR 840, #846) : Entrée ou Espace sans ref est refusée
+  jusqu'au prochain instantané enregistré ou à une frappe notée, plutôt que jugée sur la marque
+  d'avant. Cette perte est gardée dans le processus du serveur, comme la file des tours : un
+  redémarrage du serveur l'oublie, et un autre réplica ne la verrait pas (#13) ; la touche se
+  jugerait alors sur la marque d'avant.
+  Un instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
   une action qui dépasse le plafond de l'ordinateur (#845, revue de la PR 843) : l'ordinateur fait une
   action à la fois, mais passé `BROWSER_TURN_LIMIT_MS` (50 s par défaut), il laisse passer la
   suivante pendant qu'elle court encore, et l'écrit dans son journal (`browser-turn-overrun`). Le
