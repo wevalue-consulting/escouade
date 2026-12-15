@@ -1558,7 +1558,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
 
     La valeur n'a jamais de guillemet : la masquer ne change ni ce que lit la garde d'une autre
     paire, ni le dernier fermant de la ligne, et le texte rendu ne se relit pas comme une valeur à
-    masquer. Une phrase de passe, plusieurs valeurs sur une ligne, un en-tête (`Authorization:
+    masquer, sauf quand la valeur fermait une chaîne ou un bloc ouverts avant le nom (plus bas). Une
+    phrase de passe, plusieurs valeurs sur une ligne, un en-tête (`Authorization:
     « Bearer … »`) et une citation qui porte la valeur (« « Le mot de passe : « Soleil2024 » »,
     dit-il ») sont masqués de même. **Ce qui reste comme avant** : le fermant d'une citation ouverte
     avant le masque sur sa ligne, que les fermants qui le suivent ne ferment pas (« « Le mot de
@@ -1593,9 +1594,26 @@ Trois règles valent pour la carte d'un envoi reconnu :
     règle rapproche toujours la ligne de sa demande. Il coûte un passage de plus, rarement deux
     (ci-dessous) : au-delà de 100 000 caractères, un texte qui porte cette forme peut être masqué en
     entier, comme pour #928. Comme le fermant reste devant un signe collé ou un opérateur (plus
-    haut), le masque ne passe plus de ligne en ligne : aucun texte des bancs ci-dessous n'est
-    masqué en entier. Le masque d'un nom de `main` peut toujours, de lui-même, lire une valeur
-    jusqu'à la ligne suivante (`password: abc(` puis d'autres lignes) : ce masque n'y ajoute rien.
+    haut), le masque ne passe plus de ligne en ligne par son fermant. Le masque d'un nom de `main`
+    peut toujours, de lui-même, lire une valeur jusqu'à la ligne suivante (`password: abc(` puis
+    d'autres lignes) : ce masque n'y ajoute rien.
+
+    **Limite connue : une valeur qui fermait une chaîne ou un bloc ouverts avant le nom** (troisième
+    revue de la PR 1640). La valeur emportée n'a aucun guillemet des deux paires, mais elle peut
+    porter un signe que le masque d'un nom de `main` lisait comme une fermeture : un guillemet droit,
+    échappé ou non, une accolade, un crochet. Quand une chaîne ou un bloc s'ouvre avant le nom
+    (`echo "password: « a\" »`), c'est ce signe qui les refermait. Retiré avec la valeur, il les
+    laisse ouverts : le masque d'un nom joint alors la ligne suivante si elle commence par un
+    opérateur, et ce masque en prend le fermant, de ligne en ligne. `echo "password: « a\" »`, suivi
+    de six lignes `| grep xN »` et d'une ligne sans secret (107 caractères), devient `[private
+    value]` en entier, là où `main` gardait les huit lignes ; avec deux lignes, seules ces deux
+    lignes sont prises. En une fois, sans chaîne, `` `apikey=|} ”[ `` suivi de deux lignes perd ces
+    deux lignes. Il faut les trois ensemble : la chaîne ou le bloc ouverts avant le nom, le signe
+    dans la valeur, et des lignes qui commencent par un opérateur. Rien n'y devient lisible, et le
+    refus ne change pas : le texte portait déjà un masque. Écarter ces valeurs dans le code
+    laisserait lisible, comme sur `main`, tout mot de passe qui porte un guillemet droit, une
+    apostrophe ou une parenthèse, pour une forme que les bancs ci-dessous ne produisent pas :
+    aucun de leurs textes n'est masqué en entier. Des tests fixent ces trois sorties.
 
     Banc de hasard contre `main` (219faf3, dont `repere-secret.ts` n'a pas changé depuis), cinq
     graines (11 à 15), 268 000 textes distincts chacune de un à cinq morceaux, et trois graines (21
@@ -1634,7 +1652,7 @@ Trois règles valent pour la carte d'un envoi reconnu :
     dépassaient 150 ms sur une machine de la CI, dont le masque de `main` prend déjà près des deux
     tiers.
 
-    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 49 tests sur 85 ;
+    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 52 tests sur 88 ;
     sur la tête qu'a relue la deuxième revue, les 18 tests de l'opérateur et du signe collé) ; banc
     `server/scripts/mutants-guillemets-1568.ts`, 30 mutants tués. Un trente et unième, qui
     laisse la valeur passer à la ligne, est équivalent : la garde de la citation ne compte que les
@@ -1685,14 +1703,17 @@ Trois règles valent pour la carte d'un envoi reconnu :
       autres masques leur faisait lire un autre texte au passage suivant (revue de la PR 919) ;
       après eux, ils ne se reconnaissent plus. Après un nom entre guillemets doublés de PowerShell
       (`""password"":""…""`), la valeur se masque jusqu'à la fin de la ligne, comme sur `main`.
-    - Après #1568 restent lisibles, comme sur `main`, la suite d'une valeur entre guillemets
-      espacés jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; collée à son
-      fermant quand d'autres fermants ou un masque le suivent sur la ligne (« Mot de passe : « a1»
-      b» »), ou un signe collé, un opérateur, une affectation, un commentaire ou une ligne qui
-      continue la valeur (« Mot de passe : « Soleil2024» || », « … « Soleil2024». ») ; après une option (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un
-      séparateur ; entre `‹ ›` ou `‘ ’` (`’` est aussi l'apostrophe) ; dans une citation ouverte
-      avant le masque sur sa ligne et jamais fermée ; et la partie d'une valeur qui précède un nom
-      échappé dont le masque a pris le fermant (`Mot de passe : « voir \"password\": » …`).
+    - Après #1568 restent lisibles, comme sur `main`, la suite d'une valeur entre guillemets espacés
+      jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; collée à son fermant quand
+      d'autres fermants ou un masque le suivent sur la ligne (« Mot de passe : « a1» b» »), ou un
+      signe collé, un opérateur, une affectation, un commentaire ou une ligne qui continue la valeur
+      (« Mot de passe : « Soleil2024» || », « … « Soleil2024». ») ; après une option (`--password «
+      abc def »`) ou `Bearer`, qui ne suivent pas un séparateur ; entre `‹ ›` ou `‘ ’` (`’` est
+      aussi l'apostrophe) ; dans une citation ouverte avant le masque sur sa ligne et jamais fermée
+      ; et la partie d'une valeur qui précède un nom échappé dont le masque a pris le fermant (`Mot
+      de passe : « voir \"password\": » …`). Et une valeur qui fermait une chaîne ou un bloc ouverts
+      avant le nom fait masquer en plus les lignes qui suivent, quand elles commencent par un
+      opérateur (« Limite connue », ci-dessus).
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

@@ -260,6 +260,33 @@ describe("#1568 : un opérateur ne fait pas passer le masque de ligne en ligne (
   ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
 });
 
+describe("#1568 : limite connue, une valeur qui refermait une chaîne ouverte avant le nom (troisième revue de la PR 1640)", () => {
+  // La valeur emportée porte un signe que le masque d'un nom lisait comme la fermeture d'une
+  // chaîne ou d'un bloc ouverts avant le nom. Masquée, elle les laisse ouverts : le masque d'un nom
+  // joint la ligne suivante, qui commence par un opérateur, et le dernier masque en prend le
+  // fermant, de ligne en ligne. Rien ne devient lisible, le texte reste refusé, et le masque reste
+  // idempotent ; `docs/approvals.md` décrit la limite. Ces tests fixent les sorties d'aujourd'hui.
+  const lignes = (n: number) =>
+    Array.from({ length: n }, (_, i) => `\n| grep x${i} »`).join("");
+  test("le texte de 107 signes de la revue est masqué en entier", () => {
+    const texte = `echo "password: « a\\" »${lignes(6)}\nautre ligne`;
+    expect(texte.length).toBe(107);
+    masqueEtRefuse(texte, "[private value]");
+  });
+
+  test("avec deux lignes, seules ces lignes sont prises", () =>
+    masqueEtRefuse(
+      `echo "password: « a\\" »${lignes(2)}\nautre ligne`,
+      'echo "password: [private value]\nautre ligne',
+    ));
+
+  test("en une fois : une accolade dans la valeur fermait un bloc", () =>
+    masqueEtRefuse(
+      "`apikey=|} ”[\nligne un\nligne deux",
+      "`apikey=[private value]",
+    ));
+});
+
 describe("#1568 : ce qui n'est pas la suite d'une valeur entre guillemets reste comme avant", () => {
   test.each([
     // Une citation ouverte avant le masque : son fermant ne suit pas une valeur.

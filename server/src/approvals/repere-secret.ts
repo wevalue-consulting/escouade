@@ -3537,7 +3537,11 @@ function masquerJusquAuFermant(
  * aussi devant ce que le masque d'un nom lirait comme la suite de la valeur : un signe collé à lui,
  * un opérateur, une ligne qui continue ({@link valeursQuiContinuent}). Ainsi le texte rendu ne se
  * relit pas comme une valeur à masquer : le masque ne se prolonge ni d'un fermant à l'autre, ni de
- * ligne en ligne. Pas quand ce fermant ferme une citation ouverte avant le masque, sur sa ligne, que les
+ * ligne en ligne par son fermant. Limite connue (troisième revue de la PR 1640) : une valeur qui
+ * porte un guillemet droit, une accolade ou un crochet refermait peut-être, pour le masque d'un nom,
+ * une chaîne ou un bloc ouverts avant le nom (`echo "password: « a\" »`). Masquée, elle les laisse
+ * ouverts, et des lignes qui suivent en commençant par un opérateur sont masquées aussi, de ligne
+ * en ligne. Rien n'y devient lisible ; `docs/approvals.md` le décrit. Pas quand ce fermant ferme une citation ouverte avant le masque, sur sa ligne, que les
  * fermants qui le suivent ne ferment pas : dans « « Le mot de passe : abc pour le wifi » dit-il »,
  * il ne suit pas une valeur. Ni après un masque qui suit un mot : un jeton, une clé ou une carte dans
  * une phrase n'ouvre pas de valeur.
