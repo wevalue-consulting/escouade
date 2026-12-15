@@ -57,7 +57,11 @@
  *  - une image ou un objet dont le texte ne se lit pas (#1444) : chacun des quatre éléments est noté,
  *    dans sa partie ; le serveur revérifie les booléens ; une image en en-tête ou en pied de page
  *    laisse le document à traiter, avec un avertissement que le récapitulatif compte et répète à
- *    part ; une image dans le corps n'en donne pas.
+ *    part ; une image dans le corps n'en donne pas ;
+ *  - l'état des originaux d'un lot (#1520) : un original sans empreinte au relevé, absent de la
+ *    relecture ou illisible à la relecture ne passe jamais pour intact, un octet changé le dit
+ *    modifié, un original se retrouve par son service et son identifiant, un relevé vide ne dit pas
+ *    les originaux intacts, et l'inventaire rend bien son relevé.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -85,6 +89,7 @@ const COPIE_MODIFIEE = "server/src/documents/copie-modifiee.ts";
 const COPILOT = "server/src/copilot.ts";
 const DROITS_SOURCE = "server/src/documents/droits-source.ts";
 const INVENTAIRE = "server/src/documents/inventaire-lot.ts";
+const ORIGINAUX = "server/src/documents/originaux-lot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -102,6 +107,7 @@ const DROITS_SOURCE_SUITE = "server/tests/droits-source.test.ts";
 const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
 const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 const TEXTE_RECHERCHE_SUITE = "server/tests/texte-de-recherche.test.ts";
+const ORIGINAUX_SUITE = "server/tests/originaux-lot.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1651,6 +1657,70 @@ const MUTANTS: Mutant[] = [
     from: '        : "dans un pied de page";',
     to: '        : "dans un en-tête";',
     suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un original sans empreinte au relevé passe pour intact",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '    if (empreinte === null) return nonVerifie("sans-empreinte");',
+    to: '    if (empreinte === null)\n      return { ...original, etat: "intact", texte: TEXTE.intact };',
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original absent de la relecture passe pour intact",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '    if (sources.length === 0) return nonVerifie("non-relu");',
+    to: "",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original relu avec un autre contenu n'est pas dit modifié",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "    if (lues.some((lue) => lue !== null && !pareille(lue)))",
+    to: "    if (false)",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original illisible à la relecture passe pour intact",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '    if (!lues.every(pareille)) return nonVerifie("illisible");',
+    to: "",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "une relecture lisible n'est pas comparée à l'empreinte du relevé",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "      lue !== null && lue.sha256 === empreinte.sha256;",
+    to: "      lue !== null;",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original se retrouve par son seul identifiant, dans n'importe quel service",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "  JSON.stringify([service, fichier]);",
+    to: "  JSON.stringify([fichier]);",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un relevé vide dit les originaux intacts",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "    tousIntacts: originaux.length > 0 && intacts === originaux.length,",
+    to: "    tousIntacts: intacts === originaux.length,",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "l'inventaire ne rend pas le relevé des originaux",
+    group: "originaux",
+    file: INVENTAIRE,
+    from: "    originaux: releverOriginaux(demande.documents),",
+    to: "    originaux: [],",
+    suites: [INVENTAIRE_SUITE],
   },
 ];
 

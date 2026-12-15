@@ -2335,7 +2335,8 @@ joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
 Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
-fiches fictives rangées dans le faux Fichiers, #1401), `texte-de-recherche.test.ts` (le texte où
+fiches fictives rangées dans le faux Fichiers, #1401), `originaux-lot.test.ts` (le relevé des
+originaux d'un lot et leur revérification, #1520), `texte-de-recherche.test.ts` (le texte où
 l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, modifications suivies,
 #1434 ; une image en en-tête ou en pied de page, #1444), et les suites de Fichiers et de Google
 Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`, selon
@@ -2348,7 +2349,7 @@ par Word et Excel 16 pour Mac (#1406), un `.pptx` par PowerPoint 16 pour Mac, so
 qu'aucune de leurs propriétés ne porte de nom de personne, de compte, d'imprimante ni de chemin
 local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau, macro, enveloppe, voie,
 texte masqué, tableur, restriction de modification, droits sur la source, inventaire d'un lot,
-texte de recherche, image en en-tête) :
+texte de recherche, image en en-tête, état des originaux d'un lot) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations
