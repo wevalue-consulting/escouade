@@ -6,7 +6,7 @@
  * nouveau message ou une réponse. Le connecteur les écrit pour le modèle, en anglais
  * (`server/src/plugins/microsoft-graph.ts`) ; le fil les relit pour les dire à la personne
  * (`app/src/lib/plugins/microsoft-brouillon.ts`), quand aucune carte de validation ne le fait à sa
- * place (« Toujours autoriser », « Ne pas demander avant les modifications »). Écrites une seule
+ * place (« Toujours ici » ou « Pour cette conversation », une règle « Agir sans demander »). Écrites une seule
  * fois, ici, pour que les deux bouts ne divergent pas, comme celles de la messagerie
  * (`messagerie-ecriture.ts`, #1542).
  */

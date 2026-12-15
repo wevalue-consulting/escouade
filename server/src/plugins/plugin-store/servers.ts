@@ -32,6 +32,7 @@ import {
 import {
   catalogueEntry,
   classifyTool,
+  closedAddressRefusal,
   closedEntryRefusal,
   configurationRefusal,
   customUrlRefusal,
@@ -1672,6 +1673,9 @@ export function serverMethods(context: StoreContext) {
         // Refusée ici, elle est notée dans `lastError`, que la page des connecteurs affiche.
         const closed = closedEntryRefusal(entry, process.env, "admin");
         if (closed) throw new PluginRefusedError(closed, null);
+        // #996 : une ligne ajoutée par adresse sur l'hôte de Notion ou de Google Drive, de même.
+        const closedAddress = closedAddressRefusal(row, entry);
+        if (closedAddress) throw new PluginRefusedError(closedAddress, null);
 
         /*
          * A credential only when listing actually needs one.

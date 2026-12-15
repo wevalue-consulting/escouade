@@ -24,7 +24,15 @@
  * {@link lienNormalise} (casse de l'hôte, barre finale), aux liens de ces lignes, dans les résultats
  * des outils de l'application du même fil. Il ne lit aucun identifiant dans l'adresse et ne déduit
  * rien de sa forme. Ce n'est pas un contrôle de sécurité : une aide à la relecture.
+ *
+ * Escouade (#1521) : APRÈS UNE CONSULTATION. Quand un collègue IA en consulte un autre (Veille,
+ * Documentation), les appels de l'application se font dans le fil du collègue consulté, pas dans
+ * celui de la personne. Le serveur recopie alors leur partie structurée en dernière ligne de la
+ * réponse consultée, dans son enveloppe ({@link avecLigneDesSources}), et {@link sourcesLuesDuFil}
+ * la lit dans le résultat de la consultation, comme dans celui d'un outil de l'application.
  */
+
+import { readSubagentResult, SUBAGENT_TOOL } from "./subagent";
 
 /** Le début de la ligne, tel que l'écrit le serveur et que le cherche l'écran. */
 export const MARQUE_SOURCES_LUES =
@@ -154,18 +162,56 @@ export function sansLigneDesSources(resultat: string): string {
 }
 
 /**
+ * Escouade (#1521) : la réponse d'un collègue consulté, avec en dernière ligne la partie structurée
+ * de ce qu'il a lu dans l'application. Le serveur l'écrit avant de mettre la réponse dans son
+ * enveloppe : la ligne est donc collée à la fermeture, comme celle d'un résultat de l'application.
+ *
+ * Sans source lue, la réponse reste telle quelle, sauf si sa dernière ligne commence par la marque :
+ * le collègue consulté l'aurait écrite lui-même (recopiée d'un résultat, ou dictée par un contenu
+ * lu). Une ligne vide la suit alors, et l'écran ne la lit pas.
+ */
+export function avecLigneDesSources(
+  reponse: string,
+  sources: readonly SourceLue[],
+): string {
+  const corps = reponse.trimEnd();
+  const ligne = ligneDesSourcesLues(sources);
+  if (ligne) return `${corps}\n${ligne}`;
+  const derniere = corps.slice(corps.lastIndexOf("\n") + 1);
+  return derniere.startsWith(`${MARQUE_SOURCES_LUES} `)
+    ? `${corps}\n`
+    : reponse;
+}
+
+/**
+ * Escouade (#1521) : les sources que porte le résultat d'une consultation (`run_subagent` qui nomme
+ * un `colleague`), lues dans la dernière ligne de sa réponse. Rien pour un sous-agent, un échec ou un
+ * arrêt avant une validation : le serveur n'écrit la ligne que dans la réponse d'une consultation.
+ */
+function sourcesDeLaConsultation(resultat: unknown): SourceLue[] {
+  if (typeof resultat !== "string") return [];
+  const lu = readSubagentResult(resultat);
+  if (!lu?.colleague || !("answer" in lu)) return [];
+  return sourcesLuesDuResultat(lu.answer);
+}
+
+/**
  * Ce qu'un fil a lu : chaque lien normalisé, avec la source qui le nomme (la dernière lecture gagne).
  * `appels` : chaque appel d'outil du fil, avec son nom et son résultat s'il en a un. Seuls ceux de
  * l'application intégrée comptent : un outil du même nom chez un autre serveur ne compte pas.
+ * Escouade (#1521) : et la consultation d'un collègue, pour ce qu'il a lu avec l'application.
  */
 export function sourcesLuesDuFil(
   appels: Iterable<{ nom: string; resultat?: unknown }>,
 ): Map<string, SourceLue> {
   const lues = new Map<string, SourceLue>();
   for (const { nom, resultat } of appels) {
-    if (!nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)) continue;
-    for (const source of sourcesLuesDuResultat(resultat))
-      lues.set(source.lien, source);
+    const sources = nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+      ? sourcesLuesDuResultat(resultat)
+      : nom === SUBAGENT_TOOL
+        ? sourcesDeLaConsultation(resultat)
+        : [];
+    for (const source of sources) lues.set(source.lien, source);
   }
   return lues;
 }

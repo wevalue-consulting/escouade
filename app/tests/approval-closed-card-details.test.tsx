@@ -263,7 +263,7 @@ test("a card with no standing answer shows what it would create; an ordinary app
   await view.findAllByRole("region", { name: "Waiting for your approval" });
 
   const docs = within(view.getByRole("region", { name: "docs" }));
-  const details = within(docs.getByLabelText("What it would send"));
+  const details = within(docs.getByLabelText(/^What it would send/));
   expect(details.getByText("Relevé de décisions")).toBeTruthy();
   expect(details.getByText("- Lancer le pilote en janvier")).toBeTruthy();
   expect(details.getByText(PARENT)).toBeTruthy();
@@ -273,7 +273,7 @@ test("a card with no standing answer shows what it would create; an ordinary app
 
   // Une tâche n'offre pas non plus de réponse permanente : sa carte montre aussi ce qui partira.
   const task = within(view.getByRole("region", { name: "task" }));
-  const taskDetails = within(task.getByLabelText("What it would send"));
+  const taskDetails = within(task.getByLabelText(/^What it would send/));
   expect(taskDetails.getByText("Compte rendu de la tâche")).toBeTruthy();
   expect(taskDetails.getByText("- Fait")).toBeTruthy();
 
@@ -284,7 +284,7 @@ test("a card with no standing answer shows what it would create; an ordinary app
       .getAllByRole("radio")
       .map((radio) => radio.getAttribute("aria-label")),
   ).toContain("Always allow here");
-  expect(tableur.queryByLabelText("What it would send")).toBeNull();
+  expect(tableur.queryByLabelText(/^What it would send/)).toBeNull();
 
   // #804 : celle d'une action d'un ordinateur, même avec ses réponses permanentes, montre ce qui
   // partira, comme la liste d'attente.
@@ -292,14 +292,14 @@ test("a card with no standing answer shows what it would create; an ordinary app
   expect(
     file.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
   ).toContain("Always allow here");
-  const fileDetails = within(file.getByLabelText("What it would send"));
+  const fileDetails = within(file.getByLabelText(/^What it would send/));
   expect(fileDetails.getByText("notes.md")).toBeTruthy();
 });
 
 test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", async () => {
   serving();
   const view = draw(<InlineApproval approvalId="notion" fallback={null} />);
-  const details = within(await view.findByLabelText("What it would send"));
+  const details = within(await view.findByLabelText(/^What it would send/));
   expect(details.getByText("In database “Synthèses”")).toBeTruthy();
   expect(details.getByText("Note de service")).toBeTruthy();
   expect(details.getByText("Ordre du jour")).toBeTruthy();
@@ -320,7 +320,7 @@ test.each([
     const view = draw(
       <InlineApproval approvalId={approvalId} fallback={null} />,
     );
-    const details = await view.findByLabelText("What it would send");
+    const details = await view.findByLabelText(/^What it would send/);
     const destinations = within(details).getAllByText("Destination", {
       selector: "dt",
     });
@@ -342,7 +342,7 @@ test("les cartes françaises présentent la destination et les accès avant le c
     );
     await view.findByText("Créer un document dans Docs");
     await view.findByText("Déposer un fichier dans Fichiers");
-    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    const cards = view.getAllByLabelText(/^Ce qui serait envoyé/);
     // #1080. Même sans lien ni nombre d'accès, le rappel reste visible hors de l'aperçu.
     const notice = view.getByText(
       /Le nombre d'accès ne dit pas qui peut lire le fichier/,
@@ -392,20 +392,29 @@ test("#1284, le rappel de défilement reste visible hors du long document Docs s
     const args = { title: "Compte rendu", parentId: PARENT, content };
     const view = draw(
       <>
-        <ApprovalDetails toolRef={docs} args={args} />
-        <ApprovalDetails toolRef={docs} args={{ ...args, parentId: null }} />
+        <ApprovalDetails subject="carte" toolRef={docs} args={args} />
         <ApprovalDetails
+          subject="carte"
+          toolRef={docs}
+          args={{ ...args, parentId: null }}
+        />
+        <ApprovalDetails
+          subject="carte"
           toolRef={docs}
           args={{ ...args, content: content.slice(1) }}
         />
-        <ApprovalDetails toolRef="autre/create_document" args={args} />
+        <ApprovalDetails
+          subject="carte"
+          toolRef="autre/create_document"
+          args={args}
+        />
       </>,
     );
     const notice = view.getByText(
       "Faites défiler le texte pour relire le document jusqu'à la fin.",
     );
     expect(notice.closest("section[tabindex]")).toBeNull();
-    const cards = view.getAllByLabelText("Ce qui serait envoyé");
+    const cards = view.getAllByLabelText(/^Ce qui serait envoyé/);
     expect(cards.map((card) => card.getAttribute("aria-describedby"))).toEqual([
       notice.id,
       null,
@@ -428,12 +437,14 @@ test("#1080, seul un dépôt dans un dossier de Fichiers invite à vérifier les
     <>
       {[undefined, null, "", PARENT].map((folderId) => (
         <ApprovalDetails
+          subject="carte"
           key={String(folderId)}
           args={{ ...fichier, ...(folderId === undefined ? {} : { folderId }) }}
           toolRef="lasuite-drive/upload_file"
         />
       ))}
       <ApprovalDetails
+        subject="carte"
         args={{ ...fichier, folderId: PARENT }}
         toolRef="autre/upload_file"
       />
@@ -442,7 +453,7 @@ test("#1080, seul un dépôt dans un dossier de Fichiers invite à vérifier les
   const reminder = view.getByText(
     /The access count does not tell you who can read the file/,
   );
-  const cards = view.getAllByLabelText("What it would send");
+  const cards = view.getAllByLabelText(/^What it would send/);
   expect(cards.map((card) => card.getAttribute("aria-describedby"))).toEqual([
     null,
     null,
@@ -546,8 +557,8 @@ test("courriel en français : différencier le brouillon de l'envoi avant de val
     await view.findByText("Enregistrer un brouillon sur Messagerie");
     await view.findByText("Envoyer un courriel sur Messagerie");
     const cards = [
-      view.getByLabelText("Détails du brouillon"),
-      view.getByLabelText("Ce qui serait envoyé"),
+      view.getByLabelText(/^Détails du brouillon/),
+      view.getByLabelText(/^Ce qui serait envoyé/),
     ];
     expect(cards).toHaveLength(2);
     for (const card of cards) {
@@ -581,13 +592,19 @@ test("#1286, un ancien courriel ne déduit pas l'expéditeur des arguments", () 
     try {
       const view = draw(
         <>
-          <ApprovalDetails toolRef="messagerie/send_mail" args={args} />
           <ApprovalDetails
+            subject="carte"
+            toolRef="messagerie/send_mail"
+            args={args}
+          />
+          <ApprovalDetails
+            subject="carte"
             toolRef="messagerie/create_draft"
             args={args}
             mailSender="service@atlas.test"
           />
           <ApprovalDetails
+            subject="carte"
             toolRef="microsoft-365/create_draft"
             args={{ to: args.to }}
             mailSender="inattendu@atlas.test"
@@ -620,7 +637,7 @@ test("une carte avec choix permanent montre aussi la réponse Outlook", async ()
   setLocale("fr");
   try {
     const view = draw(<InlineApproval approvalId="reponse" fallback={null} />);
-    const card = within(await view.findByLabelText("Détails du brouillon"));
+    const card = within(await view.findByLabelText(/^Détails du brouillon/));
     expect(card.getByText("AB12")).toBeTruthy();
     expect(
       card.getByText("Destinataires proposés (ignorés par Outlook)"),

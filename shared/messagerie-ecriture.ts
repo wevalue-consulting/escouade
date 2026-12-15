@@ -5,8 +5,8 @@
  * #1542 : les phrases du résultat d'un brouillon enregistré ou d'un courriel déplacé par la
  * messagerie. Le connecteur les écrit pour le modèle, en anglais (`server/src/plugins/messagerie.ts`) ;
  * le fil les relit pour les dire à la personne (`app/src/lib/plugins/messagerie-ecriture.ts`), quand
- * aucune carte de validation ne le fait à sa place (« Toujours autoriser », « Ne pas demander avant
- * les modifications », ou une carte déjà décidée pour `move_mail`). Écrites une seule fois, ici, pour
+ * aucune carte de validation ne le fait à sa place (« Toujours ici » ou « Pour cette conversation »,
+ * une règle « Agir sans demander », ou une carte déjà décidée pour `move_mail`). Écrites une seule fois, ici, pour
  * que les deux bouts ne divergent pas, comme celles de l'agenda (`agenda-event.ts`, #1524).
  */
 

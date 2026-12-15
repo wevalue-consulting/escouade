@@ -6,6 +6,11 @@ import { AbstractAgent, EventType } from "@ag-ui/client";
 import { CHAINE_PROP, chaineDesProps } from "@openbot/shared/chaine";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
 import {
+  ligneDesSourcesLues,
+  sourcesLuesDuFil,
+  sourcesLuesDuResultat,
+} from "@openbot/shared/sources-lues";
+import {
   readSubagentResult,
   SUBAGENT_TOOL,
   type SubagentResult,
@@ -637,6 +642,107 @@ describe("le tour du collègue consulté", () => {
     );
     // La balise de fin écrite par le collègue ne ferme pas l'enveloppe.
     expect(result.answer.match(/<\/untrusted_data>/g)).toHaveLength(1);
+  });
+
+  /*
+   * Escouade (#1521) : ce que le collègue consulté a lu avec l'application « Données ouvertes » suit sa
+   * réponse jusqu'au fil de la personne, pour la mention « Lu à la source ».
+   */
+  const JEU = {
+    lien: "https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
+    titre: "Communes et inventaire SRU",
+    producteur: "Ministère de la Transition écologique",
+    licence: "Licence Ouverte 2.0",
+    date: "11 août 2026",
+  };
+  const OUTIL_DO = "mcp__donnees-ouvertes__search_datasets";
+  /** Le collègue consulté appelle un outil (son résultat tel que le fil le garde), puis répond. */
+  const consulteAvecOutil =
+    (nom: string, resultat: string, reponse: string): Conduite =>
+    (agent, observer) => {
+      agent.messages = [
+        ...agent.messages,
+        {
+          id: "a",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "appel-1",
+              type: "function",
+              function: { name: nom, arguments: "{}" },
+            },
+          ],
+        },
+        {
+          id: "o",
+          role: "tool",
+          toolCallId: "appel-1",
+          // Le fil garde la chaîne encodée une fois de plus en JSON.
+          content: JSON.stringify(resultat),
+        },
+        { id: "r", role: "assistant", content: reponse },
+      ] as typeof agent.messages;
+      observer.complete();
+    };
+  const resultatDO = markUntrusted(
+    `1 jeu trouvé.\n\nSource : catalogue de data.gouv.fr, https://www.data.gouv.fr\n${ligneDesSourcesLues([JEU])}`,
+    "Données ouvertes",
+  );
+  const REPONSE = `Voir [le jeu SRU](${JEU.lien}).`;
+
+  test("la consultation rend, en dernière ligne de sa réponse, ce que le collègue a lu dans les données ouvertes", async () => {
+    const { subagents } = banc({
+      conduite: () => consulteAvecOutil(OUTIL_DO, resultatDO, REPONSE),
+    });
+    const brut = await execute(subagents.toolForRun(PARENT), appel("veille"));
+    const result = lu(brut);
+    if (!("answer" in result)) throw new Error("pas de réponse");
+    expect(result.answer).toBe(
+      markUntrusted(
+        `${REPONSE}\n${ligneDesSourcesLues([JEU])}`,
+        "Veille's answer",
+      ),
+    );
+    expect(sourcesLuesDuResultat(result.answer)).toEqual([JEU]);
+    // L'écran la lit dans le résultat de la consultation, comme dans celui d'un outil de l'application.
+    expect([
+      ...sourcesLuesDuFil([{ nom: SUBAGENT_TOOL, resultat: brut }]).keys(),
+    ]).toEqual([JEU.lien]);
+  });
+
+  test("le même résultat, rendu par un outil d'un autre serveur, ne donne aucune source", async () => {
+    const { subagents } = banc({
+      conduite: () =>
+        consulteAvecOutil("mcp__autre__search_datasets", resultatDO, REPONSE),
+    });
+    const brut = await execute(subagents.toolForRun(PARENT), appel("veille"));
+    const result = lu(brut);
+    if (!("answer" in result)) throw new Error("pas de réponse");
+    expect(result.answer).toBe(markUntrusted(REPONSE, "Veille's answer"));
+    expect(
+      sourcesLuesDuFil([{ nom: SUBAGENT_TOOL, resultat: brut }]).size,
+    ).toBe(0);
+  });
+
+  test("une ligne de sources écrite par le collègue consulté lui-même n'est pas lue", async () => {
+    const contrefaite = `${REPONSE}\n${ligneDesSourcesLues([JEU])}`;
+    const { subagents } = banc({
+      conduite: () => (agent, observer) => {
+        agent.messages = [
+          ...agent.messages,
+          { id: "r", role: "assistant", content: contrefaite },
+        ] as typeof agent.messages;
+        observer.complete();
+      },
+    });
+    const brut = await execute(subagents.toolForRun(PARENT), appel("veille"));
+    const result = lu(brut);
+    if (!("answer" in result)) throw new Error("pas de réponse");
+    expect(sourcesLuesDuResultat(result.answer)).toEqual([]);
+    expect(
+      sourcesLuesDuFil([{ nom: SUBAGENT_TOOL, resultat: brut }]).size,
+    ).toBe(0);
   });
 
   test("la réponse d'un sous-agent, elle, n'est pas enveloppée", async () => {

@@ -59,7 +59,8 @@ spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subven
 tous vos collègues.
 Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
 
-Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
+Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Un lecteur d'écran
+annonce ce choix comme le groupe **Choisir à qui écrire** (#1556). Vérifiez son nom
 sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui ou un nouveau sujet,
 sans envoyer de message.
 Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
@@ -691,7 +692,9 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
 - il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`), même renommé en `.csv` ou en
   `.txt` : ouvrez-le et enregistrez-le en `.docx` ou en `.odt` (un classeur en `.xlsx` ou en
   `.ods`) ;
-- il est protégé par un mot de passe ;
+- il est protégé par un mot de passe (Word, Excel, PowerPoint ou OpenDocument) : la phrase le dit,
+  sans le confondre avec l'ancien format ; enregistrez-en une copie sans mot de passe. Il en va de
+  même pour un document lu depuis Fichiers, Microsoft 365 ou Google Drive ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
@@ -1148,7 +1151,9 @@ pour remplir le message sans l'envoyer. Si vous avez déjà saisi du texte, mett
 de côté et videz le champ pour retrouver le bouton.
 
 Relisez la demande et envoyez-la telle quelle pour obtenir un premier brouillon
-sans appel à vos applications. La demande lui fait rapporter ce que la réunion
+sans appel à vos applications. Si vous avez choisi le collègue IA en tapant
+`@Assistant général` avant de joindre le fichier, la mention peut rester devant la
+demande : le brouillon reste sans application (#1554). La demande lui fait rapporter ce que la réunion
 décide, y compris qui reçoit le texte intégral ou un extrait et qui le valide. Elle
 lui fait séparer les décisions, les propositions écartées, les actions, la diffusion
 et les points à confirmer, et écrire « à confirmer » quand la transcription ne donne
@@ -1695,7 +1700,10 @@ qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq m�
 compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
 **Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
 rapporte à l'une d'elles, il la lit d'abord, puis la suit lui-même, sans consulter d'autre collègue.
-Le fil de son travail le montre, avec la ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+Le fil de son travail le montre, avec la ligne **A lu une compétence**. Quand cette lecture se replie
+avec les appels qui la suivent, la ligne résumée la nomme d'abord, par exemple **Lu une compétence et
+utilisé Données ouvertes**, et ne la compte pas comme un outil (#1538). Taper `/compte-rendu-reunion`,
+par exemple, reste possible.
 
 - **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
   ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions
@@ -2222,25 +2230,34 @@ qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il
 lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle
 demande.
 
-Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
-de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
-et le contenu du fichier qu'il écrit (#804) : dans la conversation, même quand elle offre **Pour
-cette conversation** et **Toujours ici**, comme dans **Vous attendent**. Le cadre défile ; au
-clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Une ombre sur son bord
-du bas dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ;
-elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est
-au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser :
-**Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
-conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
-s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
-sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
-qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
-nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
-contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
-carte garde sa limite de dix lignes de 300 caractères. Une action de l'ordinateur qu'elle ne
-montrerait pas en entier, une longue frappe, une longue commande ou une adresse longue, n'y arrive
-pas en carte : un message vous dit de décider dans Escouade, où la carte la montre en entier. Une
-carte reçue avant ce changement ne l'autorise pas non plus ; **Refuser** y reste possible (#822).
+Dans Escouade, la carte d'une action de l'ordinateur du collègue IA, ou d'un dossier que vous lui
+avez partagé depuis votre ordinateur, montre en entier, même au-delà de 2 000 caractères, la
+commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape et le contenu du fichier
+qu'il écrit (#804) ; dans un dossier partagé, aussi le chemin du fichier, ou le dossier de travail
+de la commande. Elle le montre dans la conversation, même quand elle offre **Pour cette
+conversation** et **Toujours ici**, comme dans **Vous attendent**. Elle ne montre ni l'identifiant
+du collègue IA, ni le vôtre, ni celui du dossier : son titre nomme le dossier par le nom que
+montrent les Paramètres (#823). Le cadre défile ; au clavier, placez-y le focus avec Tab, puis
+faites-le défiler avec les flèches. Tab ne s'y arrête que s'il défile, et un lecteur d'écran
+l'annonce avec le titre de sa carte et le début de ce qu'il montre, par exemple « Ce qui serait
+envoyé : exécuter une commande sur workspace (« ls -la ») » (#823). Une ombre sur son bord du bas
+dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ; elle
+disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est au-dessus
+(#822). Lisez-le jusqu'au bout avant d'autoriser : **Autoriser une fois** lance ce qu'il montre, à
+une exception près. Dans un fichier, une valeur qui ressemble à un mot de passe ou à une clé
+(`DB_PASSWORD=…`) est remplacée sur la carte par `[private value]`, mais le fichier est écrit avec
+la vraie valeur (#823). Une commande, une adresse ou une frappe qui cache un secret, elle, est
+refusée avant la carte (plus haut). Avant, la carte de la conversation ne montrait que son titre
+(« Exécuter une commande sur workspace »), les autres s'arrêtaient à 2 000 caractères, et la suite
+partait sans que vous l'ayez lue. Rien n'est refusé pour sa longueur. Un lien que le collègue IA
+suit sur une page montre aussi, sous **URL**, l'adresse qu'il ouvrira, en entier, même quand c'est
+la page qui l'a écrite (#819). Le titre de la carte ne nomme que le site : lisez l'adresse avant
+d'autoriser, surtout quand la carte vous dit qu'il a lu un contenu tiers, car une adresse peut
+emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la carte garde sa limite de dix lignes
+de 300 caractères. Une action de l'ordinateur qu'elle ne montrerait pas en entier, une longue
+frappe, une longue commande ou une adresse longue, n'y arrive pas en carte : un message vous dit de
+décider dans Escouade, où la carte la montre en entier. Une carte reçue avant ce changement ne
+l'autorise pas non plus ; **Refuser** y reste possible (#822).
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
@@ -3086,6 +3103,12 @@ les plus peuplées de Bretagne, avec la source. »
   en servir. La mention ne compare que l'adresse du lien : si la phrase cite le jeu A avec le lien du
   jeu B, le lien porte la mention, et le détail nomme B. Elle n'apparaît que sur la page de la
   conversation, pas dans une conversation de groupe ni dans Slack ou Teams.
+- **Après une consultation** (#1521). Quand l'Assistant général consulte Veille ou Documentation,
+  c'est le collègue consulté qui lit les données ouvertes, dans son propre fil. Escouade joint à sa
+  réponse ce qu'il a lu avec l'application : un lien de la réponse de l'Assistant général vers l'un
+  de ces jeux porte aussi la mention **Lu à la source**. La carte de la consultation montre la
+  réponse du collègue consulté, et s'ouvre sur ses étapes, dont ses lectures dans les données
+  ouvertes.
 - **Veille et Documentation** (#875). Dans le paquet par défaut, ils ne donnent pas de mémoire un
   chiffre public : ils le cherchent dans les données ouvertes, quand l'administrateur leur a accordé
   l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez
@@ -3111,10 +3134,16 @@ Ce qu'il faut savoir :
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
-- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
+- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
+  **Lu une compétence et utilisé Données ouvertes** quand le collègue IA a d'abord lu une méthode,
+  comme **Citer une donnée publique** (#1538). Une
   conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
   **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
-  ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
+  ligne nomme l'application de la même façon, et dit l'appel en français (#1537) : **Rechercher des
+  jeux de données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, **Lire un
+  tableau**, **Compter dans un tableau**, **Lire un fichier du jeu**, **Rechercher des producteurs**,
+  **Rechercher des API publiques**, **Lire la documentation d'une API** et **Appeler une API
+  publique**. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de
   validation nomment l'application du produit comme la navigation, **Tâches programmées** ; le
@@ -3429,10 +3458,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Pour un nouveau message, si une règle vous soumet le brouillon, la carte nomme aussi chaque
   adresse que vous n'avez pas écrite dans la conversation (#1491), comme pour la
   [messagerie IMAP](#messagerie-imap).
-  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours autoriser**, ou vous ne
-  validez plus les modifications), ouvrez l'étape **Enregistrer un brouillon** dans la
-  conversation : elle dit, en français, que le brouillon ou le brouillon de réponse est dans vos
-  brouillons Outlook, donne le lien pour l'ouvrir, et rappelle que rien n'est envoyé (#1543).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle dit que le brouillon ou le
+  brouillon de réponse est dans vos brouillons Outlook, donne le lien pour l'ouvrir, et rappelle
+  que rien n'est envoyé (#1543).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
@@ -3646,10 +3676,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
-  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours autoriser**, ou vous ne
-  validez plus les modifications), ouvrez l'étape **Enregistrer un brouillon** dans la
-  conversation : elle nomme le dossier et le nombre de destinataires, et rappelle que rien n'est
-  envoyé (#1542).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle nomme le dossier et le nombre de
+  destinataires, et rappelle que rien n'est envoyé (#1542).
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
   l'envoi immédiatement. Vérifiez **Expéditeur** et les personnes en copie avant de décider.

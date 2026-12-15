@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  avecLigneDesSources,
   lienNormalise,
   ligneDesSourcesLues,
   MARQUE_SOURCES_LUES,
@@ -108,5 +109,64 @@ describe("ce que voit la personne", () => {
     );
     expect(sansLigneDesSources(texte)).toBe("Le résultat.\n\nSource : …");
     expect(sansLigneDesSources("Sans sources.")).toBe("Sans sources.");
+  });
+});
+
+describe("après une consultation (#1521)", () => {
+  /** Le résultat d'une consultation tel que le serveur l'écrit, réponse dans son enveloppe. */
+  const consultation = (reponse: string, colleague = true) =>
+    JSON.stringify({
+      answer: enveloppe(reponse),
+      threadId: "fil-de-veille",
+      steps: 1,
+      ...(colleague ? { colleague: { id: "veille", name: "Veille" } } : {}),
+    });
+
+  test("la ligne s'écrit après la réponse ; sans source, la réponse ne change pas", () => {
+    expect(avecLigneDesSources("La réponse.\n\n", [JEU])).toBe(
+      `La réponse.\n${ligneDesSourcesLues([JEU])}`,
+    );
+    expect(avecLigneDesSources("La réponse.\n", [])).toBe("La réponse.\n");
+  });
+
+  test("une ligne de la marque écrite par le collègue consulté, sans source lue, n'est pas relue", () => {
+    const contrefaite = `La réponse.\n${ligneDesSourcesLues([JEU])}`;
+    const ecrite = avecLigneDesSources(contrefaite, []);
+    expect(ecrite).toBe(`${contrefaite}\n`);
+    expect(sourcesLuesDuResultat(enveloppe(ecrite))).toEqual([]);
+    expect(
+      sourcesLuesDuFil([
+        { nom: "run_subagent", resultat: consultation(ecrite) },
+      ]).size,
+    ).toBe(0);
+  });
+
+  test("le fil lit les sources du résultat d'une consultation, pas celles d'un sous-agent", () => {
+    const reponse = avecLigneDesSources("La réponse.", [JEU]);
+    expect([
+      ...sourcesLuesDuFil([
+        { nom: "run_subagent", resultat: consultation(reponse) },
+      ]).values(),
+    ]).toEqual([JEU]);
+    // Encodée une fois de plus, comme le runtime peut la porter.
+    expect(
+      sourcesLuesDuFil([
+        {
+          nom: "run_subagent",
+          resultat: JSON.stringify(consultation(reponse)),
+        },
+      ]).size,
+    ).toBe(1);
+    expect(
+      sourcesLuesDuFil([
+        { nom: "run_subagent", resultat: consultation(reponse, false) },
+      ]).size,
+    ).toBe(0);
+    // Le même texte sous le nom d'un autre outil ne compte pas.
+    expect(
+      sourcesLuesDuFil([
+        { nom: "mcp__autre__run_subagent", resultat: consultation(reponse) },
+      ]).size,
+    ).toBe(0);
   });
 });

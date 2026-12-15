@@ -12,8 +12,8 @@ import { setLocale } from "../src/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * #1543 : sans carte de validation (« Toujours autoriser », « Ne pas demander avant les
- * modifications »), le fil ouvrait le brouillon enregistré par Microsoft 365 sur la réponse écrite
+ * #1543 : sans carte de validation (« Toujours ici » ou « Pour cette conversation », une règle
+ * « Agir sans demander »), le fil ouvrait le brouillon enregistré par Microsoft 365 sur la réponse écrite
  * pour le collègue IA, en anglais, consigne comprise. La personne la lit maintenant en français, avec
  * le lien vers Outlook que le connecteur a écrit.
  */

@@ -477,6 +477,18 @@ export function isMailDraft(toolRef: string) {
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
 /**
+ * Escouade (#823, suite de la PR 821) : ce que l'appel d'un dossier partagé de l'ordinateur de
+ * l'agent (`host/*`) porte pour Escouade, et non pour la personne. La porte reçoit l'appel entier
+ * que le serveur envoie au bureau (`callHost`, `server/src/host-access/broker.ts`) : la sorte
+ * d'opération (que le titre dit déjà : « Enregistrer un fichier »), l'identifiant du collègue IA,
+ * celui de la personne, et celui du dossier (« host-grant-… »), que le titre nomme déjà par le nom
+ * que montrent les Paramètres. La carte les montrait sous « Kind », « Bot ID », « Actor ID » et
+ * « Dossier partagé », dans la conversation comme dans la liste d'attente, et sur Slack et Teams.
+ * Ils restent dans l'appel, que la porte compare et rejoue : seule la carte les tait.
+ */
+const FOLDER_INTERNAL_ARGS = new Set(["kind", "botId", "actorId", "grantId"]);
+
+/**
  * What an approval would send, as labelled lines for its card: "Text: hello", "To: sam@example.test".
  * The card showed the arguments as JSON, and a click read `{ "ref": "f3e43", "snapshotId": 4 }`, two
  * handles to a page snapshot nobody can see. Those are left out, so a click has nothing to add to its
@@ -579,8 +591,14 @@ export function approvalDetails(
     const keys = new Set([...suite.labels.keys(), ...fields.keys()]);
     entries = Array.from(keys, (key) => [key, fields.get(key)]);
   }
+  const folder = toolRef?.startsWith("host/") === true;
   const lines = entries.flatMap(([key, value]) => {
-    if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
+    if (
+      INTERNAL_ARGS.has(key) ||
+      (folder && FOLDER_INTERNAL_ARGS.has(key)) ||
+      value === undefined ||
+      value === null
+    )
       return [];
     const text =
       typeof value === "string"
@@ -604,6 +622,9 @@ export function approvalDetails(
       return [{ label: `Autre champ « ${key} »`, value: text }];
     const fieldLabel = labels?.get(key);
     if (fieldLabel) return [{ label: fieldLabel, value: text }];
+    // Escouade (#823) : le chemin d'une commande est le dossier où elle se lance.
+    if (ownLabels && toolRef === "host/run_command" && key === "relativePath")
+      return [{ label: "Dossier de travail", value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour
@@ -681,7 +702,8 @@ const DETAIL_LABELS_FR: Record<string, string> = {
   append: "Ajouter à la fin",
   command: "Commande",
   writable: "Peut modifier le dossier",
-  grantId: "Dossier partagé",
+  // Escouade (#823) : le fichier, dans le dossier partagé que le titre nomme.
+  relativePath: "Chemin",
 };
 
 /**

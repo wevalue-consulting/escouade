@@ -37,6 +37,7 @@ import { GristReview } from "@/components/approvals/grist-review";
 import {
   AccesDocsDestinataires,
   ApprovalDetails,
+  approvalDetailLines,
   DecisionPaused,
   docsAccessWarning,
   GristSuspended,
@@ -624,6 +625,7 @@ function EventReview({ request }: { request: ApprovalRequest }) {
         </summary>
         <ApprovalDetails
           args={request.action.args}
+          subject={approvalPhrase(request.action)}
           toolRef={request.action.toolRef}
           className="mt-1"
         />
@@ -1186,7 +1188,14 @@ export function InlineApproval({
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
                 ? {
-                    children: (
+                    // Escouade (#823) : rien à montrer (un clic), pas de cadre ni de bloc vide.
+                    children: approvalDetailLines({
+                      args: request.action.args,
+                      toolRef: request.action.toolRef,
+                      destination: request.action.notionDestination,
+                      target: request.action.target,
+                      mailSender: request.action.mailSender,
+                    }).length ? (
                       <ApprovalDetails
                         mailSender={request.action.mailSender}
                         suiteDestinationUrl={request.action.suiteDestinationUrl}
@@ -1194,10 +1203,11 @@ export function InlineApproval({
                         linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}
                         args={request.action.args}
+                        subject={title}
                         target={request.action.target}
                         toolRef={request.action.toolRef}
                       />
-                    ),
+                    ) : undefined,
                   }
                 : {})}
               options={options}

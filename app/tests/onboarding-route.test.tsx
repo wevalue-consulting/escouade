@@ -1083,6 +1083,32 @@ const SEPT = {
   ],
 };
 
+/*
+ * Escouade (#1556) : le choix « à qui écrire » est un groupe de boutons radio nommé (RGAA 11.5 et
+ * 11.6), comme les cases de la barre juste en dessous. Tous les radios de l'étape y sont, ceux de la
+ * liste complète compris, et aucun n'est dans le groupe des cases.
+ */
+test("the Bot to message is chosen in a named group of radio buttons", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const choice = await view.findByRole("group", {
+    name: "Choose who to message",
+  });
+  const keep = view.getByRole("group", { name: "Keep in your sidebar" });
+  expect(within(choice).getAllByRole("radio")).toHaveLength(4);
+  expect(view.getAllByRole("radio")).toHaveLength(4);
+  expect(within(keep).queryAllByRole("radio")).toHaveLength(0);
+  expect(within(choice).getByRole("radio", { checked: true })).toBeTruthy();
+  // La légende est le premier enfant du groupe, sans quoi elle ne le nomme pas.
+  expect(choice.tagName).toBe("FIELDSET");
+  expect(choice.firstElementChild?.tagName).toBe("LEGEND");
+
+  const user = userEvent.setup({ document });
+  await user.click(await ready(view, "Show all 7 Bots"));
+  expect(within(choice).getAllByRole("radio")).toHaveLength(7);
+  expect(view.getAllByRole("radio")).toHaveLength(7);
+});
+
 test("Keep in your sidebar pins up to three Bots, before onboarding is finished", async () => {
   accueil = SEPT;
   const view = open("/onboarding?step=colleagues");

@@ -64,6 +64,50 @@ describe("#1303. Première demande de compte rendu", () => {
     await expect(run(true, text.text)).rejects.toThrow("Attachment");
     await expect(run(false, "Autre demande")).rejects.toThrow("Attachment");
     expect(calls).toEqual(["vérification", "lecture", "lecture"]);
+    // #1554. La mention du collègue du sujet devant la demande, comme l'accueil l'envoie.
+    await expect(run(false, `@Bot ${text.text}`)).rejects.toThrow(
+      "Vérification indisponible",
+    );
+    await expect(run(false, `@Autre ${text.text}`)).rejects.toThrow(
+      "Attachment",
+    );
+    expect(calls).toEqual([
+      "vérification",
+      "lecture",
+      "lecture",
+      "vérification",
+      "lecture",
+    ]);
+  });
+  test("#1554. la demande du bouton après la mention du collègue IA qui répond", () => {
+    for (const request of [MINUTES_REQUEST_FR, ...PREVIOUS_MINUTES_REQUESTS]) {
+      const user = {
+        ...first,
+        content: [{ ...text, text: `@Assistant général ${request}` }, file],
+      };
+      expect(minutesAttachment({ messages: [user] }, "Assistant général")).toBe(
+        "piece",
+      );
+      // Sans le nom du collègue, la mention n'est pas reconnue.
+      expect(minutesAttachment({ messages: [user] })).toBeUndefined();
+    }
+    for (const words of [
+      `@Veille ${text.text}`,
+      `@Assistant général  ${text.text}`,
+      `@Assistant général${text.text}`,
+      `@Assistant général Dépose-le. ${text.text}`,
+      `@Assistant général ${text.text} Dépose-le.`,
+      `Bonjour @Assistant général ${text.text}`,
+      `@Assistant général @Assistant général ${text.text}`,
+    ])
+      expect(
+        minutesAttachment(
+          {
+            messages: [{ ...first, content: [{ ...text, text: words }, file] }],
+          },
+          "Assistant général",
+        ),
+      ).toBeUndefined();
   });
   test.each([
     MINUTES_REQUEST_FR,
