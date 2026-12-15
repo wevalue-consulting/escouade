@@ -426,8 +426,8 @@ s'ajoute à elle pour ce qui lui manque (question 8).
    specs qui la livre.
 7. **Les clés gratuites** (Sirene, Météo-France) : une variable par API, ou une liste
    `DONNEES_OUVERTES_CLES` ? À trancher dans l'issue 5.
-   **Tranchée : une variable par API** (par exemple `DONNEES_OUVERTES_CLE_SIRENE`), chacune dans le
-   coffre de l'instance. Chaque clé se pose, se fait tourner et se retire seule ; une API sans sa
+   **Tranchée : une variable par API** (`docs/decisions.md`, D16 ; par exemple
+   `DONNEES_OUVERTES_CLE_SIRENE`), chacune dans le coffre de l'instance. Chaque clé se pose, se fait tourner et se retire seule ; une API sans sa
    variable reste fermée ; une liste unique mêlerait plusieurs secrets dans une même valeur. Arbitrage
    de la session de pilotage le 14 décembre 2026 ([commentaire sur #878](https://github.com/wevalue-consulting/escouade/issues/878#issuecomment-7714907596)), confirmé par Félix le 15 décembre 2026 vers 8 h 35 UTC (QCM de la session de pilotage du Mac).
 8. **L'application, ou l'entrée du §7 complétée ?** Une fois l'entrée du §7 en service, l'issue 1

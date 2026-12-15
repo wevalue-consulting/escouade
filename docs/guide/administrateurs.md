@@ -4940,8 +4940,8 @@ Ce qu'il faut savoir :
   l'appel, qui peuvent porter un numéro SIREN, une commune ou une adresse que le collègue IA a
   écrits. Le registre ne les garde pas : il garde l'API appelée.
 - **Les API à clé gratuite** (#878) : Sirene de l'INSEE et Météo-France, quand l'exploitant a posé
-  leur clé, une variable par API (question 7 de la spec 29) : `DONNEES_OUVERTES_CLE_SIRENE`,
-  `DONNEES_OUVERTES_CLE_METEO_FRANCE` (voir [Configuration](../configuration.md)). Sans sa variable,
+  leur clé, une variable par API (question 7 de la spec 29, décision D16 du journal) :
+  `DONNEES_OUVERTES_CLE_SIRENE`, `DONNEES_OUVERTES_CLE_METEO_FRANCE` (voir [Configuration](../configuration.md)). Sans sa variable,
   ou avec une variable vide, une API reste fermée, et le collègue IA dit laquelle manque. La clé se
   demande sur le portail des API de l'INSEE ou de Météo-France : c'est un compte à créer chez eux.
   Elle ne part que dans l'en-tête que l'API documente, vers `api.insee.fr` ou
