@@ -422,9 +422,10 @@ s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplac
    par la session de pilotage le 14 décembre
    ([commentaire sur #879](https://github.com/wevalue-consulting/escouade/issues/879#issuecomment-7713723992)),
    confirmée par Félix le 15 décembre 2026 vers 8 h 35 UTC. Essayées le 14 décembre au soir sur la
-   première instance, l'application a répondu en 5 appels et environ 35 s, en citant jeu, producteur,
-   licence, date et lien ; le serveur MCP officiel en 24 appels et environ 60 s. L'entrée du §7 est
-   retirée par #879.
+   première instance, par deux collègues IA et sur deux questions différentes : l'application a
+   répondu sur la qualité de l'air en 5 appels et environ 35 s, en citant jeu, producteur, licence,
+   date et lien ; le serveur MCP officiel, sur les budgets des communes, en 24 appels et environ 60 s.
+   L'entrée du §7 est retirée par #879.
 
 ## Terminé quand
 
