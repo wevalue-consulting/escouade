@@ -5654,7 +5654,9 @@ plus.
 **Limites connues.**
 - Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au
   modèle.
-- Supprimer une conversation efface ses analyses : elles ne comptent plus dans les plafonds du jour.
+- Supprimer une conversation n'efface pas ses analyses : elles restent en base, sans le texte de la
+  conversation, et comptent encore dans les plafonds du jour. Une conversation supprimée n'est plus
+  analysée (#770 ; [Une conversation supprimée](rssi.md#une-conversation-supprimée)).
 - Un appel refusé par le fournisseur est retenté deux fois, dix minutes plus tard, et seul le dernier
   échec est noté : une analyse peut coûter jusqu'à trois appels. Un appel coupé par son délai, que le
   fournisseur a pu facturer, est noté et n'est jamais retenté. Un serveur arrêté pendant un appel
