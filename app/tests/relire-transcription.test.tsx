@@ -1780,7 +1780,7 @@ test("#1569, dans Docs, le nombre de passages s'annonce après une pause de frap
   );
   expect(fenetre.querySelector('[data-slot="annonce-polie"]')).toBe(region);
   // Le texte visible n'est pas une seconde région vivante.
-  expect(regionsVivantes(fenetre).filter((r) => r.textContent !== "")).toEqual(
-    [region],
-  );
+  expect(regionsVivantes(fenetre).filter((r) => r.textContent !== "")).toEqual([
+    region,
+  ]);
 });
