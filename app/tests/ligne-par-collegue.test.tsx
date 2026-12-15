@@ -427,7 +427,9 @@ describe("#1456 : un lecteur d'écran entend qu'un collègue IA en est un", () =
         : undefined;
     const { view, user } = renderSidebar([colleague("courrier")]);
     await user.type(
-      await view.findByRole("searchbox", { name: "Search conversations" }),
+      await view.findByRole("searchbox", {
+        name: "Search Bots, by name or role, topics and groups",
+      }),
       "budget",
     );
     expect(
