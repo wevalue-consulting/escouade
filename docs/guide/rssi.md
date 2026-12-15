@@ -3452,7 +3452,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (`delivery.linked`) ;
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
-  - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`).
+  - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
+  - confirmer qu'un outil d'une application ajoutée par adresse ne fait que lire
+    (`configuration.changed`, `mcp_tool_read_confirmed`, #887) : l'outil s'appelle ensuite sans
+    carte de validation, et la confirmation n'existe pas sans sa ligne.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3467,7 +3470,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
   révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur : le geste est fait et dit fait. Il l'est aussi quand il arrive au milieu d'une
+  un ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que
+  le serveur a changé l'outil (#887) : le geste est fait et dit fait. Il l'est aussi quand il arrive au milieu d'une
   modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`), ou
   une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
   d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne
