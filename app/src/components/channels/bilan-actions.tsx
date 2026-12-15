@@ -25,14 +25,18 @@ import { ecritureSuite, recuSuite } from "@/lib/plugins/recu-suite";
 import { agendaRef, MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import type { ToolGroup } from "./tool-activity";
 
+const FICHIERS = "lasuite-drive/upload_file";
+
 type Request = ApprovalInboxData["requests"][number];
 type Step = ToolGroup["steps"][number];
 
 export function actionDuBilan(name: string) {
   if (name === SEND_MAIL_TOOL) return SEND_MAIL;
   if (name === MICROSOFT_EVENT_TOOL) return MICROSOFT_EVENT;
-  if (ecritureSuite(name) === "lasuite-docs/create_document")
-    return "lasuite-docs/create_document";
+  // #1653. Le dépôt de la copie dans Fichiers est une action du parcours,
+  // comme la création dans Docs : le bilan le nomme aussi.
+  const suite = ecritureSuite(name);
+  if (suite) return suite;
   return agendaRef(name) ?? draftRef(name);
 }
 
@@ -76,6 +80,8 @@ function etat(
     (status === "denied" || status === "completed")
   ) {
     if (mail) return { label: t("Envoi refusé", "Send declined") };
+    if (action.toolRef === FICHIERS)
+      return { label: t("Dépôt refusé", "Upload declined") };
     const refusal =
       action.toolRef === MICROSOFT_EVENT ? eventDecision(request) : null;
     return { label: refusal ?? t("Création refusée", "Creation declined") };
@@ -107,6 +113,8 @@ function serviceDuBilan(toolRef: string) {
       return "Microsoft 365";
     case MICROSOFT_EVENT:
       return t("Agenda Microsoft", "Microsoft Calendar");
+    case FICHIERS:
+      return t("Fichiers", "Files");
     default:
       return "Docs";
   }
