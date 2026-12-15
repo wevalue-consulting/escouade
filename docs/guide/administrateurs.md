@@ -2873,9 +2873,9 @@ ses valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, e
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
 fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
 ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
-moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
-secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
-[guide du RSSI](rssi.md#le-registre-daudit).
+moitié enregistré il retirerait la permission à tout le monde. La connexion d'une personne à
+OpenBot se fait aussi, accès de secours compris : un registre en panne n'enferme personne dehors.
+La liste complète est dans le [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend

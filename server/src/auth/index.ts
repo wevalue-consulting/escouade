@@ -384,11 +384,16 @@ export function createAuth(
   /*
    * A person's sessions and their Recorder connections end together or not at all. They are one sign-in, and ending
    * access here is never reported done while half of it stands: a removal ends sessions and deny-lists in one
-   * transaction (people/store.ts), a removed person's linked accounts are retired in one transaction with their rows
-   * (identity/retire.ts), and a connection ends exactly when its row is written (recorder/connections.ts). So when the
-   * Recorders cannot be ended (signOutRecorders has retried and written `recorder.sign_out_failed`), the session is
-   * left as it is and whoever was ending it is told: the person stays signed in and can sign out again. Answering
-   * success would have left a Recorder recording as somebody who believes they signed out, for as long as it is used.
+   * transaction (people/store.ts), and a removed person's linked accounts are retired in one transaction
+   * (identity/retire.ts). So when the Recorders cannot be ended (signOutRecorders has retried and written
+   * `recorder.sign_out_failed`), the session is left as it is and whoever was ending it is told: the person stays
+   * signed in and can sign out again. Answering success would have left a Recorder recording as somebody who believes
+   * they signed out, for as long as it is used.
+   *
+   * Escouade (#909) : seule la base qui refuse de finir les connexions mène à ce refus. Leurs lignes,
+   * comme celles des comptes reliés, s'écrivent après, au mieux (recorder/connections.ts,
+   * identity/retire.ts) : un registre en panne ne laisse pas un Recorder enregistrer, et n'empêche
+   * personne de se déconnecter.
    */
   const endRecordersOrRefuse = async (userId: string, ending: string) => {
     if (!options.signOutRecorders) return;
