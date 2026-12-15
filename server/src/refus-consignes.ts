@@ -14,8 +14,8 @@ import type { WhatIfLayerId } from "@openbot/shared/what-if";
  *
  * Escouade (#749) : le catalogue des codes qu'une ligne refusée peut porter. Ses clés font le type
  * {@link RecordedRefusal}, le seul que `plugin-store/calls.ts` accepte sur une ligne
- * `mcp.call_rejected` : un code nouveau sans sa phrase ici ne compile pas. Seize codes y manquaient,
- * et « Pourquoi ? » lisait leurs lignes « Every control let it through. ».
+ * `mcp.call_rejected` : un code nouveau sans sa phrase ici ne compile pas. Seize codes y
+ * manquaient, et « Pourquoi ? » lisait leurs lignes « Every control let it through. ».
  */
 export const REFUSALS = {
   not_granted: {
@@ -129,7 +129,7 @@ export const REFUSALS = {
   other_service: {
     layer: null,
     summary:
-      "The app, or what it returned, wasn't open to the services the person was working for in that conversation.",
+      "The app, or what it returned, couldn't be shown to be open to the services the person was working for in that conversation.",
   },
   // #82 : un collègue consulté ne fait que lire.
   consultation_not_a_read: {
@@ -143,22 +143,30 @@ export const REFUSALS = {
     summary:
       "It tried to use an app that only works while the person is in the conversation, from a run they weren't in.",
   },
-  // Spec 05 : ce que seule l'application sait (Grist), vérifié avant la carte, puis à la reprise.
+  /*
+   * Un code d'étape, pas de cause : les vérifications d'avant la carte (Grist, spec 05 : droits de
+   * lecture, état de la carte, ce que seule l'application sait), refaites à la reprise. La ligne ne
+   * garde pas laquelle a refusé, et un reçu Grist refusé à la reprise suit une écriture faite.
+   */
   before_approval: {
     layer: null,
     summary:
-      "The app's own checks, such as Grist's, refused it, before its approval card or when an approval was carried out.",
+      "Refused by the checks made before its approval card, which run again when an approval is carried out. The row doesn't say which check, nor whether an approved call had already gone through.",
   },
   // Un effet aussitôt visible à d'autres doit tenir en entier sur la carte.
   not_shown_whole: {
     layer: null,
     summary: "Its approval card couldn't show all of it, so it was refused.",
   },
-  // #73 : la lecture d'avant la carte, avec le compte de la personne, refaite à la reprise.
+  /*
+   * #73 : un code d'étape, la préparation de ce que la carte montre (une lecture avec le compte de
+   * la personne, ou la seule vérification des arguments), refaite à la reprise. Un dépôt Fichiers
+   * refusé à la reprise a pu se faire.
+   */
   before_approval_read: {
     layer: null,
     summary:
-      "Reading what its approval card shows, with the person's account, failed or showed it couldn't go ahead, before the card or when an approval was carried out.",
+      "Refused while preparing what its approval card shows, before the card or when an approval was carried out. The row doesn't say whether an approved call had already gone through.",
   },
   // #1439 : la même lecture, refaite à la reprise d'une création approuvée.
   after_approval_read: {

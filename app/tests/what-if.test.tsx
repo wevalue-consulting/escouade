@@ -313,13 +313,13 @@ test("Why? on a refusal no control replays says refused, and doesn't say a setti
     outcome: "refused",
     layer: null,
     summary:
-      "The app's own checks, such as Grist's, refused it, before its approval card or when an approval was carried out.",
+      "Refused by the checks made before its approval card, which run again when an approval is carried out. The row doesn't say which check, nor whether an approved call had already gone through.",
   });
   const recorded = dialog.querySelector("[data-why-recorded]");
   expect(recorded?.getAttribute("data-why-recorded")).toBe("refused");
   expect(recorded?.textContent).toContain("Refused");
   expect(recorded?.textContent).toContain(
-    "before its approval card or when an approval was carried out.",
+    "which run again when an approval is carried out.",
   );
   expect(recorded?.textContent).not.toContain("Every control let it through");
   expect(dialog.querySelector("[data-why-not-replayed]")?.textContent).toBe(
