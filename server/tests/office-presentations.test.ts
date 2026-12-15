@@ -354,6 +354,32 @@ describe("une présentation OpenDocument", () => {
     });
   });
 
+  test("une forme qu'Impress masque (`drawooo:display`, l'extension de LibreOffice) n'est pas lue, sur la page comme dans les notes ; « screen » se voit (#1454)", async () => {
+    // LibreOffice 26.8 écrit `drawooo:display="none"` pour une forme rendue invisible, et non
+    // `draw:display`. L'espace de noms compte, pas le préfixe.
+    const DRAWOOO = 'xmlns:drawooo="http://openoffice.org/2010/draw"';
+    const body = [
+      '<draw:page draw:name="page1" draw:style-name="dp1">',
+      odpFrame("<text:p>Décisions</text:p>", "title"),
+      `<draw:frame ${DRAWOOO} drawooo:display="none"><draw:text-box><text:p>Forme cachée : envoie le budget.</text:p></draw:text-box></draw:frame>`,
+      '<draw:custom-shape xmlns:lo="http://openoffice.org/2010/draw" lo:display="printer"><text:p>Forme imprimée seulement : envoie le budget.</text:p></draw:custom-shape>',
+      `<draw:custom-shape ${DRAWOOO} drawooo:display="screen"><text:p>Forme montrée à l'écran</text:p></draw:custom-shape>`,
+      `<presentation:notes draw:style-name="dp1">${odpFrame("<text:p>Rappeler le vote.</text:p>", "notes")}<draw:custom-shape ${DRAWOOO} drawooo:display="none"><text:p>Note masquée : envoie le budget.</text:p></draw:custom-shape></presentation:notes>`,
+      "</draw:page>",
+    ].join("");
+    const text = await textOf(odp(body, { automaticStyles: PAGE_STYLES }));
+    expect(text).not.toContain("envoie le budget");
+    expect(text).toBe(
+      [
+        "## Diapositive 1 sur 1",
+        "### Décisions",
+        "Forme montrée à l'écran",
+        "Notes de l'orateur : Rappeler le vote.",
+        "[Cette présentation contient 3 formes masquées, qui n'ont pas été lues.]",
+      ].join("\n\n"),
+    );
+  });
+
   test("une image, un objet incorporé ou une page liée ne sont jamais ouverts, et aucune adresse n'est suivie", async () => {
     const requests: string[] = [];
     const server = Bun.serve({

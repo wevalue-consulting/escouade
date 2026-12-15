@@ -2015,6 +2015,13 @@ class OdtReader implements XmlHandler {
       this.skip = 1;
       return;
     }
+    // Escouade (#1454) : une forme que Writer ne montre pas à l'écran (une forme ou une zone de
+    // texte masquée, `drawooo:display`) n'est pas lue, et elle compte comme un passage masqué.
+    if (name.startsWith("draw:") && isHiddenOdfShape(attributes)) {
+      this.annexes.hidden++;
+      this.skip = 1;
+      return;
+    }
     switch (name) {
       case "text:changed-region": {
         const region: Region = {
@@ -3631,6 +3638,18 @@ class OdsReader implements XmlHandler {
         this.annotation.text.push(" / ");
       return;
     }
+    // Escouade (#1454) : une forme ancrée dans une cellule, que Calc ne montre pas à l'écran
+    // (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`), n'est pas lue avec la
+    // cellule, comme un texte masqué. Une forme de la feuille (`table:shapes`) n'est jamais lue.
+    if (
+      this.cellAttributes &&
+      name.startsWith("draw:") &&
+      isHiddenOdfShape(attributes)
+    ) {
+      this.hiddenText++;
+      this.skip = 1;
+      return;
+    }
     switch (name) {
       case "table:table-source":
         // Une feuille liée à un autre fichier : comptée au premier passage, jamais suivie.
@@ -3973,7 +3992,8 @@ function readOds(
 // CE QUI EST MASQUÉ. Une diapositive masquée (`show="0"` ; un style de page
 // `presentation:visibility="hidden"`) est lue, et dite masquée : la personne la voit dans son éditeur,
 // comme une feuille masquée d'un classeur. Une forme masquée (`p:cNvPr hidden="1"`, le volet de
-// sélection de PowerPoint ; `draw:display="none"`, ou `"printer"`, imprimée seulement) n'est PAS
+// sélection de PowerPoint ; `drawooo:display` ou `draw:display` à `"none"`, ou à `"printer"`,
+// imprimée seulement) n'est PAS
 // lue, comme un texte masqué : on ne la voit pas à l'écran. Il en va de même dans les notes. La fin
 // du texte dit combien il y en avait. De la page de notes, tout est lu sauf l'image de la
 // diapositive, l'en-tête, le pied de page, la date et le numéro.
@@ -4527,7 +4547,8 @@ function readPptx(
  * diapositive : son titre et sa marque si elle est masquée, son titre propre (le cadre
  * `presentation:class="title"`), ses notes (`presentation:notes`) et ses commentaires
  * (`officeooo:annotation` chez LibreOffice, `office:annotation` en ODF 1.3), chacun lu à part par un
- * lecteur à lui. Une forme masquée (`draw:display="none"` ou `"printer"`) n'est pas lue, et comptée,
+ * lecteur à lui. Une forme masquée (`drawooo:display` ou `draw:display` à `"none"` ou `"printer"`)
+ * n'est pas lue, et comptée,
  * jusque dans les notes ; un cadre d'en-tête, de pied de page, de date ou de numéro de page n'est pas
  * lu.
  */
@@ -4612,7 +4633,7 @@ class OdpReader implements XmlHandler {
     // Sur une page, dans ses notes, son titre ou ses commentaires : une forme masquée n'est pas lue,
     // et elle est comptée ; un cadre d'en-tête, de pied de page, de date ou de numéro n'est pas lu.
     if (this.page || this.sub) {
-      if (isHiddenOdpShape(attributes)) {
+      if (isHiddenOdfShape(attributes)) {
         this.hiddenShapes++;
         this.skip = 1;
         return;
@@ -4723,12 +4744,21 @@ class OdpReader implements XmlHandler {
 }
 
 /**
- * Une forme qu'Impress ne montre pas à l'écran : `draw:display="none"` (ni montrée ni imprimée) ou
- * `"printer"` (imprimée seulement, ce que LibreOffice écrit pour une forme ni visible, mais
- * imprimable). Elle n'est pas lue, comme un texte masqué.
+ * Une forme OpenDocument qu'on ne voit pas à l'écran, dans une présentation comme dans un document.
+ * Elle n'est pas lue, comme un texte masqué. LibreOffice (Impress et Writer) écrit la visibilité
+ * d'une forme dans son extension, `drawooo:display` (#1454). La norme a `draw:display`, que ce
+ * lecteur lit aussi. Une forme est masquée si l'un des deux le dit.
  */
-function isHiddenOdpShape(attributes: Attributes): boolean {
-  const display = attributes["draw:display"];
+function isHiddenOdfShape(attributes: Attributes): boolean {
+  if (displayHidesShape(attributes["drawooo:display"])) return true;
+  return displayHidesShape(attributes["draw:display"]);
+}
+
+/**
+ * `"none"` : ni montrée ni imprimée. `"printer"` : imprimée seulement, ce que LibreOffice écrit
+ * pour une forme ni visible, mais imprimable. `"screen"` et `"always"` se voient.
+ */
+function displayHidesShape(display: string | undefined): boolean {
   return display === "none" || display === "printer";
 }
 

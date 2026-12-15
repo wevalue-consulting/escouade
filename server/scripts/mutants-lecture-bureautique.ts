@@ -43,7 +43,9 @@
  *    n'est pas lu en double ; une diapositive hors de la liste, ou nommée deux fois, n'est pas lue
  *    (ou l'est une fois) ; les notes de l'orateur sont dites comme telles ; une page ou une forme
  *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
- *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ;
+ *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ; une
+ *    forme que LibreOffice masque par son extension (`drawooo:display`, #1454) n'est lue ni dans
+ *    une présentation, ni dans un document, ni dans une cellule d'un classeur ;
  *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
  *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter » ;
  *  - le texte de recherche d'un document Word (#1434) : chaque en-tête et pied de page est lu, pas
@@ -67,6 +69,7 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const OFFICE_TEXT = "server/src/documents/office-text.ts";
 const OFFICE_CHILD = "server/src/documents/office-text-child.ts";
 const OFFICE_MARKDOWN = "server/src/documents/office-markdown.ts";
+const OFFICE_XML = "server/src/documents/office-xml.ts";
 const OFFICE_RESULT = "server/src/documents/office-result.ts";
 const ZIP = "server/src/documents/zip-archive.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
@@ -1183,6 +1186,38 @@ const MUTANTS: Mutant[] = [
     from: '  return display === "none" || display === "printer";',
     to: '  return display === "none";',
     suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une forme que LibreOffice masque par son extension (drawooo:display) est lue, dans Impress comme dans Writer",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '  if (displayHidesShape(attributes["drawooo:display"])) return true;',
+    to: "",
+    suites: [PRESENTATIONS_SUITE, OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'espace de noms de l'extension de LibreOffice n'est pas reconnu : drawooo:display n'est jamais vu",
+    group: "présentations",
+    file: OFFICE_XML,
+    from: '  "http://openoffice.org/2010/draw": "drawooo",',
+    to: "",
+    suites: [PRESENTATIONS_SUITE, OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une forme masquée ancrée dans une cellule d'un classeur OpenDocument (Calc) est lue",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '      this.cellAttributes &&\n      name.startsWith("draw:") &&',
+    to: '      this.cellAttributes &&\n      name.startsWith("jamais:") &&',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une forme masquée d'un document OpenDocument (Writer) est lue",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '    if (name.startsWith("draw:") && isHiddenOdfShape(attributes)) {',
+    to: '    if (name.startsWith("jamais:") && isHiddenOdfShape(attributes)) {',
+    suites: [OFFICE_TEXT_SUITE],
   },
   {
     name: "une forme masquée dans les notes d'une page OpenDocument est lue",

@@ -1998,7 +1998,10 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   s'annulent). Côté OpenDocument : `text:display="none"` (ou `condition`, jamais évaluée) dans le
   style d'un passage, d'un lien ou d'un paragraphe, de leurs parents, des noms de classe d'un passage
   (`text:class-names`) ou du style par défaut, dans `styles.xml` comme dans `content.xml`, et une
-  section masquée. Un style écrit deux fois garde le masquage et les styles de base des deux. Une
+  section masquée. Une forme ou une zone de texte que Writer ne montre pas à l'écran
+  (`drawooo:display`, ou `draw:display`, à `"none"` ou `"printer"`, #1454) n'est pas lue non plus,
+  et elle compte comme un passage masqué. Un style écrit deux fois garde le masquage et les styles
+  de base des deux. Une
   condition de champ n'est jamais évaluée : le passage est tenu pour masqué. **Aux bornes de la
   résolution des styles, le passage est tenu pour masqué**, pour qu'en cas de doute le texte ne soit
   pas lu : au-delà de 64 styles parcourus pour un passage (sa chaîne de styles de base), de 8 styles
@@ -2144,7 +2147,10 @@ qui lui est propre :
     seule la feuille masquée marque ses commentaires. C'est la limite d'un document (texte blanc ou
     minuscule) : ce qui protège, c'est l'enveloppe, pas le tri.
   - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
-    document.
+    document. Une forme ancrée dans une cellule est lue avec elle, sauf si Calc ne la montre pas à
+    l'écran (`drawooo:display` ou `draw:display` à `"none"` ou `"printer"`, #1454) : elle compte
+    alors comme un passage masqué. Une forme de la feuille, ancrée à la page (`table:shapes`),
+    n'est jamais lue.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
   feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
   (« dans la feuille 2 sur 3, à la cellule C340 »), puis que la ligne de cette cellule, en fin de
@@ -2264,7 +2270,8 @@ les normes (ECMA-376, OASIS ODF 1.3). D'autres, fictifs, ont été enregistrés 
 sont rangés dans `server/tests/fixtures/office/`, avec leur provenance (`PROVENANCE.md`) : deux par
 `textutil` de macOS, un `.odt` et un `.ods` par LibreOffice 26.8 (#1408), un `.docx` et un `.xlsx`
 par Word et Excel 16 pour Mac (#1406), un `.pptx` par PowerPoint 16 pour Mac, son auteur anonymisé
-à la main (#1455). `office-vrais-fichiers.test.ts` lit ces cinq derniers mot pour mot, et vérifie
+à la main (#1455), et un `.odp` par LibreOffice Impress 26.8 (#1454).
+`office-vrais-fichiers.test.ts` lit ces six derniers mot pour mot, et vérifie
 qu'aucune de leurs propriétés ne porte de nom de personne, de compte, d'imprimante ni de chemin
 local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau, macro, enveloppe, voie,
 texte masqué, tableur, restriction de modification, droits sur la source, inventaire d'un lot,
@@ -2296,7 +2303,10 @@ propre :
 - **Une forme masquée n'est pas lue**, comme un texte masqué : `p:cNvPr hidden="1"` (le volet de
   sélection de PowerPoint), d'une forme ou d'un groupe, et `draw:display="none"` d'OpenDocument, ou
   `"printer"` (une forme imprimée mais jamais montrée à l'écran), sur la diapositive comme dans ses
-  notes, son titre ou ses commentaires. Le texte masqué d'OpenDocument (`text:display="none"`) suit
+  notes, son titre ou ses commentaires. LibreOffice écrit ce masquage dans son extension,
+  `drawooo:display` : la lecture le regarde aussi depuis #1454, qui l'a trouvé sur une présentation
+  enregistrée par Impress. Avant, une forme masquée dans Impress était lue. Le texte masqué
+  d'OpenDocument (`text:display="none"`) suit
   la règle des documents. La fin du texte
   dit combien de formes et de passages masqués n'ont pas été lus. Limite : une forme placée hors de
   la diapositive, ou couverte par une autre, n'est pas masquée au sens du format, et elle est lue ;
@@ -2325,7 +2335,7 @@ propre :
   Depuis #1455, les tests lisent une présentation enregistrée par PowerPoint 16 pour Mac, avec un
   commentaire moderne et sa réponse. Son auteur a été anonymisé à la main : PowerPoint pour Mac
   n'a pas l'option « Supprimer les informations personnelles ». Les autres présentations des
-  tests sont écrites par programme, et celle de LibreOffice Impress reste à venir (#1454). Pour
+  tests sont écrites par programme, sauf une, enregistrée par LibreOffice Impress (#1454). Pour
   les documents et les classeurs, LibreOffice est venu avec #1408, Word et Excel avec #1406.
 
 Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
