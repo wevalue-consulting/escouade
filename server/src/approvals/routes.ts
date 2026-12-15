@@ -4,6 +4,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { RUN_HEADER, enTeteDecode as runNommeDe } from "../agents/chaine";
 import { type AppVariables, requireAdmin } from "../auth/guards";
+import { computerRefusal } from "../computer/gateway";
 import { ANSWER_LIMIT } from "./questions";
 import type { ApprovalService } from "./service";
 import {
@@ -191,6 +192,14 @@ export function createApprovalRoutes(
           },
           202,
         );
+      /*
+       * Escouade (#946) : un refus de l'ordinateur (une règle d'action, la politique réseau, la
+       * limite de l'espace de travail) répond comme par les routes directes de l'ordinateur : 403,
+       * la raison et la règle (`computerRefusal`). Laissé à `onError`, il sortait en panne (500
+       * `request.failed`), et la conversation le dessinait « Sans succès » au lieu de « Bloqué ».
+       */
+      const refusal = computerRefusal(error);
+      if (refusal) return context.json(refusal, 403);
       throw error;
     }
   });
