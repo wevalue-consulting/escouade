@@ -320,9 +320,10 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
   (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
   `server/tests/accueil-propositions.test.ts` le vérifie.
-- **Le paquet n'accorde aucun outil.** La spec 29 propose qu'une source publique sans clé, en lecture
-  seule, soit accordée par le paquet (question 3, ouverte) : ce n'est pas fait. Vous accordez les
-  outils de l'application à Veille et à Documentation sur leur page, comme pour Grist.
+- **Le paquet n'accorde aucun outil.** La spec 29 proposait qu'une source publique sans clé, en
+  lecture seule, soit accordée par le paquet ; sa question 3 a tranché : pas d'exception (confirmé par
+  Félix le 15 décembre 2026). Vous accordez les outils de l'application à Veille et à Documentation
+  sur leur page, comme pour Grist.
 
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
@@ -4825,7 +4826,8 @@ Ce qu'il faut savoir :
 - **Les API ouvertes** (#876) sont l'exception : `call_open_api` et `get_api_doc` appellent l'hôte
   de l'API, que donne sa fiche dans le catalogue de data.gouv.fr, relue à chaque appel. Seulement une
   API ouverte sans clé, dont le producteur est badgé « service public » ou « collectivité
-  territoriale » sur data.gouv.fr (question 4 de la spec 29, arbitrée le 14 décembre 2026) : une API
+  territoriale » sur data.gouv.fr (question 4 de la spec 29, décision D15 du
+  [journal des décisions](../decisions.md)) : une API
   sur habilitation, une API à clé, même gratuite, ou celle d'un autre producteur n'est pas appelée.
   L'adresse doit être en https, un nom de domaine sans port ni identifiants ; le nom est résolu au
   moment de l'appel, toute adresse privée, de bouclage ou du cloud fait tout refuser, et la connexion

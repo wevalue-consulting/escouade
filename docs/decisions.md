@@ -130,3 +130,10 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Pourquoi** : la personne ne sait plus à qui parler quand chaque tâche a son collègue IA ; le site présente déjà les collègues nommés.
 - **Remplace** : le Chef d'équipe en tête du paquet par défaut ; et, en partie, D7 : #873 et #874 passent juste derrière #1346 et #1347, sans changer leur ordre entre elles ni le reste de D7.
 - **État** : en vigueur
+
+### 2026-12-15 · D15 · Données ouvertes : n'appeler que les API ouvertes des services publics et des collectivités
+- **Qui** : Félix, sur proposition du pilote · **Source** : [arbitrage de la session de pilotage du Mac sur #876](https://github.com/wevalue-consulting/escouade/issues/876#issuecomment-7713722815), 14 décembre 2026 ; confirmation de Félix au QCM de la session de pilotage du Mac, le 15 décembre 2026 vers 8 h 35 UTC, relayée à la session qui l'inscrit
+- **Décision** : question 4 de la spec 29 : l'application « Données ouvertes » n'appelle que les API du catalogue de data.gouv.fr dont l'accès est `open` et dont le producteur porte le badge « service public » ou « collectivité territoriale », en GET seulement, avec les bornes de la spec. Une adresse privée reste refusée (#876).
+- **Pourquoi** : le périmètre le plus étroit qui garde l'usage visé, les API de l'État et des collectivités. « Toutes les `open` » ouvrirait des hôtes privés lus dans un catalogue que personne ne relit ; une liste tenue dans le code serait à entretenir à chaque nouvelle API publique.
+- **Remplace** : rien (la question 4 était ouverte).
+- **État** : en vigueur
