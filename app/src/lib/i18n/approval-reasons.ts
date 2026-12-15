@@ -41,6 +41,10 @@ const CATEGORIES_FR: Readonly<Record<ActionKind, string>> = {
 const minuscule = (phrase: string) =>
   phrase.charAt(0).toLowerCase() + phrase.slice(1);
 
+/** Escouade (#1006) : ce que la porte ne sait pas d'une combinaison de touches qu'elle ne lit pas. */
+const ELEMENT_INCONNU =
+  "Cette combinaison presse ses touches l'une après l'autre, et l'élément qui reçoit les suivantes n'est pas connu.";
+
 /** Le texte de chaque identifiant : une phrase, ou une phrase qui nomme la catégorie. */
 const RAISONS_FR: Readonly<
   Record<ApprovalReasonId, string | ((categorie: string) => string)>
@@ -66,6 +70,11 @@ const RAISONS_FR: Readonly<
     "Vigilance renforcée : vous avez demandé à valider chaque modification avant qu'elle soit faite.",
   task_asks:
     "Une tâche lancée depuis un point de suivi demande votre validation avant chaque modification.",
+  // Escouade (#1006) : une combinaison de touches dont l'élément qui reçoit les suivantes est inconnu.
+  key_element_unknown: (categorie) =>
+    `${categorie} vous est soumis à chaque fois. ${ELEMENT_INCONNU}`,
+  key_element_unknown_yours: (categorie) =>
+    `${ELEMENT_INCONNU} Il pourrait s'agir ${/^[aeiouyéè]/i.test(categorie) ? "d'" : "de "}${minuscule(categorie)}, que votre administrateur vous laisse faire vous-même : c'est à vous de le faire.`,
 };
 
 const estUneRaison = (id: unknown): id is ApprovalReasonId =>

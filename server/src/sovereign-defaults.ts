@@ -55,6 +55,10 @@ export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
     // compte deviendrait une source de mémoire de ses collègues IA, lue en tâche de fond à son nom
     // (#178). Les sources déjà adoptées restent ; une personne en ajoute une à la main.
     OPENBOT_MEMORY_SOURCE_DEFAULTS: "false",
+    // Composants du banc d'essai (`custom_*`) dans les conversations : leur code, écrit par un
+    // administrateur, tourne dans le cadre du SDK, qui charge ce qu'il demande, avec des arguments
+    // écrits par le modèle (#1041). Le banc d'essai lui-même reste ouvert à l'administration.
+    OPENBOT_SANDBOXED_COMPONENTS: "false",
   });
 
 export function applySovereignDefaults(environment: Environment): void {

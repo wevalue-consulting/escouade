@@ -1574,6 +1574,49 @@ describe("interfaces générées en HTML (#490)", () => {
   );
 });
 
+/*
+ * Escouade (#1041) : les composants du banc d'essai (`custom_*`) dans les conversations. Leur cadre
+ * charge ce que leur code demande, avec des arguments écrits par le modèle : fermés, et ouverts par
+ * un `true` seul, quels que soient les interrupteurs des interfaces générées.
+ */
+describe("composants du banc d'essai dans les conversations (#1041)", () => {
+  const composants = (environment: Record<string, string>) =>
+    loadConfig({ ...baseEnvironment, ...environment }).sandboxedComponents;
+
+  test("fermés quand rien n'est écrit", () => {
+    expect(loadConfig(baseEnvironment).sandboxedComponents).toBe(false);
+  });
+
+  test("ne s'ouvrent pas avec les interfaces générées", () => {
+    expect(
+      composants({
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(false);
+  });
+
+  test.each(["true", " true "])(
+    "s'ouvrent par OPENBOT_SANDBOXED_COMPONENTS=%p, seuls",
+    (value) => {
+      expect(composants({ OPENBOT_SANDBOXED_COMPONENTS: value })).toBe(true);
+      expect(
+        loadConfig({
+          ...baseEnvironment,
+          OPENBOT_SANDBOXED_COMPONENTS: value,
+        }).generativeHtml,
+      ).toBe(false);
+    },
+  );
+
+  test.each(["false", "0", "", "off", "yes", "TRUE", "True", "on", "1"])(
+    "restent fermés pour OPENBOT_SANDBOXED_COMPONENTS=%p",
+    (value) => {
+      expect(composants({ OPENBOT_SANDBOXED_COMPONENTS: value })).toBe(false);
+    },
+  );
+});
+
 describe("memory sources and background research", () => {
   test("memory sources are on by default; background research is asked for in a conversation", () => {
     expect(loadConfig(baseEnvironment).memoryDefaults).toEqual({

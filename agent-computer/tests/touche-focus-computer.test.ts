@@ -9,6 +9,8 @@ import {
   safetyRequirement,
 } from "../../server/src/approvals/policy";
 import {
+  type ActionKind,
+  type ActionKindPolicy,
   type ApprovalCandidate,
   type ApprovalContinuation,
   withApprovalContext,
@@ -811,8 +813,13 @@ function passerelle() {
       withApprovalContext(continuation("computer_key", input), () =>
         gateway.key(seat, actor, input),
       ),
-    /** Le nom de l'élément sur lequel la dernière touche a été jugée, et si c'est un envoi. */
-    derniereTouche: async () => {
+    /**
+     * Le nom de l'élément sur lequel la dernière touche a été jugée, et la décision de la porte, sous
+     * les réglages de l'administrateur donnés (#1006), ceux par défaut sinon.
+     */
+    derniereTouche: async (
+      actionKinds: Partial<Record<ActionKind, ActionKindPolicy>> = {},
+    ) => {
       const touche = cartes.findLast((each) => each.toolRef === "computer_key");
       if (!touche) throw new Error("The gate saw no key.");
       return {
@@ -826,7 +833,7 @@ function passerelle() {
           customRulesEnabled: true,
           autoReview: false,
           askBeforeChanges: false,
-          actionKinds: {},
+          actionKinds,
         }),
       };
     },
@@ -1046,6 +1053,35 @@ describe.skipIf(!asked)(
         closed: true,
       });
       expect(await etat()).toContain("Envoyé 1");
+    });
+
+    /*
+     * Escouade (#1006, relevé par la revue de la PR 988) : `Tab+Enter` presse Tab, qui déplace le
+     * focus, puis Entrée sur l'élément suivant, ici le lien « Supprimer ». La porte ne connaît que la
+     * zone « Message », qui ne change rien à son jugement : la touche se juge sans élément, comme un
+     * envoi. Sa carte dit que l'élément suivant n'est pas connu, et les suppressions laissées aux
+     * membres s'y appliquent.
+     */
+    test("« Tab+Enter » dans la zone « Message » qui a le focus presse l'élément suivant, le lien « Supprimer » : la porte dit qu'elle ne le connaît pas, et applique le réglage le plus strict", async () => {
+      await discussionOuverte("message");
+      const serveur = passerelle();
+      await serveur.snapshot();
+      await serveur.presser({ key: "Tab+Enter" });
+      expect(await etat()).toContain("Supprimé par le lien");
+      const parDefaut = await serveur.derniereTouche();
+      expect(parDefaut.element).toBeUndefined();
+      expect(parDefaut.decision).toMatchObject({
+        behaviour: "ask",
+        kind: "sending",
+        closed: true,
+        reasonId: "key_element_unknown",
+      });
+      const laissees = await serveur.derniereTouche({ deleting: "hand_off" });
+      expect(laissees.decision).toMatchObject({
+        behaviour: "hand_off",
+        kind: "deleting",
+        reasonId: "key_element_unknown_yours",
+      });
     });
 
     test("« Enter+a » dans la zone « Message » qui a le focus envoie comme Entrée, et la porte demande à chaque fois", async () => {

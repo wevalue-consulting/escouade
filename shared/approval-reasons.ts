@@ -41,6 +41,17 @@ export const APPROVAL_REASON_IDS = [
   "review_changes",
   /** Une tâche lancée depuis un point de suivi demande avant chaque modification. */
   "task_asks",
+  /**
+   * Escouade (#1006) : « {Catégorie} asks you every time. » et l'élément inconnu : une combinaison de
+   * touches que la porte ne sait pas lire, dont l'élément qui reçoit les touches après la première
+   * n'est pas connu.
+   */
+  "key_element_unknown",
+  /**
+   * Escouade (#1006) : la même combinaison, et l'élément inconnu pourrait être d'une catégorie que
+   * l'administrateur a laissée aux membres, nommée par `kind` : elle revient à la personne.
+   */
+  "key_element_unknown_yours",
 ] as const;
 
 export type ApprovalReasonId = (typeof APPROVAL_REASON_IDS)[number];

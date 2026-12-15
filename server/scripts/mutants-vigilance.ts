@@ -158,7 +158,11 @@
  * secrète d'AWS nue et un numéro de carte de paiement, masqués au registre et refusés avant la
  * carte, sans qu'un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
  * commit, un chemin ou un nom de code de quarante signes le soient, et sans rien faire perdre aux
- * masques d'avant (#928, `MUTANTS_928`, joués après `MUTANTS_816`, et suivis de `MUTANTS_846`).
+ * masques d'avant (#928, `MUTANTS_928`, joués après `MUTANTS_816`, et suivis de `MUTANTS_846`) ;
+ * enfin, une combinaison de touches que la porte ne sait pas lire, dont l'élément qui reçoit les
+ * touches après la première n'est pas connu, décidée par le réglage le plus strict de
+ * l'administrateur, toutes catégories comprises, et une carte qui le dit, en anglais, en français et
+ * dans « Pourquoi ? » (#1006, `MUTANTS_1006`, joués en dernier, après `MUTANTS_846`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -300,6 +304,8 @@ const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
 const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
+/** Escouade (#749) : le catalogue des refus que « Ce qui se passerait » lit, sorti de `what-if.ts`. */
+const REFUS_CONSIGNES = "server/src/refus-consignes.ts";
 const HOST_BROKER = "server/src/host-access/broker.ts";
 const HOST_TOOLS = "server/src/host-access/tools.ts";
 const ACTIVITY = "server/src/activity/activity.ts";
@@ -324,6 +330,11 @@ const TOOL_ACTIVITY = "app/src/components/channels/tool-activity.tsx";
 const DROPDOWN_LIST = "agent-computer/src/dropdown-list.ts";
 const TOUCHES = "shared/touches.ts";
 const TOUCHES_SUITE = "server/tests/touches-de-cote.test.ts";
+const FRENCH_REASONS_APP_SUITE =
+  "app/tests/carte-validation-en-francais.test.tsx";
+const REASONS_SUITE = "server/tests/raisons-carte-validation.test.ts";
+const WHAT_IF_CHECK = "server/src/what-if-check.ts";
+const REASONS_FR = "app/src/lib/i18n/approval-reasons.ts";
 const IMPERATIF_SUITE = "server/tests/imperatif-heure-publication.test.ts";
 
 type MutantDeVigilance = Mutant & {
@@ -1400,7 +1411,7 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "« Ce qui se passerait » ne connaît plus le refus d'un envoi que la carte couperait",
     group: "refus",
-    file: WHAT_IF,
+    file: REFUS_CONSIGNES,
     from: "  cut_on_card: {\n",
     to: "  cut_on_card_oublie: {\n",
     suites: [SEND_WHOLE_SUITE],
@@ -3352,11 +3363,13 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [FOCUS_SUITE],
   },
   {
-    name: "tout élément qui a le focus se juge, quelle que soit la touche : Alt+Entrée sans ref sur le bouton « Supprimer », qu'elle ne clique pas, est refusée par la règle qui le nomme, ou ouvre la carte de « Payer »",
+    name: "tout élément qui a le focus se juge, quelle que soit la touche : Maj+Entrée sans ref dans la zone « Message », ou Entrée dans « Objet », qui ne les pressent pas, sont refusées par la règle qui les nomme (nom remis par #1006)",
     group: "défaut",
     file: GATEWAY,
     // Réécrit sur le code de #828 : la zone de message qui a le focus se juge aussi, sous une touche
-    // d'envoi (`pressesElement`).
+    // d'envoi (`pressesElement`). Escouade (#1006, revue de la PR 988) : depuis #835, Alt+Entrée
+    // presse un bouton, qui peut être un lien ; le nom disait le contraire, et rien ne tuait le
+    // mutant. Il vise maintenant une touche qui ne presse pas l'élément au focus.
     from: "      onFocus && pressesElement(onFocus.candidate) ? onFocus : undefined;\n",
     to: "      onFocus;\n",
     suites: [FOCUS_SEND_SUITE],
@@ -6924,16 +6937,21 @@ const MUTANTS_978: MutantDeVigilance[] = [
     name: "une combinaison illisible passe par une règle qui autorise les envois : `Tab+Enter` part sans carte (#978)",
     group: "défaut",
     file: POLICY,
-    from: "  const always = alwaysAsks(candidate) ?? unreadableKeyAsks(candidate, kind);\n",
-    to: "  const always = alwaysAsks(candidate);\n",
+    // Texte remis sur le code de #1006, qui décide une combinaison illisible avant tout le reste
+    // (`unreadableKeySetting`).
+    from: "  if (unreadableKey(candidate)) {\n",
+    to: "  if (false) {\n",
     suites: [TOUCHES_SUITE],
   },
   {
     name: "la carte d'une combinaison illisible offre une réponse durable : « Toujours autoriser » la laisserait passer ensuite (#978)",
     group: "défaut",
     file: POLICY,
-    from: "    kind: asked,\n    closed: true,\n",
-    to: "    kind: asked,\n",
+    // Texte remis sur le code de #1006 (`unreadableKeySetting`).
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    closed: true,\n    reason: `${KIND_PHRASES[kind]} asks you every time. ${UNKNOWN_ELEMENT}`,\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    reason: `${KIND_PHRASES[kind]} asks you every time. ${UNKNOWN_ELEMENT}`,\n",
     suites: [TOUCHES_SUITE],
   },
   {
@@ -6982,8 +7000,95 @@ const MUTANTS_978: MutantDeVigilance[] = [
     name: "une règle qui autorise passe avant la carte d'une combinaison illisible : `Tab+Enter` part sans carte sous « Toujours autoriser » les envois (#978, revue de la PR 988)",
     group: "défaut",
     file: POLICY,
-    from: "  if (always) {\n",
-    to: "  if (always && !matched) {\n",
+    // Texte remis sur le code de #1006 : la combinaison illisible ne passe plus par `if (always)`,
+    // mais par `unreadableKeySetting`, plus haut. Le même mutant de `if (always)` reste dans
+    // `mutants-invitation.ts`, où #1006 le tue.
+    from: "  if (unreadableKey(candidate)) {\n",
+    to: "  if (unreadableKey(candidate) && !matched) {\n",
+    suites: [TOUCHES_SUITE],
+  },
+];
+
+/**
+ * Escouade (#1006, relevé par la revue de la PR 988) : une combinaison illisible vise un élément
+ * inconnu, et la porte applique le réglage le plus strict de l'administrateur, toutes catégories
+ * comprises, en disant l'élément inconnu ; « Pourquoi ? » l'explique comme elle. À part, joués en
+ * dernier : deux PR qui ajoutent des mutants au banc en même temps ne se touchent pas, et les numéros
+ * déjà sur `main` ne bougent pas.
+ */
+const MUTANTS_1006: MutantDeVigilance[] = [
+  {
+    name: "l'élément inconnu ne compte plus : `Tab+Enter` dans « Objet » demande comme un envoi quand les suppressions sont laissées aux membres (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: "  if (yours)\n",
+    to: "  if (false)\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "ce que la touche sait ne passe plus d'abord : `Tab+Enter` dans « Message », les envois laissés aux membres, prend la phrase et la catégorie de l'élément inconnu (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: '  if (known?.behaviour === "hand_off") return known;\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la seconde catégorie que la touche sait est oubliée : `Enter+a` sur « Supprimer », les suppressions laissées aux membres, se dit d'un élément inconnu (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: "    also ? closedKind(also, actionKinds) : undefined,\n",
+    to: "    undefined,\n",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "une règle « Vous laisser la main » ne passe plus avant la carte d'une combinaison illisible : la personne pourrait l'autoriser (#1006)",
+    group: "défaut",
+    file: POLICY,
+    from: '    if (setting.behaviour === "ask" && handedOff) return handedOff;\n',
+    to: "",
+    suites: [TOUCHES_SUITE],
+  },
+  {
+    name: "la carte d'une combinaison illisible ne dit plus l'élément inconnu : elle se lit comme celle d'un envoi (#1006)",
+    group: "carte",
+    file: POLICY,
+    from: '    reasonId: "key_element_unknown",\n',
+    to: '    reasonId: "kind_asks_every_time",\n',
+    suites: [TOUCHES_SUITE, REASONS_SUITE],
+  },
+  {
+    name: "la touche laissée à la personne pour l'élément inconnu se dit comme une catégorie qu'elle sait : la carte française dirait « Supprimer quelque chose : c'est à vous de le faire » d'un `Tab+Enter` dans un champ (#1006)",
+    group: "carte",
+    file: POLICY,
+    from: '      reasonId: "key_element_unknown_yours",\n',
+    to: '      reasonId: "kind_yours_set",\n',
+    suites: [TOUCHES_SUITE, REASONS_SUITE],
+  },
+  {
+    name: "la carte française ne dit plus l'élément inconnu : « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. » d'un `Tab+Enter` (#1006)",
+    group: "carte",
+    file: REASONS_FR,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    `${categorie} vous est soumis à chaque fois. ${ELEMENT_INCONNU}`,\n",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    `${categorie} vous est soumis à chaque fois.`,\n",
+    suites: [FRENCH_REASONS_APP_SUITE],
+  },
+  {
+    name: "la carte française n'élide plus : « Il pourrait s'agir de envoyer quelque chose… » (#1006)",
+    group: "carte",
+    file: REASONS_FR,
+    from: `test(categorie) ? "d'" : "de "}`,
+    to: `test(categorie) ? "de " : "de "}`,
+    suites: [FRENCH_REASONS_APP_SUITE],
+  },
+  {
+    name: "« Pourquoi ? » lit une combinaison illisible par ses seules catégories : il dit « demander » quand la porte la laisse à la personne (#1006)",
+    group: "défaut",
+    file: WHAT_IF_CHECK,
+    from: "    if (safety && unreadableKey(candidate)) {\n",
+    to: "    if (false) {\n",
     suites: [TOUCHES_SUITE],
   },
 ];
@@ -7569,6 +7674,7 @@ await jouerLesMutants(
     ...MUTANTS_816,
     ...MUTANTS_928,
     ...MUTANTS_846,
+    ...MUTANTS_1006,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

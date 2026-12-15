@@ -493,6 +493,25 @@ Trois règles valent pour la carte d'un envoi reconnu :
     (`curl -T rapport.txt …`) envoie son contenu sans que sa carte le montre, secret ou non, comme
     un fichier que le collègue IA a téléchargé. Sa carte montre le nom du fichier et la
     destination.
+
+    Un refus de l'ordinateur lui-même, et non de la porte, passe par les mêmes routes que ces refus
+    (« Ce que la personne voit dans la conversation », plus haut) : une règle d'action de
+    l'administration (`ActionRefusedError`, `govern`), la politique réseau d'une navigation
+    (`NavigationRefusedError`) ou la limite de l'espace de travail (`WorkspaceRefusedError`). Depuis
+    #946, la route des validations le rend comme les routes directes, par une seule fonction
+    (`computerRefusal`, `server/src/computer/gateway.ts`) : 403, la raison, et la règle pour une
+    règle d'action (`null` quand aucune règle n'autorise l'action). Avant, il retombait à son
+    `onError` et sortait en panne (500 `request.failed`) : une commande se dessinait « Non
+    exécuté », une page « A ouvert, sans succès ». Il se dessine « Bloqué », avec la raison
+    (`failedComputerCall` lit un refus à 403). Éprouvé côté serveur, route des validations et route
+    directe pour le même appel (`server/tests/refus-regle-route-validations.test.ts`, banc
+    `mutants-refus-regle.ts`), et dans la conversation, où une commande et une page refusées en 403
+    se dessinent « Bloqué » (`app/tests/computer-activity-conversation.test.tsx`). Une panne de
+    l'ordinateur reste une panne, et un refus de la porte reste un 400. Le gain porte surtout sur
+    les règles d'action, qui refusent avant la porte, et sur l'espace de travail. Une navigation
+    que le réseau refuse n'arrive que rarement à cette réponse : après toute page lue, la porte
+    demande d'abord (202, une carte), et le refus vient après l'accord de la personne, par la
+    reprise.
   - **Une commande sur l'ordinateur de l'agent, de même** (#800). Une commande que le collègue IA
     lance dans un dossier que l'agent lui a partagé, sur son propre ordinateur (`host/run_command`,
     `callHost` dans `host-access/broker.ts`), passe par la même porte. Le réglage des commandes de
@@ -2018,6 +2037,24 @@ demande à chaque fois, sur une carte fermée (Autoriser une fois et Refuser), m
 un réglage qui autorise ses catégories ; « Confier à l'agent », réglage ou règle d'équipe, l'emporte
 encore. Une touche que Playwright refuse (`Foo+Enter`, ou `control+Enter` en minuscules) ne presse
 rien : la carte ne coûte alors qu'une réponse.
+
+**L'élément inconnu** (#1006, relevé par la revue de la PR 988). Playwright presse les parties
+d'une combinaison illisible l'une après l'autre. Après la première, l'élément qui reçoit les
+suivantes n'est pas connu : `Tab+Enter` dans un champ presse l'élément suivant dans l'ordre de
+tabulation, que l'instantané ne nomme pas (vérifié dans Chromium : dans la zone « Message », il
+active le lien « Supprimer » qui la suit) ; une Entrée ou une flèche peut ouvrir un dialogue ou un
+menu, ou s'y déplacer. La porte jugeait la touche par ses seules catégories : la carte d'un envoi,
+même quand l'administrateur avait laissé les suppressions aux membres. Choix : la porte ne lit pas
+l'élément suivant, car aucune liste de touches qui déplacent le focus n'est sûre ; elle dit ce
+qu'elle sait et applique le réglage le plus strict (`unreadableKeySetting`, `policy.ts`), avant
+toute règle, réponse durable ou relecture. D'abord celui de ses catégories (`kind_yours_set` si
+l'une est laissée aux membres) ; puis, si l'administrateur a laissé une autre catégorie aux
+membres, la touche aussi, sous cette catégorie, la première dans l'ordre des catégories, avec une
+phrase qui dit l'élément inconnu (`key_element_unknown_yours`) ; sinon la carte fermée, même quand
+tout est ouvert, avec la phrase de sa catégorie et l'élément inconnu (`key_element_unknown`). Une
+règle « Vous laisser la main » passe toujours avant cette carte. Cela ne coûte rien au collègue IA :
+il presse ses touches une à une, chacune jugée sur l'élément qu'elle presse. « Pourquoi ? » sur la
+ligne du registre l'explique comme la porte la décide (`what-if-check.ts`).
 
 Une case à cocher, un interrupteur ou un bouton radio aussi (#826, relevé par la revue de la PR
 824) : Espace sur « Rendre public » ou « Double authentification » demande comme un clic sur eux

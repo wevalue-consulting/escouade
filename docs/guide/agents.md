@@ -2140,6 +2140,10 @@ demande comme un clic, et **Ctrl+Entrée** comme un envoi et une suppression (#8
 même quelle que soit la façon dont le collègue IA nomme la touche tenue : **Ctrl** ou **Maj** de
 gauche ou de droite, **Cmd**, **Option**, en majuscules ou en minuscules (#978). Une combinaison
 qu'Escouade ne sait pas lire, comme **Entrée** suivie d'une lettre, vous demande à chaque fois.
+Ses touches se pressent l'une après l'autre, et Escouade ne sait pas quel élément reçoit les
+suivantes : **Tab** puis **Entrée** dans un champ active l'élément suivant, peut-être un bouton
+**Supprimer**. La carte vous le dit ; et si votre administrateur vous laisse faire vous-même une
+catégorie d'actions, comme les suppressions, la touche vous revient aussi (#1006).
 
 Quand le collègue IA appuie sur une touche sans dire sur quel élément, Escouade regarde lequel a le
 focus, et la carte le nomme : le champ où le collègue IA vient de taper, ou l'élément sur lequel il
@@ -4364,4 +4368,7 @@ paraît tout de suite.
   [Mots de passe et connexions](#mots-de-passe-et-connexions)). Il ne voit pas non plus les jetons de
   vos comptes connectés.
 - Il ne contourne pas les règles fixées par votre administration : une action refusée par une règle
-  est refusée, et le registre dit quelle règle l'a bloquée.
+  est refusée, et le registre dit quelle règle l'a bloquée. Dans la conversation, l'action est
+  marquée **Bloqué**, avec la raison de la règle, qu'elle soit un changement (une commande, un
+  fichier, un champ) ou une page à ouvrir (#946). Dans une tâche qui tourne sans Escouade ouvert,
+  elle reste **Sans succès** ou **Non exécuté**, et la réponse du collègue IA dit pourquoi.

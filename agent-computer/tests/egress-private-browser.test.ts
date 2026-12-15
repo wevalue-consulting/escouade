@@ -33,6 +33,15 @@ import type { Profiles } from "../src/profiles";
  * liste (`nouveau.example.test`), comme `service-public.fr` vers `service-public.gouv.fr` : la
  * redirection est refusée. Avec les deux domaines sur la liste, elle arrive.
  *
+ * Escouade (#959) : la même redirection, vers un site d'arrivée en `https`, comme celle de Service
+ * Public. Chromium ne demande plus une page au filtre : il lui demande un tunnel (`CONNECT`) vers le
+ * site d'arrivée, et le filtre le juge par la même liste. Le site d'arrivée est un bout de tunnel qui
+ * note chaque connexion reçue, et si ce qui arrive est une poignée de main TLS. Il ne répond pas en
+ * TLS : la page ne s'affiche pas, mais le test ne lit que la décision du filtre, tunnel refusé ou
+ * ouvert. La page d'origine reste en `http` : le Chromium des profils ne se règle pas pour admettre un
+ * certificat de test, et ce que le filtre voit d'une redirection en `https` est le seul `CONNECT` vers
+ * le site d'arrivée, que la page d'origine soit chiffrée ou non.
+ *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/egress-private-browser.test.ts
  */
 const asked = process.env.OPENBOT_COMPUTER_BROWSER === "1";
@@ -72,6 +81,31 @@ const LITERAL = `http://127.0.0.1:${inside?.port ?? 0}`;
 const NEW_DOMAIN = `http://nouveau.example.test:${inside?.port ?? 0}`;
 
 /**
+ * Escouade (#959) : le site d'arrivée en `https`, au bout d'un tunnel du filtre. Il note chaque
+ * connexion (`connexion`), puis ce qui en arrive d'abord : `tls` pour une poignée de main TLS, qui ne
+ * passe que dans un tunnel `CONNECT`, `autre` sinon. Puis il raccroche.
+ */
+const tunnels: string[] = [];
+/** Escouade (#959) : chaque refus du filtre, tel qu'il le signale. */
+const refusals: { host: string; port: number; reason: string }[] = [];
+const httpsEnd = asked
+  ? Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open() {
+          tunnels.push("connexion");
+        },
+        data(socket, chunk) {
+          tunnels.push(chunk[0] === 0x16 ? "tls" : "autre");
+          socket.end();
+        },
+      },
+    })
+  : undefined;
+const NEW_DOMAIN_HTTPS = `https://nouveau.example.test:${httpsEnd?.port ?? 0}`;
+
+/**
  * La page, à une origine admise : elle charge une image et appelle `fetch` vers l'adresse privée, et
  * une image à l'adresse littérale de la boucle locale.
  */
@@ -86,6 +120,9 @@ const page = asked
         // Escouade (#768) : une redirection permanente, comme celle de `service-public.fr`.
         if (pathname === "/demenage")
           return Response.redirect(`${NEW_DOMAIN}/arrivee`, 301);
+        // Escouade (#959) : la même, vers le site d'arrivée en `https`.
+        if (pathname === "/demenage-https")
+          return Response.redirect(`${NEW_DOMAIN_HTTPS}/arrivee`, 301);
         return new Response(
           `<!doctype html><title>page</title>the page<img src="${INSIDE}/pixel.png"><img src="${LITERAL}/literal.png"><script>fetch("${INSIDE}/fetch", { mode: "no-cors" }).catch(() => {});</script>`,
           { headers: { "content-type": "text/html" } },
@@ -105,7 +142,10 @@ describe.skipIf(!asked)(
 
     beforeAll(async () => {
       root = await mkdtemp(join(tmpdir(), "openbot-egress-private-"));
-      await startEgressFilter({ env: {} });
+      await startEgressFilter({
+        env: {},
+        onRefusal: (refusal) => refusals.push(refusal),
+      });
       // Chaque nom se résout vers la boucle locale : Chromium ne joint rien au-dehors pendant le test.
       setEgressResolver(async () => ["127.0.0.1"]);
       setEgressPolicy(PUBLIC_ONLY, {
@@ -141,6 +181,7 @@ describe.skipIf(!asked)(
       await stopEgressFilter();
       inside?.stop(true);
       page?.stop(true);
+      httpsEnd?.stop(true);
       if (root) await rm(root, { recursive: true, force: true });
     }, 60_000);
 
@@ -188,6 +229,46 @@ describe.skipIf(!asked)(
         "inside",
       );
       expect(reached).toContain("/arrivee");
+    }, 60_000);
+
+    /** Escouade (#959) : ouvre l'adresse et rend l'erreur de la navigation, vide si elle a abouti. */
+    const failure = async (botId: string, url: string): Promise<string> => {
+      const tab = await profiles.page(botId);
+      const error = await tab.goto(url, { waitUntil: "load" }).then(
+        () => "",
+        (refused: Error) => refused.message,
+      );
+      // Une connexion tardive au bout du tunnel a le temps d'arriver.
+      await Bun.sleep(1_000);
+      return error;
+    };
+
+    test("en https, une redirection vers un domaine absent de la liste est refusée au CONNECT (#959)", async () => {
+      tunnels.length = 0;
+      refusals.length = 0;
+      expect(
+        await failure(OLD_DOMAIN_ONLY, `${OLD_DOMAIN}/demenage-https`),
+      ).toContain("ERR_TUNNEL_CONNECTION_FAILED");
+      expect(tunnels).toEqual([]);
+      // C'est le filtre qui a refusé ce tunnel, pour cette raison : rien d'autre ne l'a fait échouer.
+      expect(
+        refusals.find(
+          ({ host, port }) =>
+            host === "nouveau.example.test" && port === httpsEnd?.port,
+        )?.reason,
+      ).toBe(
+        `nouveau.example.test:${httpsEnd?.port} is not on this deployment's network allowlist.`,
+      );
+    }, 60_000);
+
+    test("en https, avec les deux domaines sur la liste, le filtre ouvre le tunnel vers le site d'arrivée (#959)", async () => {
+      tunnels.length = 0;
+      // La page ne s'affiche pas (le bout du tunnel ne parle pas TLS), mais le tunnel est ouvert.
+      expect(
+        await failure(BOTH_DOMAINS, `${OLD_DOMAIN}/demenage-https`),
+      ).not.toContain("ERR_TUNNEL_CONNECTION_FAILED");
+      expect(tunnels).toContain("connexion");
+      expect(tunnels).toContain("tls");
     }, 60_000);
   },
 );

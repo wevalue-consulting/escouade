@@ -251,6 +251,97 @@ test("an Audit row a control decided carries Why?, which explains it from the ro
   ).toBe(true);
 });
 
+/**
+ * Escouade (#749) : today's answer to a row refused by a check no control replays (a card that
+ * wouldn't have shown it all, a call outside the conversation…). The controls let the same call
+ * through today, and nothing has changed since.
+ */
+const askedToday = {
+  ...answers.explained.result,
+  outcome: "asks",
+  decidedBy: "safety",
+  headline: "Asks first. Safety requirements decide it.",
+  layers: answers.explained.result.layers.map((layer) =>
+    layer.id === "boundaries"
+      ? {
+          ...layer,
+          verdict: "allows",
+          summary: "No rule refuses it.",
+          decides: false,
+        }
+      : layer.id === "safety"
+        ? { ...layer, decides: true, unreached: false }
+        : layer,
+  ),
+};
+
+async function openWhy(recorded: unknown) {
+  const event = {
+    ...answers.event,
+    id: "00000000-0000-4000-8000-000000000749",
+    payload: { ...answers.event.payload, refusal: "before_approval" },
+  };
+  serve({
+    "/api/admin/audit-events": { events: [event] },
+    [`/api/admin/what-if/explain/${event.id}`]: {
+      ...answers.explained,
+      result: askedToday,
+      recorded,
+    },
+  });
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <AuditPage ask /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: "Why?" }));
+  const dialog = await view.findByRole("dialog");
+  await within(dialog).findByText("Why did this happen?");
+  await waitFor(() =>
+    expect(dialog.querySelector("[data-why-recorded]")).not.toBeNull(),
+  );
+  return dialog;
+}
+
+test("Why? on a refusal no control replays says refused, and doesn't say a setting changed", async () => {
+  const dialog = await openWhy({
+    outcome: "refused",
+    layer: null,
+    summary:
+      "Refused by the checks made before its approval card, which run again when an approval is carried out. The row doesn't say which check, nor whether an approved call had already gone through.",
+  });
+  const recorded = dialog.querySelector("[data-why-recorded]");
+  expect(recorded?.getAttribute("data-why-recorded")).toBe("refused");
+  expect(recorded?.textContent).toContain("Refused");
+  expect(recorded?.textContent).toContain(
+    "which run again when an approval is carried out.",
+  );
+  expect(recorded?.textContent).not.toContain("Every control let it through");
+  expect(dialog.querySelector("[data-why-not-replayed]")?.textContent).toBe(
+    "This refusal came from a check the controls below don't replay. Their answer today doesn't mean a setting has changed.",
+  );
+  expect(dialog.textContent).not.toContain(
+    "Today's settings decide this differently",
+  );
+});
+
+test("Why? on a refusal a control made, which today's settings would let through, still says something changed", async () => {
+  const dialog = await openWhy({
+    outcome: "refused",
+    layer: "boundaries",
+    summary: 'Refused by the boundary "No email when nobody is watching".',
+  });
+  expect(dialog.textContent).toContain(
+    "Today's settings decide this differently. Something has changed since it happened.",
+  );
+  expect(dialog.querySelector("[data-why-not-replayed]")).toBeNull();
+});
+
 test("a row no control decides has no Why?", async () => {
   serve({
     "/api/admin/audit-events": {

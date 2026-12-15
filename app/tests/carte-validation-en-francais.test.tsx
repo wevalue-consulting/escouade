@@ -271,6 +271,44 @@ const CAS: { id: string; policy: Policy; fr: string }[] = [
     },
     fr: "Une tâche lancée depuis un point de suivi demande votre validation avant chaque modification.",
   },
+  // Escouade (#1006) : une combinaison de touches dont l'élément qui reçoit les suivantes est inconnu.
+  {
+    id: "touches-element-inconnu",
+    policy: {
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason:
+        "Sending something to other people asks you every time. This key combination presses its keys one after another, and the element that receives them after the first one isn't known.",
+      reasonId: "key_element_unknown",
+    },
+    fr: "Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Cette combinaison presse ses touches l'une après l'autre, et l'élément qui reçoit les suivantes n'est pas connu.",
+  },
+  {
+    id: "touches-element-inconnu-laisse",
+    policy: {
+      behaviour: "hand_off",
+      source: "safety",
+      kind: "deleting",
+      reason:
+        "This key combination presses its keys one after another, and the element that receives them after the first one isn't known. It could be deleting something, which your admin set to be yours to do.",
+      reasonId: "key_element_unknown_yours",
+    },
+    fr: "Cette combinaison presse ses touches l'une après l'autre, et l'élément qui reçoit les suivantes n'est pas connu. Il pourrait s'agir de supprimer quelque chose, que votre administrateur vous laisse faire vous-même : c'est à vous de le faire.",
+  },
+  {
+    id: "touches-element-inconnu-envoi",
+    policy: {
+      behaviour: "hand_off",
+      source: "safety",
+      kind: "sending",
+      reason:
+        "This key combination presses its keys one after another, and the element that receives them after the first one isn't known. It could be sending something to other people, which your admin set to be yours to do.",
+      reasonId: "key_element_unknown_yours",
+    },
+    fr: "Cette combinaison presse ses touches l'une après l'autre, et l'élément qui reçoit les suivantes n'est pas connu. Il pourrait s'agir d'envoyer quelque chose à d'autres personnes, que votre administrateur vous laisse faire vous-même : c'est à vous de le faire.",
+  },
 ];
 
 function serving(requests: unknown[], conversationGrants: unknown[] = []) {

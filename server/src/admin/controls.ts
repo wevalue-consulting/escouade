@@ -448,6 +448,41 @@ function commandOf(payload: Record<string, unknown>): string | undefined {
   return typeof command === "string" && command.trim() ? command : undefined;
 }
 
+/**
+ * Escouade (#984) : la fin du retrait d'une personne par l'annuaire (SCIM), en deux moitiés qui se
+ * font l'une sans l'autre : retirer ce qu'elle avait connecté, puis arrêter ses ordinateurs.
+ *
+ * L'échec de chacune va au journal du serveur sans la requête ni ses valeurs. Un échec de la base
+ * pendant le retrait y mettait sinon la requête et l'identifiant d'un accès retiré, et pendant la
+ * recherche de ses collègues IA celui de la personne.
+ */
+export async function retirerEtArreter(
+  userId: string,
+  moities: {
+    retirer: () => Promise<unknown>;
+    arreter: () => Promise<unknown>;
+  },
+): Promise<void> {
+  await moities.retirer().catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "offboard-retire-failed",
+        userId,
+        error: reasonWithoutStatement(error),
+      }),
+    ),
+  );
+  await moities.arreter().catch((error) =>
+    console.error(
+      JSON.stringify({
+        type: "offboard-computers-failed",
+        userId,
+        error: reasonWithoutStatement(error),
+      }),
+    ),
+  );
+}
+
 export async function installEnterpriseControls(
   deps: EnterpriseDeps,
 ): Promise<EnterpriseControls> {
@@ -469,10 +504,11 @@ export async function installEnterpriseControls(
           note: snapshot
             ? "Still enforcing the last settings this server read."
             : "No settings have been read, so every capability-gated action is refused.",
-          error: String(error),
+          // Escouade (#984) : la raison, sans la requête ni ses valeurs.
+          error: reasonWithoutStatement(error),
           cause:
             error instanceof Error && error.cause
-              ? String(error.cause)
+              ? reasonWithoutStatement(error.cause)
               : undefined,
         }),
       );
@@ -721,7 +757,7 @@ export async function installEnterpriseControls(
             JSON.stringify({
               type: "inactive-computer-stop-failed",
               computer: computer.computer,
-              error: String(error),
+              error: reasonWithoutStatement(error),
             }),
           );
         }
@@ -733,26 +769,12 @@ export async function installEnterpriseControls(
     }
   };
 
-  const offboard = async (userId: string, by: string) => {
-    await deps.people?.retireOwned(userId, by).catch((error) =>
-      console.error(
-        JSON.stringify({
-          type: "offboard-retire-failed",
-          userId,
-          error: String(error),
-        }),
-      ),
-    );
-    await terminateMemberComputers(userId, { email: by }).catch((error) =>
-      console.error(
-        JSON.stringify({
-          type: "offboard-computers-failed",
-          userId,
-          error: String(error),
-        }),
-      ),
-    );
-  };
+  // `deps.people` lu au moment du retrait, pas à l'installation.
+  const offboard = (userId: string, by: string) =>
+    retirerEtArreter(userId, {
+      retirer: async () => deps.people?.retireOwned(userId, by),
+      arreter: () => terminateMemberComputers(userId, { email: by }),
+    });
 
   // Every server hears a change, including the one that made it.
   const connection = postgres(deps.databaseUrl, { max: 1 });
@@ -766,7 +788,7 @@ export async function installEnterpriseControls(
         JSON.stringify({
           type: "enterprise-listen-failed",
           note: "Changes made on another server reach this one within a minute instead of at once.",
-          error: String(error),
+          error: reasonWithoutStatement(error),
         }),
       );
     });
@@ -779,7 +801,7 @@ export async function installEnterpriseControls(
         console.error(
           JSON.stringify({
             type: "inactive-computer-sweep-failed",
-            error: String(error),
+            error: reasonWithoutStatement(error),
           }),
         ),
       );
@@ -1357,7 +1379,7 @@ export const proactiveAdmin: ProactiveAdmin = {
           JSON.stringify({
             type: "proactive-capability-read-failed",
             userId: ownerUserId,
-            error: error instanceof Error ? error.message : String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return false;
@@ -1377,7 +1399,7 @@ export const proactiveAdmin: ProactiveAdmin = {
         console.warn(
           JSON.stringify({
             type: "proactive-daily-runs-read-failed",
-            error: error instanceof Error ? error.message : String(error),
+            error: reasonWithoutStatement(error),
           }),
         );
         return 0;

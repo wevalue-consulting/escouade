@@ -30,6 +30,7 @@ import {
   appKey,
   hasAuditFilters,
   RULE_REFUSAL_EVENT_TYPES,
+  UNATTENDED_INITIATOR_KINDS,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords } from "@openbot/shared/audit-words";
 import { connectorName } from "@openbot/shared/tool-name";
@@ -317,6 +318,13 @@ const STARTERS: Record<string, string> = {
   },
 };
 
+/**
+ * Escouade (#945) : ce que la consigne appelle « Nobody watching », tiré de la liste de la vue
+ * « Sans témoin » et de la couleur de la colonne « Lancé par » (`UNATTENDED_INITIATOR_KINDS`). Écrite
+ * à la main, la phrase oubliait la consultation entre collègues IA.
+ */
+const NOBODY_WATCHING = `"Nobody watching" is ${UNATTENDED_INITIATOR_KINDS.slice(0, -1).join(", ")} and ${UNATTENDED_INITIATOR_KINDS.at(-1)}.`;
+
 const INTENT_MEANINGS: Record<AuditIntent, string> = {
   activate: "pressing a button or link, or a key that submits (Enter, Space)",
   type: "typing into a field, or any other keypress",
@@ -447,9 +455,7 @@ export function askPrompt(
     "- person: one person's id, from PEOPLE: the rows that ran on their accounts and authority.",
     `- initiatorKinds: what started the run. ${Object.entries(INITIATORS)
       .map(([kind, meaning]) => `"${kind}" is ${meaning}`)
-      .join(
-        "; ",
-      )}. "Nobody watching" is routine, handoff, responsibility and memory.`,
+      .join("; ")}. ${NOBODY_WATCHING}`,
     "- apps: app keys, from APPS. App calls only.",
     "- tools: tool names, from TOOLS. App calls only. Prefer apps and effect unless the question names one action.",
     '- effect: "read" for app calls that only read, "write" for app calls that change something (send, create, update, delete, post). App calls only.',

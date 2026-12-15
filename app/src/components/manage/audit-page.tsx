@@ -34,6 +34,7 @@ import {
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTIONS_VIEW,
   DID_NOT_HAPPEN_VIEW,
+  NOBODY_WATCHING_VIEW,
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
   REFUSED_VIEW,
@@ -81,7 +82,8 @@ const FILTERS = [
   {
     label: t("Sans témoin", "Nobody watching"),
     icon: IconEyeOff,
-    search: "?initiatorKind=routine,handoff,responsibility,memory",
+    // Escouade (#945) : la consultation entre collègues IA en est, comme le dit sa couleur.
+    search: NOBODY_WATCHING_VIEW,
   },
 ] as const;
 

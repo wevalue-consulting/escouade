@@ -70,7 +70,9 @@ import {
   type ComputerTransportOptions,
   ComputerUnavailableError,
   createComputerTransport,
+  NavigationRefusedError,
   StaleSnapshotError,
+  WorkspaceRefusedError,
 } from "./client";
 import {
   type ComputerKey,
@@ -154,6 +156,34 @@ export class ActionRefusedError extends Error {
     this.name = "ActionRefusedError";
     this.rule = rule;
   }
+}
+
+/**
+ * Escouade (#946) : un refus de l'ordinateur, tel qu'une route le rend, en 403 : une règle d'action
+ * (`ActionRefusedError`, avec la règle qui l'a fait, `null` quand aucune n'autorise), la politique
+ * réseau d'une navigation (`NavigationRefusedError`) ou la limite de l'espace de travail
+ * (`WorkspaceRefusedError`). Rien n'a été fait : c'est la règle qui travaille, pas une panne.
+ * `undefined` pour toute autre erreur.
+ *
+ * Une seule forme pour les routes directes de l'ordinateur (`computer/routes.ts`) et pour la route
+ * des validations (`/api/approvals/computer/:botId`, `approvals/routes.ts`), que prend tout
+ * changement dans une conversation. Celle-ci laissait ces refus à son `onError`, qui en faisait une
+ * panne (500 `request.failed`) : la conversation dessinait « Sans succès » ou « Non exécuté » au
+ * lieu de « Bloqué » (`failedComputerCall`, `app/src/lib/computers/call.ts`, lit un refus à 403).
+ * Un refus de la porte des validations (`ApprovalRefusedError`) n'en est pas : la route des
+ * validations le garde en 400, et l'application le reconnaît à sa phrase (#722).
+ */
+export function computerRefusal(
+  error: unknown,
+): { error: string; rule?: string | null } | undefined {
+  if (error instanceof ActionRefusedError)
+    return { error: error.message, rule: error.rule };
+  if (
+    error instanceof NavigationRefusedError ||
+    error instanceof WorkspaceRefusedError
+  )
+    return { error: error.message };
+  return undefined;
 }
 
 /** Who is asking. The gateway records this; it does not decide it. */

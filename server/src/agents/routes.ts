@@ -542,6 +542,16 @@ export function createAgentRoutes(
       typeof agent.endpoint === "string" &&
       managedRun !== undefined &&
       isManagedEndpoint(agent.endpoint, managedRun.endpoints),
+    /*
+     * Escouade (#1487) : ses outils s'appellent dans ce serveur, par le moteur natif. Un collègue IA
+     * sans adresse (`built_in`) tourne ici (`buildAgents`) : ses outils accordés s'exécutent sur
+     * place (`grantedTools`, `executeNativeApprovalTool`) et ne passent jamais par
+     * `/api/agent-tools/call`. Il n'a donc besoin ni d'un jeton de rappel à lui ni
+     * d'`AGENT_TOOL_TOKEN`. Tout collègue IA à une adresse rappelle ce serveur, même celui que ce
+     * déploiement fait tourner (`builtIn`, `keyFromOpenBot`), et il lui faut l'un des deux. La page
+     * d'un outil disait « chaque appel est refusé » d'un collègue IA d'ici dont les appels passaient.
+     */
+    outilsDansLeServeur: agent.endpoint === null,
   });
   /**
    * The dtos, each with whether its computer of its own is in effect now.
