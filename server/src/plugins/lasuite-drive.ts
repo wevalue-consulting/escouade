@@ -30,11 +30,15 @@ import {
   droitsIllisibles,
 } from "../documents/droits-source";
 import {
+  claimsToBeOfficeText,
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
+  TEXT_START_PROPERTIES,
+  textStartArgument,
+  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -72,7 +76,6 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
-import type { AccountOfAnswer } from "./transport";
 import {
   MAX_START_LINE,
   readLines,
@@ -82,6 +85,7 @@ import {
   textFileUnderExcelType,
   textLinesNote,
 } from "./text-lines";
+import type { AccountOfAnswer } from "./transport";
 
 /**
  * Escouade (#76) : Fichiers (Drive, La Suite numérique) par son API externe, le serveur d'outils du
@@ -209,7 +213,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell. Pour un long document ou une longue présentation, elle donne le caractère où reprendre, avec startCharacter.",
     inputSchema: {
       type: "object",
       properties: {
@@ -220,6 +224,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+        ...TEXT_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -1295,6 +1300,11 @@ async function appeler(
       ? ({ ok: true, start: undefined } as const)
       : sheetStartArgument(args);
     if (!asked.ok) return { ...failure(asked.message), identifiers };
+    // Escouade (#1547) : le caractère de départ d'un document, revérifié avant toute requête.
+    const askedText = copier
+      ? ({ ok: true, start: undefined } as const)
+      : textStartArgument(args);
+    if (!askedText.ok) return { ...failure(askedText.message), identifiers };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
     if (!read.ok) return { ...failure(read.message), identifiers };
     const item = (read.body ?? {}) as {
@@ -1385,6 +1395,13 @@ async function appeler(
         !(office && claimsToBeSpreadsheet(mimeType, name))
       )
         return { ...sheetStartRefusal(inline), identifiers };
+      // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document
+      // ni présentation (texte, PDF, classeur).
+      if (
+        askedText.start !== undefined &&
+        !(office && claimsToBeOfficeText(mimeType, name))
+      )
+        return { ...textStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1530,6 +1547,8 @@ async function appeler(
           reader: connection.actorId ?? "",
           source: "Fichiers",
           start: asked.start,
+          startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(mimeType, name),
         })),
         identifiers,
       };

@@ -522,7 +522,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     // Escouade (#658) : la note d'un document, comme celle d'un classeur, est hors de l'enveloppe.
     expect(result.text).not.toContain("[Document coupé");
     expect(result.note).toMatch(
-      /^\[Document coupé : limite de 19000 caractères atteinte vers \d+ % du document\. La suite n'a pas été lue, ni les commentaires, modifications suivies et notes qui suivent le texte\.\]$/,
+      /^\[Document coupé : limite de 19000 caractères par appel atteinte\. Lu dans cet appel : les caractères 1 à \d+ de son texte, qui en compte \d+\. La suite n'a pas été lue dans cet appel\. Pour lire la suite : startCharacter \d+\.\]$/,
     );
   });
 

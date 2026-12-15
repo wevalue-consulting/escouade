@@ -19,11 +19,15 @@ import {
   currentApprovalContext,
 } from "../approvals/types";
 import {
+  claimsToBeOfficeText,
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
+  TEXT_START_PROPERTIES,
+  textStartArgument,
+  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -309,7 +313,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -317,6 +321,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         itemId: { type: "string", description: "The file's itemId." },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+        ...TEXT_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -1763,6 +1768,12 @@ async function appeler(
         ? sheetStartArgument(args)
         : ({ ok: true, start: undefined } as const);
     if (!asked.ok) return { ...failure(asked.message), identifiers };
+    // Escouade (#1547) : le caractère de départ d'un document, revérifié avant toute requête.
+    const askedText =
+      toolName === "read_file"
+        ? textStartArgument(args)
+        : ({ ok: true, start: undefined } as const);
+    if (!askedText.ok) return { ...failure(askedText.message), identifiers };
     const metadata = await graph(
       connection,
       "GET",
@@ -1837,6 +1848,13 @@ async function appeler(
       !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
     )
       return { ...sheetStartRefusal(inline), identifiers };
+    // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document ni
+    // présentation (texte, PDF, classeur).
+    if (
+      askedText.start !== undefined &&
+      !(office && claimsToBeOfficeText(file.file.mimeType, name))
+    )
+      return { ...textStartRefusal(inline), identifiers };
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -1975,6 +1993,8 @@ async function appeler(
           reader: pdfReader(connection) ?? "",
           source: "Microsoft 365",
           start: asked.start,
+          startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(file.file.mimeType, name),
         })),
         identifiers,
       };

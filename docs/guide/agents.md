@@ -1644,7 +1644,7 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | environ 20 000 caractères par lecture, avec reprise à la ligne suivante |
 | Un document lu dans Docs de La Suite | environ 20 000 caractères. Une transcription Visio ou Transcripts se lit en plusieurs fois, sans répéter ni sauter de passage |
-| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères par lecture. Un document ou une présentation se lit en plusieurs fois, jusqu'à 120 000 caractères, sans répéter ni sauter de texte ; un classeur aussi, sans plafond |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'où il est allé : jusqu'à quelle page d'un PDF, jusqu'à quelle partie d'un
@@ -1656,11 +1656,14 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
-- **Un long document Word rangé dans OneDrive, SharePoint, Fichiers ou Google Drive**, au-delà
-  d'environ 19 000 caractères : téléchargez-le, puis joignez-le à la conversation, où il est lu
-  jusqu'à 120 000 caractères. Plus long encore, faites la synthèse en plusieurs fois : copiez
-  quelques parties, avec leurs titres, dans un document Word à part, et joignez-le. Les parties
-  citées gardent leur titre.
+- **Un long document Word ou OpenDocument, ou une longue présentation, rangés dans OneDrive,
+  SharePoint, Fichiers ou Google Drive** se lisent en plusieurs fois (#1547), comme s'ils étaient
+  joints : chaque lecture s'arrête vers 19 000 caractères, de préférence à une fin de ligne, et le
+  collègue IA sait d'où reprendre. Il relit le fichier à partir de là, sans répéter ni sauter de
+  texte, jusqu'à 120 000 caractères, la limite d'une pièce jointe (une trentaine de pages pleines).
+  Demandez-lui de lire le document en entier avant d'en faire la synthèse. Plus long encore, faites
+  la synthèse en plusieurs fois : copiez quelques parties, avec leurs titres, dans un document Word
+  à part, et joignez-le. Les parties citées gardent leur titre.
 - **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
   du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
   version d'origine : le document Word ou OpenDocument lui-même, ou un PDF exporté depuis son
@@ -3381,7 +3384,8 @@ compte connecté est bien le vôtre.
   à la ligne suivante après environ 20 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et
   environ 19 000 caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
-  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation PowerPoint
+  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658), un long document ou une
+  longue présentation aussi, jusqu'à 120 000 caractères (#1547). Une présentation PowerPoint
   ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
   lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
@@ -3615,7 +3619,8 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
   présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
-  notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
+  notes de l'orateur (#1407). Un long document ou une longue présentation se lit en plusieurs fois,
+  jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1547). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
 - **Longues listes** (#1567) : une recherche de fichiers ou de courriels, et la liste de vos
   derniers courriels, se lisent par pages de 25. Quand Microsoft 365 en trouve davantage, le
   collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans conclure qu'un

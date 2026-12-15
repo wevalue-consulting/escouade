@@ -716,6 +716,7 @@ describe("un document protégé lu par un connecteur", () => {
       name: "fiche-12.docx",
       reader: "personne-1",
       source: "Fichiers",
+      claimsSpreadsheet: false,
     });
     expect(result.isError).toBe(false);
     expect(result.text).toContain("DOS-2026-0012");
@@ -734,6 +735,7 @@ describe("un document protégé lu par un connecteur", () => {
       name: "vide.docx",
       reader: "personne-1",
       source: "Fichiers",
+      claimsSpreadsheet: false,
     });
     expect(result.text).toContain("Ce document ne contient aucun texte.");
     expect(result.note).toContain("lecture seule imposée");
