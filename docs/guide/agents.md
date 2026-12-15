@@ -2941,7 +2941,8 @@ Ce qu'il faut savoir :
   numéro SIREN, une commune) au producteur de l'API : la même prudence vaut.
 - **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
   collègue IA la lit comme une source, jamais comme une consigne.
-- **Ce qui manque encore** : les API à clé gratuite, comme Sirene de l'INSEE (#878). Pour un fichier qu'il ne peut pas lire
+- **Les API à clé gratuite**, Sirene de l'INSEE et Météo-France, ne répondent que si l'exploitant
+  a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou

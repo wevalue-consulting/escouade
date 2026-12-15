@@ -23,6 +23,12 @@
  * vérifiée où il se connecte (le nom ne sert qu'au certificat), sans suivre de redirection, sous un
  * chemin qui ne sort pas de l'API, et sous la limite publiée de l'API.
  *
+ * Puis les API à clé gratuite (#878, spec 29 question 7) : une variable par API, fermée quand elle
+ * manque ou n'a que des espaces ; la clé jointe dans l'en-tête de l'API, seulement vers l'origine
+ * écrite pour elle ; l'adresse d'une API de Météo-France lue seulement dans la description de son
+ * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
+ * qui reprendrait la clé la rend masquée.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -45,6 +51,7 @@ const LIGNES = "server/tests/donnees-ouvertes-serveur-mcp.integration.test.ts";
 const RECHERCHE = "server/tests/web-research-closed.test.ts";
 const APPLICATION = "server/tests/donnees-ouvertes.test.ts";
 const API = "server/tests/donnees-ouvertes-api.test.ts";
+const CLES = "server/tests/donnees-ouvertes-cles.test.ts";
 const PARTIE_STRUCTUREE = "shared/sources-lues.test.ts";
 const ECRAN = "app/tests/lu-a-la-source.test.tsx";
 
@@ -53,6 +60,7 @@ const CATALOGUE = "server/src/plugins/catalogue.ts";
 const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
 const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
 const SORTIE_API = "server/src/plugins/donnees-ouvertes-api.ts";
+const SORTIE_CLES = "server/src/plugins/donnees-ouvertes-cles.ts";
 const SOURCES_LUES = "shared/sources-lues.ts";
 const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
 
@@ -353,7 +361,55 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: '  if (a.access_type !== "open") {\n',
     to: '  if (a.access_type === "restricted") {\n',
-    suites: [API],
+    suites: [API, CLES],
+  },
+  {
+    name: "la clé part vers un autre hôte que celui écrit pour elle",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "    adresse.origin === api.origine &&\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une variable faite d'espaces ouvre l'API",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "  const cle = environnement[api.variable]?.trim();\n",
+    to: "  const cle = environnement[api.variable];\n",
+    suites: [CLES],
+  },
+  {
+    name: "la clé n'est pas jointe à l'appel",
+    group: "cles",
+    file: SORTIE_API,
+    from: "      headers: { ...cle?.entetes, accept, host: adresse.host },\n",
+    to: "      headers: { accept, host: adresse.host },\n",
+    suites: [CLES],
+  },
+  {
+    name: "la description de Météo-France se lit à toute adresse",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "  return api.portail.documentation.test(brute) ? new URL(brute) : null;\n",
+    to: "  return new URL(brute);\n",
+    suites: [CLES],
+  },
+  {
+    name: "l'adresse lue dans la description de Météo-France n'est pas tenue sous l'origine de la clé",
+    group: "cles",
+    file: OUTILS,
+    from: "    if (spec && lue.ok && sousLaCle(cle, lue.adresse))\n",
+    to: "    if (spec && lue.ok)\n",
+    suites: [CLES],
+  },
+  {
+    name: "une réponse qui reprend la clé la rend au modèle",
+    group: "cles",
+    file: OUTILS,
+    from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
+    to: "  const texte = brut;\n",
+    suites: [CLES],
   },
 ];
 
