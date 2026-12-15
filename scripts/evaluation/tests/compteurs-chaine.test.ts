@@ -596,6 +596,11 @@ test("les appels annexes sans jetons se comptent à part, sûrs ou incertains, s
   await registre("channel.routed", routage("one-candidate"));
   await registre("channel.routed", routage("unreachable"));
   await registre("channel.routed", { chosen: "privé-collègue" });
+  // Une ligne sans viaMention ni viaNameMatch ne prouve pas qu'aucun collègue n'était nommé.
+  await registre("channel.routed", {
+    chosen: "privé-collègue",
+    undecided: null,
+  });
   // Choix des outils, passe un.
   for (const reason of [
     "selected",
@@ -616,6 +621,11 @@ test("les appels annexes sans jetons se comptent à part, sûrs ou incertains, s
   await registre("approval.evaluated", decision({ failedClosed: true }));
   await registre("approval.evaluated", decision());
   await registre("approval.evaluated", { decidedBy: "policy" });
+  // Une relecture qui n'est pas un objet ne dit pas si le modèle a répondu.
+  await registre("approval.evaluated", {
+    ...decision(),
+    outcome: { ...decision().outcome, review: "privé-relecture" },
+  });
   // Ni un tiers, ni avant ou après la période, ni un autre événement.
   await registre("channel.routed", routage(null), debut, "tiers");
   await registre(
@@ -628,9 +638,9 @@ test("les appels annexes sans jetons se comptent à part, sûrs ou incertains, s
 
   const r = await compteurs(sql, passage);
   expect(r.appels_annexes_sans_jetons).toEqual({
-    routage: { surs: 4, incertains: 2 },
+    routage: { surs: 4, incertains: 3 },
     choix_des_outils: { surs: 2, incertains: 1 },
-    relecture_automatique: { surs: 1, incertains: 2 },
+    relecture_automatique: { surs: 1, incertains: 3 },
   });
   expect(r.executions).toBe(1);
   expect(r.lignes).toBe(1);
@@ -672,6 +682,8 @@ test("sur une instance à administrateur unique, le routage inscrit sans personn
   await registre("channel.routed", routage(null), debut, null);
   await registre("channel.routed", routage("unreachable"), debut, null);
   await registre("channel.routed", routage(null), fin, null);
+  // Le routage d'une autre personne nommée, dans la période, n'est pas le sien.
+  await registre("channel.routed", routage(null), debut, "tiers");
   // Les autres appels annexes portent toujours la personne : une ligne sans elle n'est à personne.
   await registre("mcp.tools_discovered", { reason: "selected" }, debut, null);
   await registre("approval.evaluated", decision({}), debut, null);
