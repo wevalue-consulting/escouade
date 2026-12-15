@@ -268,6 +268,11 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__lasuite-docs__list_recent_documents", "Voir les documents récents"],
   ["mcp__lasuite-docs__read_document", "Lire un document"],
   ["mcp__lasuite-docs__list_child_documents", "Voir les sous-pages"],
+  // #1461 : les lectures de Fichiers (La Suite), comme celles de Docs.
+  ["mcp__lasuite-drive__search_files", "Rechercher des fichiers"],
+  ["mcp__lasuite-drive__list_files", "Voir vos fichiers"],
+  ["mcp__lasuite-drive__list_folder", "Voir le contenu d'un dossier"],
+  ["mcp__lasuite-drive__read_file", "Lire un fichier"],
   ["mcp__microsoft-365__list_events", "Lecture de votre agenda"],
   ["mcp__messagerie__list_folders", "Voir les dossiers"],
   ["mcp__messagerie__search_mail", "Rechercher des courriels"],

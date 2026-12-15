@@ -152,6 +152,16 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
     ],
     ["lasuite-docs", "read_document", "Lire un document", "Docs"],
     ["lasuite-docs", "list_child_documents", "Voir les sous-pages", "Docs"],
+    // #1461 : les lectures de Fichiers.
+    ["lasuite-drive", "search_files", "Rechercher des fichiers", "Fichiers"],
+    ["lasuite-drive", "list_files", "Voir vos fichiers", "Fichiers"],
+    [
+      "lasuite-drive",
+      "list_folder",
+      "Voir le contenu d'un dossier",
+      "Fichiers",
+    ],
+    ["lasuite-drive", "read_file", "Lire un fichier", "Fichiers"],
     ["messagerie", "list_folders", "Voir les dossiers", "Messagerie"],
     ["messagerie", "search_mail", "Rechercher des courriels", "Messagerie"],
     ["messagerie", "read_mail", "Lire un courriel", "Messagerie"],
@@ -175,9 +185,20 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       label: "Read document",
       detail: "Docs",
     });
+    // #1461 : en anglais, Fichiers garde aussi son libellé.
+    expect(readToolName("mcp__lasuite-drive__read_file")).toEqual({
+      label: "Read file",
+      detail: "Fichiers",
+    });
     for (const name of [
       "mcp__autre__read_document",
       "mcp__autre__read_attachment",
+      // #1461 : les outils homonymes de Fichiers, chez d'autres applications.
+      "mcp__google-drive__search_files",
+      "mcp__google-drive__read_file",
+      "mcp__microsoft-365__read_file",
+      "mcp__autre__list_folder",
+      "mcp__autre__list_files",
     ]) {
       expect(readToolName(name, false, "fr")).toEqual(readToolName(name));
     }
