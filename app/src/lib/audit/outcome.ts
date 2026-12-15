@@ -1,6 +1,7 @@
 import {
   auditEventVariant,
   rowIsAuditVariant,
+  UNATTENDED_INITIATOR_KINDS,
 } from "@openbot/shared/audit-filters";
 
 /**
@@ -310,3 +311,11 @@ export const REFUSED_VIEW = eventTypeFilter(REFUSED_EVENT_TYPES);
 export const COMPUTER_ACTIONS_VIEW = eventTypeFilter(
   COMPUTER_ACTION_EVENT_TYPES,
 );
+
+/**
+ * Escouade (#945) : la requête de la vue « Sans témoin », bâtie sur la liste que lisent aussi la
+ * couleur de la colonne « Lancé par » et la consigne d'une question au registre
+ * (`UNATTENDED_INITIATOR_KINDS`). Écrite à la main, elle oubliait la consultation entre collègues
+ * IA, que la couleur comptait déjà.
+ */
+export const NOBODY_WATCHING_VIEW: `?initiatorKind=${string}` = `?initiatorKind=${UNATTENDED_INITIATOR_KINDS.join(",")}`;

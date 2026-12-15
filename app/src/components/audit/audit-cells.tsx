@@ -2,6 +2,7 @@ import {
   CUT_ON_CARD,
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
+import { startedUnattended } from "@openbot/shared/audit-filters";
 import {
   type ConnectPrompt,
   readConnectPrompt,
@@ -1145,14 +1146,12 @@ export function StartedByCell({
   event: AuditEvent;
   nameFor: NameFor;
 }) {
-  // Anything that ran with nobody watching is the colour of a warning; a person or the deployment is not.
-  const unattended =
-    event.initiatorKind === "routine" ||
-    event.initiatorKind === "handoff" ||
-    event.initiatorKind === "responsibility" ||
-    event.initiatorKind === "memory" ||
-    // Escouade (#82) : un spécialiste consulté travaille sans personne qui le regarde, comme un relais.
-    event.initiatorKind === "consultation";
+  /*
+   * Anything that ran with nobody watching is the colour of a warning; a person or the deployment is
+   * not. Escouade (#945) : la liste est celle de la vue « Sans témoin » et de la consigne d'une
+   * question au registre, consultation entre collègues IA comprise.
+   */
+  const unattended = startedUnattended(event.initiatorKind);
   return (
     <span
       className={
