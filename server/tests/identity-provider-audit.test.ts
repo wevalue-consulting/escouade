@@ -143,6 +143,49 @@ describe("the trail says how an identity provider came to exist", () => {
     expect(rows).toEqual([]);
   });
 
+  /*
+   * Escouade (#909) : retirer un fournisseur est un geste d'arrêt. Par le point d'entrée de la
+   * bibliothèque comme par l'écran des administrateurs, il tient quand le registre refuse sa ligne :
+   * la réponse est celle de la bibliothèque, et la ligne manquée part au journal du serveur.
+   */
+  test("Escouade (#909) : a removal through the library's own endpoint stands when the trail refuses its row", async () => {
+    const hono = createApp(
+      loadConfig(testEnvironment()),
+      {
+        handler: async (request: Request) => {
+          await request.json().catch(() => null);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+        api: { getSession: async () => ({ user: ADMIN }) },
+      } as never,
+      { rolesForUser: async () => ["admin"] },
+      ...(Array.from({ length: 9 }) as never[]),
+      {
+        insert: async () => {
+          throw new Error("the audit trail is unavailable");
+        },
+      } as never,
+    );
+    const logged: string[] = [];
+    const before = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
+    let response: Response;
+    try {
+      response = await hono.request("/api/auth/sso/delete-provider", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providerId: "acme" }),
+      });
+    } finally {
+      console.error = before;
+    }
+    expect(response.status).toBe(200);
+    expect(logged.join("\n")).toContain("admin-audit-write-failed");
+    expect(logged.join("\n")).toContain("identity_provider.removed");
+  });
+
   test("writes nothing when a non-administrator is refused", async () => {
     const { rows, hono } = app("user");
     const response = await hono.request("/api/auth/sso/register", {

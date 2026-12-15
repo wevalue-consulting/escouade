@@ -235,6 +235,30 @@ describe("une invitation Microsoft 365 est soumise à la personne à chaque fois
     );
   });
 
+  /*
+   * Escouade (#1006, revue de la PR 988) : par défaut, la catégorie fermée des envois décide avant
+   * la règle d'invitation, et une autorisation n'y arrive jamais. Les envois ouverts, la règle
+   * d'invitation décide seule : une autorisation enregistrée, de l'équipe, de la personne ou de la
+   * conversation, ne passe pas avant elle.
+   */
+  test("malgré un administrateur qui a ouvert les envois et une autorisation enregistrée", async () => {
+    const candidate = invitation();
+    for (const saved of [
+      { personal: [rule("allow")] },
+      { personal: [rule("allow", { toolRef: "*", kind: null })] },
+      { team: [teamRule("allow")] },
+      { conversation: [grant(candidate)] },
+    ])
+      expectAskedEveryTime(
+        await decideAction({
+          ...open,
+          ...saved,
+          actionKinds: { sending: "open" },
+          candidate,
+        }),
+      );
+  });
+
   test("seule une décision plus stricte l'emporte : laisser l'action à la personne", async () => {
     const byRule = await decideAction({
       ...open,

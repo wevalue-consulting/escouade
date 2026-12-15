@@ -169,6 +169,34 @@ export function rowIsAuditVariant(
   });
 }
 
+/**
+ * Escouade (#945) : ce qui lance un tour que personne ne suit, dans l'ordre du menu « Lancé par ».
+ * Une seule liste pour trois lecteurs, qui ne doivent pas se contredire : la vue « Sans témoin » de
+ * la page du registre (`app/src/lib/audit/outcome.ts`), la couleur d'avertissement de sa colonne
+ * « Lancé par » (`StartedByCell`), et la consigne d'une question au registre
+ * (`server/src/audit-ask.ts`).
+ *
+ * La consultation entre collègues IA en est, comme le relais (arbitrage du pilote, #945). Son tour
+ * tourne comme ce qui a lancé la demande (`server/src/agents/run-mode.ts`), une personne dans sa
+ * conversation ou une tâche programmée sans elle, et la ligne du registre ne garde pas cette origine
+ * (`initiatorColumns`, `server/src/audit.ts`) : on ne peut pas les séparer, et le registre que lit le
+ * RSSI prend le cas prudent.
+ */
+export const UNATTENDED_INITIATOR_KINDS = [
+  "routine",
+  "handoff",
+  "consultation",
+  "responsibility",
+  "memory",
+] as const;
+
+/** Whether a row's `initiatorKind` is one nobody watches ({@link UNATTENDED_INITIATOR_KINDS}). */
+export function startedUnattended(initiatorKind: string | undefined): boolean {
+  return (UNATTENDED_INITIATOR_KINDS as readonly string[]).includes(
+    initiatorKind ?? "",
+  );
+}
+
 export type AuditFilters = {
   /** Event types, any of them. */
   eventType?: string[];

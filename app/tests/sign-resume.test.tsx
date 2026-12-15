@@ -279,6 +279,175 @@ test("le champ d'adresse du compte professionnel est nommé par son étiquette, 
 });
 
 /*
+ * Escouade (#943) : le bouton du compte professionnel reste actif, champ vide compris. Grisé, il ne
+ * disait pas pourquoi, un lecteur d'écran pouvait le sauter, et personne ne lisait d'erreur. L'envoi
+ * d'un champ vide est refusé, et l'erreur se dit sous le champ : visible, liée au champ, et entendue.
+ */
+const EMPTY_ERROR = "Error: enter your work email.";
+const INCOMPLETE_ERROR =
+  "Error: this isn't an email address. Write it in full, for example you@company.com.";
+
+async function companyAccountForm() {
+  const calls: string[] = [];
+  domainSignInSpy = async (email) => {
+    calls.push(email);
+  };
+  const { view, user } = renderSignScreen({
+    providers: [],
+    sso: true,
+    ssoRequired: false,
+  });
+  const field = (await view.findByRole("textbox", {
+    name: "Work email",
+  })) as HTMLInputElement;
+  const button = view.getByRole("button", {
+    name: "Continue with your company account",
+  }) as HTMLButtonElement;
+  /** Ce que dit la région polie du formulaire, ou null si elle manque. */
+  const live = () =>
+    view.container.querySelector('form [aria-live="polite"]')?.textContent ??
+    null;
+  /** La phrase que le champ cite par `aria-describedby`, ou null s'il n'en cite aucune. */
+  const describedBy = () => {
+    const ids = field.getAttribute("aria-describedby");
+    if (!ids) return null;
+    return ids
+      .split(/\s+/)
+      .map((id) => field.ownerDocument.getElementById(id)?.textContent ?? "")
+      .join(" ");
+  };
+  return { view, user, field, button, live, calls, describedBy };
+}
+
+/** Le temps de laisser passer une annonce qui viendrait, pour vérifier qu'elle ne vient pas. */
+const AFTER_ANNOUNCEMENT_MS = 700;
+
+test("#943 : le bouton du compte professionnel reste actif sur un champ vide, et l'envoi dit l'erreur sous le champ", async () => {
+  const { view, user, field, button, live, calls, describedBy } =
+    await companyAccountForm();
+
+  // Avant tout envoi : un bouton actif, aucune erreur, et `aria-invalid="false"` écrit.
+  expect(button.disabled).toBe(false);
+  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(describedBy()).toBeNull();
+  expect(view.queryByText(EMPTY_ERROR)).toBeNull();
+
+  await user.click(button);
+
+  // Rien ne part vers le fournisseur.
+  await new Promise((resolve) => setTimeout(resolve, AFTER_ANNOUNCEMENT_MS));
+  expect(calls).toEqual([]);
+
+  // L'erreur est lisible, sous le champ, et le champ la cite tant qu'elle est là.
+  const error = view.getByText(EMPTY_ERROR);
+  expect(error.className).not.toMatch(/\bsr-only\b/);
+  expect(error.hidden).toBe(false);
+  expect(
+    field.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    error.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(describedBy()).toBe(EMPTY_ERROR);
+  expect(
+    view.getByRole("textbox", { name: "Work email", description: EMPTY_ERROR }),
+  ).toBe(field);
+
+  // Entendue : le focus revient au champ, qui lit son nom, « invalide » et la phrase. La région
+  // polie se tait, pour ne pas la dire deux fois.
+  expect(field.ownerDocument.activeElement).toBe(field);
+  expect(live()).toBe("");
+
+  // La bonne adresse efface l'erreur, et l'envoi part.
+  await user.type(field, "agent@administration.test");
+  expect(view.queryByText(EMPTY_ERROR)).toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(describedBy()).toBeNull();
+  await user.click(button);
+  await waitFor(() => expect(calls).toEqual(["agent@administration.test"]));
+});
+
+test("#943 : envoyé par Entrée depuis le champ vide, l'erreur passe par la région polie, à chaque essai", async () => {
+  const { view, user, field, live, calls, describedBy } =
+    await companyAccountForm();
+
+  await user.click(field);
+  await user.keyboard("{Enter}");
+
+  // Le focus était déjà au champ, il ne relit rien : la phrase passe par la région polie.
+  expect(field.ownerDocument.activeElement).toBe(field);
+  expect(view.getByText(EMPTY_ERROR)).not.toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(describedBy()).toBe(EMPTY_ERROR);
+  await waitFor(() => expect(live()).toBe(EMPTY_ERROR), {
+    timeout: 2000,
+  });
+
+  // Un deuxième essai se fait entendre aussi : la région se vide, puis se remplit de nouveau.
+  await user.keyboard("{Enter}");
+  expect(live()).toBe("");
+  await waitFor(() => expect(live()).toBe(EMPTY_ERROR), {
+    timeout: 2000,
+  });
+  expect(calls).toEqual([]);
+
+  // Le champ réglé, la région se vide : on ne retrouve pas l'erreur en relisant la page.
+  await user.type(field, "a");
+  expect(live()).toBe("");
+  expect(view.queryByText(EMPTY_ERROR)).toBeNull();
+});
+
+test("#943 : une adresse mal formée est refusée avec sa phrase, qui reste tant que l'adresse l'est", async () => {
+  const { view, user, field, button, calls, describedBy } =
+    await companyAccountForm();
+
+  await user.type(field, "agent");
+  // Pas d'erreur pendant la frappe, avant tout envoi.
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  await user.click(button);
+  expect(view.getByText(INCOMPLETE_ERROR)).not.toBeNull();
+  expect(describedBy()).toBe(INCOMPLETE_ERROR);
+  expect(field.ownerDocument.activeElement).toBe(field);
+
+  // Toujours mal formée : la phrase reste.
+  await user.type(field, "@");
+  expect(view.getByText(INCOMPLETE_ERROR)).not.toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+
+  // Bien formée : elle part à la frappe qui la règle.
+  await user.type(field, "administration.test");
+  expect(view.queryByText(INCOMPLETE_ERROR)).toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(calls).toEqual([]);
+});
+
+test("#943 : l'erreur d'un champ vide part dès la première lettre, sans accuser la saisie", async () => {
+  const { view, user, field, button } = await companyAccountForm();
+
+  await user.click(button);
+  expect(view.getByText(EMPTY_ERROR)).not.toBeNull();
+
+  // Le champ n'est plus vide : le problème nommé est réglé. L'adresse, encore mal formée, sera jugée
+  // au prochain envoi, pas pendant la frappe.
+  await user.type(field, "a");
+  expect(view.queryByText(EMPTY_ERROR)).toBeNull();
+  expect(view.queryByText(INCOMPLETE_ERROR)).toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+});
+
+test("#943 : 12 px au-dessus du bouton, plus que les 8 px entre l'étiquette et le champ", async () => {
+  const { field, button } = await companyAccountForm();
+  // Le rythme de `openbot-screen-layout` : 12 px (`mt-3`) avant le bouton, l'étiquette au champ
+  // restant à 8 px (`gap-2` de `Field`).
+  expect(button.className.split(/\s+/)).toContain("mt-3");
+  expect(button.className).not.toMatch(/\bmt-2\b/);
+  const group = field.closest('[data-slot="field"]');
+  expect(group?.className.split(/\s+/)).toContain("gap-2");
+});
+
+/*
  * THE RETURN LEG HAS TO ACTUALLY ARRIVE.
  *
  * The verifier is an API path, not a route in this app's tree. A redirect the router is left to

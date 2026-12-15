@@ -7,6 +7,20 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import {
+  creneauLigne,
+  FENETRE_A_L_ENVERS,
+  FENETRE_ILLISIBLE,
+  fenetreTropLongue,
+  OUTLOOK_AGENDA_ILLISIBLE,
+  OUTLOOK_AUCUN_CRENEAU,
+  OUTLOOK_DUREE_INVALIDE,
+  OUTLOOK_DUREE_TROP_LONGUE,
+  OUTLOOK_INCERTAIN,
+  OUTLOOK_TROP_D_EVENEMENTS,
+  outlookInconnus,
+  outlookSansDisponibilites,
+} from "@openbot/shared/agenda-creneaux";
 import { brouillonOutlookEnregistre } from "@openbot/shared/microsoft-brouillon";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
@@ -19,11 +33,15 @@ import {
   currentApprovalContext,
 } from "../approvals/types";
 import {
+  claimsToBeOfficeText,
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
+  TEXT_START_PROPERTIES,
+  textStartArgument,
+  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -309,7 +327,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. A long document or presentation is read on from a character with startCharacter: a note after the result gives the characters read and the value that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -317,6 +335,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         itemId: { type: "string", description: "The file's itemId." },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+        ...TEXT_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -501,17 +520,16 @@ export function timeWindow(
   if (!start || !end) {
     return {
       ok: false,
-      message:
-        "start and end must be ISO 8601 date-times with a valid calendar date, Z or an explicit offset, and at most millisecond precision.",
+      message: FENETRE_ILLISIBLE,
     };
   }
   if (end.getTime() <= start.getTime()) {
-    return { ok: false, message: "end must be after start." };
+    return { ok: false, message: FENETRE_A_L_ENVERS };
   }
   if (end.getTime() - start.getTime() > MAX_WINDOW_DAYS * 86_400_000) {
     return {
       ok: false,
-      message: `The window is longer than ${MAX_WINDOW_DAYS} days. Ask for a shorter one.`,
+      message: fenetreTropLongue(MAX_WINDOW_DAYS),
     };
   }
   return { ok: true, start, end };
@@ -1033,8 +1051,7 @@ async function eventsBetween(
     return {
       ok: false,
       signal: result.signal,
-      message:
-        "Microsoft 365 returned an unreadable calendar. Availability is not verified. Do not infer free times.",
+      message: OUTLOOK_AGENDA_ILLISIBLE,
     };
   return { ok: true, ...page };
 }
@@ -1478,9 +1495,7 @@ async function appeler(
         ? args.durationMinutes
         : Number.NaN;
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 8 * 60) {
-      return failure(
-        "durationMinutes must be a whole number of minutes between 5 and 480.",
-      );
+      return failure(OUTLOOK_DUREE_INVALIDE);
     }
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
@@ -1491,13 +1506,10 @@ async function appeler(
     const end = new Date(Math.floor(span.end.getTime() / 1000) * 1000);
     const durationMs = minutes * 60_000;
     if (end.getTime() - start.getTime() < durationMs)
-      return asResult("The requested duration does not fit in this window.");
+      return asResult(OUTLOOK_DUREE_TROP_LONGUE);
     const own = await eventsBetween(connection, start, end, BUSY_PAGE_SIZE);
     if (!own.ok) return failure(own.message);
-    if (own.more)
-      return failure(
-        "The calendar has more events than were read. Ask for a shorter window before checking free times.",
-      );
+    if (own.more) return failure(OUTLOOK_TROP_D_EVENEMENTS);
     const busy: Interval[] = [];
     for (const event of own.events) {
       if (event.isCancelled || event.showAs === "free") continue;
@@ -1528,9 +1540,7 @@ async function appeler(
         const detail = failed.length
           ? ` Free/busy unknown for: ${failed.map((i) => `attendee #${i}`).join(", ")}.`
           : "";
-        return failure(
-          `Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.${detail}`,
-        );
+        return failure(outlookSansDisponibilites(detail));
       }
       for (const range of calendars.busy) busy.push(range);
       for (const address of calendars.unknown)
@@ -1539,16 +1549,16 @@ async function appeler(
 
     const lines: string[] = [];
     if (unknown.length > 0) {
-      lines.push(
-        "Availability could not be verified for everyone. Do not propose a time.",
-        `Free/busy unknown for: ${unknown.join(", ")}.`,
-      );
+      lines.push(OUTLOOK_INCERTAIN, outlookInconnus(unknown.join(", ")));
     } else {
       for (const [from, to] of freeSlots(start, end, durationMs, busy))
         lines.push(
-          `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
+          creneauLigne(
+            new Date(from).toISOString(),
+            new Date(to).toISOString(),
+          ),
         );
-      if (!lines.length) lines.push("No slot in this window suits everybody.");
+      if (!lines.length) lines.push(OUTLOOK_AUCUN_CRENEAU);
     }
     return {
       text: lines.join("\n"),
@@ -1763,6 +1773,12 @@ async function appeler(
         ? sheetStartArgument(args)
         : ({ ok: true, start: undefined } as const);
     if (!asked.ok) return { ...failure(asked.message), identifiers };
+    // Escouade (#1547) : le caractère de départ d'un document, revérifié avant toute requête.
+    const askedText =
+      toolName === "read_file"
+        ? textStartArgument(args)
+        : ({ ok: true, start: undefined } as const);
+    if (!askedText.ok) return { ...failure(askedText.message), identifiers };
     const metadata = await graph(
       connection,
       "GET",
@@ -1837,6 +1853,13 @@ async function appeler(
       !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
     )
       return { ...sheetStartRefusal(inline), identifiers };
+    // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document ni
+    // présentation (texte, PDF, classeur).
+    if (
+      askedText.start !== undefined &&
+      !(office && claimsToBeOfficeText(file.file.mimeType, name))
+    )
+      return { ...textStartRefusal(inline), identifiers };
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -1975,6 +1998,8 @@ async function appeler(
           reader: pdfReader(connection) ?? "",
           source: "Microsoft 365",
           start: asked.start,
+          startCharacter: askedText.start,
+          claimsSpreadsheet: claimsToBeSpreadsheet(file.file.mimeType, name),
         })),
         identifiers,
       };

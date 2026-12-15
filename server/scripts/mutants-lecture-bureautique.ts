@@ -68,7 +68,14 @@
  *    même fichier reçu deux fois compte un original (#1528) ;
  *  - un document Office chiffré, renommé en texte (#1582) : Fichiers, Microsoft 365 et Google Drive
  *    le disent protégé, pas d'un ancien format ; le fichier composite se lit jusqu'au plafond d'un
- *    document, pas au-delà.
+ *    document, pas au-delà ;
+ *  - la suite d'un document ou d'une présentation (#1547) : un document se lit toujours avec la
+ *    limite d'une pièce jointe, et la part qui suit le départ en est découpée, sans trou ni doublon,
+ *    même quand un tableau s'élargit après la coupe ; un classeur, joint ou non, se lit une fois avec
+ *    la limite d'un appel ; la note dit d'où reprendre, hors de l'enveloppe, et ne promet pas de
+ *    reprise au plafond ; une part coupée finit sur une fin de ligne ; le départ est borné, passé au
+ *    lecteur par les trois connecteurs, et refusé sans téléchargement pour un classeur, un texte ou
+ *    un PDF.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -119,6 +126,7 @@ const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 const TEXTE_RECHERCHE_SUITE = "server/tests/texte-de-recherche.test.ts";
 const ORIGINAUX_SUITE = "server/tests/originaux-lot.test.ts";
 const TEXTE_CODAGE_SUITE = "server/tests/lecture-texte-codage.test.ts";
+const SUITE_DOCUMENT_SUITE = "server/tests/suite-document-connecteurs.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -734,15 +742,15 @@ const MUTANTS: Mutant[] = [
     name: "un document lu malgré un départ ne dit pas qu'il l'a été depuis son début",
     group: "suite",
     file: OFFICE_RESULT,
-    from: '      ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"',
-    to: '      ? ""',
+    from: '    ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"',
+    to: '    ? ""',
     suites: [GRAPH_SUITE],
   },
   {
     name: "un classeur sans valeur après le départ est dit sans texte, et la note est perdue",
     group: "suite",
     file: OFFICE_RESULT,
-    from: '      : note === "" || !isSpreadsheet(read.value.format)\n        ? "Ce document ne contient aucun texte."\n        : "";',
+    from: '      : note === ""\n        ? "Ce document ne contient aucun texte."\n        : "";',
     to: '      : "Ce document ne contient aucun texte.";',
     suites: [GRAPH_SUITE],
   },
@@ -1908,6 +1916,154 @@ const MUTANTS: Mutant[] = [
     from: "  const chunks: Uint8Array[] = [start];",
     to: "  const chunks: Uint8Array[] = [];",
     suites: [TEXTE_CODAGE_SUITE],
+  },
+  {
+    name: "un document se lit avec une limite qui suit le départ : un tableau coupé change de largeur d'un appel à l'autre, et des lignes sont relues (revue de la PR 1563)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    spreadsheet ? OFFICE_RESULT_CHARACTERS : DOCUMENT_LIMIT;",
+    to: "    spreadsheet\n      ? OFFICE_RESULT_CHARACTERS\n      : Math.min(DOCUMENT_LIMIT, from - 1 + OFFICE_RESULT_CHARACTERS);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la part d'un document part un caractère trop loin : un trou entre deux appels (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  const start = Math.min(from - 1, text.length);",
+    to: "  const start = Math.min(from, text.length);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la note d'un document donne pour reprise le dernier caractère lu : un doublon (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "Pour lire la suite : startCharacter ${part.to + 1}.`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "Pour lire la suite : startCharacter ${part.to}.`,",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "une part de document coupée finit au milieu d'une ligne (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    if (line >= part.length / 2) part = part.slice(0, line + 1);",
+    to: "    if (line >= part.length / 2) part = part.slice(0, line);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "au plafond d'une pièce jointe, la note promet une suite qui ne se lira pas (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "      ceiling: !rest && truncated,",
+    to: "      ceiling: false,",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la dernière part d'un document ne dit pas que tout a été lu (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: '    if (part.from === 1) return "";',
+    to: '    return "";',
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la note d'un document lu par un connecteur retombe dans l'enveloppe (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    text: [`${input.head}\\n(${input.label})`, body]",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    text: [`${input.head}\\n(${input.label})`, body, note]",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "startCharacter au-delà du plafond d'une pièce jointe est admis (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    at < 1 ||\n    at > MAX_EXTRACTED_CHARACTERS\n",
+    to: "    at < 1\n",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un classeur qui se disait document est rendu malgré startCharacter (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  if (spreadsheet && input.startCharacter !== undefined)\n    return textStartRefusal(name);\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un grand classeur qui se dit document n'est pas relu avec la limite d'un appel : son texte déborde du résultat (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  if (spreadsheet !== claimed) {",
+    to: "  if (false) {",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un classeur joint relu ne se dit pas classeur : il passe deux fois par le lecteur isolé, la première à 120 000 caractères (revue de la PR 1563)",
+    group: "suite",
+    file: CLASSEUR_JOINT,
+    from: "    claimsSpreadsheet: true,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Microsoft 365 ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: GRAPH,
+    from: "          startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Fichiers ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: LASUITE_DRIVE,
+    from: "          startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Google Drive ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: GOOGLE_DRIVE,
+    from: "        startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Microsoft 365 télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: GRAPH,
+    from: "    if (\n      askedText.start !== undefined &&\n      !(office && claimsToBeOfficeText(file.file.mimeType, name))\n    )\n      return { ...textStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Fichiers télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: LASUITE_DRIVE,
+    from: "      if (\n        askedText.start !== undefined &&\n        !(office && claimsToBeOfficeText(mimeType, name))\n      )\n        return { ...textStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Google Drive télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: GOOGLE_DRIVE,
+    from: '    if (\n      askedText.start !== undefined &&\n      !(office && claimsToBeOfficeText(file.mimeType, file.name ?? ""))\n    )\n      return textStartRefusal(shownName);\n',
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un classeur passe pour un document : startCharacter le fait télécharger (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    !claimsToBeSpreadsheet(claimedType, name)\n",
+    to: "    true\n",
+    suites: [SUITE_DOCUMENT_SUITE],
   },
 ];
 

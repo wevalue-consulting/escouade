@@ -34,6 +34,10 @@
  * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
  * qui reprendrait la clé la rend masquée.
  *
+ * Puis les exemples de `describe_table` (#1633) : pour une colonne de catégories que le profil laisse
+ * sans valeur, et pour elle seule, jusqu'à cinq valeurs distinctes lues en un appel, la phrase qui dit
+ * que ce sont des exemples, et la description sans eux si la lecture échoue.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -75,7 +79,7 @@ const MUTANTS: Mutant[] = [
     name: "fermé : la source publique est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
     group: "catalogue",
     file: CATALOGUE,
-    from: "  if (publicSource !== undefined)\n    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
+    from: "  if (publicSource !== undefined)\n    return publicSourceNamed(environment, publicSource);\n",
     to: "",
     suites: [UNIT, RECHERCHE, LIGNES],
   },
@@ -83,8 +87,8 @@ const MUTANTS: Mutant[] = [
     name: "la variable d'une autre porte ouvre la source publique",
     group: "catalogue",
     file: CATALOGUE,
-    from: "    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
-    to: "    return namedIn(environment[CATALOGUE_APPS_VARIABLE], publicSource);\n",
+    from: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n',
+    to: '  return (environment[CATALOGUE_APPS_VARIABLE] ?? "")\n',
     suites: [UNIT],
   },
   {
@@ -572,6 +576,81 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "      raison: officeFileRefusal(compoundFileRefusal(octets), nom),\n",
     to: '      raison: officeFileRefusal("legacy", nom),\n',
+    suites: [APPLICATION],
+  },
+  // #1577 : les noms de OPENBOT_PUBLIC_SOURCES, séparés aussi par des espaces, et l'avertissement du
+  // démarrage pour un nom inconnu.
+  {
+    name: "des noms séparés par une espace n'ouvrent plus la source",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n    .split(/[\\s,]+/)\n',
+    to: '  return (environment[PUBLIC_SOURCES_VARIABLE] ?? "")\n    .split(",")\n',
+    suites: [UNIT],
+  },
+  {
+    name: "un nom inconnu dans OPENBOT_PUBLIC_SOURCES n'est pas dit au démarrage",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
+    to: "    continue;\n",
+    suites: [UNIT],
+  },
+  {
+    name: "le nom admis est dit inconnu",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
+    to: "    if (seen.has(folded)) continue;\n",
+    suites: [UNIT],
+  },
+  // #1633 : des exemples pour une colonne de texte que le profil laisse sans valeur.
+  {
+    name: "une colonne de catégories sans valeur n'a pas d'exemples",
+    group: "application",
+    file: OUTILS,
+    from: "          categorielles.has(nom) &&\n",
+    to: "          false &&\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne qui a ses valeurs fréquentes est lue aussi",
+    group: "application",
+    file: OUTILS,
+    from: "          frequentes.get(nom)?.length === 0 &&\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une même valeur est donnée deux fois",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.includes(valeur) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "plus de cinq exemples par colonne",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.length >= EXEMPLES_PAR_COLONNE\n",
+    to: "        false\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "les exemples sans la phrase qui dit que ce n'en sont que",
+    group: "application",
+    file: OUTILS,
+    from: "  if (exemples.size > 0)\n    lignes.push(\n",
+    to: "  if (exemples.size < 0)\n    lignes.push(\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un échec de la lecture des exemples fait échouer la description",
+    group: "application",
+    file: OUTILS,
+    from: "  if (!lu.ok) return exemples;\n",
+    to: '  if (!lu.ok) throw new Error("exemples");\n',
     suites: [APPLICATION],
   },
 ];

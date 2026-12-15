@@ -65,19 +65,31 @@ export function PluginToolPage({
   /* The ones this person has hidden, so a grant one of them holds still has its switch here. */
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
   /*
-   * Whether a call from this Bot could be authenticated at all.
+   * Whether a call from this Bot could reach the tool at all.
    *
-   * Its own issued credential, or the deployment's shared one. Separate from the grant: the switch
-   * decides whether the tool is offered to the model, this decides whether the call it makes gets
-   * past the front door. A Bot with the grant and neither credential produced "May call this tool"
-   * beside a tool that refused every call, with no audit row, because the call never arrived.
+   * Separate from the grant: the switch decides whether the tool is offered to the model, this
+   * decides whether the call it makes gets past the front door. A Bot with the grant and no way in
+   * produced "May call this tool" beside a tool that refused every call, with no audit row, because
+   * the call never arrived.
+   *
+   * Escouade (#1487) : trois portes, que le serveur décide. Un collègue IA qui tourne dans le serveur
+   * même (`outilsDansLeServeur`, le moteur natif) appelle ses outils sur place, sans rappel : il
+   * n'a besoin d'aucun jeton. Un collègue IA à une adresse rappelle le serveur, avec son propre jeton
+   * ou celui du déploiement (`botsMayCallBack`, `AGENT_TOOL_TOKEN`). La page ne connaissait que les
+   * deux derniers, et disait « chaque appel est refusé » d'un collègue IA d'ici dont les appels
+   * passaient.
    */
   const sharedCallback = plugins.data?.botsMayCallBack === true;
-  const canCallBack = (bot: { id: string }) =>
-    sharedCallback ||
-    [...(agents ?? []), ...(hiddenAgents ?? [])].find(
+  const canCallBack = (bot: { id: string }) => {
+    const profile = [...(agents ?? []), ...(hiddenAgents ?? [])].find(
       (one) => one.id === bot.id,
-    )?.hasCallbackToken === true;
+    );
+    return (
+      profile?.outilsDansLeServeur === true ||
+      sharedCallback ||
+      profile?.hasCallbackToken === true
+    );
+  };
   const [error, setError] = useState<string | null>(null);
 
   const setGrant = useMutation({

@@ -29,6 +29,7 @@ function serving(
   initial: Record<string, unknown>[],
   readOnly = false,
   service: string | null = null,
+  readOnlyReason?: string,
 ) {
   people = initial;
   requests.length = 0;
@@ -61,6 +62,7 @@ function serving(
       people,
       messages: [],
       readOnly,
+      ...(readOnlyReason ? { readOnlyReason } : {}),
     });
   }) as unknown as typeof fetch;
 }
@@ -153,7 +155,7 @@ test("#701 : en écriture, la personne qui a créé le groupe a Retirer en face 
     await view.findByRole("button", { name: "Remove alex@example.test" }),
   ).toBeTruthy();
   expect(view.queryByRole("button", { name: "Leave this group" })).toBeNull();
-  expect(view.queryByText(/This group is read-only/)).toBeNull();
+  expect(view.queryByText(/read-only/)).toBeNull();
 });
 
 test("#701 : en écriture, un autre membre a Quitter sur sa ligne, et ne retire personne", async () => {
@@ -171,35 +173,76 @@ test("#701 : en écriture, un autre membre a Quitter sur sa ligne, et ne retire 
   ).toBeNull();
 });
 
+const LEFT =
+  "You no longer belong to this group's service: it is read-only for you.";
+const NO_COMMON =
+  "This group has no service shared by all its members: it is read-only for everyone.";
+const RETIRED =
+  'The service "Finances" is no longer declared: the group is read-only for all its members.';
+const NOBODY =
+  "Nobody can write in it, leave it, take anyone out or delete it any more, so it stays in every member's groups.";
+const UNTIL_DECLARED =
+  "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it, so it stays in every member's groups.";
+
+/*
+ * Escouade (#944) : la raison vient du serveur. Sans elle (`undefined`), l'écran retombe sur la règle
+ * d'avant : un service, c'est que la personne en est sortie ; aucun, pas de service commun.
+ */
 test.each([
   [
     "Finances",
+    "left_service",
     "a member",
     [ALEX_CREATOR, ME_MEMBER],
+    LEFT,
     "You can't leave or delete it, so it stays in your groups. The person who started it can take you out if they still belong to the service.",
   ],
   [
     "Finances",
+    "left_service",
     "its creator",
     [ME, ALEX],
+    LEFT,
     "You can't take anyone out or delete it, so it stays in your groups. Members who still belong to the service can write in it and leave it.",
   ],
   [
-    null,
+    "Finances",
+    undefined,
     "a member",
     [ALEX_CREATOR, ME_MEMBER],
-    "Nobody can write in it, leave it, take anyone out or delete it any more, so it stays in every member's groups.",
+    LEFT,
+    "The person who started it can take you out if they still belong to the service.",
   ],
   [
     null,
+    "no_common_service",
+    "a member",
+    [ALEX_CREATOR, ME_MEMBER],
+    NO_COMMON,
+    NOBODY,
+  ],
+  [null, "no_common_service", "its creator", [ME, ALEX], NO_COMMON, NOBODY],
+  [null, undefined, "its creator", [ME, ALEX], NO_COMMON, NOBODY],
+  [
+    "Finances",
+    "service_retired",
+    "a member",
+    [ALEX_CREATOR, ME_MEMBER],
+    RETIRED,
+    UNTIL_DECLARED,
+  ],
+  [
+    "Finances",
+    "service_retired",
     "its creator",
     [ME, ALEX],
-    "Nobody can write in it, leave it, take anyone out or delete it any more, so it stays in every member's groups.",
+    RETIRED,
+    UNTIL_DECLARED,
   ],
 ] as const)(
-  "#701 : en lecture seule (service %s), %s n'a ni Quitter ni Retirer, et lit pourquoi le groupe reste",
-  async (service, _who, members, why) => {
-    serving([...members], true, service);
+  "#701, #944 : en lecture seule (service %s, raison %s), %s n'a ni Quitter ni Retirer, et lit pourquoi, pour qui et pourquoi le groupe reste",
+  async (service, reason, _who, members, why, stays) => {
+    serving([...members], true, service, reason);
     const view = draw();
     fireEvent.click(await view.findByRole("button", { name: "2 people" }));
     await view.findByText("Alex");
@@ -208,8 +251,18 @@ test.each([
       view.queryByRole("button", { name: "Remove alex@example.test" }),
     ).toBeNull();
     expect(view.queryByRole("textbox", { name: "Their email" })).toBeNull();
-    expect(view.getByText(/This group is read-only/).textContent).toContain(
-      why,
-    );
+    const description =
+      view.getByText(/You can view the membership list/).textContent ?? "";
+    // Escouade (#944) : la fenêtre dit d'abord pourquoi, et pour qui, comme la conversation.
+    expect(description.startsWith(why)).toBe(true);
+    expect(description).toContain(stays);
+    // Rien ne dit plus « lecture seule » sans dire pour qui.
+    expect(description).not.toContain("This group is read-only.");
+    if (reason === "service_retired") {
+      // Personne ne peut plus retirer quelqu'un ni écrire : l'écran ne le promet à personne.
+      expect(description).not.toContain("can take you out");
+      expect(description).not.toContain("Members who still belong");
+      expect(description).not.toContain("no longer belong");
+    }
   },
 );

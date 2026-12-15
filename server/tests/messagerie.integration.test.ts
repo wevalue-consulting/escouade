@@ -52,7 +52,11 @@ import {
 } from "../src/plugins/catalogue";
 import { markdownText } from "../src/plugins/markdown-link";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
-import { NOM_NETTOYE } from "../src/plugins/messagerie";
+import {
+  corpsTropLong,
+  MAX_CORPS_ENVOI,
+  NOM_NETTOYE,
+} from "../src/plugins/messagerie";
 import {
   COFFRE_MESSAGERIE,
   installerCoffreMessagerie,
@@ -2972,6 +2976,27 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
     ).toBe(
       "send_mail ne prend pas « from » : seulement to, cc, subject, body.",
     );
+  });
+
+  test("un compte rendu de plus de 2 000 caractères (#1621) : rien ne part, et le refus dit de ne pas le couper, et quoi faire", async () => {
+    const compteRendu = `## Comité Atlas du 8 décembre 2026\n\n${"- Décision : la navette du samedi part à 8 h.\n".repeat(60)}`;
+    expect(compteRendu.length).toBeGreaterThan(MAX_CORPS_ENVOI);
+    const refus = await refuseAvantLaCarte({ ...ENVOI, body: compteRendu });
+    expect(refus).toBe(corpsTropLong(compteRendu.length));
+    expect(refus).toContain("Rien n'a été envoyé ni soumis à la personne.");
+    expect(refus).toContain(
+      "Ne raccourcir, ne résumer ni ne découper le texte sans son accord.",
+    );
+    expect(refus).toContain("Docs");
+    expect(refus).toContain("create_draft");
+    // Exactement la borne : la carte le montre en entier, il est soumis.
+    const continuation = inConversation("send_mail", {
+      ...ENVOI,
+      body: "x".repeat(MAX_CORPS_ENVOI),
+    });
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(await cardsFor(continuation)).toHaveLength(1);
   });
 
   test("le registre dit le refus avant la carte, avec ni sujet ni corps", async () => {

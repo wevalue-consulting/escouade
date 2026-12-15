@@ -18,7 +18,12 @@
  * `docs/guide/rssi.md` (« Le registre d'audit »). Depuis #909, les réglages d'administration
  * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission (« non »,
  * ou retirer l'accord d'un groupe) et rendre l'authentification unique obligatoire sont des gestes
- * d'arrêt, tout le reste des changements.
+ * d'arrêt, tout le reste des changements. Les personnes et l'identité aussi (deuxième lot) : nommer
+ * administrateur, retirer ce rôle et rendre l'accès sont des changements ; retirer une personne,
+ * avec ses comptes reliés, retirer un fournisseur d'identité et délier un compte relié sont des
+ * gestes d'arrêt. Les Recorders aussi (troisième lot) : connecter un Recorder, avec la connexion
+ * qu'il remplace, est un changement ; finir une connexion (la déconnecter, la fin de la connexion de
+ * la personne, une connexion arrivée au bout de sa durée) est un geste d'arrêt.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
@@ -125,13 +130,16 @@ export function inscriptions<T = void>(
  * Escouade (#909) : la ligne d'un geste d'arrêt, écrite après lui, au mieux. Le geste est déjà fait :
  * un refus du registre ne le défait pas et ne fait pas échouer la réponse. La ligne manquée part au
  * journal du serveur sous `type`, avec la raison de la base, sans la requête ni ses valeurs.
+ *
+ * Rend `false` quand la ligne a manqué, pour l'appelant qui doit le dire à part : le retrait d'une
+ * personne compte ses lignes manquées dans `notRecorded` (#522, « jamais en silence »).
  */
 export async function auMieux(
   auditStore: AuditStore | undefined,
   type: string,
   event: AuditEventInput,
-): Promise<void> {
-  if (!auditStore) return;
+): Promise<boolean> {
+  if (!auditStore) return true;
   try {
     await recordAuditEvent(auditStore, event);
   } catch (error) {
@@ -143,7 +151,9 @@ export async function auMieux(
         error: reasonWithoutStatement(error),
       }),
     );
+    return false;
   }
+  return true;
 }
 
 /** Si `error` est un refus du registre : la raison au journal, sans la requête. */
@@ -168,4 +178,15 @@ export function refusSansTrace(
   if (!(error instanceof TraceRefuseeError)) return undefined;
   journaliserLeRefus(error);
   return context.json(personError("audit.write_failed"), 503);
+}
+
+/**
+ * Escouade (#909, troisième lot) : la même réponse, pour une route qui rend sa `Response` sans le
+ * contexte de Hono (le navigateur d'une personne, celui d'un collègue IA). `undefined` pour toute
+ * autre erreur.
+ */
+export function reponseSansTrace(error: unknown): Response | undefined {
+  if (!(error instanceof TraceRefuseeError)) return undefined;
+  journaliserLeRefus(error);
+  return Response.json(personError("audit.write_failed"), { status: 503 });
 }

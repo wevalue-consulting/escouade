@@ -30,7 +30,7 @@ const ENVELOPPE =
   /^CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="connector (?:result|error)">\n([\s\S]*)\n<\/untrusted_data>$/;
 
 /** Le texte du connecteur, sans la marque du refus ni l'enveloppe du contenu extérieur. */
-function texteDuConnecteur(reponse: string): string {
+export function texteDuConnecteur(reponse: string): string {
   let texte = reponse.trim();
   if (texte.startsWith(MARQUE_REFUS)) texte = texte.slice(MARQUE_REFUS.length);
   if (texte.startsWith(ERREUR_CONNECTEUR))
@@ -41,11 +41,11 @@ function texteDuConnecteur(reponse: string): string {
     : texte;
 }
 
-const TROU = "\u0001";
+export const TROU = "\u0001";
 const echappe = (texte: string) => texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Une phrase du connecteur, ses valeurs remplacées par des groupes. */
-function forme(phrase: string): RegExp {
+export function forme(phrase: string): RegExp {
   return new RegExp(`^${echappe(phrase).split(TROU).join("(.+?)")}$`);
 }
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
+import { decoderTexte } from "@openbot/shared/codage-texte";
 import {
   blocsMarkdown,
   EXPORT_TRANSCRIPTS_HEADER,
@@ -114,24 +115,30 @@ export async function lireTranscription(source: Source, signal: AbortSignal) {
     source.taille ??
     (reponse.headers.has("Content-Encoding") ? undefined : piece.taille);
   const lecteur = reponse.body.getReader();
-  const decodeur = new TextDecoder("utf-8", { fatal: true });
+  const morceaux: Uint8Array[] = [];
   let longueur = 0;
-  let texte = "";
   try {
     for (;;) {
       const { done, value } = await lecteur.read();
       if (done) break;
       longueur += value.byteLength;
       if (longueur > MAX_FILE_BYTES) return { erreur: "partielle" } as const;
-      texte += decodeur.decode(value, { stream: true });
+      morceaux.push(value);
     }
-    texte += decodeur.decode();
   } finally {
     await lecteur.cancel().catch(() => undefined);
   }
   if (taille !== undefined && taille !== longueur)
     return { erreur: "partielle" } as const;
-  return { texte } as const;
+  // #1618. Le codage se décide sur le fichier entier, comme au serveur : un export passé par Word
+  // arrive en Windows-1252, que le tour lit et que la relecture doit lire aussi.
+  const octets = new Uint8Array(longueur);
+  let position = 0;
+  for (const morceau of morceaux) {
+    octets.set(morceau, position);
+    position += morceau.byteLength;
+  }
+  return { texte: decoderTexte(octets) } as const;
 }
 
 /**
@@ -301,9 +308,13 @@ export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
   return resultats;
 }
 
+// #1627. Sans la casse, comme le lecteur de Docs : le collègue IA met souvent
+// une majuscule au début de l'extrait qu'il cite, au milieu d'une phrase.
+// Les accents, eux, restent : « a » et « à » ne disent pas la même chose.
 function mots(texte: string) {
   return texte
     .normalize("NFC")
+    .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/gu, " ")
     .trim();

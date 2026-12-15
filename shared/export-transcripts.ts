@@ -14,6 +14,7 @@
  * être l'une des deux étiquettes du dictaphone, numérotée : un programme de journée
  * (`**09:00 · Accueil**`) n'est pas une transcription, et ses heures sont des heures.
  */
+import { decoderTexte } from "./codage-texte";
 
 /** `**{repère} · {Participant|Speaker} {n}** {texte}` (revue de la PR 1321). */
 export const TRANSCRIPTS_TURN =
@@ -109,8 +110,10 @@ export const DEBUT_EXPORT_TRANSCRIPTS_OCTETS = 32 * 1024;
  * fichier entier. Un export dont les premiers tours seraient au-delà de
  * {@link DEBUT_EXPORT_TRANSCRIPTS_OCTETS} n'est pas signalé.
  *
- * Le décodage est celui de la relecture dans le navigateur (UTF-8 strict, marque d'ordre retirée) : un
- * octet invalide donne « non », un caractère coupé à la fin du début est mis de côté.
+ * Le décodage est celui du tour et de la relecture dans le navigateur (`decoderTexte`, #1618) : de
+ * l'UTF-8, marque d'ordre retirée, ou du Windows-1252 si le premier caractère hors ASCII n'est pas de
+ * l'UTF-8. Un fichier qui commence en UTF-8 et ne l'est plus plus loin donne « non », un caractère
+ * coupé à la fin du début est mis de côté.
  */
 export function debutEstExportTranscripts(
   debut: Uint8Array,
@@ -118,9 +121,7 @@ export function debutEstExportTranscripts(
 ): boolean {
   let texte: string;
   try {
-    texte = new TextDecoder("utf-8", { fatal: true }).decode(debut, {
-      stream: !entier,
-    });
+    texte = decoderTexte(debut, entier);
   } catch {
     return false;
   }

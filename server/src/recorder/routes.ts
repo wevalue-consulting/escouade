@@ -16,6 +16,7 @@ import { bodyLimit } from "hono/body-limit";
 import { type AuditStore, DEPLOYMENT_INITIATOR } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { refusSansTrace } from "../trace-obligatoire";
 import { recorderAudit } from "./connected";
 import type {
   RecorderConnectionStore,
@@ -63,7 +64,11 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
   const routes = new Hono<{ Variables: RecorderVariables }>();
   const audit = recorderAudit(deps.auditStore);
 
-  /** Ends the connection with its row (connections.ts); `failed` when either could not be written, and then neither was. */
+  /**
+   * Ends the connection (connections.ts); `failed` when it could not be ended. Escouade (#909) : its
+   * `recorder.revoked` row is written after, au mieux, so a trail that is down never keeps a
+   * Recorder recording.
+   */
   async function revokeWithRow(
     userId: string,
     connectionId: string,
@@ -164,7 +169,13 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
         extensionId,
       });
     } catch (error) {
-      // The connection and its row are written together, so neither was: the code still stands, to be tried again.
+      /*
+       * The connection and its row are written together, so neither was: the code still stands, to
+       * be tried again. Escouade (#909) : connecter ouvre un accès, un changement ; un refus du
+       * registre répond 503 `audit.write_failed`, toute autre panne 500.
+       */
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
       console.error(
         JSON.stringify({
           type: "recorder-connect-failed",

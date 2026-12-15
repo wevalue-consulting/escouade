@@ -274,7 +274,10 @@ import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
 import { assertActivatable, providerDecision } from "./plugins/broker";
 import { useRoutineTools } from "./plugins/builtin-routines";
-import { catalogueAppsWarning } from "./plugins/catalogue";
+import {
+  catalogueAppsWarning,
+  publicSourcesWarning,
+} from "./plugins/catalogue";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
@@ -421,6 +424,12 @@ const servicesEnabled = Boolean(config.services?.length);
 {
   const catalogueApps = catalogueAppsWarning(process.env);
   if (catalogueApps) console.warn(JSON.stringify(catalogueApps));
+}
+// Escouade (#1577) : de même, un nom inconnu dans OPENBOT_PUBLIC_SOURCES (« données-ouvertes »
+// accentué) laisse « Données ouvertes » fermée. Le dire au démarrage, par le nom seul.
+{
+  const publicSources = publicSourcesWarning(process.env);
+  if (publicSources) console.warn(JSON.stringify(publicSources));
 }
 /*
  * Escouade (#198) : un seul serveur par base. Le verrou d'instance est pris avant toute autre
@@ -643,7 +652,8 @@ const peopleStore = createPeopleStore(
    * and that one needs the vault and the policy. `pluginStore` is read only when the closure runs —
    * an administrator or the directory removing somebody, never during module initialisation — so by
    * then the binding is there. The linked-account half writes its audit rows through a store made
-   * on its own transaction, so it reads no later binding (`bootAuditStore` included).
+   * when it runs, after its transaction (#909 : au mieux), so it reads no later binding
+   * (`bootAuditStore` included).
    */
   (userId, by) =>
     retireOwnedAccounts({
@@ -656,7 +666,10 @@ const peopleStore = createPeopleStore(
           userId,
           by,
         ),
-      // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
+      /*
+       * Removing somebody ends their sessions, so it ends their browsers' Recorders too. Escouade
+       * (#909) : the rows the trail refused are counted with the rest (`notRecorded`).
+       */
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
   serviceDirectory,
@@ -1844,10 +1857,12 @@ modelCatalogue.start();
 // Escouade (#192) : derrière un point d'accès compatible (Albert), la réponse est la lecture de
 // `<OPENAI_BASE_URL>/models` par le catalogue, une seule à la fois : au démarrage, celle que
 // `start()` vient de lancer ; « Vérifier à nouveau », une lecture de plus, à la même adresse.
+// Escouade (#1578) : un modèle épinglé par `BOT_MODEL` fait nommer `BOT_MODEL` à la ligne du refus.
 const checkModelAvailability = (reuse?: boolean) =>
   reportModelAvailability({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
+    pinned: runtimeModel.pinned === true,
     apiKey: resolveRuntimeModelApiKey,
     listing: () => modelCatalogue.listingAnswer({ reuse: reuse === true }),
   });
@@ -1934,7 +1949,10 @@ const recorderExtension = createRecorderExtension({
   ...(betterAuth
     ? { sessionLifetimeMs: await sessionLifetimeMs(betterAuth) }
     : {}),
-  // A connection is made or ended exactly when its row is written: both in one transaction.
+  /*
+   * A connection is made exactly when its row is written: both in one transaction. Escouade (#909) :
+   * one ends even when the trail is down, its row written after, au mieux (recorder/connections.ts).
+   */
   auditFor: (executor) => createAuditStore(executor),
 });
 /*

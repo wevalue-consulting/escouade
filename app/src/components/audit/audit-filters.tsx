@@ -171,40 +171,62 @@ function startedByWords(kind: string): string {
   );
 }
 
-/** Groups of event types an admin adds by name, from the lists the saved views are built from. */
-const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
-  { label: t("Refusé", "Blocked"), types: REFUSED_EVENT_TYPES },
-  {
-    label: t("Non abouti", "Did not happen"),
-    types: DID_NOT_HAPPEN_EVENT_TYPES,
-  },
-  {
-    label: t("Appels d'application", "App calls"),
-    types: ["mcp.call_succeeded", "mcp.call_failed", "mcp.call_rejected"],
-  },
-  {
-    label: t("Actions sur ordinateur", "Computer actions"),
-    types: COMPUTER_ACTION_EVENT_TYPES,
-  },
-  {
-    label: t("Validations", "Approvals"),
-    types: [
-      "approval.evaluated",
-      "approval.person_decided",
-      "approval.withdrawn",
-      "approval.resume_closed",
-    ],
-  },
-  /*
-   * Escouade (#364) : l'ancien jeton d'une reconnexion laissé valable par construction
-   * (`mcp.replaced_grant_kept`, #354). Hors de « Sans suite » par arbitrage du pilote, ces lignes ne
-   * se lisaient que dans la vue « Tout » ou par l'API. Le même mot que leur colonne de décision.
-   */
-  {
-    label: t("Laissé en place (voulu)", "Left in place on purpose"),
-    types: ["mcp.replaced_grant_kept"],
-  },
-];
+/**
+ * Groups of event types an admin adds by name, from the lists the saved views are built from.
+ *
+ * Escouade (#1643) : lus à l'appel, comme les choix de « Lancé par » (#711) : la langue de
+ * l'interface est celle du moment, pas celle du chargement du module.
+ */
+function typeGroups(): { label: string; types: readonly string[] }[] {
+  return [
+    { label: t("Refusé", "Blocked"), types: REFUSED_EVENT_TYPES },
+    {
+      label: t("Non abouti", "Did not happen"),
+      types: DID_NOT_HAPPEN_EVENT_TYPES,
+    },
+    {
+      label: t("Appels d'application", "App calls"),
+      types: ["mcp.call_succeeded", "mcp.call_failed", "mcp.call_rejected"],
+    },
+    {
+      label: t("Actions sur ordinateur", "Computer actions"),
+      types: COMPUTER_ACTION_EVENT_TYPES,
+    },
+    {
+      label: t("Validations", "Approvals"),
+      types: [
+        "approval.evaluated",
+        "approval.person_decided",
+        "approval.withdrawn",
+        "approval.resume_closed",
+      ],
+    },
+    /*
+     * Escouade (#1643) : ce qu'un administrateur change aux validations, les règles, les paramètres
+     * (dont « Imposer la relecture automatique à tous ») et les consignes du relecteur automatique.
+     * Le RSSI relève ainsi depuis l'écran qui a enregistré quelle consigne (#679), sans passer par
+     * l'API. Pas `approval.rules_translated` : un brouillon de règles, que rien n'a encore changé ; son
+     * enregistrement écrit sa propre ligne `approval.rule_changed`.
+     */
+    {
+      label: t("Paramètres des validations", "Approval settings"),
+      types: [
+        "approval.rule_changed",
+        "approval.settings_changed",
+        "approval.guidance_changed",
+      ],
+    },
+    /*
+     * Escouade (#364) : l'ancien jeton d'une reconnexion laissé valable par construction
+     * (`mcp.replaced_grant_kept`, #354). Hors de « Sans suite » par arbitrage du pilote, ces lignes ne
+     * se lisaient que dans la vue « Tout » ou par l'API. Le même mot que leur colonne de décision.
+     */
+    {
+      label: t("Laissé en place (voulu)", "Left in place on purpose"),
+      types: ["mcp.replaced_grant_kept"],
+    },
+  ];
+}
 
 /** One event type in words: the same words the reading is given (`auditTypeWords`). */
 const typeWords = auditTypeWords;
@@ -275,7 +297,7 @@ export function chipText(
       return `${t("Lancé par : ", "Started by: ")}${some((filters.initiatorKind ?? []).map(startedByWords))}`;
     case "eventType": {
       const types = filters.eventType ?? [];
-      const group = TYPE_GROUPS.find(
+      const group = typeGroups().find(
         (entry) =>
           entry.types.length === types.length &&
           entry.types.every((type) => types.includes(type)),
@@ -693,7 +715,7 @@ export function AuditFilterChips({
               <DropdownMenuSubTrigger>{titles[key]}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
                 {key === "eventType" ? (
-                  TYPE_GROUPS.map((group) => (
+                  typeGroups().map((group) => (
                     <DropdownMenuItem
                       key={group.label}
                       onClick={() =>

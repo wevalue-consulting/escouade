@@ -340,6 +340,38 @@ describe("interfaces générées en HTML : fermées par défaut (#490)", () => {
   });
 });
 
+/*
+ * #1041 : les composants du banc d'essai dans les conversations, fermés par défaut. Ce que le
+ * navigateur en lit (`/api/capabilities`) est tenu par `health.test.ts`, ce que `/published` rend par
+ * `sandboxed-routes.test.ts`.
+ */
+describe("composants du banc d'essai : fermés par défaut (#1041)", () => {
+  const sandboxedComponents = (overrides: Record<string, string | undefined>) =>
+    loadConfig(defaults(testEnvironment(overrides))).sandboxedComponents;
+
+  test("fermés quand rien n'est écrit, et `false` écrit", () => {
+    expect(sandboxedComponents({})).toBe(false);
+    expect(defaults(testEnvironment({})).OPENBOT_SANDBOXED_COMPONENTS).toBe(
+      "false",
+    );
+  });
+
+  test("une ligne vide ne les rouvre pas", () => {
+    expect(sandboxedComponents({ OPENBOT_SANDBOXED_COMPONENTS: "" })).toBe(
+      false,
+    );
+    expect(sandboxedComponents({ OPENBOT_SANDBOXED_COMPONENTS: "  " })).toBe(
+      false,
+    );
+  });
+
+  test("ouverts par l'exploitant qui écrit true", () => {
+    expect(sandboxedComponents({ OPENBOT_SANDBOXED_COMPONENTS: "true" })).toBe(
+      true,
+    );
+  });
+});
+
 describe("dictée du navigateur : fermée par défaut (#110)", () => {
   const browserDictation = (overrides: Record<string, string | undefined>) =>
     loadConfig(defaults(testEnvironment(overrides))).browserDictation;

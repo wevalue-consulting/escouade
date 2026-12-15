@@ -13,6 +13,7 @@ import {
   createRecorderConnectionStore,
   type RecorderConnectionLifetime,
 } from "../src/recorder/connections";
+import { TraceRefuseeError } from "../src/trace-obligatoire";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -421,7 +422,7 @@ describe("at the same moment", () => {
   });
 });
 
-describe("a connection's row is written with it", () => {
+describe("a connection's row is written with it, and an end's after it (#909)", () => {
   const failing = () => ({
     insert: async () => {
       throw new Error("the audit trail is unavailable");
@@ -435,14 +436,19 @@ describe("a connection's row is written with it", () => {
       const broken = createRecorderConnectionStore(database, {
         auditFor: failing,
       });
-      await expect(
-        broken.exchange({
+      // A change refused for want of its row (#909): the routes answer 503 `audit.write_failed`.
+      const refused = await broken
+        .exchange({
           code,
           label: "Chrome",
           extensionId: RECORDER_EXTENSION_ID,
           installId: CHROME,
-        }),
-      ).rejects.toThrow("the audit trail is unavailable");
+        })
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(TraceRefuseeError);
+      expect((refused as TraceRefuseeError).eventType).toBe(
+        "recorder.connected",
+      );
       expect(await liveFor(person, CHROME)).toEqual([]);
 
       // Nothing changed, the code included: the next try, with the trail back, connects.
@@ -471,8 +477,14 @@ describe("a connection's row is written with it", () => {
     }
   });
 
-  test("a revoke whose row cannot be written does not happen", async () => {
+  /*
+   * Escouade (#909) : finir une connexion est un geste d'arrêt (#549). Avant, un registre en panne
+   * le défaisait, et le Recorder enregistrait encore comme la personne.
+   */
+  test("a revoke whose row cannot be written still happens, and the missed row goes to the server's log", async () => {
     const person = await newPerson("unrevoked");
+    const logged: string[] = [];
+    const error = console.error;
     try {
       const { code } = await mint(store, person, "web");
       const made = await store.exchange({
@@ -484,11 +496,18 @@ describe("a connection's row is written with it", () => {
       const broken = createRecorderConnectionStore(database, {
         auditFor: failing,
       });
-      await expect(
-        broken.revoke(person, made!.connection.id, "revoked"),
-      ).rejects.toThrow("the audit trail is unavailable");
-      expect(await store.resolve(made!.token)).not.toBeNull();
+      console.error = (...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      };
+      expect(await broken.revoke(person, made!.connection.id, "revoked")).toBe(
+        true,
+      );
+      console.error = error;
+      expect(await store.resolve(made!.token)).toBeNull();
+      expect(logged.join("\n")).toContain("recorder-audit-write-failed");
+      expect(logged.join("\n")).toContain(made!.connection.id);
     } finally {
+      console.error = error;
       await database.delete(users).where(eq(users.id, person));
     }
   });
@@ -674,9 +693,12 @@ describe("how long a connection lasts", () => {
       const theirs = await connectOn(on, staying, CHROME);
       // A code asked for before signing out, and not used yet.
       const pending = await mint(on, person, "web", "sealed-pending");
-      expect((await on.revokeAll(person, "signed_out")).sort()).toEqual(
+      const signedOut = await on.revokeAll(person, "signed_out");
+      expect(signedOut.ended.sort()).toEqual(
         [chrome.connection.id, edge.connection.id].sort(),
       );
+      // Every row written: nothing missed to count.
+      expect(signedOut.notRecorded).toBeUndefined();
       // It makes no connection afterwards, and the sealed session it held is gone with it.
       expect(
         await on.exchange({

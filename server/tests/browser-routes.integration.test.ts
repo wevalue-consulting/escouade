@@ -44,7 +44,7 @@ import {
   SHARED_COMPUTER,
   withPersonBrowsers,
 } from "../src/browser/host";
-import { personBrowserId } from "../src/browser/person";
+import { personBrowserId, personBrowserInstallId } from "../src/browser/person";
 import {
   browserRequestSeconds,
   CALL_BUDGET_MS,
@@ -414,8 +414,12 @@ const computer = Bun.serve<{ bot: string }>({
 // ---- OpenBot, as index.ts builds it ------------------------------------------------------------
 
 const audits: AuditEventInput[] = [];
+/** An audit row that cannot be written, as when the trail is down: the store throws for this event. */
+let auditFails: string | null = null;
 const auditStore = {
   insert: async (event: AuditEventInput) => {
+    if (event.eventType === auditFails)
+      throw new Error("the audit trail is unavailable");
     audits.push(event);
   },
 };
@@ -1521,6 +1525,31 @@ describe("opening a person's own browser", () => {
         .delete(recorderConnectCodes)
         .where(eq(recorderConnectCodes.userId, ben.id));
     }
+  });
+
+  // Escouade (#909) : connecter ouvre un accès, un changement écrit avec sa ligne ou pas du tout.
+  test("a connection the trail cannot write is not made: the person is told nothing changed, and the next open makes one", async () => {
+    const codes = createRecorderConnectionStore(database);
+    // No connection of Ben's stands, so his open has to make one.
+    await codes.revokeAll(ben.id, "signed_out");
+    auditFails = "recorder.connected";
+    try {
+      const refused = await call(openbot, "/api/browser/open", {
+        method: "POST",
+        as: "ben",
+      });
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({
+        code: "audit.write_failed",
+      });
+    } finally {
+      auditFails = null;
+    }
+    expect(await codes.list(ben.id)).toEqual([]);
+    await open(openbot, "ben");
+    expect((await codes.list(ben.id)).map((each) => each.installId)).toEqual([
+      personBrowserInstallId(personBrowserId(ben.id)),
+    ]);
   });
 
   test("each person reaches only their own browser", async () => {

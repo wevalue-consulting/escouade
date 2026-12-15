@@ -29,6 +29,7 @@ import type { ComputerGateway } from "../computer/gateway";
 import type { EgressPolicy } from "../computer/policy-network";
 import { actorOf } from "../computer/routes";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { reponseSansTrace } from "../trace-obligatoire";
 import { recorderAudit } from "../recorder/connected";
 import type {
   BotBrowserRevokeReason,
@@ -523,10 +524,10 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
   }
 
   /**
-   * Ends one of this Bot's browser's connections, with its `recorder.revoked` row in the same transaction
-   * (recorder/connections.ts). Never throws: when the row cannot be written the connection stands, and is ended as one
-   * left behind the next time this Bot's browser is read, minted for or handed back, while what the person asked for
-   * (a Stop the computer has done) is answered as done.
+   * Ends one of this Bot's browser's connections (recorder/connections.ts). Never throws: when the database refuses to
+   * end it the connection stands, and is ended as one left behind the next time this Bot's browser is read, minted for
+   * or handed back, while what the person asked for (a Stop the computer has done) is answered as done. Escouade
+   * (#909) : its `recorder.revoked` row is written after, au mieux, so a trail that is down no longer keeps it.
    */
   async function revoke(
     connection: RecorderConnection & { userId: string },
@@ -738,7 +739,12 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
         installId: botBrowserInstallId(botId),
       });
     } catch (error) {
-      // The connection and its row are written together (recorder/connections.ts), so neither was.
+      /*
+       * The connection and its row are written together (recorder/connections.ts), so neither was.
+       * Escouade (#909) : un refus du registre répond 503 `audit.write_failed`, toute autre panne 500.
+       */
+      const refus = reponseSansTrace(error);
+      if (refus) return refus;
       console.error(
         JSON.stringify({
           type: "bot-browser-connect-failed",

@@ -26,6 +26,22 @@
  * - **journal, lecture** (#909) : la lecture du code voit une erreur brute qui suit une écriture
  *   dans la transaction d'un changement (`inscrire`, `inscription(`), son refus
  *   (`journaliserLeRefus(`), et une erreur brute sous le nom que son `catch` lui donne.
+ * - **journal, en entier** (#984) : dans l'administration, l'authentification, l'identité et les
+ *   personnes, aucune ligne du journal ne recopie la requête ni ses valeurs, qu'elle suive une
+ *   écriture au registre ou non : le retrait par l'annuaire (`offboard-retire-failed`), l'arrêt de
+ *   ses ordinateurs, la lecture des réglages, la porte des permissions, la date d'une connexion.
+ * - **personnes et identité** (#909, deuxième lot) : nommer une personne administratrice, lui
+ *   retirer ce rôle et lui rendre l'accès sont des changements, écrits avec leur trace, après eux ;
+ *   la retirer avec ses comptes reliés, retirer un fournisseur d'identité (par l'écran comme par la
+ *   bibliothèque) et délier son propre compte sont des gestes d'arrêt ; les lignes manquées du
+ *   retrait d'une personne sont comptées à l'administrateur (`notRecorded`).
+ * - **Recorders** (#909, troisième lot) : connecter un Recorder, avec la connexion qu'il remplace,
+ *   est un changement, écrit avec sa trace sur la transaction de la connexion, et un refus répond
+ *   503 ; finir une connexion (la déconnecter, la fin de la connexion de la personne à OpenBot, le
+ *   balayage des connexions arrivées au bout) est un geste d'arrêt, ses lignes manquées comptées
+ *   jusqu'au retrait de la personne (`notRecorded`). Le refus de la connexion du navigateur d'une
+ *   personne (`browser/routes.ts`) est tenu par `browser-routes.integration.test.ts`, que ce banc
+ *   ne lance pas : il demande un ordinateur réel.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -48,9 +64,25 @@ const GROUPES = "server/tests/group-conversations.integration.test.ts";
 const ECRAN_DU_COLLEGUE = "app/tests/bot-rename-conversations.test.ts";
 const ADMINISTRATION =
   "server/tests/trace-obligatoire-administration.integration.test.ts";
+const PERSONNES =
+  "server/tests/trace-obligatoire-personnes.integration.test.ts";
+const RETRAIT_DES_LIENS = "server/tests/identity-retire.integration.test.ts";
+const FOURNISSEURS = "server/tests/identity-provider-audit.test.ts";
+const RECORDERS =
+  "server/tests/trace-obligatoire-recorders.integration.test.ts";
+const NAVIGATEUR_DU_COLLEGUE_TESTS =
+  "server/tests/bot-browser-routes.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION, GROUPES, ADMINISTRATION]);
+const NEEDS_DATABASE = new Set([
+  INTEGRATION,
+  GROUPES,
+  ADMINISTRATION,
+  PERSONNES,
+  RETRAIT_DES_LIENS,
+  RECORDERS,
+  NAVIGATEUR_DU_COLLEGUE_TESTS,
+]);
 
 // Les fichiers mutés.
 const TRACE = "server/src/trace-obligatoire.ts";
@@ -78,6 +110,17 @@ const ROUTES_ADMIN = "server/src/admin/routes.ts";
 const LOT_DE_PERMISSIONS = "server/src/admin/capability-translate.ts";
 const CAPACITES = "server/src/admin/capabilities.ts";
 const ROUTINES_ROUTES = "server/src/routines/routes.ts";
+const PORTE = "server/src/admin/gate.ts";
+const ENTRA = "server/src/auth/entra.ts";
+const ROLES = "server/src/auth/roles.ts";
+const MAGASIN_DES_PERSONNES = "server/src/people/store.ts";
+const APP = "server/src/app.ts";
+const LIENS = "server/src/identity/routes.ts";
+const RETRAIT_DES_LIENS_SOURCE = "server/src/identity/retire.ts";
+const CONNEXIONS_DU_RECORDER = "server/src/recorder/connections.ts";
+const SORTIE_DES_RECORDERS = "server/src/recorder/sign-out.ts";
+const ROUTES_DU_RECORDER = "server/src/recorder/routes.ts";
+const NAVIGATEUR_DU_COLLEGUE = "server/src/browser/bot-browser.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -520,6 +563,322 @@ const MUTANTS: Mutant[] = [
     from: '    recordAuditEvent(deps.auditStore, input).catch((error) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n          error: reasonWithoutStatement(error),\n        }),\n      ),\n    );',
     to: '    recordAuditEvent(deps.auditStore, input).catch((raison) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n        }),\n        raison,\n      ),\n    );',
     suites: [JOURNAL],
+  },
+  // Journal, en entier (#984) : chaque ligne de ces dossiers, qu'elle suive une écriture ou non.
+  {
+    name: "le retrait par l'annuaire recopie la requête au journal (offboard-retire-failed)",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '        type: "offboard-retire-failed",\n        userId,\n        error: reasonWithoutStatement(error),',
+    to: '        type: "offboard-retire-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "l'arrêt des ordinateurs d'une personne retirée recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '        type: "offboard-computers-failed",\n        userId,\n        error: reasonWithoutStatement(error),',
+    to: '        type: "offboard-computers-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture des réglages d'administration recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: "          // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n          error: reasonWithoutStatement(error),\n          cause:",
+    to: "          error: String(error),\n          cause:",
+    suites: [JOURNAL],
+  },
+  {
+    name: "un ordinateur inactif qui ne s'arrête pas recopie l'erreur au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '              type: "inactive-computer-stop-failed",\n              computer: computer.computer,\n              error: reasonWithoutStatement(error),',
+    to: '              type: "inactive-computer-stop-failed",\n              computer: computer.computer,\n              error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "l'écoute des changements d'administration recopie l'erreur au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '          note: "Changes made on another server reach this one within a minute instead of at once.",\n          error: reasonWithoutStatement(error),',
+    to: '          note: "Changes made on another server reach this one within a minute instead of at once.",\n          error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la recherche des ordinateurs inactifs recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "inactive-computer-sweep-failed",\n            error: reasonWithoutStatement(error),',
+    to: '            type: "inactive-computer-sweep-failed",\n            error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture de l'interrupteur des relances recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "proactive-capability-read-failed",\n            userId: ownerUserId,\n            error: reasonWithoutStatement(error),',
+    to: '            type: "proactive-capability-read-failed",\n            userId: ownerUserId,\n            error: error instanceof Error ? error.message : String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture du nombre de relances recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "proactive-daily-runs-read-failed",\n            error: reasonWithoutStatement(error),',
+    to: '            type: "proactive-daily-runs-read-failed",\n            error: error instanceof Error ? error.message : String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une reprise illisible recopie la requête au journal",
+    group: "journal, en entier",
+    file: PORTE,
+    from: '          type: "chaine-reprise-illisible",\n          // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n          error: reasonWithoutStatement(error),',
+    to: '          type: "chaine-reprise-illisible",\n          error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la porte des permissions recopie la requête au journal",
+    group: "journal, en entier",
+    file: PORTE,
+    from: '            type: "capability-check-failed",\n            path,\n            // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n            error: reasonWithoutStatement(error),',
+    to: '            type: "capability-check-failed",\n            path,\n            error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la date d'une connexion recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONNEXION,
+    from: '        type: "sign-in-stamp-write-failed",\n        userId,\n        // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n        error: reasonWithoutStatement(error),',
+    to: '        type: "sign-in-stamp-write-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une connexion par un jeton Entra refusée recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: ENTRA,
+    from: "            // Escouade (#984) : le refus garde ses mots, un échec de la base perd sa requête et ses valeurs.\n            error: reasonWithoutStatement(error),",
+    to: "            error: error instanceof Error ? error.message : String(error),",
+    suites: [JOURNAL],
+  },
+  // Personnes et identité (#909, deuxième lot).
+  {
+    name: "nommer une personne administratrice n'écrit pas sa trace",
+    group: "personnes et identité",
+    file: ROLES,
+    from: "    await inscrire?.(tx, undefined);\n  });\n\n  return role;",
+    to: "  });\n\n  return role;",
+    suites: [PERSONNES],
+  },
+  {
+    name: "la trace du rôle s'écrit avant le rôle",
+    group: "personnes et identité",
+    file: ROLES,
+    from: "    await tx\n      .delete(userRoles)\n      .where(and(eq(userRoles.userId, userId), ne(userRoles.role, role)));\n    await tx.insert(userRoles).values({ userId, role }).onConflictDoNothing();\n    await inscrire?.(tx, undefined);",
+    to: "    await inscrire?.(tx, undefined);\n    await tx\n      .delete(userRoles)\n      .where(and(eq(userRoles.userId, userId), ne(userRoles.role, role)));\n    await tx.insert(userRoles).values({ userId, role }).onConflictDoNothing();",
+    suites: [PERSONNES],
+  },
+  {
+    name: "rendre l'accès n'écrit pas sa trace",
+    group: "personnes et identité",
+    file: MAGASIN_DES_PERSONNES,
+    from: "          .where(eq(revokedAccess.email, normalize(user.email)));\n        await inscrire?.(tx, undefined);",
+    to: "          .where(eq(revokedAccess.email, normalize(user.email)));",
+    suites: [PERSONNES],
+  },
+  {
+    name: "la trace de l'accès rendu s'écrit avant la levée du retrait",
+    group: "personnes et identité",
+    file: MAGASIN_DES_PERSONNES,
+    from: "        await tx\n          .delete(revokedAccess)\n          .where(eq(revokedAccess.email, normalize(user.email)));\n        await inscrire?.(tx, undefined);",
+    to: "        await inscrire?.(tx, undefined);\n        await tx\n          .delete(revokedAccess)\n          .where(eq(revokedAccess.email, normalize(user.email)));",
+    suites: [PERSONNES],
+  },
+  {
+    name: "retirer le rôle d'administrateur passe pour un arrêt, sans sa trace",
+    group: "personnes et identité",
+    file: APP,
+    from: "          inscription(auditStore, () => ligne),",
+    to: '          role === "user" ? undefined : inscription(auditStore, () => ligne),',
+    suites: [PERSONNES],
+  },
+  {
+    name: "nommer une personne administratrice passe pour un arrêt, sans sa trace",
+    group: "personnes et identité",
+    file: APP,
+    from: "          inscription(auditStore, () => ligne),",
+    to: '          role === "admin" ? undefined : inscription(auditStore, () => ligne),',
+    suites: [PERSONNES],
+  },
+  {
+    name: "retirer une personne attend le registre, et ses comptes reliés restent",
+    group: "personnes et identité",
+    file: APP,
+    from: '        const ecrite = await auMieux(\n          auditStore,\n          "admin-audit-write-failed",\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
+    to: '        const ecrite = true;\n        await auditStore?.insert(\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
+    suites: [PERSONNES],
+  },
+  {
+    name: "les comptes reliés d'une personne retirée attendent le registre",
+    group: "personnes et identité",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: '    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))\n      notRecorded += 1;',
+    to: "    await auditStore.insert(row);",
+    suites: [PERSONNES, RETRAIT_DES_LIENS],
+  },
+  {
+    name: "retirer un fournisseur d'identité depuis l'écran attend le registre",
+    group: "personnes et identité",
+    file: APP,
+    from: '      await auMieux(auditStore, "admin-audit-write-failed", {\n        eventType: "identity_provider.removed",',
+    to: '      await auditStore?.insert({\n        eventType: "identity_provider.removed",',
+    suites: [PERSONNES],
+  },
+  {
+    name: "retirer un fournisseur d'identité par la bibliothèque attend le registre",
+    group: "personnes et identité",
+    file: APP,
+    from: '      if (eventType === "identity_provider.removed")\n        await auMieux(',
+    to: '      if (eventType === "identity_provider.removed" && !eventType)\n        await auMieux(',
+    suites: [FOURNISSEURS],
+  },
+  {
+    name: "délier son propre compte attend le registre",
+    group: "personnes et identité",
+    file: LIENS,
+    from: '    await auMieux(auditStore, "identity-audit-write-failed", {\n      eventType: "identity.unlinked",',
+    to: '    await auditStore?.insert({\n      eventType: "identity.unlinked",',
+    suites: [PERSONNES],
+  },
+  // Revue de la PR 1645 : un registre en échec se dit à part, jamais en silence (#522).
+  {
+    name: "la ligne manquée du retrait d'une personne n'est pas comptée à l'administrateur",
+    group: "personnes et identité",
+    file: APP,
+    from: "        if (!ecrite) ligneManquee = 1;",
+    to: "        void ecrite;",
+    suites: [PERSONNES],
+  },
+  {
+    name: "les lignes manquées de ses comptes reliés ne sont pas comptées",
+    group: "personnes et identité",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: '    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))\n      notRecorded += 1;',
+    to: '    await auMieux(auditStore, "identity-audit-write-failed", row);',
+    suites: [PERSONNES, RETRAIT_DES_LIENS],
+  },
+  {
+    name: "le retrait d'une personne perd le compte des lignes manquées de ses comptes reliés",
+    group: "personnes et identité",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: "    notRecorded += identities.notRecorded ?? 0;\n",
+    to: "",
+    suites: [PERSONNES, RETRAIT_DES_LIENS],
+  },
+  {
+    name: "un retrait de personne qui échoue en partie tait sa propre ligne manquée",
+    group: "personnes et identité",
+    file: APP,
+    from: "            : 0) + ligneManquee;\n",
+    to: "            : 0);\n",
+    suites: [PERSONNES],
+  },
+  // Recorders (#909, troisième lot).
+  {
+    name: "déconnecter un Recorder attend le registre",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        .returning(ended);\n      await auditRevoked(revoked, reason, ending);\n      return revoked.length > 0;",
+    to: "        .returning(ended);\n      for (const connection of revoked)\n        await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n      return revoked.length > 0;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la fin de la connexion d'une personne à OpenBot attend le registre pour finir ses Recorders",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "      const notRecorded = await auditRevoked(revoked, reason, ending);",
+    to: "      for (const connection of revoked)\n        await auditFor?.(database).insert(revokedRow(connection, reason, ending));\n      const notRecorded = 0;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "le balayage des connexions arrivées au bout attend le registre",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: '      await auditRevoked(expired, "expired");',
+    to: '      for (const connection of expired)\n        await auditFor?.(database).insert(revokedRow(connection, "expired"));',
+    suites: [RECORDERS],
+  },
+  {
+    name: "les lignes manquées de la fin d'un Recorder ne sont pas comptées",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        notRecorded += 1;\n    return notRecorded;",
+    to: "        void notRecorded;\n    return notRecorded;",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la fin des Recorders d'une personne perd le compte de leurs lignes manquées",
+    group: "Recorders",
+    file: SORTIE_DES_RECORDERS,
+    from: "        return notRecorded ? { notRecorded } : {};",
+    to: "        return {};",
+    suites: [RECORDERS],
+  },
+  {
+    name: "le retrait d'une personne perd le compte des lignes manquées de ses Recorders",
+    group: "Recorders",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: "      notRecorded += recorders.notRecorded ?? 0;\n",
+    to: "      void recorders;\n",
+    suites: [RECORDERS],
+  },
+  {
+    name: "connecter un Recorder n'écrit pas sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        await inscriptions(registre, () => [",
+    to: "        await inscriptions(undefined, () => [",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la trace d'une connexion s'écrit hors de sa transaction",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        const registre = auditFor?.(transaction as unknown as Database);",
+    to: "        const horsTransaction = auditFor?.(database);\n        const registre = horsTransaction && { insert: (event: AuditEventInput) => horsTransaction.insert(event) };",
+    suites: [RECORDERS],
+  },
+  {
+    name: "une connexion se fait sans attendre sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: "        ])(transaction, undefined);\n        return {",
+    to: "        ])(transaction, undefined).catch(() => {});\n        return {",
+    suites: [RECORDERS],
+  },
+  {
+    name: "la connexion remplacée par la même copie passe pour un arrêt, sans sa trace",
+    group: "Recorders",
+    file: CONNEXIONS_DU_RECORDER,
+    from: '          ...replaced.map((older) => revokedRow(older, "replaced")),\n        ])(transaction, undefined);',
+    to: '        ])(transaction, undefined);\n        await auditRevoked(replaced, "replaced");',
+    suites: [RECORDERS],
+  },
+  {
+    name: "un refus du registre à la connexion du Recorder répond 500",
+    group: "Recorders",
+    file: ROUTES_DU_RECORDER,
+    from: '      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      console.error(\n        JSON.stringify({\n          type: "recorder-connect-failed",',
+    to: '      console.error(\n        JSON.stringify({\n          type: "recorder-connect-failed",',
+    suites: [RECORDERS],
+  },
+  {
+    name: "un refus du registre à la connexion du navigateur d'un collègue IA répond 500",
+    group: "Recorders",
+    file: NAVIGATEUR_DU_COLLEGUE,
+    from: '      const refus = reponseSansTrace(error);\n      if (refus) return refus;\n      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
+    to: '      console.error(\n        JSON.stringify({\n          type: "bot-browser-connect-failed",',
+    suites: [NAVIGATEUR_DU_COLLEGUE_TESTS],
   },
 ];
 

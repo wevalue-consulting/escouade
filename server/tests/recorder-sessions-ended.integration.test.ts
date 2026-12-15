@@ -9,7 +9,7 @@ import {
 } from "../src/admin/controls";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
 import { createApp } from "../src/app";
-import type { AuditEventInput, AuditStore } from "../src/audit";
+import type { AuditEventInput } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
@@ -24,6 +24,7 @@ import {
 import { recorderConnections } from "../src/db/schema/recorder";
 import { retireOwnedAccounts } from "../src/identity/retire";
 import { createPeopleStore } from "../src/people/store";
+import { createRecorderSignOut } from "../src/recorder/sign-out";
 import { createRecorderExtension } from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
@@ -61,25 +62,30 @@ const roleRepository = {
     id === admin.id ? ["admin" as const] : ["user" as const],
 };
 
-function recorderWith(auditFor?: () => AuditStore) {
-  return createRecorderExtension({
-    config,
-    database,
-    organizationAuth: undefined,
-    roleRepository,
-    peopleStore: { isRevoked: async () => false },
+const working = createRecorderExtension({
+  config,
+  database,
+  organizationAuth: undefined,
+  roleRepository,
+  peopleStore: { isRevoked: async () => false },
+  auditStore,
+  sessionLifetimeMs: SESSION_LIFETIME_MS,
+});
+/*
+ * The database refusing to end the Recorders: the Recorders cannot be ended. Escouade (#909) : a trail that is down no
+ * longer stands for it, their rows written after, au mieux (trace-obligatoire-recorders.integration.test.ts).
+ */
+const broken: typeof working = {
+  ...working,
+  signOut: createRecorderSignOut({
+    connections: {
+      revokeAll: async () => {
+        throw new Error("the database is unavailable");
+      },
+    },
     auditStore,
-    sessionLifetimeMs: SESSION_LIFETIME_MS,
-    ...(auditFor ? { auditFor } : {}),
-  });
-}
-const working = recorderWith();
-/** The trail refusing every row a connection's change writes: the Recorders cannot be ended. */
-const broken = recorderWith(() => ({
-  insert: async () => {
-    throw new Error("the audit trail is unavailable");
-  },
-}));
+  }),
+};
 let recorder = working;
 
 /*
@@ -89,7 +95,7 @@ let recorder = working;
 const peopleStore = createPeopleStore(database, [], (userId) =>
   retireOwnedAccounts({
     plugins: async () => ({ retired: 0 }),
-    identities: async () => 0,
+    identities: async () => ({ retired: 0 }),
     recorders: () => recorder.signOut(userId, "person_removed"),
   }),
 );

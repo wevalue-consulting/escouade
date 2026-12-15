@@ -1,6 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { userRoles, users } from "../db/schema";
+import type { Inscription } from "../trace-obligatoire";
 
 export type OpenBotRole = "admin" | "user";
 
@@ -36,17 +37,22 @@ export function roleForEmail(
  * says so, so setting a role means removing the rows that should not be there rather than only
  * inserting one. Both statements inside one transaction: between them a request arriving on another
  * process would find no role at all and be refused with a 403 that reads as a permissions bug.
+ *
+ * Escouade (#909) : `inscrire`, la ligne du registre d'un changement de rôle, écrite en dernier
+ * dans la même transaction (`trace-obligatoire.ts`) : un refus du registre défait le rôle posé.
  */
 export async function setRole(
   database: Database,
   userId: string,
   role: OpenBotRole,
+  inscrire?: Inscription,
 ): Promise<OpenBotRole> {
   await database.transaction(async (tx) => {
     await tx
       .delete(userRoles)
       .where(and(eq(userRoles.userId, userId), ne(userRoles.role, role)));
     await tx.insert(userRoles).values({ userId, role }).onConflictDoNothing();
+    await inscrire?.(tx, undefined);
   });
 
   return role;
