@@ -16,7 +16,12 @@ const scopeSchema = z
 const declarationsSchema = z.object({
   services: z.array(z.string()),
   sources: z.array(
-    z.object({ toolName: z.string().nullable(), scope: scopeSchema }),
+    z.object({
+      toolName: z.string().nullable(),
+      // Le nom d'une collection Albert (#687), relu par le serveur ; absent, l'écran dit son numéro.
+      title: z.string().nullable().optional(),
+      scope: scopeSchema,
+    }),
   ),
 });
 type Declarations = z.infer<typeof declarationsSchema>;
@@ -116,17 +121,25 @@ function SourceField({
     changed?.(source.toolName, dirty);
     return () => changed?.(source.toolName, false);
   }, [source.toolName, dirty, changed]);
+  // Un service retiré de la déclaration reste nommé : la source n'est pas « jamais classée » (#687).
   const departed =
     source.scope?.kind === "service" && !services.includes(source.scope.name)
       ? source.scope.name
       : null;
+  const collectionId = source.toolName?.replace(/^search_collection_/, "");
   const label =
     source.toolName === null
       ? t("Service de l'application", "Application service")
-      : t(
-          `Service de la collection Albert ${source.toolName.replace(/^search_collection_/, "")}`,
-          `Service for Albert collection ${source.toolName.replace(/^search_collection_/, "")}`,
-        );
+      : source.title
+        ? t(
+            `Service de la collection Albert « ${source.title} » (n° ${collectionId})`,
+            `Service for Albert collection "${source.title}" (no. ${collectionId})`,
+          )
+        : t(
+            `Service de la collection Albert ${collectionId}`,
+            `Service for Albert collection ${collectionId}`,
+          );
+  const stale = departed !== null && value === saved;
   const save = () => {
     const name = services.find((one) => `service:${one}` === value);
     if (name !== undefined) mutation.mutate({ kind: "service", name });
@@ -141,7 +154,7 @@ function SourceField({
       <div className="flex flex-wrap items-center gap-2">
         <select
           id={id}
-          aria-describedby={`${id}-aide`}
+          aria-describedby={stale ? `${id}-retire ${id}-aide` : `${id}-aide`}
           className="rounded-md border bg-background px-2 py-1 text-sm"
           disabled={mutation.isPending}
           value={value}
@@ -180,6 +193,14 @@ function SourceField({
             : t("Enregistrer le service", "Save service")}
         </Button>
       </div>
+      {stale && (
+        <p id={`${id}-retire`} className="text-sm">
+          {t(
+            `Le service « ${departed} » n'est plus déclaré : la lecture reste refusée. Choisissez un service actuel, ou « Commune à tous les services ».`,
+            `The service "${departed}" is no longer declared: reads stay blocked. Pick a current service, or "Shared by all services".`,
+          )}
+        </p>
+      )}
       <p id={`${id}-aide`} className="text-muted-foreground text-sm">
         {t(
           "Sans service, la lecture est refusée. Une source commune est accessible à tous les services. Ce choix vaut pour tous les collègues IA qui ont accès à la source.",
