@@ -3207,6 +3207,10 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
   répondu sans l'identifiant du document : il a peut-être été créé, vérifiez dans Docs avant de
   le redemander.
+- **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
+  dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
+  arrêtée avant d'avoir sa propre carte. Le détail dit que rien n'a été écrit dans Docs. Répondez
+  à la carte de Fichiers, puis redemandez la création : elle aura sa carte (#1463).
 
 **Dépôt impossible** peut apparaître même après votre accord. Si vous pouvez encore
 ouvrir le dossier sans pouvoir y ajouter de fichier, demandez au responsable du dossier
