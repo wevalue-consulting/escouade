@@ -6,15 +6,16 @@ name: CI
 # Un passage à chaque push d'une PR, à chaque entrée dans la file de fusion (`merge_group`, #1371), à
 # chaque push sur main, la nuit du lundi au vendredi et avec `workflow_dispatch`. Ses jobs tournent en
 # parallèle :
-# - `contrôles` : format, lint, types, migrations et build ;
-# - la suite de tests en cinq parts, une par runner, que réunit le job `tests` ;
+# - `contrôles` : format, lint, types, migrations et build, en trois jobs que réunit `contrôles` ;
+# - la suite de tests en parts, une par runner, que réunit le job `tests` : vingt parts sur une PR,
+#   cinq ailleurs ;
 # - le navigateur réel, en trois jobs (navigateurs des Bots, navigateur d'une personne, app), et
 #   l'image ;
 # - l'image de l'ordinateur des Bots, construite et démarrée sans être publiée, et le banc Docker du
 #   superviseur (#392, #406).
 #
 # Le minimum sur la PR, tout sur l'arbre qui entre dans main (décision D13, #1371). Sur une PR, seuls
-# `contrôles`, la suite en cinq parts et `tests` tournent. Les autres jobs portent
+# `contrôles` et ses trois jobs, la suite en parts et `tests` tournent. Les autres jobs portent
 # `if: github.event_name != 'pull_request'` : ils sont sautés sur une PR, et tournent dans la file de
 # fusion, sur l'arbre exact qui entrera dans main, puis sur main, la nuit et avec `workflow_dispatch`.
 # `gh workflow run ci.yml --ref <branche>` les lance sur une branche avant son entrée dans la file.
@@ -87,12 +88,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Tout ce qui est rapide, en un seul job et une seule installation : format, lint, types (ceux des
-  # tests compris), migrations et build. Les étapes tournent à la suite ; la première qui échoue
-  # arrête le job et son nom dit laquelle. Le « chart » du nom est celui qu'exige le ruleset (plus
-  # haut) : il ne reste aucune étape du chart.
-  checks:
-    name: contrôles (format, lint, types, migrations, chart, build)
+  # Les contrôles, en trois jobs parallèles, que réunit `contrôles` (#1371). D'un seul tenant, ils
+  # duraient 136 à 220 s (les dix dernières PR avant #1371) : assez pour borner une PR quand la suite
+  # se découpe plus fin. Chaque job a sa propre installation ; ses étapes tournent à la suite, et la
+  # première qui échoue arrête le job, dont le nom dit laquelle. Le découpage suit les durées
+  # mesurées : les types de l'app, du serveur et du worker (41 à 53 s) avec ceux des trois
+  # déployables à part ; les types des tests (environ 40 s) ; le reste, dont le build (environ 46 s).
+  #
+  # Aucun de ces trois noms ne commence par « contrôles » : `scripts/equipe.ts verifier` reconnaît le
+  # check exigé à ce préfixe, et seul l'agrégat doit y répondre. tests/ci-checks-exiges.test.ts
+  # vérifie que chaque étape d'avant est dans un seul de ces jobs.
+  types:
+    name: types (app, server, worker et déployables)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -115,20 +122,8 @@ jobs:
       # Escouade (#884) : le serveur MCP Judilibre, un déployable à part avec son propre verrou.
       - run: bun install --frozen-lockfile
         working-directory: docker/judilibre
-      - name: Format
-        run: bun run format:check
-      - name: Lint
-        run: bun run lint
       - name: Types (app, server, worker)
         run: bun run typecheck
-      # Each workspace's `tsc --noEmit` reads its own tsconfig, none of which includes a test tree.
-      # This reads `server/tests` and fails on any error not in server/tests/typecheck-baseline.txt.
-      - name: Types (server/tests, baselined)
-        run: bun run typecheck:tests
-        # Sur le runner du dépôt privé, à 7 Go et deux cœurs, le tas par défaut de Node plafonnait vers
-        # 2 Go, et tsc sur server/tests le dépasse (mesuré le 03/12/2026, run 47209886885).
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
       - name: Types (agent-computer)
         run: bun run typecheck
         working-directory: agent-computer
@@ -138,6 +133,44 @@ jobs:
       - name: Types (Judilibre)
         run: bun run typecheck
         working-directory: docker/judilibre
+
+  types-tests:
+    name: types des tests (server/tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      # Each workspace's `tsc --noEmit` reads its own tsconfig, none of which includes a test tree.
+      # This reads `server/tests` and fails on any error not in server/tests/typecheck-baseline.txt.
+      - name: Types (server/tests, baselined)
+        run: bun run typecheck:tests
+        # Sur le runner du dépôt privé, à 7 Go et deux cœurs, le tas par défaut de Node plafonnait vers
+        # 2 Go, et tsc sur server/tests le dépasse (mesuré le 03/12/2026, run 47209886885).
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+  format-build:
+    name: format, lint, migrations et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - name: Format
+        run: bun run format:check
+      - name: Lint
+        run: bun run lint
       # Migration files and the schema they were generated from, checked against each other. A
       # snapshot that has drifted from the schema produces a migration nobody wrote, applied to
       # somebody's database on their next deploy. Neither command needs a running database; the URL
@@ -162,8 +195,36 @@ jobs:
       - name: Build
         run: bun run build
 
-  # La suite de tests en cinq parts, une par runner : le passage dure le temps de la part la plus
-  # lente, pas celui de tous les fichiers l'un après l'autre (14 minutes en un seul job le 05/12/2026,
+  # Le check qu'exige le ruleset de main, sous son nom exact : le « chart » du nom est celui du
+  # ruleset (en tête de ce fichier), il ne reste aucune étape du chart. Il ne fait rien lui-même : il
+  # réunit les trois jobs des contrôles. `always()` : il tourne même quand l'un d'eux a échoué, a été
+  # annulé ou sauté, et il échoue alors, car un check exigé sauté passerait pour vert. Aucun des trois
+  # n'est sauté à bon droit : aucun résultat autre que `success` ne passe, sur aucun événement.
+  checks:
+    name: contrôles (format, lint, types, migrations, chart, build)
+    if: always()
+    needs:
+      - types
+      - types-tests
+      - format-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Les trois jobs des contrôles ont réussi
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          rates="$(printf '%s' "$JOBS" | jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) : \(.value.result)"')"
+          if [ -n "$rates" ]; then
+            echo "::error::Des jobs des contrôles n'ont pas réussi : $(printf '%s' "$rates" | tr '\n' ';'). Le job en échec nomme l'étape dans son journal."
+            printf '%s\n' "$rates"
+            exit 1
+          fi
+          printf '%s' "$JOBS" | jq -r 'to_entries[] | "\(.key) : \(.value.result)"'
+
+  # La suite de tests en parts, une par runner : le passage dure le temps de la part la plus lente,
+  # pas celui de tous les fichiers l'un après l'autre (14 minutes en un seul job le 05/12/2026,
   # run 47530943707). C'est `bun test --shard` qui découpe (scripts/test-ci.ts) : il trie les fichiers
   # par chemin et coupe selon la durée de chacun, relevée dans scripts/test-timings.json, pour que les
   # parts durent à peu près autant ; un fichier absent du relevé compte pour la médiane. Chaque fichier
@@ -172,10 +233,18 @@ jobs:
   # tournent l'un après l'autre sur leur base.
   #
   # Aucune condition `if` : une part sautée ferait échouer `tests`, plus bas, qui est le résultat
-  # qu'on lit. Pour changer le nombre de parts, on change la liste `part` : le compte suit
-  # (`strategy.job-total`). Cinq depuis #1369 : à quatre, les parts équilibrées (#1368) faisaient
-  # encore 353 à 406 s de job, et la plus lente, suivie de `tests`, tenait le passage à 7 minutes ; à
-  # cinq, chacune environ 270 s de tests.
+  # qu'on lit. Pour changer le nombre de parts, on change les listes `part` : le compte suit
+  # (`strategy.job-total`).
+  # - Ailleurs que sur une PR, cinq depuis #1369 : à quatre, les parts équilibrées (#1368) faisaient
+  #   encore 353 à 406 s de job ; à cinq, chacune environ 270 s de tests. Le passage y est tenu par
+  #   l'image (290 à 330 s) : plus de parts n'y gagneraient rien, et prendraient des places.
+  # - Sur une PR, vingt depuis #1371 : la PR ne joue que les contrôles et la suite, et doit durer
+  #   moins de la moitié d'un passage complet. Chaque part a environ 50 s de mise en place
+  #   (conteneur, installations), et la suite environ 1 270 s de tests : à vingt, une part dure
+  #   environ 135 s. Le fichier le plus long (`extension/tests/recording.test.ts`, 67 s) borne ce
+  #   qu'une part de plus gagnerait.
+  # Un même fichier ne tombe donc pas dans la même part sur une PR et dans la file : chaque fichier
+  # tourne quand même une fois dans chaque passage.
   suite:
     name: tests (part ${{ matrix.part }} sur ${{ strategy.job-total }})
     runs-on: ubuntu-latest
@@ -185,7 +254,7 @@ jobs:
       # première part en échec seulement.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1,2,3,4,5]') }}
     # The suite includes real database integration tests. pgvector rather than plain postgres
     # because the knowledge schema uses the extension.
     services:
@@ -259,7 +328,8 @@ jobs:
   # Escouade (#1371) : `tests` attend aussi tous les autres jobs du passage, et échoue si l'un d'eux
   # n'a pas réussi. La file de fusion ne lit que les checks exigés : c'est par lui qu'un groupe où
   # l'image, un navigateur ou un banc Docker casse n'entre pas dans main. Sur une PR seulement, un job
-  # sauté compte comme réussi : la PR ne joue que le minimum, et la file tout le reste.
+  # sauté compte comme réussi : la PR ne joue que le minimum, et la file tout le reste. Il attend
+  # aussi les trois jobs des contrôles, que `contrôles` réunit déjà ; ceux-là ne sont jamais sautés.
   #
   # tests/ci-checks-exiges.test.ts échoue si ce job perd son nom, son `always()`, sa première étape,
   # l'un des jobs qu'il attend ou l'étape qui les lit, si `contrôles` ou les parts prennent une
@@ -269,6 +339,9 @@ jobs:
     if: always()
     needs:
       - suite
+      - types
+      - types-tests
+      - format-build
       - browser-bots
       - browser-person
       - browser-app
