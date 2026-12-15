@@ -6,6 +6,7 @@ import {
   type BaseEvent,
   EventType,
   type RunAgentInput,
+  type RunFinishedEvent,
 } from "@ag-ui/client";
 import {
   NOT_RUN_AFTER_STOP,
@@ -37,15 +38,19 @@ const input: RunAgentInput = {
 /** Un pas du modèle qui demande ces outils ; `auTerminal` est appelé juste avant sa fin. */
 class Pas extends AbstractAgent {
   pas = 0;
+  outcome?: RunFinishedEvent["outcome"];
+  partiel?: string;
+  reprises: RunAgentInput["resume"][] = [];
   constructor(
     private readonly appels: string[],
     private readonly auTerminal: () => void = () => {},
   ) {
     super({ initialMessages: input.messages });
   }
-  run() {
+  run(request: RunAgentInput) {
     return new Observable<BaseEvent>((subscriber) => {
       this.pas += 1;
+      if (this.pas > 1) this.reprises.push(request.resume);
       const emit = (event: Record<string, unknown>) =>
         subscriber.next(event as unknown as BaseEvent);
       emit({
@@ -64,13 +69,15 @@ class Pas extends AbstractAgent {
           emit({
             type: EventType.TOOL_CALL_ARGS,
             toolCallId: nom,
-            delta: "{}",
+            delta: nom === this.partiel ? '{"texte":' : "{}",
           });
-          emit({ type: EventType.TOOL_CALL_END, toolCallId: nom });
+          if (nom !== this.partiel)
+            emit({ type: EventType.TOOL_CALL_END, toolCallId: nom });
         }
       this.auTerminal();
       emit({
         type: EventType.RUN_FINISHED,
+        ...(this.pas === 1 && this.outcome ? { outcome: this.outcome } : {}),
         threadId: "conversation",
         runId: "tour",
       });
@@ -185,5 +192,64 @@ test("sans arrêt, rien ne change : les outils, puis le pas suivant", async () =
 
   expect(faits.toSorted()).toEqual(["computer_click", "lire_a"]);
   expect(pas.pas).toBe(2);
+  expect(events.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+});
+
+for (const appels of [
+  [],
+  ["computer_click"],
+  ["computer_click", "lire_a"],
+  ["computer_type"],
+  ["computer_click", "lire_a", "computer_type"],
+]) {
+  test(`annulation distante sans Stop local (#1157) : ${appels.join(", ") || "sans outil"}`, async () => {
+    const faits: string[] = [];
+    const pas = new Pas(appels);
+    pas.partiel = "computer_type";
+    pas.outcome = { type: "cancelled" };
+    const middleware = new HeadlessToolsMiddleware([
+      outil("computer_click", faits),
+      outil("lire_a", faits, { concurrent: true }),
+      outil("computer_type", faits),
+    ]);
+
+    const events = await lastValueFrom(
+      middleware.run(input, pas).pipe(toArray()),
+    );
+
+    expect(faits).toEqual([]);
+    expect(pas.pas).toBe(1);
+    expect(reponses(events)).toEqual([]);
+    expect(
+      events.filter((event) => event.type === EventType.RUN_FINISHED),
+    ).toEqual([
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+        outcome: { type: "cancelled" },
+      },
+    ]);
+    expect(events.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+  });
+}
+
+test("une interruption tool_call est résolue une seule fois (#1157)", async () => {
+  const faits: string[] = [];
+  const pas = new Pas(["lire_a"]);
+  pas.outcome = {
+    type: "interrupt",
+    interrupts: [{ id: "demande", reason: "tool_call", toolCallId: "lire_a" }],
+  };
+  const middleware = new HeadlessToolsMiddleware([outil("lire_a", faits)]);
+
+  const events = await lastValueFrom(
+    middleware.run(input, pas).pipe(toArray()),
+  );
+
+  expect(faits).toEqual(["lire_a"]);
+  expect(pas.reprises).toEqual([
+    [{ interruptId: "demande", status: "resolved", payload: '{"ok":true}' }],
+  ]);
   expect(events.at(-1)?.type).toBe(EventType.RUN_FINISHED);
 });

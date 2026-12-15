@@ -15,7 +15,7 @@ import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
-import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
+import { generativeHtmlProviderOptions } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SignInTool } from "./sign-in-tool";
@@ -64,10 +64,12 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
        *
        * The object carries guidance only. It does not turn anything on that the server has not
        * already turned on; it replaces the SDK's shadcn-flavoured house style with OpenBot's.
+       *
+       * Escouade (#490) : l'interface générée en HTML a son propre interrupteur
+       * (`OPENBOT_GENERATIVE_UI_HTML`, fermé), lu ici par `generativeHtml` ; celui des interfaces
+       * A2UI ne l'ouvre plus. Voir `generativeHtmlProviderOptions`.
        */
-      {...(capabilities?.generativeUi
-        ? { openGenerativeUI: { designSkill: GENERATIVE_UI_DESIGN_SKILL } }
-        : {})}
+      {...generativeHtmlProviderOptions(capabilities?.generativeHtml)}
     >
       {/* Computer tools act on the Bot that made the call, which is usually the one on screen. */}
       <ActiveBotProvider>

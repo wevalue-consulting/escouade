@@ -663,6 +663,7 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       auditStore,
       responsibilityStore: {} as ResponsibilityStore,
       groupConversations: createGroupConversations({
+        ecart: async () => null,
         store: groupe,
         queue,
         owner: prefix,

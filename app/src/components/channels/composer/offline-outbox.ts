@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { forgetFollowUp } from "@/lib/channels/follow-up";
 import { isOnline } from "@/lib/online";
 import type { QueuedMessage } from "./queue";
 
@@ -57,6 +58,20 @@ const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
  * Sans cela, l'un comme l'autre redéposerait ici ce que la déconnexion venait d'oublier.
  */
 let session = 0;
+const sessionListeners = new Set<() => void>();
+
+/** Les vues relisent la session à la fermeture puis à la reconnexion. */
+export function notifySession() {
+  for (const listener of sessionListeners) listener();
+}
+
+export function subscribeSession(listener: () => void) {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
 /**
  * Écoute le retour du réseau sur la fenêtre d'aujourd'hui. Une même fonction n'est inscrite qu'une
  * fois par fenêtre : la rappeler à chaque dépôt ne double rien.
@@ -79,8 +94,8 @@ function flush() {
       .send(entry.messages)
       .catch(() => entry.messages)
       .then((back) => {
-        sending.delete(channelId);
         if (from !== session) return;
+        sending.delete(channelId);
         giveBack(channelId, back, entry.send);
       });
   }
@@ -189,9 +204,11 @@ export function outboxSession(): number {
  */
 export function forgetOfflineOutbox(): void {
   session += 1;
+  forgetFollowUp();
   if (typeof window !== "undefined")
     window.removeEventListener("online", flush);
   waiting.clear();
   sending.clear();
   open.clear();
+  notifySession();
 }

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Skeleton } from "@/components/ui/skeleton";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
@@ -37,6 +38,7 @@ export function ConversationIntro({
   agent: {
     id: string;
     name: string;
+    rangCatalogue?: number;
     title?: string | null;
     roleDescription?: string | null;
     avatarSeed?: string | null;
@@ -70,7 +72,9 @@ export function ConversationIntro({
           />
         </div>
         <div className="min-w-0">
-          <h1 className="font-bold text-3xl tracking-tight">{agent.name}</h1>
+          <h1 className="font-bold text-3xl tracking-tight">
+            {nomCollegue(agent)}
+          </h1>
           {/* Two lines at most: a role can run to a paragraph, and the intro introduces, it doesn't brief.
             The whole role is on the Bot's page and in the detail pane. */}
           {about ? (

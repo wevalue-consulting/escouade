@@ -289,6 +289,8 @@ function sousAgentArreteSur(
     buildAgentFor: async (input) => new FakeAgent({ agentId: input.agentId }),
     withdrawApprovals: async (_owner, runId) => void retraits.push(runId),
     withdrawSignIn,
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return { subagents, retraits };
 }

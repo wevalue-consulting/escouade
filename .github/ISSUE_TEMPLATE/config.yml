@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Signaler une faille en privé
+    url: https://github.com/wevalue-consulting/escouade/security/advisories/new
+    about: Pour tout risque de sécurité, utilisez ce canal confidentiel avant de publier.
+  - name: Consulter le guide
+    url: https://github.com/wevalue-consulting/escouade/blob/main/docs/guide/README.md
+    about: Aide pour les agents, les équipes d’administration et les responsables de la sécurité.

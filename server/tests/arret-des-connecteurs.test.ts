@@ -16,6 +16,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Socket } from "node:net";
+import { DEPOT_A_VERIFIER } from "@openbot/shared/lasuite-drive";
 import * as albert from "../src/plugins/albert-collections";
 import { laSuiteDriveFor, laSuiteFor } from "../src/plugins/catalogue";
 import * as googleDrive from "../src/plugins/google-drive-rest";
@@ -685,41 +686,46 @@ describe("Fichiers (#379)", () => {
     ]);
   });
 
-  test("un dépôt parti dont la dernière étape échoue après l'arrêt dit son échec, jamais « rien n'a été écrit »", async () => {
-    const vue = atteinte();
-    const { serveur, environnement, api } = await ouvrir(
-      async ({ methode, chemin }) => {
-        if (methode === "POST" && chemin === "/external_api/v1.0/items/") {
-          vue.tenir();
-          await Bun.sleep(300);
-          return {
-            statut: 201,
-            json: {
-              id: FICHIER,
-              policy: `${serveur.origine}/seau/${FICHIER}?X-Amz-Signature=signature`,
-            },
-          };
-        }
-        if (methode === "PUT") return { json: {} };
-        return { statut: 503, json: { detail: "Service occupé" } };
-      },
-    );
-    const rendu = (await stopPendant(
-      (signal) =>
-        fichiers.callTool(
-          { url: api, token: JETON, signal },
-          "upload_file",
-          DEPOT,
-          environnement,
-        ),
-      vue.promesse,
-    )) as McpCallResult;
-    expect(rendu.isError).toBe(true);
-    expect(rendu.text).toContain(
-      "The file was sent, but Drive did not accept it",
-    );
-    expect(rendu.text).not.toContain(ARRETE);
-  });
+  for (const statut of [403, 503]) {
+    test(`dépôt parti avant l'arrêt, réponse finale ${statut} : distinguer refus et incertitude (#1244)`, async () => {
+      const vue = atteinte();
+      const { serveur, environnement, api } = await ouvrir(
+        async ({ methode, chemin }) => {
+          if (methode === "POST" && chemin === "/external_api/v1.0/items/") {
+            vue.tenir();
+            await Bun.sleep(300);
+            return {
+              statut: 201,
+              json: {
+                id: FICHIER,
+                policy: `${serveur.origine}/seau/${FICHIER}?X-Amz-Signature=signature`,
+              },
+            };
+          }
+          if (methode === "PUT") return { json: {} };
+          return { statut, json: { detail: "Erreur du service" } };
+        },
+      );
+      const rendu = (await stopPendant(
+        (signal) =>
+          fichiers.callTool(
+            { url: api, token: JETON, signal },
+            "upload_file",
+            DEPOT,
+            environnement,
+          ),
+        vue.promesse,
+      )) as McpCallResult;
+      expect(rendu.isError).toBe(true);
+      expect(rendu.identifiers).toEqual({ fileId: FICHIER });
+      if (statut === 403)
+        expect(rendu.text).toContain(
+          "The file was sent, but Drive did not accept it: Drive refused this request (403)",
+        );
+      else expect(rendu.text).toBe(DEPOT_A_VERIFIER);
+      expect(rendu.text).not.toContain(ARRETE);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -792,12 +798,22 @@ describe("collections Albert (#379)", () => {
 describe("Grist (#379)", () => {
   const reponses: Record<string, unknown> = {
     "GET /api/orgs/escouade": { id: 1 },
-    "GET /api/docs/Doc1": { id: "Doc1", workspace: { org: { id: 1 } } },
+    "GET /api/docs/Doc1": {
+      id: "Doc1",
+      access: "editors",
+      workspace: { id: 2, org: { id: 1 } },
+    },
     "GET /api/docs/Doc1/tables": {
       tables: [
         {
           id: "Projets",
-          columns: [{ id: "Nom", fields: { isFormula: false, type: "Text" } }],
+          fields: { tableRef: 1 },
+          columns: [
+            {
+              id: "Nom",
+              fields: { colRef: 2, isFormula: false, type: "Text" },
+            },
+          ],
         },
       ],
     },

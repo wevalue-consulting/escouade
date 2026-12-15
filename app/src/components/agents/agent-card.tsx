@@ -3,6 +3,7 @@ import { IconArrowRight } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Button } from "@/components/ui/button";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
 
@@ -13,6 +14,7 @@ export function AgentCard({
   agent: AgentProfile;
   appearance?: "compact" | "row";
 }) {
+  const libelle = nomCollegue(agent);
   if (appearance === "row") {
     return (
       /*
@@ -21,11 +23,11 @@ export function AgentCard({
        */
       <div className="flex h-16 min-w-0 items-center gap-3 rounded-xl border border-border bg-card px-3 transition-colors hover:border-ring dark:border-transparent">
         <div aria-hidden="true" className="flex shrink-0">
-          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={32} />
+          <AbstractAvatar name={libelle} seed={agent.avatarSeed} size={32} />
         </div>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-sm font-medium" title={agent.name}>
-            {agent.name}
+          <span className="truncate text-sm font-medium" title={libelle}>
+            {libelle}
           </span>
           <span className="truncate text-xs text-muted-foreground">
             {agent.roleDescription}
@@ -38,14 +40,14 @@ export function AgentCard({
   return (
     <div className="relative flex h-[160px] w-full min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-border bg-card p-3 dark:border-transparent">
       <div aria-hidden="true" className="mb-1 flex shrink-0">
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+        <AbstractAvatar name={libelle} seed={agent.avatarSeed} size={28} />
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         <span
           className="line-clamp-1 break-words text-sm font-medium leading-5"
-          title={agent.name}
+          title={libelle}
         >
-          {agent.name}
+          {libelle}
         </span>
         <span className="line-clamp-2 break-words text-xs leading-4 text-muted-foreground">
           {agent.roleDescription}
@@ -57,8 +59,8 @@ export function AgentCard({
           variant="ghost"
           size="xs"
           aria-label={t(
-            `Voir le détail ${de(agent.name)}`,
-            `View details for ${agent.name}`,
+            `Voir le détail ${de(libelle)}`,
+            `View details for ${libelle}`,
           )}
           className="-ml-2 text-muted-foreground after:absolute after:inset-0"
           render={<Link params={{ agentId: agent.id }} to="/bots/$agentId" />}

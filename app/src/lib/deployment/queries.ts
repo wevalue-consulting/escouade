@@ -25,6 +25,12 @@ export type DeploymentCapabilities = {
    */
   generativeUi: boolean;
   /**
+   * Escouade (#490) : si un collègue IA peut aussi répondre par une interface écrite en HTML
+   * (`OPENBOT_GENERATIVE_UI_HTML`), qui a son propre interrupteur, fermé par défaut, et ne s'ouvre
+   * qu'avec les interfaces A2UI. Absent, ou serveur illisible : non.
+   */
+  generativeHtml?: boolean;
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -86,6 +92,7 @@ export function deploymentCapabilitiesQueryOptions() {
         })
       ).json()) as {
         generativeUi?: boolean;
+        generativeHtml?: boolean;
         localEvaluation?: boolean;
         edition?: string;
         servicesEnabled?: boolean;
@@ -97,6 +104,7 @@ export function deploymentCapabilitiesQueryOptions() {
 
       return {
         generativeUi: body.generativeUi === true,
+        generativeHtml: body.generativeHtml === true,
         localEvaluation: body.localEvaluation === true,
         servicesEnabled: body.servicesEnabled === true,
         edition: body.edition === "personal" ? "personal" : "team",

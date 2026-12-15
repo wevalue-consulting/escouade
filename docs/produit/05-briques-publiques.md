@@ -166,7 +166,7 @@ Non-objectifs :
   | `list_tables` | lecture | Les tables d'un document et leurs colonnes, avec pour chacune son type et si c'est une formule. | 100 tables. |
   | `read_records` | lecture | Les enregistrements d'une table, avec un filtre par valeurs exactes et un tri. | 100 enregistrements par appel ; le résultat dit s'il y en a d'autres. |
   | `add_records` | écriture, toujours soumise | Ajoute des enregistrements. | 20 enregistrements par appel, 20 champs chacun, textes de 2 000 caractères au plus. |
-  | `update_records` | écriture, toujours soumise | Met à jour des enregistrements désignés par leur identifiant. | Mêmes limites. |
+  | `update_records` | écriture, toujours soumise | Compare les valeurs vérifiées avant accord et met à jour une ligne par son identifiant. | Une ligne par appel, 20 champs, textes de 2 000 caractères au plus. Les lots restent manuels (#1093). |
 
   Pour tous : délai de 30 secondes par requête, comme Docs ; corps de réponse lu par morceaux et
   arrêté à 2 000 000 de caractères, comme `MAX_DOCS_RESPONSE_CHARS` (`lasuite-docs.ts:192`) ;
@@ -186,10 +186,14 @@ Non-objectifs :
     été lu ni écrit. N'utilise que les documents que donne list_documents. » ;
   - colonne de formule : « La colonne <colonne> est calculée par une formule : un collègue IA n'y
     écrit pas. Rien n'a été écrit. » ;
-  - trop d'enregistrements : « Au plus 20 enregistrements par écriture, pour que la personne les lise
+  - trop d'enregistrements à ajouter : « Au plus 20 enregistrements par écriture, pour que la personne les lise
     tous sur la carte. Rien n'a été écrit. Découpe l'écriture. » ;
-  - Grist ne répond pas : « Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu
+  - Grist ne répond pas à un ajout : « Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu
     lieu : relis les enregistrements avant de réessayer. »
+  - Pour les mises à jour, refuser les lots sans proposer de les découper. Si le reçu est perdu
+    ou si la vérification échoue, demander à la personne de vérifier dans Grist sans relancer.
+    La lecture de contrôle doit être autorisée sans autre accord avant de montrer les valeurs
+    et de reprendre la correction. Sinon, la personne garde la main dans Grist (#1093).
 - **Une clé de service limitée à l'espace Grist réservé** à Escouade (même arbitrage). Dans Grist,
   une clé appartient à un compte et porte tous ses droits : c'est donc la clé d'un compte de service,
   membre éditeur de cette seule organisation, créé par un administrateur durable de Grist, avec une

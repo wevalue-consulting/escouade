@@ -167,29 +167,43 @@ test("a safety hand-off is stored, cannot be allowed, and is marked done by the 
   });
 });
 
-test("'Always allow here' saves a personal allow rule that the gate then honours", async () => {
-  await store.policy?.setPreferences(owner, { enabled: true });
-  await store.setEnabled(owner, true);
-  const first = candidate({ toolRef: "mcp/drive/rename_file", scope: "drive" });
-  expect(await suspends(service.gate(first))).toBeTrue();
-  const [request] = (await store.list(owner)).filter(
-    (row) => row.action.toolCallId === first.continuation?.toolCallId,
-  );
-  expect(request?.action.policy?.behaviour).toBe("ask");
-  await service.decide(owner, request?.id as string, "allow_always");
-  const rules = await store.rules(owner);
-  expect(rules).toContainEqual(
-    expect.objectContaining({
-      toolRef: "mcp/drive/rename_file",
-      behaviour: "allow",
-    }),
-  );
-  await expect(
-    service.gate(
-      candidate({ toolRef: "mcp/drive/rename_file", scope: "drive" }),
-    ),
-  ).resolves.toBeUndefined();
-  await store.setEnabled(owner, false);
+test("la vigilance exige un accord ponctuel à chaque fois et conserve la règle (#810)", async () => {
+  const cible = { toolRef: "mcp/drive/rename_file", scope: "drive" };
+  const règle = await service.createRule(owner, {
+    ...cible,
+    botId: "*",
+    effect: "write",
+    behaviour: "allow",
+  });
+  await service.setPreferences(owner, { enabled: true });
+  try {
+    for (const choix of ["allow_once", "deny"] as const) {
+      const action = candidate(cible);
+      expect(await suspends(service.gate(action))).toBeTrue();
+      const request = (await store.list(owner)).find(
+        (row) => row.action.toolCallId === action.continuation?.toolCallId,
+      );
+      if (!request) throw new Error("La validation manque.");
+      expect(request.action.policy).toMatchObject({
+        behaviour: "ask",
+        reasonId: "review_changes",
+        closed: true,
+      });
+      for (const durée of ["allow_always", "allow_conversation"] as const)
+        await expect(
+          service.decide(owner, request.id, durée),
+        ).rejects.toThrow();
+      expect((await service.decide(owner, request.id, choix)).decision).toBe(
+        choix,
+      );
+    }
+  } finally {
+    await service.setPreferences(owner, { enabled: false });
+  }
+  expect(
+    (await store.rules(owner)).filter((row) => row.toolRef === cible.toolRef),
+  ).toEqual([règle]);
+  await expect(service.gate(candidate(cible))).resolves.toBeUndefined();
 });
 
 const outilDepot = "microsoft-365/save_file_to_computer";
@@ -314,7 +328,7 @@ test("désactiver le réglage général retire ses cartes et conserve les dépô
     const decision = seulReglage?.action.policy;
     if (!decision) throw new Error("La décision de validation manque.");
     expect(decision.source).toBe("default");
-    expect(decision.closed).toBeUndefined();
+    expect(decision.closed).toBeTrue();
     await service.setPreferences(owner, { enabled: false });
     expect((await general.carte())[0]?.status).toBe("denied");
     const demandes = await store.list(owner);

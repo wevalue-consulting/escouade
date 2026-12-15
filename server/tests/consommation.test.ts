@@ -4,7 +4,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { type BaseEvent, EventType } from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
-import { BuiltInAgentWithSaneHistory } from "@openbot/toolkit/copilotkit/agents";
+import {
+  BuiltInAgentWithSaneHistory,
+  RunBuiltAgent,
+} from "@openbot/toolkit/copilotkit/agents";
 import {
   completerUsage,
   nouveauCompteur,
@@ -301,6 +304,7 @@ describe("les lignes d'une exécution", () => {
         mesure: "mesure",
         fournisseur: "albert",
         modele: "m",
+        mesurePartielle: false,
         jetonsEntree: 10,
         jetonsSortie: 2,
       },
@@ -402,6 +406,7 @@ describe("chaque exécution enregistre ses jetons", () => {
           mesure: "mesure",
           fournisseur: "simule",
           modele: "modele-simule",
+          mesurePartielle: false,
           jetonsEntree: 1200,
           jetonsSortie: 80,
         },
@@ -508,23 +513,163 @@ describe("chaque exécution enregistre ses jetons", () => {
         mesure: "mesure",
         fournisseur: "simule",
         modele: "modele-simule",
+        mesurePartielle: true,
         jetonsEntree: 300,
         jetonsSortie: 30,
       },
     ]);
   });
 
+  // #1186 : le modèle termine son pas, puis l'outil attend le spécialiste.
+  // Stop coupe le flux dans RunBuiltAgent. Un détachement coupe en aval.
+  test.each(["arrêt", "détachement"])(
+    "%s pendant la consultation, sans fin ni erreur transmise",
+    async (mode) => {
+      const outil = Promise.withResolvers<void>();
+      const finLue = Promise.withResolvers<void>();
+      const relacher = Promise.withResolvers<void>();
+      let appels = 0;
+      const modele = {
+        ...modeleQuiCompte(),
+        doStream: async () => {
+          appels++;
+          const parts = [
+            { type: "stream-start", warnings: [] },
+            {
+              type: "tool-call",
+              toolCallId: "appel",
+              toolName: "consulter",
+              input: "{}",
+            },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool_calls" },
+              usage: {
+                inputTokens: {
+                  total: 100,
+                  noCache: 77,
+                  cacheRead: 20,
+                  cacheWrite: 3,
+                },
+                outputTokens: { total: 10, text: 6, reasoning: 4 },
+              },
+            },
+          ];
+          return {
+            stream: new ReadableStream(
+              {
+                pull(controller) {
+                  const part = parts.shift();
+                  if (part) controller.enqueue(part);
+                  else {
+                    controller.close();
+                    finLue.resolve();
+                  }
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          };
+        },
+      };
+      const agent = new BuiltInAgentWithSaneHistory(
+        {
+          model: modele as never,
+          prompt: "Consulte.",
+          maxSteps: 4,
+          tools: [
+            {
+              name: "consulter",
+              description: "Consulter.",
+              parameters: parametersFor({
+                type: "object",
+                properties: {},
+              } as never),
+              execute: async () => {
+                outil.resolve();
+                await relacher.promise;
+                return "Trop tard.";
+              },
+            },
+          ],
+        } as BuiltInAgentConfiguration,
+        { observe: (run) => run },
+      );
+      const ecrites: LigneConsommation[][] = [];
+      const demandeur = new RunBuiltAgent(
+        { agentId: "chef", description: "Chef" },
+        agent,
+        async () => agent.clone(),
+      );
+      demandeur.use(
+        middlewareConsommation(
+          async (lignes) => {
+            ecrites.push(lignes);
+          },
+          "p",
+          "chef",
+        ),
+      );
+      const clone = demandeur.clone();
+      clone.setMessages([{ id: "q", role: "user", content: "Texte privé." }]);
+      clone.threadId = "fil";
+      const debut = Promise.withResolvers<void>();
+      const tour = clone.runAgent(
+        { runId: "tour" },
+        {
+          onRunStartedEvent: () => debut.resolve(),
+        },
+      );
+      try {
+        await Promise.all([outil.promise, finLue.promise]);
+        if (mode === "arrêt") {
+          await debut.promise;
+          clone.abortRun();
+        } else await clone.detachActiveRun();
+        await tour;
+      } finally {
+        relacher.resolve();
+      }
+      expect(appels).toBe(1);
+      expect(ecrites).toEqual([
+        [
+          {
+            userId: "p",
+            agentId: "chef",
+            threadId: "fil",
+            runId: "tour",
+            mesure: "mesure",
+            fournisseur: "simule",
+            modele: "modele-simule",
+            jetonsEntree: 100,
+            jetonsSortie: 10,
+            jetonsCacheLu: 20,
+            jetonsCacheEcrit: 3,
+            jetonsRaisonnement: 4,
+            mesurePartielle: true,
+          },
+        ],
+      ]);
+    },
+  );
+
   test("l'usage confié à l'erreur est lu si la fin s'est perdue, et jamais compté deux fois", async () => {
     /** Une exécution du toolkit qui a compté 70/7 et échoue, sa fin vue ici ou perdue en chemin. */
-    async function echec(finVueIci: boolean) {
+    async function echec(
+      finVueIci: boolean,
+      sansSortie = false,
+      debutPerdu = false,
+      sansMesure = false,
+    ) {
       const compteur = nouveauCompteur();
       compteur.actif = true;
       compteur.appels = 1;
-      compteur.mesures = 1;
-      compteur.entree = 70;
-      compteur.sortie = 7;
+      compteur.mesures = sansMesure ? 0 : 1;
+      compteur.entree = sansMesure ? 0 : 70;
+      compteur.sortie = sansMesure || sansSortie ? 0 : 7;
+      compteur.sansSortie = sansSortie ? 1 : 0;
       const evenements = [
-        { type: EventType.RUN_STARTED } as BaseEvent,
+        ...(debutPerdu ? [] : [{ type: EventType.RUN_STARTED } as BaseEvent]),
         ...(finVueIci
           ? [{ type: EventType.RUN_ERROR, message: "coupé" } as BaseEvent]
           : []),
@@ -566,6 +711,15 @@ describe("chaque exécution enregistre ses jetons", () => {
     }
     expect(await echec(false)).toEqual([["mesure", 70, 7]]);
     expect(await echec(true)).toEqual([["mesure", 70, 7]]);
+    // #1045 : la part inconnue reste NULL, la part connue compte une seule fois.
+    expect(await echec(false, true)).toEqual([["mesure", 70, null]]);
+    expect(await echec(true, true)).toEqual([["mesure", 70, null]]);
+    // L'erreur peut devancer tous les événements, y compris le début.
+    expect(await echec(false, true, true)).toEqual([["mesure", 70, null]]);
+    // #1045 : la requête est partie, mais aucun compteur n'est revenu.
+    expect(await echec(false, false, true, true)).toEqual([
+      ["inconnu", null, null],
+    ]);
   });
 
   /** Passe ces événements par le middleware, comme le ferait un agent. */
@@ -594,6 +748,22 @@ describe("chaque exécution enregistre ses jetons", () => {
     );
     return ecrites;
   }
+
+  test("deux notifications de fin ne doublent aucune ligne du relevé", async () => {
+    const fin = {
+      type: EventType.RUN_FINISHED,
+      usage: [
+        { inputTokens: 10, outputTokens: 1 },
+        { inputTokens: 20, outputTokens: 2 },
+      ],
+    } as BaseEvent;
+    const lignes = await parLeMiddleware([
+      { type: EventType.RUN_STARTED } as BaseEvent,
+      fin,
+      { ...fin },
+    ]);
+    expect(lignes.flat().map((l) => l.jetonsEntree)).toEqual([10, 20]);
+  });
 
   test("l'usage relayé d'un sous-agent n'est pas compté deux fois", async () => {
     const ecrites = await parLeMiddleware([
@@ -675,6 +845,7 @@ describe("un relais qui revient vers la personne", () => {
   test("la réponse et l'avis d'échec achèvent un tour admis, le budget ne les coupe pas ; un pas vers l'avant est contrôlé", async () => {
     const admissions: Parameters<TurnAdmission>[0][] = [];
     const livraison = createHandoffDelivery({
+      ecart: async () => null,
       admission: async (entree) => {
         admissions.push(entree);
         return new AbortController().signal;

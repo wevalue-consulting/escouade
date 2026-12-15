@@ -68,6 +68,11 @@ import {
 import { frameworkOf } from "./agents/framework";
 import { takesModelChoice } from "./agents/harness-model";
 import {
+  consignesDesMethodes,
+  loadSkillTool,
+  methodesLisibles,
+} from "./agents/methodes";
+import {
   PlanModel,
   type PlanModelConfig,
   planModelForEnvironment,
@@ -108,7 +113,21 @@ import {
   resolveAttachmentParts,
   type StoredAttachment,
 } from "./channels/attachment-parts";
+import {
+  attachedSpreadsheetNote,
+  attachedSpreadsheetTools,
+  READ_ATTACHED_SPREADSHEET,
+} from "./channels/classeur-joint";
+import {
+  BrouillonSansOutilsDuNavigateur,
+  minutesAttachment,
+} from "./channels/first-minutes";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
+import {
+  attachedTextCut,
+  attachedTextTools,
+  READ_ATTACHED_TEXT,
+} from "./channels/texte-joint";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
@@ -121,7 +140,10 @@ import {
 import { ModelAddressMissingError } from "./model-address";
 import { providerName } from "./model-billing";
 import { modelSourceFor, type RunChoice } from "./model-catalogue";
-import { pickedSkillGuidance } from "./plugins/picked-skill";
+import {
+  type PickableSkill,
+  pickedSkillGuidance,
+} from "./plugins/picked-skill";
 import { refFromToolName } from "./plugins/plugin-store/model";
 import { appCallsOfRun, withAppCallsOf } from "./plugins/run-calls";
 import type { SelectableSkill, Selection } from "./plugins/selection";
@@ -189,6 +211,11 @@ type RegisteredBuiltInAgent = {
    * `systemPrompt`, la couche de la fiche. Absente pour tout autre collègue.
    */
   addedInstructions?: string;
+  /**
+   * Escouade (#1347) : le paquet le déclare avec `load_skills: true` (`configuration.loadSkills`) :
+   * le collègue lit lui-même la méthode d'une de ses compétences (`agents/methodes.ts`).
+   */
+  loadSkills?: true;
 };
 
 /**
@@ -457,6 +484,10 @@ function answersOwnRunsHere(
 }
 
 export type RuntimeModel = {
+  /** Silence du modèle intégré pendant les demandes explicites du navigateur (#1044). */
+  modelStallTimeoutMs?: number;
+  /** Temps cumulé des appels au modèle intégré dans un tour du navigateur (#1044). */
+  modelTurnTimeoutMs?: number;
   provider: "openai" | "anthropic";
   defaultModel: string;
   plan?: PlanModelConfig;
@@ -619,6 +650,9 @@ export function registeredAgentFromRow(
           type: "built_in",
           systemPrompt: trimmedSystemPrompt,
           ...(addedInstructions ? { addedInstructions } : {}),
+          ...(configuration?.loadSkills === true
+            ? { loadSkills: true as const }
+            : {}),
           ...(row.title.trim() ? { title: row.title.trim() } : {}),
           framework: frameworkOf(row),
         }
@@ -827,6 +861,12 @@ export function builtInAgentConfiguration(
      * blanche d'une consultation tient au fournisseur, à la lettre.
      */
     consultation?: boolean;
+    /**
+     * Escouade (#1347) : les compétences dont ce collègue lit lui-même la méthode, quand son paquet
+     * le déclare (`load_skills`). Présentes, le prompt porte la section `methodes` et le tour l'outil
+     * `load_skill` (`agents/methodes.ts`).
+     */
+    methodes?: readonly (PickableSkill & { summary?: string })[];
   } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
@@ -896,6 +936,8 @@ export function builtInAgentConfiguration(
     ...(searching
       ? [searchToolsTool(tools.filter((tool) => waiting.has(tool.name)))]
       : []),
+    // Escouade (#1347) : la méthode d'une compétence, que le collègue lit lui-même.
+    ...(run.methodes?.length ? [loadSkillTool(run.methodes)] : []),
   ];
 
   return {
@@ -947,6 +989,13 @@ export function builtInAgentConfiguration(
        */
       ...(run.equipe
         ? promptSection("consultation", consignesDuChef(run.equipe))
+        : []),
+      /*
+       * Escouade (#1347) : la liste des méthodes que le collègue lit lui-même avec `load_skill`, une
+       * ligne chacune. Les mêmes à chaque tour du collègue : le préfixe reste le même pour le cache.
+       */
+      ...(run.methodes?.length
+        ? promptSection("methodes", consignesDesMethodes(run.methodes))
         : []),
       ...promptSection("person_instructions", standing),
       /*
@@ -1307,7 +1356,18 @@ export type LoadPersonalSkills = () => Promise<readonly SelectableSkill[]>;
 export type LoadAttachment = ((
   id: string,
   threadId: string,
-) => Promise<StoredAttachment | null>) & { readonly reader: string };
+) => Promise<StoredAttachment | null>) & {
+  readonly reader: string;
+  /**
+   * #1303. La transcription du premier brouillon, ou null. Escouade (#1403) : `longue` quand elle
+   * peut dépasser le plafond d'une pièce jointe, et que le brouillon doit pouvoir en lire la suite.
+   */
+  firstTranscript?: (
+    threadId: string,
+    agentId: string,
+    id: string,
+  ) => Promise<{ longue: boolean } | null>;
+};
 
 /**
  * Records that these attachments went out in a message somebody sent.
@@ -1418,6 +1478,17 @@ async function inlineAttachments(
    */
   threadId: string,
   markSent?: MarkAttachmentsSent,
+  /**
+   * Escouade (#1316) : ce tour a l'outil qui relit un classeur joint (`read_attached_spreadsheet`).
+   * La note d'un classeur joint lu en partie dit alors comment lire la suite ; sinon, elle ne le dit
+   * pas, puisque rien ne le permettrait.
+   */
+  relitLesClasseurs = false,
+  /**
+   * Escouade (#1403) : ce tour a l'outil qui relit un fichier texte joint (`read_attached_text`). Un
+   * fichier texte coupé l'est alors à la fin d'une ligne, et sa note dit où reprendre.
+   */
+  relitLesTextes = false,
 ): Promise<Message[]> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
@@ -1425,6 +1496,8 @@ async function inlineAttachments(
   );
   // Escouade : `load.reader`, pour que les PDF relus passent dans la voie de la personne.
   const budget = newInlineBudget(undefined, load.reader);
+  if (relitLesClasseurs) budget.classeurRelisible = attachedSpreadsheetNote;
+  if (relitLesTextes) budget.texteRelisible = attachedTextCut;
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.
@@ -1612,6 +1685,15 @@ async function buildAgent(
    * apprise ne déclare aucun outil : elle n'a rien à y faire.
    */
   const choisissables = fusionnerCompetences(skills, apprises);
+  /*
+   * Escouade (#1347) : les compétences de ce collègue dont il lit lui-même la méthode, quand son
+   * paquet le déclare (`load_skills`). Les siennes seulement : une compétence apprise de la personne
+   * reste choisie par `/`.
+   */
+  const methodes =
+    agent.type === "built_in" && agent.loadSkills
+      ? methodesLisibles(skills)
+      : [];
   const pickedSkillFor = (input: RunAgentInput) =>
     pickedSkillGuidance(input, choisissables);
   const holdsInstructions = choisissables.some((skill) => skill.instructions);
@@ -1821,8 +1903,13 @@ async function buildAgent(
    * what keeps a narrowed run from being told it holds something it was not offered.
    */
   const withTools = (
-    tools: GrantedTool[],
-    input?: RunAgentInput,
+    /*
+     * #1303. "minutes" : le premier brouillon, sans aucun outil. Escouade (#1403) : `{ minutes }`, le
+     * premier brouillon d'une transcription trop longue pour une seule lecture, avec ces seuls outils,
+     * ceux qui lisent la suite de la pièce : toujours aucune application.
+     */
+    offered: GrantedTool[] | "minutes" | { readonly minutes: GrantedTool[] },
+    request?: RunAgentInput,
     signal?: AbortSignal,
     pinned?: ReadonlySet<string>,
     /** The model this run asked for and was allowed, or the deployment's. */
@@ -1833,7 +1920,16 @@ async function buildAgent(
     pickedSkill?: string,
     /** Escouade (#82) : les collègues qu'il peut consulter, pour la section `consultation`. */
     equipe?: readonly Coequipier[] | null,
+    /** Escouade (#1347) : les méthodes que ce tour lit lui-même. Aucune pour le premier brouillon. */
+    avecMethodes = false,
   ) => {
+    const minutes = !Array.isArray(offered);
+    const tools = Array.isArray(offered)
+      ? offered
+      : offered === "minutes"
+        ? []
+        : offered.minutes;
+    const input = minutes && request ? { ...request, tools: [] } : request;
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
      * this configuration does not list but the provider is sent anyway: the client's tools when the
@@ -1848,7 +1944,7 @@ async function buildAgent(
       alsoSent:
         (input?.tools.length ?? 0) +
         RUNTIME_STATE_TOOLS.length +
-        (reactions ? 1 : 0),
+        (reactions && !minutes ? 1 : 0),
     });
     const configuration = builtInAgentConfiguration(
       agent,
@@ -1856,7 +1952,7 @@ async function buildAgent(
       apiKey,
       tools,
       computerGuidance,
-      connectedVendors,
+      minutes ? [] : connectedVendors,
       standingInstructions,
       model.plan && input
         ? new PlanModel(
@@ -1872,7 +1968,7 @@ async function buildAgent(
       undefined,
       timeZone,
       pickedSkill,
-      apps,
+      minutes ? undefined : apps,
       {
         mode,
         /*
@@ -1884,6 +1980,16 @@ async function buildAgent(
         ...(equipe ? { equipe } : {}),
         // Escouade (#150) : le tour d'un spécialiste consulté, que l'initiateur dit.
         ...(isConsultationInitiator(initiator) ? { consultation: true } : {}),
+        /*
+         * Escouade (#1347) : ni pour le premier brouillon d'un compte rendu (sans outil), ni pour un
+         * spécialiste consulté, qui ne fait que lire ce qu'on lui demande.
+         */
+        ...(avecMethodes &&
+        !minutes &&
+        methodes.length > 0 &&
+        !isConsultationInitiator(initiator)
+          ? { methodes }
+          : {}),
       },
     );
     // What really waits: nothing, when the model could not be wrapped and is sent every tool.
@@ -1894,6 +2000,18 @@ async function buildAgent(
       : new Set<string>();
     const admit = admitTools(held, runModel);
     return new BuiltInAgentWithSaneHistory(configuration, {
+      // Seul le navigateur passe holdsTools. Sa demande est marquée par le serveur,
+      // à la différence du titre du sujet et des suggestions que le runtime lance aussi.
+      ...(input &&
+      holdsTools?.(input) &&
+      (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ? {
+            silence: {
+              ms: runModel.modelStallTimeoutMs ?? 0,
+              totalMs: runModel.modelTurnTimeoutMs,
+            },
+          }
+        : {}),
       ...(unattended ? { unattended } : {}),
       /*
        * A provider's refusal is told in words, naming the provider, rather than as the SDK's text, a
@@ -1913,7 +2031,14 @@ async function buildAgent(
       // Escouade (#428) : ce que la personne écrit pendant le tour, remis entre deux pas.
       ...(remise ? { remise } : {}),
       // Escouade (#429) : ses réactions sur les messages de la personne.
-      ...(reactions ? { reactions } : {}),
+      // Escouade (#1403) : un brouillon qui a l'outil de lecture peut l'appeler avant de répondre.
+      ...(minutes
+        ? tools.length === 0
+          ? { answerOnly: true }
+          : {}
+        : reactions
+          ? { reactions }
+          : {}),
       /*
        * The person's attached files, then the images a tool handed back. The second runs whether
        * or not there is anything to load, because a tool's picture is not a stored attachment;
@@ -1929,18 +2054,40 @@ async function buildAgent(
                 loadAttachment,
                 threadId,
                 markAttachmentsSent,
+                tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+                tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
               )
             : messages,
         ),
     });
   };
 
-  const whole = withTools(granted);
+  const whole = withTools(
+    granted,
+    undefined,
+    undefined,
+    undefined,
+    model,
+    undefined,
+    undefined,
+    undefined,
+    true,
+  );
+  // #1303. L'onglet et la file du serveur peuvent lancer le même premier
+  // message. La file passe par l'admission des tours sans navigateur.
+  const checkDraft =
+    (apiKey || model.plan) &&
+    (holdsTools ? !initiator : initiator?.kind === "person")
+      ? loadAttachment?.firstTranscript
+      : undefined;
   // Even a small app grant may need search once the client's tools arrive with the run.
   if (
+    !checkDraft &&
     !pickedModel &&
     !narrowing &&
     !handoff &&
+    // Escouade (#1316) : un tour qui nomme une pièce jointe reçoit l'outil qui relit un classeur joint.
+    !loadAttachment &&
     !model.plan &&
     !holdsTools &&
     !holdsInstructions &&
@@ -1970,6 +2117,41 @@ async function buildAgent(
        */
       if (holdsTools && !holdsTools(input))
         return withTools([], input, signal, undefined, runModel, timeZone);
+      // Ni sélection ni délégation. Une panne de la vérification interrompt le tour.
+      if (checkDraft) {
+        const id = minutesAttachment(input);
+        const draft = id
+          ? await checkDraft(input.threadId, agent.id, id)
+          : null;
+        if (draft) {
+          signal.throwIfAborted();
+          /*
+           * Escouade (#1403) : une transcription qui peut dépasser le plafond d'une pièce jointe garde
+           * son premier brouillon sans application, mais avec l'outil qui en lit la suite : sinon il
+           * serait rédigé sur sa seule partie lue.
+           */
+          const lire =
+            draft.longue && loadAttachment
+              ? attachedTextTools({
+                  messages: input.messages,
+                  threadId: input.threadId,
+                  load: loadAttachment,
+                  ...(initiator ? { initiator } : {}),
+                })
+              : [];
+          const brouillon = withTools(
+            lire.length > 0 ? { minutes: lire } : "minutes",
+            input,
+            signal,
+            undefined,
+            runModel,
+            timeZone,
+          );
+          return lire.length > 0
+            ? new BrouillonSansOutilsDuNavigateur(brouillon)
+            : brouillon;
+        }
+      }
       const pickedSkill = pickedSkillFor(input);
       const { offered, pinned } = narrowing
         ? await selectionFor(input, signal)
@@ -1996,17 +2178,49 @@ async function buildAgent(
       // Escouade (#82) : les collègues qu'il peut consulter, relus à chaque tour avec `run_subagent`.
       const equipe = await equipeDuChef(passing);
       signal.throwIfAborted();
+      /*
+       * Escouade (#1316) : l'outil qui relit un classeur joint, construit pour ce tour comme celui du
+       * relais, parce qu'il a besoin de son fil et de ses messages. Aucun si le tour ne nomme aucune
+       * pièce jointe. Voir `channels/classeur-joint.ts`.
+       */
+      const relire = loadAttachment
+        ? [
+            ...attachedSpreadsheetTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              reader: loadAttachment.reader,
+              ...(initiator ? { initiator } : {}),
+            }),
+            // Escouade (#1403) : et celui qui relit un fichier texte joint, une transcription par exemple.
+            ...attachedTextTools({
+              messages: input.messages,
+              threadId: input.threadId,
+              load: loadAttachment,
+              ...(initiator ? { initiator } : {}),
+            }),
+          ]
+        : [];
       // Escouade (#152) : `run_subagent` décrit pour consulter, quand le tour lit la section.
-      const tools =
-        passing.length > 0
+      const tools = [
+        ...(passing.length > 0
           ? [...offered, ...avecLaDescriptionPourConsulter(passing, equipe)]
-          : offered;
+          : offered),
+        ...relire,
+      ];
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
+        // Le délai appartient à ce tour. Ne pas le partager avec les autres clones de whole.
+        !(
+          holdsTools &&
+          (runModel.modelStallTimeoutMs || runModel.modelTurnTimeoutMs)
+        ) &&
         runModel === model &&
         tools.length === granted.length &&
         passing.length === 0 &&
+        // Escouade (#1316) : un outil ajouté peut cacher un outil retiré par la sélection.
+        relire.length === 0 &&
         pinned.size === 0 &&
         input.tools.length === 0 &&
         // `whole` carries the computer guidance, and this run holds no computer tool.
@@ -2023,6 +2237,7 @@ async function buildAgent(
             timeZone,
             pickedSkill,
             equipe,
+            true,
           );
     },
   );
@@ -2609,6 +2824,9 @@ function remoteAgentWithStandingRole(
               // The conversation this run is in, which is what decides whose files it may reach.
               input.threadId,
               markAttachmentsSent,
+              // Escouade (#1316) : la note dit comment relire un classeur joint si ce tour le peut.
+              tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
+              tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
             )
           : Promise.resolve(history)
         ).then((inlined) => inlineToolImages(inlined)),
@@ -2793,6 +3011,29 @@ function remoteAgentWithStandingRole(
             ? (coordination?.(agent.id, input) ?? Promise.resolve([])).then(
                 async (coordinationTools) => {
                   /*
+                   * Escouade (#1316) : l'outil qui relit un classeur joint, pour ce tour seulement,
+                   * répondu ici par `HeadlessToolsMiddleware` comme les accès accordés. Voir
+                   * `channels/classeur-joint.ts`.
+                   */
+                  const relire = loadAttachment
+                    ? [
+                        ...attachedSpreadsheetTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          reader: loadAttachment.reader,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                        // Escouade (#1403) : et celui qui relit un fichier texte joint.
+                        ...attachedTextTools({
+                          messages: input.messages,
+                          threadId: input.threadId,
+                          load: loadAttachment,
+                          ...(initiator ? { initiator } : {}),
+                        }),
+                      ]
+                    : [];
+                  /*
                    * What the browser offers and the coordination tools are always sent, so the
                    * Bot's own grants get what is left of what one request may carry. See
                    * `fitToolLimit`.
@@ -2801,6 +3042,7 @@ function remoteAgentWithStandingRole(
                     MODEL_TOOL_LIMIT -
                     (input.tools?.length ?? 0) -
                     coordinationTools.length -
+                    relire.length -
                     toolsAddedAfter(input);
                   const offered = narrow
                     ? await narrow(input, limit)
@@ -2808,7 +3050,7 @@ function remoteAgentWithStandingRole(
                         limit,
                         text: latestUserText(input.messages),
                       });
-                  return [...offered, ...coordinationTools];
+                  return [...offered, ...coordinationTools, ...relire];
                 },
               )
             : // A run the runtime makes for itself is offered none of them. See `isAskedRun`.
@@ -3287,9 +3529,21 @@ export function createRequestAgents(
  *
  * The older A2UI middleware stays off either way: it streams A2UI 0.9 surfaces, and the browser no
  * longer registers the catalog that drew them.
+ *
+ * Escouade (#490) : l'interface écrite en HTML (`openGenerativeUI`, plus bas) suit son propre
+ * interrupteur, `generativeHtml`, et non celui des interfaces A2UI. Absente, le runtime n'annonce
+ * pas `openGenerativeUIEnabled` au navigateur (`/api/copilotkit/info`), qui ne dessine alors aucune
+ * interface en HTML.
  */
-export function generativeUiMiddlewares(enabled: boolean) {
-  return { generativeUI: enabled, a2ui: { enabled: false } } as const;
+export function generativeUiMiddlewares(config: {
+  generativeUi: boolean;
+  generativeHtml: boolean;
+}) {
+  return {
+    generativeUI: config.generativeUi,
+    a2ui: { enabled: false },
+    ...(config.generativeHtml ? { openGenerativeUI: true } : {}),
+  } as const;
 }
 
 /**
@@ -3400,10 +3654,10 @@ export function mountCopilotRuntime(
      * `true` rather than a list of Bots. The list narrows only the event transform, and the tool
      * stays offered to every Bot regardless, so naming some Bots here would leave the others able to
      * call it and draw nothing. Whether the capability exists at all is the switch this deployment
-     * has; see DeploymentConfig.generativeUi.
+     * has; see DeploymentConfig.generativeHtml (Escouade, #490 : son propre interrupteur, et non
+     * plus celui des interfaces A2UI). `openGenerativeUI` is set by `generativeUiMiddlewares`.
      */
-    ...(config.generativeUi ? { openGenerativeUI: true } : {}),
-    ...generativeUiMiddlewares(config.generativeUi),
+    ...generativeUiMiddlewares(config),
     /*
      * Nothing the person's request carried is passed on to a Bot.
      *

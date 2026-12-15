@@ -1128,8 +1128,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "la carte d'un envoi reconnu coupe de nouveau un texte long",
     group: "refus",
     file: SERVICE,
-    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
-    to: "        cardLimitsOf(action),\n",
+    from: "recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
+    to: "cardLimitsOf(action),\n",
     suites: [TASK_APPS_SUITE],
   },
   {
@@ -2809,8 +2809,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "seuls les arguments d'un envoi reconnu restent entiers : ceux d'une action d'un ordinateur sont de nouveau coupés",
     group: "carte",
     file: SERVICE,
-    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
-    to: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : undefined,\n",
+    from: "recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),\n",
+    to: "recognizedSend(action) ? WHOLE_TEXT_LIMITS : undefined,\n",
     suites: [WHOLE_CARD_SUITE, WHOLE_CARD_DB_SUITE],
   },
   {
@@ -2849,8 +2849,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le cadre de ce qui partira ne se fait plus défiler au clavier dans Safari",
     group: "carte",
     file: WAITING,
-    from: "      tabIndex={0}\n    >\n      <dl",
-    to: "    >\n      <dl",
+    from: "        tabIndex={0}\n",
+    to: "",
     suites: [WHOLE_CARD_APP_SUITE],
   },
   // Le registre masqué à la lecture, la portée et les messages d'erreur (#818, suite de #803).

@@ -192,3 +192,45 @@ test("several decisions are still numbered", async () => {
   expect(view.getByRole("list").className).toContain("list-decimal");
   expect(view.getAllByRole("listitem")).toHaveLength(2);
 });
+
+test("#1125 : relire conserve les étapes, changer de question les remet à zéro", async () => {
+  const client = new QueryClient();
+  const sent: string[] = [];
+  const draw = (id: string) => (
+    <QueryClientProvider client={client}>
+      <QuestionNotice
+        avatarSeed="bot"
+        botName="Bot"
+        onAnswered={async (words) => {
+          sent.push(words);
+        }}
+        question={{ ...question, id, parts: structuredClone(parts) }}
+      />
+    </QueryClientProvider>
+  );
+  const view = render(draw("q1"));
+  fireEvent.click(view.getByRole("radio", { name: /Pro/ }));
+  fireEvent.click(view.getByRole("button", { name: "Next" }));
+  const field = await view.findByRole("textbox", { name: /Thursday/ });
+  await userEvent.type(field, "Chicago");
+  view.rerender(draw("q1"));
+  expect(view.getByRole("textbox", { name: /Thursday/ })).toBe(field);
+  expect((field as HTMLInputElement).value).toBe("Chicago");
+  fireEvent.click(view.getByRole("button", { name: "Back" }));
+  expect(
+    (view.getByRole("radio", { name: /Pro/ }) as HTMLInputElement).checked,
+  ).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Next" }));
+  view.rerender(draw("q2"));
+  expect(field.isConnected).toBe(false);
+  expect(
+    (view.getByRole("radio", { name: /Pro/ }) as HTMLInputElement).checked,
+  ).toBe(false);
+  fireEvent.click(view.getByRole("radio", { name: /Plus/ }));
+  fireEvent.click(view.getByRole("button", { name: "Next" }));
+  const fresh = await view.findByRole("textbox", { name: /Thursday/ });
+  expect((fresh as HTMLInputElement).value).toBe("");
+  await userEvent.type(fresh, "Toronto");
+  fireEvent.click(view.getByRole("button", { name: "Send answers" }));
+  expect(sent).toEqual(["Tier name: Plus\nThursday: Toronto"]);
+});

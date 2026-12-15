@@ -319,6 +319,7 @@ describe("la base de l'instance, lue par le client SQL de Bun", () => {
       VALUES (${sousFil}, 'run-1', ${agent}, jsonb_build_array(jsonb_build_object('type', 'RUN_FINISHED', 'usage', jsonb_build_array(jsonb_build_object('inputTokens', 5, 'cachedInputTokens', 3)))), ${maintenant})`;
     await sql`INSERT INTO consommation_jetons (user_id, agent_id, thread_id, run_id, mesure, jetons_entree, jetons_sortie)
       VALUES (${personne}, ${agent}, ${fil}, 'run-0', 'mesure', 100, 10),
+             (${personne}, 'channel.summary', ${fil}, 'titre', 'mesure', 22, 7),
              (${personne}, 'ambre', ${sousFil}, 'run-1', 'mesure', 50, 5),
              (${personne}, 'ambre', ${sousFil}, 'run-2', 'inconnu', NULL, NULL)`;
   });

@@ -18,6 +18,7 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import { GRIST_WRITE_REASON } from "@openbot/shared/grist-update";
 import type { GuideRef } from "@openbot/shared/guide";
 import { productName } from "@openbot/shared/product-name";
 import {
@@ -62,6 +63,13 @@ import {
   laSuiteConfiguration,
   laSuiteDriveConfiguration,
 } from "./lasuite";
+// Escouade (#1051) : la configuration de l'agenda CalDAV. `agenda-config.ts` n'importe pas le catalogue.
+import {
+  agendaFermePourLAdministrateur,
+  agendaFermePourLeModele,
+  type ConfigurationAgenda,
+  configurationAgenda,
+} from "./agenda-config";
 // Escouade (#5) : la configuration de la messagerie. `messagerie-config.ts` n'importe pas le catalogue.
 import {
   type ConfigurationMessagerie,
@@ -580,6 +588,31 @@ export function messagerieSetupCause(
 }
 
 /**
+ * Escouade (#1051) : la configuration de l'agenda CalDAV de ce déploiement, ou null quand elle manque
+ * ou ne vaut rien. Le seul chemin vers `AGENDA_CALDAV_URL` ; `MCP_ALLOWED_HOSTS` y décide du http.
+ */
+export function agendaFor(
+  environment: Record<string, string | undefined> = process.env,
+): ConfigurationAgenda | null {
+  const read = configurationAgenda(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/** Escouade (#1051) : ce qui manque à la configuration de l'agenda, ou null quand elle peut servir. */
+export function agendaSetupCause(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = configurationAgenda(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? null : read.cause;
+}
+
+/**
  * Escouade (#11) : l'adresse et la clé d'Albert pour ses collections, celles des modèles
  * (`OPENAI_BASE_URL`, `OPENAI_API_KEY`), ou null quand elles manquent ou ne valent rien. Le seul
  * chemin du catalogue vers elles ; `MCP_ALLOWED_HOSTS` y décide du http.
@@ -622,8 +655,7 @@ export function researchRoleFor(ref: string): ResearchRole | null {
 }
 
 /** Escouade : la phrase de la carte d'une écriture Grist (spec 05). */
-export const GRIST_WRITE_REASON =
-  "L'enregistrement est écrit dans Grist et aussitôt visible de toutes les personnes qui ont accès au document. Chaque écriture vous est soumise.";
+export { GRIST_WRITE_REASON };
 
 /** Exa's research and multi-step agent tools spend credits, so only the three that read are reads. */
 const EXA_READ_TOOLS = Object.freeze([
@@ -774,6 +806,84 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     auth: Object.freeze({ kind: "none" }),
     writeTools: Object.freeze([]),
     docsUrl: "https://docs.searxng.org/dev/search_api.html",
+  },
+  /*
+   * Escouade (#873, spec 29 §7) : le serveur MCP officiel de data.gouv.fr, hébergé par l'équipe qui
+   * opère la plateforme (DINUM). Tout le catalogue des données ouvertes de l'État, en lecture, sans
+   * clé. Offert seulement si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
+   * (`catalogueOffered`, {@link PUBLIC_SOURCES}).
+   *
+   * Les dix outils de `readTools` ont été relus dans le code de datagouv-mcp à la v1.0.3 (tag du
+   * 16 novembre 2026, commit `eb28424948`) : chacun ne fait que des GET vers les hôtes de
+   * data.gouv.fr (`www`, `tabular-api`, `metric-api`, `crawler`), et
+   * `get_dataservice_openapi_spec` lit de plus, depuis leur serveur, la documentation d'une API
+   * nommée dans le catalogue. L'instance hébergée suit les versions de son équipe, pas cette
+   * relecture : un outil qu'elle ajouterait n'est pas nommé ici, donc compte comme une écriture
+   * (`classifyTool`), et son `readOnlyHint` n'y change rien, jusqu'à une nouvelle relecture.
+   */
+  {
+    key: "datagouv-mcp",
+    title: "data.gouv.fr (serveur MCP)",
+    vendor: "data.gouv.fr",
+    summary:
+      "Les données ouvertes de l'État, en lecture : chercher dans tout le catalogue de data.gouv.fr, lire la fiche d'un jeu et ses ressources, interroger un tableau, chercher une API publique. Par le serveur MCP de l'équipe de data.gouv.fr, qui reçoit les mots de recherche.",
+    host: "https://mcp.data.gouv.fr",
+    path: "/mcp",
+    auth: Object.freeze({ kind: "none" }),
+    writeTools: Object.freeze([]),
+    readTools: Object.freeze([
+      "search_datasets",
+      "search_organizations",
+      "get_dataset_info",
+      "list_dataset_resources",
+      "get_resource_info",
+      "query_resource_data",
+      "search_dataservices",
+      "get_dataservice_info",
+      "get_dataservice_openapi_spec",
+      "get_metrics",
+    ]),
+    docsUrl: "https://github.com/datagouv/datagouv-mcp",
+  },
+  /*
+   * Escouade (#874, spec 29 §1 à §4) : l'application « Données ouvertes », les données ouvertes de
+   * l'État lues à la source par le serveur d'Escouade, sans intermédiaire. Sur le modèle de SearXNG :
+   * l'hôte est un nom fixe, jamais composé ; le transport n'appelle que les hôtes de data.gouv.fr
+   * écrits dans `./donnees-ouvertes-acces.ts`, sous ses bornes (15 s, 2 Mo, 10 requêtes par seconde),
+   * et chaque résultat porte sa référence tirée de la fiche. Dix outils, tous en lecture. Deux d'entre
+   * eux (#876, spec 29 §5) appellent en plus, en GET, une API ouverte sans clé d'un producteur
+   * « service public » ou « collectivité territoriale », à l'adresse que donne sa fiche : par la seule
+   * voie de `./donnees-ouvertes-api.ts` (nom résolu, adresse publique vérifiée, connexion à cette
+   * adresse, chemin borné, aucune redirection suivie).
+   *
+   * `auth: none` et non `builtin` : une entrée `builtin` est toujours offerte (`catalogueOffered`),
+   * et celle-ci ne l'est que si l'exploitant nomme `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`
+   * ({@link PUBLIC_SOURCES}), le même interrupteur que l'entrée du serveur MCP officiel.
+   */
+  {
+    key: "donnees-ouvertes",
+    title: "Données ouvertes",
+    vendor: "data.gouv.fr",
+    summary:
+      "Les données ouvertes de l'État, lues à la source : chercher dans tout le catalogue de data.gouv.fr, lire la fiche d'un jeu, interroger, décrire et compter un tableau sans le télécharger, lire un fichier publié, chercher une API publique et appeler en lecture une API ouverte d'un service public ou d'une collectivité. Chaque résultat porte sa référence (jeu ou API, producteur, date, lien). Les mots de recherche et les identifiants partent vers data.gouv.fr ; le chemin et les paramètres d'un appel d'API, vers le producteur de l'API.",
+    host: "builtin://donnees-ouvertes",
+    path: "/",
+    transport: "donnees-ouvertes",
+    auth: Object.freeze({ kind: "none" }),
+    writeTools: Object.freeze([]),
+    readTools: Object.freeze([
+      "search_datasets",
+      "get_dataset",
+      "search_organizations",
+      "search_apis",
+      "query_table",
+      "describe_table",
+      "count_table",
+      "read_file",
+      "call_open_api",
+      "get_api_doc",
+    ]),
+    docsUrl: "https://guides.data.gouv.fr/",
   },
 
   {
@@ -1274,6 +1384,60 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     }),
   },
   /*
+   * Escouade (#1051) : l'agenda de chaque agent, par CalDAV (OX App Suite pour La Suite de l'État,
+   * Calendars pour la Suite territoriale, BlueMind, SOGo, Nextcloud…). Servi dans le processus
+   * (`caldav.ts`), comme la messagerie.
+   *
+   * L'hôte est un nom fixe : l'adresse du serveur est relue dans la configuration à chaque appel
+   * (`agenda-config.ts`), et l'entrée n'est offerte que quand elle est posée et valide. L'accès est
+   * celui de la personne qui demande, dans le coffre (`person-vault`), et seulement pendant sa
+   * session. Chaque écriture lui est soumise (`alwaysAsk`), en entier sur la carte : le rappel sans
+   * invité, l'invitation avec. Ni modification, ni suppression, ni réponse à une invitation : ces
+   * outils n'existent pas.
+   */
+  {
+    key: "agenda",
+    title: "Agenda",
+    vendor: "Agenda de l'organisation",
+    summary:
+      "L'agenda de la personne qui demande, sur le serveur d'agenda de l'organisation (CalDAV) : lire ses événements et ses disponibilités, inscrire un rappel ou une invitation après sa validation.",
+    personalSummary:
+      "Votre agenda sur le serveur de l'organisation (CalDAV) : lire vos événements et vos disponibilités, inscrire un rappel ou une invitation après votre validation.",
+    host: "builtin://agenda",
+    path: "/",
+    transport: "caldav",
+    auth: Object.freeze({ kind: "person-vault" }),
+    writeTools: Object.freeze(["create_reminder", "create_invitation"]),
+    /*
+     * Tous les outils de `caldav.ts` qui ne font que lire. Un outil ajouté plus tard au transport est
+     * une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze([
+      "list_calendars",
+      "list_events",
+      "find_free_slots",
+    ]),
+    alwaysAsk: Object.freeze(["create_reminder", "create_invitation"]),
+    alwaysAskReasons: Object.freeze({
+      create_reminder:
+        "Le rappel est inscrit dans votre agenda, sans invité : aucune invitation ne part. Chaque inscription vous est soumise.",
+      create_invitation:
+        "Le serveur d'agenda peut envoyer l'invitation aux invités dès que l'événement est créé. Chaque invitation vous est soumise.",
+    }),
+    // `calendar` est toujours donné : une écriture que la carte ne montrerait pas en entier est refusée avant elle.
+    shownWholeWhen: Object.freeze({
+      create_reminder: "calendar",
+      create_invitation: "calendar",
+    }),
+    askerAccountOnly: true,
+    sessionOnly: true,
+    docsUrl: "https://www.rfc-editor.org/rfc/rfc4791",
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher l'agenda (CalDAV)",
+    }),
+  },
+  /*
    * Escouade (#11) : la recherche documentaire dans les collections Albert du compte du déploiement.
    * Servie dans le processus (`albert-collections.ts`), comme Grist et la messagerie.
    *
@@ -1417,6 +1581,23 @@ export const OPERATOR_OPENED_APPS: readonly string[] = Object.freeze([
   "notion",
 ]);
 
+/**
+ * Escouade (#873, spec 29 §6) : la variable où l'exploitant nomme les sources publiques de l'État
+ * qu'il ouvre, par leur nom (`donnees-ouvertes`, séparés par des virgules). Absente ou vide : aucune.
+ */
+export const PUBLIC_SOURCES_VARIABLE = "OPENBOT_PUBLIC_SOURCES";
+
+/**
+ * Escouade (#873, spec 29) : les entrées du catalogue qu'ouvre une source publique, par leur clé, et
+ * le nom de cette source dans `OPENBOT_PUBLIC_SOURCES`. Un nom ouvre toutes les voies vers les mêmes
+ * données, d'un seul interrupteur : l'application « Données ouvertes » (#874) prendra aussi
+ * `donnees-ouvertes`. Fermées sans la variable, comme le veut la règle du fork (spec 08).
+ */
+export const PUBLIC_SOURCES: ReadonlyMap<string, string> = new Map([
+  ["datagouv-mcp", "donnees-ouvertes"],
+  ["donnees-ouvertes", "donnees-ouvertes"],
+]);
+
 /** Si `name` est nommé dans cette liste écrite par l'exploitant (virgules, casse et espaces libres). */
 function namedIn(list: string | undefined, name: string): boolean {
   return (list ?? "")
@@ -1437,9 +1618,16 @@ export function catalogueOffered(
   // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
   if (OPERATOR_OPENED_APPS.includes(entry.key))
     return namedIn(environment[CATALOGUE_APPS_VARIABLE], entry.key);
+  // Escouade (#873) : une source publique de l'État, fermée tant que l'exploitant ne nomme pas sa
+  // source dans OPENBOT_PUBLIC_SOURCES. Avant le défaut ouvert de la fin.
+  const publicSource = PUBLIC_SOURCES.get(entry.key);
+  if (publicSource !== undefined)
+    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
+  // Escouade (#1051) : l'agenda CalDAV, fermé tant que son adresse manque ou ne vaut rien.
+  if (entry.transport === "caldav") return agendaFor(environment) !== null;
   // Escouade (#11) : les collections Albert, fermées tant que l'adresse ou la clé d'Albert manque ou
   // ne vaut rien.
   if (entry.transport === "albert-collections")
@@ -1464,6 +1652,22 @@ export function catalogueAppRefusal(
   if (!entry || !OPERATOR_OPENED_APPS.includes(entry.key)) return null;
   if (catalogueOffered(entry, environment)) return null;
   return `${entry.title} est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans ${CATALOGUE_APPS_VARIABLE}. Rien n'a été envoyé.`;
+}
+
+/**
+ * Escouade (#873) : la raison de ne rien envoyer à une source publique de l'État que l'exploitant
+ * n'a pas ouverte ({@link PUBLIC_SOURCES}), ou null si elle l'est ou n'en est pas une. Le modèle et
+ * l'administrateur lisent la même phrase, qui nomme la source et la variable.
+ */
+export function publicSourceRefusal(
+  entry: CatalogueEntry | null | undefined,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const source = entry ? PUBLIC_SOURCES.get(entry.key) : undefined;
+  if (!entry || source === undefined) return null;
+  return catalogueOffered(entry, environment)
+    ? null
+    : `${entry.title} est fermé sur ce déploiement : l'exploitant n'a pas nommé « ${source} » dans ${PUBLIC_SOURCES_VARIABLE}. Rien n'a été envoyé.`;
 }
 
 /** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
@@ -1517,6 +1721,14 @@ export function closedEntryRefusal(
       ? messagerieFermeePourLAdministrateur(cause, productName())
       : messagerieFermeePourLeModele(cause);
   }
+  // Escouade (#1051) : l'agenda CalDAV, de même.
+  if (entry?.transport === "caldav") {
+    const cause = agendaSetupCause(environment);
+    if (!cause) return null;
+    return reader === "admin"
+      ? agendaFermePourLAdministrateur(cause, productName())
+      : agendaFermePourLeModele(cause);
+  }
   // Escouade (#11) : les collections Albert sont fermées tant que l'adresse ou la clé d'Albert
   // manque ou ne vaut rien. La phrase nomme la variable en cause.
   if (entry?.transport === "albert-collections") {
@@ -1530,6 +1742,9 @@ export function closedEntryRefusal(
   // Escouade (#205) : Google Drive et Notion, que l'exploitant n'a pas nommés.
   const app = catalogueAppRefusal(entry, environment);
   if (app) return app;
+  // Escouade (#873) : une source publique de l'État que l'exploitant n'a pas nommée.
+  const closedSource = publicSourceRefusal(entry, environment);
+  if (closedSource) return closedSource;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
@@ -1547,7 +1762,8 @@ export function configurationRefusal(
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
   return entry?.auth.kind === "deployment-config" ||
-    entry?.transport === "messagerie"
+    entry?.transport === "messagerie" ||
+    entry?.transport === "caldav"
     ? closedEntryRefusal(entry, environment, "admin")
     : null;
 }

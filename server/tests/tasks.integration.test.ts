@@ -865,8 +865,7 @@ describe("where a task stands", () => {
 
   test("with Ask before making changes on, a task's send still waits as the task's: no Always allow, and switching it off or saving an allow rule leaves it waiting", async () => {
     const { owner, item } = await seed();
-    // Escouade (#177) : l'envoi rouvert par l'administrateur, pour voir la carte de la tâche seule
-    // (fermé par défaut, voir le test précédent).
+    // Même si l'administrateur a rouvert l'envoi, la vigilance garde la carte fermée (#810).
     await approvalService.setTeamSettings(owner.id, {
       actionKinds: { sending: "open" },
     });
@@ -898,13 +897,14 @@ describe("where a task stands", () => {
         source: "task",
         reason: "Tasks started from a check-in ask before every change.",
         reasonId: "task_asks",
+        closed: true,
       },
     ]);
     const id = waiting[0]?.id ?? "";
     await expect(
       approvalService.decide(owner.id, id, "allow_always"),
     ).rejects.toThrow(
-      "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
+      "This action is set to ask every time. Allow it once, or deny it.",
     );
     expect(await approvalStore.rules(owner.id)).toEqual([]);
 
@@ -1950,6 +1950,8 @@ const answerTick = (
       toldElsewhere.push(input);
     },
     auditStore: createAuditStore(database),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
     ...extra,
   });
 

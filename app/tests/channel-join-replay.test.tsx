@@ -1,7 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,10 +15,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  forgetOfflineOutbox,
+  waitingIn,
+} from "@/components/channels/composer/offline-outbox";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   type AgentChannel,
@@ -21,8 +30,12 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import {
+  applyChannelEvent,
+  followChannelWork,
+  followSubjects,
+} from "@/lib/channels/use-channel-events";
 import { forgetHandoff } from "@/lib/computers/handoff";
-import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import {
@@ -83,6 +96,33 @@ let script: Script = async () => {};
 let joins = 0;
 let history: () => Response;
 let historyReads = 0;
+let lecture = 200;
+let detailHeld: Promise<void> | undefined;
+let runs = 0;
+const originalRow = {
+  id: "word1",
+  text: "Mardi",
+  commandIds: [],
+  attachments: [],
+  state: "pending",
+};
+let queueState: "empty" | "pending" | "sent" | undefined;
+const claims: unknown[] = [];
+const additions: unknown[] = [];
+let serverWorking = false;
+let nextQuestion = false;
+let releases = 0;
+let claimHeld: Promise<void> | undefined;
+let lastWords: unknown;
+let runHeld: Promise<void> | undefined;
+const answers: unknown[] = [];
+let question: Promise<void> | undefined;
+let outcome: "continueHere" | "queued" | undefined;
+let questionnaire = false;
+let voiceHeld: Promise<void> | undefined;
+let activities = 0;
+let starts = 0;
+const refused = "The answer was refused.";
 const initialProfile = {
   id: "join-bot",
   visibility: "public" as const,
@@ -158,7 +198,7 @@ beforeAll(() => {
   globalThis.WebSocket = NativeWebSocket;
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
-    async (input: Parameters<typeof fetch>[0]) => {
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
         typeof input === "string"
           ? input
@@ -182,7 +222,10 @@ beforeAll(() => {
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === "/api/plugins/for/join-bot")
-        return NativeResponse.json({ skills: [], tools: [] });
+        return NativeResponse.json({
+          skills: [{ slug: "tally", title: "tally", summary: "Compter" }],
+          tools: [],
+        });
       if (url.pathname === "/api/agents/join-bot") {
         await attenteProfil;
         return NativeResponse.json({ agent: profile });
@@ -191,14 +234,78 @@ beforeAll(() => {
         return NativeResponse.json({ components: [] });
       if (url.pathname === "/api/admin/enterprise/me")
         return NativeResponse.json({ capabilities: {}, enforced: false });
+      if (
+        queueState &&
+        url.pathname.endsWith("/queue") &&
+        init?.method === "POST"
+      ) {
+        additions.push(JSON.parse(String(init.body)));
+        queueState = "pending";
+        return NativeResponse.json({ message: originalRow });
+      }
+      if (queueState && url.pathname.endsWith("/queue"))
+        return NativeResponse.json({
+          messages: queueState === "pending" ? [originalRow] : [],
+          working: serverWorking,
+          ...(queueState === "pending" &&
+            releases && { confirmation: originalRow.id }),
+        });
+      if (url.pathname.endsWith("/queue/claim")) {
+        claims.push(JSON.parse(String(init?.body)));
+        if (queueState !== "pending")
+          return NativeResponse.json({ claimed: null });
+        queueState = "sent";
+        await claimHeld;
+        return NativeResponse.json({
+          claimed: {
+            messageId: `claim${claims.length}`,
+            messages: [{ ...originalRow, state: "sent" }],
+          },
+        });
+      }
+      if (url.pathname.endsWith("/queue/release")) {
+        releases++;
+        queueState = "pending";
+        return new NativeResponse(null, { status: 204 });
+      }
       if (url.pathname === "/api/approvals")
         return NativeResponse.json({
           enabled: true,
           requests: [],
           rules: [],
           teamRules: [],
-          questions: [],
+          questions:
+            question || nextQuestion
+              ? [
+                  {
+                    id: nextQuestion ? "q2" : "q",
+                    botId: "join-bot",
+                    conversationBotId: "join-bot",
+                    threadId: channel.threadId,
+                    channelId: channel.id,
+                    question: nextQuestion ? "Prénom ?" : "Quelle date ?",
+                    parts:
+                      questionnaire && !nextQuestion
+                        ? [{ header: "Date", question: "Quel jour ?" }]
+                        : undefined,
+                    createdAt: "2026-12-08T09:00:00.000Z",
+                  },
+                ]
+              : [],
         });
+      if (url.pathname === "/api/approvals/questions/q2/respond") {
+        answers.push(JSON.parse(String(init?.body)));
+        return NativeResponse.json({ id: "q2", queued: true });
+      }
+      if (url.pathname === "/api/approvals/questions/q/respond") {
+        answers.push(JSON.parse(String(init?.body)));
+        await question;
+        if (outcome) {
+          question = undefined;
+          return NativeResponse.json({ id: "q", [outcome]: true });
+        }
+        return NativeResponse.json({ error: refused }, { status: 503 });
+      }
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
@@ -217,17 +324,32 @@ beforeAll(() => {
             topic: TOPIC,
           },
         });
+      if (url.pathname.endsWith("/activity")) activities++;
+      if (url.pathname.endsWith("/busy") && JSON.parse(String(init?.body)).busy)
+        starts++;
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
-      if (url.pathname === "/api/voice/sessions")
+      if (url.pathname === "/api/voice/sessions") {
+        await voiceHeld;
         return NativeResponse.json({ sessions: [], nextCursor: null });
+      }
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
         historyReads += 1;
         return history();
       }
       // The conversation's own page, for the test that goes through the router.
-      if (url.pathname === `/api/channels/${channel.id}`)
-        return NativeResponse.json({ channel });
+      if (url.pathname === `/api/channels/${channel.id}`) {
+        await detailHeld;
+        return lecture === 200
+          ? NativeResponse.json({ channel })
+          : new NativeResponse(null, { status: lecture });
+      }
+      if (url.pathname.endsWith("/run")) {
+        runs++;
+        lastWords = JSON.parse(String(init?.body)).messages.at(-1)?.content;
+        await runHeld;
+        return NativeResponse.json({ error: refused }, { status: 503 });
+      }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
     },
     {
@@ -239,8 +361,29 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  // La file d’une réponse écrite hors ligne survit au démontage de la route.
+  forgetOfflineOutbox();
   queryClient.clear();
   historyReads = 0;
+  lecture = 200;
+  detailHeld = undefined;
+  runs = 0;
+  claims.length = 0;
+  additions.length = 0;
+  serverWorking = false;
+  nextQuestion = false;
+  releases = 0;
+  claimHeld = undefined;
+  queueState = undefined;
+  lastWords = undefined;
+  runHeld = undefined;
+  answers.length = 0;
+  question = undefined;
+  outcome = undefined;
+  questionnaire = false;
+  voiceHeld = undefined;
+  activities = 0;
+  starts = 0;
   appelsPoste.length = 0;
   attenteProfil = null;
   forgetHandoff("join-bot", "relais-fictif");
@@ -439,7 +582,7 @@ const conversationRoute = ChannelRoute.update({
   getParentRoute: () => typeof appRoute;
 });
 
-function drawConversation(search = "") {
+function drawConversation(search = "", provider = queryClient) {
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       authedRoute.addChildren([
@@ -451,7 +594,7 @@ function drawConversation(search = "") {
     }),
   });
   const view = render(
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={provider}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
         <CoreProbe />
         <HoldJoin />
@@ -461,6 +604,981 @@ function drawConversation(search = "") {
   );
   return { router, view };
 }
+
+async function sujetOuvert() {
+  script = async (send) => {
+    send("replay_complete", { latestEventId: null });
+    send("stream_idle", { latestEventId: null });
+  };
+  const precedent = "Compte rendu confidentiel";
+  history = () =>
+    NativeResponse.json({
+      messages: [{ id: "ancien", role: "user", content: precedent }],
+    });
+  const { view, router } = drawConversation();
+  const user = userEvent.setup({ document });
+  await view.findByText(precedent);
+  const field = view.getByRole("textbox", { name: "Message" });
+  const masquer = async (status: number) => {
+    lecture = status;
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(channel.id),
+      });
+    });
+    await view.findByRole("alert");
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByText(precedent)).toBeNull();
+    expect(view.queryByText(channel.name)).toBeNull();
+    expect(view.queryByText("Quelle date ?")).toBeNull();
+    await user.keyboard("1{Enter}");
+  };
+  const reessayer = async () => {
+    lecture = 200;
+    await user.click(view.getByRole("button", { name: "Reload conversation" }));
+    await view.findByText(precedent);
+    return view.getByRole("textbox", { name: "Message" });
+  };
+  return { view, user, field, masquer, reessayer, router };
+}
+
+function signalActivite(busy: boolean) {
+  followChannelWork(queryClient, {
+    channelId: channel.id,
+    lastMessage: null,
+    lastMessageAt: null,
+    lastMessageAgentId: null,
+    busy,
+    work: busy
+      ? [
+          {
+            kind: "handoff",
+            key: "hop-1",
+            botId: "ana",
+            botName: "Ana",
+            since: "2026-10-26T10:00:00.000Z",
+          },
+        ]
+      : [],
+  });
+}
+
+test("#1111 : la fin du travail ne relance pas la file locale après un refus de lecture", async () => {
+  const pending = Promise.withResolvers<void>();
+  runHeld = pending.promise;
+  try {
+    const { view, user, field, masquer } = await sujetOuvert();
+    await user.type(field, "Brouillon initial{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    await user.type(field, "Correction en file{Enter}");
+    await view.findByText("Correction en file");
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Brouillon initial"));
+    await act(async () => {
+      signalActivite(false);
+    });
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByText("Compte rendu confidentiel")).toBeNull();
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(runs).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+for (const status of [503, 403])
+  test(`#1106 : brouillon protégé et sujet masqué après une relecture ${status}`, async () => {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await user.type(field, "Brouillon privé");
+    await masquer(status);
+    await act(async () => {
+      signalActivite(true);
+    });
+    expect(
+      queryClient.getQueryState(channelKeys.detail(channel.id))?.status,
+    ).toBe("error");
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    const again = await reessayer();
+    expect(again.textContent).toBe("Brouillon privé");
+    expect(again).toBe(field);
+    expect(joins).toBe(1);
+    expect(runs).toBe(0);
+  });
+
+test("#1106 : message refusé pendant une erreur de relecture, sans nouvel envoi", async () => {
+  const pending = Promise.withResolvers<void>();
+  runHeld = pending.promise;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await user.type(field, "Relire le bilan{Enter}");
+    await waitFor(() => expect(runs).toBe(1));
+    expect(field.textContent).toBe("");
+    await masquer(503);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Relire le bilan"));
+    const again = await reessayer();
+    expect(again).toBe(field);
+    expect(again.textContent).toBe("Relire le bilan");
+    expect(await view.findByTestId("transcript-stopped")).toBeTruthy();
+    expect(runs).toBe(1);
+    expect(joins).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1106 : réponse refusée après la relecture 503, sans effacer la suite", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Mercredi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(field.textContent).toBe("");
+    await user.type(field, "matin");
+    await masquer(503);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+    const again = await reessayer();
+    expect(again).toBe(field);
+    expect(again.textContent).toBe("Mercredi matin");
+    expect(await view.findByText(refused)).toBeTruthy();
+    expect(answers).toEqual([{ response: "Mercredi", inConversation: true }]);
+    expect(runs).toBe(0);
+    expect(joins).toBe(1);
+  } finally {
+    pending.resolve();
+  }
+});
+
+for (const status of [403, 503])
+  test(`#1113 : question fermée pendant une relecture ${status}, reprise par la personne seule`, async () => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await user.type(field, "Mercredi{Enter}");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await user.type(field, "matin");
+      await masquer(status);
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      await act(async () => signalActivite(false));
+      const again = await reessayer();
+      expect(again.textContent).toBe("Mercredi matin");
+      expect(view.queryByText("Quelle date ?")).toBeNull();
+      expect(
+        await view.findByText(
+          status === 403
+            ? /question is closed.*access was denied/i
+            : /question is closed.*couldn't be loaded/i,
+        ),
+      ).toBeTruthy();
+      expect(runs).toBe(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mercredi matin");
+      expect(answers).toEqual([{ response: "Mercredi", inConversation: true }]);
+      expect(view.queryByText(/question is closed/i)).toBeNull();
+    } finally {
+      pending.resolve();
+    }
+  });
+
+for (const source of ["Message", "Date"] as const) {
+  test(`#1138 : quitter pendant la réponse de ${source} après un refus de lecture demande confirmation`, async () => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    questionnaire = source === "Date";
+    outcome = "continueHere";
+    const previous = window.confirm;
+    const warnings: string[] = [];
+    window.confirm = (text) => {
+      warnings.push(String(text));
+      return false;
+    };
+    try {
+      const { view, router, user, field, masquer, reessayer } =
+        await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      if (questionnaire) {
+        await user.type(
+          await view.findByRole("textbox", { name: /Date/ }),
+          "Samedi",
+        );
+        await user.click(view.getByRole("button", { name: "Send answer" }));
+      } else {
+        await user.type(field, "Samedi{Enter}");
+      }
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await masquer(403);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      await act(async () => router.history.push("/"));
+      expect(warnings).toHaveLength(1);
+      expect(view.queryByText("Home page")).toBeNull();
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toContain("Samedi"));
+      const again = await reessayer();
+      expect(again.textContent).toContain("Samedi");
+      expect(answers).toHaveLength(1);
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    } finally {
+      pending.resolve();
+      window.confirm = previous;
+    }
+  });
+}
+
+for (const reprise of [
+  "deuxième invalidation",
+  "nouvel essai automatique",
+  "rechargement manuel",
+]) {
+  test(`#1113 : un 403 reste valable pour la réponse en cours après ${reprise}`, async () => {
+    const pending = Promise.withResolvers<void>();
+    const read = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await user.type(field, "Mercredi{Enter}");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await user.type(field, "matin");
+      const key = channelKeys.detail(channel.id);
+      const refreshed = () =>
+        expect(queryClient.getQueryState(key)).toMatchObject({
+          status: "success",
+          fetchStatus: "idle",
+          fetchFailureReason: null,
+        });
+      if (reprise === "rechargement manuel") {
+        await masquer(403);
+        await reessayer();
+      } else {
+        const rename = () =>
+          followSubjects(queryClient, {
+            channelId: channel.id,
+            lastMessage: null,
+            lastMessageAt: null,
+            lastMessageAgentId: null,
+            summary: "Sujet",
+          });
+        lecture = 403;
+        rename();
+        // TanStack conserve le premier échec en attendant de réessayer.
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryState(key)?.fetchFailureReason,
+          ).toMatchObject({ status: 403 }),
+        );
+        lecture = 200;
+        if (reprise === "deuxième invalidation") {
+          detailHeld = read.promise;
+          rename();
+          // Une seconde invalidation efface déjà l'erreur, avant même le nouveau GET.
+          expect(queryClient.getQueryState(key)).toMatchObject({
+            status: "success",
+            fetchStatus: "fetching",
+            fetchFailureReason: null,
+          });
+        } else {
+          await waitFor(refreshed, { timeout: 3000 });
+        }
+      }
+      pending.resolve();
+      await waitFor(() => expect(field.textContent).toBe("Mercredi matin"));
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      expect(
+        await view.findByText(/question is closed.*access was denied/i),
+      ).toBeTruthy();
+      read.resolve();
+      await waitFor(refreshed);
+      expect(runs).toBe(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mercredi matin");
+      expect(answers).toHaveLength(1);
+    } finally {
+      pending.resolve();
+      read.resolve();
+    }
+  });
+}
+
+for (const status of [403, 503]) {
+  test(`#1126 : la lecture échoue (${status}) pendant le contexte vocal d'un envoi ordinaire`, async () => {
+    const voice = Promise.withResolvers<void>();
+    try {
+      const { view, user, field, masquer, reessayer } = await sujetOuvert();
+      voiceHeld = voice.promise;
+      queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+      await user.type(field, "Version confidentielle{Enter}");
+      await waitFor(() => expect(starts).toBe(1));
+      await masquer(status);
+      expect(
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ).toBe(false);
+      if (status === 403) await reessayer();
+      voice.resolve();
+      await waitFor(() =>
+        expect(field.textContent).toBe("Version confidentielle"),
+      );
+      if (status !== 403) await reessayer();
+      expect([runs, activities]).toEqual([0, 0]);
+      expect(answers).toHaveLength(0);
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Version confidentielle");
+    } finally {
+      voice.resolve();
+    }
+  });
+}
+
+test("#1126 : une commande reste un envoi ordinaire quand une question est visible", async () => {
+  question = Promise.resolve();
+  const voice = Promise.withResolvers<void>();
+  const rect = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getBoundingClientRect",
+  );
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    voiceHeld = voice.promise;
+    queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    // Happy DOM ne place pas le menu des compétences au niveau du curseur.
+    Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
+    await user.click(field);
+    await user.keyboard("/tally");
+    await user.click(await view.findByRole("option", { name: /tally/ }));
+    await user.keyboard(" Mon envoi{Enter}");
+    await waitFor(() => expect(starts).toBe(1));
+    await masquer(403);
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    await reessayer();
+    voice.resolve();
+    await waitFor(() => expect(field.textContent).toContain("Mon envoi"));
+    expect([runs, activities, answers.length]).toEqual([0, 0, 0]);
+  } finally {
+    voice.resolve();
+    if (rect)
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", rect);
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  }
+});
+
+test("#1113 : le refus peut suivre la fermeture, pendant le chargement du contexte vocal", async () => {
+  const voice = Promise.withResolvers<void>();
+  question = Promise.resolve();
+  outcome = "continueHere";
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    voiceHeld = voice.promise;
+    queryClient.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    await user.type(field, "Jeudi{Enter}");
+    await waitFor(() => expect(starts).toBe(1));
+    await masquer(403);
+    await reessayer();
+    voice.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Jeudi"));
+    expect(view.queryByText("Quelle date ?")).toBeNull();
+    expect([runs, activities]).toEqual([0, 0]);
+    expect(answers).toHaveLength(1);
+  } finally {
+    voice.resolve();
+  }
+});
+
+test("#1113 : en file, seule la personne peut renvoyer la réponse depuis un autre onglet", async () => {
+  const pending = Promise.withResolvers<void>();
+  const holdClaim = Promise.withResolvers<void>();
+  const holdVoice = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  queueState = "empty";
+  const other = new QueryClient({
+    defaultOptions: queryClient.getDefaultOptions(),
+  });
+  try {
+    const { view, user } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    const second = drawConversation("", other);
+    const otherView = within(second.view.container);
+    await otherView.findByText("Quelle date ?");
+    const staleInbox = other.getQueryData(["approvals"]);
+    const refresh = async (client: QueryClient) => {
+      await client.invalidateQueries({ queryKey: ["approvals"] });
+      await client.invalidateQueries({
+        queryKey: channelKeys.queue(channel.id),
+      });
+    };
+    const read = async (status: number) => {
+      lecture = status;
+      await act(async () => {
+        await Promise.all(
+          [queryClient, other].map((client) =>
+            client.invalidateQueries({
+              queryKey: channelKeys.detail(channel.id),
+            }),
+          ),
+        );
+      });
+    };
+    queueState = "pending";
+    await act(async () => {
+      await refresh(queryClient);
+    });
+    await waitFor(() =>
+      expect(answers).toEqual([
+        { response: "Mardi", inConversation: true, queueMessageId: "claim1" },
+      ]),
+    );
+    await read(403);
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[role="alert"]').length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    pending.resolve();
+    await waitFor(() => expect(releases).toBe(1));
+    await act(async () => {
+      await refresh(other);
+    });
+    await read(200);
+    const button = await otherView.findByRole("button", {
+      name: "Send waiting messages",
+    });
+    await act(async () => {
+      await Promise.all([refresh(queryClient), refresh(other)]);
+    });
+    expect(otherView.getByText("Mardi")).toBeTruthy();
+    expect(
+      otherView.getByText(/Your answer is still waiting.*regular message/i),
+    ).toBeTruthy();
+    expect(claims).toEqual([{}]);
+    expect([runs, starts]).toEqual([0, 0]);
+    // Refus pendant la prise, déjà levé quand la réponse revient.
+    claimHeld = holdClaim.promise;
+    await user.click(button);
+    await waitFor(() => expect(claims).toHaveLength(2));
+    await read(403);
+    await read(200);
+    holdClaim.resolve();
+    await waitFor(() => expect(releases).toBe(2));
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    // Refus pendant la préparation de la remise, après la prise.
+    voiceHeld = holdVoice.promise;
+    for (const client of [queryClient, other])
+      client.removeQueries({ queryKey: ["voice-sessions", channel.id] });
+    const sendWaiting = () =>
+      otherView.findByRole("button", { name: "Send waiting messages" });
+    await user.click(await sendWaiting());
+    await waitFor(() => expect(starts).toBe(1));
+    await read(403);
+    await otherView.findByRole("alert");
+    holdVoice.resolve();
+    await waitFor(() => expect(releases).toBe(3));
+    expect([runs, activities]).toEqual([0, 0]);
+    await read(200);
+    await sendWaiting();
+    expect(claims).toHaveLength(3);
+    expect(answers).toHaveLength(1);
+    // Une ancienne lecture des questions peut arriver après celle de la file.
+    act(() => {
+      other.setQueryData(["approvals"], staleInbox);
+    });
+    await otherView.findByText("Quelle date ?");
+    await user.click(await sendWaiting());
+    // Le transport de test refuse ce tour. La restitution reste elle aussi manuelle.
+    await waitFor(() => expect(releases).toBe(4));
+    await act(async () => {
+      await refresh(queryClient);
+    });
+    expect(claims).toEqual([
+      {},
+      ...Array(3).fill({ confirmation: originalRow.id }),
+    ]);
+    expect(runs).toBe(1);
+    expect(lastWords).toBe("Mardi");
+    expect(otherView.queryByText("Quelle date ?")).toBeNull();
+    expect(answers).toHaveLength(1);
+  } finally {
+    pending.resolve();
+    holdClaim.resolve();
+    holdVoice.resolve();
+    other.clear();
+  }
+}, 15000);
+
+test("#1125 : la reprise volontaire de #1113 découvre une autre question juste avant l'envoi", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Mardi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Mardi"));
+    expect((await reessayer()).textContent).toBe("Mardi");
+    nextQuestion = true;
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    await view.findByText("Prénom ?");
+    await user.click(await view.findByText(/View unsent text/));
+    expect(view.getByText("Mardi")).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe("");
+    expect(answers).toEqual([{ response: "Mardi", inConversation: true }]);
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1125 : la fermeture locale ne transmet pas le brouillon à la file serveur", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "queued";
+  questionnaire = true;
+  queueState = "empty";
+  try {
+    const { view, user, field } = await sujetOuvert();
+    const date = await view.findByRole("textbox", { name: /Date/ });
+    await user.type(field, "Mardi");
+    await user.type(date, "Lundi");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.click(field);
+    await user.keyboard("{Enter}");
+    expect(field.textContent).toBe("Mardi");
+    expect(answers).toHaveLength(1);
+    serverWorking = true;
+    const refresh = () =>
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.queue(channel.id),
+      });
+    await act(async () => {
+      await refresh();
+      pending.resolve();
+    });
+    await waitFor(() => expect(date.isConnected).toBe(false));
+    const message = () => view.getByRole("textbox", { name: "Message" });
+    await user.click(message());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    nextQuestion = true;
+    await act(async () =>
+      queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+    );
+    await view.findByText("Prénom ?");
+    serverWorking = false;
+    await act(refresh);
+    expect(answers).toEqual([
+      { response: "Date: Lundi", inConversation: true },
+    ]);
+    expect(additions).toEqual([]);
+    expect(claims).toEqual([]);
+    expect(message().textContent).toBe("");
+    await user.click(view.getByText(/View unsent text/));
+    expect(view.getByText("Mardi")).toBeTruthy();
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1113 : après une relecture réussie et un 503, seul le questionnaire conserve la réponse", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  questionnaire = true;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    const form = await view.findByRole("textbox", {
+      name: /Date/,
+    });
+    await user.type(form, "Samedi");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    lecture = 403;
+    followSubjects(queryClient, {
+      channelId: channel.id,
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      summary: "Sujet",
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(channelKeys.detail(channel.id))
+          ?.fetchFailureReason,
+      ).toMatchObject({ status: 403 }),
+    );
+    lecture = 200;
+    await waitFor(
+      () =>
+        expect(
+          queryClient.getQueryState(channelKeys.detail(channel.id))
+            ?.fetchStatus,
+        ).toBe("idle"),
+      { timeout: 3000 },
+    );
+    pending.resolve();
+    await view.findAllByText(refused);
+    expect(form).toMatchObject({ value: "Samedi" });
+    expect(field.textContent).toBe("soir");
+    outcome = "queued";
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() =>
+      expect(view.queryByRole("textbox", { name: /Date/ })).toBeNull(),
+    );
+    await user.click(await view.findByText(/View unsent text/));
+    expect(view.getByText("soir")).toBeTruthy();
+    await masquer(403);
+    expect((await reessayer()).textContent).toBe("");
+    expect(view.getByText("soir")).toBeTruthy();
+    expect(answers).toHaveLength(2);
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+}, 10000);
+
+test("#1113 : après le 503, un second refus de lecture rend la réponse au brouillon une seule fois", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  questionnaire = true;
+  try {
+    const { view, user, field, reessayer, masquer } = await sujetOuvert();
+    const form = await view.findByRole("textbox", { name: /Date/ });
+    await user.type(form, "Samedi");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    lecture = 403;
+    followSubjects(queryClient, {
+      channelId: channel.id,
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      summary: "Sujet",
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(channelKeys.detail(channel.id))
+          ?.fetchFailureReason,
+      ).toMatchObject({ status: 403 }),
+    );
+    pending.resolve();
+    await view.findAllByText(refused);
+    expect(form).toMatchObject({ value: "Samedi" });
+    expect(field.textContent).toBe("soir");
+    await view.findByRole(
+      "button",
+      { name: "Reload conversation" },
+      { timeout: 3000 },
+    );
+    expect((await reessayer()).textContent).toBe("Date: Samedi soir");
+    await masquer(403);
+    expect((await reessayer()).textContent).toBe("Date: Samedi soir");
+    expect(answers).toHaveLength(1);
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+}, 10000);
+
+test("#1113 : si le formulaire a disparu au moment du 503, la réponse revient devant le brouillon", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  questionnaire = true;
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await user.type(
+      await view.findByRole("textbox", { name: /Date/ }),
+      "Samedi",
+    );
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(field.textContent).toBe("Date: Samedi soir"));
+    expect((await reessayer()).textContent).toBe("Date: Samedi soir");
+    expect(answers).toHaveLength(1);
+    expect(runs).toBe(0);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1113 : le questionnaire fermé rend lui aussi les mots si le sujet devient inactif", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  questionnaire = true;
+  try {
+    const { view, user, field } = await sujetOuvert();
+    await user.type(
+      await view.findByRole("textbox", { name: /Date/ }),
+      "Samedi",
+    );
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await user.type(field, "soir");
+    await act(async () => {
+      queryClient.setQueryData(channelKeys.detail(channel.id), {
+        ...channel,
+        active: false,
+      });
+      pending.resolve();
+    });
+    await waitFor(() => expect(field.textContent).toBe("Date: Samedi soir"));
+    expect(view.getByText(/question is closed/i)).toBeTruthy();
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test("#1113 : une réponse encore en pause ne ferme pas la question sur un fil devenu inactif", async () => {
+  question = Promise.resolve();
+  outcome = "continueHere";
+  try {
+    const { view, user, field } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    act(() => onlineManager.setOnline(false));
+    await user.type(field, "Dimanche{Enter}");
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .some((m) => m.state.isPaused),
+      ).toBe(true),
+    );
+    await act(async () => {
+      queryClient.setQueryData(channelKeys.detail(channel.id), {
+        ...channel,
+        active: false,
+      });
+      queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+    });
+    await waitFor(() => expect(field.textContent).toBe("Dimanche"));
+    expect(answers).toHaveLength(0);
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+    expect(view.queryByText(/question is closed/i)).toBeNull();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+test("#1113 : une réponse déjà en file sur le serveur ne repart pas au retour de l'accès", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "queued";
+  try {
+    const { view, user, field, masquer, reessayer } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Vendredi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await masquer(403);
+    pending.resolve();
+    await waitFor(() => expect(question).toBeUndefined());
+    const again = await reessayer();
+    expect(again.textContent).toBe("");
+    expect(await view.findByText("Vendredi")).toBeTruthy();
+    expect(view.queryByText(/question is closed/i)).toBeNull();
+    expect([runs, activities, starts]).toEqual([0, 0, 0]);
+  } finally {
+    pending.resolve();
+  }
+});
+
+test.each(["sur place", "après navigation", "retour tardif hors du fil"])(
+  "#1113 : une réponse partie au retour du réseau reste en attente après un refus de lecture (%s)",
+  async (where) => {
+    const pending = Promise.withResolvers<void>();
+    question = pending.promise;
+    outcome = "continueHere";
+    const previous = window.confirm;
+    let confirmations = 0;
+    window.confirm = () => {
+      confirmations++;
+      return true;
+    };
+    function network(online: boolean) {
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        get: () => online,
+      });
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    }
+    try {
+      const { view, user, field, masquer, reessayer, router } =
+        await sujetOuvert();
+      await view.findByText("Quelle date ?");
+      await act(async () => network(false));
+      await user.type(field, "Mardi{Enter}");
+      await view.findByText("Mardi");
+      expect(answers).toHaveLength(0);
+      await act(async () => network(true));
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await masquer(403);
+      const leave = async () => {
+        await act(() => router.navigate({ to: "/" }));
+        await view.findByText("Home page");
+      };
+      if (where === "retour tardif hors du fil") {
+        await leave();
+        pending.resolve();
+        await waitFor(() => expect(waitingIn(channel.id)?.held).toBe(true));
+        lecture = 200;
+      } else {
+        pending.resolve();
+        await waitFor(() =>
+          expect(view.container.textContent).toContain(
+            "The question is closed",
+          ),
+        );
+        await reessayer();
+        if (where === "après navigation") await leave();
+      }
+      if (where !== "sur place") {
+        await act(async () => router.history.back());
+        await view.findByText("Compte rendu confidentiel");
+        await waitFor(() => expect(joins).toBe(2));
+      }
+      expect(confirmations).toBe(where === "retour tardif hors du fil" ? 1 : 0);
+      expect(await view.findByText("Mardi")).toBeTruthy();
+      expect(
+        view.queryByText(/waiting answer belongs to another question/),
+      ).toBeNull();
+      await act(async () => {
+        signalActivite(false);
+        network(false);
+        network(true);
+      });
+      expect([runs, activities, starts]).toEqual([0, 0, 0]);
+      expect(answers).toHaveLength(1);
+      await user.type(
+        view.getByRole("textbox", { name: "Message" }),
+        "matin{Enter}",
+      );
+      await waitFor(() => expect(runs).toBe(1));
+      expect(lastWords).toBe("Mardi\nmatin");
+      expect(answers).toHaveLength(1);
+    } finally {
+      window.confirm = previous;
+      pending.resolve();
+      network(true);
+    }
+  },
+);
+
+test("#1125 : rouvrir le fil après un refus ne renvoie pas la réponse hors ligne", async () => {
+  question = Promise.resolve();
+  const network = (online: boolean) => {
+    Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+  };
+  try {
+    const { view, user, field, router } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await act(async () => network(false));
+    await user.type(field, "Mardi{Enter}");
+    await view.findByText("Mardi");
+    await act(async () => network(true));
+    await view.findByText(refused);
+    expect(answers).toHaveLength(1);
+    await act(() => router.navigate({ to: "/" }));
+    await view.findByText("Home page");
+    await act(async () => router.history.back());
+    await view.findByText("Compte rendu confidentiel");
+    await waitFor(() => expect(joins).toBe(2));
+    await view.findByText("Mardi");
+    await act(async () => {
+      network(false);
+      network(true);
+    });
+    expect(answers).toHaveLength(1);
+    expect(runs).toBe(0);
+    outcome = "queued";
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "matin{Enter}",
+    );
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1]).toMatchObject({ response: "Mardi\nmatin" });
+    expect(runs).toBe(0);
+  } finally {
+    network(true);
+  }
+});
+
+test("#1113 : quitter un sujet encore accessible n'interrompt pas la réponse", async () => {
+  const pending = Promise.withResolvers<void>();
+  question = pending.promise;
+  outcome = "continueHere";
+  const previous = window.confirm;
+  let confirmations = 0;
+  window.confirm = () => {
+    confirmations++;
+    return true;
+  };
+  try {
+    const { view, router, user, field } = await sujetOuvert();
+    await view.findByText("Quelle date ?");
+    await user.type(field, "Lundi{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(() => router.navigate({ to: "/" }));
+    await view.findByText("Home page");
+    expect(confirmations).toBe(1);
+    pending.resolve();
+    await waitFor(() => expect(runs).toBe(1));
+    expect(lastWords).toBe(
+      "In response to your question: Quelle date ?\n\nLundi",
+    );
+    expect(answers).toHaveLength(1);
+  } finally {
+    pending.resolve();
+    window.confirm = previous;
+  }
+});
+
+test("#1106 : le brouillon masqué ne passe pas à la session suivante", async () => {
+  const { user, field, masquer, reessayer } = await sujetOuvert();
+  await user.type(field, "Brouillon privé");
+  await masquer(503);
+  forgetOfflineOutbox();
+  const again = await reessayer();
+  expect(again.textContent).toBe("");
+  expect(again).not.toBe(field);
+  expect(runs).toBe(0);
+});
 
 test("la conversation garde le volet fermé quand le profil refuse le poste, même avec watch", async () => {
   script = async (send) => {

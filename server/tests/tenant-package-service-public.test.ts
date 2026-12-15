@@ -25,6 +25,56 @@ test("le produit s'appelle Escouade et garde l'identifiant de locataire d'OpenBo
   expect(brand.tenantId).toBe("openbot");
 });
 
+/*
+ * Escouade (#1346, décision D12) : le paquet par défaut présente les collègues IA du site, avec
+ * Accueil et sans Chef d'équipe. L'Assistant général vient en tête : c'est lui que l'accueil ouvre.
+ * Contrôle interne et le collègue choisi à l'installation n'apparaissent qu'avec leur adresse.
+ */
+test("une instance neuve a l'Assistant général en tête, Accueil, et plus de Chef d'équipe", async () => {
+  const saved = {
+    managed: process.env.MANAGED_AGENT_AG_UI_URL,
+    picked: process.env.PICKED_HARNESS_URL,
+  };
+  delete process.env.MANAGED_AGENT_AG_UI_URL;
+  delete process.env.PICKED_HARNESS_URL;
+  try {
+    const tenantPackage = await loadTenantPackage(DIRECTORY);
+    expect(tenantPackage.agents.map(({ name }) => name)).toEqual([
+      "Assistant général",
+      "Dr Éclosion",
+      "Courrier",
+      "Subventions",
+      "Veille",
+      "Accueil",
+      "Documentation",
+    ]);
+    expect(tenantPackage.agents.map(({ id }) => id)).not.toContain(
+      "chef-equipe",
+    );
+    const accueil = tenantPackage.agents.find(({ id }) => id === "accueil");
+    expect(accueil).toMatchObject({
+      name: "Accueil",
+      title: "Nouveaux arrivants",
+      // La tête de la maquette du site : teinte 4, dôme, sans accessoire.
+      avatarSeed: "tete-04",
+      type: "built_in",
+      skills: ["find-a-document"],
+    });
+    expect(accueil).not.toHaveProperty("canAsk");
+    const consignes = String(accueil?.configuration.systemPrompt);
+    expect(consignes).toContain("livret d'accueil");
+    // Rien ne part sans la carte de validation.
+    expect(consignes).toContain(
+      "Avant de créer le livret dans Docs, et avant tout envoi, partage ou invitation, tu présentes l'action et tu attends la validation de l'agent.",
+    );
+  } finally {
+    if (saved.managed !== undefined)
+      process.env.MANAGED_AGENT_AG_UI_URL = saved.managed;
+    if (saved.picked !== undefined)
+      process.env.PICKED_HARNESS_URL = saved.picked;
+  }
+});
+
 test("chaque collègue IA intégré répond en français, et les identifiants hérités sont gardés", async () => {
   const tenantPackage = await loadTenantPackage(DIRECTORY);
   const agents = tenantPackage.agents as {
@@ -40,6 +90,7 @@ test("chaque collègue IA intégré répond en français, et les identifiants h�
     "courrier",
     "subventions",
     "veille",
+    "accueil",
   ]) {
     expect(ids).toContain(id);
   }
@@ -106,7 +157,16 @@ test("Dr Éclosion crée les collègues IA et les compétences, et l'Assistant g
   const assistant = tenantPackage.agents.find(
     ({ id }) => id === "general-assistant",
   );
-  expect(assistant?.skills).toEqual([]);
+  // Les méthodes du travail courant (#1347), qu'il lit lui-même : ni `bot-creator` ni
+  // `skill-creator`, le travail de Dr Éclosion.
+  expect(assistant?.skills).toEqual([
+    "compte-rendu-reunion",
+    "preparer-reunion",
+    "trier-messagerie",
+    "proposer-creneau",
+    "relancer",
+  ]);
+  expect(assistant?.configuration.loadSkills).toBe(true);
   expect(String(assistant?.configuration.systemPrompt)).toContain(
     "renvoie vers Dr Éclosion",
   );
@@ -160,6 +220,31 @@ async function paquetAvecSesDistants() {
 
 type Collegue = Awaited<ReturnType<typeof loadTenantPackage>>["agents"][number];
 
+/*
+ * Escouade (#1373) : deux collègues du paquet n'ont jamais la même tête. Une graine `tete-NN` choisit
+ * une tête et une seule (`colleagueLook`, `app/src/components/agents/colleague-face.tsx`), comme
+ * `savant-fou` ; une autre graine passe par un hachage, qui peut tomber sur la tête d'un autre
+ * (`knowledge` donnait celle d'Accueil). Chaque collègue, distants compris, nomme donc la sienne, et
+ * aucune ne se répète.
+ */
+test("chaque collègue du paquet par défaut a sa tête, nommée, et aucune ne se répète (#1373)", async () => {
+  const { agents } = await paquetAvecSesDistants();
+  const graines = agents.map(({ id, avatarSeed }) => ({ id, avatarSeed }));
+  expect(graines.length).toBe(9);
+  for (const graine of graines)
+    expect(graine).toEqual({
+      id: graine.id,
+      avatarSeed: expect.stringMatching(
+        /^(?:tete-(?:0[1-9]|1\d|2[0-4])|savant-fou)$/,
+      ),
+    });
+  const repetees = graines.filter(
+    ({ avatarSeed }, rang) =>
+      graines.findIndex((autre) => autre.avatarSeed === avatarSeed) !== rang,
+  );
+  expect(repetees).toEqual([]);
+});
+
 /** Ce que lit le modèle : le prompt d'un collègue intégré, les consignes d'un collègue distant. */
 function consignesDe(agent: Collegue): string {
   const { systemPrompt, standingInstructions } = agent.configuration;
@@ -208,6 +293,17 @@ function perimetre(section: string): string[] {
   return dit?.[1] ? dit[1].split(/, | et /) : [];
 }
 
+/**
+ * Le périmètre d'où une proposition de première tâche est tirée. L'Assistant général (#1346,
+ * #1347) ne dit pas de seul travail : il ne refuse que ce qui revient à Dr Éclosion, et le reste est
+ * à lui.
+ */
+function perimetreDesPropositions(section: string): string[] {
+  return / Le reste est à toi\.$/.test(section)
+    ? ["le reste"]
+    : perimetre(section);
+}
+
 /** Chaque renvoi « vers X pour Y » de la section, Y jusqu'à la première virgule ou au point. */
 function renvois(
   section: string,
@@ -228,21 +324,29 @@ function renvois(
  * Une proposition qui n'est pas ici fait échouer le test : on l'ajoute en relisant la section.
  */
 const PROPOSITIONS: Record<string, string> = {
-  "Découvrir l'équipe": "présenter l'équipe",
+  // L'Assistant général (#1347) : le travail courant, hors de ce qui revient à Dr Éclosion.
+  "Faire le compte rendu d'une réunion": "le reste",
+  "Trier mes courriels de la semaine": "le reste",
+  "Trouver un créneau de réunion": "le reste",
+  "Rassembler les documents d'accueil": "préparer l'arrivée d'un nouvel agent",
   "Retrouver un dossier dans Docs": "retrouver où en est un dossier",
   "Lire le tableau de suivi": "le suivi des dossiers de subvention",
   "Synthétiser un texte publié": "leur synthèse",
+  // Escouade (#875) : les chiffres et les jeux publics, lus dans les données ouvertes (#874).
+  "Trouver un chiffre public": "les chiffres publics",
+  "Trouver une donnée publique": "les données ouvertes de l'État",
 };
 
 describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", () => {
   test("chaque collègue a sa section, en paragraphe à part, à la fin de ses consignes", async () => {
     const { agents } = await paquetAvecSesDistants();
     const avecSection = agents.filter(({ id }) => !SANS_SECTION.includes(id));
-    // Les sept que l'issue nomme : un nouveau collègue du paquet arrive avec la sienne.
+    // Les sept que l'issue nomme, Accueil (#1346) à la place de Chef d'équipe : un nouveau collègue
+    // du paquet arrive avec la sienne.
     expect(avecSection.map(({ name }) => name).sort()).toEqual(
       [
         "Assistant général",
-        "Chef d'équipe",
+        "Accueil",
         "Contrôle interne",
         "Courrier",
         "Documentation",
@@ -278,15 +382,16 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
     }
   });
 
-  test("Chef d'équipe consulte ceux que ses droits `bot` lui ouvrent au lieu de les renvoyer, et les autres ne parlent pas de consulter", async () => {
+  test("l'Assistant général consulte ceux que ses droits `bot` lui ouvrent au lieu de les renvoyer, et les autres ne parlent pas de consulter", async () => {
     const { agents } = await paquetAvecSesDistants();
     const integres = agents
       .filter(({ type }) => type === "built_in")
       .map(({ name }) => name);
     const nomDe = new Map(agents.map(({ id, name }) => [id, name]));
+    // Escouade (#1346) : le paquet ne livre plus de chef d'équipe ; l'Assistant général consulte.
     expect(
       agents.filter(({ canAsk }) => canAsk?.length).map(({ id }) => id),
-    ).toEqual(["chef-equipe"]);
+    ).toEqual(["general-assistant"]);
     for (const agent of agents.filter(({ id }) => !SANS_SECTION.includes(id))) {
       const section = sectionDe(agent);
       const consultables = (agent.canAsk ?? []).map((id) => nomDe.get(id));
@@ -302,15 +407,27 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
     }
   });
 
-  test("l'Assistant général reste le collègue des demandes générales, et ne refuse que ce qui revient à un spécialiste ou à Dr Éclosion", async () => {
+  test("l'Assistant général reste le collègue des demandes générales, consulte les spécialistes, et ne refuse que ce qui revient à Dr Éclosion", async () => {
     const { agents } = await paquetAvecSesDistants();
     const assistant = agents.find(({ id }) => id === "general-assistant");
     if (!assistant) throw new Error("l'Assistant général manque au paquet");
     const section = sectionDe(assistant);
     expect(section).toContain(
-      "tu ne refuses que ce qui revient clairement à un spécialiste.",
+      "tu ne refuses que ce qui revient à Dr Éclosion.",
     );
     expect(section).toContain("Le reste est à toi.");
+    // Il consulte tous les spécialistes intégrés, et ne renvoie que vers Dr Éclosion.
+    expect(assistant.canAsk).toEqual([
+      "courrier",
+      "subventions",
+      "veille",
+      "accueil",
+      "knowledge",
+    ]);
+    const integres = agents
+      .filter(({ type }) => type === "built_in")
+      .map(({ name }) => name);
+    expect(destinations(section, integres)).toEqual(["Dr Éclosion"]);
     // La création d'un collègue, dite avant la section (#851), reste.
     expect(consignesDe(assistant)).toContain(
       "Pour créer un collègue IA ou une compétence, renvoie vers Dr Éclosion.",
@@ -350,15 +467,25 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
         });
       }
     }
-    // Chaque renvoi de l'Assistant général est mesuré : aucun ne vise un collègue sans périmètre.
-    const assistant = avecSection.find(({ id }) => id === "general-assistant");
-    if (!assistant) throw new Error("l'Assistant général manque au paquet");
-    const siens = renvois(sectionDe(assistant), integres);
-    expect(siens.map(({ vers }) => vers).sort()).toEqual(
-      ["Chef d'équipe", "Courrier", "Subventions", "Veille"].sort(),
-    );
-    for (const { vers } of siens)
-      expect(perimetreDe.get(vers)?.length).toBeGreaterThan(0);
+    // Escouade (#1346) : Subventions, Veille et Contrôle interne renvoient vers Accueil ce que dit
+    // son périmètre. Courrier et Documentation, faute de place (1 000 caractères, plus bas), ne le
+    // nomment pas : l'Assistant général, qui prend le reste, le consulte.
+    const versAccueil = avecSection
+      .filter(({ id }) => id !== "general-assistant" && id !== "accueil")
+      .map((agent) => ({
+        de: agent.name,
+        pour:
+          renvois(sectionDe(agent), integres).find(
+            ({ vers }) => vers === "Accueil",
+          )?.pour ?? null,
+      }));
+    expect(versAccueil.sort((a, b) => a.de.localeCompare(b.de))).toEqual([
+      { de: "Contrôle interne", pour: "préparer l'arrivée d'un nouvel agent" },
+      { de: "Courrier", pour: null },
+      { de: "Documentation", pour: null },
+      { de: "Subventions", pour: "préparer l'arrivée d'un nouvel agent" },
+      { de: "Veille", pour: "préparer l'arrivée d'un nouvel agent" },
+    ]);
   });
 
   test("aucune proposition de première tâche n'est refusée par la section de son propre collègue", async () => {
@@ -373,15 +500,21 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
       for (const { title, message } of agent.starterSuggestions ?? []) {
         relues++;
         // Ce que la proposition demande est dans le périmètre que le collègue se donne…
-        expect({ collegue: agent.id, title, sien: perimetre(section) }).toEqual(
-          {
-            collegue: agent.id,
-            title,
-            sien: expect.arrayContaining([PROPOSITIONS[title] ?? title]),
-          },
-        );
+        expect({
+          collegue: agent.id,
+          title,
+          sien: perimetreDesPropositions(section),
+        }).toEqual({
+          collegue: agent.id,
+          title,
+          sien: expect.arrayContaining([PROPOSITIONS[title] ?? title]),
+        });
         // …et pas dans un domaine qu'il renvoie à un autre.
         for (const domaine of renvoyes) expect(message).not.toContain(domaine);
+        // L'Assistant général renvoie à Dr Éclosion la création d'un collègue IA ou d'une
+        // compétence, sa section ne dit pas « pour » : le domaine se vérifie ici.
+        if (perimetreDesPropositions(section).includes("le reste"))
+          expect(message).not.toMatch(/collègue IA|compétence/);
       }
     }
     expect(relues).toBe(Object.keys(PROPOSITIONS).length);
@@ -416,6 +549,20 @@ describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", 
           nomme: consignes.includes(distant.name),
         }).toEqual({ collegue: agent.id, nomme: false });
     }
+  });
+
+  /*
+   * Les consignes d'un collègue livré tiennent dans la limite du formulaire d'un collègue IA
+   * (`routes.ts`, 1 000 caractères) : un administrateur peut les relire et les enregistrer telles
+   * quelles. Le guide le dit (administrateurs, « Ce que chaque collègue ne fait pas »).
+   */
+  test("les consignes de chaque collègue tiennent en 1 000 caractères", async () => {
+    const { agents } = await paquetAvecSesDistants();
+    for (const agent of agents)
+      expect({
+        collegue: agent.id,
+        tropLongues: consignesDe(agent).length > 1000,
+      }).toEqual({ collegue: agent.id, tropLongues: false });
   });
 
   test("aucune ligne de consignes n'est écrite en capitales", async () => {

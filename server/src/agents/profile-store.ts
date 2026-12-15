@@ -1,7 +1,7 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
 import { productName } from "@openbot/shared/product-name";
 import { TETE_SAVANT_FOU } from "@openbot/shared/tete-savant-fou";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
 import { consignesAjoutees } from "../catalogue/consignes";
 import { retirerInstallation } from "../catalogue/retrait";
@@ -19,8 +19,8 @@ import { teamBotPublications } from "../db/schema/team-bots";
 import {
   assignedCondition,
   assignedToActor,
-  teamBotAccess,
   hasTeamBotPublication,
+  visibleProfile,
 } from "../team-bots/access";
 import type { Inscription } from "../trace-obligatoire";
 import {
@@ -262,6 +262,11 @@ const joinedProjection = {
   // Escouade (#98) : la fiche d'un collègue installé depuis le catalogue, null pour tout autre.
   catalogueEntryId: catalogueInstalls.entryId,
   catalogueVersion: catalogueInstalls.version,
+  installId: catalogueInstalls.installId,
+  // Conserver les microsecondes de PostgreSQL, comme l'ordre de l'accueil (#895).
+  installation: sql<
+    number | null
+  >`extract(epoch from ${catalogueInstalls.installedAt})`.mapWith(Number),
 };
 
 function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
@@ -287,12 +292,7 @@ function joinedProfiles(executor: DatabaseExecutor, actor: AgentActor) {
 function accessFilter(actor: AgentActor) {
   if (actor.role === "admin") return undefined;
 
-  return or(
-    eq(agentProfiles.visibility, "public"),
-    eq(agentProfiles.ownerUserId, actor.id),
-    // A private Bot its owner published to the team, to this person, or to a group they are in.
-    teamBotAccess(actor.id, agentProfiles.agentId),
-  );
+  return visibleProfile(actor.id);
 }
 
 function mapProfile(
@@ -658,7 +658,29 @@ export function createAgentProfileStore(
             : isNull(agentPreferences.hiddenAt),
         ),
       );
-      return rows.map(mapProfile);
+      const profils = rows.map(mapProfile);
+      if (!hidden) {
+        // #1055. Seulement après le filtrage des droits et des masquages. Trier
+        // les installations entre homonymes sans changer l'ordre des profils.
+        const parId = new Map(profils.map((p) => [p.id, p]));
+        for (const groupe of Map.groupBy(rows, (r) => r.name).values()) {
+          if (groupe.length < 2) continue;
+          const installes = groupe
+            .filter((r) => r.installId !== null)
+            .sort(
+              (a, b) =>
+                (b.installation ?? 0) - (a.installation ?? 0) ||
+                (a.installId ?? "").localeCompare(b.installId ?? "") ||
+                a.id.localeCompare(b.id),
+            );
+          for (const [index, ligne] of installes.entries()) {
+            const profil = parId.get(ligne.id);
+            if (profil)
+              profil.rangCatalogue = installes.length === 1 ? 0 : index + 1;
+          }
+        }
+      }
+      return profils;
     },
 
     get(actor, id) {

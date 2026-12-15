@@ -56,10 +56,13 @@ import { currentApprovalContext } from "../approvals/types";
 import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator, AuditSink } from "../audit";
 import { reasonWithoutStatement } from "../db/query-failure";
+import { type EcartDeLaPersonne, sousAgentRefuseParce } from "../people/ecart";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
 import { propsAvecSousFil } from "../channels/subthreads";
 import { markUntrusted } from "../untrusted-content";
+import { attenteConsultations, delaiDepasse } from "./attente-consultations";
+import { consultationEnCours } from "./retrait-consultation";
 import { consultationInitiator } from "./consultation";
 import {
   type Coequipier,
@@ -125,6 +128,8 @@ export type SubagentParent = {
    * `TURN_LIMITS.consultationMarginMs` avant. Absente pour un tour lancé depuis le navigateur.
    */
   echeance?: number;
+  /** Uniquement pour une demande du navigateur marquée par le serveur (#1180). */
+  consultationTurnTimeoutMs?: number;
 };
 
 /** Escouade (#82) : le délai d'une consultation, et s'il a été raccourci par l'échéance du chef. */
@@ -140,13 +145,6 @@ export type RaisonDeLEchec =
   | "error"
   | "approval_needed"
   | "stopped";
-
-/**
- * Escouade (#150) : la raison avec laquelle le minuteur d'une consultation arrête le tour du
- * spécialiste. `run-turn.ts` la lit pour dire `timeout` à la télémétrie, et non `cancelled`.
- */
-const delaiDepasse = () =>
-  new TurnTimedOutError("La consultation a dépassé son délai.");
 
 /** Escouade (#82) : un refus, derrière `Refused.`, avec la ligne que la carte lit pour la personne. */
 function refuse(textes: DeuxTextes): string {
@@ -247,6 +245,8 @@ export function createSubagents(options: {
     equipes: Equipes;
     /** L'heure, injectable pour les tests. */
     maintenant?: () => number;
+    /** Horloge de durée, indépendante de l'heure du registre. */
+    monotone?: () => number;
     /** Les deux durées de `TURN_LIMITS`, injectables pour les tests. */
     limites?: LimitesDeConsultation;
     /**
@@ -255,6 +255,11 @@ export function createSubagents(options: {
      */
     registre?: AuditSink;
   };
+  /**
+   * Escouade (#663) : la personne du tour qui lance est-elle écartée, lu en base à chaque appel
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
   const perAnswer = options.perAnswer ?? SUBAGENTS_PER_ANSWER;
   const consultation = options.consultation;
@@ -262,6 +267,12 @@ export function createSubagents(options: {
     /** The tool for one run. Its count of subagents is that run's, which is one answer. */
     toolForRun(parent: SubagentParent): SubagentTool {
       let started = 0;
+      const attente = parent.consultationTurnTimeoutMs
+        ? attenteConsultations(
+            parent.consultationTurnTimeoutMs,
+            consultation?.monotone,
+          )
+        : undefined;
       /*
        * Escouade (#82) : ce qui se décide avant de lancer quoi que ce soit. Un refus, ou de quoi
        * lancer : le collègue consulté et son délai, ou rien pour un sous-agent. Relu à chaque appel,
@@ -273,6 +284,20 @@ export function createSubagents(options: {
       ): Promise<
         string | { collegue?: Coequipier; delai?: Delai; chef?: string }
       > => {
+        /*
+         * Escouade (#663) : UNE PERSONNE ÉCARTÉE NE LANCE PLUS RIEN. Le tour qui appelle a été admis
+         * avant que son accès soit retiré, ou qu'elle perde son rôle, et va au bout ; un sous-agent,
+         * ou une consultation, serait un tour de plus en son nom. Refusé, avant tout le reste, sans
+         * tour. Une vérification qui n'a pas pu lire refuse aussi : une panne n'est pas une réponse.
+         */
+        let ecartee: Awaited<ReturnType<EcartDeLaPersonne>> | "illisible";
+        try {
+          ecartee = await options.ecart(parent.actorId);
+        } catch {
+          ecartee = "illisible";
+        }
+        if (ecartee)
+          return `${REFUSAL_MARKER} ${sousAgentRefuseParce(ecartee)}`;
         // Nommer le chef lui-même revient à ne nommer personne : un sous-agent, comme avant.
         const consulte =
           nomme && nomme.toLowerCase() !== parent.botId.toLowerCase()
@@ -364,6 +389,24 @@ export function createSubagents(options: {
           }
           if (typeof decide === "string") return decide;
           const { collegue, delai, chef } = decide;
+          const minuterie =
+            collegue && delai ? new AbortController() : undefined;
+          using periode =
+            minuterie && delai
+              ? attente?.commencer(delai.ms, minuterie)
+              : undefined;
+          if (collegue && attente && !periode) {
+            started -= 1;
+            execution?.signal?.throwIfAborted();
+            return refuse(echecs.attenteEpuisee(collegue.name));
+          }
+          const signal = minuterie
+            ? AbortSignal.any([
+                ...(execution?.signal ? [execution.signal] : []),
+                minuterie.signal,
+                ...(periode ? [periode.signal] : []),
+              ])
+            : execution?.signal;
           const gone = options.deletedConversations;
           // Escouade (#152) : la durée d'une consultation, au registre, compte depuis son lancement.
           const maintenant = consultation?.maintenant ?? Date.now;
@@ -396,7 +439,10 @@ export function createSubagents(options: {
               ? { turnTimeoutMs: delai.ms, toolsForTurn: async () => [] }
               : {}),
             buildAgentFor: async (input) => {
+              periode?.verifier();
+              if (periode) signal?.throwIfAborted();
               agent = await options.buildAgentFor(input);
+              periode?.verifier();
               return agent;
             },
             /*
@@ -412,8 +458,8 @@ export function createSubagents(options: {
                 forwardedProps: propsAvecSousFil(prepared.forwardedProps, lien),
               });
               const prepare = options.turn.prepareRunInput;
-              if (!prepare) return lie(input);
               try {
+                if (!prepare) return lie(input);
                 return lie(await prepare(lie(input), turn));
               } catch {
                 console.warn(
@@ -423,6 +469,8 @@ export function createSubagents(options: {
                   }),
                 );
                 return lie(input);
+              } finally {
+                periode?.verifier();
               }
             },
           });
@@ -483,15 +531,27 @@ export function createSubagents(options: {
               );
             }
           };
+          const retirer = async (suspension?: HeadlessToolSuspension) => {
+            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.
+            const retrait = collegue
+              ? echecs.demandeRetiree(collegue.name)
+              : SUBAGENT_HANDED_BACK;
+            await options.withdrawApprovals(parent.actorId, runId, retrait);
+            // Escouade (#224) : la demande de connexion déjà notifiée est fermée elle aussi.
+            const connexion = suspension?.waiting.signInRequestId;
+            if (
+              options.withdrawSignIn &&
+              suspension?.waiting.kind === "computer_sign_in" &&
+              typeof connexion === "string"
+            )
+              await options.withdrawSignIn(parent.actorId, connexion, retrait);
+          };
           /*
            * Escouade (#82) : le délai d'une consultation compte depuis son lancement (spec 01, §2).
            * Le minuteur du tour, lui, ne part qu'une fois le collègue admis et construit : celui-ci
            * arrête le tour à l'heure dite, et `turnTimeoutMs` reste son filet. Un arrêt par la
            * personne garde son chemin (`execution.signal`).
-           */
-          const minuterie =
-            collegue && delai ? new AbortController() : undefined;
-          /*
+           *
            * Escouade (#150) : arrêté avec un `TurnTimedOutError` pour raison, le tour se sait arrêté
            * par son délai, et la télémétrie le compte `timeout`, pas `cancelled` (`run-turn.ts`).
            */
@@ -499,14 +559,10 @@ export function createSubagents(options: {
             ? setTimeout(() => minuterie.abort(delaiDepasse()), delai?.ms)
             : undefined;
           echu?.unref?.();
-          const signal =
-            minuterie && execution?.signal
-              ? AbortSignal.any([execution.signal, minuterie.signal])
-              : (minuterie?.signal ?? execution?.signal);
           try {
-            const { replyText } = await withSourceThread(
-              sourceThreadId() ?? parent.threadId,
-              () =>
+            periode?.verifier();
+            const lancer = () =>
+              withSourceThread(sourceThreadId() ?? parent.threadId, () =>
                 runTurn({
                   ownerUserId: parent.actorId,
                   // Il poursuit le tour du collègue qui l'a lancé, déjà admis (#69, #562).
@@ -546,7 +602,22 @@ export function createSubagents(options: {
                   ...(chaine ? { chain: chaine } : {}),
                   ...(signal ? { signal } : {}),
                 }),
-            );
+              );
+            const { replyText } = await (collegue
+              ? consultationEnCours.run(
+                  {
+                    actorId: parent.actorId,
+                    botId: collegue.id,
+                    runId,
+                    threadId,
+                    retrait: echecs.demandeRetiree(collegue.name),
+                  },
+                  lancer,
+                )
+              : lancer());
+            // Un fournisseur peut avoir terminé sans écouter l'arrêt, avant le réveil du minuteur.
+            periode?.verifier();
+            if (periode) signal?.throwIfAborted();
             await inscrire();
             return answer({
               answer: enveloppe(replyText),
@@ -555,21 +626,30 @@ export function createSubagents(options: {
               ...consulte,
             });
           } catch (error) {
+            periode?.verifier();
+            const epuisee =
+              periode?.signal.aborted &&
+              signal?.reason === periode.signal.reason;
+            const suspension =
+              error instanceof HeadlessToolSuspension ? error : undefined;
+            // Une interruption peut masquer une demande déjà ouverte. Retrait sans reprise.
             if (execution?.signal?.aborted) {
-              // Escouade (#152) : arrêtée avec le tour qui consulte.
               await inscrire({ reason: "stopped" });
+              if (periode) await retirer(suspension);
               throw error;
             }
-            // Escouade (#82) : une consultation qui n'aboutit pas, avec les textes de la spec.
-            if (collegue && !(error instanceof HeadlessToolSuspension)) {
+            if (collegue && (epuisee || !suspension)) {
               const raison: RaisonDeLEchec =
-                error instanceof TurnTimedOutError || minuterie?.signal.aborted
+                epuisee ||
+                error instanceof TurnTimedOutError ||
+                minuterie?.signal.aborted
                   ? "timeout"
                   : estUnRefusPourQuota(error)
                     ? "quota"
                     : "error";
-              const textes =
-                raison === "timeout"
+              const textes = epuisee
+                ? echecs.attenteEpuisee(collegue.name)
+                : raison === "timeout"
                   ? echecs.delai(collegue.name, delai?.raccourci === true)
                   : raison === "quota"
                     ? echecs.quota(collegue.name)
@@ -578,6 +658,7 @@ export function createSubagents(options: {
                         error instanceof Error ? error.message : String(error),
                       );
               await inscrire({ reason: raison });
+              if (periode && raison === "timeout") await retirer(suspension);
               return answer({
                 error: textes.modele,
                 threadId,
@@ -604,19 +685,7 @@ export function createSubagents(options: {
              * retrait qui lève ne laisse pas une consultation lancée sans sa ligne (spec 01, §5).
              */
             await inscrire({ reason: "approval_needed", tool });
-            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.
-            const retrait = collegue
-              ? echecs.demandeRetiree(collegue.name)
-              : SUBAGENT_HANDED_BACK;
-            await options.withdrawApprovals(parent.actorId, runId, retrait);
-            // Escouade (#224) : la demande de connexion déjà notifiée est fermée elle aussi.
-            const connexion = error.waiting.signInRequestId;
-            if (
-              options.withdrawSignIn &&
-              error.waiting.kind === "computer_sign_in" &&
-              typeof connexion === "string"
-            )
-              await options.withdrawSignIn(parent.actorId, connexion, retrait);
+            await retirer(error);
             const said = saidIn(messages());
             /*
              * Escouade (#82) : le chef d'équipe n'a pas les outils du collègue consulté. Il n'est pas

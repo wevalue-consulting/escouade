@@ -27,6 +27,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Accueil } from "@/lib/accueil/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -44,7 +45,7 @@ const PRODUCT = appConfig.brand.productName;
  * opens the app.
  *
  * Escouade (#84, spec 03) : trois étapes au plus, Bienvenue, le nom (laissé de côté quand il est
- * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le chef d'équipe. Chaque
+ * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le collègue choisi. Chaque
  * étape a « Passer », qui n'écrit rien pour elle.
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
@@ -115,6 +116,7 @@ const ACCUEIL = {
 };
 
 const originalFetch = globalThis.fetch;
+let accueil: Accueil;
 let saved: number;
 let saves: number[];
 let completed: boolean;
@@ -127,6 +129,9 @@ let askFirst: boolean;
 let askFirstChanges: unknown[];
 /** Every address the page fetched, as it asked for it. */
 let requested: string[];
+/** Escouade (#1055) : les épingles posées depuis l'accueil, et si l'accueil était déjà terminé. */
+let pins: { agentId: string; pinned: unknown; completed: boolean }[];
+let pinFail: boolean;
 const defaults = queryClient.getDefaultOptions();
 
 beforeEach(() => {
@@ -137,6 +142,7 @@ beforeEach(() => {
     queries: { ...defaults.queries, retry: false },
     mutations: { ...defaults.mutations, retry: false },
   });
+  accueil = ACCUEIL;
   saved = 0;
   saves = [];
   completed = false;
@@ -149,6 +155,8 @@ beforeEach(() => {
   askFirst = false;
   askFirstChanges = [];
   requested = [];
+  pins = [];
+  pinFail = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = input instanceof Request ? input.url : String(input);
@@ -202,11 +210,24 @@ beforeEach(() => {
         return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
+      const epingle = /^\/api\/channels\/colleagues\/([^/]+)\/pin$/.exec(path);
+      if (epingle && method === "PUT") {
+        if (pinFail) return Response.json({ error: "down" }, { status: 503 });
+        const { pinned } = JSON.parse(String(init?.body)) as {
+          pinned: unknown;
+        };
+        pins.push({
+          agentId: decodeURIComponent(epingle[1] ?? ""),
+          pinned,
+          completed,
+        });
+        return Response.json({ pinned });
+      }
       // Escouade (#505) : une personne qui arrive n'a aucun sujet en cours.
       if (path.startsWith("/api/channels/current"))
         return Response.json({ channelId: null });
       if (path === "/api/setup") return Response.json({ checklist });
-      if (path === "/api/accueil") return Response.json({ accueil: ACCUEIL });
+      if (path === "/api/accueil") return Response.json({ accueil });
       if (path === "/api/approvals")
         return Response.json({ enabled: askFirst, rules: [], pending: [] });
       if (path === "/api/approvals/preferences" && method === "PATCH") {
@@ -582,7 +603,7 @@ test("Welcome says what always asks before the switch, and the switch says what 
   const row = ask.closest("[data-slot='item']");
   expect(row?.textContent).toContain("Extra vigilant");
   expect(row?.textContent).toContain(
-    "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+    "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
   );
 
   const later = view.getByText("You can change this anytime in Settings.");
@@ -834,6 +855,171 @@ test("Your Bots shows the colleagues in the server's order, each with a face, a 
   expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
 });
 
+test("the selected Bot is the one named on the button and opened on first use", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["finance", "archives", "watch", "general-assistant", "records"].map(
+        (id) => ({
+          id,
+          name: id === "general-assistant" ? "General Assistant" : id,
+          roleDescription: `Role ${id}`,
+          avatarSeed: id,
+        }),
+      ),
+    ],
+    propositions: [
+      { agentId: "watch", title: "News", message: "Show the news" },
+    ],
+    generales: false,
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("watch")).toBeTruthy();
+  expect(within(list).queryByText("archives")).toBeNull();
+
+  const user = userEvent.setup({ document });
+  await user.click(within(list).getByText("General Assistant"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "general-assistant",
+  );
+  expect(completed).toBe(false);
+  await user.click(await ready(view, "Message General Assistant"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.router.state.location.search).toEqual({
+    agent: "general-assistant",
+  });
+  expect(requested).toContain(
+    "/api/channels/current?agentId=general-assistant",
+  );
+  expect(requested).not.toContain("/api/channels/current?agentId=chef-equipe");
+});
+
+test("la Veille installée apparaît une seule fois dans la sélection et ouvre son propre sujet", async () => {
+  const veille = {
+    id: "veille",
+    name: "Veille",
+    roleDescription: "Textes publiés.",
+    avatarSeed: "tete-03",
+  };
+  const id = "agent_42";
+  const proposition = {
+    agentId: id,
+    title: "Synthétiser",
+    message: "Faites une synthèse.",
+  };
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      { ...veille, id: "general-assistant", name: "General Assistant" },
+      veille,
+      { ...veille, id, catalogue: true, rangCatalogue: 0 },
+    ],
+    propositions: [proposition],
+    retenues: [proposition],
+    generales: false,
+    depart: [id],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "chef-equipe",
+  );
+  expect(within(list).queryByText("Veille")).toBeNull();
+  expect(within(list).getByText("Veille (catalogue)")).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "veille",
+  );
+  expect(within(list).queryByText("Veille (catalogue)")).toBeNull();
+  await user.click(await ready(view, "Show all 5 Bots"));
+  await user.click(within(list).getByText("Veille (catalogue)"));
+  await user.click(await ready(view, "Show fewer Bots"));
+  expect(within(list).getByText("General Assistant")).toBeTruthy();
+  expect(within(list).getByText("Team Lead")).toBeTruthy();
+  await user.click(await ready(view, "Message Veille (catalogue)"));
+  await waitFor(() =>
+    expect(view.router.state.location.search).toEqual({ agent: id }),
+  );
+  expect(requested).toContain("/api/channels/current?agentId=agent_42");
+  expect(requested).not.toContain("/api/channels/current?agentId=veille");
+});
+
+test("une installation visible garde sa place même sans proposition disponible", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["general-assistant", "archives", "veille"].map((id) => ({
+        id,
+        name: id,
+        avatarSeed: id,
+        roleDescription: "",
+      })),
+      {
+        id: "agent_7",
+        name: "Suivi",
+        avatarSeed: "suivi",
+        roleDescription: "Dossiers",
+        catalogue: true,
+      },
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  expect(within(list).getAllByRole("radio")).toHaveLength(4);
+  expect(within(list).getByText("Suivi")).toBeTruthy();
+  expect(within(list).getByText("general-assistant")).toBeTruthy();
+  expect(requested.some((path) => path.includes("/api/admin/catalogue"))).toBe(
+    false,
+  );
+});
+
+test("showing everyone and choosing by keyboard keeps that choice in the short list", async () => {
+  accueil = {
+    ...ACCUEIL,
+    collegues: [
+      ...ACCUEIL.collegues,
+      ...["Alice", "Bruno", "Chloé"].map((name) => ({
+        id: name,
+        name,
+        roleDescription: "",
+        avatarSeed: name,
+      })),
+    ],
+  };
+  const view = open("/onboarding?step=colleagues");
+  const user = userEvent.setup({ document });
+  const more = await ready(view, "Show all 5 Bots");
+  await user.click(more);
+  const choice = view.getByRole("radio", { name: "Chloé" });
+  choice.focus();
+  await user.keyboard(" ");
+  expect(await ready(view, "Message Chloé")).toBeTruthy();
+  await user.click(more);
+  expect(view.getAllByRole("radio")).toHaveLength(4);
+  expect(view.getByRole("radio", { checked: true })).toHaveProperty(
+    "value",
+    "Chloé",
+  );
+  await user.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+});
+
 /*
  * « PASSER » À CHAQUE ÉTAPE, AVEC LE VRAI BOUTON (spec 03 §1) : il va à l'étape suivante sans rien
  * faire de ce qu'elle propose. Sur Bienvenue, aucune écriture des validations ; sur le nom, aucun
@@ -874,6 +1060,173 @@ test("Skip on Your Bots finishes onboarding and opens Home, without a conversati
   });
   expect(completed).toBe(true);
   expect(view.router.state.location.pathname).toBe("/");
+});
+
+/*
+ * GARDER DEUX OU TROIS COLLÈGUES (#1055). Sous la liste, un groupe de cases épingle les collègues
+ * choisis dans la barre de gauche, trois au plus, quand la personne presse le bouton de l'étape, et
+ * avant que l'accueil soit terminé. « Passer » n'épingle rien.
+ */
+
+const SEPT = {
+  ...ACCUEIL,
+  collegues: [
+    ...ACCUEIL.collegues,
+    ...["finance", "archives", "watch", "general-assistant", "records"].map(
+      (id) => ({
+        id,
+        name: id === "general-assistant" ? "General Assistant" : id,
+        roleDescription: `Role ${id}`,
+        avatarSeed: id,
+      }),
+    ),
+  ],
+};
+
+test("Keep in your sidebar pins up to three Bots, before onboarding is finished", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  // Rien n'est coché d'avance ; l'aide dit la limite et reste liée au groupe.
+  const boxes = within(group).getAllByRole("checkbox");
+  expect(boxes).toHaveLength(4);
+  expect(boxes.filter((box) => (box as HTMLInputElement).checked)).toEqual([]);
+  expect(view.getByText(/^3 Bots at most\./).id).toBe(
+    group.getAttribute("aria-describedby") ?? "",
+  );
+
+  const user = userEvent.setup({ document });
+  await user.click(within(group).getByLabelText("General Assistant"));
+  await user.click(within(group).getByLabelText("Mail"));
+  // Tout montrer garde les cases cochées et en ajoute.
+  await user.click(view.getByRole("button", { name: "Show all 7 Bots" }));
+  await user.click(within(group).getByLabelText("archives"));
+  expect(
+    within(group)
+      .getAllByRole("checkbox")
+      .filter((box) => !(box as HTMLInputElement).checked)
+      .every((box) => (box as HTMLInputElement).disabled),
+  ).toBe(true);
+  expect(pins).toEqual([]);
+
+  await user.click(await ready(view, "Message Team Lead"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([
+    { agentId: "general-assistant", pinned: true, completed: false },
+    { agentId: "courrier", pinned: true, completed: false },
+    { agentId: "archives", pinned: true, completed: false },
+  ]);
+  expect(completed).toBe(true);
+});
+
+test("Skip on Your Bots pins nothing, even what was ticked", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([]);
+});
+
+test("a pin that fails says so, stays, does not finish, and can be pressed again", async () => {
+  accueil = SEPT;
+  pinFail = true;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  expect(
+    (
+      await view.findByText(
+        "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+      )
+    ).getAttribute("role"),
+  ).toBe("alert");
+  expect(completed).toBe(false);
+
+  pinFail = false;
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(pins).toEqual([
+    { agentId: "general-assistant", pinned: true, completed: false },
+  ]);
+});
+
+test("a ticked Bot stays in the group when the list is folded again", async () => {
+  accueil = SEPT;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  // `archives` n'est pas dans la liste courte : on déplie, on coche, on replie.
+  expect(within(group).queryByLabelText("archives")).toBeNull();
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: "Show all 7 Bots" }));
+  await user.click(within(group).getByLabelText("archives"));
+  await user.click(view.getByRole("button", { name: "Show fewer Bots" }));
+  const archives = within(group).getByLabelText("archives") as HTMLInputElement;
+  expect(archives.checked).toBe(true);
+  // Les autres collègues hors de la liste courte, eux, sont repliés.
+  expect(within(group).queryByLabelText("records")).toBeNull();
+});
+
+test("a pin that fails, then Skip: the pin's alert goes, and a failed finish says its own words", async () => {
+  accueil = SEPT;
+  pinFail = true;
+  completeFail = true;
+  const view = open("/onboarding?step=colleagues");
+  const group = await view.findByRole("group", {
+    name: "Keep in your sidebar",
+  });
+  fireEvent.click(within(group).getByLabelText("General Assistant"));
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  await view.findByText(
+    "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+  );
+
+  fireEvent.click(await skipButton(view));
+  expect(
+    (
+      await view.findByText("Couldn't finish setting up. Try again.")
+    ).getAttribute("role"),
+  ).toBe("alert");
+  expect(
+    view.queryByText(
+      "Couldn't keep these Bots in your sidebar. Try again, or skip: you can pin them later.",
+    ),
+  ).toBeNull();
+  expect(completed).toBe(false);
+  expect(pins).toEqual([]);
+
+  // La fin réussit ensuite : aucune alerte périmée ne reste.
+  completeFail = false;
+  fireEvent.click(await skipButton(view));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("with a single Bot there is nothing to keep, and no group", async () => {
+  accueil = { ...ACCUEIL, collegues: ACCUEIL.collegues.slice(0, 1) };
+  const view = open("/onboarding?step=colleagues");
+  await view.findByRole("list", { name: "Your Bots" });
+  expect(
+    view.queryByRole("group", { name: "Keep in your sidebar" }),
+  ).toBeNull();
 });
 
 /*

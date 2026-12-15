@@ -11,8 +11,6 @@ import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
 import type { AccueilService } from "./accueil/propositions";
 import { accueilRoutes } from "./accueil/routes";
-import type { CatalogueAdmin } from "./catalogue/mise-a-jour";
-import { catalogueRoutes } from "./catalogue/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
 import { enterpriseControls } from "./admin/controls";
 import { createEnterpriseGate } from "./admin/gate";
@@ -70,6 +68,7 @@ import {
   createRequireUser,
   type RoleRepository,
   requireAdmin,
+  sessionRole,
 } from "./auth/guards";
 import type { IdentityProviderStore } from "./auth/identity-provider-store";
 import {
@@ -81,6 +80,8 @@ import {
   browserConnectionRevoked,
   createBrowserRoutes,
 } from "./browser/routes";
+import type { CatalogueAdmin } from "./catalogue/mise-a-jour";
+import { catalogueRoutes } from "./catalogue/routes";
 import {
   createAttachmentRoutes,
   createChannelAttachmentRoutes,
@@ -96,7 +97,11 @@ import {
   type ModelChoices,
 } from "./channels/model-choice";
 import { createReactionRoutes, type Reactions } from "./channels/reactions";
-import { type ChannelStore, createChannelRoutes } from "./channels/routes";
+import {
+  type ChannelStore,
+  claimStarter,
+  createChannelRoutes,
+} from "./channels/routes";
 import type { ThreadIdentity } from "./channels/thread-identity";
 import { createThreadRoutes } from "./channels/thread-routes";
 import { createThreadReader } from "./channels/thread-status";
@@ -188,7 +193,11 @@ import type { RoutineRunner } from "./routines/runner";
 import type { IntentRouter } from "./routing/classify";
 import type { ModelCompleter } from "./routing/model";
 import { createRoutingRoutes } from "./routing/routes";
-import { createCoworkerRoutingService } from "./routing/service";
+import {
+  createCoworkerRoutingService,
+  type HttpCoworkerRoutingService,
+  MAX_ROUTING_TEXT_LENGTH,
+} from "./routing/service";
 import { getLocalThread } from "./runtime/local-thread-platform";
 import { createSetupRoutes, type SetupSources } from "./setup/checklist";
 import { createTaskRoutes } from "./tasks/routes";
@@ -720,6 +729,12 @@ export function createApp(
        * both halves, so off means off.
        */
       generativeUi: config.generativeUi,
+      /*
+       * Escouade (#490) : l'interface écrite en HTML, sous son propre interrupteur
+       * (`OPENBOT_GENERATIVE_UI_HTML`, fermé). Le navigateur ne passe le réglage du SDK qui l'ouvre
+       * que sur ce champ (`app/src/lib/copilot/generative-ui.ts`). Un booléen.
+       */
+      generativeHtml: config.generativeHtml,
       /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist
@@ -1979,6 +1994,7 @@ export function createApp(
     );
   }
 
+  let routing: HttpCoworkerRoutingService | undefined;
   if (agentProfileStore) {
     app.route(
       "/api/agents",
@@ -2051,52 +2067,44 @@ export function createApp(
     // agents routes read, so it is mounted here where that store is in scope. Only when a router was
     // configured; without one the composer keeps sending untagged messages to the default.
     if (intentRouter) {
-      app.route(
-        "/api/route",
-        createRoutingRoutes(
-          createCoworkerRoutingService({
-            store: agentProfileStore,
-            router: intentRouter,
-            auditStore,
-            /*
-             * Escouade : et les compétences apprises de la personne qui écrit (#61). Celles que le
-             * collègue IA tient sont lues pour elle, comme son tour (#922, suite de #775).
-             */
-            skillsFor: pluginStore
-              ? commandesPourLeRoutage(
-                  async (agentId, qui) =>
-                    (await pluginStore.listForAgent(agentId, qui)).skills.map(
-                      (skill) => skill.slug,
-                    ),
-                  coworker?.apprentissage?.menu,
-                )
-              : undefined,
-            /*
-             * Which vendors each coworker holds tools for, so the router weighs what a coworker can
-             * reach and not only what somebody wrote it was for. Only when there is a plugin store to
-             * ask: a deployment with no connectors routes exactly as it did.
-             */
-            reachableSystems: pluginStore
-              ? async (agentId, actorId) => {
-                  const granted = await pluginStore.listForAgent(
-                    agentId,
-                    actorId,
-                  );
-                  return [
-                    ...new Set(
-                      granted.tools.map(
-                        (tool) =>
-                          tool.toolName.replace(/^mcp__/, "").split("__")[0] ??
-                          tool.toolName,
-                      ),
-                    ),
-                  ];
-                }
-              : undefined,
-          }),
-          requireUser,
-        ),
-      );
+      routing = createCoworkerRoutingService({
+        store: agentProfileStore,
+        router: intentRouter,
+        auditStore,
+        /*
+         * Escouade : et les compétences apprises de la personne qui écrit (#61). Celles que le
+         * collègue IA tient sont lues pour elle, comme son tour (#922, suite de #775).
+         */
+        skillsFor: pluginStore
+          ? commandesPourLeRoutage(
+              async (agentId, qui) =>
+                (await pluginStore.listForAgent(agentId, qui)).skills.map(
+                  (skill) => skill.slug,
+                ),
+              coworker?.apprentissage?.menu,
+            )
+          : undefined,
+        /*
+         * Which vendors each coworker holds tools for, so the router weighs what a coworker can
+         * reach and not only what somebody wrote it was for. Only when there is a plugin store to
+         * ask: a deployment with no connectors routes exactly as it did.
+         */
+        reachableSystems: pluginStore
+          ? async (agentId, actorId) => {
+              const granted = await pluginStore.listForAgent(agentId, actorId);
+              return [
+                ...new Set(
+                  granted.tools.map(
+                    (tool) =>
+                      tool.toolName.replace(/^mcp__/, "").split("__")[0] ??
+                      tool.toolName,
+                  ),
+                ),
+              ];
+            }
+          : undefined,
+      });
+      app.route("/api/route", createRoutingRoutes(routing, requireUser));
     }
   }
 
@@ -2106,7 +2114,23 @@ export function createApp(
       createChannelRoutes(
         channelStore,
         requireUser,
-        channelEvents,
+        channelEvents && {
+          hub: channelEvents,
+          async maySend(headers, userId) {
+            // #1265 : le rétablissement du compte ne rétablit pas la session
+            // qui a ouvert cette connexion. La réception ne prolonge pas son bail.
+            if (config.singleUser) return true;
+            if (!auth || !roleRepository || !peopleStore) return false;
+            const session = await auth.api.getSession({
+              headers,
+              query: { disableCookieCache: true, disableRefresh: true },
+            });
+            if (!session || session.user.id !== userId) return false;
+            if (!(await sessionRole(session.user, roleRepository)))
+              return false;
+            return !(await peopleStore.isRevoked(session.user.email));
+          },
+        },
         auditStore,
         userPreferences,
         coworker?.accueil?.depart,
@@ -2167,7 +2191,38 @@ export function createApp(
     );
     channelAttachments.route(
       "/",
-      createChannelAttachmentRoutes(attachmentDatabase, requireUser),
+      createChannelAttachmentRoutes(
+        attachmentDatabase,
+        requireUser,
+        channelStore && agentProfileStore && coworker?.fileDAttente
+          ? {
+              channels: channelStore,
+              profiles: agentProfileStore,
+              models: coworker.modelChoices,
+              onCreated: async (actor, channel, text) => {
+                // Le choix est explicite. Le registre ne reçoit ni les mots ni la pièce.
+                const agentId = channel.agentIds[0];
+                if (agentId)
+                  void routing
+                    ?.route({
+                      actor,
+                      agentId,
+                      text: (text.trim() || channel.name).slice(
+                        0,
+                        MAX_ROUTING_TEXT_LENGTH,
+                      ),
+                    })
+                    .catch(() => undefined);
+                await claimStarter(
+                  actor,
+                  channel,
+                  userPreferences,
+                  coworker.accueil?.depart,
+                );
+              },
+            }
+          : undefined,
+      ),
     );
     app.route("/api/channels", channelAttachments);
 
@@ -2304,7 +2359,11 @@ export function createApp(
   if (coworker?.approvals)
     app.route(
       "/api/approvals",
-      createApprovalRoutes(coworker.approvals, requireUser),
+      createApprovalRoutes(
+        coworker.approvals,
+        requireUser,
+        pluginStore?.accesDocsDesDestinataires,
+      ),
     );
   if (coworker?.passwords) {
     app.route(
@@ -2667,6 +2726,7 @@ export function createApp(
         requireUser,
         // The runtime's own store, which the durable runner fills at boot.
         createThreadReader({ getThread: getLocalThread }),
+        pluginStore?.docsTranscripts,
       ),
     );
   }

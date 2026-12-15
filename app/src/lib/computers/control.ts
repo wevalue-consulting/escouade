@@ -19,16 +19,19 @@ import type {
 } from "@openbot/shared/computer-control";
 import { t } from "@/lib/i18n";
 
-async function callControl(
+function callControl(
   computerId: string,
   path: string,
   body?: unknown,
   signal?: AbortSignal,
-): Promise<ControlState | null> {
-  const response = await tryClient(
-    `/api/computers/${encodeURIComponent(computerId)}${path}`,
-    { ...(body === undefined ? {} : { method: "POST", body }), signal },
-  );
+) {
+  return tryClient(`/api/computers/${encodeURIComponent(computerId)}${path}`, {
+    ...(body === undefined ? {} : { method: "POST", body }),
+    signal,
+  }).then(controlFrom);
+}
+
+async function controlFrom(response: Response): Promise<ControlState | null> {
   if (!response.ok) return null;
   const value: unknown = await response.json().catch(() => null);
   if (!value || typeof value !== "object" || !("holder" in value)) return null;
@@ -58,6 +61,17 @@ export function readControl(
     undefined,
     signal,
   );
+}
+
+// #1067. La route est absente sans passerelle. Elle répond aussi 404 quand
+// le poste est inaccessible à cette personne. Ne pas déduire lequel des deux.
+export async function pollControl(computerId: string, signal: AbortSignal) {
+  const response = await tryClient(
+    `/api/computers/${encodeURIComponent(computerId)}/control`,
+    { signal },
+  );
+  if ([401, 403, 404].includes(response.status)) return "unavailable" as const;
+  return controlFrom(response);
 }
 
 export async function takeControl(computerId: string, requestId?: string) {

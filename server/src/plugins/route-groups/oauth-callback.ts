@@ -4,8 +4,10 @@ import {
   type AccountRefusal,
   accountChecked,
   accountRefusal,
+  firstVisitUrlFor,
   otherAccountUrlFor,
   type ReplacedGrant,
+  refusalOf,
   refusedGrantIsRevoked,
 } from "../account-check";
 import {
@@ -286,12 +288,18 @@ export function mountOAuthCallbackRoute({
        * sur la redirection (voir {@link settleRefusedGrant}).
        */
       if (accountChecked(entry)) {
-        const refusal = await accountRefusal({
+        const check = await accountRefusal({
           entry,
           accessToken: grant.accessToken,
           personEmail: await personEmailOrNull(store, state),
         });
-        if (refusal) {
+        if (check) {
+          /*
+           * Escouade (#1415, #1431) : un compte que le fournisseur ne connaît pas encore (Docs ou
+           * Fichiers, avant la première visite) est inscrit et réglé comme un compte inconnu. Seule la page où revient
+           * la personne change : elle y lit d'ouvrir le service une fois, puis de reconnecter.
+           */
+          const refusal = refusalOf(check);
           try {
             await store.recordAccountRefused({
               serverId: state.serverId,
@@ -310,7 +318,9 @@ export function mountOAuthCallbackRoute({
           return context.redirect(
             refusal === "another_account"
               ? otherAccountUrlFor(connect.appUrl, state.serverId)
-              : failed,
+              : check === "unknown_to_vendor"
+                ? firstVisitUrlFor(connect.appUrl, state.serverId)
+                : failed,
           );
         }
       }

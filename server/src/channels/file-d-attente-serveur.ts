@@ -7,8 +7,9 @@ import {
   type QueuedAttachmentWire,
 } from "@openbot/shared/file-d-attente";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { isThreadBusy } from "@openbot/toolkit/lease";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { isThreadBusy, ThreadBusyError } from "@openbot/toolkit/lease";
+import { TURN_LIMITS } from "@openbot/toolkit/limits";
+import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import type { AgentActor } from "../agents/profile-types";
 import type { LanceurDesReprises } from "../approvals/person-response-sweep";
 import {
@@ -22,12 +23,14 @@ import {
   channelThreads,
   localThreads,
   queuedMessages,
+  userRoles,
 } from "../db/schema";
-import type { EcartDeLaPersonne } from "../people/ecart";
+import { type EcartDeLaPersonne, SansRole } from "../people/ecart";
 import {
   type FileDAttente,
   MAX_SERVER_ATTEMPTS,
   type QueueThread,
+  recordTurnState,
   SERVER_DRAIN_DELAY_MS,
   travailleEnBase,
 } from "./file-d-attente";
@@ -114,6 +117,8 @@ export function turnContent(
   return text ? [{ type: "text" as const, text }, ...parts] : parts;
 }
 
+type QueueTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 /** Le tour qu'une prise du serveur lance : le message de la personne, sous l'identifiant de la prise. */
 export type QueueTurn = {
   ownerUserId: string;
@@ -121,6 +126,12 @@ export type QueueTurn = {
   threadId: string;
   agentId: string;
   messageId: string;
+  /** Vérifie la prise et inscrit ce tour dans la transaction de son activité. */
+  reserve: (tx: QueueTransaction, name: string) => Promise<void>;
+  /** Avant la validation de l'activité puis juste avant le lanceur. */
+  checkAccess: (tx?: QueueTransaction) => Promise<void>;
+  /** Durée pendant laquelle le tour de cette prise reste protégé après le commit. */
+  remainingMs: (name: string) => Promise<number>;
   /** Les mots, pour la ligne de la conversation et l'instruction du tour. */
   text: string;
   content: TurnContent;
@@ -150,18 +161,50 @@ export function queueTurn(deps: {
   runner: LanceurDesReprises;
 }): (turn: QueueTurn) => Promise<void> {
   return async (turn) => {
-    const actor = await deps.actorFor(turn.ownerUserId);
+    const actor = await deps.actorFor(turn.ownerUserId).catch((error) => {
+      if (error instanceof SansRole) throw new OwnerExcluded();
+      throw new OwnerUnchecked("queue-owner-unchecked", { cause: error });
+    });
+    if (actor.id !== turn.ownerUserId) throw new LostClaim();
+    const busyTurn = `file:${turn.messageId}`;
+    let reserved = false;
     await deps.channels.recordActivity(
       actor,
       turn.channelId,
       { text: turn.text, agentId: null, at: new Date() },
-      { id: `queue-input:${turn.messageId}` },
+      {
+        id: `queue-input:${turn.messageId}`,
+        startTurn: {
+          threadId: turn.threadId,
+          checkAccess: turn.checkAccess,
+          reserve: async (tx) => {
+            await turn.reserve(tx, busyTurn);
+            reserved = true;
+          },
+        },
+      },
     );
-    // Sous son propre nom : sa fin, ou son refus, ne retire que lui (`recordTurnState`).
-    const busyTurn = `file:${turn.messageId}`;
-    await deps.channels.signalBusy(turn.threadId, true, busyTurn);
+    // Un adaptateur d'activité qui omettrait la réservation ne peut rien lancer.
+    if (!reserved) throw new LostClaim();
+    // L'activité peut avoir duré plus longtemps que le tour inscrit. Relire
+    // après le commit et déduire aussi le temps de l'aller-retour en base.
+    // Si la fenêtre ne suffit plus, laisser le ménage reprendre la prise
+    // comme après une interruption, sans toucher au tour de son successeur.
+    const before = performance.now();
+    const remaining = await turn.remainingMs(busyTurn);
+    // LanceurDesReprises impose les limites du toolkit (5 min puis 5 s
+    // pour l'arrêt). Son minuteur ne couvre pas l'admission ni la préparation.
+    // Borner aussi ces étapes : le lanceur vérifie le signal immédiatement
+    // avant le run (#665), même si une attente n'a pas pu être interrompue.
+    const budget = Math.floor(
+      remaining - (performance.now() - before) - TURN_LIMITS.abortGraceMs,
+    );
+    if (!(budget > TURN_LIMITS.turnTimeoutMs)) throw new LostClaim();
+    const deadline = AbortSignal.timeout(budget);
     let refused = false;
     try {
+      await turn.checkAccess();
+      deadline.throwIfAborted();
       const result = await deps.runner({
         ownerUserId: turn.ownerUserId,
         routineId: `queue:${turn.messageId}`,
@@ -175,7 +218,9 @@ export function queueTurn(deps: {
           content: turn.content,
         },
         initiator: PERSON_INITIATOR,
-        ...(turn.signal ? { signal: turn.signal } : {}),
+        signal: turn.signal
+          ? AbortSignal.any([turn.signal, deadline])
+          : deadline,
       });
       if (result.replyText)
         await deps.channels.recordActivity(
@@ -215,13 +260,14 @@ export type FileServeurDeps = {
   /**
    * Répond à la question avec ces mots. `"resumed"` : la boucle des réponses reprend le tour qui
    * l'a posée. `"here"` : la question est close, la réponse part comme le tour suivant de la
-   * conversation. Lève quand la réponse est refusée (trop longue, déjà répondue) : les messages
-   * partent alors comme un tour ordinaire.
+   * conversation. En cas de refus ou d'accusé perdu, seule la personne peut renvoyer les
+   * messages encore en file.
    */
   answer: (
     thread: QueueThread,
     question: OpenQuestion,
     text: string,
+    queueMessageId: string,
   ) => Promise<"resumed" | "here">;
   runTurn: (turn: QueueTurn) => Promise<void>;
   /**
@@ -268,10 +314,12 @@ export function answersFromQueue(
       );
       return found ? { id: found.id, question: found.question } : null;
     },
-    answer: async (thread, question, text) =>
+    answer: async (thread, question, text, queueMessageId) =>
       "continueHere" in
       (await questions.respond(thread.userId, question.id, text, {
         inConversation: true,
+        queueMessageId,
+        queueSource: "server",
       }))
         ? "here"
         : "resumed",
@@ -279,13 +327,142 @@ export function answersFromQueue(
 }
 
 /** Le message dont l'identifiant est déjà dans l'historique enregistré du fil. */
-const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${queuedMessages.messageId})))`;
+const historyId = sql`coalesce(${queuedMessages.answerMessageId}, ${queuedMessages.messageId})`;
+const inHistory = sql`exists (select 1 from ${localThreads} where ${localThreads.id} = ${queuedMessages.threadId} and ${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${historyId})))`;
 
 /** Le fil de la ligne travaille, d'après la base. */
 const threadWorking = sql`exists (select 1 from ${channelThreads} where ${channelThreads.threadId} = ${queuedMessages.threadId} and ${travailleEnBase})`;
 
-/** Escouade (#428) : la ligne a été lue entre deux pas il y a plus de {@link STALE_CLAIM_MS}. */
-const readLongAgo = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+/** La prise ou la lecture entre deux pas date de plus de {@link STALE_CLAIM_MS}. */
+const staleClaim = sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`;
+
+function sentClaim(thread: QueueThread, messageId: string) {
+  return and(
+    eq(queuedMessages.threadId, thread.threadId),
+    eq(queuedMessages.channelId, thread.channelId),
+    eq(queuedMessages.userId, thread.userId),
+    eq(queuedMessages.messageId, messageId),
+    eq(queuedMessages.state, "sent"),
+  );
+}
+
+/** Le ménage respecte working_until. Vérifier aussi l'échéance du tour précis :
+ * un autre tour peut garder le fil au travail après l'expiration du nôtre. */
+export async function remainingTurnMs(
+  database: Database,
+  thread: QueueThread,
+  messageId: string,
+  name: string,
+): Promise<number> {
+  const until = sql`(${channelThreads.workingTurns} ->> ${name}::text)::timestamptz`;
+  const [row] = await database
+    .select({
+      ms: sql`extract(epoch from (least(${channelThreads.workingUntil}, ${until}) - statement_timestamp())) * 1000`.mapWith(
+        Number,
+      ),
+    })
+    .from(channelThreads)
+    .innerJoin(
+      queuedMessages,
+      eq(queuedMessages.threadId, channelThreads.threadId),
+    )
+    .where(
+      and(
+        sentClaim(thread, messageId),
+        sql`${channelThreads.workingUntil} is not null`,
+        sql`${until} is not null`,
+        not(inHistory),
+      ),
+    )
+    .limit(1);
+  return row?.ms ?? 0;
+}
+
+/** Abandonne le départ sans consommer ni rendre la prise. */
+export class LostClaim extends Error {}
+
+class OwnerExcluded extends Error {}
+class OwnerUnchecked extends Error {}
+
+async function checkOwner(
+  ecart: EcartDeLaPersonne,
+  userId: string,
+  tx?: QueueTransaction,
+) {
+  const reason = await ecart(userId, tx).catch((error) => {
+    throw new OwnerUnchecked("queue-owner-unchecked", { cause: error });
+  });
+  if (reason) throw new OwnerExcluded(reason);
+}
+
+/**
+ * #1139 : après la résolution de la personne, dans la transaction de son activité.
+ * Même ordre que take : le fil, puis toutes les lignes de la prise. NO KEY
+ * UPDATE laisse la restitution vérifier ses clés étrangères sur le fil. L'UPDATE
+ * suivant lit une heure fraîche après les éventuelles attentes des deux verrous.
+ * Le balayage reprend le verrou du fil avant restitution : il voit ce tour
+ * même si la prise renouvelée a expiré avant la validation de la transaction.
+ */
+export async function reserveQueuedTurn(
+  tx: QueueTransaction,
+  thread: QueueThread,
+  claimed: ClaimWire,
+  answering: boolean,
+  busyTurn: string,
+) {
+  const [state] = await tx
+    .select({ working: travailleEnBase })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.threadId, thread.threadId),
+        eq(channelThreads.channelId, thread.channelId),
+        eq(channelThreads.userId, thread.userId),
+      ),
+    )
+    .for("no key update");
+  if (!state) throw new LostClaim();
+  const claim = sentClaim(thread, claimed.messageId);
+  const rows = await tx
+    .select({ id: queuedMessages.id })
+    .from(queuedMessages)
+    .where(claim)
+    .orderBy(queuedMessages.arrival)
+    .for("update");
+  if (
+    !rows.length ||
+    rows.length !== claimed.messages.length ||
+    rows.some(({ id }, i) => id !== claimed.messages[i]?.id)
+  )
+    throw new LostClaim();
+
+  // #1144 : attendre tout changement de rôle en cours avant de dater le
+  // renouvellement. Garder les rôles jusqu'à la validation de l'activité,
+  // où checkAccess relit la personne après les éventuelles attentes.
+  await tx
+    .select({ role: userRoles.role })
+    .from(userRoles)
+    .where(eq(userRoles.userId, thread.userId))
+    .for("share");
+
+  const renewed = await tx
+    .update(queuedMessages)
+    .set({ claimedAt: sql`statement_timestamp()` })
+    .where(
+      and(
+        claim,
+        answering
+          ? eq(queuedMessages.answerMessageId, claimed.messageId)
+          : isNull(queuedMessages.answerMessageId),
+        sql`${queuedMessages.claimedAt} >= statement_timestamp() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`,
+        not(inHistory),
+      ),
+    )
+    .returning({ id: queuedMessages.id });
+  if (renewed.length !== rows.length) throw new LostClaim();
+  if (state.working) throw new ThreadBusyError(thread.threadId);
+  await recordTurnState(tx, thread.threadId, true, busyTurn);
+}
 
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
@@ -298,6 +475,9 @@ export function createFileServeur(deps: FileServeurDeps) {
     await database
       .delete(queuedMessages)
       .where(and(eq(queuedMessages.state, "sent"), inHistory));
+    // #1131, #1139 : la prise peut être prolongée ou le fil se mettre au
+    // travail. giveBack revérifie ces conditions après avoir verrouillé le fil.
+    const abandoned = and(staleClaim, not(inHistory), not(threadWorking));
     const stale = await database
       .selectDistinct({
         threadId: queuedMessages.threadId,
@@ -306,20 +486,13 @@ export function createFileServeur(deps: FileServeurDeps) {
         messageId: queuedMessages.messageId,
       })
       .from(queuedMessages)
-      .where(
-        and(
-          eq(queuedMessages.state, "sent"),
-          sql`${queuedMessages.claimedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`,
-          not(inHistory),
-          not(threadWorking),
-        ),
-      );
+      .where(and(eq(queuedMessages.state, "sent"), abandoned));
     for (const { messageId, ...thread } of stale) {
       // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
       if (!messageId || deps.running(thread.threadId)) continue;
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
-      await file.afterFailure(thread, messageId, "same");
+      await file.afterFailure(thread, messageId, "same", abandoned);
     }
     await tidyRead();
   };
@@ -344,7 +517,7 @@ export function createFileServeur(deps: FileServeurDeps) {
         and(
           eq(queuedMessages.state, "read"),
           not(threadWorking),
-          or(inHistory, readLongAgo),
+          or(inHistory, staleClaim),
         ),
       );
     const byThread = new Map<
@@ -417,6 +590,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       )
       .having(
         and(
+          sql`not bool_or(${queuedMessages.requiresConfirmation})`,
           sql`max(${queuedMessages.serverAttempts}) < ${MAX_SERVER_ATTEMPTS}`,
           sql`greatest(coalesce(${channelThreads.turnEndedAt}, '-infinity'::timestamptz), coalesce(${channelThreads.workingUntil}, '-infinity'::timestamptz), min(${queuedMessages.createdAt})) < now() - make_interval(secs => ${SERVER_DRAIN_DELAY_MS / 1000})`,
         ),
@@ -433,20 +607,49 @@ export function createFileServeur(deps: FileServeurDeps) {
   ): Promise<void> => {
     const joined = messagesReunis(claimed.messages);
     let said = joined.text;
+    let answering = false;
     // Une réponse est faite de mots seuls, comme dans la conversation (`channel-chat.tsx`).
     if (joined.attachments.length === 0 && joined.commandIds.length === 0) {
       const question = await deps.openQuestion(thread);
       if (question) {
-        const answered = await deps
-          .answer(thread, question, joined.text)
-          .catch(() => null);
+        // #1131 : un refus, même suivi d'un arrêt avant restitution, ne doit
+        // jamais transformer une réponse en tour ordinaire. Le balayage et
+        // les onglets attendront la personne si la prise revient en file.
+        const claim = sentClaim(thread, claimed.messageId);
+        const [held] = await database
+          .update(queuedMessages)
+          .set({ requiresConfirmation: true })
+          .where(and(claim, isNull(queuedMessages.answerMessageId)))
+          .returning({ id: queuedMessages.id });
+        if (!held) return;
+        await checkOwner(deps.ecart, thread.userId);
+        const answered = await deps.answer(
+          thread,
+          question,
+          joined.text,
+          claimed.messageId,
+        );
         if (answered === "resumed") return;
-        if (answered === "here")
-          said = questionResponseMessage(
-            question,
-            joined.text,
-            claimed.messageId,
-          ).content;
+        // Éviter la résolution de la personne si la prise est déjà perdue.
+        // Seul le départ sous verrou peut prolonger la prise.
+        const [active] = await database
+          .select({ id: queuedMessages.id })
+          .from(queuedMessages)
+          .where(
+            and(
+              claim,
+              eq(queuedMessages.answerMessageId, claimed.messageId),
+              not(staleClaim),
+            ),
+          )
+          .limit(1);
+        if (!active) return;
+        answering = true;
+        said = questionResponseMessage(
+          question,
+          joined.text,
+          claimed.messageId,
+        ).content;
       }
     }
     await deps.runTurn({
@@ -455,10 +658,17 @@ export function createFileServeur(deps: FileServeurDeps) {
       threadId: thread.threadId,
       agentId,
       messageId: claimed.messageId,
+      reserve: (tx, name) =>
+        reserveQueuedTurn(tx, thread, claimed, answering, name),
+      checkAccess: (tx) => checkOwner(deps.ecart, thread.userId, tx),
+      remainingMs: (name) =>
+        remainingTurnMs(database, thread, claimed.messageId, name),
       text: joined.text,
       content: turnContent(said, joined.attachments),
       ...(signal ? { signal } : {}),
     });
+    // La boucle des réponses consomme elle-même sa prise dans respond.
+    await file.drop(thread, claimed.messageId);
   };
 
   /**
@@ -474,8 +684,19 @@ export function createFileServeur(deps: FileServeurDeps) {
   ): Promise<void> => {
     try {
       await deliver(thread, agentId, claimed, signal);
-      await file.drop(thread, claimed.messageId);
     } catch (error) {
+      if (error instanceof LostClaim) return;
+      if (error instanceof OwnerExcluded || error instanceof OwnerUnchecked) {
+        const excluded = error instanceof OwnerExcluded;
+        await file.afterFailure(
+          thread,
+          claimed.messageId,
+          excluded ? "held" : "same",
+        );
+        if (!excluded)
+          log({ type: "queue-owner-unchecked", threadId: thread.threadId });
+        return;
+      }
       const after = await file.afterFailure(
         thread,
         claimed.messageId,

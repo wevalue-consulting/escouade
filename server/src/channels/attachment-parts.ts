@@ -7,6 +7,16 @@ import {
 } from "@openbot/shared/attachments";
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
+  isSpreadsheet,
+  OFFICE_FORMAT_FEMININE,
+  OFFICE_FORMAT_LABEL,
+  OFFICE_LIMITS,
+  type OfficeExtraction,
+  type OfficeRefusal,
+  type OfficeText,
+  officeCutNote,
+} from "../documents/office-text";
+import {
   cleanText,
   entreGuillemets,
   PDF_LIMITS,
@@ -14,13 +24,7 @@ import {
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
-import {
-  OFFICE_FORMAT_LABEL,
-  OFFICE_LIMITS,
-  type OfficeExtraction,
-  type OfficeRefusal,
-  officeCutNote,
-} from "../documents/office-text";
+import { restrictionNote } from "../documents/restriction-modification";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
@@ -224,10 +228,13 @@ export async function aucunTelechargement(
  * de la coupe. Une ligne rangée comme texte n'a jamais la signature d'un fichier composite : l'envoi
  * l'a refusée.
  */
-function extractDocumentText(bytes: Buffer): { text: string; note?: string } {
+function extractDocumentText(
+  bytes: Buffer,
+  cut: (full: string) => { text: string; note?: string } = cutForModel,
+): { text: string; note?: string } {
   const decoded = decodeTextFile(bytes);
   const raw = decoded.kind === "text" ? decoded.text : "";
-  const { text, note } = cutForModel(cleanText(raw));
+  const { text, note } = cut(cleanText(raw));
   if (decoded.kind !== "text" || decoded.encoding !== "windows-1252")
     return note === undefined ? { text } : { text, note };
   return {
@@ -293,7 +300,7 @@ function displayName(part: Record<string, unknown>, id: string): string {
  * recollerait sinon en étiquette). Avant #335, une règle à part retirait les caractères de format
  * sans cet ordre, et le nom d'un fichier texte n'était pas nettoyé du tout.
  */
-function attachmentName(name: string): string {
+export function attachmentName(name: string): string {
   return oneLine(cleanText(name.replace(/\p{Cc}+/gu, " ")), 255);
 }
 
@@ -529,6 +536,24 @@ export type InlineBudget = {
    * Absente (un test), la relecture entre directement dans la file commune.
    */
   reader?: string;
+  /**
+   * Escouade (#1316) : la note d'un classeur joint lu en partie, quand ce tour a l'outil qui le relit
+   * à partir d'une feuille et d'une cellule (`channels/classeur-joint.ts`). Posée par `copilot.ts`,
+   * seulement pour un tour à qui l'outil est offert : sinon la note ne dit pas comment lire la suite,
+   * puisque le collègue IA n'aurait aucun moyen de le faire.
+   */
+  classeurRelisible?: (id: string, read: OfficeText) => string;
+  /**
+   * Escouade (#1403) : la coupe d'un fichier texte joint, quand ce tour a l'outil qui le relit à
+   * partir d'une ligne (`channels/texte-joint.ts`) : à la fin d'une ligne, d'un passage pour une
+   * transcription, avec la note qui dit où reprendre. Posée par `copilot.ts`, seulement pour un tour
+   * à qui l'outil est offert ; sinon la coupe reste au caractère, sans rien dire d'une suite.
+   */
+  texteRelisible?: (
+    id: string,
+    mimeType: string,
+    full: string,
+  ) => { text: string; note?: string };
 };
 
 /**
@@ -685,7 +710,13 @@ async function resolvePart(
   }
 
   if (kind === "text") {
-    const { text, note } = extractDocumentText(attachment.bytes);
+    // Escouade (#1403) : un fichier texte que ce tour peut relire est coupé à la fin d'une ligne (d'un
+    // passage, pour une transcription), et sa note dit comment lire la suite.
+    const relire = budget?.texteRelisible;
+    const { text, note } = extractDocumentText(
+      attachment.bytes,
+      relire ? (full) => relire(id, attachment.mimeType, full) : undefined,
+    );
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).
@@ -864,11 +895,24 @@ async function officePart(
     };
   }
   const label = OFFICE_FORMAT_LABEL[read.value.format];
-  const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint « ${name} »`;
+  // Escouade (#1407) : « Présentation PowerPoint jointe », « elle ne contient aucun texte ».
+  const feminine = OFFICE_FORMAT_FEMININE[read.value.format];
+  const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint${feminine ? "e" : ""} « ${name} »`;
   if (read.value.text.trim() === "") {
-    return { type: "text", text: `${heading} : il ne contient aucun texte.` };
+    // Escouade (#1077) : vide, un document Word protégé dit quand même sa restriction.
+    const rights = read.value.restriction
+      ? restrictionNote(read.value.restriction)
+      : "";
+    return {
+      type: "text",
+      text: `${heading} : ${feminine ? "elle" : "il"} ne contient aucun texte.${rights ? `\n\n${rights}` : ""}`,
+    };
   }
-  const note = officeCutNote(read.value);
+  // Escouade (#1316) : un classeur que ce tour peut relire dit comment lire la suite.
+  const note =
+    budget?.classeurRelisible && isSpreadsheet(read.value.format)
+      ? budget.classeurRelisible(id, read.value)
+      : officeCutNote(read.value);
   return {
     type: "text",
     text: `${heading} :\n\n${markUntrusted(read.value.text, "document attachment")}${note ? `\n\n${note}` : ""}`,

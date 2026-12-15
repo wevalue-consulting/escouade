@@ -27,6 +27,11 @@ docker run -p 3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
 ```
 
+**Accords Grist en cours.** Avant la première mise à jour ou une bascule entre
+`OPENBOT_SERVICES=instance` et des services nommés, suivez la
+[procédure Grist](grist.md#avant-de-passer-du-mode-services-au-mode-instance-ou-inversement).
+Si le serveur s'arrête avec `mode-grist-refuse`, vérifiez le mode d'origine avant de le relancer.
+
 **Ordinateur de l'image tout-en-un.** L'image fournit un seul poste (`AGENT_COMPUTER_URL`). Si
 `OPENBOT_SERVICES` nomme des services, configurez le superviseur (`COMPUTER_SUPERVISOR_URL`), ou
 pour démarrer sans ordinateur, passez `-e AGENT_COMPUTER_URL=` à `docker run`. Cela efface
@@ -54,6 +59,8 @@ l'administration et la référencer par son empreinte (digest), pas par une éti
   <img src="assets/deploiement-clair.svg" alt="Un conteneur, avec un seul serveur : application et API sur le port 3001, Chromium non publié, PostgreSQL facultatif ; les routines et le nettoyage des pièces jointes sont à prévoir hors du conteneur." width="512">
 </picture>
 
+Avant la mise en service, prévoyez de [sauvegarder et restaurer la base](#sauvegarder-et-restaurer-la-base).
+
 ## Contenu de l'image
 
 **Dedans :** l'application compilée, l'API et Chromium. Un seul port, 3001. Le navigateur écoute sur
@@ -71,6 +78,15 @@ Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` d�
 `vector` doit être disponible. Sur une installation neuve, le rôle de `DATABASE_URL` doit être celui
 qui la crée : ne pas l'activer à l'avance en administrateur, sinon les migrations échouent (`must be
 owner of extension vector`, quand `0010` la retire).
+
+Pour vérifier le certificat de PostgreSQL avec une autorité privée, ajouter
+`?sslmode=verify-full&sslrootcert=/certificats/racine.pem` à `DATABASE_URL`. Si l’adresse contient
+déjà des paramètres, utiliser `&` à la place du `?`. Monter le fichier PEM en lecture seule au même
+chemin dans le conteneur de migration et dans les services qui accèdent à la base. Le nom indiqué
+dans l’adresse doit figurer dans le certificat du serveur. Avec Bun 1.4 ou ultérieur, la commande de
+migration et le serveur vérifient la chaîne et le nom. Une autorité inconnue ou un nom incorrect
+bloque la connexion. Le mode `require` chiffre sans vérifier l’identité du serveur et refuse une
+connexion en clair. Réserver `disable` aux essais locaux sans TLS.
 
 **Le registre d'audit, protégé après la première migration** (#549). Une fois la base migrée, le
 registre se protège contre le compte de `DATABASE_URL` par les scripts de `server/sql/registre/`,
@@ -93,13 +109,21 @@ appliqué. Un administrateur crée alors l'extension dans la base avant la mise 
 (`CREATE EXTENSION vector;`), et la migration passe : l'extension existe déjà. L'image
 `pgvector/pgvector` donne à `POSTGRES_USER` le rôle de superutilisateur : rien à faire.
 
-**Un pgvector plus ancien que 0.8 tourne dégradé, avec un simple avertissement.** Sur une connexion
-qui n'a pas encore chargé `vector`, Postgres retire le réglage inconnu `hnsw.iterative_scan` avec un
-avertissement (`WARNING` … `removing it`), et la recherche part sans lui. Quand le planificateur
-prend l'index HNSW, une personne peut alors retrouver moins de mémoires par le sens, jamais celles
-d'une autre : le filtre de la personne reste dans la requête. Sur une connexion qui a déjà chargé
-`vector`, la requête échoue (SQLSTATE 42602) : le rappel se fait par mots, et le journal le dit.
-Rien ne vérifie la version au démarrage : montez pgvector avant cette version.
+**Vérifier pgvector sur un volume existant** (#1166). L'image intégrée fournit pgvector 0.8.7,
+compilé pour PostgreSQL 16 à partir des [sources archivées par PostgreSQL](https://apt-archive.postgresql.org/).
+Sur un volume neuf, la migration active cette version. Sur un volume déjà migré, remplacer l'image
+change la bibliothèque disponible. La version SQL de l'extension reste celle du volume. Le message
+`pgvector-verification-required` au démarrage de la base embarquée signale une version insuffisante,
+absente ou impossible à vérifier. Le serveur peut répondre sur `/health` dans ces trois cas.
+
+Avec une ancienne **bibliothèque** sans `hnsw.iterative_scan`, PostgreSQL peut ignorer le réglage
+avec un avertissement, ou renvoyer le code 42602 quand la connexion a déjà chargé `vector`.
+Une recherche filtrée peut alors rapporter moins de résultats, ou le rappel se limiter aux mots.
+Le filtre par personne reste en place. Une recherche réussie avec une nouvelle bibliothèque
+ne garantit pas que le catalogue SQL du volume est à jour.
+
+[Contrôler la version et mettre à niveau un ancien volume à l'arrêt](pgvector.md)
+avant de rouvrir le service. Sauvegarder et vérifier la restauration avant toute modification.
 
 **Pas dedans :**
 
@@ -182,6 +206,97 @@ est refusé si une adresse publique est configurée.
 (`fca.integ02.agentconnect.rie.gouv.fr` en intégration, `auth.agentconnect.rie.gouv.fr` en
 production) et vérifier l'accès à Albert depuis ce réseau.
 
+## Sauvegarder et restaurer la base
+
+La base contient les conversations, les valeurs chiffrées du coffre, les validations et le
+registre. **Avant la première utilisation**, confiez à un exploitant la sauvegarde et à un
+second la vérification d'une restauration. Sans la clé `KEY_ENCRYPTION_KEY` d'origine, la
+restauration peut réussir alors que le coffre est illisible. Conservez cette clé dans un
+coffre indépendant de la machine, des archives et de la clé privée de déchiffrement age.
+Gardez séparément la version de l'image, les réglages, les rôles et les droits à rétablir.
+
+### Préparer une copie hors de la machine
+
+Exemple pour PostgreSQL externe, sous Linux avec Bash, les outils de la même version
+majeure que le serveur et [age](https://github.com/FiloSottile/age). L'exploitant monte
+un stockage distant autorisé et privé sur `DEPOT` et fournit uniquement la clé publique
+`DESTINATAIRE_AGE` à la tâche. Dans un environnement dédié, fixez `PGHOST`, `PGPORT`,
+`PGUSER` et `PGDATABASE` pour la source. Vérifiez le nom du serveur et son certificat
+pour une connexion distante. Utilisez un fichier de mots de passe protégé. Le rôle doit
+pouvoir lire toutes les tables, y compris le registre. Aucun export n'est activé par défaut.
+
+```bash
+set -euo pipefail
+umask 077
+: "${PGHOST:?}" "${PGPORT:?}" "${PGUSER:?}" "${PGDATABASE:?}" "${DESTINATAIRE_AGE:?}"
+export PGHOST PGPORT PGUSER PGDATABASE
+mountpoint -q -- "${DEPOT:?}"
+lot=$(mktemp -d "$DEPOT/escouade-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+cd "$lot"
+pg_dump --no-password --format=custom | age -r "$DESTINATAIRE_AGE" > base.age.part
+mv base.age.part base.age
+sha256sum base.age
+```
+
+Planifiez ce script chaque nuit et avant les migrations. Convenez d'une durée avec le
+service. Par exemple, conserver une copie par jour pendant 30 jours expose à la perte
+d'une journée de travail entre deux copies réussies. Faites appliquer la durée par le
+stockage, avec protection contre l'effacement depuis l'hôte. Alertez sur toute erreur,
+copie manquante ou trop ancienne.
+N'acceptez que les lots complets. Conservez l'empreinte affichée dans le journal indépendant
+de l'exploitant. Les fichiers de travail, les autres applications et leurs objets exigent
+leurs propres sauvegardes. Pour un point de retour commun, suspendez les écritures et les
+traitements sur l'ensemble concerné avant les copies.
+
+### Rétablir une copie isolée
+
+1. Reprenez un lot de confiance depuis le stockage distant. Comparez son empreinte au
+   journal indépendant. Placez les 64 chiffres hexadécimaux attendus dans `EMPREINTE`.
+   Une archive peut exécuter du code lors de la restauration.
+2. Sur un **autre serveur isolé**, sans sorties vers les applications, préparez PostgreSQL
+   avec la même version de pgvector disponible. Recréez les rôles, appartenances et espaces
+   de tables de la source. [pg_dump](https://www.postgresql.org/docs/17/backup-dump.html)
+   ne les inclut pas. Préparez les rôles du registre sans lancer les scripts de protection
+   sur la base vierge. Vérifiez que l'encodage et les locales par défaut du serveur
+   correspondent à la source ou adaptez les options de `createdb`.
+3. Depuis le répertoire du lot, dans un environnement neuf sans configuration de la source,
+   fixez `PGHOST`, `PGPORT` et `PGUSER` pour l'administration de ce serveur isolé,
+   `PROPRIETAIRE` pour le rôle propriétaire de la base et `IDENTITE_AGE` pour le chemin
+   de la clé privée. Vérifiez la cible avant d'exécuter ce bloc. La création s'arrête si
+   le nom est déjà pris. Conservez les propriétaires et les droits des objets.
+
+```bash
+set -euo pipefail
+: "${PGHOST:?}" "${PGPORT:?}" "${PGUSER:?}" "${PROPRIETAIRE:?}" "${IDENTITE_AGE:?}"
+export PGHOST PGPORT PGUSER
+test "$(sha256sum base.age)" = "${EMPREINTE:?}  base.age"
+createdb --no-password --template=template0 --owner="$PROPRIETAIRE" escouade_reprise
+age -d -i "$IDENTITE_AGE" base.age |
+  pg_restore --no-password --exit-on-error --single-transaction --dbname=escouade_reprise
+```
+
+4. Au moindre échec, écartez la copie. Pour un nouvel essai, repartez d'une base vierge.
+   Rétablissez les paramètres et droits **de la base** selon la configuration approuvée,
+   y compris les restrictions de `PUBLIC`. Contrairement aux droits des tables, ils ne sont
+   pas repris par cette commande. Par exemple, si le compte applicatif de la source est
+   `escouade_app` avec les droits de `proteger.sql`, rétablissez-les sur la copie avec
+   `GRANT CONNECT, TEMPORARY, CREATE ON DATABASE escouade_reprise TO escouade_app`.
+   Vérifiez les migrations et [les protections du registre](guide/rssi.md#protéger-le-registre)
+   sous le rôle applicatif.
+5. **Avant de démarrer Escouade**, maintenez les sorties bloquées et les tâches planifiées
+   suspendues. Comparez les accords et opérations en attente aux actions déjà réalisées
+   dans les applications depuis la sauvegarde. Un courriel envoyé entre-temps reste envoyé.
+   Une reprise peut commencer dès le démarrage du serveur. En cas de doute, gardez-le arrêté.
+6. Sur la copie isolée, avec la même version d'Escouade et la clé du coffre correspondante,
+   retrouvez un fil témoin et contrôlez une valeur fictive du coffre sans l'afficher.
+   [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) ne vérifie pas cette
+   clé. Pour une bascule, arrêtez l'ancienne instance et validez les accès, la perte
+   éventuelle et le point de reprise avec le service avant de rouvrir.
+
+Répétez l'essai avant ouverture, après chaque changement du dispositif puis à intervalles
+réguliers. Notez le lot, les versions, la durée de reprise, la période non couverte et les
+résultats sans secret ni contenu de conversation.
+
 ## Migrations
 
 Avec `EMBEDDED_POSTGRES=on`, elles s'exécutent au démarrage. Avec une base externe, ce sont une étape
@@ -207,6 +322,10 @@ citée et l'enregistrer :
 insert into drizzle.__drizzle_migrations (hash, created_at)
 values ('<sha256 de server/drizzle/<tag>.sql>', <valeur "when" de meta/_journal.json>);
 ```
+
+**Avant un retour de version**, [contrôlez la file des messages à l’arrêt](repli-messages.md).
+Une ancienne version peut renvoyer une réponse déjà reçue ou ignorer une confirmation requise,
+même si son script de migration réussit.
 
 ## Réplicas
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { MCPMock } from "@copilotkit/aimock/mcp";
+import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { eq, inArray } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -27,7 +28,7 @@ import {
   withPersonalDefaults,
 } from "../src/plugins/personal-defaults";
 import { createPluginRoutes } from "../src/plugins/routes";
-import { createPluginStore } from "../src/plugins/store";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { ouvrirGoogleDriveEtNotion } from "./support/applications-ouvertes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -61,7 +62,7 @@ const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const PUBLIC_URL = "https://openbot.test";
 const APP_URL = "https://app.openbot.test";
 const CLIENT_ID = `dyn-${suite}`;
-const REFRESH_TOKEN = `rt-${suite}`;
+let refreshToken = `rt-${suite}`;
 /** The only token the MCP endpoint lists tools for. */
 const ACCESS_TOKEN = `at-${suite}`;
 const policy: ActionPolicy = { mode: "enforce", deny: [], allow: ["true"] };
@@ -168,14 +169,14 @@ async function vendor(
     if (params.get("grant_type") === "authorization_code") {
       // Escouade (#74) : le jeton d'accès sert au retour à lire le compte (`notion-get-self`).
       return json({
-        refresh_token: REFRESH_TOKEN,
+        refresh_token: refreshToken,
         access_token: ACCESS_TOKEN,
         scope: "",
       });
     }
     if (
       params.get("grant_type") === "refresh_token" &&
-      params.get("refresh_token") === REFRESH_TOKEN
+      params.get("refresh_token") === refreshToken
     ) {
       return json({ access_token: ACCESS_TOKEN, expires_in: 3600 });
     }
@@ -306,8 +307,39 @@ afterAll(async () => {
   await database.$client.end({ timeout: 5 });
 });
 
+async function consent() {
+  // Connect, consent at the vendor, and come back through the real callback.
+  const started = await hono.request(
+    `http://t/api/plugins/servers/${SERVER}/connect`,
+    { method: "POST" },
+  );
+  expect(started.status).toBe(200);
+  const { authorizationUrl } = (await started.json()) as {
+    authorizationUrl: string;
+  };
+  const state = new URL(authorizationUrl).searchParams.get("state") ?? "";
+  // Le même navigateur revient : il présente le cookie que `/connect` a posé.
+  const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0];
+  const back = await hono.request(
+    `http://t/api/plugins/oauth/callback?code=code-${randomUUID()}&state=${encodeURIComponent(state)}`,
+    { headers: { cookie } },
+  );
+  expect(back.headers.get("location")).toBe(`${APP_URL}/connections/${SERVER}`);
+}
+
+async function accessOnCard() {
+  const response = await hono.request(
+    `/api/plugins/for/${botId}/apps/${SERVER}`,
+  );
+  expect(response.status).toBe(200);
+  const { app } = (await response.json()) as {
+    app: { state: string; connectedAt: string };
+  };
+  return app;
+}
+
 describe("connecting an app that lists its tools only as a person", () => {
-  test("lists its tools and offers them to a Bot, with nobody pressing Refresh", async () => {
+  test("lists its tools and offers them to a Bot without Refresh, then recognises a new consent after invalid_grant", async () => {
     // Added the way the Connections page adds it. Nobody has connected, so nothing is listed.
     await store.addServer({ key: SERVER, by: personId });
     const added = (await store.listServers()).find(
@@ -316,25 +348,7 @@ describe("connecting an app that lists its tools only as a person", () => {
     expect(added?.tools).toEqual([]);
     expect(added?.lastError).toContain("not attributed to anybody");
 
-    // Connect, consent at the vendor, and come back through the real callback.
-    const started = await hono.request(
-      `http://t/api/plugins/servers/${SERVER}/connect`,
-      { method: "POST" },
-    );
-    expect(started.status).toBe(200);
-    const { authorizationUrl } = (await started.json()) as {
-      authorizationUrl: string;
-    };
-    const state = new URL(authorizationUrl).searchParams.get("state") ?? "";
-    // Le même navigateur revient : il présente le cookie que `/connect` a posé.
-    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0];
-    const back = await hono.request(
-      `http://t/api/plugins/oauth/callback?code=code-${suite}&state=${encodeURIComponent(state)}`,
-      { headers: { cookie } },
-    );
-    expect(back.headers.get("location")).toBe(
-      `${APP_URL}/connections/${SERVER}`,
-    );
+    await consent();
 
     // The app's page: its tools, listed as the person who connected, and no error.
     const connected = (await store.listServers()).find(
@@ -354,5 +368,30 @@ describe("connecting an app that lists its tools only as a person", () => {
         .filter((ref) => ref.startsWith(`${SERVER}/`))
         .sort(),
     ).toEqual(toolNames.map((name) => `${SERVER}/${name}`).sort());
+
+    // #1046 : le fournisseur retire son accord. La carte ne doit plus voir
+    // la date du premier consentement après le second retour OAuth.
+    const before = await accessOnCard();
+    expect(before.state).toBe("ready");
+    refreshToken = `rt-new-${suite}`;
+    const refusal = await store
+      .callTool({
+        ref: `${SERVER}/${toolNames[0]}`,
+        botId,
+        actorId: personId,
+        args: {},
+      })
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(PluginRefusedError);
+    const prompt = readConnectPrompt((refusal as Error).message);
+    expect(prompt).toMatchObject({ reason: "reconnect", serverId: SERVER });
+    const refusedAt = Date.parse(prompt?.at ?? "");
+    expect(Date.parse(before.connectedAt)).toBeLessThanOrEqual(refusedAt);
+    expect((await accessOnCard()).state).toBe("reconnect");
+
+    await consent();
+    const after = await accessOnCard();
+    expect(after.state).toBe("ready");
+    expect(Date.parse(after.connectedAt)).toBeGreaterThan(refusedAt);
   });
 });

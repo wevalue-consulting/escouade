@@ -16,6 +16,7 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
 import { Composer } from "@/components/channels/composer/composer";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
@@ -208,6 +209,41 @@ async function uploaded({ queryByLabelText }: RenderResult, name: string) {
     expect(button?.disabled).toBe(false);
   });
 }
+
+test("#1125 : mettre le texte de côté laisse la pièce jointe disponible pour la reprise", async () => {
+  const submitted: ComposerDraft[] = [];
+  const draw = (questionId?: string) => (
+    <Composer
+      channelId="channel-1"
+      compact
+      questionId={questionId}
+      onSubmit={(draft) => {
+        submitted.push(draft);
+      }}
+    />
+  );
+  const view = render(draw("ville"));
+  const user = userEvent.setup({ document });
+  const field = () => view.getByRole("textbox", { name: "Message" });
+  await user.type(field(), "Paris");
+  drop(view.container.querySelector("form") as HTMLFormElement, [notes()]);
+  await uploaded(view, "notes.txt");
+  view.rerender(draw());
+  expect(field().textContent).toBe("");
+  await user.click(view.getByText(/View unsent text/));
+  const saved = view.getByText("Paris");
+  expect(view.getByLabelText("Remove notes.txt")).toBeTruthy();
+  expect(deletes).toEqual([]);
+  expect(uploads).toEqual(["notes.txt"]);
+  expect(submitted).toEqual([]);
+  await user.type(field(), saved.textContent ?? "");
+  expect(submitted).toEqual([]);
+  await user.click(view.getByLabelText("Send message"));
+  expect(submitted).toMatchObject([
+    { text: "Paris", attachments: [{ filename: "notes.txt" }] },
+  ]);
+  expect(deletes).toEqual([]);
+});
 
 test("queuing a correction mid-send removes only what it takes, never sweeps the attachment the send is riding", async () => {
   const submitted: ComposerDraft[] = [];

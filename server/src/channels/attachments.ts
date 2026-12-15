@@ -2,16 +2,26 @@ import {
   ACCEPTED_PDF_MIME,
   classifyAttachment,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
+  ODS_MIME,
+  SRT_MIME,
   textFileUnderExcelType,
+  transcriptMimeType,
+  VTT_MIME,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import {
+  readSpreadsheetCut,
+  SPREADSHEET_CUT_HEADER,
+} from "@openbot/shared/spreadsheet-cut";
 import {
   and,
   eq,
@@ -29,25 +39,28 @@ import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
   attachments,
+  channelAgents,
   channelMemberships,
   channels,
   channelThreads,
+  localThreadRuns,
 } from "../db/schema";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  extractOfficeText,
+  isSpreadsheet,
+  OFFICE_FORMAT_MIME,
+  type OfficeRefusal,
+  type OfficeText,
+  officeRefusalError,
+} from "../documents/office-text";
 import {
   extractPdfText,
   type PdfRefusal,
   type PdfText,
   pdfRefusalError,
 } from "../documents/pdf-text";
-import {
-  claimsToBeLegacyOffice,
-  claimsToBeOffice,
-  extractOfficeText,
-  OFFICE_FORMAT_MIME,
-  type OfficeRefusal,
-  type OfficeText,
-  officeRefusalError,
-} from "../documents/office-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
 import {
   sniffMimeType,
@@ -55,6 +68,7 @@ import {
   uploadClaim,
 } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
@@ -119,6 +133,72 @@ const UUID_SHAPE =
  */
 function isUuidShaped(value: string): boolean {
   return UUID_SHAPE.test(value);
+}
+
+/** Un seul lecteur pour la qualification de la demande et la lecture effective. */
+export function loadActorAttachment(database: Database, actorId: string) {
+  return Object.assign(
+    (id: string, threadId: string) =>
+      loadAttachmentForTurn(database, { actorId, threadId }, id),
+    {
+      // Les PDF de cette personne restent dans sa voie de lecture.
+      reader: actorId,
+      firstTranscript: (threadId: string, agentId: string, id: string) =>
+        firstTranscript(database, actorId, threadId, agentId, id).catch(() => {
+          // La requête et ses paramètres ne doivent pas arriver dans la conversation.
+          throw new Error(
+            "Impossible de vérifier la transcription dans ce sujet. Réessayez.",
+          );
+        }),
+    },
+  );
+}
+
+/**
+ * #1303. La personne écrit seule à ce collègue dans un fil neuf. Le type vient
+ * de la vérification à l'envoi du fichier. Aucun octet n'est lu ici. Les droits
+ * et la pièce restent vérifiés par loadAttachmentForTurn au moment de la lecture.
+ */
+async function firstTranscript(
+  database: Database,
+  actorId: string,
+  threadId: string,
+  agentId: string,
+  id: string,
+): Promise<{ longue: boolean } | null> {
+  if (!isUuidShaped(id)) return null;
+  const [match] = await database
+    .select({ id: attachments.id, sizeBytes: attachments.sizeBytes })
+    .from(attachments)
+    .innerJoin(channels, eq(channels.id, attachments.channelId))
+    .innerJoin(channelThreads, eq(channelThreads.channelId, channels.id))
+    .where(
+      and(
+        eq(attachments.id, id),
+        eq(attachments.uploadedBy, actorId),
+        inArray(attachments.mimeType, [SRT_MIME, VTT_MIME]),
+        isNull(channels.deletedAt),
+        eq(channelThreads.userId, actorId),
+        eq(channelThreads.threadId, threadId),
+        sql`(select array_agg(${channelMemberships.userId}) from ${channelMemberships}
+           where ${channelMemberships.channelId} = ${channels.id}) = array[${actorId}]::text[]`,
+        sql`(select array_agg(${channelAgents.agentId}) from ${channelAgents}
+           where ${channelAgents.channelId} = ${channels.id}) = array[${agentId}]::text[]`,
+        notExists(
+          database
+            .select({ id: localThreadRuns.runId })
+            .from(localThreadRuns)
+            .where(eq(localThreadRuns.threadId, threadId)),
+        ),
+      ),
+    );
+  /*
+   * #1403. Une transcription qui peut dépasser le plafond d'une pièce jointe : plus d'octets que
+   * `MAX_EXTRACTED_CHARACTERS`. Exact dans le sens sûr, N octets ne donnent jamais plus de N
+   * caractères : une transcription dite courte est lue d'un coup. Une transcription dite longue qui
+   * tient entière (des accents) reçoit l'outil sans note de coupe, et n'a pas à l'appeler.
+   */
+  return match ? { longue: match.sizeBytes > MAX_EXTRACTED_CHARACTERS } : null;
 }
 
 /**
@@ -804,8 +884,19 @@ function describeType(mimeType: string): string {
 export function createChannelAttachmentRoutes(
   database: Database,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
+  first?: FirstMessageDeps,
 ): Hono<{ Variables: AppVariables }> {
   const routes = new Hono<{ Variables: AppVariables }>();
+
+  if (first)
+    routes.post("/first-message", requireUser, async (context) => {
+      const form = await context.req.formData().catch(() => null);
+      if (!form)
+        return context.json(invalidRequest("Send multipart form data."), 400);
+      return sendFirstMessage(context, database, first, form, (bytes) =>
+        readUpload(context, form, bytes),
+      );
+    });
 
   routes.post("/:channelId/attachments", requireUser, async (context) => {
     const actor = context.var.actor;
@@ -868,6 +959,25 @@ export function createChannelAttachmentRoutes(
         400,
       );
     }
+    const upload = await readUpload(context, formData);
+    if (upload instanceof Response) return upload;
+    const saved = await upload.save(
+      database,
+      channelId,
+      uploadGroupOf(formData),
+    );
+    if (saved instanceof Response) return saved;
+    saved.remember();
+    return context.json(saved.inserted, 201);
+  });
+
+  // #1074 : une seule lecture et les mêmes refus pour un sujet neuf ou déjà ouvert.
+  async function readUpload(
+    context: Context<{ Variables: AppVariables }>,
+    formData: FormData,
+    received?: Uint8Array,
+  ) {
+    const actor = context.var.actor;
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return context.json(
@@ -876,15 +986,37 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = received ?? new Uint8Array(await file.arrayBuffer());
 
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
 
+    // Vérifier la taille avant de chercher un passage horodaté dans une transcription (#1048).
+    const transcript = transcriptMimeType(file.type, file.name);
+    if (transcript && bytes.byteLength > MAX_FILE_BYTES) {
+      return context.json(
+        personError("attachment.file_too_large", {
+          name,
+          limitBytes: MAX_FILE_BYTES,
+        }),
+        413,
+      );
+    }
     // Escouade (#742) : un `.csv` ou un `.txt` qu'un poste Windows a typé classeur Excel ancien est
     // jugé comme un texte annoncé, sur ses octets (voir `uploadClaim`).
-    const mimeType = sniffMimeType(bytes, uploadClaim(file.type, name));
+    const mimeType = sniffMimeType(
+      bytes,
+      transcript ?? uploadClaim(file.type, name),
+    );
+    // Une image ou un PDF renommé garde sa signature. Ne pas le joindre à la
+    // place de la transcription attendue, ni lui accorder la limite de 8 Mo.
+    if (transcript && mimeType !== transcript) {
+      return context.json(
+        personError("attachment.transcript_unreadable", { name }),
+        415,
+      );
+    }
 
     // Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas typé est lu quand même,
     // d'après son contenu (voir `untypedOfficeUpload`).
@@ -1008,7 +1140,45 @@ export function createChannelAttachmentRoutes(
       storedType = OFFICE_FORMAT_MIME[read.value.format];
     }
 
-    const uploadGroup = uploadGroupOf(formData);
+    return {
+      bytes,
+      name,
+      storedType,
+      save: (
+        connection: Pick<Database, "transaction">,
+        channelId: string,
+        group: string,
+      ) =>
+        writeUpload(context, connection, channelId, group, {
+          bytes,
+          name,
+          storedType,
+          pdfText,
+          officeText,
+        }),
+    };
+  }
+
+  async function writeUpload(
+    context: Context<{ Variables: AppVariables }>,
+    database: Pick<Database, "transaction">,
+    channelId: string,
+    uploadGroup: string,
+    {
+      bytes,
+      name,
+      storedType,
+      pdfText,
+      officeText,
+    }: {
+      bytes: Uint8Array;
+      name: string;
+      storedType: string;
+      pdfText: PdfText | null;
+      officeText: OfficeText | null;
+    },
+  ) {
+    const actor = context.var.actor;
 
     /*
      * THE COUNT AND THE INSERT ARE ONE STATEMENT, UNDER ONE LOCK.
@@ -1113,7 +1283,7 @@ export function createChannelAttachmentRoutes(
             and attachments.attached_at is null
         ),
         written as (
-          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes)
+          insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes, spreadsheet_cut)
           select
             membership.id,
             ${actor.id}::text,
@@ -1121,7 +1291,8 @@ export function createChannelAttachmentRoutes(
             ${name}::text,
             ${storedType}::text,
             ${bytes.byteLength}::integer,
-            ${Buffer.from(bytes)}::bytea
+            ${Buffer.from(bytes)}::bytea,
+            ${spreadsheetCut(officeText)}::text
           from membership, staged, held
           where staged.waiting < ${MAX_ATTACHMENTS_PER_MESSAGE}::integer
             and held.waiting < ${MAX_STAGED_ATTACHMENTS_PER_UPLOADER}::integer
@@ -1190,7 +1361,7 @@ export function createChannelAttachmentRoutes(
       .catch((error: unknown) => {
         console.error(
           `Could not store an attachment for ${actor.id} in ${channelId} (${storedType}, ${bytes.byteLength} bytes).`,
-          error,
+          error instanceof Error ? error.name : "unknown",
         );
         return { unavailable: true } as const;
       });
@@ -1263,10 +1434,14 @@ export function createChannelAttachmentRoutes(
       );
     }
 
-    if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
-    if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
-    return context.json(outcome.inserted, 201);
-  });
+    return {
+      inserted: outcome.inserted,
+      remember() {
+        if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
+        if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
+      },
+    };
+  }
 
   return routes;
 }
@@ -1413,17 +1588,33 @@ function ifNoneMatchHolds(header: string | undefined, etag: string): boolean {
     );
 }
 
+/** La cellule indiquée peut être incomplète. À 100 %, seules les annexes manquent. */
+function spreadsheetCut(read: OfficeText | null): string | null {
+  if (!read || !isSpreadsheet(read.format) || !read.truncated) return null;
+  const { readPercent, sheet } = read.truncated;
+  if (readPercent === 100) return "notes";
+  if (!sheet) return "values";
+  const position = `${sheet.index}/${sheet.count}:${sheet.cell}`;
+  return readSpreadsheetCut(position) ? position : "values";
+}
+
 /**
  * The headers a stored attachment is served under — by `GET` and by `HEAD` alike, from one place,
  * because a probe that disagreed with the fetch about the type or the disposition would be worse
  * than no probe at all.
  */
 function attachmentHeaders(
-  row: { name: string; mimeType: string },
+  row: { name: string; mimeType: string; spreadsheetCut: string | null },
   etag: string,
 ): Record<string, string> {
   const kind = classifyAttachment(row.mimeType);
+  const cut = row.spreadsheetCut;
   return {
+    ...((row.mimeType === XLSX_MIME || row.mimeType === ODS_MIME) &&
+    cut &&
+    readSpreadsheetCut(cut)
+      ? { [SPREADSHEET_CUT_HEADER]: cut }
+      : {}),
     // The type this server sniffed from the bytes at upload time, never the client's original
     // claim — that claim is exactly what this header exists to override, so trusting it here
     // would undo the sniff.
@@ -1696,6 +1887,7 @@ export function createAttachmentRoutes(
             name: attachments.name,
             mimeType: attachments.mimeType,
             sizeBytes: attachments.sizeBytes,
+            spreadsheetCut: attachments.spreadsheetCut,
           })
           .from(attachments)
           .where(visibleToActor(database, actor.id, id)),
@@ -1728,6 +1920,7 @@ export function createAttachmentRoutes(
         .select({
           name: attachments.name,
           mimeType: attachments.mimeType,
+          spreadsheetCut: attachments.spreadsheetCut,
           bytes: attachments.bytes,
         })
         .from(attachments)

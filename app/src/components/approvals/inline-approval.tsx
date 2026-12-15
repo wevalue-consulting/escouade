@@ -1,31 +1,88 @@
+import { AGENDA_INVITATION, isAgendaEvent } from "@openbot/shared/agenda-event";
+import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
+import {
+  GRIST_ADD,
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
+import {
+  eventId,
+  MICROSOFT_EVENT,
+  outlookEventUrl,
+} from "@openbot/shared/microsoft-event";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { ownApprovalTool } from "@openbot/shared/tool-name";
+import { isMailDraft, ownApprovalTool } from "@openbot/shared/tool-name";
+import { IconExternalLink } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { z } from "zod";
 import {
   ApprovalBubble,
+  focusApprovalChoice,
   useBubbleClaim,
 } from "@/components/approvals/approval-bubble";
-import { ApprovalDetails } from "@/components/approvals/waiting";
+import { GristReview } from "@/components/approvals/grist-review";
+import {
+  AccesDocsDestinataires,
+  ApprovalDetails,
+  DecisionPaused,
+  docsAccessWarning,
+  GristSuspended,
+} from "@/components/approvals/waiting";
 import { useArrivedLive } from "@/components/channels/arrivals-live";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
+import {
+  RelireTranscription,
+  TranscriptionsDuFil,
+} from "@/components/channels/relire-transcription";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { useNewestDecision } from "@/components/decisions/newest-decision";
 import type { Tone } from "@/components/gallery/frame";
 import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
   type ApprovalDecision,
+  type ApprovalInboxData,
   approvalInboxOptions,
   decideApproval,
+  decisionBlockedOffline,
+  decisionNetwork,
+  isMailOrEvent,
+  recheckGristApproval,
+  useDecisionPaused,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
+import { useSessionView } from "@/lib/auth/session-watch";
 import { useInSubject } from "@/lib/channels/sujet";
 import { noteWatched } from "@/lib/computers/activity";
 import { useEntrance } from "@/lib/entrance";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalPhrase } from "@/lib/i18n/tool-words";
+import {
+  approvalDetails,
+  approvalPhrase,
+  withMailSender,
+} from "@/lib/i18n/tool-words";
 import { EASE_OUT } from "@/lib/motion";
+import {
+  mailWords,
+  SEND_MAIL,
+  SEND_MAIL_TOOL,
+} from "@/lib/plugins/recu-courriel";
+import { confirmationSuite, ecritureSuite } from "@/lib/plugins/recu-suite";
+import { agendaRef, MICROSOFT_EVENT_TOOL } from "@/lib/plugins/tool-result";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
@@ -114,12 +171,716 @@ export const SUBJECT_CHOICE_WORDS: typeof CHOICE_WORDS = {
   },
 };
 
+// #1087 : après la décision, relire seulement l'aperçu conservé par le serveur,
+// jamais l'appel brut du modèle (avant masquage et préparation du texte).
+type ApprovalRequest = ApprovalInboxData["requests"][number];
+
+// L'identifiant fourni par le modèle peut être réutilisé dans un autre fil ou une
+// autre exécution. Le fil identifie ses appels et écarte les doublons avant tout affichage.
+export type WorkbookWarning = "partial" | "unverified";
+type ApprovalScope = {
+  threadId: string;
+  tools: ReadonlyMap<string, string>;
+  workbookWarning?: WorkbookWarning;
+};
+export const ApprovalScopeContext = createContext<ApprovalScope | undefined>(
+  undefined,
+);
+
+export function draftRef(name: string) {
+  if (name === "mcp__messagerie__create_draft")
+    return "messagerie/create_draft";
+  if (name === "mcp__microsoft-365__create_draft")
+    return "microsoft-365/create_draft";
+}
+
+function forCall(
+  requests: readonly ApprovalRequest[],
+  scope: ApprovalScope | undefined,
+  toolCallId: string | undefined,
+) {
+  if (!toolCallId || !scope?.threadId) return undefined;
+  const name = scope.tools.get(toolCallId);
+  if (!name) return undefined;
+  const matches = requests.filter(
+    ({ action }) =>
+      action.threadId === scope.threadId && action.toolCallId === toolCallId,
+  );
+  if (name.startsWith("computer_"))
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === name &&
+      matches[0].status === "pending"
+      ? matches[0]
+      : undefined;
+  // Le partage privé d'un relais peut avoir sa propre demande sous l'appel du relais.
+  // Les cartes relues après décision exigent un seul appel de l'outil précis.
+  const suite = ecritureSuite(name);
+  if (
+    suite &&
+    matches.length === 1 &&
+    matches[0]?.status === "completed" &&
+    matches[0].action.toolRef === suite
+  )
+    return matches[0];
+  const ref =
+    name === SEND_MAIL_TOOL ? SEND_MAIL : (agendaRef(name) ?? draftRef(name));
+  if (ref)
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === ref &&
+      matches[0].action.scope === ref.split("/")[0] &&
+      matches[0].action.effect === "write"
+      ? matches[0]
+      : undefined;
+  if (name === GRIST_UPDATE_TOOL || name === GRIST_ADD_TOOL)
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef ===
+        (name === GRIST_ADD_TOOL ? GRIST_ADD : GRIST_UPDATE) &&
+      matches[0].action.scope === "grist" &&
+      matches[0].action.effect === "write"
+      ? matches[0]
+      : undefined;
+  if (name === MICROSOFT_EVENT_TOOL)
+    return matches.length === 1 &&
+      matches[0]?.action.toolRef === MICROSOFT_EVENT
+      ? matches[0]
+      : undefined;
+  if (
+    matches.some(
+      ({ action }) =>
+        action.toolRef === SEND_MAIL ||
+        isMailDraft(action.toolRef) ||
+        action.toolRef === MICROSOFT_EVENT ||
+        isAgendaEvent(action.toolRef) ||
+        action.toolRef === GRIST_UPDATE ||
+        action.toolRef === GRIST_ADD,
+    )
+  )
+    return undefined;
+  const pending = matches.filter((request) => request.status === "pending");
+  return pending.length === 1 ? pending[0] : undefined;
+}
+
+// #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
+// ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
+export function draftReceipt(request: ApprovalRequest): {
+  outcome:
+    | "pending"
+    | "awaiting"
+    | "handled"
+    | "declined"
+    | "saved"
+    | "uncertain";
+  label: string;
+  detail?: string;
+  docsWarning?: boolean;
+} {
+  const { status, decision, consumedAt, result } = request;
+  if (status === "pending" && !decision && !consumedAt && !result)
+    return {
+      outcome: "pending",
+      label: t("En attente de validation", "Awaiting approval"),
+    };
+  if (decision === "handled")
+    return {
+      outcome: "handled",
+      label: t(
+        "Vous avez traité le brouillon vous-même",
+        "You handled the draft yourself",
+      ),
+    };
+  if (
+    decision === "deny" &&
+    !consumedAt &&
+    !result?.draftSaved &&
+    (status === "denied" || status === "completed")
+  )
+    return {
+      outcome: "declined",
+      label: t("Brouillon refusé", "Draft declined"),
+    };
+  const allowed =
+    decision === "allow_once" ||
+    decision === "allow_always" ||
+    decision === "allow_conversation";
+  // Le résultat peut déjà être en base pendant la reprise du fil. Le reçu
+  // privé n'est publié qu'à la clôture de la demande.
+  if (
+    allowed &&
+    ((status === "approved" && !result) ||
+      (status === "consumed" && result?.error === undefined))
+  )
+    return {
+      outcome: "awaiting",
+      label: t("En attente du résultat", "Awaiting result"),
+    };
+  // #1151. Une ancienne carte peut conserver le rappel du lien sans reçu.
+  const completed =
+    allowed &&
+    status === "completed" &&
+    !!consumedAt &&
+    !!result &&
+    result.error === undefined;
+  const docsWarning = completed && request.action.linksToDocs === true;
+  if (completed && result.draftSaved === true)
+    return {
+      outcome: "saved",
+      label: t("Brouillon enregistré", "Draft saved"),
+      detail: t(
+        "Cette étape n'a envoyé aucun courriel.",
+        "No email was sent in this step.",
+      ),
+      docsWarning,
+    };
+  return {
+    outcome: "uncertain",
+    label: t("Brouillon à vérifier", "Check draft"),
+    detail: t(
+      "Consultez le dossier Brouillons avant de réessayer.",
+      "Check your Drafts folder before trying again.",
+    ),
+    docsWarning,
+  };
+}
+
+function DraftReview({ request }: { request: ApprovalRequest }) {
+  const { label, detail, docsWarning } = draftReceipt(request);
+  return (
+    <div className="my-1.5 space-y-1 text-sm">
+      <p className="font-medium">{label}</p>
+      {detail ? <p>{detail}</p> : null}
+      {docsWarning ? (
+        <>
+          <p role="note" className="font-medium">
+            {docsAccessWarning()}
+          </p>
+          <AccesDocsDestinataires approvalId={request.id} brouillonEnregistre />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export function mailReceipt(request: ApprovalRequest) {
+  // Avant consommation, seul un refus explicitement attesté par le serveur fait foi.
+  const refusedBeforeSend =
+    request.status === "completed" &&
+    request.result?.mail?.outcome === "not_sent";
+  return request.decision === "allow_once" &&
+    (request.status === "consumed" || request.status === "completed") &&
+    (request.consumedAt || refusedBeforeSend)
+    ? request.result?.mail
+    : undefined;
+}
+
+// #1241. Seule la boîte de validations de la personne fournit les adresses
+// vérifiées. Ne jamais interpréter les arguments ou le résultat brut du fil.
+function MailReview({ request }: { request: ApprovalRequest }) {
+  if (request.decision === "deny")
+    return (
+      <p className="my-1.5 text-sm">
+        {t(
+          "Vous avez refusé l'envoi du courriel.",
+          "You declined to send the email.",
+        )}
+      </p>
+    );
+  if (
+    request.decision === "allow_once" &&
+    !request.result &&
+    (request.status === "approved" || request.status === "consumed")
+  )
+    return (
+      <p className="my-1.5 text-sm">
+        {t(
+          "Envoi autorisé, en attente du résultat. Ne renvoyez pas le message.",
+          "Send approved, awaiting the result. Do not resend the message.",
+        )}
+      </p>
+    );
+  const receipt = mailReceipt(request);
+  const { label, detail } = mailWords(receipt?.outcome);
+  const { args } = request.action;
+  const subject =
+    (receipt?.outcome === "accepted" || receipt?.outcome === "partial") &&
+    receipt.accepted.length > 0 &&
+    args &&
+    typeof args === "object" &&
+    "subject" in args &&
+    typeof args.subject === "string" &&
+    args.subject.trim()
+      ? args.subject
+      : null;
+  return (
+    <div className="my-1.5 space-y-1 text-sm [overflow-wrap:anywhere]">
+      <p className="font-medium">{label}</p>
+      <p>{detail}</p>
+      {subject ? (
+        <p>
+          <span className="font-medium">
+            {t("Objet approuvé", "Approved subject")}
+          </span>{" "}
+          · <bdi className="whitespace-pre-wrap">{subject}</bdi>
+        </p>
+      ) : null}
+      {receipt &&
+      (receipt.outcome === "accepted" || receipt.outcome === "partial") ? (
+        <p>
+          <span className="font-medium">
+            {t("Adresses acceptées", "Accepted addresses")}
+          </span>{" "}
+          · {receipt.accepted.join(", ")}
+        </p>
+      ) : null}
+      {receipt &&
+      (receipt.outcome === "rejected" || receipt.outcome === "partial") ? (
+        <p>
+          <span className="font-medium">
+            {t("Adresses refusées", "Rejected addresses")}
+          </span>{" "}
+          · {receipt.rejected.join(", ")}
+        </p>
+      ) : null}
+      {receipt?.outcome === "partial" ? (
+        <p>
+          {t(
+            "Vérifiez les adresses refusées avant de renvoyer le courriel à ces seules personnes.",
+            "Check the rejected addresses before resending only to those people.",
+          )}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+// #1331. Trois états seulement pour l'agenda CalDAV : en attente, refusé,
+// autorisé. Ni l'accord, ni le résultat brut de l'outil, ni le texte du
+// collègue ne confirment l'inscription ou la remise d'une invitation.
+export function agendaDecision({
+  action,
+  decision,
+  status,
+  consumedAt,
+  result,
+}: ApprovalRequest) {
+  if (
+    !isAgendaEvent(action.toolRef) ||
+    action.scope !== "agenda" ||
+    action.effect !== "write"
+  )
+    return null;
+  const invitation = action.toolRef === AGENDA_INVITATION;
+  if (status === "pending" && !decision && !consumedAt && !result)
+    return invitation
+      ? t("Invitation en attente de validation", "Invitation awaiting approval")
+      : t("Rappel en attente de validation", "Reminder awaiting approval");
+  if (
+    decision === "deny" &&
+    !consumedAt &&
+    (status === "denied" || status === "completed")
+  )
+    return invitation
+      ? t("Invitation refusée", "Invitation declined")
+      : t("Rappel refusé", "Reminder declined");
+  if (
+    decision === "allow_once" &&
+    (status === "approved" || status === "consumed" || status === "completed")
+  )
+    return invitation
+      ? t(
+          "Invitation autorisée · À vérifier dans l'agenda",
+          "Invitation approved · Check your calendar",
+        )
+      : t(
+          "Rappel autorisé · À vérifier dans l'agenda",
+          "Reminder approved · Check your calendar",
+        );
+  return null;
+}
+
+function reviewedEvent(request: ApprovalRequest) {
+  if (isAgendaEvent(request.action.toolRef))
+    return request.status !== "pending" && Boolean(agendaDecision(request));
+  return (
+    request.action.toolRef === MICROSOFT_EVENT &&
+    (request.status === "completed" || !!eventReceipt(request).created)
+  );
+}
+
+// #1266. La décision appartient à la validation privée retrouvée par forCall.
+// Elle ne prouve ni la création dans Outlook ni la remise d'une invitation.
+export function eventDecision({
+  action,
+  decision,
+  consumedAt,
+  result,
+}: ApprovalRequest) {
+  if (
+    action.scope !== "microsoft-365" ||
+    action.effect !== "write" ||
+    !action.args ||
+    typeof action.args !== "object" ||
+    !("attendees" in action.args)
+  )
+    return null;
+  const { attendees } = action.args;
+  const guests = typeof attendees === "string" ? [attendees] : attendees;
+  if (
+    !Array.isArray(guests) ||
+    guests.some((g) => typeof g !== "string" || !g.trim())
+  )
+    return null;
+  if (decision === "deny" && !consumedAt)
+    return guests.length
+      ? t("Invitation refusée", "Invitation declined")
+      : t("Création sans invité refusée", "Event without guests declined");
+  if (decision === "allow_once" && consumedAt && result && !result.error)
+    return guests.length
+      ? t("Invitation autorisée", "Invitation approved")
+      : t("Création sans invité autorisée", "Event without guests approved");
+  return null;
+}
+
+export function eventReceipt(request: ApprovalRequest) {
+  // #1270. Le texte du collègue et le résultat brut ne sont pas un reçu.
+  // #1326. Le serveur enregistre le reçu avant de terminer la réponse du collègue.
+  const attempted =
+    (request.status === "consumed" || request.status === "completed") &&
+    request.action.scope === "microsoft-365" &&
+    request.action.effect === "write" &&
+    request.decision === "allow_once" &&
+    request.consumedAt;
+  const receipt =
+    attempted && request.result?.error === undefined
+      ? request.result?.event
+      : undefined;
+  const href = outlookEventUrl(receipt);
+  const created = href || (receipt?.host === undefined && eventId(receipt?.id));
+  return { attempted, href, created };
+}
+
+function EventReview({ request }: { request: ApprovalRequest }) {
+  const tabHint = useId();
+  if (!useSessionView()) return null;
+  const agenda = isAgendaEvent(request.action.toolRef);
+  const decision = agenda ? agendaDecision(request) : eventDecision(request);
+  // #1331. CalDAV n'a pas de reçu privé : après un accord, seul l'agenda dit
+  // si l'entrée existe. Le rappeler avant tout nouvel essai.
+  const { attempted, href, created } = agenda
+    ? {
+        attempted:
+          request.decision === "allow_once" &&
+          Boolean(request.consumedAt) &&
+          (request.status === "consumed" || request.status === "completed"),
+        href: undefined,
+        created: false,
+      }
+    : eventReceipt(request);
+  return (
+    <div className="my-1.5 min-w-0 text-sm">
+      {created ? (
+        <p className="flex flex-wrap items-center gap-x-2">
+          <span className="font-medium">
+            {t("Événement créé.", "Event created.")}
+          </span>
+          {href ? (
+            <>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={tabHint}
+                className="inline-flex min-h-9 items-center gap-1 text-link underline underline-offset-4"
+              >
+                {t("Ouvrir dans Outlook", "Open in Outlook")}
+                <IconExternalLink
+                  aria-hidden="true"
+                  className="size-4 shrink-0"
+                />
+              </a>
+              <span id={tabHint} className="sr-only">
+                {t("Nouvel onglet", "New tab")}
+              </span>
+            </>
+          ) : null}
+        </p>
+      ) : attempted ? (
+        <p>
+          {t(
+            "Vérifiez votre agenda avant de réessayer.",
+            "Check your calendar before trying again.",
+          )}
+        </p>
+      ) : null}
+      <details>
+        <summary className="cursor-pointer">
+          {decision ? (
+            <>
+              <span className="font-medium">{decision}</span> ·{" "}
+              {t("Relire", "Review")}
+            </>
+          ) : (
+            t("Relire l'événement proposé", "Review the proposed event")
+          )}
+        </summary>
+        <ApprovalDetails
+          args={request.action.args}
+          toolRef={request.action.toolRef}
+          className="mt-1"
+        />
+      </details>
+    </div>
+  );
+}
+
+const creationDocs = "lasuite-docs/create_document";
+
+// #1052. Le connecteur vérifie déjà les heures avant la validation. Ne
+// comparer qu'un aperçu complet, avec un décalage connu et des invités
+// explicites. Une carte sans invité peut encore comporter un texte coupé.
+const horaire = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (valeur) =>
+      !valeur.startsWith("0000-") &&
+      !valeur.endsWith("-00:00") &&
+      new Date(valeur).getUTCMilliseconds() === 0,
+  );
+const texteEntier = z
+  .string()
+  .max(2_000)
+  .refine(
+    // À la coupure de l'aperçu, le serveur ajoute une ellipse et peut
+    // avoir écarté la moitié d'une paire UTF-16 en fin de texte.
+    (valeur) =>
+      !valeur.includes("[private value]") &&
+      !(valeur.length >= 1_999 && valeur.endsWith("…")),
+  );
+const evenement = z
+  .strictObject({
+    subject: texteEntier.refine((valeur) => Boolean(valeur.trim())),
+    attendees: z.union([
+      z.email(),
+      z.array(z.email()).max(APPROVAL_CARD_ENTRIES - 1),
+    ]),
+    start: horaire,
+    end: horaire,
+    location: texteEntier.optional(),
+    teams: z.boolean().optional(),
+    body: texteEntier.optional(),
+  })
+  .refine(({ start, end }) => Date.parse(end) > Date.parse(start));
+
+// #1331. Le connecteur CalDAV vérifie la carte avant validation (#1051).
+// Un rappel n'a jamais d'invités, une invitation en a au moins un. Au
+// plafond de la carte, comme pour Outlook, une adresse peut manquer.
+const champRequis = texteEntier.refine((valeur) => Boolean(valeur.trim()));
+const rappel = z.strictObject({
+  calendar: champRequis,
+  title: champRequis,
+  start: horaire,
+  end: horaire,
+  location: texteEntier.optional(),
+  description: texteEntier.optional(),
+  overlapAccepted: z.boolean().optional(),
+  // #1330 : les agendas en disponibilités seules où le chevauchement a aussi
+  // été cherché. Vingt au plus côté serveur.
+  checkCalendars: z.array(champRequis).max(20).optional(),
+});
+const invitation = rappel.extend({
+  attendees: z
+    .array(z.email())
+    .min(1)
+    .max(APPROVAL_CARD_ENTRIES - 1),
+});
+
+// #1052, #1297. Seule la boîte de validations fournit le texte à comparer.
+// Les arguments de l'appel du modèle ne font pas foi.
+function texteAComparer(action: ApprovalRequest["action"]) {
+  const { args, toolRef } = action;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  if (isAgendaEvent(toolRef)) {
+    if (action.scope !== "agenda" || action.effect !== "write") return null;
+    const invite = toolRef === AGENDA_INVITATION;
+    const carte = (invite ? invitation : rappel).safeParse(args);
+    if (
+      !carte.success ||
+      Date.parse(carte.data.end) <= Date.parse(carte.data.start)
+    )
+      return null;
+    // Comme pour Outlook, l'absence d'invités se lit en toutes lettres.
+    return {
+      titreEvenement: invite
+        ? t("Invitation à créer dans l'agenda", "Invitation to create")
+        : t(
+            "Rappel personnel à inscrire dans l'agenda",
+            "Personal reminder to add",
+          ),
+      evenement: approvalDetails(
+        "attendees" in carte.data
+          ? carte.data
+          : { ...carte.data, attendees: t("Aucun", "None") },
+        toolRef,
+      ),
+    };
+  }
+  if (toolRef === MICROSOFT_EVENT) {
+    if (action.scope !== "microsoft-365" || action.effect !== "write")
+      return null;
+    const carte = evenement.safeParse(args);
+    if (!carte.success) return null;
+    const { attendees } = carte.data;
+    return {
+      titreEvenement: t(
+        "Événement à créer dans Outlook",
+        "Event to create in Outlook",
+      ),
+      evenement: approvalDetails(
+        {
+          ...carte.data,
+          attendees: attendees.length ? attendees : t("Aucun", "None"),
+        },
+        toolRef,
+      ),
+    };
+  }
+  const champs = new Map(Object.entries(args));
+  if (toolRef === creationDocs) {
+    // Le serveur fournit ce lien uniquement après vérification du parent.
+    const parent = champs.get("parentId");
+    const url = action.suiteDestinationUrl;
+    const cles = ["parentTitle", "parentAccess", "title", "content"];
+    // #1413 : la vérification partielle d'un homonyme, seule ligne facultative.
+    const verification = champs.get("titleCheck");
+    if (
+      action.scope !== "lasuite-docs" ||
+      action.effect !== "write" ||
+      typeof parent !== "string" ||
+      !parent.trim() ||
+      typeof url !== "string" ||
+      !/^https?:\/\//.test(url) ||
+      !url.endsWith(`/${parent.trim().toLowerCase()}/`) ||
+      (verification !== undefined &&
+        (typeof verification !== "string" || !verification.trim())) ||
+      champs.size !== cles.length + 1 + (verification === undefined ? 0 : 1) ||
+      cles.some((cle) => {
+        const valeur = champs.get(cle);
+        return typeof valeur !== "string" || !valeur.trim();
+      })
+    )
+      return null;
+    return { document: approvalDetails(args, toolRef) };
+  }
+  const to = champs.get("to");
+  const cc = champs.get("cc");
+  // Les destinataires d'une réponse viennent du message d'origine.
+  // Au plafond de la carte, une adresse ou un champ peut manquer.
+  if (
+    (toolRef === "microsoft-365/create_draft" &&
+      champs.get("replyToMessageId") != null) ||
+    champs.size >= APPROVAL_CARD_ENTRIES ||
+    !Array.isArray(to) ||
+    !to.length ||
+    [to, cc].some(
+      (v) =>
+        v !== undefined &&
+        (!Array.isArray(v) ||
+          v.length >= APPROVAL_CARD_ENTRIES ||
+          v.some((a) => typeof a !== "string" || !a.trim())),
+    )
+  )
+    return null;
+  const subject = champs.get("subject");
+  const body = champs.get("body");
+  // Le serveur vérifie l'envoi direct avant de présenter la carte. Un
+  // brouillon, en revanche, peut n'afficher que le début de son texte.
+  if (
+    toolRef === SEND_MAIL &&
+    (typeof subject !== "string" ||
+      !subject.trim() ||
+      typeof body !== "string" ||
+      !body.trim() ||
+      [...champs.keys()].some(
+        (k) => !["to", "cc", "subject", "body"].includes(k),
+      ))
+  )
+    return null;
+  return {
+    adresses: withMailSender(
+      approvalDetails({ to, cc }, toolRef),
+      toolRef,
+      action.mailSender,
+    ),
+    envoi:
+      toolRef === SEND_MAIL
+        ? approvalDetails({ subject, body }, toolRef)
+        : undefined,
+  };
+}
+
+function ComparerDiffusion({ action }: { action: ApprovalRequest["action"] }) {
+  const pieces = useContext(TranscriptionsDuFil)?.get(action.toolCallId ?? "");
+  if (!pieces?.length) return null;
+  const diffusion = texteAComparer(action);
+  if (!diffusion) return null;
+  return (
+    <div className="space-y-1 px-4 pb-3 text-sm">
+      <p>
+        {diffusion.evenement
+          ? t(
+              "Comparer l'événement avec une transcription du fil",
+              "Compare the event with a transcript in this conversation",
+            )
+          : diffusion.document
+            ? t(
+                "Comparer le document avec une transcription du fil",
+                "Compare the document with a transcript in this conversation",
+              )
+            : t(
+                "Comparer les destinataires avec une transcription du fil",
+                "Compare recipients with a transcript in this conversation",
+              )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {pieces.map(({ source, nom }, index) => (
+          <RelireTranscription
+            key={source.id}
+            source={source}
+            nom={
+              pieces.some((p) => p.nom === nom && p.source.id !== source.id)
+                ? `${nom} (${index + 1})`
+                : nom
+            }
+            diffusion={diffusion}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Garder la place de la carte dans le fil : ses chiffres et Entrée ne
+// doivent jamais passer à une demande plus ancienne pendant la coupure.
+function PausedApprovalCard({ request }: { request: ApprovalRequest }) {
+  useNewestDecision(useId(), true, {
+    approval: true,
+    createdAt: request.createdAt,
+  });
+  return <DecisionPaused request={request} />;
+}
+
 export function InlineApproval({
+  approvalId,
   toolCallId,
+  toolResult,
   fallback,
 }: {
+  /** Une demande explicitement choisie dans la liste d'attente, hors du fil. */
+  approvalId?: string;
   toolCallId?: string;
-  fallback: ReactNode;
+  toolResult?: string;
+  fallback:
+    | ReactNode
+    | ((confirmation: ReturnType<typeof confirmationSuite>) => ReactNode);
 }) {
   const cache = useQueryClient();
   const inbox = useQuery(approvalInboxOptions());
@@ -145,23 +906,82 @@ export function InlineApproval({
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
    */
-  const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
-  const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
-      setAnswered(choice);
-      if (notYetExplained) explained.mutate();
-      // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
-      if (toolCallId) noteWatched(toolCallId);
-      return cache.invalidateQueries({ queryKey: ["approvals"] });
+  // Le choix peut précéder la déconnexion et sa confirmation arriver
+  // pendant le départ, après un nouveau rendu de la même carte.
+  const [session] = useState(outboxSession);
+  const scope = useContext(ApprovalScopeContext);
+  const workbookNoteId = useId();
+  const resolveRequest = (requests: readonly ApprovalRequest[]) =>
+    approvalId
+      ? requests.find(
+          (candidate) =>
+            candidate.id === approvalId && candidate.status === "pending",
+        )
+      : forCall(requests, scope, toolCallId);
+  const request = resolveRequest(inbox.data?.requests ?? []);
+  const pendingId = request?.status === "pending" ? request.id : undefined;
+  // Le retrait de la radio ou du bouton rendrait le focus au document,
+  // donc les chiffres à une autre carte plus récente. Le garder sur cette
+  // demande à la coupure et au retour, sans le reprendre à une autre cible.
+  const focusedRequest = useRef<string | undefined>(undefined);
+  const preserveFocus = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) {
+        focusedRequest.current = section.current?.contains(
+          document.activeElement,
+        )
+          ? pendingId
+          : undefined;
+      } else if (
+        pendingId &&
+        focusedRequest.current === pendingId &&
+        document.activeElement === document.body
+      ) {
+        // Une section toujours focalisable capterait aussi le clic sur
+        // le titre et bloquerait les raccourcis ordinaires de la carte.
+        node.tabIndex = -1;
+        node.addEventListener("blur", () => node.removeAttribute("tabindex"), {
+          once: true,
+        });
+        node.focus({ preventScroll: true });
+      }
+      section.current = node;
     },
+    [pendingId],
+  );
+  type Answer = { id: string; choice: ApprovalDecision };
+  const [answer, setAnswer] = useState<Answer>();
+  const answered = answer?.id === pendingId ? answer?.choice : undefined;
+  const decision = useMutation({
+    ...decisionNetwork(request),
+    ...sessionMutationOptions({
+      mutationFn: async ({ id, choice }: Answer) => {
+        // La boîte peut déjà avoir changé avant que React n'actualise la carte.
+        // Ne jamais appliquer le choix à une autre demande du même appel.
+        const current = resolveRequest(
+          cache.getQueryData(approvalInboxOptions().queryKey)?.requests ?? [],
+        );
+        if (
+          !id ||
+          answer?.id === id ||
+          current?.id !== id ||
+          current.status !== "pending"
+        )
+          return null;
+        await decideApproval(cache, id, choice, current);
+        return { toolCallId: current.action.toolCallId };
+      },
+      onError: (_, { id }) => recheckGristApproval(cache, id),
+      onSuccess: (action, sent) => {
+        if (!action) return;
+        setAnswer(sent);
+        if (notYetExplained) explained.mutate();
+        // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
+        if (action.toolCallId) noteWatched(action.toolCallId);
+        return cache.invalidateQueries({ queryKey: ["approvals"] });
+      },
+    }),
   });
-  const request = toolCallId
-    ? inbox.data?.requests.find(
-        (candidate) => candidate.action.toolCallId === toolCallId,
-      )
-    : undefined;
   /*
    * Escouade (#536) : le ressort de la carte ne joue qu'à son arrivée en direct, comme un message
    * (`useArrivedLive`, décidé au premier rendu de la carte), et une seule fois, même si sa ligne
@@ -173,7 +993,13 @@ export function InlineApproval({
    */
   const live = useArrivedLive(request?.createdAt);
   const { entered, onTransitionEnd } = useEntrance();
-  const pending = request?.status === "pending";
+  const active = useSessionView();
+  const pending = active && Boolean(pendingId) && !request?.gristSuspended;
+  const paused =
+    useDecisionPaused(request) &&
+    pending &&
+    !answered &&
+    !(decision.isPending && decision.variables.id === pendingId);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -198,15 +1024,14 @@ export function InlineApproval({
   }));
   const bubble = useBubbleClaim(
     bubbleId,
-    pending && Boolean(request) && notYetExplained && !bubbleClosed,
+    pending && !paused && Boolean(request) && notYetExplained && !bubbleClosed,
   );
-  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient au choix de la carte. */
+  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient à la carte. */
   const closeBubble = () => {
+    if (session !== outboxSession()) return;
     setBubbleClosed(true);
     explained.mutate();
-    section.current
-      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
-      ?.focus();
+    focusApprovalChoice(section.current);
   };
   const closeRef = useRef(closeBubble);
   closeRef.current = closeBubble;
@@ -222,10 +1047,25 @@ export function InlineApproval({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [bubble]);
+  if (!active) return null;
+  if (request?.gristSuspended) return <GristSuspended />;
+  if (paused && request)
+    return (
+      <div ref={preserveFocus}>
+        <PausedApprovalCard request={request} />
+      </div>
+    );
+  // Seul forCall a vérifié la correspondance entre cet appel et la carte.
+  const warnAboutWorkbook =
+    !approvalId &&
+    scope?.workbookWarning &&
+    (request?.action.toolRef === GRIST_ADD ||
+      request?.action.toolRef === GRIST_UPDATE);
   return (
     <>
-      {/* The card leaves by folding away; what is left behind is the tool's own line. */}
-      <AnimatePresence initial={false}>
+      {/* Seule une vraie réponse garde la carte pendant son repli. Toute
+          autre disparition ou substitution retire ses raccourcis aussitôt. */}
+      <AnimatePresence key={pendingId ?? answer?.id} initial={false}>
         {pending && request ? (
           <motion.section
             aria-label={t(
@@ -242,7 +1082,7 @@ export function InlineApproval({
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             onTransitionEnd={onTransitionEnd}
-            ref={section}
+            ref={isMailOrEvent(request) ? preserveFocus : section}
             style={{ overflow: "hidden" }}
             transition={{
               duration: reduceMotion ? 0 : 0.22,
@@ -261,6 +1101,36 @@ export function InlineApproval({
               />
             ) : null}
             <DecisionCard
+              afterDetails={
+                warnAboutWorkbook ? (
+                  <p
+                    role="note"
+                    id={workbookNoteId}
+                    className="px-4 pb-3 font-medium text-sm"
+                  >
+                    {scope.workbookWarning === "partial"
+                      ? t(
+                          "Un classeur de cette demande n'a été lu qu'en partie. Vérifiez les lignes avant d'autoriser.",
+                          "A spreadsheet in this request was only partially read. Check the rows before approving.",
+                        )
+                      : t(
+                          "Lecture du classeur non vérifiée. Comparez les lignes avec l'original avant d'autoriser.",
+                          "Spreadsheet reading status unknown. Compare the rows with the original before approving.",
+                        )}
+                  </p>
+                ) : toolCallId &&
+                  !approvalId &&
+                  (isMailDraft(request.action.toolRef) ||
+                    request.action.toolRef === SEND_MAIL ||
+                    ((request.action.toolRef === MICROSOFT_EVENT ||
+                      isAgendaEvent(request.action.toolRef)) &&
+                      !inbox.isError) ||
+                    request.action.toolRef === creationDocs) &&
+                  scope?.tools.get(toolCallId) ===
+                    `mcp__${request.action.toolRef.replace("/", "__")}` ? (
+                  <ComparerDiffusion key={request.id} action={request.action} />
+                ) : null
+              }
               answer={
                 answered
                   ? {
@@ -271,29 +1141,57 @@ export function InlineApproval({
               }
               caption={
                 (request.action.policy
-                  ? approvalReasonForPerson(request.action.policy)
+                  ? approvalReasonForPerson(
+                      request.action.policy,
+                      request.action,
+                    )
                   : undefined) ??
                 (handOff
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
                   : undefined)
               }
-              describedBy={bubble ? bubbleId : undefined}
-              error={decision.error?.message ?? null}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              createdAt={request.createdAt}
+              describedBy={
+                [bubble && bubbleId, warnAboutWorkbook && workbookNoteId]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+              error={
+                decision.variables?.id === request.id
+                  ? decision.error?.message
+                  : null
+              }
+              pickFirst={false}
+              onSubmit={(value) => {
+                if (
+                  session !== outboxSession() ||
+                  decisionBlockedOffline(request)
+                )
+                  return;
+                decision.mutate({
+                  id: request.id,
+                  choice: value as ApprovalDecision,
+                });
+              }}
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
               // Escouade (#804) : de même toute carte d'une action d'un ordinateur, même quand elle
-              // offre une réponse permanente (« Vigilance renforcée », une règle « Demander ») : la
+              // offre une réponse permanente (relecture automatique) : la
               // commande, l'adresse, le texte tapé ou le fichier, en entier, comme le serveur les
               // envoie (`cardLimitsOf`, même prédicat `ownApprovalTool`).
               // Escouade (#819) : l'adresse d'un lien suivi aussi, tirée de sa cible.
               {...(!offersStandingRule(request.action) ||
+              isMailDraft(request.action.toolRef) ||
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
                 ? {
                     children: (
                       <ApprovalDetails
+                        mailSender={request.action.mailSender}
+                        suiteDestinationUrl={request.action.suiteDestinationUrl}
+                        approvalId={request.id}
+                        linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}
                         args={request.action.args}
                         target={request.action.target}
@@ -303,13 +1201,34 @@ export function InlineApproval({
                   }
                 : {})}
               options={options}
-              submitting={decision.isPending}
+              submitting={
+                decision.isPending && decision.variables.id === request.id
+              }
               title={title.charAt(0).toUpperCase() + title.slice(1)}
             />
           </motion.section>
         ) : null}
       </AnimatePresence>
-      {pending ? null : fallback}
+      {pending ? null : request?.action.toolRef === SEND_MAIL &&
+        !inbox.isError ? (
+        <MailReview request={request} />
+      ) : request && isMailDraft(request.action.toolRef) && !inbox.isError ? (
+        <DraftReview request={request} />
+      ) : request?.action.toolRef === GRIST_UPDATE ||
+        request?.action.toolRef === GRIST_ADD ? (
+        <GristReview key={request.id} request={request} />
+      ) : typeof fallback === "function" ? (
+        fallback(
+          active && !inbox.isError && request
+            ? confirmationSuite(request, toolResult)
+            : undefined,
+        )
+      ) : (
+        fallback
+      )}
+      {request && !inbox.isError && reviewedEvent(request) ? (
+        <EventReview key={request.id} request={request} />
+      ) : null}
     </>
   );
 }
@@ -321,18 +1240,18 @@ export function InlineApproval({
  */
 export function ConversationApprovals({ threadId }: { threadId: string }) {
   const inbox = useQuery(approvalInboxOptions());
-  const ids = (inbox.data?.requests ?? []).flatMap((request) =>
-    request.status === "pending" &&
-    request.action.threadId === threadId &&
-    request.action.toolCallId
-      ? [request.action.toolCallId]
-      : [],
+  const waiting = (inbox.data?.requests ?? []).filter(
+    ({ status, action }) =>
+      status === "pending" && action.threadId === threadId && action.toolCallId,
   );
-  if (ids.length === 0) return null;
+  if (!waiting.length) return null;
+  // La boîte arrive par date décroissante. Inverser la copie filtrée
+  // pour afficher la plus récente en bas, comme dans le fil.
+  waiting.reverse();
   return (
     <div className="space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
+      {waiting.map(({ id }) => (
+        <InlineApproval key={id} approvalId={id} fallback={null} />
       ))}
     </div>
   );
@@ -342,7 +1261,7 @@ export function ConversationApprovals({ threadId }: { threadId: string }) {
  * The pending approvals for a group of tool calls, for a transcript that draws those calls itself
  * rather than through each tool's renderer: the browser-activity group folds every click and field
  * into one collapsed line, so a card inside a step would never be seen. Drawn beside the group,
- * outside the fold, one card per waiting call; nothing at all when none is waiting.
+ * outside the fold, one card per waiting call. Draft and calendar cards remain visible too.
  */
 export function PendingApprovals({
   toolCallIds,
@@ -350,20 +1269,42 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const inbox = useQuery(approvalInboxOptions());
-  const waiting = new Set(
-    (inbox.data?.requests ?? [])
-      .filter((request) => request.status === "pending")
-      .flatMap((request) =>
-        request.action.toolCallId ? [request.action.toolCallId] : [],
-      ),
-  );
-  const ids = toolCallIds.filter((id) => waiting.has(id));
-  if (ids.length === 0) return null;
-  return (
-    <div className="mt-2 space-y-2">
-      {ids.map((id) => (
-        <InlineApproval key={id} toolCallId={id} fallback={null} />
-      ))}
-    </div>
-  );
+  const scope = useContext(ApprovalScopeContext);
+  const active = useSessionView();
+  const cards = toolCallIds.flatMap((id) => {
+    const request = forCall(inbox.data?.requests ?? [], scope, id);
+    if (!request) return [];
+    if (isMailDraft(request.action.toolRef)) {
+      const pending = request.status === "pending";
+      if (!active || (!pending && inbox.isError)) return [];
+      return [
+        <div key={request.id} data-action-card={id}>
+          {pending ? (
+            <InlineApproval toolCallId={id} fallback={null} />
+          ) : (
+            <DraftReview request={request} />
+          )}
+        </div>,
+      ];
+    }
+    if (
+      (request.action.toolRef === MICROSOFT_EVENT ||
+        isAgendaEvent(request.action.toolRef)) &&
+      (request.status === "pending" ||
+        (!inbox.isError && reviewedEvent(request)))
+    )
+      return [
+        <div key={request.id} data-action-card={id}>
+          {reviewedEvent(request) ? (
+            <EventReview request={request} />
+          ) : (
+            <InlineApproval toolCallId={id} fallback={null} />
+          )}
+        </div>,
+      ];
+    return request.status === "pending"
+      ? [<InlineApproval key={id} toolCallId={id} fallback={null} />]
+      : [];
+  });
+  return cards.length ? <div className="mt-2 space-y-2">{cards}</div> : null;
 }

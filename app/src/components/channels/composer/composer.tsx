@@ -4,7 +4,12 @@ import {
   useAttachments,
 } from "@copilotkit/react-core/v2";
 import {
+  MINUTES_REQUEST_EN,
+  MINUTES_REQUEST_FR,
+} from "@openbot/shared/meeting-minutes";
+import {
   IconArrowUp,
+  IconPencil,
   IconPlayerStopFilled,
   IconPlus,
 } from "@tabler/icons-react";
@@ -21,8 +26,11 @@ import {
   type DragEvent,
   type FormEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,7 +45,9 @@ import {
   mayBeTruncatedForModel,
   mediaTypeOf,
   shouldClaimPaste,
+  transcriptMimeType,
 } from "@/lib/channels/attachments";
+import { followUpFor, forgetFollowUp } from "@/lib/channels/follow-up";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
@@ -57,6 +67,7 @@ import {
 } from "./dictation-controls";
 import { appendDictation } from "./dictation-draft";
 import {
+  AGENT_TRIGGER,
   applyCommandChips,
   type CommandOption,
   type ComposerDraft,
@@ -69,6 +80,8 @@ import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
+import { useDraftGuard } from "./use-draft-guard";
+import { useQuestionDraft } from "./use-question-draft";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
@@ -167,6 +180,8 @@ export type ComposerProps = {
    */
   editorClassName?: string;
   compact?: boolean;
+  /** Accès clavier juste après le champ de saisie du fil. */
+  afterInput?: ReactNode;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
@@ -182,6 +197,8 @@ export type ComposerProps = {
    * structured data instead of something it would have to re-parse out of the text.
    */
   onSubmit?: (draft: ComposerDraft) => void | Promise<void>;
+  /** #1125 : une réponse libre doit garder la question affichée lors de l'envoi. */
+  onAnswer?: ((draft: ComposerDraft) => Promise<void>) | undefined;
   /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
@@ -212,6 +229,8 @@ export type ComposerProps = {
   queueBehindServer?: boolean;
   /** Stop the Bot mid-answer; while pending, the send button becomes a stop button. */
   onStop?: () => void;
+  /** Aide du fil, seulement quand la commande Arrêter est bien à l'écran. */
+  stopHint?: ReactNode;
   /**
    * The conversation cannot take another message at all, which is a property of the conversation
    * rather than of the moment: a channel whose coworker was deleted. This is the only thing that
@@ -224,6 +243,16 @@ export type ComposerProps = {
    * say what is missing. Unlike `disabled`, it does not stop anybody writing.
    */
   onSendHeld?: () => void;
+  /** Une réponse précédente attend un retrait. La saisie reste ouverte. */
+  sendBlocked?: boolean;
+  /** Prévenir les propositions qui ouvriraient un autre sujet, sans leur transmettre le texte. */
+  onDraftChange?: (active: boolean) => void;
+  /** #1126 : l'envoi attend le contexte du fil et peut encore être annulé. */
+  preparingMessage?: boolean;
+  /** #1138 : la réponse peut aussi partir du formulaire, hors du champ. */
+  preparingAnswer?: boolean;
+  /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
+  restoreQuestionnaire?: Ref<(words: string, id: string) => void>;
   /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
@@ -240,18 +269,18 @@ export type ComposerProps = {
    * caret, because that one they asked for.
    */
   autoFocus?: boolean;
-  /**
-   * The channel a picked file is uploaded to, and the one switch for the whole attachment feature.
-   *
-   * WITH NO `channelId` THIS COMPOSER BEHAVES EXACTLY AS IT DID BEFORE ATTACHMENTS EXISTED, which
-   * is what keeps `/channel/new`, the home screen and the onboarding poster working untouched. No
-   * config reaches `useAttachments`, so it installs no paste listener at all; the form takes no
-   * drag handlers, no file input is rendered, and the `+` button goes on saying it has nothing to
-   * offer. That is the right answer rather than a degraded one for a screen with nowhere to put an
-   * upload: the compose screen creates its channel on send, so a file staged there would belong to
-   * a channel that does not exist yet.
-   */
+  /** #1074 : une seule pièce locale avant la création du sujet, sans transfert au choix. */
+  firstFile?: {
+    destination: string;
+    file?: File;
+    change: (file: File | undefined, mention?: string | null) => void;
+  };
+  /** La conversation déjà créée, où les pièces sont déposées dès le choix. */
   channelId?: string;
+  /** Question à laquelle le texte du champ répond. */
+  questionId?: string | undefined;
+  /** Pour la suite du premier message, sans activer les pièces jointes dans un groupe. */
+  groupId?: string;
   /**
    * There is a run on the wire for Stop to reach.
    *
@@ -406,20 +435,31 @@ export function Composer({
   className,
   editorClassName,
   compact = false,
+  afterInput,
   voiceCall,
   modelPicker,
   agents = [],
   commands = NO_COMMANDS,
   onSubmit,
+  onAnswer,
   onQueue,
   onQueueToServer,
   queueBehindServer = false,
   onStop,
+  stopHint,
   disabled = false,
   onSendHeld,
+  sendBlocked = false,
+  onDraftChange,
+  preparingMessage = false,
+  preparingAnswer = false,
+  restoreQuestionnaire,
   pending = false,
   autoFocus = false,
   channelId,
+  questionId,
+  groupId,
+  firstFile,
   stoppable,
   initialValue,
   droppedAttachments,
@@ -427,12 +467,46 @@ export function Composer({
   queuedAttachmentCount = 0,
   routine,
 }: ComposerProps) {
-  const [value, setValue] = useState<Segment[]>(
-    initialValue ? [{ type: "text", text: initialValue }] : [],
+  const topicPath = channelId
+    ? `/channel/${encodeURIComponent(channelId)}`
+    : groupId
+      ? `/group/${encodeURIComponent(groupId)}`
+      : undefined;
+  const { value, setValue, aside } = useQuestionDraft(
+    questionId,
+    () =>
+      followUpFor(topicPath) ??
+      (initialValue ? [{ type: "text", text: initialValue }] : []),
   );
+  useImperativeHandle(
+    restoreQuestionnaire,
+    () => (words, id) => {
+      setValue(
+        (current) =>
+          isSegmentsEmpty(current)
+            ? [text(words)]
+            : mergeAdjacentTextSegments([text(words), text(" "), ...current]),
+        id,
+      );
+    },
+    [setValue],
+  );
+  useLayoutEffect(() => {
+    if (followUpFor(topicPath)) forgetFollowUp();
+  }, [topicPath]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
+  // #1125 : PromptArea garde son historique Annuler/Rétablir même quand
+  // value change. Remonter son cadre à chaque changement de question, en
+  // rendant le focus seulement si la personne écrivait encore dans Message.
+  const resumeEditing = useRef(false);
+  const editorFrame = useCallback((frame: HTMLDivElement) => {
+    if (resumeEditing.current) promptAreaRef.current?.focus();
+    return () => {
+      resumeEditing.current = frame.contains(frame.ownerDocument.activeElement);
+    };
+  }, []);
   /**
    * The composer's outer element, and the reason the hook's own `containerRef` is left on the
    * floor.
@@ -471,6 +545,15 @@ export function Composer({
     },
     disabled || voiceCall?.active === true,
   );
+  // Finir la dictée avec sa question, avant que ses mots n'arrivent sous la suivante.
+  const previousQuestion = useRef(questionId);
+  useLayoutEffect(() => {
+    if (previousQuestion.current === questionId) return;
+    previousQuestion.current = questionId;
+    dictation.session.cancel();
+    dictation.live.session.release();
+    sendDictatedDraft.current = false;
+  }, [questionId, dictation.session, dictation.live.session]);
   /** `autoFocus` has been honoured once, and is not owed again for the life of this composer. */
   const claimedAutoFocus = useRef(false);
   /**
@@ -615,7 +698,7 @@ export function Composer({
    */
   const {
     attachments,
-    enabled: attachmentsEnabled,
+    enabled: uploadsEnabled,
     fileInputRef,
     processFiles,
     handleDragOver,
@@ -624,7 +707,7 @@ export function Composer({
   } = useAttachments({ config: attachmentsConfig });
 
   /**
-   * THERE IS A CHANNEL TO UPLOAD TO **AND** THIS CONVERSATION CAN STILL TAKE A MESSAGE.
+   * #1074 : une destination connue qui peut encore recevoir le message.
    *
    * `disabled` used to gate sending and nothing else, so every one of the three doors — the drop,
    * the paste, and the `+` button with its input — went on accepting files for a channel whose
@@ -635,6 +718,7 @@ export function Composer({
    * Every door reads this rather than `attachmentsEnabled`, and `stageFiles` re-asks it besides:
    * `onImagePaste` is PromptArea's call and not ours, so the choke point has to answer for itself.
    */
+  const attachmentsEnabled = uploadsEnabled || Boolean(firstFile);
   const canAttach = attachmentsEnabled && !disabled;
 
   /**
@@ -692,8 +776,9 @@ export function Composer({
   const discardAttachment = useCallback(
     // Unconditional: the person asked for the chip to be gone, and nothing here is allowed to make
     // that wait on a round trip.
-    (id: string) => removeAttachment(id),
-    [removeAttachment],
+    (id: string) =>
+      firstFile ? firstFile.change(undefined) : removeAttachment(id),
+    [firstFile, removeAttachment],
   );
 
   /**
@@ -821,6 +906,24 @@ export function Composer({
       if (screened.accepted.length === 0) {
         return;
       }
+      if (firstFile) {
+        if (firstFile.file || picked.length > 1) {
+          setRejected((current) => [
+            ...current,
+            ...screened.accepted.map((file) => ({
+              id: newId(),
+              name: file.name,
+              reason: t(
+                "non joint. Vous pouvez joindre un seul fichier au premier message.",
+                "not attached. You can attach one file to the first message.",
+              ),
+            })),
+          ]);
+        } else {
+          firstFile.change(screened.accepted[0], toDraft(value).agentId);
+        }
+        return;
+      }
       // Both bumps happen BEFORE the await, so a second gesture in this same tick screens against
       // a number that already includes these.
       stagedCount.current += screened.accepted.length;
@@ -831,7 +934,7 @@ export function Composer({
         staging.current -= screened.accepted.length;
       }
     },
-    [disabled, processFiles, queuedAttachmentCount],
+    [disabled, firstFile, processFiles, queuedAttachmentCount, value],
   );
 
   /**
@@ -990,9 +1093,8 @@ export function Composer({
    * stay orphaned until the 24-hour sweep. The person sees their raw PNG on a blank page and
    * presses Back.
    *
-   * ALWAYS INSTALLED; ONLY THE ACCEPTANCE IS CONDITIONAL. The states that reach here are the three
-   * the `channelId` docblock names — `/channel/new`, the home screen, the onboarding poster — plus
-   * every channel whose composer is `disabled`.
+   * ALWAYS INSTALLED; ONLY THE ACCEPTANCE IS CONDITIONAL. This includes a new conversation
+   * without a single recipient, home, the onboarding poster and every disabled composer.
    *
    * THE APP-WIDE GUARD NOW EXISTS, AND THIS IS STILL NOT REDUNDANT. `useUnclaimedDropGuard` in
    * `routes/__root.tsx` refuses any drop nobody claimed, which covers the transcript, the sidebar,
@@ -1148,7 +1250,7 @@ export function Composer({
    * card, so both halves must ask the same question of the same field or an attachment lands in
    * both strips or in neither.
    */
-  const files = useMemo(
+  const uploadedFiles = useMemo(
     () =>
       staged
         .filter((attachment) => stagedModality(attachment) !== "image")
@@ -1195,6 +1297,19 @@ export function Composer({
         })),
     [pdfOcr, staged],
   );
+  const files = firstFile?.file
+    ? [
+        {
+          id: "local",
+          name: firstFile.file.name,
+          size: firstFile.file.size,
+          loading: false,
+          mayTruncate:
+            classifyAttachment(firstFile.file.type) === "text" &&
+            mayBeTruncatedForModel(firstFile.file.size),
+        },
+      ]
+    : uploadedFiles;
 
   const isBusy = pending || isSubmitting;
   const triggers = useMemo(
@@ -1202,6 +1317,23 @@ export function Composer({
     [agents, commands],
   );
   const draft = useMemo(() => toDraft(value, staged), [staged, value]);
+  const hasDraft =
+    !!aside || !draft.isEmpty || staged.length > 0 || Boolean(firstFile?.file);
+  // #1106 : le champ du groupe se vide dès Entrée. Tant que le serveur
+  // peut refuser l'envoi, une erreur de relecture ne doit pas démonter
+  // ce champ, seul à pouvoir rendre les mots devant la suite déjà saisie.
+  const retainDraft = hasDraft || (Boolean(groupId) && isSubmitting);
+  useLayoutEffect(() => {
+    onDraftChange?.(retainDraft);
+  }, [retainDraft, onDraftChange]);
+  const preparing = preparingAnswer || (isSubmitting && preparingMessage);
+  const markSent = useDraftGuard(
+    hasDraft || preparing,
+    isSubmitting && !draft.isEmpty && !staged.length && !firstFile?.file
+      ? value
+      : undefined,
+    preparing,
+  );
 
   /**
    * MORE FILES ON THIS STRIP THAN ONE MESSAGE MAY CARRY — a state the screening is supposed to make
@@ -1243,7 +1375,7 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    [commands, dictation.live.session, setValue],
   );
 
   /**
@@ -1269,8 +1401,9 @@ export function Composer({
       // drawn on the button alone would refuse the press and accept the keystroke.
       const submitted = toDraft(segments, staged);
       if (
-        !canSendDraft(submitted) ||
+        (!firstFile?.file && !canSendDraft(submitted)) ||
         overCap(submitted) ||
+        sendBlocked ||
         disabled ||
         dictation.session.getSnapshot().phase !== "idle"
       ) {
@@ -1295,7 +1428,14 @@ export function Composer({
        * borrowing them for a parked message would let the first turn lock out every correction
        * typed while it worked — the exact thing this exists to allow.
        */
-      if (isBusy || (queueBehindServer && onQueueToServer)) {
+      // La file du serveur ne porte pas l'identifiant de la question.
+      // Une réponse libre suit le chemin qui le conserve hors ligne.
+      const answer =
+        !submitted.attachments.length && !submitted.commandIds.length
+          ? onAnswer
+          : undefined;
+      if (answer && isBusy) return;
+      if (!answer && (isBusy || (queueBehindServer && onQueueToServer))) {
         if (onQueueToServer) {
           setValue([]);
           dismissRejections();
@@ -1356,13 +1496,15 @@ export function Composer({
         return;
       }
 
-      if (submitInFlight.current || !onSubmit) {
+      const send = answer ?? onSubmit;
+      if (submitInFlight.current || !send) {
         return;
       }
 
       submitInFlight.current = true;
       setIsSubmitting(true);
       // Clear optimistically; restore if the send fails before becoming a message.
+      markSent();
       setValue([]);
       /*
        * The refusals go with them, and do NOT come back if the send fails. They are about files
@@ -1376,7 +1518,7 @@ export function Composer({
       const riding = submitted.attachments.map((attachment) => attachment.id);
       setSending(riding);
       try {
-        await onSubmit(submitted);
+        await send(submitted);
         // Only once the send has become a message, and only the ones that rode on it —
         // `consumeAttachments()` would also swallow anything attached while the run was in
         // flight, which belongs to the next message and has never been sent.
@@ -1447,14 +1589,19 @@ export function Composer({
       dictation.session,
       dictation.live.session,
       dismissRejections,
+      firstFile,
       isBusy,
+      markSent,
       onQueue,
       onQueueToServer,
       queueBehindServer,
       onSendHeld,
+      sendBlocked,
       onSubmit,
+      onAnswer,
       releaseStagedRows,
       removeAttachment,
+      setValue,
       staged,
     ],
   );
@@ -1506,7 +1653,11 @@ export function Composer({
    * Not the same question as "is anything typed" — an empty composer mid-turn can queue nothing,
    * and the button it wants is Stop.
    */
-  const canQueue = Boolean(onQueue || onQueueToServer) && isBusy && !disabled;
+  const canQueue =
+    Boolean(onQueue || onQueueToServer) &&
+    isBusy &&
+    !disabled &&
+    !(onAnswer && !draft.attachments.length && !draft.commandIds.length);
   /**
    * There is a message here to send or to park.
    *
@@ -1515,10 +1666,12 @@ export function Composer({
    * one yet. Both buttons read it, so Send and Queue can never disagree about whether there is
    * anything to do.
    */
-  const sendable = canSendDraft(draft) && !tooManyStaged;
+  const sendable =
+    (Boolean(firstFile?.file) || canSendDraft(draft)) && !tooManyStaged;
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
   const canSend =
+    !sendBlocked &&
     !disabled &&
     !dictation.busy &&
     !dictation.live.active &&
@@ -1534,6 +1687,7 @@ export function Composer({
       ? t("Écoute…", "Listening…")
       : t("Confiez une tâche ou posez une question", "Ask anything");
   const canSendRecording =
+    !sendBlocked &&
     !disabled &&
     !tooManyStaged &&
     !draft.attachments.some(
@@ -1572,6 +1726,7 @@ export function Composer({
   const primaryAction = canStop ? (
     <Button
       aria-label={t("Arrêter le collègue IA", "Stop the Bot")}
+      title={t("Arrêter le collègue IA", "Stop the Bot")}
       className={actionClassName}
       data-slot="composer-stop"
       data-testid="composer-stop"
@@ -1644,7 +1799,9 @@ export function Composer({
   const dropZone = canAttach
     ? {
         onDragLeave: handleDragLeave,
-        onDragOver: handleDragOver,
+        onDragOver: firstFile
+          ? (event: DragEvent<HTMLDivElement>) => event.preventDefault()
+          : handleDragOver,
         onDrop: handleDrop,
       }
     : {
@@ -1653,8 +1810,7 @@ export function Composer({
       };
 
   /**
-   * Rendered only with a channel behind it: without one there is nothing to upload to, and a file
-   * dialog that leads nowhere is worse than no button.
+   * #1074 : une pièce locale pour un nouveau sujet individuel, ou les pièces de la conversation.
    *
    * `FILE_PICKER_ACCEPT` RATHER THAN `attachmentsConfig?.accept`, WHICH THESE TWO NO LONGER SHARE.
    * The config's `accept` is a GATE the SDK enforces on every file we hand it, and it is a wildcard
@@ -1666,12 +1822,14 @@ export function Composer({
    */
   const filePicker = attachmentsEnabled ? (
     <input
+      key={firstFile?.destination}
       accept={FILE_PICKER_ACCEPT}
       className="sr-only"
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}
-      multiple
+      multiple={!firstFile}
+      aria-label={t("Fichier à joindre", "File to attach")}
       onChange={handlePickedFiles}
       ref={fileInputRef}
       type="file"
@@ -1697,6 +1855,42 @@ export function Composer({
     </p>
   ) : null;
 
+  // #1198 : avant le premier envoi, le poste indique le format. Dans un
+  // fil existant, seul le type reconnu par le serveur fait foi.
+  const source = staged.length === 1 ? staged[0]?.source : undefined;
+  const transcript = firstFile?.file
+    ? transcriptMimeType(firstFile.file.type, firstFile.file.name)
+    : source?.type === "url" && transcriptMimeType(source.mimeType ?? "", "");
+  const meetingSuggestion =
+    transcript &&
+    canSend &&
+    !isBusy &&
+    !questionId &&
+    value.every((part) =>
+      part.type === "text" ? !part.text.trim() : part.trigger === AGENT_TRIGGER,
+    ) ? (
+      <Button
+        className="mb-2 h-auto max-w-full self-start whitespace-normal py-1.5"
+        size="sm"
+        type="button"
+        variant="outline"
+        title={t(
+          "Insérer une demande modifiable sans l'envoyer",
+          "Insert an editable request without sending it",
+        )}
+        onClick={() => {
+          const editor = promptAreaRef.current;
+          if (!editor) return;
+          const request = t(MINUTES_REQUEST_FR, MINUTES_REQUEST_EN);
+          editor.focus();
+          editor.appendText(draft.agentId ? ` ${request}` : request);
+        }}
+      >
+        <IconPencil aria-hidden="true" />
+        {t("Préparer le compte rendu", "Draft meeting minutes")}
+      </Button>
+    ) : null;
+
   if (compact) {
     return (
       /*
@@ -1713,7 +1907,9 @@ export function Composer({
        */
       <div className="flex flex-col" ref={containerRef} {...dropZone}>
         <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
+        {aside}
         {tooManyStagedNotice}
+        {canStop && !dictation.busy && stopHint}
         <LiveDictationNotice dictation={dictation} />
         <form
           aria-busy={isBusy}
@@ -1739,12 +1935,18 @@ export function Composer({
               images={images}
               onRemove={discardAttachment}
             />
+            {meetingSuggestion}
             {/*
              * TWO ROWS: the message box across the full width, then the controls under it. Attach
              * and the model on the left, the microphone and send on the right, so the controls
              * keep their place however long the message grows.
              */}
-            <div className="min-w-0" data-slot="composer-input">
+            <div
+              className="min-w-0"
+              data-slot="composer-input"
+              key={questionId}
+              ref={editorFrame}
+            >
               <PromptArea
                 aria-label={t("Message", "Message")}
                 className={cn(
@@ -1763,6 +1965,7 @@ export function Composer({
                 value={value}
               />
             </div>
+            {afterInput}
             <div className="mt-2 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
@@ -1821,6 +2024,7 @@ export function Composer({
       {...dropZone}
     >
       <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
+      {aside}
       {tooManyStagedNotice}
       {/*
        * THE NOTICE TAKES ITS OWN ROOM, AND THE BOX STAYS WHERE IT IS. This composer is the one Home
@@ -1850,7 +2054,8 @@ export function Composer({
               images={images}
               onRemove={discardAttachment}
             />
-            <div data-slot="composer-input">
+            {meetingSuggestion}
+            <div data-slot="composer-input" key={questionId} ref={editorFrame}>
               <PromptArea
                 aria-label={t("Message", "Message")}
                 autoGrow

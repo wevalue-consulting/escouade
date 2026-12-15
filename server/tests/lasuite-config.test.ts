@@ -550,7 +550,7 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
   const refusal = (args: Record<string, unknown>) =>
     notShownWholeRefusal(entry, "create_document", args);
 
-  test("la carte montre tel quel un texte de 2 000 caractères, pas un de 2 001", () => {
+  test("l’aperçu ordinaire reste limité à 2 000 caractères", () => {
     expect(shownWhole({ content: "x".repeat(APPROVAL_PREVIEW_CHARS) })).toBe(
       true,
     );
@@ -571,6 +571,18 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     ).toBeNull();
   });
 
+  test("#1439 : refusée, la phrase reste mot pour mot celle que le collègue IA lisait", () => {
+    expect(
+      refusal({
+        title: "Long",
+        content: "token: sk-0123456789abcdef0123456789abcdef",
+        parentId: PARENT,
+      }),
+    ).toBe(
+      "Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most 65536 UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.",
+    );
+  });
+
   test("sous un parent, ce que la carte montre en entier passe", () => {
     expect(
       refusal({
@@ -581,10 +593,46 @@ describe("sous un parent, la création tient en entier sur la carte, ou elle est
     ).toBeNull();
   });
 
-  test("sous un parent, un texte coupé, masqué ou noyé dans les champs est refusé", () => {
+  test("#1284 · seul le contenu Docs sous parent dépasse l’aperçu, dans la limite d’inspection", () => {
+    const long = {
+      title: "Relevé",
+      parentId: PARENT,
+      content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+    };
+    expect(refusal(long)).toBeNull();
+    expect(refusal({ ...long, content: "📅".repeat(32_768) })).toBeNull();
+    for (const change of [
+      { content: "é".repeat(65_537) },
+      { content: `${long.content}\uD800` },
+      { content: `${long.content}\u{E0041}\u{E007F}` },
+      { content: `${long.content}\u202EFin` },
+      { content: `${long.content}\u0000` },
+      { title: "Relevé\u202E" },
+      { parentTitle: "Comité\u{E0041}" },
+      { parentAccess: "Visible\u0000" },
+      { content: `${long.content} token: exemple` },
+      { title: long.content },
+      { parentId: "autre" },
+      { parentTitle: long.content },
+      { parentAccess: "token: exemple" },
+      { autre: "inattendu" },
+      { content: [long.content] },
+    ]) {
+      const reason = refusal({ ...long, ...change });
+      expect(reason).toContain("Refused before asking the person");
+      expect(reason).toContain("hidden characters");
+      expect(reason).not.toContain("leave parentId out");
+    }
+    expect(
+      notShownWholeRefusal(catalogueEntry("lasuite-drive"), "upload_file", {
+        ...long,
+        folderId: PARENT,
+      }),
+    ).not.toBeNull();
+  });
+
+  test("sous un parent, un texte masqué ou noyé dans les champs est refusé", () => {
     for (const args of [
-      // Coupé : un caractère de trop.
-      { title: "Long", content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1) },
       // Masqué : la carte montrerait « token: [private value] », un lien ou un secret partirait.
       {
         title: "Accès",

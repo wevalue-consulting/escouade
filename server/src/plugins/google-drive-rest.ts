@@ -1,11 +1,27 @@
+import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import { cutAtCodeUnits } from "../channels/text";
+import {
+  type ContenuSource,
+  type SourceLue,
+  sourceLue,
+} from "../documents/copie-modifiee";
+import {
+  type DroitsSource,
+  droitsGoogleDrive,
+  droitsIllisibles,
+} from "../documents/droits-source";
 import {
   officeToolResult,
   officeWithoutReader,
+  readBytesAtMost,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import { surUneLigne } from "../documents/pdf-text";
@@ -156,12 +172,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille.",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille, les présentations PowerPoint et OpenDocument diapositive par diapositive avec leurs notes. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
     inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "string", description: "Identifiant du fichier." },
         startLine: START_LINE_SCHEMA,
+        ...SHEET_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -686,6 +703,12 @@ async function appeler(
     const startLine = copier ? 1 : startLineOf(args.startLine);
     if (startLine === null)
       return failure(`startLine doit être un entier de 1 à ${MAX_START_LINE}.`);
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked = copier
+      ? ({ ok: true, start: undefined } as const)
+      : sheetStartArgument(args);
+    if (!asked.ok) return failure(asked.message);
 
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
@@ -794,6 +817,14 @@ async function appeler(
     const office =
       !exportAs && claimsToBeOffice(file.mimeType, file.name ?? "");
     const shownName = markdownText(sansAdresse(oneLine(file.name)) || fileId);
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur Excel ou
+    // OpenDocument est refusé avant le téléchargement. Un Google Sheets s'exporte en texte : ses
+    // feuilles n'ont pas de rang à donner.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))
+    )
+      return sheetStartRefusal(shownName);
     if (
       !exportAs &&
       !office &&
@@ -843,6 +874,7 @@ async function appeler(
         name: shownName,
         reader: connection.actorId ?? "",
         source: "Google Drive",
+        start: asked.start,
       });
     }
 
@@ -885,4 +917,102 @@ async function appeler(
   return failure(
     `${toolName} is not a tool this connector implements. The stored tool list is out of date; refresh it on the ${appsPage()} page.`,
   );
+}
+
+/**
+ * Escouade (#1381, #1400) : un fichier de Google Drive lu pour une copie modifiée, ses droits et son
+ * contenu ensemble (`documents/copie-modifiee.ts`). D'abord ses seules métadonnées utiles, avec le
+ * jeton de la personne : `capabilities(canModifyContent)` et `contentRestrictions(readOnly)`, que
+ * Drive calcule pour elle (`documents/droits-source.ts`). Un raccourci se suit une fois, comme pour
+ * `read_file` : ce sont les droits sur sa cible qui comptent, et c'est le contenu de cette même cible,
+ * nommée par la même réponse, qui est téléchargé (`alt=media`), jusqu'à la limite d'un document.
+ * Aucune redirection n'est suivie. Un refus ou une réponse illisible donnent un doute, jamais un droit
+ * de modifier ; un document natif de Google (Docs, Sheets…) n'a pas d'original à copier. Rien n'est
+ * écrit chez Google. Le traitement par lot (#1059) l'appellera ; rien ne l'appelle encore.
+ */
+export async function lireSourceGoogleDrive(
+  connection: Connection,
+  fileId: string,
+): Promise<SourceLue> {
+  const nonLu = (droits: DroitsSource) =>
+    sourceLue({
+      service: "google-drive",
+      fichier: fileId,
+      droits,
+      contenu: { ok: false, refus: "failed" },
+    });
+  const fields =
+    "id,mimeType,shortcutDetails(targetId),capabilities(canModifyContent),contentRestrictions(readOnly)";
+  const lire = async (id: string): Promise<Record<string, unknown> | null> => {
+    const read = await request(
+      connection,
+      `/files/${encodeURIComponent(id)}`,
+      { ...SHARED_DRIVES, fields },
+      "manual",
+    );
+    if (!read.ok) return null;
+    try {
+      const body = (await read.response.json()) as unknown;
+      return typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  if (fileId.trim() === "") return nonLu(droitsIllisibles("google-drive"));
+  let file = await lire(fileId);
+  if (file === null) return nonLu(droitsIllisibles("google-drive"));
+  let readId = fileId;
+  if (file.mimeType === SHORTCUT_MIME) {
+    const shortcut = file.shortcutDetails as { targetId?: unknown } | undefined;
+    const targetId =
+      typeof shortcut?.targetId === "string" ? shortcut.targetId.trim() : "";
+    if (!targetId) return nonLu(droitsGoogleDrive(null));
+    file = await lire(targetId);
+    if (file === null) return nonLu(droitsIllisibles("google-drive"));
+    // Un raccourci vers un raccourci n'est pas suivi : ce n'est pas un document.
+    if (file.mimeType === SHORTCUT_MIME) return nonLu(droitsGoogleDrive(null));
+    readId = targetId;
+  }
+  const droits = droitsGoogleDrive(file);
+  // Un document natif s'exporte dans un autre format : il n'a pas d'original à copier.
+  if (
+    typeof file.mimeType === "string" &&
+    file.mimeType.startsWith("application/vnd.google-apps.")
+  )
+    return sourceLue({
+      service: "google-drive",
+      fichier: readId,
+      droits,
+      contenu: { ok: false, refus: "not-office" },
+    });
+  return sourceLue({
+    service: "google-drive",
+    fichier: readId,
+    droits,
+    contenu: await contenuPourCopie(connection, readId),
+  });
+}
+
+/** Le contenu d'un fichier de Google Drive, celui dont les droits viennent d'être lus (#1400). */
+async function contenuPourCopie(
+  connection: Connection,
+  readId: string,
+): Promise<ContenuSource> {
+  const content = await request(
+    connection,
+    `/files/${encodeURIComponent(readId)}`,
+    { ...SHARED_DRIVES, alt: "media" },
+    "manual",
+  );
+  if (!content.ok) return { ok: false, refus: "failed" };
+  try {
+    const octets = await readBytesAtMost(content.response, MAX_OFFICE_BYTES);
+    return octets === null
+      ? { ok: false, refus: "too-large" }
+      : { ok: true, octets };
+  } catch {
+    return { ok: false, refus: "failed" };
+  }
 }

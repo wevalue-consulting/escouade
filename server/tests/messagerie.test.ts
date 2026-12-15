@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { ImapFlow } from "imapflow";
 import {
   CATALOGUE,
   catalogueEntry,
@@ -19,6 +20,7 @@ import {
   readBeforeApproval,
   refusalBeforeApproval,
 } from "../src/plugins/messagerie";
+import * as coffre from "../src/plugins/messagerie-coffre";
 import {
   accesLuSurEntree,
   accesRefuse,
@@ -67,6 +69,7 @@ describe("fermée par défaut", () => {
       imap: { host: "imap.ministere.example", port: 993, chiffrement: "tls" },
       smtp: { host: "smtp.ministere.example", port: 465, chiffrement: "tls" },
       domaines: ["ministere.example", "agence.example"],
+      copieEnvoyes: true,
     });
   });
 
@@ -392,6 +395,56 @@ describe("les dossiers où move_mail ne dépose rien", () => {
   });
 });
 
+test("#1309 · un APPEND sans confirmation se distingue d'un succès sans UID", async () => {
+  const adresse = "alice@ministere.example";
+  const acces = spyOn(coffre, "accesMessagerieDe").mockResolvedValue({
+    identifiant: adresse,
+    motDePasse: "fictif",
+    adresse,
+  });
+  const client = ImapFlow.prototype;
+  const connexion = spyOn(client, "connect").mockResolvedValue(undefined);
+  const fermeture = spyOn(client, "logout").mockResolvedValue(undefined);
+  const liste = spyOn(client, "list").mockResolvedValue([
+    {
+      name: "Drafts",
+      path: "Drafts",
+      pathAsListed: "Drafts",
+      delimiter: "/",
+      parent: [],
+      parentPath: "",
+      flags: new Set(["\\Drafts"]),
+      listed: true,
+      subscribed: true,
+    },
+  ]);
+  const ajout = spyOn(client, "append").mockResolvedValue(false);
+  const creer = () =>
+    callTool(
+      { url: "builtin://messagerie", actorId: "alice" },
+      "create_draft",
+      { to: ["bob@ministere.example"], subject: "Séance", body: "Bonjour." },
+      POSEE,
+    );
+  try {
+    const incertain = await creer();
+    expect(ajout).toHaveBeenCalledTimes(1);
+    expect(incertain.isError).toBe(true);
+    expect(incertain.text).toContain("Vérifiez votre boîte");
+    expect(incertain.identifiers).toBeUndefined();
+
+    ajout.mockResolvedValue({ destination: "Drafts" });
+    const enregistre = await creer();
+    expect(ajout).toHaveBeenCalledTimes(2);
+    expect(enregistre.isError).toBe(false);
+    expect(enregistre.identifiers?.folder).toBe("Drafts");
+    expect(enregistre.identifiers).not.toHaveProperty("uid");
+  } finally {
+    for (const espion of [ajout, liste, fermeture, connexion, acces])
+      espion.mockRestore();
+  }
+});
+
 describe("le dossier où create_draft écrit (#310, #335)", () => {
   const dossier = (path: string, attributs: string[] = []) => ({
     path,
@@ -489,6 +542,22 @@ describe("les outils", () => {
     }
   });
 
+  test("seule la recherche filtre par expéditeur, avec ou sans texte (#1050)", async () => {
+    for (const outil of await listTools()) {
+      const proprietes = outil.inputSchema.properties as Record<
+        string,
+        unknown
+      >;
+      if (outil.name !== "search_mail") {
+        expect(proprietes).not.toHaveProperty("sender");
+        continue;
+      }
+      expect(outil.inputSchema.required ?? []).toEqual([]);
+      for (const cle of ["query", "sender", "to", "cc", "since", "before"])
+        expect(proprietes[cle]).toMatchObject({ type: "string" });
+    }
+  });
+
   test("le nom d'une pièce jointe, choisi par l'expéditeur : une ligne, sans rien d'invisible, bornée (#295, #310)", () => {
     // Les fins de ligne deviennent une espace : le nom ne peut pas écrire une ligne de plus dans le
     // résultat ni dans le registre. Un caractère nul devient U+FFFD, comme dans tout texte que
@@ -520,12 +589,12 @@ describe("les outils", () => {
     expect(nomDePiece(" \u200B ")).toBe("(no name)");
   });
 
-  test("le seul catalogue à porter cette sorte d'accès", () => {
+  test("les seuls catalogues à porter cette sorte d'accès : la messagerie et l'agenda (#1051)", () => {
     expect(
       CATALOGUE.filter((entry) => entry.auth.kind === "person-vault").map(
         (entry) => entry.key,
       ),
-    ).toEqual(["messagerie"]);
+    ).toEqual(["messagerie", "agenda"]);
   });
 
   test("un appel attribué à personne est refusé avant le coffre", async () => {

@@ -7,6 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { reservePort } from "../../tests/support/reserved-port";
 import {
   type ConnectionLoss,
   connectThroughDesktop,
@@ -17,6 +18,7 @@ import {
   installConnection,
   trustedConnectRule,
 } from "../src/background/connection";
+import * as openbotClient from "../src/shared/openbot-client";
 import type { RecorderPolicy } from "../src/shared/policy";
 import {
   installIdFor,
@@ -24,8 +26,8 @@ import {
   readSession,
   writeLocal,
 } from "../src/shared/storage";
-import { reservePort } from "../../tests/support/reserved-port";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
+import { rejection } from "./support/rejection";
 
 type Exchange = { code: string; label: string; installId: string };
 const user = { id: "u1", name: "Ada", email: "ada@example.test" };
@@ -1247,18 +1249,35 @@ async function connected(token = "obr_fixture") {
   });
 }
 
+function nextLocalChange(key: "lastKeepAliveAt" | "notice"): Promise<void> {
+  return new Promise((resolve) => {
+    const onChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+    ) => {
+      if (!(key in changes)) return;
+      chrome.storage.local.onChanged.removeListener(onChanged);
+      resolve();
+    };
+    chrome.storage.local.onChanged.addListener(onChanged);
+  });
+}
+
 test("the keep-alive uses the organization session twice a day and forgets only a signed-out connection", async () => {
   await connected();
   await writeLocal("lastKeepAliveAt", clock);
   installConnection();
-  await settle();
+  // Let the fake Chrome APIs and queued connection work finish their microtasks.
+  const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await nextTurn();
   expect(fake.alarms.created.get("recorder-session-keepalive")).toEqual({
     periodInMinutes: 720,
   });
   expect(hits.filter((hit) => hit.includes("/me"))).toEqual([]);
 
+  clock += 1000;
+  const refreshed = nextLocalChange("lastKeepAliveAt");
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await refreshed;
   expect(hits.filter((hit) => hit.includes("/me"))).toEqual([
     "GET /api/recorder/me Bearer obr_fixture",
   ]);
@@ -1269,9 +1288,26 @@ test("the keep-alive uses the organization session twice a day and forgets only 
     status: 503,
     body: { error: "Try again.", code: "RECORDER_AUTHORITY_UNAVAILABLE" },
   };
-  fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  // A transient error leaves no storage event. Observe the actual request's
+  // rejection after keepAlive has attached its handler, before changing meAnswer.
+  const request = spyOn(openbotClient, "openbotJson");
+  try {
+    const me = holdAnswer("/api/recorder/me");
+    fake.alarms.fire("recorder-session-keepalive");
+    await me.arrived;
+    me.release();
+    const result = request.mock.results[0];
+    if (result.type !== "return") throw new Error("Missing keep-alive request");
+    expect(await rejection(result.value)).toMatchObject({
+      status: 503,
+      body: { code: "RECORDER_AUTHORITY_UNAVAILABLE" },
+    });
+  } finally {
+    request.mockRestore();
+  }
+  await nextTurn();
   expect(await currentConnection()).not.toBeNull();
+  expect(await readLocal("notice")).toBeUndefined();
   expect(await readLocal("lastKeepAliveAt")).toBe(clock - 1000);
 
   meAnswer = {
@@ -1282,8 +1318,9 @@ test("the keep-alive uses the organization session twice a day and forgets only 
       reason: "organization",
     },
   };
+  const notified = nextLocalChange("notice");
   fake.alarms.fire("recorder-session-keepalive");
-  await settle();
+  await notified;
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toMatchObject({
     kind: "signed-out",

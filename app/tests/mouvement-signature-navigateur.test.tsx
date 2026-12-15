@@ -426,6 +426,54 @@ const LONG = 20_000;
 
 describe.skipIf(!asked)("le mouvement « Signature » dans Chromium", () => {
   test(
+    "un brouillon reste sur la bonne page après annulation de Précédent et Suivant (#1098)",
+    async () => {
+      const page = await load("/", true);
+      try {
+        await page.getByText("Bots 12").first().waitFor();
+        await page.evaluate(() => window.aller("/brouillon"));
+        await page.evaluate(() => window.aller("/conversation"));
+        await page.getByText("Signups rose").first().waitFor();
+        await page.goBack();
+        const field = page.getByRole("textbox", { name: "Draft" });
+        await field.fill("Atlas");
+        const dialogs: string[] = [];
+        page.on("dialog", async (dialog) => {
+          dialogs.push(dialog.type());
+          await dialog.dismiss();
+        });
+        for (const delta of [-1, 1]) {
+          // Le retour au brouillon doit être une vraie traversée de l'historique.
+          await page.evaluate(
+            (n) =>
+              new Promise<void>((done) => {
+                const restored = () => {
+                  if (location.pathname !== "/brouillon") return;
+                  window.removeEventListener("popstate", restored);
+                  done();
+                };
+                window.addEventListener("popstate", restored);
+                history.go(n);
+              }),
+            delta,
+          );
+          expect(new URL(page.url()).pathname).toBe("/brouillon");
+          expect(await field.inputValue()).toBe("Atlas");
+        }
+        expect(dialogs).toEqual(["confirm", "confirm"]);
+        await field.fill("");
+        await page.goForward();
+        await page.getByText("Signups rose").first().waitFor();
+        expect(new URL(page.url()).pathname).toBe("/conversation");
+        expect(dialogs).toHaveLength(2);
+      } finally {
+        await page.close();
+      }
+    },
+    LONG,
+  );
+
+  test(
     "un passage d'écran : un fondu croisé de l'écran entier en 170 ms, sans groupe à part",
     async () => {
       const page = await load("/", false);

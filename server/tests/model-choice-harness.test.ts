@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
 import { HttpAgent, type RunAgentInput } from "@ag-ui/client";
 import { of } from "rxjs";
 import { buildAgents, type RuntimeModel } from "../src/copilot";
@@ -77,6 +84,7 @@ function planHarness() {
 }
 
 async function planBot(saved: { model?: string; effort?: string } | null) {
+  const modelsDev = await Bun.file(MODELS_DEV).json();
   const harness = planHarness();
   const model: RuntimeModel = {
     provider: "openai",
@@ -88,7 +96,6 @@ async function planBot(saved: { model?: string; effort?: string } | null) {
       token: "managed-token",
     },
   };
-  const modelsDev = await Bun.file(MODELS_DEV).json();
   const catalogue = createModelCatalogue({
     model,
     apiKey: async () => null,
@@ -98,6 +105,9 @@ async function planBot(saved: { model?: string; effort?: string } | null) {
         ? Promise.resolve(Response.json(modelsDev))
         : fetch(url, init)) as typeof fetch,
   });
+  // Escouade (#1332) : the plan's harness closes when the test ends, even if building or running
+  // the Bot failed. The catalogue is never started, so it never reads this address again.
+  onTestFinished(() => harness.server.stop(true));
   const agents = await buildAgents(
     [
       {
@@ -134,20 +144,16 @@ async function planBot(saved: { model?: string; effort?: string } | null) {
 
 test("a built-in Bot on a ChatGPT plan tells the plan's harness a model the plan offers, never the configured gpt-5.5", async () => {
   const { agent, harness } = await planBot(null);
-  try {
-    await agent.runAgent();
-    expect(harness.runs).toHaveLength(1);
-    expect(harness.runs[0]?.forwardedProps).toMatchObject({
-      openbotModelOnly: true,
-      openbotModel: { model: "gpt-6.1-terra" },
-    });
-    expect(JSON.stringify(harness.runs[0]?.forwardedProps)).not.toContain(
-      "gpt-5.5",
-    );
-    expect(agent.messages.at(-1)).toMatchObject({ content: "Hi." });
-  } finally {
-    harness.server.stop(true);
-  }
+  await agent.runAgent();
+  expect(harness.runs).toHaveLength(1);
+  expect(harness.runs[0]?.forwardedProps).toMatchObject({
+    openbotModelOnly: true,
+    openbotModel: { model: "gpt-6.1-terra" },
+  });
+  expect(JSON.stringify(harness.runs[0]?.forwardedProps)).not.toContain(
+    "gpt-5.5",
+  );
+  expect(agent.messages.at(-1)).toMatchObject({ content: "Hi." });
 });
 
 test("a person's model and effort on a plan reach its harness", async () => {
@@ -155,14 +161,10 @@ test("a person's model and effort on a plan reach its harness", async () => {
     model: "gpt-6-luna",
     effort: "high",
   });
-  try {
-    await agent.runAgent();
-    expect(harness.runs[0]?.forwardedProps).toMatchObject({
-      openbotModel: { model: "gpt-6-luna", reasoningEffort: "high" },
-    });
-  } finally {
-    harness.server.stop(true);
-  }
+  await agent.runAgent();
+  expect(harness.runs[0]?.forwardedProps).toMatchObject({
+    openbotModel: { model: "gpt-6-luna", reasoningEffort: "high" },
+  });
 });
 
 const PICKED = "http://agent-harness.test:4206";

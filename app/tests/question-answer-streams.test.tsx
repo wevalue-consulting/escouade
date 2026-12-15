@@ -10,12 +10,32 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  type InfiniteData,
+  MutationObserver,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  forgetOfflineOutbox,
+  giveBackFailedSend,
+  outboxSession,
+} from "@/components/channels/composer/offline-outbox";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
+import { approvalsKey } from "@/lib/approvals";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { authKeys, currentUserQueryOptions } from "@/lib/auth/queries";
+import { watchSession } from "@/lib/auth/session-watch";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import {
   type AgentChannel,
@@ -89,12 +109,38 @@ let nextRunAsks = false;
 let answers: unknown[] = [];
 let runs: RunAgentInput[] = [];
 let stopRequests: string[] = [];
-let finishRun: (() => void) | null = null;
+let finishRun: ((failure?: boolean) => void) | null = null;
+let appendReply: ((delta: string) => void) | undefined;
+let activity: string[] = [];
 /**
  * Escouade (#435) : the server carries the answer on itself, as it does for a question a routine or
  * a goal asked, whatever the screen says about the conversation.
  */
 let serverCarriesOn = false;
+let signOutResponse: (() => Promise<Response>) | undefined;
+let answerResponse: Promise<Response> | undefined;
+let questionnaire = false;
+let replaced = false;
+function replaceQuestion() {
+  replaced = true;
+  queryClient.setQueryData(approvalsKey, {
+    requests: [],
+    questions: [replacement()],
+  });
+}
+function replacement() {
+  return {
+    id: "q-2",
+    channelId: channel.id,
+    threadId: channel.threadId,
+    botId: BOT,
+    question: "Prénom ?",
+    parts: questionnaire
+      ? [{ header: "Prénom", question: "Quel prénom ?" }]
+      : undefined,
+    createdAt: "2026-12-10T00:00:00Z",
+  };
+}
 
 function frames(events: unknown[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
@@ -177,18 +223,27 @@ function run(input: RunAgentInput): Response {
     start(controller) {
       const encoder = new TextEncoder();
       controller.enqueue(encoder.encode(frames(opening)));
-      finishRun = () => {
+      appendReply = (delta) => {
+        controller.enqueue(
+          encoder.encode(
+            frames([{ type: "TEXT_MESSAGE_CONTENT", messageId, delta }]),
+          ),
+        );
+      };
+      finishRun = (failure = false) => {
         finishRun = null;
         controller.enqueue(
           encoder.encode(
             frames([
               { type: "TEXT_MESSAGE_END", messageId },
-              {
-                type: "RUN_FINISHED",
-                threadId: input.threadId,
-                runId: input.runId,
-                outcome: { type: "cancelled" },
-              },
+              failure
+                ? { type: "RUN_ERROR", message: "Échec du tour précédent" }
+                : {
+                    type: "RUN_FINISHED",
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    outcome: { type: "cancelled" },
+                  },
             ]),
           ),
         );
@@ -216,6 +271,17 @@ beforeAll(() => {
       );
       const request = () =>
         input instanceof Request ? input : new Request(url, init);
+      if (url.pathname === "/api/me")
+        return NativeResponse.json({
+          user: { id: "bob", email: "bob@example.test" },
+        });
+      if (url.pathname === `/api/channels/${channel.id}/activity`) {
+        const body = (await request().json()) as { text: string };
+        activity.push(body.text);
+        return new NativeResponse(null, { status: 204 });
+      }
+      if (url.pathname === "/api/auth/sign-out" && signOutResponse)
+        return signOutResponse();
       if (url.pathname === "/api/agents")
         return NativeResponse.json({ agents: [] });
       if (url.pathname === `/api/plugins/for/${BOT}`)
@@ -253,27 +319,37 @@ beforeAll(() => {
           requests: [],
           rules: [],
           teamRules: [],
-          questions: open
-            ? [
-                {
-                  id: "q-1",
-                  botId: BOT,
-                  conversationBotId: BOT,
-                  threadId: channel.threadId,
-                  channelId: channel.id,
-                  question: QUESTION,
-                  createdAt: "2026-11-06T00:00:00.000Z",
-                },
-              ]
-            : [],
+          questions: replaced
+            ? [replacement()]
+            : open
+              ? [
+                  {
+                    id: "q-1",
+                    botId: BOT,
+                    conversationBotId: BOT,
+                    threadId: channel.threadId,
+                    channelId: channel.id,
+                    question: QUESTION,
+                    parts: questionnaire
+                      ? [{ header: "Ville", question: "Ville ?" }]
+                      : undefined,
+                    createdAt: "2026-11-06T00:00:00.000Z",
+                  },
+                ]
+              : [],
         });
       /*
        * As the server answers it: a question the person's own turn asked, answered in its
        * conversation, is closed and left to that conversation to run. Anything else is queued.
        */
+      if (url.pathname === "/api/approvals/questions/q-2/respond") {
+        answers.push(await request().json());
+        return NativeResponse.json({ error: "Refus" }, { status: 409 });
+      }
       if (url.pathname === "/api/approvals/questions/q-1/respond") {
         const body = (await request().json()) as { inConversation?: boolean };
         answers.push(body);
+        if (answerResponse) return answerResponse;
         open = false;
         return NativeResponse.json(
           body.inConversation === true && !serverCarriesOn
@@ -327,6 +403,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetOfflineOutbox();
   queryClient.clear();
   open = true;
   history = ASKED;
@@ -335,7 +412,14 @@ afterEach(() => {
   runs = [];
   stopRequests = [];
   finishRun = null;
+  appendReply = undefined;
+  activity = [];
   serverCarriesOn = false;
+  signOutResponse = undefined;
+  answerResponse = undefined;
+  questionnaire = false;
+  replaced = false;
+  onlineManager.setOnline(true);
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -347,6 +431,7 @@ let turns: ConversationTurn[] = [];
 
 function conversation() {
   turns = [];
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
     pages: [
       {
@@ -451,7 +536,7 @@ test("an answer given the moment the Bot asks closes the question, even when its
   await view.findByRole("img", { name: "1 thing needs you" });
 
   // Straight away.
-  await user.type(box, "Chicago");
+  await user.type(view.getByRole("textbox", { name: "Message" }), "Chicago");
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)?.id).toBe("person-response:q-1");
@@ -525,4 +610,582 @@ test("an answer the server carries on is read until the Bot says where it stands
   expect(view.getByText("Chicago")).toBeTruthy();
   expect(runs).toHaveLength(0);
   expect(turns.at(-1)?.working).toBe(false);
+});
+
+test("une réponse libre non envoyée dans le fil devient inaccessible à la déconnexion", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "Paris",
+  );
+  const send = view.getByRole("button", { name: "Send message" });
+  signOutResponse = async () => NativeResponse.json({});
+  await act(async () => {
+    await new MutationObserver(
+      queryClient,
+      signOutMutationOptions(queryClient),
+    ).mutate();
+  });
+  expect(view.queryByRole("textbox")).toBeNull();
+  expect(view.queryByRole("button", { name: "Dismiss question" })).toBeNull();
+  await user.click(send);
+  expect(answers).toEqual([]);
+  expect(runs).toEqual([]);
+});
+
+// #1101 : l'application est encore affichée quand la déconnexion locale se termine.
+test.each([
+  [true, true],
+  [false, true],
+  [true, false],
+])(
+  "réponse individuelle en pause pendant la déconnexion (questionnaire : %s, réussite : %s)",
+  async (parts, accepted) => {
+    questionnaire = parts;
+    serverCarriesOn = true;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByText("Find weekend plans");
+    await user.type(
+      await view.findByRole("textbox", { name: parts ? /Ville/ : "Message" }),
+      "Testville",
+    );
+    const closing = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    signOutResponse = () => {
+      started.resolve();
+      return closing.promise;
+    };
+    let departed = false;
+    const ending = new MutationObserver(
+      queryClient,
+      signOutMutationOptions(
+        queryClient,
+        () => {
+          departed = true;
+        },
+        250,
+      ),
+    ).mutate();
+    await started.promise;
+    act(() => onlineManager.setOnline(false));
+    await user.click(
+      view.getByRole("button", {
+        name: parts ? "Send answer" : "Send message",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .some(
+            (m) =>
+              m.state.isPaused &&
+              (m.state.variables as { response?: string })?.response?.includes(
+                "Testville",
+              ),
+          ),
+      ).toBe(true),
+    );
+    if (accepted) {
+      closing.resolve(NativeResponse.json({ url: "https://sso.test/end" }));
+      await waitFor(() => expect(departed).toBe(true));
+    } else {
+      closing.resolve(NativeResponse.json({}, { status: 503 }));
+      await expect(ending).rejects.toThrow();
+    }
+    if (parts) view.unmount();
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+      if (accepted) await ending;
+    });
+    expect(answers).toEqual(
+      accepted ? [] : [{ response: "Ville: Testville", inConversation: true }],
+    );
+    expect(runs).toEqual([]);
+  },
+);
+
+test.each([true, false])(
+  "une réponse déjà envoyée revient après déconnexion (suite dans le fil : %s)",
+  async (continueHere) => {
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    await view.findByText("Find weekend plans");
+    const late = Promise.withResolvers<Response>();
+    answerResponse = late.promise;
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      "Testville",
+    );
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    signOutResponse = () =>
+      Promise.resolve(NativeResponse.json({ success: true }));
+    await act(async () => {
+      await new MutationObserver(
+        queryClient,
+        signOutMutationOptions(queryClient),
+      ).mutate();
+      late.resolve(NativeResponse.json({ id: "q-1", continueHere }));
+    });
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(answers).toHaveLength(1);
+    expect(queryClient.getQueryState(approvalsKey)?.isInvalidated).toBe(false);
+    expect(view.queryByText("Testville")).toBeNull();
+    expect(view.queryByText(/is reading your answer/)).toBeNull();
+    expect(runs).toEqual([]);
+  },
+);
+
+test.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  "la fin du tour d'Alice ne publie aucune activité sous Bob après un nouveau rendu (hors ligne : %s, écran retiré : %s)",
+  async (offline, disposer) => {
+    const key = authKeys.currentUser();
+    queryClient.setQueryData(key, { id: "alice", email: "alice@example.test" });
+    const departures: string[] = [];
+    const view = conversation();
+    const stop = watchSession(queryClient, () => {
+      departures.push("sign");
+      if (disposer) view.unmount();
+    });
+    try {
+      const user = userEvent.setup({ document });
+      await view.findByRole("region", { name: /waiting on your answer/ });
+      await view.findByText("Find weekend plans");
+      await user.type(
+        await view.findByRole("textbox", { name: "Message" }),
+        "Chicago",
+      );
+      await user.click(view.getByRole("button", { name: "Send message" }));
+      await view.findByText(WORKING);
+      expect(activity).toEqual(["Chicago"]);
+
+      const reading = Promise.withResolvers<void>();
+      const body = Promise.withResolvers<unknown>();
+      const response = new NativeResponse();
+      response.json = () => {
+        reading.resolve();
+        return body.promise;
+      };
+      signOutResponse = async () => response;
+      await act(async () => {
+        const ending = new MutationObserver(
+          queryClient,
+          signOutMutationOptions(queryClient),
+        ).mutate();
+        await reading.promise;
+        await queryClient.fetchQuery({
+          ...currentUserQueryOptions(),
+          staleTime: 0,
+        });
+        body.resolve({});
+        await expect(ending).rejects.toThrow();
+      });
+      expect(departures).toEqual(["sign"]);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.queryByText("Chicago")).toBeNull();
+      }
+      expect(queryClient.getQueryData<{ id: string }>(key)?.id).toBe("bob");
+
+      // Le fragment force le rendu qui remplace les options de la mutation.
+      const extra = " for Alice";
+      await act(async () => appendReply?.(extra));
+      if (!disposer) await view.findByText(WORKING + extra);
+      await act(async () => {
+        if (offline) onlineManager.setOnline(false);
+        finishRun?.(disposer && offline);
+      });
+      if (!disposer)
+        await waitFor(() => expect(turns.at(-1)?.working).toBe(false));
+      const paused = queryClient
+        .getMutationCache()
+        .findAll({ predicate: (m) => m.state.isPaused });
+      await act(async () => {
+        onlineManager.setOnline(true);
+        await queryClient.resumePausedMutations();
+      });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(activity).toEqual(["Chicago"]);
+      expect(paused).toHaveLength(0);
+      if (disposer) {
+        expect(view.queryByRole("textbox")).toBeNull();
+        expect(view.container.textContent).toBe("");
+      }
+    } finally {
+      stop();
+    }
+  },
+);
+
+test.each([true, false])(
+  "#1125 : un refus tardif dans le fil ne mélange pas deux réponses (formulaire : %s)",
+  async (parts) => {
+    questionnaire = parts;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    const late = Promise.withResolvers<Response>();
+    answerResponse = late.promise;
+    const target = parts ? /Ville/ : "Message";
+    await user.type(
+      await view.findByRole("textbox", { name: target }),
+      "Paris",
+    );
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(answers[0]).toMatchObject({
+      response: parts ? "Ville: Paris" : "Paris",
+    });
+    act(replaceQuestion);
+    await view.findByText("Prénom ?");
+    const next = await view.findByRole("textbox", {
+      name: parts ? /Prénom/ : "Message",
+    });
+    const read = () =>
+      parts ? (next as HTMLInputElement).value : next.textContent;
+    expect(read()).toBe("");
+    await user.type(next, "Ada");
+    late.resolve(
+      NativeResponse.json({ error: "Ville déjà fermée" }, { status: 409 }),
+    );
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    if (!parts) {
+      await user.click(await view.findByText(/View unsent text/));
+      expect(view.getByText("Paris")).toBeTruthy();
+      await user.click(
+        view.getByRole("button", { name: "Discard unsent text" }),
+      );
+    }
+    expect(view.queryByText("Ville déjà fermée")).toBeNull();
+    expect(read()).toBe("Ada");
+    expect(answers).toHaveLength(1);
+    expect(runs).toEqual([]);
+  },
+);
+
+test("#1125 : Annuler et Rétablir restent propres à la question affichée", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  const field = () => view.getByRole("textbox", { name: "Message" });
+  const undo = (shiftKey = false) =>
+    fireEvent.keyDown(field(), { key: "z", metaKey: true, shiftKey });
+  await user.type(field(), "Paris");
+  await Bun.sleep(600);
+  await user.keyboard(" 75000");
+  undo();
+  expect(field().textContent).toBe("Paris");
+
+  // Un Rétablir attend dans l'ancienne question.
+  act(replaceQuestion);
+  await view.findByText("Prénom ?");
+  expect(document.activeElement === field()).toBe(true);
+  undo(true);
+  expect(field().textContent).toBe("");
+  await user.click(view.getByText(/View unsent text/));
+  await user.click(view.getByRole("button", { name: "Discard unsent text" }));
+  field().focus();
+  undo();
+  expect(field().textContent).toBe("");
+  await user.keyboard("{Enter}");
+  expect(answers).toEqual([]);
+
+  await user.type(field(), "Ada");
+  await act(async () =>
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+  );
+  undo();
+  expect(field().textContent).toBe("");
+  undo(true);
+  expect(field().textContent).toBe("Ada");
+  expect(answers).toEqual([]);
+  expect(runs).toEqual([]);
+});
+
+function changeNetwork() {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "onLine");
+  const network = (online: boolean) => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+    onlineManager.setOnline(online);
+  };
+  return {
+    network,
+    restore() {
+      act(() => network(true));
+      if (previous) Object.defineProperty(navigator, "onLine", previous);
+      else Reflect.deleteProperty(navigator, "onLine");
+    },
+  };
+}
+
+test.each(["visible", "relue", "absente"])(
+  "#1125 : suite hors ligne après validation du formulaire (nouvelle question %s)",
+  async (next) => {
+    questionnaire = true;
+    serverCarriesOn = true;
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByText("Find weekend plans");
+    const field = () => view.getByRole("textbox", { name: "Message" });
+    const city = await view.findByRole("textbox", { name: /Ville/ });
+    await user.type(field(), "Paris");
+    await user.type(city, "Nice");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(city.isConnected).toBe(false));
+    await user.click(await view.findByText(/View unsent text/));
+    expect(view.getByText("Paris")).toBeTruthy();
+    expect(field().textContent).toBe("");
+    const first = { response: "Ville: Nice", inConversation: true };
+    expect(answers).toEqual([first]);
+    const { network, restore } = changeNetwork();
+    try {
+      act(() => network(false));
+      await user.click(field());
+      await user.keyboard("{Enter}");
+      expect(
+        view.queryByRole("button", { name: "Remove queued message: Paris" }),
+      ).toBeNull();
+      if (next === "visible") {
+        act(replaceQuestion);
+        await view.findByRole("textbox", { name: /Prénom/ });
+      } else if (next === "relue") {
+        replaced = true;
+      } else {
+        await user.type(field(), "Merci{Enter}");
+        await view.findByRole("button", {
+          name: "Remove queued message: Merci",
+        });
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (next === "absente") {
+        await waitFor(() => expect(runs).toHaveLength(1));
+        await act(async () => finishRun?.());
+        expect(runs[0]?.messages.at(-1)?.content).toBe("Merci");
+        expect(view.getByText("Paris")).toBeTruthy();
+        expect(answers).toEqual([first]);
+        return;
+      }
+      const name = await view.findByRole("textbox", { name: /Prénom/ });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(answers).toEqual([first]);
+      expect(runs).toEqual([]);
+      expect(field().textContent).toBe("");
+      expect(name).toMatchObject({ value: "" });
+      expect(view.getByText("Paris")).toBeTruthy();
+      await user.type(name, "Ada");
+      expect(answers).toEqual([first]);
+      await user.click(view.getByRole("button", { name: "Send answer" }));
+      await waitFor(() =>
+        expect(answers).toEqual([
+          first,
+          { response: "Prénom: Ada", inConversation: true },
+        ]),
+      );
+      expect(runs).toEqual([]);
+    } finally {
+      restore();
+    }
+  },
+);
+
+test.each(["avant", "après"])(
+  "#1125 : retrait de la réponse remplacée %s le retour du réseau",
+  async (order) => {
+    const view = conversation();
+    const user = userEvent.setup({ document });
+    await view.findByRole("region", { name: /waiting on your answer/ });
+    await view.findByText("Find weekend plans");
+    const field = () => view.getByRole("textbox", { name: "Message" });
+    const { network, restore } = changeNetwork();
+    try {
+      act(() => network(false));
+      await user.type(field(), "Paris{Enter}");
+      await waitFor(() => expect(field().textContent).toBe(""));
+      expect(answers).toEqual([]);
+
+      act(replaceQuestion);
+      await view.findByText("Prénom ?");
+      await user.type(field(), "Ada{Enter}");
+      await view.findByText(/waiting answer belongs to another question/);
+      expect(field().textContent).toBe("Ada");
+      const remove = async () => {
+        await user.click(
+          await view.findByRole("button", {
+            name: "Remove queued message: Paris",
+          }),
+        );
+        expect(
+          view.queryByText(/waiting answer belongs to another question/),
+        ).toBeNull();
+        await user.click(view.getByRole("button", { name: "Send message" }));
+      };
+      if (order === "avant") {
+        await remove();
+        await view.findByText("Ada");
+        expect(answers).toEqual([]);
+      }
+      await act(async () => {
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      if (order === "après") {
+        await view.findByText(/waiting answer belongs to another question/);
+        expect(answers).toEqual([]);
+        expect(field().textContent).toBe("Ada");
+        await remove();
+      }
+      await waitFor(() =>
+        expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
+      );
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await act(async () => {
+        network(false);
+        network(true);
+        await queryClient.resumePausedMutations();
+      });
+      expect(answers).toHaveLength(1);
+      expect(runs).toEqual([]);
+    } finally {
+      restore();
+    }
+  },
+);
+
+test.each(["réseau", "reprise", "relecture"])(
+  "#1127 : le message local ordinaire ne répond pas à la nouvelle question (%s)",
+  async (mode) => {
+    open = false;
+    if (mode !== "relecture") history = ASKED.slice(0, 1);
+    const text = "Ancien message";
+    if (mode !== "réseau")
+      giveBackFailedSend(
+        channel.id,
+        [{ id: "local", text, attachments: [], commandIds: [] }],
+        async () => [],
+        outboxSession(),
+      );
+    const { network, restore } = changeNetwork();
+    try {
+      const view = conversation();
+      const user = userEvent.setup({ document });
+      const field = () => view.getByRole("textbox", { name: "Message" });
+      await view.findByText("Find weekend plans");
+      if (mode === "réseau") {
+        act(() => network(false));
+        await user.type(field(), `${text}{Enter}`);
+      }
+      await view.findByText(text);
+      if (mode === "relecture") {
+        // La boîte de réception locale ne connaît pas encore la nouvelle question.
+        replaced = true;
+      } else {
+        act(replaceQuestion);
+        await view.findByText("Prénom ?");
+      }
+      if (mode === "réseau") {
+        await act(async () => {
+          network(true);
+          await queryClient.resumePausedMutations();
+        });
+      } else {
+        if (mode === "reprise") {
+          await user.type(field(), "Ada{Enter}");
+          expect(field().textContent).toBe("Ada");
+          expect(answers).toEqual([]);
+          expect(runs).toEqual([]);
+        }
+        await user.click(
+          await view.findByRole("button", {
+            name: "Send messages from this tab",
+          }),
+        );
+      }
+      await waitFor(() =>
+        expect(runs.length + answers.length).toBeGreaterThan(0),
+      );
+      expect(answers).toEqual([]);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.threadId).toBe(channel.threadId);
+      expect(runs[0]?.messages.at(-1)?.content).toBe(text);
+      await act(async () => finishRun?.());
+      if (mode === "reprise") {
+        expect(field().textContent).toBe("Ada");
+        await user.type(field(), "{Enter}");
+        await waitFor(() =>
+          expect(answers).toEqual([{ response: "Ada", inConversation: true }]),
+        );
+      }
+    } finally {
+      restore();
+    }
+  },
+);
+
+test("#1127 : une restitution tardive passe devant la réponse locale sans s'y joindre", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document });
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  await view.findByText("Find weekend plans");
+  const { network, restore } = changeNetwork();
+  try {
+    act(() => network(false));
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "Paris{Enter}",
+    );
+    await view.findByText("Paris");
+    act(() =>
+      giveBackFailedSend(
+        channel.id,
+        [
+          {
+            id: "ancien",
+            text: "Ancien message",
+            attachments: [],
+            commandIds: [],
+          },
+        ],
+        async () => [],
+        outboxSession(),
+      ),
+    );
+    await act(async () => {
+      network(true);
+      await queryClient.resumePausedMutations();
+    });
+    const retry = () =>
+      view.findByRole("button", { name: "Send messages from this tab" });
+    await user.click(await retry());
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(answers).toEqual([]);
+    expect(runs[0]?.messages.at(-1)?.content).toBe("Ancien message");
+    await act(async () => finishRun?.());
+    await user.click(await retry());
+    await waitFor(() =>
+      expect(answers).toEqual([{ response: "Paris", inConversation: true }]),
+    );
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await act(async () => finishRun?.());
+  } finally {
+    restore();
+  }
 });

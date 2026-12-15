@@ -33,6 +33,8 @@ import {
 import { outcomeForPerson } from "@/lib/i18n/server-words";
 import { inFolder } from "@/lib/i18n/tool-words";
 import { atStart } from "@/lib/manage-paths";
+import { mailWords, SEND_MAIL } from "@/lib/plugins/recu-courriel";
+import { depotAVerifier, refusDuStockage } from "@/lib/plugins/recu-suite";
 import { cn } from "@/lib/utils";
 
 /** One row as the API returns it. */
@@ -564,7 +566,33 @@ function permissionSetting(payload: Record<string, unknown>): string {
     : t("Activé", "Turned on");
 }
 
+function depotDecision(event: AuditEvent) {
+  if (event.targetType === "mcp_tool" && event.eventType === "mcp.call_failed")
+    return (
+      refusDuStockage(event.targetId, event.payload?.failure) ??
+      depotAVerifier(event.targetId, event.payload?.failure)
+    );
+}
+
+function mailDecision(event: AuditEvent) {
+  if (event.targetType !== "mcp_tool" || event.targetId !== SEND_MAIL) return;
+  const identifiers = event.payload?.identifiers as
+    | { smtpOutcome?: unknown }
+    | undefined;
+  const outcome = identifiers?.smtpOutcome;
+  if (event.eventType === "mcp.call_succeeded")
+    return mailWords(
+      outcome === "accepted" || outcome === "partial" ? outcome : "uncertain",
+    );
+  if (event.eventType === "mcp.call_failed" && outcome !== undefined)
+    return mailWords(
+      outcome === "rejected" || outcome === "not_sent" ? outcome : "uncertain",
+    );
+}
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
+  const receipt = mailDecision(event) ?? depotDecision(event);
+  if (receipt) return receipt.label;
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
     return permissionSetting(payload);
@@ -865,6 +893,8 @@ export function decisionDetails(
   event: AuditEvent,
   storedNames = true,
 ): string[] {
+  const receipt = mailDecision(event) ?? depotDecision(event);
+  if (receipt) return [receipt.detail];
   const payload = event.payload ?? {};
   const decision = decisionOf(event);
   const failed = outcomeOf(event) === "did-not-happen";

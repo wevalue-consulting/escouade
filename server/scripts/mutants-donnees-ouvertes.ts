@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants des données ouvertes de l'État (#873, spec 29 §7) : le serveur MCP officiel de
+ * data.gouv.fr, fermé tant que l'exploitant ne nomme pas `donnees-ouvertes` dans
+ * `OPENBOT_PUBLIC_SOURCES`. Ni offert ni ajoutable (`catalogueOffered`) ; une ligne déjà en base
+ * n'appelle pas data.gouv.fr, et l'administrateur comme le modèle lisent la phrase qui nomme la
+ * source (`closedEntryRefusal`, `publicSourceRefusal`) ; ses dix outils relus sont des lectures, et
+ * tout autre outil qu'il annoncerait reste une écriture.
+ *
+ * Puis l'application « Données ouvertes » (#874, spec 29 §1 à §3), derrière le même interrupteur :
+ * elle n'appelle que les origines écrites dans le code, ne suit pas une redirection, ne lit pas plus
+ * de 2 Mo, dit un 429 avec son délai, ne laisse entrer dans une adresse ni une colonne ni une valeur
+ * que l'API tabulaire couperait autrement, écrit ses agrégateurs sans `=`, compte les lignes d'un
+ * groupe et non ses valeurs non vides, ne laisse pas rejouer un 429, et cherche chez les producteurs
+ * « service public » par défaut.
+ *
+ * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
+ * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
+ *
+ * Puis les API ouvertes de l'État (#876, spec 29 §5) : call_open_api n'appelle qu'une API ouverte
+ * sans clé d'un producteur « service public » ou « collectivité territoriale », à une adresse publique
+ * vérifiée où il se connecte (le nom ne sert qu'au certificat), sans suivre de redirection, sous un
+ * chemin qui ne sort pas de l'API, et sous la limite publiée de l'API.
+ *
+ * Puis les API à clé gratuite (#878, spec 29 question 7) : une variable par API, fermée quand elle
+ * manque ou n'a que des espaces ; la clé jointe dans l'en-tête de l'API, seulement vers l'origine
+ * écrite pour elle ; l'adresse d'une API de Météo-France lue seulement dans la description de son
+ * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
+ * qui reprendrait la clé la rend masquée.
+ *
+ * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
+ * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
+ * l'application intégrée, et seulement pour un lien sur un site de l'application.
+ *
+ *   bun server/scripts/mutants-donnees-ouvertes.ts         # depuis la racine
+ *   bun server/scripts/mutants-donnees-ouvertes.ts 2 3     # seulement ces numéros
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-donnees-ouvertes.ts   # avec l'intégration
+ *
+ * Chaque mutant modifie un passage d'un fichier, lance les suites qui doivent le tenir, puis remet
+ * le fichier octet pour octet. Un mutant est tué quand au moins un test de ces suites échoue. Sans
+ * `TEST_DATABASE_URL`, la suite d'intégration est sautée, et un mutant qui n'a qu'elle est annoncé
+ * non mesuré. `BANC_A_SEC=1` ne fait que le contrôle des textes
+ * (`server/tests/bancs-mutants-a-sec.test.ts`).
+ */
+import { jouerLesMutants, type Mutant } from "./support/mutants";
+
+// Les suites.
+const UNIT = "server/tests/donnees-ouvertes-serveur-mcp.test.ts";
+const LIGNES = "server/tests/donnees-ouvertes-serveur-mcp.integration.test.ts";
+const RECHERCHE = "server/tests/web-research-closed.test.ts";
+const APPLICATION = "server/tests/donnees-ouvertes.test.ts";
+const API = "server/tests/donnees-ouvertes-api.test.ts";
+const CLES = "server/tests/donnees-ouvertes-cles.test.ts";
+const PARTIE_STRUCTUREE = "shared/sources-lues.test.ts";
+const ECRAN = "app/tests/lu-a-la-source.test.tsx";
+
+// Les fichiers mutés.
+const CATALOGUE = "server/src/plugins/catalogue.ts";
+const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
+const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
+const SORTIE_API = "server/src/plugins/donnees-ouvertes-api.ts";
+const SORTIE_CLES = "server/src/plugins/donnees-ouvertes-cles.ts";
+const SOURCES_LUES = "shared/sources-lues.ts";
+const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
+
+const MUTANTS: Mutant[] = [
+  {
+    name: "fermé : le serveur de data.gouv.fr est offert sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "  if (publicSource !== undefined)\n    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
+    to: "",
+    suites: [UNIT, RECHERCHE, LIGNES],
+  },
+  {
+    name: "la variable d'une autre porte ouvre la source publique",
+    group: "catalogue",
+    file: CATALOGUE,
+    from: "    return namedIn(environment[PUBLIC_SOURCES_VARIABLE], publicSource);\n",
+    to: "    return namedIn(environment[CATALOGUE_APPS_VARIABLE], publicSource);\n",
+    suites: [UNIT],
+  },
+  {
+    name: "une ligne déjà en base fermée est refusée avec la phrase de la recherche web, pas celle de la source",
+    group: "refus",
+    file: CATALOGUE,
+    from: "  const closedSource = publicSourceRefusal(entry, environment);\n  if (closedSource) return closedSource;\n",
+    to: "",
+    suites: [UNIT, LIGNES],
+  },
+  {
+    name: "sans la liste relue, un outil que l'instance ajouterait passe pour une lecture",
+    group: "outils",
+    file: CATALOGUE,
+    from: '    readTools: Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
+    to: '    readTools: undefined && Object.freeze([\n      "search_datasets",\n      "search_organizations",\n',
+    suites: [UNIT],
+  },
+  {
+    name: "l'application est offerte sans OPENBOT_PUBLIC_SOURCES (défaut ouvert)",
+    group: "application",
+    file: CATALOGUE,
+    from: '  ["donnees-ouvertes", "donnees-ouvertes"],\n',
+    to: "",
+    suites: [APPLICATION, RECHERCHE],
+  },
+  {
+    name: "une origine qui n'est pas écrite dans le code est appelée",
+    group: "application",
+    file: ACCES,
+    from: "    !ORIGINES_DONNEES_OUVERTES.includes(adresse.origin) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une redirection est suivie",
+    group: "application",
+    file: ACCES,
+    from: '      redirect: "manual",\n',
+    to: '      redirect: "follow",\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une réponse de plus de 2 Mo est lue en entier",
+    group: "application",
+    file: ACCES,
+    from: "    if (taille > MAX_OCTETS) {\n",
+    to: "    if (false) {\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un 429 est dit comme une erreur quelconque, sans le délai à attendre",
+    group: "application",
+    file: ACCES,
+    from: "  if (response.status === 429) {\n",
+    to: "  if (false) {\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne qui porte `__`, une virgule, un guillemet, `&` ou `=` entre dans l'adresse",
+    group: "application",
+    file: OUTILS,
+    from: '  if (/__|[,"&=]/.test(nom)) return null;\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une valeur qui porte `&` ou `=` entre dans l'adresse",
+    group: "application",
+    file: OUTILS,
+    from: "  return texte.length > VALEUR_MAX || /[&=]/.test(texte) ? null : texte;\n",
+    to: "  return texte.length > VALEUR_MAX ? null : texte;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un agrégateur s'écrit avec `=`, que l'API tabulaire lirait comme un filtre",
+    group: "application",
+    file: OUTILS,
+    from: "        ? encodeURIComponent(cle)\n",
+    to: '        ? encodeURIComponent(cle) + "="\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "la recherche porte sur tout le catalogue par défaut",
+    group: "application",
+    file: OUTILS,
+    from: '  const producteurs = args.producers ?? "public-service";\n',
+    to: '  const producteurs = args.producers ?? "all";\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un compte par groupe ne compte que les valeurs non vides de la colonne du groupe",
+    group: "application",
+    file: OUTILS,
+    from: '  const nomCalcule = calcul === "count" ? "__id__count" : `',
+    // Écrit en deux morceaux : un « $ » suivi d'une accolade, dans une chaîne, ferait croire au lint
+    // à un gabarit oublié.
+    to: '  const nomCalcule = calcul === "count" ? `$' + "{groupe}__count` : `",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un 429 peut être rejoué par les relances du magasin",
+    group: "application",
+    file: OUTILS,
+    from: "    ...(lu.statut === 429 ? { definitive: true as const } : {}),\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la ligne des sources est lue où qu'elle soit, contrefaite par une description comprise",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: '  if (!fin.endsWith(FERMETURE)) return [];\n  const contenu = fin.slice(0, -FERMETURE.length);\n  const debutDeLigne = contenu.lastIndexOf("\\n") + 1;\n  const derniere = contenu.slice(debutDeLigne);\n',
+    to: '  const debutDeLigne = Math.max(fin.indexOf(MARQUE_SOURCES_LUES), 0);\n  const derniere = fin.slice(debutDeLigne).split("\\n")[0] ?? "";\n',
+    suites: [PARTIE_STRUCTUREE, APPLICATION],
+  },
+  {
+    name: "un outil d'un autre serveur, du même nom, donne la mention",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: "    if (!nom.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)) continue;\n",
+    to: "",
+    suites: [PARTIE_STRUCTUREE, APPLICATION, ECRAN],
+  },
+  {
+    name: "un lien hors des sites de l'application peut porter la mention",
+    group: "mention",
+    file: SOURCES_LUES,
+    from: "    if (!SITES_DONNEES_OUVERTES.includes(new URL(lien).origin)) continue;\n",
+    to: "",
+    suites: [PARTIE_STRUCTUREE],
+  },
+  {
+    name: "la page d'une conversation rend la réponse sans la mention",
+    group: "mention",
+    file: TRANSCRIPT,
+    from: "                    components={replyMarkdownComponents}\n",
+    to: "                    components={markdownComponents}\n",
+    suites: [ECRAN],
+  },
+  {
+    name: "un fichier se lit sur un autre hôte que celui des fichiers",
+    group: "fichiers",
+    file: OUTILS,
+    from: "    lue.origin !== hotes.fichiers ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier se lit hors de /resources/",
+    group: "fichiers",
+    file: OUTILS,
+    from: '    !lue.pathname.startsWith("/resources/")\n',
+    to: "    false\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la requête et le fragment de l'adresse d'une fiche partent",
+    group: "fichiers",
+    file: OUTILS,
+    from: "  return new URL(lue.pathname, hotes.fichiers);\n",
+    to: "  return lue;\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un lien vers un autre site est suivi comme un fichier hébergé",
+    group: "fichiers",
+    file: OUTILS,
+    from: '  if (f.hebergement !== "file")\n',
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un fichier annoncé au-delà de 2 Mo est téléchargé",
+    group: "fichiers",
+    file: OUTILS,
+    from: "  if (f.taille !== undefined && f.taille > MAX_OCTETS)\n",
+    to: "  if (false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la lecture des octets accepte une autre origine",
+    group: "fichiers",
+    file: ACCES,
+    from: "    !ORIGINES_DES_FICHIERS.includes(adresse.origin) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un nom qui rend une adresse privée parmi des publiques est appelé",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (trouvees.some(({ address }) => !estPublique(address)))\n",
+    to: "  if (trouvees.every(({ address }) => !estPublique(address)))\n",
+    suites: [API],
+  },
+  {
+    name: "l'IPv4 privée portée par une adresse IPv6 passe pour publique",
+    group: "api",
+    file: SORTIE_API,
+    from: '  if (portee) return internetPublic().check(portee, "ipv4");\n',
+    to: "  if (portee) return true;\n",
+    suites: [API],
+  },
+  {
+    name: "la connexion se fait au nom, résolu une seconde fois, et non à l'adresse vérifiée",
+    group: "api",
+    file: SORTIE_API,
+    from: `  cible.hostname =\n    verifiee.famille === 6 ? \`[\${verifiee.adresse}]\` : verifiee.adresse;\n`,
+    to: "  cible.hostname = nom;\n",
+    suites: [API],
+  },
+  {
+    name: "le certificat n'est pas vérifié contre le nom de l'API",
+    group: "api",
+    file: SORTIE_API,
+    from: "      tls: { serverName: nom },\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une redirection de l'API est suivie",
+    group: "api",
+    file: SORTIE_API,
+    from: '      redirect: "manual",\n',
+    to: '      redirect: "follow",\n',
+    suites: [API],
+  },
+  {
+    name: "un chemin avec .. est accepté",
+    group: "api",
+    file: SORTIE_API,
+    from: '  if (brut.split("/").some((segment) => segment === "." || segment === ".."))\n',
+    to: "  if (false)\n",
+    suites: [API],
+  },
+  {
+    name: "un point ou une barre encodés sont acceptés dans le chemin",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (/%(?:2e|2f|5c|00|3b|25)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    to: "  if (/%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    suites: [API],
+  },
+  {
+    name: "un point-virgule est accepté dans le chemin (`/..;/` remonte chez Tomcat ou Spring)",
+    group: "api",
+    file: SORTIE_API,
+    from: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,=:@%-]*)*$/;\n",
+    to: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*$/;\n",
+    suites: [API],
+  },
+  {
+    name: "l'adresse composée n'est pas revérifiée sous le chemin de la base",
+    group: "api",
+    file: SORTIE_API,
+    from: `    !adresse.pathname.startsWith(\`\${prefixe}/\`)\n`,
+    to: "    false\n",
+    suites: [API],
+  },
+  {
+    name: "la limite publiée de l'API n'est pas tenue",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (limite && limite.nombre <= HISTOIRE_MAX) fenetres.push(limite);\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une API d'un producteur qui n'est ni service public ni collectivité est appelée",
+    group: "api",
+    file: OUTILS,
+    from: "  if (!badgesDe(a).some((badge) => BADGES_APPELABLES.has(badge)))\n",
+    to: "  if (false)\n",
+    suites: [API],
+  },
+  {
+    name: "une API à clé est appelée comme une API ouverte",
+    group: "api",
+    file: OUTILS,
+    from: '  if (a.access_type !== "open") {\n',
+    to: '  if (a.access_type === "restricted") {\n',
+    suites: [API, CLES],
+  },
+  {
+    name: "la clé part vers un autre hôte que celui écrit pour elle",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "    adresse.origin === api.origine &&\n",
+    to: "",
+    suites: [CLES],
+  },
+  {
+    name: "une variable faite d'espaces ouvre l'API",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "  const cle = environnement[api.variable]?.trim();\n",
+    to: "  const cle = environnement[api.variable];\n",
+    suites: [CLES],
+  },
+  {
+    name: "la clé n'est pas jointe à l'appel",
+    group: "cles",
+    file: SORTIE_API,
+    from: "      headers: { ...cle?.entetes, accept, host: adresse.host },\n",
+    to: "      headers: { accept, host: adresse.host },\n",
+    suites: [CLES],
+  },
+  {
+    name: "la description de Météo-France se lit à toute adresse",
+    group: "cles",
+    file: SORTIE_CLES,
+    from: "  return api.portail.documentation.test(brute) ? new URL(brute) : null;\n",
+    to: "  return new URL(brute);\n",
+    suites: [CLES],
+  },
+  {
+    name: "l'adresse lue dans la description de Météo-France n'est pas tenue sous l'origine de la clé",
+    group: "cles",
+    file: OUTILS,
+    from: "    if (spec && lue.ok && sousLaCle(cle, lue.adresse))\n",
+    to: "    if (spec && lue.ok)\n",
+    suites: [CLES],
+  },
+  {
+    name: "une réponse qui reprend la clé la rend au modèle",
+    group: "cles",
+    file: OUTILS,
+    from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
+    to: "  const texte = brut;\n",
+    suites: [CLES],
+  },
+];
+
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set([LIGNES]) });

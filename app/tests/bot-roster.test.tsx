@@ -15,7 +15,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -71,9 +77,15 @@ function serving(
   visible: AgentProfile[],
   hidden: AgentProfile[],
   attention: Record<string, unknown>[] = [],
+  /** Escouade (#1055) : les collègues IA de la barre de gauche, dans son ordre. */
+  bar: string[] = [],
 ) {
   global.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url === "/api/channels/colleagues")
+      return Response.json({
+        colleagues: bar.map((agentId) => ({ agentId })),
+      });
     if (url.includes("/api/bots/attention"))
       return Response.json({ bots: attention, lastPingId: null });
     if (url === "/api/proactive/suggestions")
@@ -135,6 +147,30 @@ test("sections read Pinned, Yours, Shared with you, and each Bot appears once", 
   );
   expect(headings).toEqual(["Pinned", "Yours", "Shared with you"]);
   expect(view.getAllByText("Favourite")).toHaveLength(1);
+});
+
+test("#1055 : la section Épinglés suit l'ordre de la barre de gauche", async () => {
+  serving(
+    [
+      bot({ id: "alpha", name: "Alpha", pinned: true }),
+      bot({ id: "beta", name: "Beta", pinned: true }),
+      bot({ id: "gamma", name: "Gamma", pinned: true }),
+    ],
+    [],
+    [],
+    // Dans la barre, Gamma a le dernier message, puis Alpha, puis Beta.
+    ["gamma", "alpha", "beta"],
+  );
+  const view = draw();
+  const section = (
+    await view.findByRole("heading", { name: "Pinned" })
+  ).closest("section") as HTMLElement;
+  await within(section).findByText("Gamma");
+  expect(
+    within(section)
+      .getAllByRole("link")
+      .map((link) => link.textContent?.match(/Alpha|Beta|Gamma/)?.[0]),
+  ).toEqual(["Gamma", "Alpha", "Beta"]);
 });
 
 test("a row opens the Bot's own page", async () => {

@@ -21,6 +21,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { markConversationTab } from "@/lib/connections/conversation-tab";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { locale, setLocale } from "@/lib/i18n";
 import { serverWords } from "@/lib/i18n/server-words";
@@ -82,7 +83,19 @@ function entry(
 const CATALOGUE = [
   entry("notion", "Notion", "Notion", "revoked"),
   entry("microsoft-365", "Microsoft 365", "Microsoft", "consent_page"),
-  entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
+  {
+    ...entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
+    docsOrigin: "https://docs.ministere.test",
+  },
+  {
+    ...entry(
+      "lasuite-drive",
+      "Fichiers",
+      "La Suite numérique",
+      "revoked_session",
+    ),
+    driveOrigin: "https://fichiers.ministere.test",
+  },
 ];
 
 function server(key: string): PluginServer {
@@ -220,6 +233,131 @@ async function askToDisconnect(
   );
   return view.findByRole("dialog");
 }
+
+describe("Retour au sujet après connexion (#1046)", () => {
+  test("le bouton ferme seulement le nouvel onglet et ne relance rien", async () => {
+    const before = locale();
+    const close = window.close;
+    let closed = 0;
+    window.close = () => {
+      closed++;
+    };
+    setLocale("fr");
+    try {
+      markConversationTab(window, "notion");
+      const { view, user } = draw("notion");
+      const button = await view.findByRole("button", {
+        name: "Fermer cet onglet",
+      });
+      expect(view.getByRole("status").textContent).toContain(
+        "l'onglet de la conversation",
+      );
+      expect(closed).toBe(0);
+      await user.click(button);
+      expect(closed).toBe(1);
+      expect(writes).toEqual([]);
+      view.unmount();
+      const direct = draw("notion").view;
+      await direct.findByRole("button", { name: "Connecté" });
+      expect(
+        direct.queryByRole("button", { name: "Fermer cet onglet" }),
+      ).toBeNull();
+    } finally {
+      window.close = close;
+      setLocale(before);
+    }
+  });
+
+  test("une autre application déjà connectée ne propose pas de fermer son onglet", async () => {
+    markConversationTab(window, "lasuite-docs");
+    const { view } = draw("notion");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("button", { name: "Close this tab" })).toBeNull();
+  });
+
+  test("le témoin seul ne confirme pas la connexion", async () => {
+    markConversationTab(window, "lasuite-docs");
+    const { view } = draw("lasuite-docs");
+    await view.findByRole("button", { name: "Connect" });
+    expect(view.queryByRole("button", { name: "Close this tab" })).toBeNull();
+    expect(writes).toEqual([]);
+  });
+});
+
+describe("Première connexion à Docs", () => {
+  test("lien vers l'instance avant de connecter le compte, sans lancer la connexion", async () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      const { view } = draw("lasuite-docs");
+      const link = await view.findByRole("link", { name: /Ouvrir Docs/ });
+      expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(
+        view.getByText(/Si vous n'avez jamais utilisé Docs/).textContent,
+      ).toContain(`compte de travail, puis revenez dans ${PRODUCT}`);
+      expect(view.getByRole("button", { name: "Connecter" })).toBeTruthy();
+      expect(writes).toEqual([]);
+    } finally {
+      setLocale(before);
+    }
+  });
+
+  test("la consigne disparaît une fois Docs connecté", async () => {
+    connected = ["lasuite-docs"];
+    const { view } = draw("lasuite-docs");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
+    expect(view.queryByText(/used Docs before/)).toBeNull();
+  });
+});
+
+// #1415 : Fichiers, comme Docs, ne connaît une personne qu'après sa première visite.
+describe("Première connexion à Fichiers", () => {
+  test("la page de Fichiers : lien vers son instance avant de connecter, sans lancer la connexion", async () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      const { view } = draw("lasuite-drive");
+      const link = await view.findByRole("link", { name: /Ouvrir Fichiers/ });
+      expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toContain("noreferrer");
+      expect(
+        view.getByText(/Si vous n'avez jamais utilisé Fichiers/).textContent,
+      ).toContain(`compte de travail, puis revenez dans ${PRODUCT}`);
+      expect(view.queryByRole("link", { name: /Ouvrir Docs/ })).toBeNull();
+      expect(view.getByRole("button", { name: "Connecter" })).toBeTruthy();
+      expect(writes).toEqual([]);
+    } finally {
+      setLocale(before);
+    }
+  });
+
+  test("la consigne disparaît une fois Fichiers connecté", async () => {
+    connected = ["lasuite-drive"];
+    const { view } = draw("lasuite-drive");
+    await view.findByRole("button", { name: "Connected" });
+    expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+    expect(view.queryByText(/used Drive before/)).toBeNull();
+  });
+
+  test("la page d'administration de Fichiers donne la même aide, au même endroit", async () => {
+    const { view } = drawAdmin("lasuite-drive");
+    const link = await view.findByRole("link", { name: /Open Drive/ });
+    expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+    expect(view.getByText(/If you haven't used Drive before/)).toBeTruthy();
+    expect(writes).toEqual([]);
+  });
+
+  test("une fois Fichiers connecté, la page d'administration ne la donne plus", async () => {
+    connected = ["lasuite-drive"];
+    const { view } = drawAdmin("lasuite-drive");
+    await view.findByRole("button", { name: "Disconnect" });
+    expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+    expect(view.queryByText(/used Drive before/)).toBeNull();
+  });
+});
 
 describe("Déconnecter un compte OAuth personnel", () => {
   test("rien ne part avant la confirmation, et le dialogue dit ce que le fournisseur révoque", async () => {

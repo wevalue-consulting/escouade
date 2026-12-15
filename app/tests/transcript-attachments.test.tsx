@@ -2,7 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message, UserMessage } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { XLSX_MIME } from "@openbot/shared/attachments";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { SPREADSHEET_CUT_HEADER } from "@openbot/shared/spreadsheet-cut";
 import {
   act,
   cleanup,
@@ -438,6 +440,55 @@ test("the probe asks for the head of the attachment url, not its bytes", async (
   await waitFor(() => expect(probes).toHaveLength(1));
   expect(probes[0].url).toBe(url);
   expect(probes[0].method).toBe("HEAD");
+});
+
+test("a partial read with no location marks the sent spreadsheet only", async () => {
+  const url = attachmentUrl("att-document");
+  probeAnswer = () =>
+    new Response(null, {
+      headers: {
+        "Content-Type": XLSX_MIME,
+        [SPREADSHEET_CUT_HEADER]: "values",
+      },
+    });
+  const view = renderTranscript(
+    [userMessage([documentPart(url, "Sent.xlsx")])],
+    {
+      queued: [
+        parked("", [
+          stagedAs("att-document", "Draft.xlsx", "document", XLSX_MIME),
+        ]),
+      ],
+    },
+  );
+  const note = await view.findByRole("note", { name: "Sent.xlsx" });
+  expect(note.textContent).toContain("Some cell values were not read.");
+  expect(note.textContent).not.toContain("Stopped at");
+  expect(view.getByText("Draft.xlsx")).toBeTruthy();
+  expect(view.getAllByRole("note")).toHaveLength(1);
+  expect(probes).toEqual([{ url, method: "HEAD" }]);
+});
+
+test("a failed, mismatched or malformed spreadsheet probe cannot mark a document", async () => {
+  for (const [status, type, cut, id] of [
+    [401, XLSX_MIME, "values", "att-document"],
+    [200, "application/pdf", "values", "att-document"],
+    [200, XLSX_MIME, "2/1:BP8", "att-document"],
+    [200, XLSX_MIME, "values", "other-document"],
+  ] as const) {
+    probeAnswer = () =>
+      new Response(null, {
+        status,
+        headers: { "Content-Type": type, [SPREADSHEET_CUT_HEADER]: cut },
+      });
+    const view = renderTranscript([
+      userMessage([documentPart(attachmentUrl(id), "File.xlsx")]),
+    ]);
+    await act(settleReactWork);
+    expect(view.getByText("File.xlsx")).toBeTruthy();
+    expect(view.queryByRole("note")).toBeNull();
+    view.unmount();
+  }
 });
 
 /*

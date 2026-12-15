@@ -357,7 +357,7 @@ const decider = (
     conversation: [],
     customRulesEnabled: true,
     autoReview: false,
-    askBeforeChanges: true,
+    askBeforeChanges: false,
     actionKinds,
   });
 

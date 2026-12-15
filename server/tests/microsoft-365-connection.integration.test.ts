@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { ALWAYS_ASK_REASON } from "../src/approvals/always-ask";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -68,11 +69,13 @@ const suite = randomUUID().slice(0, 8);
 const botId = `m365_bot_${suite}`;
 const aliceId = `m365_alice_${suite}`;
 const brunoId = `m365_bruno_${suite}`;
-const people = [aliceId, brunoId];
+const camilleId = `m365_camille_${suite}`;
+const people = [aliceId, brunoId, camilleId];
 const CLIENT = { clientId: `client-${suite}`, clientSecret: `secret-${suite}` };
 const TOOLS = [
   "list_recent_mail",
   "read_mail",
+  "list_events",
   "create_draft",
   "create_event",
   "save_file_to_computer",
@@ -90,6 +93,8 @@ const fichier = { driveId: "b!Finances", itemId: "01BUDGET" };
 const routine = { kind: "routine" as const, id: `routine-budget-${suite}` };
 const disque = new Map<string, Uint8Array>();
 const fake = startFakeMicrosoft({
+  eventWebLink: (id) =>
+    `https://outlook.office365.com/owa/?itemid=${encodeURIComponent(id)}&exvsurl=1&path=/calendar/item`,
   mailboxes: {
     alice: {
       messages: [
@@ -106,6 +111,18 @@ const fake = startFakeMicrosoft({
       events: [],
       files: [
         { ...fichier, name: nomBudget, mimeType: "text/csv", content: budget },
+      ],
+    },
+    camille: {
+      messages: [],
+      files: [],
+      events: [
+        {
+          id: "cal-1",
+          subject: "Bilan de Camille",
+          start: "2026-12-08T10:00:00Z",
+          end: "2026-12-08T11:00:00Z",
+        },
       ],
     },
     bruno: {
@@ -357,6 +374,7 @@ afterAll(async () => {
   const mine = [
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
+    ...(await vaultRowsOf(camilleId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -458,6 +476,336 @@ describe("chacun sa boîte, avec son propre jeton", () => {
     // Ni le jeton d'Alice, ni celui du déploiement : rien n'est parti.
     expect(fake.tokenRequests.length).toBe(before.entra);
     expect(fake.requests.length).toBe(before.graph);
+  });
+
+  test("#1044 : même agenda sans connexion, puis changement de droits, révocation et reconnexion", async () => {
+    const ref = `${serverId}/list_events`;
+    const start = "2026-12-07T08:00:00Z";
+    const end = "2026-12-12T18:00:00Z";
+    let depenses = 0;
+    async function tour() {
+      const outils = await grantedTools({
+        store,
+        botId,
+        actorId: camilleId,
+        credentialActorFor: async () => camilleId,
+        spendOneTimeConsent: async () => {
+          depenses++;
+        },
+      });
+      const lecture = outils.find((outil) => outil.ref === ref);
+      if (!lecture) throw new Error("Lecture de l'agenda absente");
+      return lecture;
+    }
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    const agenda = await tour();
+    const [premier, second] = await Promise.all([
+      agenda.execute({ start, end }),
+      agenda.execute({ end, start }),
+    ]);
+    expect(premier).toStartWith("Refused. [connect-app]");
+    expect(second).toStartWith("Refused. La connexion");
+    expect(second).not.toContain("[connect-app]");
+    expect(await agenda.execute({ start, end })).toBe(second);
+    expect(depenses).toBe(1);
+    const refus = (await trail())
+      .slice(avant)
+      .filter((ligne) => ligne.eventType === "mcp.call_rejected");
+    expect(refus).toHaveLength(2);
+    for (const ligne of refus)
+      expect(ligne.payload).toMatchObject({
+        actor: camilleId,
+        tool: "list_events",
+        refusal: "connection_unchanged",
+        decision: { carriedOut: false },
+      });
+    // Les autres demandes et un tour neuf ont leur propre carte.
+    expect(
+      await agenda.execute({ start, end: "2026-12-10T18:00:00Z" }),
+    ).toStartWith("Refused. [connect-app]");
+    expect(await (await tour()).execute({ start, end })).toStartWith(
+      "Refused. [connect-app]",
+    );
+    const contexte = inConversation("list_events", { start, end });
+    const dansLeTour = (runId: string) =>
+      withApprovalContext(
+        { ...contexte, runId, toolCallId: randomUUID() },
+        () => agenda.execute({ start, end }),
+      );
+    expect(await dansLeTour(contexte.runId)).toStartWith(
+      "Refused. [connect-app]",
+    );
+    expect(await dansLeTour(contexte.runId)).toBe(second);
+    expect(await dansLeTour(randomUUID())).toStartWith(
+      "Refused. [connect-app]",
+    );
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await agenda.execute({ start, end })).toContain(
+        "has not been given",
+      );
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await agenda.execute({ start, end })).toStartWith(
+      "Refused. [connect-app]",
+    );
+    const connecter = () =>
+      store.recordConnection({
+        serverId,
+        userId: camilleId,
+        refreshToken: fake.issueRefreshToken("camille"),
+        scope: "offline_access Calendars.ReadWrite",
+      });
+    await connecter();
+    const [jeton] = await vaultRowsOf(camilleId);
+    if (!jeton) throw new Error("Connexion de test absente");
+    await createCredentialStore(database).revoke(jeton.id);
+    // Le premier refus était une absence. Un retrait est un autre motif.
+    expect(await agenda.execute({ start, end })).toContain(
+      "access was withdrawn",
+    );
+    const depensees = depenses;
+    expect(await agenda.execute({ start, end })).toBe(second);
+    expect(depenses).toBe(depensees);
+    expect(fake.requests.length).toBe(graph);
+    expect(fake.tokenRequests.length).toBe(entra);
+    await connecter();
+    expect(await agenda.execute({ start, end })).toContain("Bilan de Camille");
+    expect(fake.tokenRequests.length).toBe(entra + 1);
+    expect(fake.requests.slice(graph).map((requete) => requete.owner)).toEqual([
+      "camille",
+    ]);
+    expect(depenses).toBe(depensees + 1);
+    expect(JSON.stringify((await trail()).slice(avant))).not.toContain(
+      "Bilan de Camille",
+    );
+  });
+
+  test("#1044 : un 403 de Graph bloque seulement la même lecture, sur la même connexion et dans le même tour", async () => {
+    const ref = `${serverId}/list_events`;
+    const start = "2026-12-07T08:00:00Z";
+    const end = "2026-12-12T18:00:00Z";
+    let depenses = 0;
+    async function agendaDe(actorId: string) {
+      const outils = await grantedTools({
+        store,
+        botId,
+        actorId,
+        credentialActorFor: async () => actorId,
+        spendOneTimeConsent: async () => {
+          depenses++;
+        },
+      });
+      const lecture = outils.find((outil) => outil.ref === ref);
+      if (!lecture) throw new Error("Lecture de l'agenda absente");
+      return lecture;
+    }
+    const connecter = () =>
+      store.recordConnection({
+        serverId,
+        userId: camilleId,
+        refreshToken: fake.issueRefreshToken("camille"),
+        scope: "offline_access Calendars.ReadWrite",
+      });
+    await connecter();
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    const agenda = await agendaDe(camilleId);
+    const contexte = inConversation("list_events", { start, end });
+    const lire = (args = { start, end }, runId = contexte.runId) =>
+      withApprovalContext(
+        { ...contexte, args, runId, toolCallId: randomUUID() },
+        () => agenda.execute(args),
+      );
+    const memePeriode = {
+      start: "2026-12-07T09:00:00+01:00",
+      end: "2026-12-12T13:00:00-05:00",
+    };
+    // Le texte peut faire croire à une panne. Seul le statut HTTP fait foi.
+    fake.answerCalendarWith({ status: 403, message: "Service Unavailable" });
+    try {
+      const [premier, second, simultane] = await Promise.all([
+        lire(),
+        lire({ end, start }),
+        lire(memePeriode),
+      ]);
+      expect(premier).toContain("(403)");
+      expect(second).toStartWith("Refused. Microsoft 365");
+      expect(second).not.toContain("Service Unavailable");
+      expect(simultane).toBe(second);
+      expect(await lire({ start: memePeriode.start, end })).toBe(second);
+      expect(await lire()).toBe(second);
+      expect(depenses).toBe(1);
+      expect(fake.requests.length).toBe(graph + 1);
+      expect(fake.tokenRequests.length).toBe(entra + 1);
+      const lignes = (await trail()).slice(avant);
+      expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+        "mcp.call_failed",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+      ]);
+      for (const ligne of lignes.slice(1))
+        expect(ligne.payload).toMatchObject({
+          actor: camilleId,
+          tool: "list_events",
+          refusal: "calendar_access_denied",
+          decision: { carriedOut: false },
+        });
+      await store.revoke("mcp", ref, botId, aliceId);
+      try {
+        expect(await lire()).toContain("has not been given");
+      } finally {
+        await store.grant("mcp", ref, botId, aliceId);
+      }
+      expect(await lire()).toBe(second);
+      expect(await lire({ start, end: "2026-12-10T18:00:00Z" })).toContain(
+        "(403)",
+      );
+      expect(await lire({ start, end }, randomUUID())).toContain("(403)");
+      expect(await (await agendaDe(aliceId)).execute({ start, end })).toContain(
+        "(403)",
+      );
+      expect(fake.requests.length).toBe(graph + 4);
+      expect(fake.tokenRequests.length).toBe(entra + 4);
+      expect(depenses).toBe(4);
+    } finally {
+      fake.answerCalendarWith();
+    }
+    await connecter();
+    expect(await lire()).toContain("Bilan de Camille");
+    expect(fake.requests.length).toBe(graph + 5);
+    expect(fake.tokenRequests.length).toBe(entra + 5);
+    expect(depenses).toBe(5);
+    // Seul le refus de Graph est commun à ces deux formes. Un succès ne doit
+    // pas court-circuiter les droits d'une demande écrite autrement.
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await lire(memePeriode)).toContain("has not been given");
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await lire(memePeriode)).toContain("Bilan de Camille");
+    expect(await lire({ start: "invalide", end })).toContain(
+      "start and end must be ISO 8601",
+    );
+    expect(fake.requests.length).toBe(graph + 6);
+  });
+
+  test("#1044 : le délai de l’agenda ne se paie qu’une fois par période, connexion et tour", async () => {
+    const ref = `${serverId}/list_events`;
+    const args = { start: "2026-12-07T08:00:00Z", end: "2026-12-12T18:00:00Z" };
+    const contexte = inConversation("list_events", args);
+    let depenses = 0;
+    const outils = await grantedTools({
+      store,
+      botId,
+      actorId: aliceId,
+      credentialActorFor: async () => aliceId,
+      spendOneTimeConsent: async () => {
+        depenses++;
+      },
+    });
+    const agenda = outils.find((outil) => outil.ref === ref);
+    if (!agenda) throw new Error("Lecture de l'agenda absente");
+    const lire = (periode = args, runId = contexte.runId) =>
+      withApprovalContext(
+        { ...contexte, args: periode, runId, toolCallId: randomUUID() },
+        () => agenda.execute(periode),
+      );
+    const avant = (await trail()).length;
+    const graph = fake.requests.length;
+    const entra = fake.tokenRequests.length;
+    // Déclencher le délai de Graph dès l’arrivée du GET local, sans
+    // raccourcir le délai du jeton ni attendre 30 secondes sur la machine.
+    const delai = new AbortController();
+    const timeout = AbortSignal.timeout;
+    const horloge = spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === 30_000 ? delai.signal : timeout(ms),
+    );
+    fake.answerCalendarWith(() => {
+      delai.abort(new DOMException("Délai", "TimeoutError"));
+      return new Response(null, { status: 504 });
+    });
+    try {
+      const [premier, second] = await Promise.all([
+        lire(),
+        lire({ ...args, start: "2026-12-07T09:00:00+01:00" }),
+      ]);
+      expect(premier).toContain("délai de lecture");
+      expect(premier).toContain("Propose une trame");
+      expect(second).toContain("déjà dépassé le délai");
+      expect(second).not.toContain("a déjà refusé");
+      expect(await lire()).toBe(second);
+      expect(depenses).toBe(1);
+      expect(fake.requests.length).toBe(graph + 1);
+      expect(fake.tokenRequests.length).toBe(entra + 1);
+      const lignes = (await trail()).slice(avant);
+      expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+        "mcp.call_failed",
+        "mcp.call_rejected",
+        "mcp.call_rejected",
+      ]);
+      for (const ligne of lignes.slice(1))
+        expect(ligne.payload).toMatchObject({
+          refusal: "calendar_timeout",
+          decision: { carriedOut: false },
+        });
+    } finally {
+      fake.answerCalendarWith();
+      horloge.mockRestore();
+    }
+    await store.revoke("mcp", ref, botId, aliceId);
+    try {
+      expect(await lire()).toContain("has not been given");
+    } finally {
+      await store.grant("mcp", ref, botId, aliceId);
+    }
+    expect(await lire({ ...args, end: "2026-12-10T18:00:00Z" })).toContain(
+      'source="connector result"',
+    );
+    // Autre tour sur la même période. Sa lecture réussie ne doit pas
+    // servir au contrôle de reconnexion ci-dessous (autre écriture ISO).
+    expect(
+      await lire({ ...args, end: "2026-12-12T19:00:00+01:00" }, randomUUID()),
+    ).toContain('source="connector result"');
+    expect(await lire()).toContain("déjà dépassé le délai");
+    await store.recordConnection({
+      serverId,
+      userId: aliceId,
+      refreshToken: fake.issueRefreshToken("alice"),
+      scope:
+        "offline_access Mail.Read Mail.ReadWrite Calendars.ReadWrite Files.Read.All",
+    });
+    expect(await lire()).toContain('source="connector result"');
+    expect(fake.requests.length).toBe(graph + 4);
+    expect(fake.tokenRequests.length).toBe(entra + 4);
+  });
+
+  test("#1044 : une erreur temporaire qui cite un 403 ne bloque pas la lecture suivante", async () => {
+    const outils = await grantedTools({ store, botId, actorId: aliceId });
+    const lecture = outils.find(
+      (outil) => outil.ref === `${serverId}/list_events`,
+    );
+    if (!lecture) throw new Error("Lecture de l'agenda absente");
+    const args = { start: "2026-12-07T08:00:00Z", end: "2026-12-12T18:00:00Z" };
+    const avant = fake.tokenRequests.length;
+    fake.answerCalendarWith({
+      status: 503,
+      message: "Délai de lecture dépassé, accès refusé (403).",
+    });
+    try {
+      expect(await lecture.execute(args)).toContain("(503)");
+    } finally {
+      fake.answerCalendarWith();
+    }
+    expect(await lecture.execute(args)).toContain('source="connector result"');
+    expect(fake.tokenRequests.length).toBe(avant + 2);
   });
 
   test("Alice lit sa boîte, avec son jeton, par l'annuaire configuré", async () => {
@@ -785,6 +1133,28 @@ test("une tâche programmée dépose le fichier de sa connexion directe et le re
 });
 
 describe("l'invitation passe par la personne, à chaque fois", () => {
+  test("une invitation aux horaires tronqués est refusée avant la carte et avant tout échange de jeton", async () => {
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    const continuation = inConversation("create_event", {
+      ...INVITATION,
+      start: "2026-12-08T00:00:00.100Z",
+      end: "2026-12-08T00:00:00.900Z",
+    });
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("whole seconds");
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    expect(fake.requests.length).toBe(before.graph);
+    expect(fake.tokenRequests.length).toBe(before.entra);
+  });
+
   test("refusée tant que la personne n'a pas validé, envoyée après « Autoriser une fois »", async () => {
     const continuation = inConversation("create_event", INVITATION);
     const before = {
@@ -833,7 +1203,13 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     });
     expect(fake.createdEvents).toHaveLength(1);
     expect(fake.createdEvents[0]?.owner).toBe("alice");
+    expect(approvalPreview(request.action.args)).toMatchObject({
+      start: INVITATION.start,
+      end: INVITATION.end,
+    });
     expect(fake.createdEvents[0]?.body).toMatchObject({
+      start: { dateTime: "2026-12-08T09:00:00", timeZone: "UTC" },
+      end: { dateTime: "2026-12-08T09:30:00", timeZone: "UTC" },
       subject: "Point budget",
     });
   });
@@ -927,6 +1303,80 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.createdEvents).toHaveLength(1);
   });
+  // #1270. Les deux chemins d'exécution gardent la preuve sur la seule carte
+  // de la personne, même si le serveur reprend après l'écriture du résultat.
+  for (const mode of ["direct", "reprise"] as const) {
+    test(`#1270, un créneau personnel relu sans deuxième écriture (${mode})`, async () => {
+      const before = fake.createdEvents.length;
+      const turn = inConversation("create_event", {
+        ...INVITATION,
+        attendees: [],
+      });
+      expect((await settled(callIn(aliceId, turn))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      const card = (await approvals.list(aliceId)).find(
+        (row) => row.action.toolCallId === turn.toolCallId,
+      );
+      if (!card) throw new Error("Créneau non soumis.");
+      await service.decide(aliceId, card.id, "allow_once");
+      expect(fake.createdEvents.length).toBe(before);
+      const execute = createApprovedActionExecutor({
+        sourceFor: async () => ({ channelId: "test" }),
+        gate: (candidate) => service.gate(candidate),
+        computerTools: async () => [],
+        hostTools: () => [],
+        callTool: (input) => store.callTool(input),
+        answer: vendorAnswer,
+        privateShareToolRef: "openbot/private_share",
+        refusalMarker: "REFUSED:",
+        personInitiator: { kind: "person" },
+        coordinationCall: async () => null,
+        credentialActorFor: async (id) => id,
+        spendOneTimeConsent: async () => {},
+      });
+      if (mode === "direct") {
+        const first = await callIn(aliceId, turn);
+        expect(first.isError).toBe(false);
+        expect((await callIn(aliceId, turn)).text).toBe(first.text);
+      } else {
+        const resume = () =>
+          service.resume(aliceId, card.id, {
+            validate: (action) =>
+              service.validateReentry(action, () => execute(action)),
+            execute,
+            continue: async ({ result }) => {
+              expect(result.content).toContain("Event created");
+              expect(result.content).not.toContain('"host":');
+            },
+          });
+        await resume();
+        await resume();
+        // L'appel initial peut aussi revenir après la reprise du serveur.
+        const replay = await callIn(aliceId, turn);
+        expect(replay.isError).toBe(false);
+        expect(vendorAnswer(replay)).toContain("Event created");
+      }
+      const restored = createApprovalService(createApprovalStore(database));
+      const find = async (owner: string) =>
+        (await restored.inbox(owner)).requests.find(
+          (row) => row.id === card.id,
+        );
+      expect(await find(brunoId)).toBeUndefined();
+      expect(await find(aliceId)).toMatchObject({
+        status: "completed",
+        result: {
+          event: {
+            id: fake.createdEvents[before]?.id,
+            host: "outlook.office365.com",
+          },
+        },
+      });
+      expect(fake.createdEvents.slice(before).map((row) => row.owner)).toEqual([
+        "alice",
+      ]);
+    });
+  }
 });
 
 /*

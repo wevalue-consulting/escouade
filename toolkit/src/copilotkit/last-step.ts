@@ -109,6 +109,64 @@ function told(prompt: Prompt, text: string): Prompt {
 }
 
 /**
+ * #1303. Rédaction en un pas. Le runtime ajoute ses outils d'état après la
+ * construction du tour. Ne présenter aucun schéma au fournisseur et refuser
+ * même un appel qu'il inventerait, avant que le runtime puisse le traiter.
+ */
+export function answerOnly(
+  configuration: BuiltInAgentConfiguration,
+): BuiltInAgentConfiguration {
+  if ("factory" in configuration)
+    throw new Error("Ce modèle ne permet pas la rédaction sans outil.");
+  const model = resolveModel(configuration.model, configuration.apiKey);
+  if (!isModel(model))
+    throw new Error("Ce modèle ne permet pas la rédaction sans outil.");
+  const text = (options: CallOptions): CallOptions => ({
+    ...options,
+    tools: undefined,
+    toolChoice: { type: "none" },
+  });
+  const tool = ({ type }: { type: string }) => type.startsWith("tool-");
+  const blocked = () =>
+    new Error(
+      "Une action a été proposée pendant la rédaction sans outil. Elle a été bloquée.",
+    );
+  const wrapped: Model = {
+    specificationVersion: "v3",
+    provider: model.provider,
+    modelId: model.modelId,
+    supportedUrls: model.supportedUrls,
+    async doGenerate(options) {
+      const result = await model.doGenerate(text(options));
+      if (result.content.some(tool)) throw blocked();
+      return result;
+    },
+    async doStream(options) {
+      const result = await model.doStream(text(options));
+      // L'appel est écarté immédiatement. Lire jusqu'au relevé final, sous
+      // les délais normaux, pour que le coût de la tentative reste compté.
+      let refused = false;
+      return {
+        ...result,
+        stream: result.stream.pipeThrough(
+          new TransformStream<Part, Part>({
+            transform(part, controller) {
+              refused ||= tool(part);
+              if (!refused) controller.enqueue(part);
+              else if (part.type === "finish") throw blocked();
+            },
+            flush() {
+              if (refused) throw blocked();
+            },
+          }),
+        ),
+      };
+    },
+  };
+  return { ...configuration, tools: [], maxSteps: 1, model: wrapped };
+}
+
+/**
  * A Bot's run that always ends by saying something, and does not end on a promise.
  *
  * THE LAST STEP. A run with tools stops after `maxSteps` model steps, and it stopped wherever it

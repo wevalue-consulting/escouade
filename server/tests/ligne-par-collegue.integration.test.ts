@@ -853,6 +853,75 @@ describe("la recherche, sur le serveur", () => {
     ]);
   });
 
+  test("un collègue IA sans sujet se trouve par un mot de son nom, sans qu'aucune conversation se crée (#1421)", async () => {
+    const owner = await createUser();
+    // Un nom propre au test : un collègue IA public laissé par un autre fichier ne s'y mêle pas.
+    const word = `relecture${randomUUID().slice(0, 8)}`;
+    const relecture = await createAgent(owner, `${word} de livrable`);
+    const masque = await createAgent(owner, `${word} archivée`);
+    await profileStore.setHidden(owner, masque, true);
+    // La barre ne le montre pas : ni sujet, ni épingle.
+    expect(await rowOf(owner, relecture)).toBeUndefined();
+
+    const found = await search(owner, word.toUpperCase());
+    expect(found.colleagues.map((row) => row.agentId).sort()).toEqual(
+      [relecture, masque].sort(),
+    );
+    expect(
+      found.colleagues.find((row) => row.agentId === relecture),
+    ).toMatchObject({
+      name: `${word} de livrable`,
+      active: true,
+      pinned: false,
+      currentChannelId: null,
+      title: null,
+      lastMessageAt: null,
+      unread: [],
+    });
+    // Chercher ne crée rien : le premier envoi crée le sujet, comme depuis la ligne de la barre.
+    const memberships = await database
+      .select({ channelId: channelMemberships.channelId })
+      .from(channelMemberships)
+      .where(eq(channelMemberships.userId, owner.id));
+    expect(memberships).toEqual([]);
+    expect(await rowOf(owner, relecture)).toBeUndefined();
+  });
+
+  test("la recherche garde les droits : un collègue IA dont le partage est retiré n'est plus trouvé (#1421)", async () => {
+    const owner = await createUser();
+    const member = await createUser("user", ["relecture"]);
+    const stranger = await createUser();
+    const admin = await createUser("admin");
+    const word = `partage${randomUUID().slice(0, 8)}`;
+    const shared = await createAgent(owner, `${word} commun`);
+    const secret = await createAgent(owner, `${word} privé`);
+    await teamBots.publish(owner, shared, {
+      audience: "people",
+      emails: [],
+      groups: ["relecture"],
+    });
+
+    // Partagé avec son groupe, sans sujet : trouvé. Le privé d'une autre personne : jamais.
+    expect(
+      (await search(member, word)).colleagues.map((row) => row.agentId),
+    ).toEqual([shared]);
+    expect((await search(stranger, word)).colleagues).toEqual([]);
+
+    // Le partage retiré, il n'est plus trouvé, tout de suite.
+    await teamBots.unpublish(owner, shared);
+    expect((await search(member, word)).colleagues).toEqual([]);
+
+    // L'administrateur trouve ce que Collègues IA lui montre (`/bots`) : tous les collègues IA.
+    expect(
+      (await search(admin, word)).colleagues.map((row) => row.agentId).sort(),
+    ).toEqual([shared, secret].sort());
+    // Un collègue IA supprimé, sans sujet, n'est plus trouvé, même par l'administrateur.
+    await profileStore.softDelete(owner, secret);
+    expect(
+      (await search(admin, word)).colleagues.map((row) => row.agentId),
+    ).toEqual([shared]);
+  });
+
   test("un signe de la recherche se lit tel quel, et une recherche vide est refusée", async () => {
     const owner = await createUser();
     const albertine = await createAgent(owner);
@@ -1034,11 +1103,9 @@ describe("la mesure", () => {
    * elle reste linéaire. Seule la lecture refaite pour chaque conversation rend la route
    * quadratique.
    *
-   * Le plan se lit avec `enable_seqscan` coupé. Sur un millier de lignes, Postgres choisit à bon
-   * droit une lecture séquentielle ou un index selon ses statistiques du moment, et le test
-   * suivrait ce choix. Coupée, la lecture séquentielle ne reste que là où aucun index ne peut
-   * servir : le plan dit alors si l'index existe et si la requête peut s'en servir, quel que soit
-   * l'état de la base. `explain analyze` exécute la requête : la transaction est annulée.
+   * Même sur mille lignes, Postgres peut préférer une lecture séquentielle. On coupe
+   * `enable_seqscan` pour voir comment la requête se sert des index disponibles.
+   * `explain analyze` exécute la requête dans une transaction qu'on annule ensuite.
    */
   async function unguidedRepeatedScans(statements: Sent[], times: number) {
     type Node = {
@@ -1112,6 +1179,12 @@ describe("la mesure", () => {
     for (const agentId of bots)
       await manySubjects(owner, agentId, 100, new Date());
 
+    // Si Postgres a analysé les tables vides entre deux tests, il peut parcourir un index
+    // entier pour chacune des mille conversations (#1116). On actualise les statistiques
+    // des quatre tables remplies par manySubjects avant de mesurer les deux lectures.
+    await database.execute(
+      sql`analyze ${channels}, ${channelAgents}, ${channelMemberships}, ${channelThreads}`,
+    );
     const one = await read(single);
     const thousand = await read(owner);
     // Le temps se consigne pour qui suit la route ; il ne décide de rien.

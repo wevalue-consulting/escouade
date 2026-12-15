@@ -271,16 +271,16 @@ const OUVERTURE = String.raw`(?:[?#][^\s.,;:)\]}'"?]|${CLE_ET_VALEUR})`;
 
 /**
  * Un chemin, une requête ou une ancre encodés en pourcentages, une fois ou plus (#514, point 5) :
- * `%2F`, `%3F`, `%23`. `stockage.exemple.fr%2Fdepot%3FX-Amz-Signature%3D…` porte la requête de
+ * `%2F`, `%5C`, `%3F`, `%23`. `stockage.exemple.fr%2Fdepot%3FX-Amz-Signature%3D…` porte la requête de
  * l'adresse en clair.
  */
-const SUITE_ENCODEE = "%(?:25)*(?:2f|3f|23)";
+const SUITE_ENCODEE = "%(?:25)*(?:2f|5c|3f|23)";
 
 /**
- * Ce qui fait d'un hôte une adresse : un chemin (`/`), une requête (`?`) ou une ancre (`#`) qui suit,
+ * Ce qui fait d'un hôte une adresse : un chemin (`/` ou `\`), une requête (`?`) ou une ancre (`#`) qui suit,
  * en clair ou encodés.
  */
-const REQUETE = `(?:/|${OUVERTURE}|${SUITE_ENCODEE})`;
+const REQUETE = String.raw`(?:[/\\]|${OUVERTURE}|${SUITE_ENCODEE})`;
 
 /**
  * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis
@@ -431,10 +431,16 @@ const DEBUT_DE_COUPURE = String.raw`(?=[\s\uFFFD])`;
 const BARRE_ENCODEE_COUPEE = String.raw`%(?:25)*(?:${COUPURE}(?:2f|5c)|[25]${COUPURE}[fc])`;
 
 /**
+ * `./` et `../` au début du mot, seulement devant un chemin qui porte une clé (#1038).
+ * Ne pas prendre le point final d’une phrase pour un chemin, ni masquer `./src/x.ts#L12`.
+ */
+const POINTS_RELATIFS = String.raw`(?:\.{1,2}(?=/))`;
+
+/**
  * Un chemin dans un mot (#1002) : une barre, puis 2 048 caractères au plus, sans blanc, sans `?` ni
  * `#`, et sans U+FFFD, qui est une autre coupure ({@link COUPURE}) : une seule lecture par chemin.
  */
-const CHEMIN = String.raw`/[^\s?#\uFFFD]{0,2048}`;
+const CHEMIN = String.raw`[/\\][^\s?#\uFFFD]{0,2048}`;
 
 /**
  * Ce qui, après un hôte ou un morceau d'hôte passé à la ligne, fait l'adresse (#1002) : un chemin
@@ -452,12 +458,12 @@ const REQUETE_OU_ANCRE = String.raw`(?:${CHEMIN})?(?:[?#][^\s.,;:)\]}'"?\uFFFD]|
  * ligne), une adresse IPv4 ou IPv6, un nom sans point suivi de son port, même commencé avant la
  * fin de ligne (`minio:9000`, `minio:9`, `minio:`), ou un port au début d'un mot (`:9000`). Puis un port,
  * même commencé (`hote.fr:`, `hote.fr:84`), et un segment de chiffres seuls, qu'un bloc ou une
- * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12`), suivi ou non d'une
+ * fraction laissent hors de l'adresse (`10.0.0.5/12`, `minio:9000/12` ou `minio:9000\12`), suivi ou non d'une
  * ponctuation, comme un bloc (`10.0.0.5/12.`, revue de la PR 1026). Un nom à point, une adresse
  * IPv4 ou un nom sans point peuvent finir par leur point final ({@link POINT_FINAL}, #1031) :
  * `stockage.ministere.test.`, `10.0.0.5.`, `minio.:9000`.
  */
-const FIN_D_HOTE = String.raw`(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:/\d{1,5}[.,;:!)\]}'"]*)?`;
+const FIN_D_HOTE = String.raw`(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_FINAL}|${DEBUT_D_HOTE}(?:${IPV4}${POINT_FINAL}|${IPV6}|${NOM_SANS_POINT}${POINT_FINAL}(?=:(?:\d{2}|\d?${COUPURE}\d)))|${DEBUT_DE_MOT}(?=:\d))(?::\d{0,5})?(?:[/\\]\d{1,5}[.,;:!)\]}'"]*)?`;
 
 /**
  * Ce après quoi un point passé à la ligne continue l'adresse (#1031, revue de la PR 1036) : la
@@ -472,7 +478,7 @@ const FIN_D_HOTE = String.raw`(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)${POINT_F
  * ligne, puis `。/x#jeton`. Un point suivi d'un port ne passe pas par là : il se lit seul, avec le
  * port au début d'un mot qu'il précède ({@link SUITE_A_LA_LIGNE}).
  */
-const AVANT_UN_POINT_FINAL = String.raw`(?=[.${SOSIES_DU_POINT}%\w\[:])(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=/\d{1,5}))`;
+const AVANT_UN_POINT_FINAL = String.raw`(?=[.${SOSIES_DU_POINT}%\w\[:])(?:${POINT}(?:[a-z]{2,63}|xn--[a-z0-9-]+)|${DEBUT_D_HOTE}${IPV4}|${FIN_D_HOTE}(?<=[/\\]\d{1,5}))`;
 
 /**
  * Escouade (#1002) : une adresse qu'une fin de ligne, ou un autre caractère de contrôle, coupe en
@@ -541,7 +547,7 @@ const AVANT_UN_POINT_FINAL = String.raw`(?=[.${SOSIES_DU_POINT}%\w\[:])(?:${POIN
 const SUITE_A_LA_LIGNE = [
   `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
   String.raw`${AVANT_UN_POINT_FINAL}${COUPURE}${POINT}:?\d{0,5}${REQUETE_OU_ANCRE}`,
-  String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[23]|[23]${COUPURE}[f35]))`,
+  String.raw`${FIN_D_HOTE}(?:#${COUPURE}[^\s\uFFFD]|\?[^\s=<>!?]{0,63}${COUPURE}[^\s=<>!?]{0,64}=(?!=)|%(?:25)*(?:${COUPURE}[235]|[23]${COUPURE}[f35]|5${COUPURE}c))`,
   `${BARRE}${COUPURE}${BARRE}[^\\s/\\\\]`,
   String.raw`(?:${BARRE}${BARRE_ENCODEE_COUPEE}|${BARRE_ENCODEE_COUPEE}${BARRE})[^\s/\\]`,
   String.raw`${BARRE}${BARRE}${COUPURE}${NOM_SANS_POINT}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
@@ -551,20 +557,40 @@ const SUITE_A_LA_LIGNE = [
   String.raw`[a-z0-9_-]${COUPURE}(?:${POINT}[a-z0-9_-]+)+${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`[a-z0-9_-]${POINT}(?:[a-z0-9_-]*[a-z_-]|xn--[a-z0-9-]*)?${COUPURE}[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)*${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
   String.raw`[a-z0-9_-]${POINT}[a-z0-9_-]*\d${COUPURE}(?:\d[a-z0-9_-]*(?:${POINT}[a-z0-9_-]+)*|[a-z0-9_-]+(?:${POINT}[a-z0-9_-]+)+)${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
+  `[a-z0-9_-]${COUPURE}[_-][a-z0-9_-]*${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
   String.raw`${DEBUT_D_HOTE}\[[0-9a-f:.]{0,45}(?:${COUPURE}[0-9a-f:.]{0,45}(?:%[\w.~-]{0,32})?|%[\w.~-]{0,32}${COUPURE}[\w.~-]{0,32})\](?::\d{0,5})?${REQUETE_OU_ANCRE}`,
-  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
-  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
+  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?${CHEMIN})${COUPURE}[^\s?#\uFFFD]{0,2048}(?!${PARAMETRE_SQL})${CLE_ET_VALEUR}`,
+  String.raw`${DEBUT_DE_COUPURE}(?<=${DEBUT_DE_MOT}(?::?\d{1,5}(?:${CHEMIN})?|${POINTS_RELATIFS}?${CHEMIN})[?#][^\s=<>!\uFFFD]{0,63})${COUPURE}[^\s=<>!\uFFFD]{0,64}=(?!=)`,
 ].join("|");
 
+/**
+ * #1040. URL lit les lettres et chiffres pleine chasse d'un nom comme leurs équivalents ASCII.
+ * Relire seulement si nécessaire, avec le même nombre de caractères, sans changer le texte rendu.
+ * Garder la première lecture : après conversion, le « ａ » de « ａhttps:… » cacherait le schéma.
+ * Les mêmes deux lectures au registre retrouvent le morceau à retirer, même avec une exception
+ * ou une coupure. Chaque lecture reste linéaire et bornée par {@link commeLu}.
+ */
+function avecPleineChasse(source: string) {
+  const regle = new RegExp(source, "i");
+  return {
+    test(texte: string) {
+      if (regle.test(texte)) return true;
+      const ascii = texte.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (signe) =>
+        String.fromCharCode(signe.charCodeAt(0) - 0xfee0),
+      );
+      return ascii !== texte && regle.test(ascii);
+    },
+  };
+}
+
 /** Une adresse coupée en deux mots ({@link SUITE_A_LA_LIGNE}), lue dans deux morceaux et leur blanc. */
-const PORTE_UNE_SUITE = new RegExp(SUITE_A_LA_LIGNE, "i");
+const PORTE_UNE_SUITE = avecPleineChasse(SUITE_A_LA_LIGNE);
 
 /** Une exception de #558 ({@link EXCEPTION}), lue dans un texte ou un morceau. */
-const PORTE_UNE_EXCEPTION = new RegExp(EXCEPTION, "i");
+const PORTE_UNE_EXCEPTION = avecPleineChasse(EXCEPTION);
 
 /** Ce qui peut porter une adresse ({@link OUVRE}), lu dans un morceau. */
-const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
+const PEUT_PORTER_UNE_ADRESSE = avecPleineChasse(OUVRE);
 
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
@@ -668,6 +694,11 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  *   `stockage.ministere.test%2E/x?sig=…`, avec ou sans fin de ligne. Le nom, seul ou avec son port,
  *   reste recopié comme avec le point (`getaddrinfo ENOTFOUND docs。exemple。fr`).
  *
+ * #1040. Un point peut précéder un nom à plusieurs étiquettes si une requête ou une ancre
+ * suit (`.stockage.test/x?sig=…`), ou devant le port d'un compte avec secret. Un chemin seul
+ * reste lisible (`.config.local/build`), comme dans un nom coupé après la première étiquette.
+ * Les lettres et chiffres pleine chasse se lisent aussi en ASCII ({@link avecPleineChasse}).
+ *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
  * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
@@ -720,6 +751,14 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * phrase japonaise ou chinoise (`接続できません。10.0.0.5/x?…`), et la règle d'avant taisait
  * `1。2.3.4.5/x64`. La cause qui précède reste au registre.
  *
+ * #1038. Un fichier suivi d’une barre inverse (`module.ts\export`) ou d’un deux-points
+ * puis d’un chemin (`module.ts:/tmp/x`) se lit aussi comme une adresse. Un chemin relatif
+ * suivi d’une clé (`./guide.md?mode=texte`) est tu. Le lecteur garde `C:\Users\x` car la lettre
+ * du lecteur n’est ni un nom à point ni un nom suivi d’un port de deux chiffres.
+ *
+ * #1040. Un fichier caché suivi d'une ancre (`.config.local/build#L12`) est tu. Les mêmes
+ * ambiguïtés existent en pleine chasse (`module.ｔｓ/export`, `４.２.１.０/x64`, `Ｅｒｒｏｒ:５００/Internal`).
+ *
  * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
  *   brouillon, adressé à ce que la personne lit, et rien ne part sans elle. Dans le résultat d'un
@@ -749,21 +788,21 @@ const PEUT_PORTER_UNE_ADRESSE = new RegExp(OUVRE, "i");
  * Aucune forme ne passe un blanc, sauf les deux dernières (#558, #1002) : {@link messageDuReseau}
  * en lit chaque morceau seul, puis avec celui qui le précède.
  */
-export const PORTE_UNE_ADRESSE = new RegExp(
+export const PORTE_UNE_ADRESSE = avecPleineChasse(
   [
     String.raw`${BARRE}{2}[^\s/\\]`,
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
-    String.raw`${DEBUT_D_HOTE}(?:(?<!${DANS_UN_NOM})${NOM_D_HOTE}|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})${POINT_FINAL}(?::\d{1,5})?${REQUETE}`,
-    String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
-    `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
-    String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
-    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
-    String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
+    String.raw`${DEBUT_D_HOTE}(?:(?<!${DANS_UN_NOM})${NOM_D_HOTE}|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})${POINT_FINAL}(?::\d{0,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}\.${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+    String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{0,5}${REQUETE}|[/\\](?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{0,5})?${REQUETE}`,
+    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:\.?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
+    String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?(?:/[^\s?#]{0,2048})?)[?#]`,
     EXCEPTION_ET_OUVERTURE,
     SUITE_A_LA_LIGNE,
   ].join("|"),
-  "i",
 );
 
 /**

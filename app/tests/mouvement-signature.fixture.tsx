@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { useDraftGuard } from "@/components/channels/composer/use-draft-guard";
 import { PageRows } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Toaster, toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { listenBeforeRouter } from "@/lib/draft-navigation";
 import { followScreenChanges } from "@/lib/screen-focus";
 import { screenPassage } from "@/lib/screen-passage";
 
@@ -246,6 +248,18 @@ const ETAPES: OnboardingStep[] = [
   },
 ];
 
+function Brouillon() {
+  const [text, setText] = useState("");
+  useDraftGuard(text.length > 0);
+  return (
+    <input
+      aria-label="Draft"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+    />
+  );
+}
+
 const root = createRootRoute({ component: Outlet });
 const cadre = createRoute({
   getParentRoute: () => root,
@@ -253,6 +267,11 @@ const cadre = createRoute({
   component: Cadre,
 });
 const routeTree = root.addChildren([
+  createRoute({
+    getParentRoute: () => root,
+    path: "/brouillon",
+    component: Brouillon,
+  }),
   cadre.addChildren([
     createRoute({
       getParentRoute: () => cadre,
@@ -278,6 +297,7 @@ const routeTree = root.addChildren([
   }),
 ]);
 
+listenBeforeRouter();
 const router = createRouter({
   routeTree,
   defaultViewTransition: screenPassage(),

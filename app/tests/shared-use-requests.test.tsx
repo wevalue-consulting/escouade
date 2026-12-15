@@ -10,8 +10,9 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { SharedUseRequests } from "../src/components/approvals/shared-use-requests";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -91,6 +92,18 @@ describe("Shared account requests", () => {
         "An action was blocked. This Bot reaches more people than approved.",
       ),
     ).toBeTruthy();
+  });
+
+  test("les décisions de compte partagé disparaissent à la fermeture de la session", async () => {
+    role = "admin";
+    const view = draw();
+    const approve = await view.findByRole("button", { name: "Approve" });
+    const decline = view.getByRole("button", { name: "Decline" });
+    act(forgetOfflineOutbox);
+    expect(view.queryByRole("button")).toBeNull();
+    await userEvent.click(approve);
+    await userEvent.click(decline);
+    expect(posted).toEqual([]);
   });
 
   test("approving posts once", async () => {

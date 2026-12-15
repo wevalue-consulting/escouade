@@ -1,4 +1,3 @@
-import { withSourceThread } from "../agents/source-thread";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -13,8 +12,15 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
+import { addressedTo, readConnectPrompt } from "@openbot/shared/connect-prompt";
+import {
+  GRIST_ADD,
+  GRIST_UPDATE,
+  type GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
 import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
+import { isMailDraft } from "@openbot/shared/tool-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
   avecChaine,
@@ -22,11 +28,39 @@ import {
   propsAvecChaine,
   sansChaine,
 } from "../agents/chaine";
+import { retraitDeConsultation } from "../agents/retrait-consultation";
+import { withSourceThread } from "../agents/source-thread";
 import { PERSON_INITIATOR } from "../audit";
+import { DOCS_API_PATH, DRIVE_API_PATH } from "../plugins/lasuite";
+import { documentIdSegment, documentLink } from "../plugins/lasuite-docs";
+import { longDocsPreview } from "../plugins/lasuite-docs-card";
+import { itemLink } from "../plugins/lasuite-drive";
 import {
   PRIVATE_SHARE_TOOL_REF,
   withUsedBeforeWarning,
 } from "../proactive/private-share";
+import { estEcritureGrist, historiqueGrist } from "../runtime/historique-grist";
+import { isMarkedUntrusted } from "../untrusted-content";
+import { eventContent, eventResult, reviewedEvent } from "./event";
+import { additionResult, reviewedAddition } from "./grist-add";
+import {
+  confirmedContent,
+  GRIST_RECEIPT_UNAVAILABLE,
+  type GristOrganizationsOf,
+  gristAccess,
+  gristModeChanged,
+  isConfirmedUpdate,
+  reviewedUpdate,
+  updateResult,
+} from "./grist-update";
+import {
+  mailContent,
+  mailOf,
+  mailRefusedBeforeUse,
+  reviewedMail,
+  usesMailSender,
+} from "./mail";
+import { directLinksInText } from "./outside-content";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -50,6 +84,7 @@ import {
   type ApprovalPreferences,
   type ApprovalRecord,
   ApprovalRefusedError,
+  type ApprovalResult,
   type ApprovalRule,
   type ApprovalRuleAuthoring,
   type ApprovalRuleInput,
@@ -61,6 +96,7 @@ import {
   currentApprovalContext,
   type HostCommandPolicy,
   parseApprovalContinuation,
+  parseApprovalResult,
   WHOLE_TEXT_LIMITS,
   withApprovalContext,
 } from "./types";
@@ -181,6 +217,8 @@ export type ApprovalResumeDependencies = {
    * answer the result either, so the request ends with the refusal saved and no continuation.
    */
   refusal?(action: ApprovalAction): Promise<string | null>;
+  /** Ferme les attentes du refus, sans exécuter l'action ni reprendre le tour. */
+  closeRefusal?(approvalId: string, reason: string): Promise<void>;
   /** Resolve the target again and recheck current policy/grants; never trust approval as authority. */
   validate(action: ApprovalAction): Promise<ApprovalAction>;
   execute(action: ApprovalAction): Promise<unknown>;
@@ -194,6 +232,8 @@ export type ApprovalResumeDependencies = {
 };
 export type ApprovalService = ReturnType<typeof createApprovalService>;
 
+type SuiteOrigins = { docsOrigin?: string; driveOrigin?: string };
+
 export function createApprovalService(
   store: ApprovalStore,
   questions?: ApprovalQuestions,
@@ -202,11 +242,63 @@ export function createApprovalService(
     botId: string,
     snapshot: ApprovalContinuation,
   ) => Promise<unknown>,
-  options: {
+  options: SuiteOrigins & {
     /** The deployment's configured model, for auto-review and pre-approval checks. */
     review?: ReviewModel;
+    gristOrganizationsOf?: GristOrganizationsOf;
   } = {},
 ) {
+  // #663 : seul le refus effectivement inscrit fait foi. Les écritures de clôture
+  // sont idempotentes. Si le serveur tombe, le passage suivant retrouve le refus
+  // et termine uniquement ces écritures. Une demande completed ne doit plus rien.
+  async function finishRefusal(
+    request: ApprovalRecord,
+    reason: string,
+    dependencies: Pick<ApprovalResumeDependencies, "closeRefusal">,
+  ) {
+    await dependencies.closeRefusal?.(request.id, reason);
+    await store.finish(request.ownerUserId, request.id);
+  }
+
+  // La reprise peut retrouver un reçu déjà enregistré avant une interruption.
+  // Laisser ce reçu intact, sans le transmettre au fil après un retrait.
+  async function continuationForThread(
+    request: ApprovalRecord,
+    continuation: ApprovalContinuation,
+    result: ApprovalResult,
+  ) {
+    const canRead = gristAccess(
+      request.ownerUserId,
+      options.gristOrganizationsOf,
+    );
+    const allowed = await canRead(request.action, request.status);
+    // La reprise conserve les arguments de l'appel autorisé, mais ne rend
+    // pas au modèle une autre écriture présente dans son instantané.
+    const current =
+      allowed &&
+      estEcritureGrist(continuation.toolName, request.action.toolRef) &&
+      continuation.toolCallId === request.action.toolCallId &&
+      continuation.threadId === request.action.threadId &&
+      continuation.runId === request.action.runId
+        ? continuation.toolCallId
+        : undefined;
+    const filtre = historiqueGrist([], current);
+    return {
+      continuation: {
+        ...continuation,
+        ...(!allowed ? { args: {} } : {}),
+        messages: filtre.messages(continuation.messages),
+        state: filtre.instantane(continuation.state),
+      },
+      result: allowed
+        ? parseApprovalResult(result)
+        : {
+            content: GRIST_RECEIPT_UNAVAILABLE,
+            error: GRIST_RECEIPT_UNAVAILABLE,
+          },
+    };
+  }
+
   function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
     return {
       ...candidate,
@@ -227,9 +319,9 @@ export function createApprovalService(
       ownerUserId,
       WITHDRAWN_RULE_ALLOWS,
       (action) =>
+        !action.policy?.closed &&
         (!action.demandeDuPoste ||
-          (!action.policy?.closed &&
-            ruleMatches(rule, ecritureDuPoste(action)))) &&
+          ruleMatches(rule, ecritureDuPoste(action))) &&
         (!action.policy ||
           action.policy.source === "default" ||
           action.policy.source === "personal_rule") &&
@@ -300,6 +392,7 @@ export function createApprovalService(
   /** Safety, rules, auto-review and the person's default, settled once per action and audited. */
   async function evaluate(
     candidate: ApprovalCandidate,
+    localOnly = false,
   ): Promise<ApprovalPolicyOutcome | undefined> {
     const policy = store.policy;
     if (!policy) return undefined;
@@ -310,7 +403,7 @@ export function createApprovalService(
         policy.teamRules(),
         store.rules(candidate.actorId),
         // The admin's guidance for auto-review, which the reviewer reads below the built-in rules.
-        policy.reviewerGuidance?.() ?? null,
+        localOnly ? null : (policy.reviewerGuidance?.() ?? null),
       ]);
     const continuation = candidate.continuation ?? currentApprovalContext();
     // Only this conversation's answers: one given in another conversation never reaches this one.
@@ -332,9 +425,11 @@ export function createApprovalService(
       customRulesEnabled: team.customRulesEnabled,
       autoReview: preferences.autoReview || team.enforceAutoReview,
       askBeforeChanges: preferences.enabled,
-      ...(options.review ? { model: options.review } : {}),
+      ...(!localOnly && options.review ? { model: options.review } : {}),
       ...(guidance ? { guidance } : {}),
     });
+    // Une vérification locale n'est ni une nouvelle action ni une revue par le modèle.
+    if (localOnly) return outcome;
     // An unremarkable read is not a verdict anybody asked for; everything else is on the trail.
     if (
       outcome.review ||
@@ -369,6 +464,35 @@ export function createApprovalService(
      * same one (./reviewer-guidance.ts). Absent where none is configured, and then the gate fails closed.
      */
     reviewer: options.review,
+    /**
+     * #1093. Une lecture nécessaire pour préparer une carte ne doit ni
+     * consommer son accord ni ouvrir une deuxième carte avec le même appel.
+     * Une tâche exige un accord pour toute lecture sur le compte de service.
+     */
+    async mayReadForApproval(candidate: ApprovalCandidate): Promise<boolean> {
+      const thread = candidate.continuation?.threadId;
+      if (candidate.effect !== "read" || !thread || !store.policy) return false;
+      if (await store.asksEveryChange?.(candidate.actorId, thread))
+        return false;
+      return (await evaluate(candidate))?.behaviour === "allow";
+    },
+    /** #1193. Une copie ne peut ouvrir de carte ni déclencher une revue par modèle. */
+    async mayReuseRead(candidate: ApprovalCandidate): Promise<boolean> {
+      if (
+        candidate.effect !== "read" ||
+        candidate.writesToComputer ||
+        !store.policy
+      )
+        return false;
+      const thread = candidate.continuation?.threadId;
+      if (
+        thread &&
+        !candidate.ownConnectionRead &&
+        (await store.asksEveryChange?.(candidate.actorId, thread))
+      )
+        return false;
+      return (await evaluate(candidate, true))?.behaviour === "allow";
+    },
     async frontendAction(
       ownerUserId: string,
       botId: string,
@@ -502,6 +626,7 @@ export function createApprovalService(
           ? equivalenceOf(candidate)
           : undefined;
       const userTurns = userTurnsOf(continuation);
+      let replacesGristRequestId: string | undefined;
       if (policy && equivalence && continuation) {
         const prior = await policy.findEquivalent({
           ownerUserId: candidate.actorId,
@@ -509,8 +634,13 @@ export function createApprovalService(
           equivalence,
           excludeToolCallId: continuation.toolCallId,
         });
-        if (prior?.status === "pending")
-          throw new ApprovalRefusedError(ALREADY_WAITING);
+        if (prior?.status === "pending") {
+          // #1095 : seule une proposition vérifiée dans l'autre mode
+          // peut remplacer une attente devenue invisible.
+          if (!gristModeChanged(prior.action, candidate))
+            throw new ApprovalRefusedError(ALREADY_WAITING);
+          replacesGristRequestId = prior.id;
+        }
         if (
           prior?.decision === "deny" &&
           (prior.action.userTurns ?? 0) >= userTurns
@@ -592,22 +722,43 @@ export function createApprovalService(
               ...(evaluated?.closed ? { closed: true } : {}),
             }
           : evaluated;
-      if (outcome) {
-        if (outcome.behaviour === "allow") return;
-      } else if (
-        candidate.effect === "read" ||
-        trustedRead ||
-        !(await store.enabled(candidate.actorId))
-      )
-        return;
-      const { ownConnectionRead: _trust, ...asked } = candidate;
+      // #1286. Après un changement de règle, ce même appel de brouillon
+      // reste soumis à sa décision et à son résultat. Un nouvel appel
+      // conserve la politique courante.
+      const {
+        ownConnectionRead: _trust,
+        existingMailDraft,
+        ...asked
+      } = candidate;
+      if (
+        !(existingMailDraft && candidate.toolRef === "messagerie/create_draft")
+      ) {
+        if (outcome) {
+          if (outcome.behaviour === "allow") return;
+        } else if (
+          candidate.effect === "read" ||
+          trustedRead ||
+          !(await store.enabled(candidate.actorId))
+        )
+          return;
+      }
       const action: ApprovalAction = {
         ...approvalAction(asked),
         ...(demandeDuPoste ? { demandeDuPoste: true } : {}),
         ...(outcome ? { policy: outcome } : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };
-      const request = await store.open(action);
+      const retrait = retraitDeConsultation(action);
+      const request = await store.open(action, replacesGristRequestId, retrait);
+      // Une consultation ne reçoit jamais d'accord. Même retirée dès l'insertion,
+      // la demande doit arrêter le spécialiste et rendre la main au demandeur (#1180).
+      if (retrait)
+        throw new HeadlessToolSuspension("This action requires approval.", {
+          kind: "approval",
+          approvalId: request.id,
+          requestId: request.id,
+          continuation: action.continuation,
+        });
       if (request.decision === "handled")
         return { replay: HANDLED_BY_PERSON, complete: async () => undefined };
       if (request.result) {
@@ -623,6 +774,25 @@ export function createApprovalService(
         } catch {
           replay = result.content;
         }
+        if (action.toolRef === GRIST_ADD) {
+          // #1181 : seul le reçu confirmé de cette carte fait foi. La reprise
+          // enregistre l'enveloppe de vendorAnswer, sans les organisations de
+          // l'objet d'un appel direct. Rétablir celle de la carte d'origine.
+          const scope = request.action.gristAddScope;
+          if (!scope || reviewedAddition(request).gristAdd !== "confirmed")
+            throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+          if (typeof replay === "string") {
+            if (!isMarkedUntrusted(replay, "connector result"))
+              throw new ApprovalAlreadyAnsweredError(GRIST_RECEIPT_UNAVAILABLE);
+            replay = {
+              text: replay,
+              isError: false,
+              ...(scope.mode === "services"
+                ? { gristOrganizations: [scope.organizationId] }
+                : {}),
+            };
+          }
+        }
         return { replay, complete: async () => undefined };
       }
       if (request.status === "denied")
@@ -633,11 +803,36 @@ export function createApprovalService(
       )
         return {
           complete: async (output) => {
+            // Le magasin transmet une exception interne, jamais le texte
+            // ou la forme JSON d'une réponse du fournisseur.
+            const mail = mailOf(output);
+            const failure =
+              (action.toolRef === GRIST_UPDATE ||
+                action.toolRef === GRIST_ADD ||
+                action.toolRef === "messagerie/create_draft" ||
+                (action.toolRef === "messagerie/send_mail" &&
+                  mail?.outcome === "not_sent")) &&
+              output instanceof ApprovalRefusedError
+                ? output
+                : undefined;
             const content =
-              typeof output === "string" ? output : JSON.stringify(output);
+              failure?.message ??
+              (typeof output === "string" ? output : JSON.stringify(output));
             if (content === undefined)
               throw new ApprovalRefusedError(personError("approval.no_result"));
-            await store.saveResult(action.actorId, request.id, { content });
+            await store.saveResult(action.actorId, request.id, {
+              content,
+              ...(failure ? { error: content } : {}),
+              ...draftResult(action, output),
+              ...(mail ? { mail } : {}),
+              ...eventResult(request, output),
+              ...additionResult(action, output),
+              ...updateResult(
+                action,
+                failure?.gristWrite ??
+                  (isConfirmedUpdate(output) ? "confirmed" : "uncertain"),
+              ),
+            });
             await store.finish(action.actorId, request.id);
           },
         };
@@ -664,6 +859,26 @@ export function createApprovalService(
         throw new ApprovalRefusedError(
           "Choose allow once, allow for this conversation, always allow, deny, or done.",
         );
+      // Un onglet ouvert peut encore porter une carte que la boîte ne
+      // remet plus. Relire le périmètre avant la transaction de décision.
+      const { action, status } = await store.get(ownerUserId, id);
+      // #1286. Une ancienne carte ne montrait aucun expéditeur. Elle reste refusable.
+      if (
+        usesMailSender(action.toolRef) &&
+        !action.mailSender &&
+        decision !== "deny" &&
+        decision !== "handled"
+      )
+        throw new ApprovalRefusedError(
+          personError("approval.no_longer_available"),
+        );
+      if (options.gristOrganizationsOf || action.toolRef === GRIST_ADD) {
+        const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
+        if (!(await canRead(action, status)))
+          throw new ApprovalRefusedError(
+            personError("approval.no_longer_available"),
+          );
+      }
       return store.decide(ownerUserId, id, decision);
     },
     revoke: (ownerUserId: string, id: string) => store.revoke(ownerUserId, id),
@@ -679,7 +894,7 @@ export function createApprovalService(
       ownerUserId: string,
       id: string,
       response: string,
-      options?: { inConversation?: boolean },
+      options?: { inConversation?: boolean; queueMessageId?: string },
     ) {
       if (!questions)
         throw new ApprovalRefusedError(
@@ -694,8 +909,59 @@ export function createApprovalService(
         );
       return questions.dismiss(ownerUserId, id);
     },
+    /**
+     * #1151 : ce que la carte d'un courriel demande de vérifier dans Docs, avec le compte de la
+     * personne : les documents de l'instance que le corps cite, et ses destinataires. Seulement sur
+     * sa propre carte, en attente, ou de son brouillon enregistré ; null sinon. Rien n'est lu ici
+     * chez Docs : la route le fait (`docsAccessRoutes`).
+     */
+    async docsAVerifier(ownerUserId: string, id: string) {
+      const request = await store.get(ownerUserId, id);
+      const { action } = request;
+      if (
+        request.ownerUserId !== ownerUserId ||
+        action.actorId !== ownerUserId ||
+        !(request.status === "pending" || savedMailDraft(request, ownerUserId))
+      )
+        return null;
+      const documentIds = documentsCites(action, options.docsOrigin);
+      if (!documentIds.length) return null;
+      /*
+       * Une réponse Outlook ne part qu'à l'expéditeur du message d'origine : `createReply` ne lit
+       * ni `to` ni `cc`, et les arguments ne nomment pas cet expéditeur. Rien à comparer : la carte
+       * dit que les destinataires n'ont pas été vérifiés.
+       */
+      const reponse = estUneReponse(action);
+      const adresses = reponse ? [] : destinatairesDe(action);
+      if (!reponse && !adresses.length) return null;
+      return {
+        documentIds: documentIds.slice(0, MAX_DOCUMENTS_VERIFIES),
+        adresses: adresses.slice(0, MAX_DESTINATAIRES_VERIFIES),
+        // Ce qui n'a pas été lu reste à vérifier à la main : la carte le dit.
+        incomplet:
+          reponse ||
+          documentIds.length > MAX_DOCUMENTS_VERIFIES ||
+          adresses.length > MAX_DESTINATAIRES_VERIFIES,
+      };
+    },
     async inbox(ownerUserId: string) {
       const requests = await store.list(ownerUserId);
+      // #1175 : seule une mention neutre est possible, sans rattachement
+      // à un fil. Ne jamais signaler un retrait par l'exploitant (#1167),
+      // une carte d'un autre service, ou une identité incohérente.
+      const gristHistoryUnavailableCount = requests.filter(
+        ({ ownerUserId: owner, status, action }) =>
+          (status === "completed" || status === "denied") &&
+          (action.toolRef === GRIST_UPDATE ||
+            (action.toolRef === GRIST_ADD &&
+              !Object.hasOwn(action, "gristAddScope"))) &&
+          owner === ownerUserId &&
+          action.actorId === ownerUserId &&
+          !Object.hasOwn(action, "gristClosedByOperator") &&
+          !Object.hasOwn(action, "gristInstance") &&
+          !Object.hasOwn(action, "gristOrganizationId"),
+      ).length;
+      const canRead = gristAccess(ownerUserId, options.gristOrganizationsOf);
       const policy = store.policy;
       const [preferences, team, teamRules] = policy
         ? await Promise.all([
@@ -706,6 +972,9 @@ export function createApprovalService(
         : [undefined, undefined, []];
       return {
         enabled: await store.enabled(ownerUserId),
+        ...(gristHistoryUnavailableCount
+          ? { gristHistoryUnavailableCount }
+          : {}),
         /*
          * Escouade (#511, point 3) : la carte d'un partage privé en attente avertit dès qu'un même
          * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les
@@ -713,18 +982,23 @@ export function createApprovalService(
          * partage en attente qu'elles n'avertissent pas, sur celles du même contenu que le magasin
          * retrouve au-delà (`servedLike`).
          */
-        requests: await Promise.all(
-          requests.map(async (request) =>
-            publicApproval(
-              await withUsedBeforeWarning(
-                store,
+        requests: (
+          await Promise.all(
+            requests.map(async (request) => {
+              if (!(await canRead(request.action, request.status))) return null;
+              return publicApproval(
+                await withUsedBeforeWarning(
+                  store,
+                  ownerUserId,
+                  request,
+                  requests,
+                ),
+                options,
                 ownerUserId,
-                request,
-                requests,
-              ),
-            ),
-          ),
-        ),
+              );
+            }),
+          )
+        ).filter((request) => request !== null),
         rules: await store.rules(ownerUserId),
         teamRules,
         conversationGrants: (
@@ -861,6 +1135,8 @@ export function createApprovalService(
       if (request.status === "completed") return;
       if (request.status === "pending")
         throw new ApprovalRefusedError(personError("approval.still_waiting"));
+      if (request.result?.deploymentRefusal)
+        return finishRefusal(request, request.result.content, dependencies);
       const continuation = request.action.continuation;
       if (!continuation)
         throw new ApprovalRefusedError(
@@ -879,14 +1155,20 @@ export function createApprovalService(
       if (refused) {
         // Only the process that saves the refusal ends the request.
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: refused,
-            error: refused,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: refused,
+              error: refused,
+              deploymentRefusal: true,
+              ...mailRefusedBeforeUse(request),
+            },
+            request.status,
+          ))
         )
           return;
-        await store.finish(ownerUserId, id);
-        return;
+        return finishRefusal(request, refused, dependencies);
       }
       if (!result && request.status === "consumed") {
         /*
@@ -904,6 +1186,9 @@ export function createApprovalService(
           return;
         result = { content: reason, error: reason };
       } else if (!result) {
+        // #1095 : un refus avant envoi n'est valable que si personne n'a
+        // pris l'accord entre la lecture de la demande et son enregistrement.
+        let expectedStatus: ApprovalRecord["status"] = request.status;
         if (request.status === "denied")
           result = { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
         else if (request.decision === "handled")
@@ -917,13 +1202,26 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let refusAvecCarte: ReturnType<typeof refusQuiPorteUneCarte>;
+          let refusedUpdate: GristUpdateOutcome = "blocked";
           let retenue: { approvalId: string; digest: string } | undefined;
           try {
+            if (
+              request.action.toolRef === GRIST_ADD &&
+              !(await gristAccess(ownerUserId, options.gristOrganizationsOf)(
+                request.action,
+                request.status,
+              ))
+            )
+              throw new ApprovalRefusedError(
+                personError("approval.no_longer_available"),
+              );
             current = await inSource(() =>
               dependencies.validate(request.action),
             );
             if (
               current.actorId !== ownerUserId ||
+              gristModeChanged(request.action, current) ||
               current.actionDigest !== request.action.actionDigest
             )
               throw new ApprovalRefusedError(
@@ -940,10 +1238,10 @@ export function createApprovalService(
               continuation,
             );
             if (!(await store.consume(ownerUserId, id, current.actionDigest))) {
-              // Still `approved`: an "Always allow" whose rule was revoked before it ran. Anything
-              // else means another replica took the request, and it continues the conversation.
-              if ((await store.get(ownerUserId, id)).status !== "approved")
-                return;
+              // Un autre processus a pris l'accord ou a déjà répondu.
+              // Seul un accord intact peut avoir perdu sa règle.
+              const latest = await store.get(ownerUserId, id);
+              if (latest.status !== "approved" || latest.result) return;
               throw new ApprovalRefusedError(
                 personError("approval.rule_removed"),
               );
@@ -951,16 +1249,33 @@ export function createApprovalService(
           } catch (error) {
             if (!(error instanceof ApprovalRefusedError) && !isPermanent(error))
               throw error;
-            refusal = notDoneOnRecheck(
+            if (error instanceof ApprovalRefusedError && error.gristWrite)
+              refusedUpdate = error.gristWrite;
+            refusAvecCarte =
               error instanceof ApprovalRefusedError
-                ? error.message
-                : permanentReason(error),
-            );
+                ? refusQuiPorteUneCarte(error.message, request.action.botId)
+                : undefined;
+            refusal =
+              refusAvecCarte?.error ??
+              notDoneOnRecheck(
+                error instanceof ApprovalRefusedError
+                  ? error.message
+                  : permanentReason(error),
+              );
           }
           if (refusal !== undefined || !current) {
             const reason = refusal ?? NOT_DONE;
-            result = { content: reason, error: reason };
+            result = {
+              content: refusAvecCarte?.content ?? reason,
+              error: reason,
+              ...mailRefusedBeforeUse(request),
+              ...updateResult(request.action, refusedUpdate),
+              ...(request.action.toolRef === GRIST_ADD
+                ? { gristAdd: "blocked" as const }
+                : {}),
+            };
           } else {
+            expectedStatus = "consumed";
             const approved = current;
             try {
               const output = await withApprovalContext(continuation, () =>
@@ -978,46 +1293,83 @@ export function createApprovalService(
                     ),
                 ),
               );
+              const mail = mailOf(output);
+              const verified = confirmedContent(output);
               const content =
-                typeof output === "string" ? output : JSON.stringify(output);
+                verified ??
+                mailContent(output) ??
+                eventContent(output) ??
+                (typeof output === "string" ? output : JSON.stringify(output));
               if (content === undefined)
                 throw new Error("The approved action returned no result.");
-              result = { content };
+              result = {
+                content,
+                ...draftResult(request.action, output),
+                ...(mail ? { mail } : {}),
+                ...eventResult(request, output),
+                ...additionResult(request.action, output),
+                ...updateResult(
+                  request.action,
+                  verified !== undefined ? "confirmed" : "uncertain",
+                ),
+              };
             } catch (error) {
               const reason =
                 error instanceof Error ? error.message : String(error);
-              result = { content: reason, error: reason };
+              const mail = mailOf(error);
+              // Escouade (#1418) : l'accès perdu entre la vérification et l'envoi, carte comprise.
+              const refusAvecCarte =
+                error instanceof ApprovalRefusedError
+                  ? refusQuiPorteUneCarte(reason, request.action.botId)
+                  : undefined;
+              result = {
+                content: refusAvecCarte?.content ?? reason,
+                error: refusAvecCarte?.error ?? reason,
+                ...(mail ? { mail } : {}),
+                ...additionResult(request.action, error),
+                ...updateResult(
+                  request.action,
+                  error instanceof ApprovalRefusedError && error.gristWrite
+                    ? error.gristWrite
+                    : "uncertain",
+                ),
+              };
             }
           }
         }
         // Saved by one process only: whichever saves the answer is the one that continues.
-        if (!(await store.saveResult(ownerUserId, id, result))) return;
+        if (!(await store.saveResult(ownerUserId, id, result, expectedStatus)))
+          return;
       }
-      const finalResult = result;
+      const suite = await continuationForThread(request, continuation, result);
       await inSource(() =>
         dependencies.continue({
           approvalId: id,
           messageId: `approval:${id}`,
-          continuation,
-          result: finalResult,
+          ...suite,
         }),
       );
       await store.finish(ownerUserId, id);
     },
     /**
-     * The work item carrying this resume ran out of tries. Left alone, the request stayed approved
-     * and the conversation waited forever, so the Bot is told the action could not be carried out
-     * and the conversation continues. Only the process that saves that answer continues it.
+     * La reprise a épuisé ses essais. Une action commencée a pu aboutir,
+     * même sans résultat enregistré. Le processus qui enregistre la réponse
+     * reprend le fil.
      */
     async abandon(
       ownerUserId: string,
       id: string,
       reason: string,
-      dependencies: Pick<ApprovalResumeDependencies, "continue">,
+      dependencies: Pick<
+        ApprovalResumeDependencies,
+        "continue" | "closeRefusal"
+      >,
     ): Promise<void> {
       const request = await store.get(ownerUserId, id);
       if (request.status === "completed" || request.status === "pending")
         return;
+      if (request.result?.deploymentRefusal)
+        return finishRefusal(request, request.result.content, dependencies);
       const continuation = request.action.continuation;
       const inSource = <T>(run: () => T) =>
         withSourceThread(
@@ -1026,29 +1378,69 @@ export function createApprovalService(
         );
       let result = request.result;
       if (!result) {
-        const text = notCarriedOut(reason);
+        const text =
+          request.status === "consumed"
+            ? OUTCOME_UNKNOWN
+            : notCarriedOut(reason);
         if (
-          !(await store.saveResult(ownerUserId, id, {
-            content: text,
-            error: text,
-          }))
+          !(await store.saveResult(
+            ownerUserId,
+            id,
+            {
+              content: text,
+              error: text,
+            },
+            request.status,
+          ))
         )
           return;
         result = { content: text, error: text };
       }
-      const finalResult = result;
-      if (continuation)
+      if (continuation) {
+        const suite = await continuationForThread(
+          request,
+          continuation,
+          result,
+        );
         await inSource(() =>
           dependencies.continue({
             approvalId: id,
             messageId: `approval:${id}`,
-            continuation,
-            result: finalResult,
+            ...suite,
           }),
         );
+      }
       await store.finish(ownerUserId, id);
     },
   };
+}
+
+/**
+ * Escouade (#1418) : la marque d'un refus, celle de `REFUSAL_MARKER` (`plugins/tools.ts`). Recopiée :
+ * importer `tools.ts` ici refermerait une boucle d'imports par `plugin-store/calls.ts`, que
+ * `execute.ts` évite déjà en la recevant de `index.ts`. Les tests d'intégration de Docs et de
+ * Fichiers lisent la reprise avec la vraie marque.
+ */
+const MARQUE_DE_REFUS = "Refused.";
+
+/**
+ * Escouade (#1418) : un refus qui porte la carte d'une application, après « Autoriser une fois ».
+ *
+ * La connexion retirée, ou l'accès expiré chez le fournisseur (`invalid_grant`), refuse l'action
+ * validée avec la marque `[connect-app]` en tête. Enveloppé dans « Not done: », comme les autres refus
+ * de la reprise, il n'était plus lu comme un refus : la conversation ne dessinait pas la carte
+ * « Reconnecter », et la personne ne savait pas quoi faire. Le collègue IA lit désormais ce que lit
+ * un appel direct refusé (`failedCall` de `plugins/tools.ts`) : la marque du refus, puis la carte
+ * adressée à ce collègue IA. Le résultat enregistré garde la carte sans la marque du refus : rejoué,
+ * il repasse par `failedCall`, qui la remet une seule fois.
+ */
+function refusQuiPorteUneCarte(
+  message: string,
+  botId: string,
+): { content: string; error: string } | undefined {
+  if (!readConnectPrompt(message)) return undefined;
+  const carte = addressedTo(message, botId);
+  return { content: `${MARQUE_DE_REFUS} ${carte}`, error: carte };
 }
 
 /**
@@ -1086,11 +1478,261 @@ function publicGrant(grant: ApprovalConversationGrant) {
     createdAt: grant.createdAt,
   };
 }
-function publicApproval(request: ApprovalRecord) {
+
+/**
+ * #1151 : le corps avant la coupe de l'aperçu, jamais l'objet, les destinataires
+ * ou les autres arguments. La présence du lien ne dit rien des droits. Seul
+ * le signal va à la carte, sans recopier une adresse masquée ou hors aperçu.
+ */
+function linksToDocs(action: ApprovalAction, origin: string | undefined) {
+  return documentsCites(action, origin).length > 0;
+}
+
+/** #1151 : au plus autant de documents lus dans Docs pour une carte. */
+export const MAX_DOCUMENTS_VERIFIES = 5;
+/** #1151 : au plus autant de destinataires comparés aux accès d'un document. */
+export const MAX_DESTINATAIRES_VERIFIES = 20;
+
+/** #1151 : les documents de l'instance Docs que le corps cite par un lien direct, sans doublon. */
+function documentsCites(action: ApprovalAction, origin: string | undefined) {
+  if (
+    !origin ||
+    !(isMailDraft(action.toolRef) || action.toolRef === "messagerie/send_mail")
+  )
+    return [];
+  const body = (action.args as { body?: unknown } | null)?.body;
+  if (typeof body !== "string") return [];
+  const ids: string[] = [];
+  for (const address of directLinksInText(body)) {
+    // L’analyseur rend des URL normalisées ou un marqueur de limite ou d’erreur.
+    if (!address.startsWith(`${origin}/docs/`)) continue;
+    const path = new URL(address).pathname;
+    const match = /^\/docs\/([^/]+)\/?$/.exec(path);
+    const id = match && documentIdSegment(match[1]);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * #1151 : une réponse Outlook, à la même condition que le connecteur (`microsoft-graph.ts`) :
+ * `replyToMessageId` présent et non nul. `null` est un message neuf.
+ */
+function estUneReponse(action: ApprovalAction) {
+  const reponseA = (action.args as { replyToMessageId?: unknown } | null)
+    ?.replyToMessageId;
+  return reponseA !== undefined && reponseA !== null;
+}
+
+/**
+ * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans
+ * doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message d'origine
+ * ({@link estUneReponse}).
+ */
+function destinatairesDe(action: ApprovalAction) {
+  const args = (action.args ?? {}) as { to?: unknown; cc?: unknown };
+  const adresses: string[] = [];
+  for (const champ of [args.to, args.cc]) {
+    for (const valeur of Array.isArray(champ) ? champ : [champ]) {
+      if (typeof valeur !== "string") continue;
+      const adresse = valeur.trim();
+      if (adresse && !adresses.includes(adresse)) adresses.push(adresse);
+    }
+  }
+  return adresses;
+}
+
+// #1309. Les anciens résultats ne distinguent pas une redirection de
+// Graph ou une écriture IMAP non confirmée. Garder la preuve à partir
+// des nouveaux appels, sans transmettre de contenu supplémentaire au fil.
+function draftResult(action: ApprovalAction, output: unknown) {
+  if (!isMailDraft(action.toolRef)) return {};
+  const saved =
+    typeof output === "string"
+      ? isMarkedUntrusted(output, "connector result")
+      : directDraftSaved(output);
+  return saved ? { draftSaved: true as const } : {};
+}
+
+function directDraftSaved(output: unknown) {
+  return (
+    output !== null &&
+    typeof output === "object" &&
+    "isError" in output &&
+    output.isError === false &&
+    "text" in output &&
+    typeof output.text === "string" &&
+    !!output.text
+  );
+}
+
+// #1151. Après décision, garder le rappel uniquement pour le titulaire
+// du brouillon effectivement enregistré. Ni l'accord ni le texte du fil
+// ne confirment l'écriture.
+function savedMailDraft(request: ApprovalRecord, ownerUserId: string) {
+  const { action, decision, result } = request;
+  const call = action.continuation;
+  if (
+    request.status !== "completed" ||
+    !request.consumedAt ||
+    (decision !== "allow_once" &&
+      decision !== "allow_conversation" &&
+      decision !== "allow_always") ||
+    request.ownerUserId !== ownerUserId ||
+    action.actorId !== ownerUserId ||
+    action.effect !== "write" ||
+    !isMailDraft(action.toolRef) ||
+    action.toolRef !== `${action.scope}/create_draft` ||
+    call?.toolName !== `mcp__${action.scope}__create_draft` ||
+    call.toolCallId !== action.toolCallId ||
+    call.threadId !== action.threadId ||
+    call.runId !== action.runId ||
+    !result ||
+    result.error !== undefined ||
+    result.deploymentRefusal ||
+    typeof result.content !== "string"
+  )
+    return false;
+  // La reprise conserve l'enveloppe de vendorAnswer. Un appel direct
+  // conserve l'objet du connecteur, y compris en cas d'erreur.
+  if (isMarkedUntrusted(result.content, "connector result")) return true;
+  try {
+    return directDraftSaved(JSON.parse(result.content));
+  } catch {
+    return false;
+  }
+}
+
+/** L'adresse enregistrée sert seulement à vérifier l'instance configurée. */
+function suiteOrigin(action: ApprovalAction, origins: SuiteOrigins) {
+  const docs = action.toolRef === "lasuite-docs/create_document";
+  if (!docs && action.toolRef !== "lasuite-drive/upload_file") return;
+  const origin = docs ? origins.docsOrigin : origins.driveOrigin;
+  const target = action.target as Record<string, unknown> | null;
+  if (
+    !origin ||
+    !URL.canParse(origin) ||
+    new URL(origin).origin !== origin ||
+    !/^https?:\/\//.test(origin) ||
+    target?.serverId !== (docs ? "lasuite-docs" : "lasuite-drive") ||
+    action.scope !== target.serverId ||
+    target.toolName !== (docs ? "create_document" : "upload_file") ||
+    target.url !== origin + (docs ? DOCS_API_PATH : DRIVE_API_PATH)
+  )
+    return;
+  return { origin, docs, target };
+}
+
+/**
+ * #1049. Lien de consultation pour départager deux parents homonymes.
+ * Le connecteur a lu titre et accès avant la carte. Ne rien reconstruire à
+ * partir du texte du modèle ou de l'adresse enregistrée. Celle-ci sert
+ * uniquement à écarter une demande d'une autre instance.
+ */
+function suiteDestinationUrl(
+  action: ApprovalAction,
+  args: unknown,
+  origins: SuiteOrigins,
+) {
+  const instance = suiteOrigin(action, origins);
+  if (!instance) return;
+  const { docs, origin } = instance;
+  const shown = args as Record<string, unknown> | null;
+  if (!shown) return;
+  const id = documentIdSegment(docs ? shown.parentId : shown.folderId);
+  const title = docs ? shown.parentTitle : shown.folderTitle;
+  const access = docs ? shown.parentAccess : shown.folderAccess;
+  if (
+    !id ||
+    typeof title !== "string" ||
+    !title.trim() ||
+    typeof access !== "string" ||
+    !access.trim()
+  )
+    return;
+  return docs ? documentLink(origin, id) : itemLink(origin, id, true);
+}
+
+/**
+ * #1282. Le reçu peut concerner un enfant ou un document à la racine.
+ * La boîte privée confirme uniquement l'origine. Le résultat de l'outil
+ * reste dans le fil où la personne a demandé la création.
+ */
+function docsReceiptOrigin(request: ApprovalRecord, origins: SuiteOrigins) {
+  const { action, decision, result } = request;
+  if (
+    request.status !== "completed" ||
+    !request.consumedAt ||
+    decision !== "allow_once" ||
+    action.effect !== "write" ||
+    !result ||
+    typeof result.content !== "string" ||
+    !result.content ||
+    result.error !== undefined ||
+    result.deploymentRefusal
+  )
+    return;
+  const instance = suiteOrigin(action, origins);
+  if (instance?.docs && instance.target.effect === "write")
+    return instance.origin;
+}
+
+function publicApproval(
+  request: ApprovalRecord,
+  origins: SuiteOrigins,
+  ownerUserId: string,
+) {
   const { action, ...record } = request;
+  /*
+   * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
+   * identifiant) montre ses textes en entier dans Escouade, sans la coupe à 2 000 caractères.
+   * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
+   * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
+   * (`shownWholeInChat`, delivery/opentag.ts).
+   *
+   * Escouade (#804) : de même, arguments et cible, la carte d'une action de l'ordinateur d'un
+   * collègue IA ou d'un dossier de l'ordinateur de l'agent (`cardLimitsOf`, types.ts) : une
+   * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
+   * coupé, et « Autoriser une fois » lançait l'action entière.
+   */
+  // #1284. Après la décision, revenir à l'aperçu ordinaire.
+  const document =
+    request.status === "pending" &&
+    request.decision === null &&
+    action.toolRef === "lasuite-docs/create_document"
+      ? longDocsPreview(action.args)
+      : undefined;
+  const args =
+    document ??
+    approvalPreview(
+      action.args,
+      0,
+      recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
+    );
+  const mail = reviewedMail(request, args);
+  const event = reviewedEvent(request);
+  const savedDraft = savedMailDraft(request, ownerUserId);
+  const docsOrigin = docsReceiptOrigin(request, origins);
+  const destination =
+    request.status === "pending" && request.decision === null
+      ? suiteDestinationUrl(action, args, origins)
+      : undefined;
   return {
     ...record,
-    result: request.result ? { error: request.result.error } : null,
+    result: request.result
+      ? action.toolRef === GRIST_UPDATE
+        ? reviewedUpdate(request)
+        : action.toolRef === GRIST_ADD
+          ? reviewedAddition(request)
+          : {
+              error: request.result.error,
+              ...(mail ? { mail } : {}),
+              ...(event ? { event } : {}),
+              ...(savedDraft && request.result.draftSaved === true
+                ? { draftSaved: true as const }
+                : {}),
+            }
+      : null,
     action: {
       botId: action.botId,
       toolRef: action.toolRef,
@@ -1104,24 +1746,23 @@ function publicApproval(request: ApprovalRecord) {
        * validé : sa clé est à part, sa carte reste sous l'appel du relais.
        */
       toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
-      /*
-       * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
-       * identifiant) montre ses textes en entier dans Escouade, sans la coupe à 2 000 caractères.
-       * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
-       * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
-       * (`shownWholeInChat`, delivery/opentag.ts).
-       *
-       * Escouade (#804) : de même, arguments et cible, la carte d'une action de l'ordinateur d'un
-       * collègue IA ou d'un dossier de l'ordinateur de l'agent (`cardLimitsOf`, types.ts) : une
-       * commande, une adresse, un texte tapé ou un fichier de plus de 2 000 caractères y était
-       * coupé, et « Autoriser une fois » lançait l'action entière.
-       */
-      args: approvalPreview(
-        action.args,
-        0,
-        recognizedSend(action) ? WHOLE_TEXT_LIMITS : cardLimitsOf(action),
-      ),
+      args,
       target: approvalPreview(action.target, 0, cardLimitsOf(action)),
+      ...(request.status === "pending" &&
+      request.decision === null &&
+      request.ownerUserId === action.actorId &&
+      action.scope === "messagerie" &&
+      action.effect === "write" &&
+      usesMailSender(action.toolRef) &&
+      action.mailSender
+        ? { mailSender: action.mailSender }
+        : {}),
+      ...(destination ? { suiteDestinationUrl: destination } : {}),
+      ...(docsOrigin ? { docsOrigin } : {}),
+      ...((request.status === "pending" || savedDraft) &&
+      linksToDocs(action, origins.docsOrigin)
+        ? { linksToDocs: true }
+        : {}),
       ...(action.notionDestination
         ? { notionDestination: approvalPreview(action.notionDestination) }
         : {}),

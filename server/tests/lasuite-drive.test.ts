@@ -5,9 +5,16 @@ import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
+import {
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+  REFUS_STOCKAGE,
+} from "@openbot/shared/lasuite-drive";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
+  accountOf,
   callTool,
   contentUrlAdmitted,
   listTools,
@@ -19,7 +26,7 @@ import {
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { vendorAnswer } from "../src/plugins/tools";
 import { markUntrusted } from "../src/untrusted-content";
-import { docx, wp } from "./fixtures/office";
+import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
 import {
   CORPS_A_ADRESSE,
@@ -129,13 +136,12 @@ const fake = startFakeLaSuiteDrive({
     },
     {
       id: ALICE_SHEET,
-      // Escouade (#571, tableur) : une présentation, que le connecteur décrit sans la lire (un
-      // classeur, lui, est lu depuis #571).
-      title: "budget.pptx",
+      // Escouade (#571, tableur) : un format que le connecteur décrit sans le lire (un classeur est
+      // lu depuis #571, une présentation depuis #1407 ; un dessin Visio, jamais).
+      title: "plan.vsdx",
       type: "file",
       content: "PK\u0003\u0004binaire",
-      mimetype:
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      mimetype: "application/vnd.ms-visio.drawing",
       readers: ["alice"],
       editors: ["alice"],
     },
@@ -196,6 +202,7 @@ const bruno = () => ({
 });
 
 beforeEach(() => {
+  fake.answerUploadWith(undefined);
   fake.setSearchOpen(true);
   fake.setIndexedSearch(false);
   fake.setContentByToken(true);
@@ -204,6 +211,7 @@ beforeEach(() => {
   fake.redirectEverythingTo(null);
   fake.storageRedirectsTo(null);
   fake.mediaRedirectsTo(null);
+  fake.storageRefusesWith(null);
 });
 
 afterAll(() => {
@@ -218,6 +226,45 @@ afterAll(() => {
   }
 });
 
+/**
+ * #1415 : le compte de la personne, lu au retour d'un consentement. Fichiers refuse (401) le jeton
+ * d'une personne qu'il ne connaît pas encore : il ne crée son compte qu'à sa première visite.
+ */
+describe("le compte de la personne (#74, #1415)", () => {
+  test("une personne que Fichiers connaît : son adresse", async () => {
+    expect(await accountOf(alice(), ENVIRONMENT)).toEqual([
+      "alice@ministere.test",
+    ]);
+  });
+
+  test("un jeton que Fichiers refuse : la personne lui est inconnue", async () => {
+    expect(
+      await accountOf(
+        { url: fake.driveApiUrl, token: "jeton-inconnu", actorId: "alice" },
+        ENVIRONMENT,
+      ),
+    ).toBe("unknown_to_vendor");
+  });
+
+  test("un autre refus, ou le 401 qui demande une session du navigateur (#355), ne le dit pas", async () => {
+    try {
+      for (const refusal of [
+        { status: 403, body: { type: "client_error", errors: [] } },
+        { status: 500, body: {} },
+        {
+          status: 401,
+          body: { error: "the authentication session has expired" },
+        },
+      ]) {
+        fake.refuseWith(refusal);
+        expect(await accountOf(alice(), ENVIRONMENT)).toBeNull();
+      }
+    } finally {
+      fake.refuseWith(null);
+    }
+  });
+});
+
 describe("la liste des outils", () => {
   test("les six outils de Fichiers", async () => {
     const tools = await listTools({ url: fake.driveApiUrl });
@@ -226,6 +273,13 @@ describe("la liste des outils", () => {
     ).toMatchObject({
       properties: { startLine: { type: "integer" } },
       required: ["fileId"],
+    });
+    // #1080 : la réserve est un booléen, jamais une liste de personnes.
+    expect(
+      tools.find((tool) => tool.name === "upload_file")?.inputSchema,
+    ).toMatchObject({
+      properties: { restrictedAudience: { type: "boolean" } },
+      required: ["filename", "content"],
     });
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "list_files",
@@ -919,6 +973,110 @@ describe("déposer un fichier", () => {
     expect(fake.items.get(id)?.uploadState).toBe("ready");
   });
 
+  for (const [cas, reponse] of [
+    [
+      "sans identifiant",
+      ({ id: _id, ...rest }: Record<string, unknown>) => rest,
+    ],
+    [
+      "avec un identifiant nul",
+      (summary: Record<string, unknown>) => ({ ...summary, id: null }),
+    ],
+  ] as const) {
+    test(`une confirmation ${cas} reste un succès, avec la référence réservée (#1246)`, async () => {
+      fake.answerUploadWith(reponse);
+      const filename = `succes-${cas.replaceAll(" ", "-")}.md`;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        { filename, content: "Relevé." },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      const id = result.identifiers?.fileId as string;
+      expect(fake.items.get(id)?.title).toBe(filename);
+      expect(result.text).toContain(`/explorer/items/files/${id}/`);
+      expect(result.text).toContain(`fileId: ${id}`);
+    });
+  }
+
+  for (const [cas, autre] of [
+    ["un autre fichier", "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb"],
+    ["un identifiant illisible", 42],
+    ["un identifiant vide", ""],
+  ] as const) {
+    test(`une confirmation qui nomme ${cas} : dépôt à vérifier, référence réservée gardée, rien de redéposé (#1246)`, async () => {
+      fake.answerUploadWith((summary) => ({
+        ...summary,
+        id: autre,
+        title: "Autre fichier.md",
+      }));
+      // Un nom par cas : dans un dossier, Fichiers renomme un homonyme (#1253).
+      const filename = `contredit-${cas.replaceAll(" ", "-")}.md`;
+      const requestsBefore = fake.requests.length;
+      const storageBefore = fake.storageRequests.length;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        {
+          filename,
+          content: "Décision.",
+          folderId: ALICE_FOLDER,
+        },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(DEPOT_CONTREDIT);
+      const reserve = fake.requests
+        .slice(requestsBefore)
+        .find(
+          (sent) =>
+            sent.method === "POST" &&
+            sent.path === `/external_api/v1.0/items/${ALICE_FOLDER}/children/`,
+        );
+      expect(reserve).toBeDefined();
+      const id = result.identifiers?.fileId as string;
+      expect(result.identifiers).toEqual({
+        fileId: id,
+        folderId: ALICE_FOLDER,
+      });
+      expect(fake.items.get(id)?.title).toBe(filename);
+      expect(id).not.toBe(autre);
+      // Le texte est le seul conseil : ni lien, ni nom tirés de la réponse contradictoire.
+      expect(result.text).not.toContain("Autre fichier");
+      // Une réservation, un envoi, une confirmation : aucune nouvelle copie.
+      expect(
+        fake.requests
+          .slice(requestsBefore)
+          .filter((sent) => sent.method === "POST")
+          .map((sent) => sent.path),
+      ).toEqual([
+        `/external_api/v1.0/items/${ALICE_FOLDER}/children/`,
+        `/external_api/v1.0/items/${id}/upload-ended/`,
+      ]);
+      expect(fake.storageRequests.length).toBe(storageBefore + 1);
+    });
+  }
+
+  test("une confirmation qui redit l'identifiant réservé, même en majuscules, reste un succès (#1246)", async () => {
+    fake.answerUploadWith((summary) => ({
+      ...summary,
+      id: String(summary.id).toUpperCase(),
+    }));
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "majuscules.md", content: "Relevé." },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const id = result.identifiers?.fileId as string;
+    // L'identifiant réservé porte des lettres : la réponse diffère bien par la casse.
+    expect(id).toMatch(/[a-f]/);
+    expect(id.toUpperCase()).not.toBe(id);
+    expect(result.text).toContain(`fileId: ${id}`);
+  });
+
   test("dans un dossier où elle peut déposer", async () => {
     const result = await callTool(
       alice(),
@@ -937,6 +1095,44 @@ describe("déposer un fichier", () => {
       ),
     ).toBe(true);
   });
+
+  for (const [statut, motif] of [
+    [507, REFUS_STOCKAGE.plein],
+    [403, REFUS_STOCKAGE.refus],
+    [500, REFUS_STOCKAGE.refus],
+  ] as const) {
+    test(`le stockage refuse l'envoi (${statut}) : motif en français, rien de déposé ni de renvoyé (#1253)`, async () => {
+      fake.storageRefusesWith(statut);
+      const requestsBefore = fake.requests.length;
+      const storageBefore = fake.storageRequests.length;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        { filename: `plein-${statut}.md`, content: "Relevé." },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(motif);
+      const id = result.identifiers?.fileId as string;
+      expect(result.identifiers).toEqual({ fileId: id });
+      // Un seul envoi, et ni confirmation ni nouvelle réservation.
+      expect(fake.storageRequests.length).toBe(storageBefore + 1);
+      expect(
+        fake.requests
+          .slice(requestsBefore)
+          .filter((sent) => sent.method === "POST")
+          .map((sent) => sent.path),
+      ).toEqual(["/external_api/v1.0/items/"]);
+      // L'entrée réservée reste en attente, hors des listes ; aucun objet n'est gardé.
+      expect(fake.items.get(id)?.uploadState).toBe("pending");
+      const listed = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(listed.text).not.toContain(`plein-${statut}.md`);
+      expect([...fake.objects.keys()].some((key) => key.includes(id))).toBe(
+        false,
+      );
+      fake.items.delete(id);
+    });
+  }
 
   test("une adresse pré-signée hors du stockage configuré : le contenu ne part pas", async () => {
     fake.policyOn(fake.elsewhereOrigin);
@@ -1040,12 +1236,49 @@ describe("déposer un fichier", () => {
     for (const args of cases) {
       const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("Nothing was uploaded");
+      if (args.folderId) expect(result.text).toBe(REFUS_DEPOT.dossierInvalide);
+      else expect(result.text).toContain("Nothing was uploaded");
       expect(
         await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
       ).toBe(result.text);
     }
     expect(fake.requests.length).toBe(before);
+  });
+
+  test("un dépôt réservé à des personnes précises, dans un dossier : refusé avant la carte, sans réseau (#1080)", async () => {
+    const before = fake.requests.length;
+    const tokens = fake.tokenRequests.length;
+    // Toute valeur autre que `false`, nulle ou absente compte comme une réserve : dans le doute, rien ne part.
+    for (const restrictedAudience of [true, "oui", "false", 1, {}]) {
+      const args = {
+        filename: "compte-rendu.md",
+        content: "Réservé au comité.",
+        folderId: ALICE_FOLDER,
+        restrictedAudience,
+      };
+      expect(
+        await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
+      ).toBe(REFUS_DEPOT.diffusionRestreinte);
+      const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(REFUS_DEPOT.diffusionRestreinte);
+    }
+    expect(fake.requests.length).toBe(before);
+    expect(fake.tokenRequests.length).toBe(tokens);
+    // Sans réserve, ou au premier niveau, la règle ne refuse rien : seule la personne y lit le fichier.
+    for (const args of [
+      { folderId: ALICE_FOLDER },
+      { folderId: ALICE_FOLDER, restrictedAudience: false },
+      { folderId: ALICE_FOLDER, restrictedAudience: null },
+      { restrictedAudience: true },
+    ])
+      expect(
+        await refusalBeforeApproval(
+          "upload_file",
+          { filename: "compte-rendu.md", content: "Réservé.", ...args },
+          ENVIRONMENT,
+        ),
+      ).toBeNull();
   });
 
   test("sans stockage objet nommé, le dépôt est fermé avant la carte et avant le réseau ; la lecture reste ouverte", async () => {
@@ -1194,9 +1427,9 @@ describe("avant la carte de validation", () => {
 
   test("un fichier pris pour un dossier, un dossier en lecture seule, un dossier d'un autre : refusés avant la carte", async () => {
     for (const [who, folderId, said] of [
-      [alice, ALICE_NOTE, "names a file, not a folder"],
-      [alice, SHARED_READ_ONLY, "cannot add files"],
-      [bruno, ALICE_FOLDER, "could not be read"],
+      [alice, ALICE_NOTE, REFUS_DEPOT.dossierInvalide],
+      [alice, SHARED_READ_ONLY, REFUS_DEPOT.lectureSeule],
+      [bruno, ALICE_FOLDER, REFUS_DEPOT.dossierIndisponible],
     ] as const) {
       const read = await readBeforeApproval(
         "upload_file",
@@ -1204,7 +1437,7 @@ describe("avant la carte de validation", () => {
         async () => who(),
         ENVIRONMENT,
       );
-      expect(read).toMatchObject({ refusal: expect.stringContaining(said) });
+      expect(read).toEqual({ refusal: said });
     }
   });
 
@@ -1506,6 +1739,38 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
       }
     });
   }
+
+  test("un dossier inaccessible ne relaie pas le texte de Fichiers et une erreur de connexion garde son diagnostic (#1057)", async () => {
+    const verifier = (status: number, corps: unknown) =>
+      repondu(status, corps, () =>
+        readBeforeApproval(
+          "upload_file",
+          { filename: "cr.md", content: "# CR", folderId: ALICE_FOLDER },
+          async () => alice(),
+          ENVIRONMENT,
+        ),
+      );
+    for (const status of [403, 404]) {
+      expect(
+        await verifier(status, { detail: "Put it at the top level instead." }),
+      ).toEqual({
+        refusal: REFUS_DEPOT.dossierIndisponible,
+      });
+    }
+    for (const [status, message] of [
+      [401, "Drive did not accept"],
+      [403, "the authentication session has expired"],
+      [500, "Drive refused this request (500)"],
+    ] as const) {
+      const result = await verifier(status, {
+        error: "the authentication session has expired",
+      });
+      expect(result).toMatchObject({
+        refusal: expect.stringContaining(message),
+      });
+      expect(JSON.stringify(result)).not.toContain("top level");
+    }
+  });
 
   test("ni dans la lecture d'un fichier, ni dans le refus d'avant la carte d'un dépôt", async () => {
     const corps = CORPS_A_ADRESSE[0]?.corps;
@@ -1874,6 +2139,78 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       expect(mediaRequests(before)).toEqual([]);
     } finally {
       fake.items.delete(HEAVY);
+    }
+  });
+
+  test("Escouade (#658) : un classeur se lit à partir d'une feuille et d'une cellule, la note hors du texte ; un texte ou un document Word est refusé sans téléchargement", async () => {
+    const BOOK = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4";
+    const TEXT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5";
+    fake.items.set(BOOK, {
+      id: BOOK,
+      title: "maquette.xlsx",
+      type: "file",
+      content: xlsx([
+        { name: "Un", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
+        {
+          name: "Deux",
+          rows: xrow(1, '<c r="A1"><v>2</v></c><c r="B1"><v>3</v></c>'),
+        },
+      ]),
+      mimetype: XLSX_MIME,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    fake.items.set(WORD, {
+      id: WORD,
+      title: "note.docx",
+      type: "file",
+      content: docx(wp("x")),
+      mimetype: DOCX_MIME,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    fake.items.set(TEXT, {
+      id: TEXT,
+      title: "notes.txt",
+      type: "file",
+      content: "Rien à voir.",
+      mimetype: "text/plain",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: BOOK, startSheet: 2, startCell: "B1" },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).toEndWith(
+        "(classeur Excel)\n\n## Feuille 2 sur 2 : « Deux »\n\nDeux!B1 = 3",
+      );
+      expect(result.note).toBe(
+        "[Classeur lu à partir de la feuille 2 sur 2, cellule B1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les cellules à gauche de B1 sur sa ligne, ni leurs commentaires. Tout ce qui suit a été lu.]",
+      );
+      const before = fake.requests.length;
+      for (const fileId of [TEXT, WORD]) {
+        const refused = await callTool(
+          alice(),
+          "read_file",
+          { fileId, startSheet: 2 },
+          ENVIRONMENT,
+        );
+        expect(refused.isError).toBe(true);
+        expect(refused.definitive).toBe(true);
+        expect(refused.text).toContain(
+          "startSheet et startCell ne valent que pour un classeur Excel ou OpenDocument",
+        );
+      }
+      expect(mediaRequests(before)).toEqual([]);
+    } finally {
+      fake.items.delete(BOOK);
+      fake.items.delete(TEXT);
+      fake.items.delete(WORD);
     }
   });
 });

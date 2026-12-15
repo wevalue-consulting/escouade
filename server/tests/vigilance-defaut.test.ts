@@ -56,13 +56,13 @@ describe("OPENBOT_ASK_BEFORE_CHANGES_DEFAULT", () => {
    * #84 (reprise de #132) : la valeur lue au démarrage n'agit que si `index.ts` la passe au magasin
    * des validations, ce qu'aucun autre test ne voit : le serveur entier ne démarre pas en test.
    */
-  test("index.ts la passe au magasin des validations", () => {
+  test("index.ts la passe au magasin des validations avec le mode services", () => {
     const source = readFileSync(
       new URL("../src/index.ts", import.meta.url),
       "utf8",
     );
     expect(source).toMatch(
-      /createApprovalStore\(database, \{\s*askBeforeChangesDefault: config\.askBeforeChangesDefault,\s*\}\)/,
+      /createApprovalStore\(database, \{\s*servicesEnabled,\s*askBeforeChangesDefault: config\.askBeforeChangesDefault,\s*\}\)/,
     );
   });
 });

@@ -43,10 +43,8 @@ function invalidationRecorder() {
 
 /*
  * The context TanStack Query hands a mutation callback alongside its variables. These tests drive
- * the callbacks directly rather than through a MutationObserver, so they have to supply it. Both
- * fields are the real thing rather than a stand-in: `meta` is undefined exactly as it is for a
- * mutation declared without one, and `mutationKey` is optional and genuinely absent, because none
- * of these options factories sets one.
+ * the callbacks directly rather than through a MutationObserver, so they have to supply it. The
+ * callbacks read neither the key nor the metadata, so this fixture only needs the client.
  */
 function mutationContext(queryClient: QueryClient) {
   return { client: queryClient, meta: undefined };

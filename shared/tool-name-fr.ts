@@ -68,6 +68,12 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
   ["Read a skill", "A lu une compétence"],
   ["Checking available tools", "Consultation des outils disponibles"],
   ["Checked available tools", "A consulté les outils disponibles"],
+  // Escouade (#1316) : un classeur joint relu à partir d'une cellule.
+  ["Reading an attached spreadsheet", "Lecture d'un classeur joint"],
+  ["Read an attached spreadsheet", "A lu un classeur joint"],
+  // Escouade (#1403) : un fichier texte joint relu à partir d'une ligne.
+  ["Reading an attached file", "Lecture d'un fichier joint"],
+  ["Read an attached file", "A lu un fichier joint"],
   ["Proposing a skill", "Proposition d'une compétence"],
   ["Proposed a skill", "A proposé une compétence"],
   ["Drawing an interface", "Création d'une interface"],
@@ -155,6 +161,8 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
 export const OWN_TOOL_ATTEMPTS_FR: ReadonlyMap<string, string> = new Map([
   ["List files", "Lister les fichiers"],
   ["Read a file", "Lire un fichier"],
+  ["Read an attached spreadsheet", "Lire un classeur joint"],
+  ["Read an attached file", "Lire un fichier joint"],
   ["Save a file", "Enregistrer un fichier"],
   ["Run a command", "Exécuter une commande"],
   ["Check your folders", "Consulter vos dossiers"],
@@ -194,6 +202,57 @@ export const ROUTINES_TOOLS_FR: ReadonlyMap<string, string> = new Map([
   ["delete_trigger", "Supprimer un déclencheur"],
 ]);
 
+/**
+ * #1049 : les deux écritures de La Suite dont Escouade définit les arguments et prépare la carte
+ * (`readBeforeApproval` dans lasuite-docs.ts et lasuite-drive.ts). La destination et les accès
+ * précèdent le contenu, qui peut à lui seul remplir le cadre défilant.
+ */
+export const SUITE_WRITES_FR: ReadonlyMap<
+  string,
+  {
+    action: string;
+    place: string;
+    nameKey: string;
+    container: string;
+    labels: ReadonlyMap<string, string>;
+  }
+> = new Map([
+  [
+    "lasuite-docs/create_document",
+    {
+      action: "créer un document",
+      place: "Docs",
+      nameKey: "title",
+      container: "parent",
+      labels: new Map([
+        // #1413 : en tête, pour que la vérification partielle se lise avant le reste.
+        ["titleCheck", "Vérification du titre"],
+        ["parentTitle", "Document parent"],
+        ["parentAccess", "Accès au document parent"],
+        ["parentId", "Identifiant du document parent"],
+        ["title", "Titre du document"],
+        ["content", "Contenu"],
+      ]),
+    },
+  ],
+  [
+    "lasuite-drive/upload_file",
+    {
+      action: "déposer un fichier",
+      place: "Fichiers",
+      nameKey: "filename",
+      container: "folder",
+      labels: new Map([
+        ["folderTitle", "Dossier de destination"],
+        ["folderAccess", "Accès au dossier"],
+        ["folderId", "Identifiant du dossier"],
+        ["filename", "Nom du fichier"],
+        ["content", "Contenu"],
+      ]),
+    },
+  ],
+]);
+
 /** Une phrase de `OWN_TOOLS` dans la langue demandée ; inconnue, elle reste en anglais. */
 export function ownToolWords(
   english: string,
@@ -202,3 +261,44 @@ export function ownToolWords(
 ): string {
   return language === "fr" ? (table.get(english) ?? english) : english;
 }
+
+/** #1220 : lectures dans le fil. Le nom complet distingue les outils homonymes. */
+export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
+  ["mcp__lasuite-docs__search_documents", "Rechercher des documents"],
+  ["mcp__lasuite-docs__list_recent_documents", "Voir les documents récents"],
+  ["mcp__lasuite-docs__read_document", "Lire un document"],
+  ["mcp__lasuite-docs__list_child_documents", "Voir les sous-pages"],
+  ["mcp__microsoft-365__list_events", "Lecture de votre agenda"],
+  ["mcp__messagerie__list_folders", "Voir les dossiers"],
+  ["mcp__messagerie__search_mail", "Rechercher des courriels"],
+  ["mcp__messagerie__read_mail", "Lire un courriel"],
+  ["mcp__messagerie__read_attachment", "Lire une pièce jointe"],
+  ["mcp__messagerie__summarize_mail", "Consulter les derniers courriels"],
+  // #1051 : l'agenda CalDAV.
+  ["mcp__agenda__list_calendars", "Voir vos agendas"],
+  ["mcp__agenda__list_events", "Lecture de votre agenda"],
+  ["mcp__agenda__find_free_slots", "Chercher des créneaux libres"],
+]);
+
+/** #1050 : les écritures de courrier dont le produit définit les arguments. */
+export const MAIL_WRITES_FR: ReadonlyMap<string, string> = new Map([
+  ["messagerie/create_draft", "Enregistrer un brouillon"],
+  ["messagerie/send_mail", "Envoyer un courriel"],
+  ["microsoft-365/create_draft", "Enregistrer un brouillon"],
+]);
+
+export const MAIL_FIELDS_FR: ReadonlyMap<string, string> = new Map([
+  ["replyToMessageId", "Identifiant du message d'origine"],
+  ["to", "Destinataires"],
+  ["cc", "En copie"],
+  ["subject", "Objet"],
+  ["body", "Message"],
+]);
+
+/** La commande createReply ne transmet que le commentaire sur le message d'origine. */
+export const OUTLOOK_REPLY_FIELDS_FR: ReadonlyMap<string, string> = new Map([
+  ...MAIL_FIELDS_FR,
+  ["to", "Destinataires proposés (ignorés par Outlook)"],
+  ["cc", "Copie proposée (ignorée par Outlook)"],
+  ["subject", "Objet proposé (ignoré par Outlook)"],
+]);

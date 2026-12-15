@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { markConversationTab } from "@/lib/connections/conversation-tab";
 import { t } from "@/lib/i18n";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -25,7 +26,7 @@ import { pluginKeys } from "@/lib/plugins/queries";
  * button that pressed it is swapped for another between the two.
  */
 
-export function useConnectInNewTab() {
+export function useConnectInNewTab({ fromConversation = false } = {}) {
   /*
    * The provider's client, which is the one whoever drew the button reads from. In the app it is
    * the module's own singleton; a screen mounted under another provider is refetched through its
@@ -182,9 +183,13 @@ export function useConnectInNewTab() {
     }
     const { authorizationUrl } = start;
     setWaiting(true);
-    if (tab) tab.location.replace(authorizationUrl);
-    // The tab was blocked. The url is still good, so offer it as something to click.
-    else setBlockedUrl(authorizationUrl);
+    if (tab) {
+      if (fromConversation) markConversationTab(tab, serverId);
+      tab.location.replace(authorizationUrl);
+    } else {
+      // The tab was blocked. The url is still good, so offer it as something to click.
+      setBlockedUrl(authorizationUrl);
+    }
   };
 
   return {

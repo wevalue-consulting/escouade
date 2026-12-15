@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='utf-8'?>
+<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><response><href>/alice/travail/serie-hebdo.ics</href><propstat><prop><getetag>"7010f9471b0c123aef8033db4c738e4fdc54a3faa0329543a7c362aa0a375d9e"</getetag><C:calendar-data>BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Essai Escouade//Agenda fictif//FR
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZNAME:CET
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZNAME:CEST
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:essai-serie-hebdo
+DTSTART;TZID=Europe/Paris:20261019T100000
+DTEND;TZID=Europe/Paris:20261019T110000
+ATTENDEE:mailto:bruno@essai.example
+DTSTAMP:20261201T080000Z
+EXDATE;TZID=Europe/Paris:20261102T100000
+LOCATION:Salle Jean Moulin
+ORGANIZER:mailto:alice@essai.example
+RRULE:FREQ=WEEKLY;COUNT=8
+SUMMARY:Point d'équipe hebdomadaire
+END:VEVENT
+BEGIN:VEVENT
+UID:essai-serie-hebdo
+RECURRENCE-ID;TZID=Europe/Paris:20261026T100000
+DTSTART;TZID=Europe/Paris:20261026T140000
+DTEND;TZID=Europe/Paris:20261026T150000
+DTSTAMP:20261201T080000Z
+LOCATION:Salle Jean Moulin
+SUMMARY:Point d'équipe hebdomadaire (déplacé l'après-midi)
+END:VEVENT
+END:VCALENDAR
+</C:calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>

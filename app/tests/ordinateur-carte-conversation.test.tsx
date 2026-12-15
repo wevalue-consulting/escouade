@@ -36,10 +36,11 @@ const TEXTE = long("Bonjour, ", " Fin du texte tapé 804.");
 const CONTENU = long("# Notes\n", "\nfin-du-fichier-804");
 const DOSSIER = long("ls ", " fin-commande-dossier-804");
 
-/** Vigilance renforcée : la carte demande, et offre ses quatre réponses. */
+/** Vigilance renforcée (#810) : seule une autorisation ponctuelle est possible. */
 const VIGILANCE = {
   behaviour: "ask",
   source: "default",
+  closed: true,
   reason: "You asked to review changes before they happen.",
   reasonId: "review_changes",
 };
@@ -70,11 +71,11 @@ const request = (
   },
 });
 
-function serving() {
+function serving(vigilance = true) {
   global.fetch = (async (input: RequestInfo | URL) => {
     if (String(input) === "/api/approvals")
       return Response.json({
-        enabled: true,
+        enabled: vigilance,
         rules: [],
         teamRules: [],
         questions: [],
@@ -99,20 +100,34 @@ function serving() {
               command: DOSSIER,
             },
           ),
-        ],
+        ].map((row) =>
+          vigilance
+            ? row
+            : {
+                ...row,
+                action: {
+                  ...row.action,
+                  policy: {
+                    behaviour: "ask",
+                    source: "auto_review",
+                    reason: "Review this action.",
+                  },
+                },
+              },
+        ),
       });
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
 }
 
-function draw(toolCallId: string) {
+function draw(approvalId: string) {
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <InlineApproval toolCallId={toolCallId} fallback={null} />
+      <InlineApproval approvalId={approvalId} fallback={null} />
     </QueryClientProvider>,
   );
 }
@@ -126,14 +141,13 @@ test.each([
   "sous Vigilance renforcée, la carte de la conversation (%s) montre le texte entier",
   async (id, whole) => {
     serving();
-    const view = draw(`${id}-call`);
+    const view = draw(id);
     await view.findByRole("region", { name: "Waiting for your approval" });
-    // La carte offre ses réponses permanentes : c'est bien la carte ordinaire, la plus fréquente.
     expect(
       view
         .getAllByRole("radio")
         .map((radio) => radio.getAttribute("aria-label")),
-    ).toContain("Always allow here");
+    ).toEqual(["Allow once", "Deny"]);
     const details = view.getByRole("region", { name: "What it would send" });
     const values = [...details.querySelectorAll("dd")].map(
       (value) => value.textContent,
@@ -145,3 +159,13 @@ test.each([
     expect(within(details).queryByText("e12")).toBeNull();
   },
 );
+
+test("hors vigilance, la carte ordinaire offre encore quatre choix et la commande entière (#804)", async () => {
+  serving(false);
+  const view = draw("commande");
+  await view.findByRole("region", { name: "Waiting for your approval" });
+  expect(view.getAllByRole("radio")).toHaveLength(4);
+  expect(
+    view.getByRole("region", { name: "What it would send" }).textContent,
+  ).toContain(COMMANDE);
+});

@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { modeleVerifie } from "@openbot/shared/modeles-verifies";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -17,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ModelUsageSummary } from "@/lib/enterprise/queries";
 import { setLocale } from "@/lib/i18n";
 import type { LieuxDesModeles, ModelSource } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
@@ -66,6 +68,25 @@ const writes: { path: string; body: unknown }[] = [];
 let fixedSettings: string[] = [];
 /** Escouade (#589) : où chaque modèle est servi, comme `GET /api/models/lieux` le dit. */
 let lieux: LieuxDesModeles;
+/** Escouade (#1422) : les modèles que liste le fournisseur, et les lignes de l'utilisation. */
+const MODELES_LISTES = [
+  {
+    id: "gpt-6-sol",
+    label: "GPT-6 Sol",
+    vendor: "openai",
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "gpt-5.6-terra",
+    label: "GPT-5.6 Terra",
+    vendor: "openai",
+    efforts: ["none", "low", "medium", "high", "xhigh"],
+    defaultEffort: "medium",
+  },
+  { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
+];
+let modelesListes: Record<string, unknown>[];
+let utilisation: ModelUsageSummary[];
 const OPENAI_HORS_UE = {
   lieu: "hors-ue",
   hote: "api.openai.com",
@@ -122,25 +143,10 @@ function serving() {
         exposure,
         default: "gpt-5.6-terra",
         listed: true,
-        models: [
-          {
-            id: "gpt-6-sol",
-            label: "GPT-6 Sol",
-            vendor: "openai",
-            efforts: ["low", "medium", "high"],
-          },
-          {
-            id: "gpt-5.6-terra",
-            label: "GPT-5.6 Terra",
-            vendor: "openai",
-            efforts: ["none", "low", "medium", "high", "xhigh"],
-            defaultEffort: "medium",
-          },
-          { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
-        ],
+        models: modelesListes,
       });
     if (path.startsWith("/api/admin/enterprise/models/usage"))
-      return Response.json({ days: 30, summary: [], recent: [] });
+      return Response.json({ days: 30, summary: utilisation, recent: [] });
     if (path === "/api/models/lieux") return Response.json(lieux);
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
@@ -159,6 +165,8 @@ beforeEach(() => {
   source = "openai";
   exposure = "allowed";
   fixedSettings = [];
+  modelesListes = MODELES_LISTES;
+  utilisation = [];
   lieux = {
     exigeUe: false,
     usages: [
@@ -684,9 +692,174 @@ test("a fixed list of more than three models is read in full", async () => {
   const view = await draw(ProvidersPage);
   const list = await view.findByRole("list", { name: "Allowed models" });
   expect(
-    [...list.querySelectorAll("li")].map((item) => item.textContent),
+    [...list.querySelectorAll("li")].map(
+      (item) => item.querySelector(".font-mono")?.textContent,
+    ),
   ).toEqual(models);
   expect(view.queryByText(/and 2 more/)).toBeNull();
+});
+
+/*
+ * Escouade (#1422) : la liste fixée ne montrait que les identifiants bruts. Elle nomme chaque modèle
+ * comme la boîte de dialogue et le sélecteur : son nom propre, son identifiant exact, sa ligne
+ * d'usage ; et elle dit ce que veut dire le préfixe `openai/`.
+ */
+test("a fixed list names each model as the picker does: proper name, exact name, usage line", async () => {
+  fixedSettings = ["modelAllowlist"];
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/zai-glm-5-4", "openai/gpt-4o"],
+    },
+  };
+  const usage = modeleVerifie("zai-glm-5-4")?.usage.en;
+  if (!usage) throw new Error("GLM-5.4 manque au registre des essais");
+  const view = await draw(ProvidersPage);
+  const list = await view.findByRole("list", { name: "Allowed models" });
+  const [glm, gpt] = [...list.querySelectorAll("li")];
+  if (!glm || !gpt) throw new Error("la liste fixée n'a pas ses deux modèles");
+  expect(glm.textContent).toContain("GLM-5.4");
+  expect(glm.querySelector(".font-mono")?.textContent).toBe(
+    "openai/zai-glm-5-4",
+  );
+  expect(glm.textContent).toContain(usage);
+  // Un modèle que personne n'a essayé garde son nom exact, et le dit.
+  expect(gpt.querySelector(".font-mono")?.textContent).toBe("openai/gpt-4o");
+  expect(gpt.textContent).toContain("Capabilities not checked in");
+  expect(
+    view.getByText(
+      /^A name's prefix \(openai\/, anthropic\/\) says which kind of endpoint the provider exposes, not which company runs the model\./,
+    ),
+  ).toBeTruthy();
+});
+
+/*
+ * Escouade (#1422) : « Utilisation » finissait chaque ligne par la valeur brute de sa source
+ * (« · configured »), en anglais même en français. Elle dit d'où vient le modèle, en mots, et le
+ * nomme comme le sélecteur.
+ */
+test("usage names each model and says in words where its name came from", async () => {
+  utilisation = [
+    {
+      model: "openai/zai-glm-5-4",
+      source: "configured",
+      runs: 3,
+      refused: 0,
+      people: 2,
+      lastUsedAt: "2026-12-14T20:00:00.000Z",
+    },
+    {
+      model: "gpt-distant",
+      source: "observed",
+      runs: 2,
+      refused: 0,
+      people: 1,
+      lastUsedAt: "2026-12-14T20:00:00.000Z",
+    },
+    {
+      model: "remote:veille",
+      source: "unknown",
+      runs: 2,
+      refused: 2,
+      people: 1,
+      lastUsedAt: "2026-12-14T20:00:00.000Z",
+    },
+  ];
+  const view = await draw(ProvidersPage);
+  expect(await view.findByText("GLM-5.4")).toBeTruthy();
+  const page = view.container.textContent ?? "";
+  expect(page).toContain(
+    "openai/zai-glm-5-4 · 3 runs by 2 people · model set before the run",
+  );
+  expect(page).toContain("2 runs by 1 person · model read from the reply");
+  expect(page).toContain("2 off the allowlist · unknown model");
+  // Plus aucune valeur brute : ni « configured », ni « observed », ni « unknown » seul.
+  expect(page).not.toMatch(/· (configured|observed)\b|· unknown(?! model)/);
+});
+
+test("in French, usage says where a model's name came from in French", async () => {
+  setLocale("fr");
+  try {
+    utilisation = [
+      {
+        model: "gpt-distant",
+        source: "observed",
+        runs: 2,
+        refused: 0,
+        people: 1,
+        lastUsedAt: "2026-12-14T20:00:00.000Z",
+      },
+      {
+        model: "openai/zai-glm-5-4",
+        source: "configured",
+        runs: 1,
+        refused: 0,
+        people: 1,
+        lastUsedAt: "2026-12-14T20:00:00.000Z",
+      },
+    ];
+    const view = await draw(ProvidersPage);
+    expect(await view.findByText("GLM-5.4")).toBeTruthy();
+    const page = view.container.textContent ?? "";
+    expect(page).toContain("· modèle lu dans la réponse");
+    expect(page).toContain("· modèle réglé avant l'exécution");
+    expect(page).not.toContain("configured");
+    expect(page).not.toContain("observed");
+  } finally {
+    setLocale("en");
+  }
+});
+
+/*
+ * Escouade (#1422) : la phrase promettait un niveau de réflexion qu'aucun des modèles de l'instance
+ * pilote n'offre. Elle n'en parle que si l'un des modèles proposés en a un.
+ */
+test("the conversation sentence speaks of a thinking level only when a model offers one", async () => {
+  const avec = await draw(ProvidersPage);
+  expect(
+    await avec.findByText(
+      /^People pick among the models you allow below, and their thinking level, in each conversation\./,
+    ),
+  ).toBeTruthy();
+  cleanup();
+  queryClient.clear();
+  modelesListes = [{ id: "gpt-4o", label: "GPT-4o", vendor: "openai" }];
+  const sans = await draw(ProvidersPage);
+  expect(
+    await sans.findByText(
+      /^People pick among the models you allow below in each conversation\./,
+    ),
+  ).toBeTruthy();
+  expect(sans.queryByText(/thinking level/)).toBeNull();
+});
+
+/*
+ * Escouade (#1422) : la liste du fournisseur précède la liste d'autorisation. Un modèle listé mais
+ * pas autorisé n'est pas proposé : son niveau de réflexion ne fait pas promettre la phrase.
+ */
+test("in a team, only an allowed model's thinking levels make the sentence speak of them", async () => {
+  modelesListes = [
+    {
+      id: "gpt-6-sol",
+      label: "GPT-6 Sol",
+      vendor: "openai",
+      efforts: ["low", "medium", "high"],
+    },
+    { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
+    { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
+  ];
+  settings = {
+    ...settings,
+    modelAllowlist: { enabled: true, models: ["openai/gpt-4o"] },
+  };
+  const view = await draw(ProvidersPage);
+  expect(
+    await view.findByText(
+      /^People pick among the models you allow below in each conversation\./,
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/thinking level/)).toBeNull();
 });
 
 /*
@@ -957,11 +1130,15 @@ test("a deployment requiring the European Union lets no model served elsewhere b
   // Enregistrée avant l'exigence : cochée, dite refusée, et elle se décoche.
   const ancien = () =>
     view.getByRole("checkbox", { name: "Allow anthropic/claude-ancien" });
-  const raison = document.getElementById(
-    ancien().getAttribute("aria-describedby") as string,
-  );
-  expect(raison?.textContent).toBe(
+  // Escouade (#1063) : la description, puis la ligne d'usage des essais.
+  const [raisonId, usageId] = (
+    ancien().getAttribute("aria-describedby") as string
+  ).split(" ");
+  expect(document.getElementById(raisonId as string)?.textContent).toBe(
     "anthropic/claude-ancien · Outside the European Union · Refused: this deployment requires the European Union",
+  );
+  expect(document.getElementById(usageId as string)?.textContent).toBe(
+    "Capabilities not checked in Escouade",
   );
   expect(ancien().getAttribute("aria-checked")).toBe("true");
   fireEvent.click(ancien());
@@ -1042,4 +1219,35 @@ test("a listed model the deployment refuses can't be ticked", async () => {
     view.getByRole("checkbox", { name: "Allow GPT-5.6 Terra" });
   expect(terra().getAttribute("aria-checked")).toBe("true");
   expect(terra().getAttribute("aria-disabled")).not.toBe("true");
+});
+
+// Escouade (#1063) : un modèle essayé porte, dans « Modèles autorisés », son nom propre, puis sous son
+// nom complet la ligne d'usage des essais ; un modèle que personne n'a essayé le dit.
+test("#1063 : the allowlist names a tried model by its own name, with what was tried and its full name", async () => {
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "openai/zai-glm-5-4"],
+    },
+  };
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  await view.findByRole("dialog");
+  const glm = await view.findByRole("checkbox", { name: "Allow GLM-5.4" });
+  const lignes = (checkbox: HTMLElement) =>
+    (checkbox.getAttribute("aria-describedby") as string)
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+  const [nom, usage] = lignes(glm);
+  // L'identifiant exact reste en tête de la description, que la coupe à deux lignes ne cache pas.
+  expect(nom).toStartWith("openai/zai-glm-5-4");
+  expect(usage).toBe(
+    "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer.",
+  );
+  const sol = view.getByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  expect(lignes(sol)).toEqual([
+    "openai/gpt-6-sol · Thinking: Low, Medium, High · Outside the European Union",
+    "Capabilities not checked in Escouade",
+  ]);
 });

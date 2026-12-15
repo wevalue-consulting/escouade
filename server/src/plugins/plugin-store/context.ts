@@ -1,4 +1,3 @@
-import { groupScopeForThread } from "../group-source";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { productName } from "@openbot/shared/product-name";
 import { researchRoleOf } from "@openbot/shared/research";
@@ -43,6 +42,7 @@ import {
   catalogueEntry,
   oauthEndpointsFor,
 } from "../catalogue";
+import { groupScopeForThread } from "../group-source";
 import { registerDynamicClient } from "../oauth";
 import {
   type AccountAnswer,
@@ -606,7 +606,13 @@ export function createStoreContext(options: PluginStoreOptions) {
      * {@link accountRefFor} below. Absent for a path with no such gate, the tool refresh.
      */
     gatedMode?: AccountMode | null,
-  ): Promise<{ token?: string; vendorUserId?: string }> {
+  ): Promise<{
+    token?: string;
+    vendorUserId?: string;
+    oauthCredentialId?: string;
+    oauthScope?: string;
+    connectedAt?: Date;
+  }> {
     /*
      * A brokered app, where the deployment holds one key and Composio keeps the accounts apart.
      *
@@ -797,7 +803,10 @@ export function createStoreContext(options: PluginStoreOptions) {
       if (broker && !broker.grantIsLocal && access.transport === brokerProvider)
         return { vendorUserId: resolved.ref.vendorUserId };
       const [connected] = await database
-        .select({ vendorUserId: brokeredConnections.vendorUserId })
+        .select({
+          vendorUserId: brokeredConnections.vendorUserId,
+          connectedAt: brokeredConnections.connectedAt,
+        })
         .from(brokeredConnections)
         .where(accountRow(access.toolkit, resolved.ref))
         .limit(1);
@@ -832,7 +841,10 @@ export function createStoreContext(options: PluginStoreOptions) {
        * when the app became Shared; reading it back here is what makes a later change to
        * DEPLOYMENT_ID unable to move the account a call lands in.
        */
-      return { vendorUserId: connected.vendorUserId };
+      return {
+        vendorUserId: connected.vendorUserId,
+        connectedAt: connected.connectedAt,
+      };
     }
 
     /*
@@ -934,6 +946,7 @@ export function createStoreContext(options: PluginStoreOptions) {
           message: `You have not connected your ${entry.title} account. Connect it and ask again.`,
         }),
         null,
+        "absente",
       );
     }
 
@@ -1150,6 +1163,7 @@ export function createStoreContext(options: PluginStoreOptions) {
                 message: `You have not connected your ${title} account. Connect it and ask again.`,
               }),
               null,
+              "absente",
             );
           }
 
@@ -1174,6 +1188,7 @@ export function createStoreContext(options: PluginStoreOptions) {
                 message: `Your ${title} access was withdrawn. Connect it again.`,
               }),
               null,
+              "revoquee",
             );
           }
           const refreshToken = await decryptSecret(
@@ -1213,7 +1228,13 @@ export function createStoreContext(options: PluginStoreOptions) {
             );
           }
 
-          return { token: minted.accessToken };
+          // #1044 : la connexion réellement utilisée, sous verrou. Une reconnexion
+          // change son identifiant, un renouvellement silencieux le conserve.
+          return {
+            token: minted.accessToken,
+            oauthCredentialId: current.credentialId,
+            oauthScope: current.scope,
+          };
         });
       } catch (error) {
         /*
@@ -1239,6 +1260,7 @@ export function createStoreContext(options: PluginStoreOptions) {
               at: new Date().toISOString(),
             }),
             null,
+            "revoquee",
           );
         }
         /*
@@ -1395,6 +1417,9 @@ export function createStoreContext(options: PluginStoreOptions) {
             .where(eq(credentialRows.id, live.id))
         : [];
 
+      // #1046 : la carte compare le dernier consentement au refus. Un
+      // renouvellement silencieux passe par rotateConnectionToken.
+      const connectedAt = new Date();
       await transaction
         .insert(mcpUserCredentials)
         .values({
@@ -1408,7 +1433,8 @@ export function createStoreContext(options: PluginStoreOptions) {
           set: {
             credentialId: stored.id,
             scope: input.scope,
-            updatedAt: new Date(),
+            connectedAt,
+            updatedAt: connectedAt,
           },
         });
 

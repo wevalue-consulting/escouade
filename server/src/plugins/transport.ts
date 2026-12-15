@@ -1,9 +1,11 @@
-import type { SourceServiceScope } from "./plugin-store/source-scopes";
+import type { ApprovalCandidate } from "../approvals/types";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
+import * as caldav from "./caldav";
 import * as composio from "./composio";
 import type { ToolArgumentInspection } from "./content-governance";
+import * as donneesOuvertes from "./donnees-ouvertes";
 import type { SaveFileToComputer } from "./fichier-ordinateur";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
@@ -13,7 +15,18 @@ import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as messagerie from "./messagerie";
 import * as microsoftGraph from "./microsoft-graph";
+import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as searxng from "./searxng";
+
+/**
+ * Escouade (#1415) : la réponse de {@link VendorTransport.accountOf}. Les adresses du compte, null
+ * quand le fournisseur ne les dit pas, ou `unknown_to_vendor` quand il refuse (401) le jeton d'accès
+ * que l'échange du code vient de rendre : le fournisseur d'identité l'a délivré à la personne, et le
+ * service ne la connaît pas encore. Fichiers ne crée le compte d'une personne qu'à sa première visite
+ * dans son interface, et Docs de même. Docs (#1431) et Fichiers (#1415) le rendent ; le retour le
+ * traite comme un compte inconnu, et seule la phrase lue par la personne change (`account-check.ts`).
+ */
+export type AccountOfAnswer = readonly string[] | null | "unknown_to_vendor";
 
 /**
  * How this deployment reaches one vendor: which protocol, from the kind `./access` resolved.
@@ -106,6 +119,8 @@ export type VendorTransport = {
       /** Périmètre vérifié pour la personne de cet appel. */
       sourceService?: SourceServiceScope;
       gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
+      gristAddScope?: ApprovalCandidate["gristAddScope"];
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
@@ -125,6 +140,8 @@ export type VendorTransport = {
        * read another person's mail.
        */
       actorId?: string;
+      /** #1286. Adresse contrôlée par le transport de messagerie avant écriture. */
+      mailSender?: string;
       /** The Bot the run belongs to. A routine runs as its Bot, which is never a name a model supplies. */
       botId?: string;
       /**
@@ -169,7 +186,7 @@ export type VendorTransport = {
   accountOf?(connection: {
     url: string;
     token: string;
-  }): Promise<readonly string[] | null>;
+  }): Promise<AccountOfAnswer>;
   /**
    * Escouade : la raison de refuser cet appel AVANT de le soumettre à la personne, ou null quand il
    * peut l'être. Demandée par le magasin juste avant la carte de validation, après la règle et
@@ -197,7 +214,8 @@ export type VendorTransport = {
    * d'un dépôt (`lasuite-drive.ts`).
    *
    * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
-   * Le refus est consigné au registre en `before_approval_read`. Escouade (#379) : elle porte
+   * Le refus est consigné au registre en `before_approval_read` ; #1439 : pour une création Docs
+   * validée, relue à sa reprise, en `after_approval_read`. Escouade (#379) : elle porte
    * l'arrêt du tour (`signal`), qui coupe cette lecture ; l'appel arrêté est alors refusé, sans
    * carte.
    */
@@ -209,8 +227,17 @@ export type VendorTransport = {
       url: string;
       token?: string;
       signal?: AbortSignal;
+      /**
+       * Escouade (#1051) : la personne de l'appel, pour un transport qui lit son accès dans le coffre
+       * (l'agenda CalDAV vérifie l'agenda et le créneau avant la carte). Jamais lu dans `args`.
+       */
+      actorId?: string;
     }>,
-  ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null>;
+  ): Promise<
+    | { args: Record<string, unknown>; driveFolderDigest?: string }
+    | { refusal: string }
+    | null
+  >;
 };
 
 /**
@@ -247,7 +274,11 @@ export type TransportKind =
   // Escouade (#5) : la messagerie de l'organisation, par IMAP et SMTP (voir ./messagerie.ts).
   | "messagerie"
   // Escouade (#11) : les collections Albert du compte du déploiement (voir ./albert-collections.ts).
-  | "albert-collections";
+  | "albert-collections"
+  // Escouade (#1051) : l'agenda de l'organisation, par CalDAV (voir ./caldav.ts).
+  | "caldav"
+  // Escouade (#874) : les données ouvertes de l'État, lues à la source (voir ./donnees-ouvertes.ts).
+  | "donnees-ouvertes";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -284,6 +315,8 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   searxng,
   messagerie,
   "albert-collections": albertCollections,
+  caldav,
+  "donnees-ouvertes": donneesOuvertes,
 };
 
 /** Le contrôle de Grist ouvre les mêmes organisations avant la carte et à l'exécution. */

@@ -31,6 +31,7 @@ import {
   users,
 } from "../src/db/schema";
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
+import { isMarkedUntrusted } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -328,3 +329,85 @@ describe("un .csv que le navigateur a typé classeur Excel ancien, son type rend
 function utf8Texte(texte: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(texte);
 }
+
+describe("une transcription dont le poste ne connaît pas le type (#1048)", () => {
+  test("l'extension complète une annonce générique et les repères abrégés du VTT sont conservés", async () => {
+    const { userId, channelId } = await memberChannel();
+    const texte =
+      "WEBVTT Comité\n\n00:03.050 --> 00:06.105 align:start\n<v Léa>Accord.</v>";
+    for (const type of ["", "application/octet-stream", "text/plain"]) {
+      const fichier = new File(["\uFEFF", texte], "test.VTT", { type });
+      const result = await envoyerTelQueType(userId, channelId, fichier);
+      expect(result.status).toBe(201);
+      const { id, mimeType } = (await result.json()) as {
+        id: string;
+        mimeType: string;
+      };
+      expect(mimeType).toBe("text/vtt");
+      expect(await luParLeTour(userId, channelId, id, fichier.name)).toContain(
+        texte,
+      );
+    }
+  });
+
+  test("le SRT de Transcript annoncé en texte simple conserve les citations du guide sans ajouter de locuteur", async () => {
+    const { userId, channelId } = await memberChannel();
+    const texte = await Bun.file(
+      new URL(
+        "../../docs/guide/exemples/reunion/comite-accueil.srt",
+        import.meta.url,
+      ),
+    ).text();
+    // L'exporteur web de Transcript sépare les blocs par deux sauts de
+    // ligne et indique le participant seulement au changement de voix.
+    const fichier = new File([texte], "comite-accueil.srt", {
+      type: "text/plain;charset=utf-8",
+    });
+    for (const envoi of [envoyer, envoyerTelQueType]) {
+      const result = await envoi(userId, channelId, fichier);
+      expect(result.status).toBe(201);
+      const { id, mimeType } = (await result.json()) as {
+        id: string;
+        mimeType: string;
+      };
+      expect(mimeType).toBe("application/x-subrip");
+      const lu = await luParLeTour(userId, channelId, id, fichier.name);
+      expect(
+        isMarkedUntrusted(lu.slice(lu.indexOf("\n\n") + 2), "text attachment"),
+      ).toBe(true);
+      expect(lu).toContain(texte);
+      expect(lu).toContain(
+        "1\n00:00:04,200 --> 00:00:07,100\nParticipant 1: Le comité retient\nle site Nord",
+      );
+      expect(lu).toContain(
+        "2\n00:00:07,100 --> 00:00:10,600\nLa proposition de report\nà septembre est écartée.",
+      );
+      expect(lu).toContain(
+        "3\n00:00:11,040 --> 00:00:14,880\nParticipant 2: Je préparerai\nla note pour le 12 juin.",
+      );
+      expect(lu).toContain("[inaudible]");
+      expect(lu).toContain("Participant 1: Envoie la note\nà tout le service.");
+    }
+  });
+
+  test("le nom .srt ne remplace ni le contrôle des octets ni un refus de format déclaré", async () => {
+    const { userId, channelId } = await memberChannel();
+    const texte = "1\n00:00:02,000 --> 00:00:04,500\nLéa : Accord.";
+    for (const type of ["text/html", "image/svg+xml"]) {
+      const result = await envoyerTelQueType(
+        userId,
+        channelId,
+        new File([texte], "test.srt", { type }),
+      );
+      expect(result.status).toBe(415);
+    }
+    const result = await envoyerTelQueType(
+      userId,
+      channelId,
+      new File([texte, "\u0000"], "test.srt", { type: "text/plain" }),
+    );
+    expect(result.status).toBe(415);
+    expect((await refus(result)).francais).toContain("passage horodaté");
+    expect(await rangees(channelId)).toEqual([]);
+  });
+});

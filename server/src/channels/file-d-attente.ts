@@ -20,7 +20,16 @@ import type {
   RemiseEntreDeuxPas,
 } from "@openbot/toolkit/copilotkit/remise";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
@@ -135,6 +144,16 @@ export type QueueInput = {
 };
 
 type Row = typeof queuedMessages.$inferSelect;
+
+// #1113 : le clic vaut pour les lignes affichées. Vérifier la même liste sous
+// verrou à la prise, y compris si un autre onglet affiche encore une ancienne file.
+function confirmationFor(
+  waiting: readonly Pick<Row, "id" | "requiresConfirmation">[],
+) {
+  return waiting.some((row) => row.requiresConfirmation)
+    ? waiting.map((row) => row.id).join(",")
+    : undefined;
+}
 
 /**
  * Lit et valide le corps d'un ajout. Rend l'entrée, ou le refus à rendre tel quel. Pur, pour que la
@@ -295,7 +314,7 @@ export async function recordTurnState(
   turn: string,
   windowMs: number = ABANDONED_TURN_MS,
 ): Promise<void> {
-  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), now() + make_interval(secs => ${windowMs / 1000}))`;
+  const until = sql`greatest(coalesce((${channelThreads.workingTurns} ->> ${turn}::text)::timestamptz, now()), statement_timestamp() + make_interval(secs => ${windowMs / 1000}))`;
   await database
     .update(channelThreads)
     .set(
@@ -340,7 +359,10 @@ function inOrder(rows: readonly Row[]): Row[] {
 }
 
 export type FileDAttenteDeps = {
-  database: Database;
+  database: Pick<
+    Database,
+    "select" | "execute" | "update" | "delete" | "transaction"
+  >;
   /**
    * Vrai quand une exécution tourne en ce moment dans ce fil, dans ce processus : le verrou d'un tour
    * du serveur, ou le run du navigateur dans le store du runtime. La base ne le sait pas : le verrou
@@ -434,14 +456,31 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
   ): Promise<boolean> => {
-    if (deps.inMemory?.(thread.threadId, messageId)) return true;
+    // #1124 : la réponse reprise dans l'onglet garde l'identifiant de la question
+    // dans le fil. L'accusé, lui, désigne toujours la prise. Une restitution
+    // enlève ce lien avant qu'une nouvelle prise puisse porter les mêmes mots.
+    const [claim] = await database
+      .select({ answer: queuedMessages.answerMessageId })
+      .from(queuedMessages)
+      .where(
+        and(
+          eq(queuedMessages.userId, thread.userId),
+          eq(queuedMessages.threadId, thread.threadId),
+          eq(queuedMessages.channelId, thread.channelId),
+          eq(queuedMessages.state, "sent"),
+          eq(queuedMessages.messageId, messageId),
+        ),
+      )
+      .limit(1);
+    const historyId = claim?.answer ?? messageId;
+    if (deps.inMemory?.(thread.threadId, historyId)) return true;
     const [found] = await database
       .select({ id: localThreads.id })
       .from(localThreads)
       .where(
         and(
           eq(localThreads.id, thread.threadId),
-          sql`${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${messageId}::text))`,
+          sql`${localThreads.messages} @> jsonb_build_array(jsonb_build_object('id', ${historyId}::text))`,
         ),
       )
       .limit(1);
@@ -483,7 +522,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
    */
   const take = async (
     thread: QueueThread,
-    options: { server?: boolean } = {},
+    options: { server?: boolean; confirmation?: string } = {},
   ): Promise<ClaimWire | null> => {
     const messageId = crypto.randomUUID();
     const taken = await database.transaction(async (tx) => {
@@ -499,6 +538,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           id: queuedMessages.id,
           attachmentIds: queuedMessages.attachmentIds,
           serverAttempts: queuedMessages.serverAttempts,
+          requiresConfirmation: queuedMessages.requiresConfirmation,
         })
         .from(queuedMessages)
         .where(
@@ -513,6 +553,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         waiting.some((row) => row.serverAttempts >= MAX_SERVER_ATTEMPTS)
       )
         return [];
+      if (confirmationFor(waiting) !== options.confirmation) return [];
       const ids = oneMessage(waiting);
       if (ids.length === 0) return [];
       return tx
@@ -548,29 +589,50 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held" = "same",
+    onlyIf?: SQL,
   ): Promise<void> => {
-    const back = await database
-      .update(queuedMessages)
-      .set({
-        state: "pending",
-        messageId: null,
-        claimedAt: null,
-        ...(attempts === "counted"
-          ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
-          : attempts === "held"
-            ? {
-                serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
-              }
-            : {}),
-      })
-      .where(
-        and(
-          eq(queuedMessages.threadId, thread.threadId),
-          eq(queuedMessages.messageId, messageId),
-          eq(queuedMessages.state, "sent"),
-        ),
-      )
-      .returning({ id: queuedMessages.id });
+    const restore = (connection: Pick<Database, "update">) =>
+      connection
+        .update(queuedMessages)
+        .set({
+          state: "pending",
+          messageId: null,
+          answerMessageId: null,
+          claimedAt: null,
+          ...(attempts === "counted"
+            ? { serverAttempts: sql`${queuedMessages.serverAttempts} + 1` }
+            : attempts === "held"
+              ? {
+                  serverAttempts: sql`greatest(${queuedMessages.serverAttempts}, ${MAX_SERVER_ATTEMPTS})`,
+                }
+              : {}),
+        })
+        .where(
+          and(
+            eq(queuedMessages.threadId, thread.threadId),
+            eq(queuedMessages.messageId, messageId),
+            eq(queuedMessages.state, "sent"),
+            onlyIf,
+          ),
+        )
+        .returning({ id: queuedMessages.id });
+    // #1139 : le balayage a pu choisir cette prise avant le départ du tour.
+    // Verrouiller le fil avant ses lignes, comme take et reserveQueuedTurn.
+    // En READ COMMITTED, l'UPDATE suivant relit l'état du fil après l'attente,
+    // même si la prise renouvelée a déjà expiré au moment du commit.
+    const back = onlyIf
+      ? await database.transaction(
+          async (tx) => {
+            await tx
+              .select({ threadId: channelThreads.threadId })
+              .from(channelThreads)
+              .where(eq(channelThreads.threadId, thread.threadId))
+              .for("no key update");
+            return restore(tx);
+          },
+          { isolationLevel: "read committed" },
+        )
+      : await restore(database);
     if (back.length > 0) await announce(thread);
   };
 
@@ -599,13 +661,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     thread: QueueThread,
     messageId: string,
     attempts: "same" | "counted" | "held",
+    onlyIf?: SQL,
   ): Promise<"dropped" | "back"> => {
     if (await delivered(thread, messageId)) {
       await drop(thread, messageId);
       await announce(thread);
       return "dropped";
     }
-    await giveBack(thread, messageId, attempts);
+    await giveBack(thread, messageId, attempts, onlyIf);
     return "back";
   };
 
@@ -677,6 +740,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             commandIds: queuedMessages.commandIds,
             attachmentIds: queuedMessages.attachmentIds,
             serverAttempts: queuedMessages.serverAttempts,
+            requiresConfirmation: queuedMessages.requiresConfirmation,
           })
           .from(queuedMessages)
           .where(
@@ -692,6 +756,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
           if (
             message.attachmentIds.length > 0 ||
             message.commandIds.length > 0 ||
+            message.requiresConfirmation ||
             message.serverAttempts >= MAX_SERVER_ATTEMPTS ||
             !message.text.trim()
           )
@@ -713,6 +778,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             and(
               deCettePersonne(fil),
               inArray(queuedMessages.id, [...ids]),
+              eq(queuedMessages.requiresConfirmation, false),
               eq(queuedMessages.state, "pending"),
             ),
           )
@@ -765,7 +831,11 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         )
         .orderBy(asc(queuedMessages.arrival));
       const files = await filesFor(rows);
+      const confirmation = confirmationFor(
+        rows.filter((row) => row.state === "pending"),
+      );
       return {
+        ...(confirmation && { confirmation }),
         messages: rows.map((row) => wire(row, files)),
         working: await working(thread.threadId),
       };
@@ -928,11 +998,17 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
      * sur un autre réplica, ou un tour n'a pas fini entre deux exécutions (relu au moment de
      * prendre, `take`). L'onglet reprend quand l'évènement « a fini » lui fait relire la file.
      */
-    async claim(actorId: string, channelId: string): Promise<ClaimWire | null> {
+    async claim(
+      actorId: string,
+      channelId: string,
+      confirmation?: string,
+    ): Promise<ClaimWire | null> {
       const thread = await threadOf(actorId, channelId);
       if (!thread) throw notFound();
       if (running(thread.threadId)) return null;
-      const claimed = await take(thread);
+      const claimed = await take(thread, {
+        ...(confirmation && { confirmation }),
+      });
       if (claimed) await announce(thread);
       return claimed;
     },
@@ -1082,14 +1158,18 @@ export function createFileDAttenteRoutes(
     return context.json({ message }, 201);
   });
 
-  routes.post("/:channelId/queue/claim", async (context) =>
-    context.json({
+  routes.post("/:channelId/queue/claim", async (context) => {
+    const body = await context.req
+      .json<{ confirmation?: unknown }>()
+      .catch(() => null);
+    return context.json({
       claimed: await file.claim(
         context.var.actor.id,
         context.req.param("channelId"),
+        typeof body?.confirmation === "string" ? body.confirmation : undefined,
       ),
-    }),
-  );
+    });
+  });
 
   routes.post("/:channelId/queue/release", async (context) => {
     await file.release(

@@ -7,6 +7,11 @@ import {
 } from "@openbot/shared/approval-card-limits";
 import { isFixedOutcome } from "@openbot/shared/approval-outcomes";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type {
+  GristAddOutcome,
+  GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
+import type { EventReceipt } from "@openbot/shared/microsoft-event";
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
@@ -26,6 +31,7 @@ import { sourceThreadId } from "../agents/source-thread";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import type { Database } from "../db/client";
+import type { MailReceipt } from "./mail";
 import {
   masquerLesSecrets,
   nommeUnSecret,
@@ -174,10 +180,27 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** #1286. Adresse de départ de la carte privée, hors arguments, cible et règles de compte. */
+  mailSender?: string;
+  /** #1286. Ce même appel de brouillon a déjà une demande, même si la règle a changé. */
+  existingMailDraft?: true;
   /** Dépôt depuis un connecteur personnel. La même carte couvre l'écriture à la racine du poste. */
   writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
+  /** #1182 : le chemin des identifiants Fichiers reste hors des arguments publics. */
+  driveFolderDigest?: string;
+  /** #1095 : déjà liée à l'empreinte par verification.perimetre. Hors des arguments publics. */
+  gristOrganizationId?: string;
+  /** #1175 : preuve explicite du mode instance fournie par le connecteur.
+   * L'absence d'organisation ne permet pas de reconnaître une ancienne carte. */
+  gristInstance?: true;
+  /** #1181 : origine et document canonique déterminés par le serveur avant l'accord. */
+  gristAddScope?: {
+    mode: "instance" | "services";
+    organizationId: string;
+    destinationId: string;
+  };
   actorId: string;
   botId: string;
   toolRef: string;
@@ -234,6 +257,9 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
+  /** #1167, #1183. Seule la clôture à l'arrêt marque une demande historique
+   * de modification ou d'ajout. Elle reste masquée après un changement de mode. */
+  gristClosedByOperator?: true;
   /** Fil d'origine retenu par le serveur pour un relais ou un sous-agent. */
   sourceThreadId?: string;
   /** Une autorisation du seul connecteur ne retire pas la demande que le poste exige encore. */
@@ -275,13 +301,25 @@ export type ApprovalAction = ApprovalCandidate & {
    */
   accordUtilisePar?: { runId: string; toolCallId: string };
 };
+export type ApprovalResult = {
+  /** #663 : refus du déploiement, définitif même si la clôture a été interrompue. */
+  deploymentRefusal?: true;
+  draftSaved?: true;
+  mail?: MailReceipt;
+  event?: EventReceipt;
+  content: string;
+  error?: string;
+  gristUpdate?: GristUpdateOutcome;
+  gristAdd?: GristAddOutcome;
+  gristAddedIds?: number[];
+};
 export type ApprovalRecord = {
   id: string;
   ownerUserId: string;
   action: ApprovalAction;
   status: "pending" | "approved" | "denied" | "consumed" | "completed";
   decision: ApprovalDecision | null;
-  result: { content: string; error?: string } | null;
+  result: ApprovalResult | null;
   createdAt: Date;
   decidedAt: Date | null;
   consumedAt: Date | null;
@@ -522,7 +560,12 @@ export type ApprovalGate = (
 export type ApprovalStore = {
   enabled(ownerUserId: string): Promise<boolean>;
   setEnabled(ownerUserId: string, enabled: boolean): Promise<void>;
-  open(action: ApprovalAction): Promise<ApprovalRecord>;
+  open(
+    action: ApprovalAction,
+    replacesGristRequestId?: string,
+    /** Réservé au serveur. Consigner une consultation sans jamais offrir de décision. */
+    retraitConsultation?: string,
+  ): Promise<ApprovalRecord>;
   get(ownerUserId: string, id: string): Promise<ApprovalRecord>;
   list(ownerUserId: string): Promise<ApprovalRecord[]>;
   decide(
@@ -530,11 +573,15 @@ export type ApprovalStore = {
     id: string,
     decision: ApprovalDecision,
   ): Promise<ApprovalRecord>;
+  /** Seul un accord encore approuvé et sans résultat peut être consommé. */
   consume(ownerUserId: string, id: string, digest: string): Promise<boolean>;
+  /** Le premier résultat gagne. Si un statut est requis, il est vérifié
+   * dans la même écriture, notamment face à une consommation concurrente. */
   saveResult(
     ownerUserId: string,
     id: string,
-    result: { content: string; error?: string },
+    result: ApprovalResult,
+    expectedStatus?: ApprovalRecord["status"],
   ): Promise<boolean>;
   finish(ownerUserId: string, id: string): Promise<void>;
   rules(ownerUserId: string): Promise<ApprovalRule[]>;
@@ -598,7 +645,10 @@ export class ApprovalRefusedError extends Error {
    * l'interface n'envoie pas.
    */
   readonly body: PersonError;
-  constructor(refusal: string | PersonError) {
+  constructor(
+    refusal: string | PersonError,
+    readonly gristWrite?: "conflict" | "unmatched" | "blocked",
+  ) {
     const body =
       typeof refusal === "string" ? invalidRequest(refusal) : refusal;
     super(body.error);
@@ -830,6 +880,13 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.mailSender ? { mailSender: candidate.mailSender } : {}),
+        ...(candidate.driveFolderDigest
+          ? { driveFolderDigest: candidate.driveFolderDigest }
+          : {}),
+        ...(candidate.gristAddScope
+          ? { gristAddScope: candidate.gristAddScope }
+          : {}),
         ...(candidate.notionDestination
           ? { notionDestination: candidate.notionDestination }
           : {}),

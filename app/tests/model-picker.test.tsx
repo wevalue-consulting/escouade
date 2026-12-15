@@ -67,6 +67,16 @@ const catalogue: ModelCatalogue = {
   ],
 };
 
+/**
+ * Escouade (#1063) : le texte d'une ligne de modèle hors de sa ligne d'usage, qui est sa description
+ * (`aria-hidden`, lue par `aria-describedby`) : le nom et l'étiquette « Default ».
+ */
+function shownName(option: HTMLElement): string {
+  const copy = option.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[aria-hidden]")) hidden.remove();
+  return copy.textContent ?? "";
+}
+
 const originalFetch = globalThis.fetch;
 let pendingWrite: Promise<void> | undefined;
 let saved: Record<string, ConversationModel> = {};
@@ -416,11 +426,12 @@ test("a model that takes no effort shows no thinking control", async () => {
   saved["conversation-a"] = { model: "gpt-4o", effort: null };
   const { popup } = await openPicker(/^Model: GPT-4o$/);
   expect(thinking(popup)).toBeNull();
-  expect(
-    within(popup)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["GPT-6.1 Terra", "GPT-6 Sol", "GPT-5.5Default", "GPT-4o"]);
+  expect(within(popup).getAllByRole("option").map(shownName)).toEqual([
+    "GPT-6.1 Terra",
+    "GPT-6 Sol",
+    "GPT-5.5Default",
+    "GPT-4o",
+  ]);
 });
 
 test("a search looks only for models, and the efforts stay in their column", async () => {
@@ -430,7 +441,7 @@ test("a search looks only for models, and the efforts stay in their column", asy
   const models = () =>
     within(within(popup).getByRole("group", { name: "Models" }))
       .getAllByRole("option")
-      .map((option) => option.textContent);
+      .map(shownName);
   await waitFor(() => expect(models()).toEqual(["GPT-6 Sol"]));
   expect(thinking(popup)).not.toBeNull();
 });
@@ -699,4 +710,137 @@ test("picking a model that takes no effort closes the popup", async () => {
   await user.click(within(popup).getByRole("option", { name: "GPT-4o" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+});
+
+/*
+ * Escouade (#1063) : un modèle essayé porte son nom propre et sa ligne d'usage, tirés du registre des
+ * essais (`shared/modeles-verifies.ts`), et son identifiant exact reste lisible. Un modèle que
+ * personne n'a essayé le dit. Mistral liste ses modèles par leur seul identifiant.
+ */
+const pilote: ModelCatalogue = {
+  provider: "openai",
+  source: "gateway",
+  exposure: "allowed",
+  default: "zai-glm-5-4",
+  choosable: true,
+  models: [
+    { id: "zai-glm-5-4", label: "zai-glm-5-4" },
+    {
+      id: "mistral-small-2603",
+      label: "mistral-small-2603",
+      vendor: "mistral",
+    },
+    { id: "modele-jamais-essaye", label: "modele-jamais-essaye" },
+  ],
+};
+
+async function openPilote() {
+  const view = render(
+    <ModelPicker
+      catalogue={pilote}
+      onChange={() => {}}
+      value={{ model: "zai-glm-5-4", effort: null }}
+    />,
+    { wrapper },
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("combobox"));
+  const popup = await view.findByRole("dialog");
+  return { view, user, popup };
+}
+
+/** What a model row's description says, through its `aria-describedby`. */
+function description(option: HTMLElement): string {
+  const id = option.getAttribute("aria-describedby") ?? "";
+  return document.getElementById(id)?.textContent ?? "";
+}
+
+test("#1063 : un modèle essayé porte son nom propre, sa ligne d'usage et son identifiant exact", async () => {
+  const { view, popup } = await openPilote();
+  expect(view.getByRole("combobox", { name: "Model: GLM-5.4" })).toBeTruthy();
+  const glm = within(popup).getByRole("option", { name: /^GLM-5\.4/ });
+  expect(description(glm)).toBe(
+    "Tried on a first draft of meeting minutes, on an attached spreadsheet, and to add an appointment to the calendar after approval. Can take several minutes to answer. · zai-glm-5-4",
+  );
+  const small = within(popup).getByRole("option", { name: "Mistral Small 4" });
+  expect(description(small)).toBe(
+    "Tried on a list of 20 documents to complete, pasted into the message with no file. Its meeting minutes and meeting preparation need rework. · mistral-small-2603",
+  );
+  // Son nom est son identifiant : il ne se répète pas.
+  const autre = within(popup).getByRole("option", {
+    name: "modele-jamais-essaye",
+  });
+  expect(description(autre)).toBe("Capabilities not checked in Escouade");
+});
+
+test("#1063 : en français, la ligne d'usage et le modèle jamais essayé le disent en français", async () => {
+  setLocale("fr");
+  try {
+    const { view, popup } = await openPilote();
+    expect(
+      view.getByRole("combobox", { name: "Modèle : GLM-5.4" }),
+    ).toBeTruthy();
+    expect(
+      description(
+        within(popup).getByRole("option", { name: "Mistral Small 4" }),
+      ),
+    ).toBe(
+      "Essayé sur une liste de 20 documents à compléter, collée dans le message sans fichier. Ses comptes rendus et ses préparations de réunion sont à reprendre. · mistral-small-2603",
+    );
+    // La tâche essayée, pas un mot qui se lit « préparer un rendez-vous » ni « répond lentement ».
+    expect(
+      description(within(popup).getByRole("option", { name: /^GLM-5\.4/ })),
+    ).toBe(
+      "Essayé sur un premier compte rendu de réunion, sur un classeur joint, et pour ajouter un rendez-vous à l'agenda après validation. Peut mettre plusieurs minutes à répondre. · zai-glm-5-4",
+    );
+    expect(
+      description(
+        within(popup).getByRole("option", { name: "modele-jamais-essaye" }),
+      ),
+    ).toBe("Capacités non vérifiées dans Escouade");
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("#1063 : un modèle retiré de la liste n'est plus proposé, et le bouton dit, en français, celui qui répondra", async () => {
+  setLocale("fr");
+  try {
+    // Mistral Large 4, essayé et choisi, puis retiré des modèles autorisés.
+    const view = render(
+      <ModelPicker
+        catalogue={pilote}
+        onChange={() => {}}
+        value={{ model: "mistral-large-4-0", effort: null }}
+      />,
+      { wrapper },
+    );
+    const user = userEvent.setup({ document });
+    await user.click(
+      await view.findByRole("combobox", { name: "Modèle : GLM-5.4" }),
+    );
+    const popup = await view.findByRole("dialog");
+    expect(
+      within(popup).queryByRole("option", { name: /Mistral Large 4/ }),
+    ).toBeNull();
+    expect(
+      within(popup).getByRole("option", { name: /^GLM-5\.4/ }).textContent,
+    ).toContain("Par défaut");
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("#1063 : la recherche trouve un modèle par son nom propre comme par son identifiant", async () => {
+  const { user, popup } = await openPilote();
+  const search = within(popup).getByPlaceholderText("Search models");
+  const names = () =>
+    within(within(popup).getByRole("group", { name: "Models" }))
+      .getAllByRole("option")
+      .map(shownName);
+  await user.type(search, "Small 4");
+  await waitFor(() => expect(names()).toEqual(["Mistral Small 4"]));
+  await user.clear(search);
+  await user.type(search, "zai-glm");
+  await waitFor(() => expect(names()).toEqual(["GLM-5.4Default"]));
 });

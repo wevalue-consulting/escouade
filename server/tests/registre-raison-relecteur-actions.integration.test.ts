@@ -590,6 +590,7 @@ describe("la raison du relecteur sur une action relue, à l'écriture (#620)", (
     expect((await enBase(runId)).outcome).toEqual({
       behaviour: "ask",
       source: "default",
+      closed: true,
       reason: "You asked to review changes before they happen.",
       reasonId: "review_changes",
     });

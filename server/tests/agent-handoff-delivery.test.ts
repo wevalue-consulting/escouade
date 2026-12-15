@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { AbstractAgent, BaseEvent, Message } from "@ag-ui/client";
 import { LockLapsedError, ThreadLockLostError } from "@openbot/toolkit/lease";
 import { Observable } from "rxjs";
-import { createHandoffDelivery } from "../src/agents/handoff-delivery";
+import {
+  createHandoffDelivery,
+  HandoffAccessError,
+} from "../src/agents/handoff-delivery";
 import type { HandoffWork } from "../src/agents/handoff-runner";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
+import type { EcartDeLaPersonne } from "../src/people/ecart";
 
 /**
  * Turning a hop into a turn.
@@ -61,6 +65,8 @@ function delivery(
   agent: AbstractAgent | null = stubAgent(),
   lockHeld = true,
   options: {
+    ecart?: EcartDeLaPersonne;
+    aLaPriseDuVerrou?: () => void;
     history?: readonly unknown[];
     deadlineMs?: number;
     busyWaitMs?: number;
@@ -85,6 +91,7 @@ function delivery(
     released,
     builtFor,
     delivery: createHandoffDelivery({
+      ecart: options.ecart ?? (async () => null),
       admission: serverTurnAdmission,
       ...(options.deadlineMs === undefined
         ? {}
@@ -102,6 +109,7 @@ function delivery(
       lock: {
         acquire: async () => {
           lockCalls.push("acquire");
+          if (lockHeld) options.aLaPriseDuVerrou?.();
           // The platform's own run id, not the one asked for.
           return lockHeld ? { runId: "platform-run" } : null;
         },
@@ -133,6 +141,34 @@ function delivery(
 }
 
 describe("turning a hop into a turn", () => {
+  for (const retour of [false, true])
+    test(`#1264 : retrait pendant l'attente du verrou à ${retour ? "la remise de la réponse" : "l'aller"}`, async () => {
+      let retire = false;
+      const {
+        delivery: livrer,
+        requests,
+        released,
+      } = delivery(FINISHED, stubAgent(), true, {
+        aLaPriseDuVerrou: () => {
+          retire = true;
+        },
+        ecart: async (id) =>
+          retire && id === WORK.actorId ? "person_removed" : null,
+      });
+      const work = retour
+        ? { ...WORK, answerIn: WORK.threadId, answer: "Le 16 décembre." }
+        : WORK;
+      await expect(
+        livrer.deliver({
+          work,
+          message: "Vérifiez la date.",
+          assertion: "signed",
+        }),
+      ).rejects.toBeInstanceOf(HandoffAccessError);
+      expect(requests).toEqual([]);
+      expect(released).toEqual([retour ? WORK.threadId : "scratch-thread"]);
+    });
+
   test("the addressed Bot reads the conversation before the ask", async () => {
     const { delivery: deliver, requests } = delivery(FINISHED);
 
@@ -376,6 +412,7 @@ describe("a delivery that never finishes", () => {
     });
     // A run that emits nothing and never completes, which is what a stalled Bot looks like.
     const stalled = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 20,
       agentFor: async () => stubAgent(),
@@ -407,6 +444,7 @@ describe("a delivery that never finishes", () => {
   test("a renewal that merely failed does not stop the hop", async () => {
     let renewals = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       renewEveryMs: 2,
@@ -451,6 +489,7 @@ describe("a delivery that never finishes", () => {
     const stopped: string[] = [];
     const released: string[] = [];
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       renewEveryMs: 2,
@@ -489,6 +528,7 @@ describe("a delivery that never finishes", () => {
     const stopped: string[] = [];
     const released: string[] = [];
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       renewEveryMs: 2,
@@ -615,6 +655,7 @@ describe("the working indicator", () => {
   function withBusy() {
     const busy: Array<{ threadId: string; busy: boolean }> = [];
     const deliver = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => stubAgent(),
       history: async () => PRIOR,
@@ -702,6 +743,7 @@ describe("what comes back for the relay", () => {
   /** A runner that drives the agent the way the real one does, then completes. */
   function throughTheAgent(agent: AbstractAgent) {
     return createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => agent,
       history: async () => PRIOR,
@@ -778,6 +820,7 @@ describe("what comes back for the relay", () => {
       { type: "TEXT_MESSAGE_END" },
     ]);
     const deliver = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => agent,
       history: async () => PRIOR,
@@ -938,6 +981,7 @@ describe("a history read that fails", () => {
   test("takes no lock, so nothing is leaked for the retry to collide with", async () => {
     const lockCalls: string[] = [];
     const deliver = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => stubAgent(),
       history: async () => {
@@ -1056,6 +1100,7 @@ describe("a hop to a Bot that is paused while it works", () => {
       started = resolve;
     });
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       deadlineMs: 5_000,
       agentFor: async () => stubAgent(),
@@ -1119,6 +1164,7 @@ describe("a hop to a Bot that is paused while it works", () => {
     const lockCalls: string[] = [];
     let runs = 0;
     const hop = createHandoffDelivery({
+      ecart: async () => null,
       admission: serverTurnAdmission,
       agentFor: async () => stubAgent(),
       history: async () => PRIOR,

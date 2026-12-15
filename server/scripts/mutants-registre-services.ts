@@ -39,7 +39,8 @@ const RELAIS = "server/tests/registre-relais-services.test.ts";
 const ENVELOPPE = "server/tests/untrusted-content.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([ESSAI]);
+const GRIST = "server/tests/grist-connection.integration.test.ts";
+const NEEDS_DATABASE = new Set([ESSAI, GRIST]);
 
 const ESCALATION = "server/src/agents/escalation.ts";
 const REGLE = "server/src/agents/meme-personne.ts";
@@ -186,8 +187,8 @@ const MUTANTS: Mutant[] = [
     name: "un résultat d'écriture Grist est rendu sans relire les organisations de la personne",
     group: "restitution",
     file: MAGASIN,
-    from: "        if (gristByService) {\n          const current = await gristOrganizationsOf(",
-    to: "        if (false) {\n          const current = await gristOrganizationsOf(",
+    from: "        if (gristByService) return deliverGrist(answer);",
+    to: "        if (false) return deliverGrist(answer);",
     suites: [ESSAI],
   },
   // #696, revue de la PR : seule la marque dit la reprise, jamais un autre texte.
@@ -206,6 +207,22 @@ const MUTANTS: Mutant[] = [
     from: "  if (result.handledByPerson) return HANDLED_BY_PERSON;\n",
     to: "  if (result.handledByPerson || result.text?.trim() === HANDLED_BY_PERSON)\n    return HANDLED_BY_PERSON;\n",
     suites: [ENVELOPPE],
+  },
+  {
+    name: "un reçu Grist est rendu après la clôture du permis sans revérifier le service",
+    group: "restitution",
+    file: MAGASIN,
+    from: "          if (gristByService && (!answer.isError || answer.gristOrganizations))",
+    to: "          if (false)",
+    suites: [GRIST],
+  },
+  {
+    name: "une seule organisation suffit à rendre un reçu Grist commun à plusieurs",
+    group: "restitution",
+    file: MAGASIN,
+    from: "!answer.gristOrganizations.every((id) => current?.includes(id))",
+    to: "!answer.gristOrganizations.some((id) => current?.includes(id))",
+    suites: [ESSAI],
   },
 ];
 

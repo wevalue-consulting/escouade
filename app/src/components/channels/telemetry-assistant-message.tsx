@@ -3,11 +3,9 @@ import {
   type CopilotChatAssistantMessageProps,
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
-import { type ComponentProps, createContext, useContext } from "react";
+import { type ComponentProps, createContext, useContext, useRef } from "react";
 import { Streamdown } from "streamdown";
-import { cn } from "@/lib/utils";
 import {
-  markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
   markdownTranslations,
@@ -18,6 +16,12 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import {
+  replyMarkdownComponents,
+  SourcesLuesContext,
+  sourcesDesMessages,
+} from "@/lib/sources-lues";
+import { cn } from "@/lib/utils";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
@@ -71,7 +75,8 @@ function ResultMarkdownRenderer(
     <div ref={ref}>
       <Streamdown
         className={cn("conversation-reply", props.className)}
-        components={markdownComponents}
+        // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
+        components={replyMarkdownComponents}
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}
         remarkPlugins={replyRemarkPlugins}
@@ -103,13 +108,28 @@ function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
           ?.slice(index + 1)
           .some((message) => message.role === "user"),
       ));
+  /*
+   * #874 : ce que l'application « Données ouvertes » a rendu dans ce fil. Recalculé à chaque rendu
+   * (le SDK rend le même tableau, modifié en place) ; la même carte tant que les sources sont les
+   * mêmes, pour ne pas redessiner la réponse.
+   */
+  const sourcesRef = useRef<{
+    key: string;
+    lues: ReturnType<typeof sourcesDesMessages>;
+  }>({ key: "", lues: new Map() });
+  const lues = sourcesDesMessages(props.messages);
+  const luesKey = JSON.stringify([...lues]);
+  if (luesKey !== sourcesRef.current.key)
+    sourcesRef.current = { key: luesKey, lues };
   return (
     <ResultContext.Provider value={{ reference, settled }}>
-      <CopilotChatAssistantMessage
-        {...props}
-        copyButton={props.copyButton ?? ResultCopyButton}
-        markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
-      />
+      <SourcesLuesContext.Provider value={sourcesRef.current.lues}>
+        <CopilotChatAssistantMessage
+          {...props}
+          copyButton={props.copyButton ?? ResultCopyButton}
+          markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
+        />
+      </SourcesLuesContext.Provider>
     </ResultContext.Provider>
   );
 }

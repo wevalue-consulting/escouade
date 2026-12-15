@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { createHash } from "node:crypto";
 import {
   ACCEPTED_PDF_MIME,
   MAX_OFFICE_BYTES,
@@ -8,15 +9,35 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { de } from "@openbot/shared/elision";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+  REFUS_DEPOT,
+  REFUS_STOCKAGE,
+} from "@openbot/shared/lasuite-drive";
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
+  type ContenuSource,
+  type SourceLue,
+  sourceLue,
+} from "../documents/copie-modifiee";
+import {
+  type DroitsSource,
+  droitsFichiers,
+  droitsIllisibles,
+} from "../documents/droits-source";
+import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import {
@@ -49,6 +70,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import type { AccountOfAnswer } from "./transport";
 import {
   MAX_START_LINE,
   readLines,
@@ -106,6 +128,15 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 /** Combien d'éléments une liste rend. */
 const PAGE_SIZE = 25;
+// #1081 : au plus cinq pages du service et cent éléments par parcours, même si
+// une réponse contient une très longue liste ou annonce une suite sans fin.
+const MAX_LIST_PAGES = 5;
+const MAX_LIST_ITEMS = 100;
+const CURSOR_SCHEMA = {
+  type: "string",
+  description:
+    "To continue a partial list, copy its cursor and repeat the same arguments. Never infer absence from a partial list.",
+};
 
 /** Le plus long JSON lu de Fichiers, et le plus long corps d'erreur : comme pour Docs. */
 const MAX_DRIVE_RESPONSE_CHARS = 2_000_000;
@@ -144,9 +175,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
+        cursor: CURSOR_SCHEMA,
         query: {
           type: "string",
-          description: "Words to look for in file and folder names.",
+          description:
+            "Words to look for in file and folder names (at most 200 characters).",
         },
       },
       required: ["query"],
@@ -156,7 +189,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     name: "list_files",
     description:
       "List the top-level files and folders the person can open in Drive, most recently updated first, with names, links and their fileId or folderId. Use list_folder for what is inside a folder. Reads only.",
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: { type: "object", properties: { cursor: CURSOR_SCHEMA } },
   },
   {
     name: "list_folder",
@@ -165,6 +198,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
+        cursor: CURSOR_SCHEMA,
         folderId: {
           type: "string",
           description: "The folder's id, from a search or a list.",
@@ -176,7 +210,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument et les classeurs Excel ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule. Décrit les autres formats, dont les présentations et les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite.",
+      "Lit un fichier de Fichiers à partir de son fileId. Rend le nom, le type, la taille et les dates. Lit le texte brut, le Markdown, les CSV, le JSON, les PDF, les documents Word ou OpenDocument, les classeurs Excel ou OpenDocument et les présentations PowerPoint ou OpenDocument. Chaque valeur de classeur porte sa feuille et sa cellule ; une présentation se lit diapositive par diapositive, avec ses notes de l'orateur. Décrit les autres formats, dont les images. Pour un long fichier texte, la note indique la dernière ligne lue et l'appel qui lit la suite. Pour un grand classeur, la note de coupe donne la feuille et la cellule où reprendre, avec startSheet et startCell.",
     inputSchema: {
       type: "object",
       properties: {
@@ -186,6 +220,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
             "Identifiant du fichier renvoyé par une recherche ou une liste.",
         },
         startLine: START_LINE_SCHEMA,
+        ...SHEET_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -204,7 +239,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "upload_file",
-    description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer file at the top level. At most ${MAX_UPLOAD_BYTES} bytes. It cannot change, move, share or delete any file.`,
+    description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token. At most ${MAX_UPLOAD_BYTES} bytes. If the requested folder is unavailable or unclear, the name already exists, or uniqueness is required and the check is incomplete, stop and ask the person. Never change the destination (including to the top level) or the name without their decision. It cannot change, move, share or delete any file.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -220,7 +255,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         folderId: {
           type: "string",
           description:
-            "The folderId of the folder to put it in. Leave out to put it at the top level.",
+            "The folderId of the destination folder. Omit only if the person chose the top level.",
+        },
+        restrictedAudience: {
+          type: "boolean",
+          description:
+            "True when the person said that only specific people may read this file. Drive does not tell who can read a folder, so inside a folder the upload is refused before the approval card and the person checks the sharing in Drive; at the top level, only the person can open the file. Never name the people here. Set it to false only when the person says the folder's sharing has been checked, by them or by the folder's owner; never drop it on your own to get past a refusal.",
         },
       },
       required: ["filename", "content"],
@@ -230,7 +270,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 
 /**
  * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
- * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour sa voie dans le lecteur.
+ * (`plugin-store/calls.ts`). Il distingue les parcours de liste et les voies du lecteur de PDF.
  *
  * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celle d'avant la carte et le
  * téléchargement d'un fichier compris, jamais un dépôt une fois parti (`write`, voir `drive`) : voir
@@ -240,6 +280,8 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  /** Seulement pour restituer un reçu, jamais pour exécuter le dépôt (#1081). */
+  answeredUpload?: { partial: boolean; mayHaveUploaded: boolean };
   saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
@@ -461,13 +503,22 @@ async function drive(
  * Escouade (#74) : l'adresse du compte Fichiers auquel ce jeton appartient (`GET users/me/`, action
  * `get_me`, ouverte par défaut), ou null quand Fichiers ne la dit pas. Lue au retour d'un
  * consentement, avant de ranger le jeton, comme pour Docs.
+ *
+ * Escouade (#1415) : un 401 rend `unknown_to_vendor`. Le jeton vient d'être délivré à la personne par
+ * le fournisseur d'identité de Fichiers ; Fichiers le refuse quand il ne connaît pas encore cette
+ * personne, qui ne l'a jamais ouvert (`refusalFor` lit le 401 de la même façon). La personne lit
+ * alors d'ouvrir Fichiers une fois, puis de reconnecter. Le 401 qui demande une session du
+ * navigateur (#355) n'en est pas : la personne est connue.
  */
 export async function accountOf(
   connection: Connection,
   environment: Environment = process.env,
-): Promise<readonly string[] | null> {
+): Promise<AccountOfAnswer> {
   const answer = await drive(connection, environment, "GET", "/users/me/");
-  if (!answer.ok) return null;
+  if (!answer.ok)
+    return answer.status === 401 && !answer.browserSessionOnly
+      ? "unknown_to_vendor"
+      : null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }
@@ -486,7 +537,7 @@ type ListedItem = {
 };
 
 /** Le lien d'un élément dans l'interface de Fichiers. */
-function itemLink(origin: string, id: string, folder: boolean): string {
+export function itemLink(origin: string, id: string, folder: boolean): string {
   return folder
     ? `${origin}/explorer/items/${id}/`
     : `${origin}/explorer/items/files/${id}/`;
@@ -499,26 +550,34 @@ function sizeText(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Une ligne de liste par élément, et les identifiants listés. */
+/** Une restriction ne montre sa cible que si la personne peut l'ouvrir. */
+function listedTarget(item: ListedItem) {
+  return item.type !== "restriction"
+    ? item
+    : item.target?.can_access === true
+      ? item.target
+      : null;
+}
+
+/** Une ligne entière par élément, et les seuls identifiants affichés. */
 function itemLines(
   origin: string,
   items: readonly ListedItem[],
-): { lines: string[]; fileIds: string[]; folderIds: string[] } {
+  budget: number,
+) {
   const lines: string[] = [];
   const fileIds: string[] = [];
   const folderIds: string[] = [];
-  for (const item of items.slice(0, PAGE_SIZE)) {
-    // Une restriction montre le dossier qu'elle désigne, quand la personne peut l'ouvrir.
-    const restriction = item.type === "restriction";
-    if (restriction && item.target?.can_access === false) continue;
-    const id = documentIdSegment(restriction ? item.target?.id : item.id);
-    if (!id) continue;
-    const folder = restriction || item.type === "folder";
-    if (!folder && item.type !== "file") continue;
-    const title = cleanName(
-      restriction ? item.target?.title : item.title,
-      "(untitled)",
-    );
+  let consumed = 0;
+  for (const item of items) {
+    const target = listedTarget(item);
+    const id = documentIdSegment(target?.id);
+    if (!id) {
+      consumed++;
+      continue;
+    }
+    const folder = item.type !== "file";
+    const title = cleanName(target?.title, "(untitled)");
     const parts = [
       `[${linkText(title)}](${itemLink(origin, id, folder)})`,
       folder ? `folderId: ${id}` : `fileId: ${id}`,
@@ -527,45 +586,271 @@ function itemLines(
       parts.push("folder");
       if (typeof item.numchild === "number" && item.numchild > 0)
         parts.push(`items: ${item.numchild}`);
-      folderIds.push(id);
     } else {
       // Le type, que Fichiers tient de qui a déposé le fichier : son Markdown échappé (#346).
       const details = [markdownText(cleanName(item.mimetype, "file"))];
       if (typeof item.size === "number") details.push(sizeText(item.size));
       parts.push(details.join(", "));
       if (item.upload_state !== undefined && item.upload_state !== "ready")
-        parts.push(`state: ${String(item.upload_state)}`);
-      fileIds.push(id);
+        parts.push(
+          `state: ${markdownText(cleanName(item.upload_state, "unknown"))}`,
+        );
     }
     if (typeof item.updated_at === "string")
-      parts.push(`updated: ${item.updated_at}`);
-    lines.push(`- ${parts.join(" — ")}`);
+      parts.push(
+        `updated: ${markdownText(cleanName(item.updated_at, "unknown"))}`,
+      );
+    const line = `- ${parts.join(" — ")}`;
+    if (line.length > budget && consumed > 0) break;
+    consumed++;
+    if (line.length > budget) continue;
+    (folder ? folderIds : fileIds).push(id);
+    lines.push(line);
+    budget -= line.length + 1;
   }
-  return { lines, fileIds, folderIds };
+  return { lines, fileIds, folderIds, consumed };
 }
 
-/** Les éléments d'une réponse de liste de Fichiers (paginée ou non). */
-function listedItems(body: unknown): ListedItem[] {
-  if (Array.isArray(body)) return body as ListedItem[];
-  if (body !== null && typeof body === "object") {
-    const results = (body as { results?: unknown }).results;
-    if (Array.isArray(results)) return results as ListedItem[];
-  }
-  return [];
-}
+type Listing = { path: string; query: Record<string, string> };
+type Batch =
+  | { ok: true; items: ListedItem[]; count: number; limited: boolean }
+  | Extract<DriveAnswer, { ok: false }>;
 
-function listAnswer(
+const UNKNOWN_LIST =
+  "Drive returned an incomplete or inconsistent list. Do not assume a file is absent or upload a duplicate.";
+
+/**
+ * #1081. Drive v1.1.1 et v1.2.0, core/api/viewsets.py : list, children et search
+ * utilisent PageNumberPagination (ou rendent un tableau). Seule la présence
+ * d'une suite compte. Son adresse ne sert jamais, même pour le numéro de page.
+ * Chaque appel relit le début avec le compte courant. Aucune page en cache.
+ */
+async function readListing(
+  connection: Connection,
   environment: Environment,
-  body: unknown,
-  empty: string,
-  note?: string,
-): McpCallResult {
+  listing: Listing,
+  wanted: number,
+): Promise<Batch> {
+  const bounded = {
+    ...connection,
+    signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+  };
+  const items: ListedItem[] = [];
+  const seen = new Set<string>();
+  const inconsistent = { ok: false, message: UNKNOWN_LIST } as const;
+  let count: number | undefined;
+  let width = 0;
+  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
+    const answer = await drive(bounded, environment, "GET", listing.path, {
+      query:
+        page === 1 ? listing.query : { ...listing.query, page: String(page) },
+    });
+    if (!answer.ok) {
+      // Un refus après la première page ne déclenche jamais le repli de la recherche.
+      if (page === 1) return answer;
+      return {
+        ok: false,
+        message: `Drive could not continue the list. ${answer.message} Do not assume a file is absent.`,
+      };
+    }
+    const body =
+      Array.isArray(answer.body) && page === 1
+        ? { results: answer.body, count: answer.body.length, next: null }
+        : (answer.body as {
+            results?: unknown;
+            count?: unknown;
+            next?: unknown;
+          });
+    const rows = body.results;
+    if (
+      !Array.isArray(rows) ||
+      typeof body.count !== "number" ||
+      !Number.isSafeInteger(body.count) ||
+      body.count < 0 ||
+      (count !== undefined && body.count !== count)
+    )
+      return inconsistent;
+    count = body.count;
+    if (page === 1) width = rows.length;
+    const end = items.length + rows.length;
+    const more = end < count;
+    if (
+      end > count ||
+      rows.length > width ||
+      (more
+        ? !text(body.next) || rows.length !== width || !width
+        : body.next !== null)
+    )
+      return inconsistent;
+
+    for (const item of rows) {
+      if (items.length === wanted) break;
+      const id = documentIdSegment(item?.id);
+      if (
+        !id ||
+        seen.has(id) ||
+        !["file", "folder", "restriction"].includes(item.type)
+      )
+        return inconsistent;
+      seen.add(id);
+      items.push(item);
+    }
+    const limited =
+      items.length < count &&
+      (items.length === MAX_LIST_ITEMS ||
+        (page === MAX_LIST_PAGES && items.length === end));
+    if (items.length === wanted || !more || limited)
+      return { ok: true, items, count, limited };
+  }
+  return inconsistent;
+}
+
+/**
+ * Un repère de lecture, pas un droit d'accès. Il lie le début déjà lu à la
+ * personne, au périmètre et à l'ordre. Il ne contient ni adresse ni jeton.
+ */
+function listScope(connection: Connection, listing: Listing): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([connection.url, connection.actorId, listing]))
+    .digest("hex")
+    .slice(0, 16);
+  const top = listing.path === "/items/" && listing.query.title;
+  return `${top ? "top" : "list"}-${digest}`;
+}
+
+function listCursor(
+  connection: Connection,
+  listing: Listing,
+  batch: Extract<Batch, { ok: true }>,
+  offset: number,
+): string {
+  const prefix = batch.items.slice(0, offset).map((item) => {
+    const target = listedTarget(item);
+    return [item.id, item.type, target?.id, target?.title];
+  });
+  const digest = createHash("sha256")
+    .update(JSON.stringify([batch.count, prefix]))
+    .digest("hex")
+    .slice(0, 24);
+  return `${listScope(connection, listing)}-${offset}-${digest}`;
+}
+
+async function listAnswer(
+  connection: Connection,
+  environment: Environment,
+  tool: "search_files" | "list_files" | "list_folder",
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  const cursor = args.cursor;
+  const match =
+    typeof cursor === "string"
+      ? /^(list|top)-[0-9a-f]{16}-([1-9]\d?)-[0-9a-f]{24}$/.exec(cursor)
+      : null;
+  const offset = Number(match?.[2] ?? 0);
+  const top = match?.[1] === "top";
+  if ((cursor !== undefined && !match) || offset >= MAX_LIST_ITEMS)
+    return refusal("Use only the cursor returned by the same Drive list.");
+  const wanted = Math.min(offset + PAGE_SIZE, MAX_LIST_ITEMS);
+  let listing: Listing = {
+    path: "/items/",
+    query: { ordering: "-updated_at" },
+  };
+  let scope = "";
+  let empty = "No file or folder is visible at the top level of Drive.";
+  if (tool === "list_folder") {
+    const id = documentIdSegment(args.folderId);
+    if (!id)
+      return failure(
+        "list_folder needs the folderId that a search or a list returned.",
+      );
+    listing = { path: `/items/${id}/children/`, query: {} };
+    empty = "This folder is empty.";
+  } else if (tool === "search_files") {
+    const title = text(args.query)?.trim();
+    if (!title || title.length > 200)
+      return failure("A Drive search needs between 1 and 200 characters.");
+    empty = "No matching file or folder was visible in this search.";
+    if (top) {
+      listing.query.title = title;
+      scope =
+        "Only top-level files and folders were searched by name. Use list_folder to look inside a folder.";
+    } else listing = { path: "/items/search/", query: { title } };
+  }
+
+  if (match && !match[0].startsWith(`${listScope(connection, listing)}-`))
+    return refusal(
+      "This cursor does not belong to this Drive list. Repeat the original arguments.",
+    );
+  let batch = await readListing(connection, environment, listing, wanted);
+  if (!batch.ok && tool === "search_files" && !cursor) {
+    // #355 : le refus de la session du navigateur ne demande pas de reconnexion.
+    scope =
+      batch.status === 403
+        ? "This Drive instance does not open its search to applications (the search action of EXTERNAL_API), so only top-level files and folders were searched by name. Use list_folder to look inside a folder."
+        : batch.browserSessionOnly
+          ? "This Drive instance runs its search through a search index that its external API cannot use: Drive asked for a session of its own web pages, which applications do not have. The person's sign-in was accepted, and reconnecting Drive would not change this. So only top-level files and folders were searched by name. Use list_folder to look inside a folder."
+          : "";
+    if (scope) {
+      listing = {
+        path: "/items/",
+        query: { ordering: "-updated_at", title: listing.query.title },
+      };
+      batch = await readListing(connection, environment, listing, wanted);
+    }
+  }
+  if (!batch.ok) return failure(batch.message);
+  if (
+    cursor &&
+    (offset >= batch.items.length ||
+      cursor !== listCursor(connection, listing, batch, offset))
+  ) {
+    return refusal(
+      "Drive could not verify the continuation. Restart the same list without a cursor. Do not assume a file is absent.",
+    );
+  }
   const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
-  const { lines, fileIds, folderIds } = itemLines(origin, listedItems(body));
-  if (lines.length === 0) return asResult(note ? `${empty}\n\n${note}` : empty);
+  const visible = batch.items.slice(offset);
+  const { lines, fileIds, folderIds, consumed } = itemLines(
+    origin,
+    visible,
+    MAX_RESULT_CHARS - scope.length - 2,
+  );
+  const omitted =
+    lines.length !== consumed ||
+    batch.items.some((item) => !text(listedTarget(item)?.title));
+  const end = offset + consumed;
+  const result = asResult(
+    [
+      scope,
+      lines.join("\n") ||
+        (omitted ? "No accessible item was shown on this page." : empty),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  );
+  const more = end < batch.count;
+  const warnings: string[] = [];
+  if (omitted || result.truncated)
+    warnings.push("Some items could not be shown in full.");
+  if (batch.limited && end === batch.items.length)
+    warnings.push(
+      "The Drive listing limit was reached. Check the rest in Drive.",
+    );
+  else if (more) {
+    const next = listCursor(connection, listing, batch, end);
+    warnings.push(
+      `To continue, call ${tool} with the same arguments and cursor "${next}".`,
+    );
+  }
   return {
-    ...asResult([...(note ? [note, ""] : []), ...lines].join("\n")),
-    identifiers: { fileIds, folderIds },
+    ...result,
+    ...(lines.length ? { identifiers: { fileIds, folderIds } } : {}),
+    ...(warnings.length
+      ? {
+          truncated: true,
+          note: `Partial Drive list. Do not assume a file is absent. ${warnings.join(" ")}`,
+        }
+      : {}),
   };
 }
 
@@ -639,8 +924,24 @@ function uploadRefusal(
   if (bytes > MAX_UPLOAD_BYTES) {
     return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
   }
-  if (folderOf(args) === false) {
-    return "folderId must be the folderId of an existing folder, from a search or a list. Nothing was uploaded.";
+  const folder = folderOf(args);
+  if (folder === false) {
+    return REFUS_DEPOT.dossierInvalide;
+  }
+  /*
+   * #1080. Un dépôt réservé à des personnes précises : dans un dossier, ni la portée du lien ni le
+   * nombre d'accès ne disent qui le lira, et la liste des accès n'est pas ouverte au connecteur. Le
+   * dépôt s'arrête avant la carte, sans réseau ; la personne fait vérifier le partage. Toute valeur
+   * autre que `false` compte comme une réserve ; absente ou nulle, il n'y en a pas, comme pour
+   * `folderId`. Au premier niveau, seule la personne lit le fichier.
+   */
+  if (
+    typeof folder === "string" &&
+    args.restrictedAudience !== undefined &&
+    args.restrictedAudience !== null &&
+    args.restrictedAudience !== false
+  ) {
+    return REFUS_DEPOT.diffusionRestreinte;
   }
   return null;
 }
@@ -691,12 +992,79 @@ export function folderAccessLine(folder: {
   return `${visible} ; Fichiers n'a pas dit qui d'autre a accès par le lien.`;
 }
 
+type DriveFolder = {
+  id?: unknown;
+  title?: unknown;
+  type?: unknown;
+  path?: unknown;
+  is_restricted?: unknown;
+  deleted_at?: unknown;
+  computed_link_reach?: unknown;
+  nb_accesses?: unknown;
+  abilities?: { children_create?: unknown; retrieve?: unknown };
+};
+
+/**
+ * #1182. Drive 1.2 renvoie dans path les UUID séparés par des points, dossier
+ * compris. L'action breadcrumb n'est pas ouverte par défaut à l'API externe.
+ * Ne montrer que les noms lus via retrieve avec les droits de la personne.
+ * Un dossier restreint peut démarrer un arbre détaché du chemin visible.
+ */
+async function folderPath(
+  connection: Connection,
+  environment: Environment,
+  folderId: string,
+  folder: DriveFolder,
+) {
+  if (typeof folder.path !== "string") return null;
+  const ids = folder.path.split(".");
+  if (
+    ids.length > 12 ||
+    ids.at(-1) !== folderId ||
+    ids.some((id) => documentIdSegment(id) !== id) ||
+    new Set(ids).size !== ids.length
+  )
+    return null;
+
+  const titles: string[] = [];
+  for (const [index, id] of ids.entries()) {
+    let item = folder;
+    if (id !== folderId) {
+      const read = await drive(connection, environment, "GET", `/items/${id}/`);
+      if (!read.ok) return null;
+      item = read.body as DriveFolder;
+    }
+    const name = cleanName(item?.title, "");
+    if (
+      item?.id !== id ||
+      item.type !== "folder" ||
+      item.path !== ids.slice(0, index + 1).join(".") ||
+      item.abilities?.retrieve === false ||
+      item.is_restricted !== false ||
+      item.deleted_at != null ||
+      !name ||
+      name.includes("›")
+    )
+      return null;
+    titles.push(name);
+  }
+  return {
+    title: titles.join(" › "),
+    // La carte porte déjà le dossier final. Lier aussi les identités de
+    // ses parents à l'accord, même si deux chemins ont des noms identiques.
+    digest:
+      ids.length > 1
+        ? createHash("sha256").update(folder.path).digest("hex")
+        : undefined,
+  };
+}
+
 /**
  * Escouade : les arguments d'un dépôt tels que la carte de validation les montre, lus avant elle,
  * comme pour une création Docs sous un parent (#73).
  *
  * Dans un dossier, le fichier est aussitôt visible de ceux qui y ont accès : la carte montre le nom du
- * dossier (« Folder title ») et qui le voit (« Folder access »), lus avec le jeton de la personne
+ * dossier et de ses parents (« Folder title ») et qui le voit (« Folder access »), lus avec le jeton de la personne
  * (`GET /items/{id}/`, l'action `retrieve`, ouverte par défaut). Les arguments sont reconstruits à
  * partir des seules clés que l'outil lit, suivies de ce qui a été lu : une ligne « Folder title »
  * écrite par le modèle n'arrive jamais sur la carte. Ces lignes entrent dans l'empreinte de l'action :
@@ -710,7 +1078,11 @@ export async function readBeforeApproval(
   args: Record<string, unknown>,
   connection: () => Promise<Connection>,
   environment: Environment = process.env,
-): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+): Promise<
+  | { args: Record<string, unknown>; driveFolderDigest?: string }
+  | { refusal: string }
+  | null
+> {
   if (toolName !== "upload_file") return null;
   const shown: Record<string, unknown> = {};
   for (const key of UPLOAD_KEYS) if (key in args) shown[key] = args[key];
@@ -730,41 +1102,82 @@ export async function readBeforeApproval(
   }
   const folderId = folderOf(args);
   if (folderId === null) return { args: shown };
-  if (folderId === false)
-    return {
-      refusal:
-        "folderId must be the folderId of an existing folder, from a search or a list. Nothing was asked or uploaded.",
-    };
+  if (folderId === false) return { refusal: REFUS_DEPOT.dossierInvalide };
   // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
   // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
   const ouverte = await connection();
-  const read = await drive(ouverte, environment, "GET", `/items/${folderId}/`);
+  const bounded = {
+    ...ouverte,
+    signal: delaiOuArret(REQUEST_TIMEOUT_MS, ouverte.signal),
+  };
+  const read = await drive(bounded, environment, "GET", `/items/${folderId}/`);
   if (!read.ok && ouverte.signal?.aborted)
     return { refusal: phraseAppelArrete("Fichiers") };
-  if (!read.ok)
+  // #1057. Si la réservation a pu partir, le refus actuel ne dit rien du
+  // résultat du dépôt précédent. Ne jamais en restituer le contenu ici.
+  const refusDossier = (motif: string) => ({
+    refusal: ouverte.answeredUpload?.mayHaveUploaded
+      ? REFUS_DEPOT.recuInaccessible
+      : motif,
+  });
+  if (!read.ok) {
+    if (
+      !read.browserSessionOnly &&
+      (read.status === 403 || read.status === 404)
+    )
+      return refusDossier(REFUS_DEPOT.dossierIndisponible);
     return {
-      refusal: `The folder could not be read with the person's account, so nothing was asked or uploaded: ${read.message} Check the folderId with a search or a list, or put the file at the top level.`,
+      refusal: `The folder could not be read with the person's account. ${read.message}`,
     };
-  const folder = (read.body ?? {}) as {
-    title?: unknown;
-    type?: unknown;
-    computed_link_reach?: unknown;
-    nb_accesses?: unknown;
-    abilities?: { children_create?: unknown };
-  };
+  }
+  const folder = (read.body ?? {}) as DriveFolder;
   if (folder.type !== "folder")
-    return {
-      refusal:
-        "folderId names a file, not a folder, so nothing was asked or uploaded. Use the folderId of a folder, or put the file at the top level.",
-    };
+    return refusDossier(REFUS_DEPOT.dossierInvalide);
   if (folder.abilities?.children_create !== true)
-    return {
-      refusal:
-        "The person can open this folder but cannot add files to it, so nothing was asked or uploaded. Put the file at the top level instead, or in a folder they can edit.",
-    };
-  shown.folderTitle = cleanName(folder.title, "(sans titre)");
+    return refusDossier(REFUS_DEPOT.lectureSeule);
+  const path = await folderPath(bounded, environment, folderId, folder);
+  if (ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Fichiers") };
+  if (!path) return refusDossier(REFUS_DEPOT.cheminInverifiable);
+  shown.folderTitle = path.title;
   shown.folderAccess = folderAccessLine(folder);
-  return { args: shown };
+  const card = {
+    args: shown,
+    ...(path.digest ? { driveFolderDigest: path.digest } : {}),
+  };
+
+  const warning =
+    "Vérification partielle. Un élément du même nom peut déjà exister. Vérifiez le dossier dans Fichiers avant d’autoriser le dépôt.";
+  // Un reçu déjà enregistré repasse par les droits et l’empreinte de la
+  // carte, sans prendre le nouveau fichier pour un doublon de lui-même.
+  if (ouverte.answeredUpload) {
+    if (ouverte.answeredUpload.partial) shown.folderCheck = warning;
+    return card;
+  }
+
+  // #1081 : même lecture avant la carte et à la reprise. Ne pas envoyer le nom
+  // proposé en filtre à Fichiers avant l'accord. L'action children est déjà
+  // celle du dépôt, son GET vérifie children_list avec le compte de la personne.
+  const children = await readListing(
+    ouverte,
+    environment,
+    { path: `/items/${folderId}/children/`, query: {} },
+    MAX_LIST_ITEMS,
+  );
+  if (ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Fichiers") };
+  if (!children.ok)
+    return {
+      refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,
+    };
+  const names = children.items.map((item) => text(listedTarget(item)?.title));
+  if (names.some((name) => name !== null && name === shown.filename)) {
+    return { refusal: REFUS_DEPOT.doublon };
+  }
+  if (children.limited || names.includes(null)) {
+    shown.folderCheck = warning;
+  }
+  return card;
 }
 
 /**
@@ -846,67 +1259,12 @@ async function appeler(
   args: Record<string, unknown>,
   environment: Environment,
 ): Promise<McpCallResult> {
-  if (toolName === "search_files") {
-    const query = text(args.query)?.trim().slice(0, 200);
-    if (!query) return failure("A search needs something to search for.");
-    const empty = `No Drive file or folder that the person can open has "${query}" in its name.`;
-    const found = await drive(
-      connection,
-      environment,
-      "GET",
-      "/items/search/",
-      {
-        query: { title: query },
-      },
-    );
-    if (found.ok) return listAnswer(environment, found.body, empty);
-    /*
-     * L'action `search` n'est pas ouverte par défaut dans l'API externe de Fichiers (403). Et avec
-     * un indexeur, Fichiers la refuse à tout appel par jeton (401, `asksForBrowserSession`, #355) :
-     * la reconnexion n'y changerait rien. Dans les deux cas, la liste de premier niveau filtrée par
-     * nom, qui ne passe pas par l'indexeur, et le modèle sait ce qu'il n'a pas vu, et pourquoi.
-     */
-    const note =
-      found.status === 403
-        ? "This Drive instance does not open its search to applications (the search action of EXTERNAL_API), so only top-level files and folders were searched by name. Use list_folder to look inside a folder."
-        : found.browserSessionOnly
-          ? "This Drive instance runs its search through a search index that its external API cannot use: Drive asked for a session of its own web pages, which applications do not have. The person's sign-in was accepted, and reconnecting Drive would not change this. So only top-level files and folders were searched by name. Use list_folder to look inside a folder."
-          : null;
-    if (!note) return failure(found.message);
-    const top = await drive(connection, environment, "GET", "/items/", {
-      query: { title: query, ordering: "-updated_at" },
-    });
-    if (!top.ok) return failure(top.message);
-    return listAnswer(environment, top.body, empty, note);
-  }
-
-  if (toolName === "list_files") {
-    const listed = await drive(connection, environment, "GET", "/items/", {
-      query: { ordering: "-updated_at" },
-    });
-    if (!listed.ok) return failure(listed.message);
-    return listAnswer(
-      environment,
-      listed.body,
-      "The person has no file or folder in Drive yet.",
-    );
-  }
-
-  if (toolName === "list_folder") {
-    const id = documentIdSegment(args.folderId);
-    if (!id)
-      return failure(
-        "list_folder needs the folderId that a search or a list returned.",
-      );
-    const listed = await drive(
-      connection,
-      environment,
-      "GET",
-      `/items/${id}/children/`,
-    );
-    if (!listed.ok) return failure(listed.message);
-    return listAnswer(environment, listed.body, "This folder is empty.");
-  }
+  if (
+    toolName === "search_files" ||
+    toolName === "list_files" ||
+    toolName === "list_folder"
+  )
+    return listAnswer(connection, environment, toolName, args);
 
   const copier = toolName === "save_file_to_computer";
   if (toolName === "read_file" || copier) {
@@ -930,6 +1288,12 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked = copier
+      ? ({ ok: true, start: undefined } as const)
+      : sheetStartArgument(args);
+    if (!asked.ok) return { ...failure(asked.message), identifiers };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
     if (!read.ok) return { ...failure(read.message), identifiers };
     const item = (read.body ?? {}) as {
@@ -1013,6 +1377,13 @@ async function appeler(
           identifiers,
         };
       }
+      // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
+      // document Word ou OpenDocument) est refusé avant le téléchargement.
+      if (
+        asked.start !== undefined &&
+        !(office && claimsToBeSpreadsheet(mimeType, name))
+      )
+        return { ...sheetStartRefusal(inline), identifiers };
       if (
         !pdf &&
         !office &&
@@ -1157,6 +1528,7 @@ async function appeler(
           name: inline,
           reader: connection.actorId ?? "",
           source: "Fichiers",
+          start: asked.start,
         })),
         identifiers,
       };
@@ -1227,7 +1599,7 @@ async function appeler(
      */
     if (folderId && !shownWhole(args)) {
       return failure(
-        `Inside a folder, the person must read all of the file on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was uploaded. Put it at the top level instead, where only the person can open it until they share it, or shorten it.`,
+        `Inside a folder, the person must read all of the file on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was uploaded. Ask the person how to proceed before changing the destination or content.`,
       );
     }
     const storage = laSuiteDriveFor(environment)?.storage;
@@ -1320,9 +1692,15 @@ async function appeler(
       };
     }
     if (!stored.ok) {
+      /*
+       * #1253. Le stockage refuse le contenu : rien n'est déposé, et l'entrée réservée reste en
+       * attente, hors des listes. Le motif, en français, distingue le manque de place (507) des
+       * autres refus et dit quoi faire. Ni le code, ni l'adresse pré-signée, ni la réponse du
+       * stockage n'en sortent. Rien n'est renvoyé de nouveau.
+       */
       return {
         ...failure(
-          `Drive's object storage refused the file (${stored.status}). ${unfinished}`,
+          stored.status === 507 ? REFUS_STOCKAGE.plein : REFUS_STOCKAGE.refus,
         ),
         identifiers,
       };
@@ -1337,14 +1715,40 @@ async function appeler(
       { body: {}, write: true },
     );
     if (!ended.ok) {
+      // #1244. Après le PUT, la réponse peut se perdre alors que le fichier
+      // existe déjà. Seul un refus explicite permet de conclure à l'échec.
+      const refused =
+        ended.status !== undefined &&
+        ended.status >= 400 &&
+        ended.status < 500 &&
+        ended.status !== 408 &&
+        ended.status !== 429;
       return {
         ...failure(
-          `The file was sent, but Drive did not accept it: ${ended.message}`,
+          refused
+            ? `The file was sent, but Drive did not accept it: ${ended.message}`
+            : DEPOT_A_VERIFIER,
         ),
         identifiers,
       };
     }
-    const done = ended.body as { title?: unknown };
+    const done = ended.body as { id?: unknown; title?: unknown };
+    /*
+     * #1246. Fichiers v1.1.1 et v1.2.0 rendent l'élément de l'adresse appelée (`upload_ended`,
+     * `ItemSerializer`) : son `id` est celui réservé. Une confirmation sans `id` ne dit rien de plus
+     * et reste un succès ; un autre `id` contredit la réservation. Le reçu garde alors la référence
+     * réservée, sans lien ni nom tirés de cette réponse, et rien n'est redéposé.
+     */
+    if (
+      done !== null &&
+      typeof done === "object" &&
+      !Array.isArray(done) &&
+      done.id !== undefined &&
+      done.id !== null &&
+      documentIdSegment(done.id) !== id
+    ) {
+      return { ...failure(DEPOT_CONTREDIT), identifiers };
+    }
     const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
     const title = cleanName(done.title, filename);
     return {
@@ -1361,4 +1765,72 @@ async function appeler(
   }
 
   return failure(`Drive has no tool called ${toolName}.`);
+}
+
+/**
+ * Escouade (#1381, #1400) : un fichier de Fichiers lu pour une copie modifiée, ses droits et son
+ * contenu ensemble (`documents/copie-modifiee.ts`). Une seule lecture de l'élément (`GET /items/{id}/`,
+ * l'action `retrieve`, ouverte par défaut), avec le jeton de la personne, par la même porte que les
+ * autres lectures : elle donne `abilities.update` (les droits, `documents/droits-source.ts`) et
+ * l'adresse du contenu de CE fichier, revérifiée comme pour `read_file` (`contentUrlAdmitted`), dont
+ * les octets sont téléchargés jusqu'à la limite d'un document. Droits et contenu viennent donc du même
+ * élément. Un identifiant qui n'en est pas un, un refus, une réponse illisible ou pour un autre
+ * élément donnent un doute, jamais un droit de modifier ; un contenu qui ne se télécharge pas est dit
+ * illisible. Rien n'est écrit chez Fichiers. Le traitement par lot (#1059) l'appellera juste avant
+ * chaque copie ; rien ne l'appelle encore.
+ */
+export async function lireSourceFichiers(
+  connection: Connection,
+  fileId: string,
+  environment: Environment = process.env,
+): Promise<SourceLue> {
+  const nonLu = (droits: DroitsSource) =>
+    sourceLue({
+      service: "fichiers",
+      fichier: fileId,
+      droits,
+      contenu: { ok: false, refus: "failed" },
+    });
+  const id = documentIdSegment(fileId);
+  if (id === null || id !== fileId) return nonLu(droitsIllisibles("fichiers"));
+  const read = await drive(connection, environment, "GET", `/items/${id}/`);
+  if (!read.ok) return nonLu(droitsIllisibles("fichiers"));
+  const item = read.body as { id?: unknown; url?: unknown } | null;
+  if (item?.id !== id) return nonLu(droitsFichiers(null));
+  const droits = droitsFichiers(item);
+  return sourceLue({
+    service: "fichiers",
+    fichier: id,
+    droits,
+    contenu: await contenuPourCopie(connection, environment, item.url, id),
+  });
+}
+
+/** Le contenu d'un fichier de Fichiers, à l'adresse que son élément vient de donner (#1400). */
+async function contenuPourCopie(
+  connection: Connection,
+  environment: Environment,
+  url: unknown,
+  id: string,
+): Promise<ContenuSource> {
+  const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+  const target = contentUrlAdmitted(url, origin, id);
+  if (!target) return { ok: false, refus: "failed" };
+  try {
+    const response = await fetch(target, {
+      headers: { authorization: `Bearer ${connection.token ?? ""}` },
+      redirect: "manual",
+      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, refus: "failed" };
+    }
+    const octets = await readBytesAtMost(response, MAX_OFFICE_BYTES);
+    return octets === null
+      ? { ok: false, refus: "too-large" }
+      : { ok: true, octets };
+  } catch {
+    return { ok: false, refus: "failed" };
+  }
 }

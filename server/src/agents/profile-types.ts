@@ -55,6 +55,8 @@ export type AgentProfile = {
    * what runs it, never its subtitle (`frameworkOf`).
    */
   framework?: string;
+  /** #1055. Installation homonyme visible. 0 si elle est seule, 1, 2… si plusieurs. */
+  rangCatalogue?: number;
   /**
    * Escouade (#98, spec 02 §4) : un collègue installé depuis le catalogue, sa fiche, la version
    * appliquée et ses deux couches de consignes. Absent pour tout autre collègue. La route ne le

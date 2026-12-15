@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { locale, setLocale } from "@/lib/i18n";
 import type { VisibleChatItem } from "../src/components/channels/chat-messages";
 import {
   dropRepeatedAppCards,
@@ -326,6 +327,91 @@ test("the summary says what was done, never which provider searched", () => {
   ).toBe("Used Google Drive");
 });
 
+test("les écritures Docs et Fichiers gardent chacune leur ligne, même après rechargement (#1049)", () => {
+  const docs = call("d", "mcp__lasuite-docs__create_document");
+  const fichier = call("f", "mcp__lasuite-drive__upload_file");
+  const lecture = call("l", "mcp__lasuite-docs__read_document");
+  const ids = new Map<string, string>();
+  const suite = [docs, fichier, lecture, search()];
+  const lignes = [
+    ["tool", "d"],
+    ["tool", "f"],
+    ["tools", "group:l"],
+  ];
+  const rangs = (cache: Map<string, string>) =>
+    groupToolSteps(suite, drawn, cache).map((item) => [item.kind, item.id]);
+  expect(rangs(ids)).toEqual(lignes);
+  docs.result = "Created";
+  fichier.result = "Refused. Denied";
+  expect(rangs(ids)).toEqual(lignes);
+  expect(rangs(new Map())).toEqual(lignes);
+});
+
+test("le résumé français nomme une application comme le catalogue, jamais par sa clé (#1390)", () => {
+  const langue = locale();
+  try {
+    setLocale("fr");
+    const resume = (nom: string) =>
+      summarise([call("o", nom, { query: "budget" }, '"x"')].map(stepDetails));
+    expect(resume("mcp__donnees-ouvertes__search_datasets")).toBe(
+      "Utilisé Données ouvertes",
+    );
+    expect(resume("mcp__datagouv-mcp__search_datasets")).toBe(
+      "Utilisé data.gouv.fr (serveur MCP)",
+    );
+    // La ligne de l'appel, une fois dépliée, nomme l'application de la même façon.
+    expect(
+      stepDetails(
+        call(
+          "o",
+          "mcp__donnees-ouvertes__query_table",
+          { query: "budget" },
+          '"x"',
+        ),
+      ),
+    ).toMatchObject({ detail: "Données ouvertes" });
+    expect(
+      stepDetails(
+        call("d", "mcp__datagouv-mcp__get_metrics", { query: "budget" }, '"x"'),
+      ),
+    ).toMatchObject({ detail: "data.gouv.fr (serveur MCP)" });
+  } finally {
+    setLocale(langue);
+  }
+});
+
+test("les lectures du dossier conservent le nom de Docs dans le résumé français", () => {
+  const langue = locale();
+  try {
+    setLocale("fr");
+    const docs = [
+      call(
+        "d1",
+        "mcp__lasuite-docs__search_documents",
+        { query: "Atlas" },
+        '"x"',
+      ),
+      call("d2", "mcp__lasuite-docs__read_document", {}, '"x"'),
+    ].map(stepDetails);
+    expect(summarise(docs)).toBe("Utilisé Docs");
+    expect(docs[1]).toMatchObject({
+      label: "Lire un document",
+      detail: "Docs",
+    });
+    const piece = stepDetails(
+      call("m", "mcp__messagerie__read_attachment", { attachment: 2 }),
+    );
+    expect(piece).toMatchObject({
+      label: "Lire une pièce jointe",
+      detail: "Messagerie",
+      pending: true,
+    });
+    expect(summarise([...docs, piece])).toContain("2 applications");
+  } finally {
+    setLocale(langue);
+  }
+});
+
 test("a brokered app is summarised as the app, never with its broker's name", () => {
   const steps = [
     call("l", "mcp__composio-airtable__AIRTABLE_LIST_BASES", {}, '"x"'),
@@ -453,4 +539,18 @@ test("an app's card is drawn once a turn, even when the Bot also asks to show it
     "q2",
     "show2",
   ]);
+});
+
+test("#1241, le résultat de l'envoi reste visible entre deux lectures", () => {
+  const mail = call(
+    "envoi",
+    "mcp__messagerie__send_mail",
+    {},
+    '"Sent to 1 recipient(s)."',
+  );
+  const grouped = groupToolSteps(
+    [search("avant"), mail, search("apres")],
+    drawn,
+  );
+  expect(grouped).toContainEqual(mail);
 });

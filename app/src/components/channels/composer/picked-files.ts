@@ -10,17 +10,23 @@ import {
   mediaTypeOf,
   namesNoFormat,
   textFileUnderExcelType,
+  transcriptMimeType,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
 
-/** Escouade (#571) : les types de l'ancien format binaire de Word et d'Excel, refusés en le disant. */
+/**
+ * Escouade (#571) : les types de l'ancien format binaire de Word et d'Excel, et de PowerPoint (#1407),
+ * refusés en le disant.
+ */
 const LEGACY_OFFICE_MIME: ReadonlySet<string> = new Set([
   "application/msword",
   "application/vnd.ms-word",
   "application/vnd.ms-excel",
   "application/x-msexcel",
+  "application/vnd.ms-powerpoint",
+  "application/mspowerpoint",
 ]);
 
 /**
@@ -94,18 +100,20 @@ export function screenPickedFiles(
      */
     const unnamed = kind === "unsupported" && namesNoFormat(mediaType);
 
-    // Escouade (#571) : l'ancien format binaire de Word ou d'Excel n'est pas lu, et la phrase le dit,
-    // comme celle du serveur (`attachment.office_legacy`), plutôt qu'un refus générique.
+    // Escouade (#571) : l'ancien format binaire de Word, d'Excel ou de PowerPoint (#1407) n'est pas lu,
+    // et la phrase le dit, comme celle du serveur (`attachment.office_legacy`), plutôt qu'un refus
+    // générique.
     if (
       kind === "unsupported" &&
-      (LEGACY_OFFICE_MIME.has(mediaType) || /\.(?:doc|xls)$/i.test(file.name))
+      (LEGACY_OFFICE_MIME.has(mediaType) ||
+        /\.(?:doc|xls|ppt)$/i.test(file.name))
     ) {
       rejected.push(
         reject(
           file,
           t(
-            `« ${file.name} » est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu. Enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods), puis joignez-le à nouveau.`,
-            `'${file.name}' is in an old Word or Excel format (.doc, .xls), which isn't read. Save it as .docx or .odt (a workbook as .xlsx or .ods), then attach it again.`,
+            `« ${file.name} » est dans un ancien format de Word ou d'Excel (.doc, .xls) ou de PowerPoint (.ppt), qui n'est pas lu. Enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods, une présentation en .pptx ou en .odp), puis joignez-le à nouveau.`,
+            `'${file.name}' is in an old Word or Excel format (.doc, .xls) or an old PowerPoint format (.ppt), which isn't read. Save it as .docx or .odt (a workbook as .xlsx or .ods, a presentation as .pptx or .odp), then attach it again.`,
           ),
         ),
       );
@@ -236,6 +244,7 @@ function pickedKind(file: File): AttachmentKind {
    * renommé avec la phrase de l'ancien format, celle que cet écran aurait dite.
    */
   if (textFileUnderExcelType(file.type, file.name)) return "text";
+  if (transcriptMimeType(file.type, file.name)) return "text";
   return classifyAttachment(file.type);
 }
 

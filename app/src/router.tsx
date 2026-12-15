@@ -1,10 +1,12 @@
 import { createRouter } from "@tanstack/react-router";
+import { listenBeforeRouter } from "./lib/draft-navigation";
 import { followScreenChanges } from "./lib/screen-focus";
 import { screenPassage } from "./lib/screen-passage";
 import { parseSearchText } from "./lib/search-text";
 import type { RouterContext } from "./router-context";
 import { routeTree } from "./routeTree.gen";
 
+listenBeforeRouter();
 export const router = createRouter({
   routeTree,
   context: {} as RouterContext,

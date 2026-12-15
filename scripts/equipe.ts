@@ -5,17 +5,27 @@
 // (`CLAUDE.md`, « Travail en équipe ») :
 //
 //   bun scripts/equipe.ts verifier <PR>    dit si la PR peut fusionner, et sinon pourquoi
-//   bun scripts/equipe.ts fusionner <PR>   la fusionne en squash, seulement si `verifier` dit oui
-//   bun scripts/equipe.ts ci-libre         dit si l'on peut pousser : moins de 8 passages de la CI
-//                                          en cours ou en file
+//   bun scripts/equipe.ts fusionner <PR>   seulement si `verifier` dit oui : la met dans la file de fusion
+//                                          quand `main` l'exige, la fusionne en squash sinon
+//   bun scripts/equipe.ts ci-libre         dit si l'on peut pousser : aucun job de la CI n'attend une
+//                                          place chez GitHub depuis plus de 2 min
 //
 // Le script empêche les erreurs, pas la triche : il lit ce que GitHub montre de la PR, et ne fusionne
-// jamais une tête qu'il n'a pas vérifiée (`--match-head-commit`).
+// ni ne met dans la file une tête qu'il n'a pas vérifiée (`--match-head-commit`, `expectedHeadOid`).
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-export const PLAFOND_CI = 8;
+// `ci-libre` ne compte plus les passages (#1372) : il regarde si GitHub fait attendre des jobs. Un
+// plafond de passages était calé sur une capacité, 20 jobs au plan Free ; depuis le plan Team (60 jobs,
+// le 14/12/2026), il faisait attendre les sessions alors que GitHub avait de la place, et il aurait
+// fallu le recaler à chaque changement de plan ou de nombre de jobs. GitHub démarre un job en quelques
+// secondes quand il a une place : un job encore en file au bout de 2 min dit que la CI est pleine.
+export const ATTENTE_MAX_JOB_MS = 2 * 60 * 1000;
+// Aucun job de la CI ne dure plus de 60 min (`timeout-minutes`) : un passage créé depuis plus de 6 h ne
+// tourne plus. GitHub en laisse pourtant parfois en « queued » (deux du 07/12, restés une semaine) : ils
+// ne comptent pas.
+export const AGE_MAX_PASSAGE_MS = 6 * 60 * 60 * 1000;
 export const LABEL_SENSIBLE = "zone-sensible";
 
 /** Seule la revue d'un membre du dépôt compte : le dépôt est public, tout compte peut commenter. */
@@ -36,6 +46,7 @@ export const FICHIERS_SENSIBLES = [
   "scripts/test-ci-aggregate.ts",
   "scripts/test-floor.ts",
   "tests/ci-checks-exiges.test.ts",
+  "tests/ci-concurrence.test.ts",
   "scripts/equipe.ts",
   "tests/equipe.test.ts",
 ];
@@ -181,10 +192,69 @@ export function memeQueMain(local: string, main: string | null): boolean {
   return main !== null && local === main;
 }
 
-/** Moins de `PLAFOND_CI` passages de la CI en cours ou en file : on peut pousser. */
-export function ciLibre(statuts: string[]): { actifs: number; libre: boolean } {
-  const actifs = statuts.filter((s) => s !== "completed").length;
-  return { actifs, libre: actifs < PLAFOND_CI };
+export type JobCi = { status: string; created_at: string };
+export type Passage = { status: string; createdAt: string; jobs?: JobCi[] };
+
+/** Un passage pas fini, créé depuis moins de `AGE_MAX_PASSAGE_MS`. Une date illisible compte. */
+export function passageActif(p: Passage, maintenant: number): boolean {
+  return (
+    p.status !== "completed" &&
+    !(maintenant - Date.parse(p.createdAt) > AGE_MAX_PASSAGE_MS)
+  );
+}
+
+/**
+ * On peut pousser si aucun job d'un passage actif n'attend une place depuis plus de
+ * `ATTENTE_MAX_JOB_MS`. Un job dont la date est illisible compte comme en attente.
+ */
+export function ciLibre(
+  passages: Passage[],
+  maintenant: number = Date.now(),
+): { actifs: number; enAttente: number; libre: boolean } {
+  const actifs = passages.filter((p) => passageActif(p, maintenant));
+  const enAttente = actifs
+    .flatMap((p) => p.jobs ?? [])
+    .filter(
+      (j) =>
+        j.status === "queued" &&
+        !(maintenant - Date.parse(j.created_at) <= ATTENTE_MAX_JOB_MS),
+    ).length;
+  return { actifs: actifs.length, enAttente, libre: enAttente === 0 };
+}
+
+/**
+ * Escouade (#1371) : la mise dans la file de fusion. `expectedHeadOid` fait refuser la mise en file si
+ * la tête de la PR n'est plus celle que le script vient de vérifier, comme `--match-head-commit` pour
+ * une fusion directe. GitHub refuse aussi une PR dont les checks exigés ne sont pas verts : ce n'est
+ * pas `--auto`, rien n'attend qu'ils le deviennent.
+ */
+export const METTRE_EN_FILE =
+  "mutation($pr: ID!, $tete: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $tete}) { mergeQueueEntry { position } } }";
+
+/** Ce que GitHub dit de la PR face à la file de fusion de sa branche. */
+export type FileDeFusion = { id: string; exigee: boolean; dedans: boolean };
+
+/**
+ * Les arguments de `gh` qui font entrer une PR vérifiée dans `main` : la file de fusion quand sa
+ * branche l'exige, un squash direct sinon. Jamais `--auto` ni `--admin` (`CLAUDE.md`, « Fusionner »).
+ */
+export function commandeFusion(
+  numero: string,
+  tete: string,
+  file: FileDeFusion,
+): string[] {
+  if (file.exigee)
+    return [
+      "api",
+      "graphql",
+      "-f",
+      `query=${METTRE_EN_FILE}`,
+      "-f",
+      `pr=${file.id}`,
+      "-f",
+      `tete=${tete}`,
+    ];
+  return ["pr", "merge", numero, "--squash", "--match-head-commit", tete];
 }
 
 function gh(args: string[]): string {
@@ -220,21 +290,34 @@ function lirePr(numero: string): Decision {
 if (import.meta.main) {
   const [commande, numero] = process.argv.slice(2);
   if (commande === "ci-libre") {
-    const statuts = JSON.parse(
-      gh([
-        "run",
-        "list",
-        "--workflow",
-        "ci.yml",
-        "--limit",
-        "100",
-        "--json",
-        "status",
-      ]),
-    ) as { status: string }[];
-    const { actifs, libre } = ciLibre(statuts.map((s) => s.status));
+    const maintenant = Date.now();
+    const passages = (
+      JSON.parse(
+        gh([
+          "run",
+          "list",
+          "--workflow",
+          "ci.yml",
+          "--limit",
+          "100",
+          "--json",
+          "databaseId,status,createdAt",
+        ]),
+      ) as (Passage & { databaseId: number })[]
+    ).filter((p) => passageActif(p, maintenant));
+    for (const p of passages) {
+      p.jobs = JSON.parse(
+        gh([
+          "api",
+          `repos/{owner}/{repo}/actions/runs/${p.databaseId}/jobs?per_page=100&filter=latest`,
+          "--jq",
+          "[.jobs[] | {status, created_at}]",
+        ]),
+      ) as JobCi[];
+    }
+    const { actifs, enAttente, libre } = ciLibre(passages, maintenant);
     console.log(
-      `${actifs} passages de la CI en cours ou en file (plafond ${PLAFOND_CI}) : ${libre ? "on peut pousser" : "attendre avant de pousser"}`,
+      `${actifs} passages de la CI en cours ou en file, ${enAttente} job(s) en attente d'une place depuis plus de 2 min : ${libre ? "on peut pousser" : "attendre avant de pousser"}`,
     );
     process.exit(libre ? 0 : 1);
   }
@@ -276,11 +359,38 @@ if (import.meta.main) {
     `PR ${numero}, tête ${decision.tete.slice(0, 7)} : fusion possible`,
   );
   if (commande === "fusionner") {
-    const r = spawnSync(
-      "gh",
-      ["pr", "merge", numero, "--squash", "--match-head-commit", decision.tete],
-      { stdio: "inherit" },
-    );
+    const lu = JSON.parse(
+      gh([
+        "api",
+        "graphql",
+        "-F",
+        "owner={owner}",
+        "-F",
+        "name={repo}",
+        "-F",
+        `numero=${numero}`,
+        "-f",
+        "query=query($owner: String!, $name: String!, $numero: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $numero) { id isMergeQueueEnabled isInMergeQueue } } }",
+      ]),
+    ).data.repository.pullRequest;
+    const file: FileDeFusion = {
+      id: lu.id,
+      exigee: lu.isMergeQueueEnabled === true,
+      dedans: lu.isInMergeQueue === true,
+    };
+    if (file.dedans) {
+      console.log(
+        `PR ${numero} : déjà dans la file de fusion ; elle entre dans main quand son passage de la file est vert.`,
+      );
+      process.exit(0);
+    }
+    const r = spawnSync("gh", commandeFusion(numero, decision.tete, file), {
+      stdio: "inherit",
+    });
+    if (r.status === 0 && file.exigee)
+      console.log(
+        `PR ${numero}, tête ${decision.tete.slice(0, 7)} : mise dans la file de fusion. Elle entre dans main quand le passage de la file est vert ; sinon elle en sort, se corrige et y retourne. Suivre : gh pr view ${numero} --json state`,
+      );
     process.exit(r.status ?? 1);
   }
 }

@@ -295,6 +295,326 @@ curl -fsS -H "Authorization: Bearer <clé du compte>" "$GRIST/api/orgs"
 Les personnes qui travaillent dans ces documents y sont ajoutées par l'administrateur, depuis
 l'organisation (**Gérer les membres**).
 
+### Retrait des droits pendant une écriture
+
+La boîte et la décision vérifient l'accès de la personne et du fil à l'organisation
+de la demande. Le connecteur contrôle ensuite le document, la table et les colonnes
+auprès de Grist. En mode services, il relit les droits du fil après ces lectures,
+juste avant d'envoyer un ajout ou une modification. La perte du service concerné
+bloque l'envoi même si une autre organisation reste accessible. Un changement
+de mode, d'organisation ou de compte technique pendant la préparation bloque
+également l'envoi. Si l'annuaire ne répond pas, l'écriture est bloquée.
+
+Ce contrôle et l'écriture distante sont deux opérations distinctes. Un retrait ou
+un arrêt après le départ de la requête ne peut pas l'annuler. Escouade conserve
+le reçu et termine la vérification d'une modification déjà envoyée. Une personne
+ayant perdu l'accès ne reçoit plus ce résultat. Si le reçu reste incertain, faites
+contrôler les lignes dans Grist par une personne habilitée avant toute autre action.
+
+### Vérifier le retrait du compte de service
+
+Retirer une personne dans Escouade et retirer le compte de service dans Grist ont des
+portées différentes. Le second retrait touche toutes les personnes qui utilisent ce compte.
+Une modification des droits confirmée par Grist peut mettre du temps à prendre effet.
+
+1. Suspendez les écritures et les reprises concernées. Avec l'administrateur, relevez les
+   documents visés, les droits directs et ceux hérités de l'espace ou de l'organisation.
+   Gardez un état de référence des lignes concernées.
+2. Retirez le droit au niveau qui l'accorde, dans le périmètre convenu. Si le compte est
+   éditeur de l'espace, retirer son seul droit direct sur le document peut lui laisser
+   l'accès. Vérifiez aussi les droits directs après un retrait de l'organisation.
+3. **Contrôlez en lecture seule** avec la clé du compte de service. Vérifiez son identité
+   (`GET /api/profile/user`), puis le refus de la fiche du document connu
+   (`GET /api/docs/<id>`), de ses lignes et de ses colonnes. Si le retrait porte sur
+   toute l'organisation, vérifiez aussi son inventaire. En parallèle, l'administrateur
+   doit toujours pouvoir relire le document. Une panne, une clé invalide ou un document
+   introuvable ne prouvent pas le retrait.
+4. Si un accès subsiste ou si le contrôle reste incertain, maintenez la suspension.
+   Avant de reprendre, rapprochez l'état des lignes des écritures déjà parties et des
+   validations en attente. Répétez les contrôles de lecture après redémarrage.
+
+### Avant de passer du mode services au mode instance ou inversement
+
+Certaines anciennes cartes ne permettent pas de distinguer un accord donné pour un service
+d'un accord donné pour l'instance, même si l'organisation et la clé restent identiques.
+Le serveur conserve le mode accepté dans la base principale d'Escouade. Il le vérifie avant
+de démarrer les reprises, même quand le connecteur est désactivé.
+
+- `instance` correspond à `OPENBOT_SERVICES=instance` ou à une personne seule sans service déclaré.
+- `services` correspond à un ou plusieurs noms dans `OPENBOT_SERVICES`. Renommer ou réordonner
+  ces services ne change pas de mode.
+
+**Lors de la première mise à jour**, relevez le mode d'origine dans la configuration qui
+a produit les accords. Si la base est neuve ou si le contrôle ne trouve aucune carte à traiter,
+le serveur enregistre automatiquement le mode configuré. Sinon, il s'arrête et demande une
+confirmation unique. Pour une base déjà initialisée, il accepte un redémarrage dans le même mode
+sans recompter les cartes. À chaque changement, retour compris, il refuse de démarrer tant
+que le contrôle n'est pas vide. Un refus (`mode-grist-refuse`, sortie 78) laisse le mode,
+les décisions, les reçus et la file intacts. Suspendez les relances automatiques de l'hébergeur.
+
+#### Ajouts de lignes et anciennes attentes sans preuve
+
+Chaque nouvel accord d'ajout lie la proposition à son mode, à l'organisation sur
+le serveur Grist configuré et à la destination vérifiée. Le serveur compare le
+document, le dossier, la table et les colonnes avant d'écrire. Si l'accès change,
+l'ancienne carte ne permet plus de décider. Une reprise ne renvoie pas les lignes
+à Grist pour retrouver un reçu. Le reçu d'un autre mode reste privé, même quand
+le document est toujours disponible dans le nouveau mode.
+
+**Avant la mise à jour**, traitez les demandes d'ajout encore en attente dans leur
+contexte d'origine, avec la personne habilitée et seulement si la destination a
+pu être vérifiée. À défaut, suspendez la bascule. Les anciennes cartes d'ajout
+ne contiennent pas la preuve individuelle nécessaire, y compris en mode instance.
+La confirmation du mode d'origine ne leur attribue aucune destination. Après
+mise à jour, les attentes sans preuve restent invisibles et indécidables. Un
+accord ancien encore à exécuter ne peut plus autoriser d'ajout. Les décisions et
+les reçus sont conservés. Une carte déjà traitée sans preuve ne peut donner lieu
+qu'à la mention neutre décrite ci-dessous.
+
+Pour compter les anciennes cartes sans lire les valeurs métier, sur la base
+principale et dans les conditions d'arrêt décrites plus bas, exécutez cette
+requête en lecture seule.
+
+```sql
+SELECT status, count(*) AS ajouts_sans_preuve
+FROM approval_requests
+WHERE action->>'toolRef' = 'grist/add_records'
+  AND NOT (action ? 'gristAddScope')
+GROUP BY status;
+```
+
+Le décompte inclut les cartes terminées. Seul le contrôle de bascule ci-dessous
+tient compte des reprises en file et fait foi pour le redémarrage dans un autre
+mode. Si une ancienne attente (`pending`) reste indécidable, gardez le mode
+d'origine. Seul l'exploitant peut [clore un ancien ajout](#clore-un-ancien-ajout)
+abandonné. Ne modifiez ni la base ni la file à la main.
+Laissez le changement de mode suspendu tant que le contrôle n'est pas à zéro.
+
+#### Anciennes modifications déjà traitées
+
+La confirmation d'origine ne permet pas de retrouver la provenance des cartes déjà
+terminées ou refusées. Escouade ne restitue plus les données de ces anciennes modifications
+lorsqu'il ne peut établir ni leur organisation de service, ni leur création en mode instance.
+Cette protection s'applique aussi aux installations qui n'ont jamais changé de mode.
+Elle concerne la boîte de l'auteur et le rejeu de l'appel initial. Les cartes, décisions,
+reçus et traces restent intacts dans la base.
+
+Les nouvelles propositions enregistrent leur mode instance ou l'empreinte de leur
+organisation de service. Les demandes encore en cours restent soumises au contrôle du mode
+d'origine. Pour les anciennes demandes déjà traitées sans preuve individuelle, la boîte
+ne reçoit que leur nombre parmi les 100 dernières demandes de la personne. Elle peut
+afficher « Ancienne demande Grist, détails indisponibles » sans identifiant, date,
+valeur ni action. Une clôture par l'exploitant reste invisible et ne compte pas.
+Le fil conserve l'étape et les messages de la personne. Lors de la relecture ou d'une
+reconnexion, les arguments bruts et les reçus des ajouts et modifications sont masqués.
+Une attente laisse un marqueur dans le fil. L'instantané de reprise et les
+réponses aux interruptions restent côté serveur, y compris si un autre outil
+réutilise l'historique de la conversation. Les détails accessibles proviennent
+de la carte de validation, après contrôle des droits.
+Cette protection n'efface pas un texte que la personne a elle-même saisi.
+
+Si un résultat manque, vérifiez la ligne dans Grist avec la personne habilitée et
+consultez le registre avant toute autre action. Ne relancez pas la modification pour
+reconstituer l'historique. Une ancienne version peut réafficher ces données après un
+retour en arrière.
+
+#### Contrôle à l'arrêt
+
+1. Bloquez les nouvelles demandes et décisions, puis arrêtez tous les serveurs et processus
+   d'Escouade qui peuvent créer ou reprendre des actions. Gardez PostgreSQL disponible.
+2. Depuis la racine du dépôt avec les dépendances installées, utilisez le `DATABASE_URL`
+   du serveur, fourni par le gestionnaire de secrets. Vérifiez qu'il désigne **la base principale
+   d'Escouade** et que le compte voit toutes les lignes de `approval_requests` et `work_items`.
+   Pour la base embarquée, démarrez uniquement PostgreSQL sur le volume existant, avec la
+   même version de PostgreSQL, sans lancer l'API ni ouvrir de port public.
+   Exécutez cette commande sans passer l'adresse en argument.
+
+   ```sh
+   bun --no-env-file server/scripts/verifier-bascule-grist.ts
+   ```
+
+3. **Seul le code de sortie 0 avec `total` à zéro permet de changer de mode.** Changez alors la
+   configuration avant de redémarrer les serveurs. Si les traitements repartent entre-temps,
+   recommencez le contrôle à l'arrêt.
+
+Le script travaille en lecture seule, sans appel à Grist. Il compte chaque carte d'ajout ou de
+modification encore ouverte, ancienne ou récente, une seule fois. Les compteurs peuvent se
+recouper. Une carte close ou refusée ne compte que si sa reprise reste en file. Par précaution,
+même les cartes récentes dont le service est connu peuvent suspendre la bascule. Une carte dont
+l'outil est illisible empêche de conclure, même si elle concerne un autre connecteur.
+
+| Code | Conduite à tenir |
+|---|---|
+| 0 | Aucune carte bloquante sur la base interrogée. |
+| 1 | Gardez le mode actuel. Examinez avec les personnes habilitées les demandes en attente (`attentes`), les décisions enregistrées (`accords`) et les reprises non terminées (`reprises`). |
+| 2 ou contrôle interrompu | Reportez la bascule. Vérifiez la connexion, la base, les droits de lecture et les cartes illisibles avec l'exploitant. |
+
+Un accord consommé sans reçu (`sansRecu`) peut déjà avoir produit une écriture. Un résultat
+enregistré (`avecRecu`) peut aussi signaler un échec. Vérifiez la ligne dans Grist et les reçus
+avec la personne concernée. Conservez les décisions, les reçus et la file. Ne modifiez pas les
+tables à la main et ne relancez aucune action pour faire baisser les compteurs. Si l'origine
+d'un accord ou l'issue de l'écriture reste incertaine, laissez la bascule suspendue et convenez
+du traitement avec l'exploitant **avant toute reprise** dans le mode initial. Une fois les cas
+réglés, refaites le contrôle à l'arrêt.
+
+#### Repérer les ajouts bloquants avant une mise à jour
+
+Dans les mêmes conditions d'arrêt, lancez le contrôle depuis la version à installer,
+avant de démarrer ses traitements. Utilisez la base principale et gardez le mode d'origine.
+
+```sh
+bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts
+```
+
+Le rapport garde les mêmes compteurs et codes de sortie. Il ajoute un objet `ajouts` limité
+aux cartes qui bloquent la bascule. Les décisions déjà traitées sans reprise en file
+n'y figurent plus. **Seul le total général fait foi.** Par exemple, `ajouts.total` peut
+être à zéro alors qu'une modification reste à traiter.
+
+| Dans `ajouts` | Lecture |
+|---|---|
+| `total` | Nombre d'ajouts bloquants, chaque carte comptée une fois. |
+| `perimetreAControler` | Le champ `gristAddScope` existe, y compris si sa valeur est nulle ou invalide. Le diagnostic ne vérifie ni cette preuve ni les droits actuels. |
+| `sansPerimetre.attentes` | Ajouts en attente sans ce champ, sans décision, date de traitement, reçu ni trace de reprise dans la file. |
+| `sansPerimetre.decisions` | Ajouts sans ce champ avec une décision enregistrée, y compris un refus dont la reprise est en cours. |
+| `sansPerimetre.incertaines` | Autres ajouts sans ce champ, par exemple une attente avec trace de traitement. |
+| `sansPerimetre.reprises` | Parmi les décisions et les cas incertains, cartes avec reprise non terminée. Ne les additionnez pas une seconde fois. |
+
+Si une attente sans périmètre subsiste, suspendez la mise à jour. Avec la personne habilitée,
+vérifiez si elle peut encore la traiter dans la version et le contexte d'origine. Une fois la
+nouvelle version installée, cette carte peut ne plus être accessible pour un refus.
+Aucun de ces compteurs n'autorise une clôture. Utilisez le diagnostic propre aux
+[anciens ajouts](#clore-un-ancien-ajout). En cas de doute, conservez la sauvegarde
+et les traitements à l'arrêt.
+
+#### Confirmer une seule fois le mode d'origine
+
+Uniquement si le serveur le demande ou avant son premier démarrage sur une base historique
+avec des cartes en cours, utilisez la même base et le même arrêt que ci-dessus. Vérifiez
+l'origine des cartes avec l'exploitant. **Si elle est incertaine ou si plusieurs modes ont
+déjà servi pour ces cartes, ne confirmez rien.** Une mauvaise confirmation pourrait autoriser
+la reprise d'un accord dans le mauvais contexte.
+
+Si les cartes proviennent du mode services, exécutez la commande suivante. Si elles proviennent
+du mode instance, remplacez `services` par `instance`. Indiquez le mode **d'origine**, même
+si vous avez déjà préparé une autre configuration.
+
+```sh
+bun --no-env-file server/scripts/confirmer-mode-grist.ts services
+```
+
+La commande prend le verrou du serveur et écrit uniquement le mode initial. Elle ne lance
+aucune reprise. Elle refuse un serveur actif, un mode déjà enregistré ou un contrôle vide.
+En cas de refus, gardez les traitements arrêtés et vérifiez le diagnostic. Après succès,
+rétablissez la configuration d'origine et ne redémarrez qu'une fois les reprises autorisées.
+Le démarrage normal peut traiter immédiatement les accords en file. Pour changer ensuite
+de mode, refaites le contrôle à l'arrêt.
+
+#### Clore un ancien ajout
+
+En mode instance comme en mode services, l’exploitant peut clore **une ancienne demande
+d’ajout abandonnée** que son auteur ne peut plus refuser. La clôture est définitive.
+Sauvegardez la base et la configuration. Gardez le serveur et les traitements arrêtés
+pendant toute la procédure. Vérifiez le déploiement, la base principale et le mode
+d’origine enregistré. S’il manque, suivez la procédure de confirmation ci-dessus.
+
+Fournissez au processus le `DATABASE_URL` du serveur avec le nom de la base principale
+et `OPENBOT_SERVICES` d’origine (`instance` ou liste de services). Le compte de maintenance
+doit pouvoir lire toutes les lignes du schéma `public`, verrouiller les tables, clore la
+demande et inscrire la trace. Depuis la racine du dépôt, lancez le diagnostic en lecture seule.
+
+```sh
+bun --no-env-file server/scripts/clore-ajout-grist.ts --diagnostic
+```
+
+La liste `attentes` contient uniquement la date UTC et une référence par demande éligible.
+L’empreinte doit correspondre à un ancien ajout sans preuve de destination, même si le mode
+avait déjà été enregistré lors de la demande. Toute trace de décision, de consommation,
+de reçu ou de reprise, même terminée, exclut la demande. Faites confirmer son abandon.
+En cas de doute sur son identité, gardez la bascule suspendue.
+
+Remplacez `REFERENCE` par les 64 caractères de la référence choisie sur cette même base.
+Gardez les traitements arrêtés et vérifiez ensuite le contrôle général.
+
+```sh
+bun --no-env-file server/scripts/clore-ajout-grist.ts --clore REFERENCE
+bun --no-env-file server/scripts/verifier-bascule-grist.ts --ajouts
+```
+
+Le code 0 de la clôture et la référence dans `cloturee` confirment l’enregistrement
+de la clôture et de sa trace `approval.withdrawn` dans une même transaction. Aucun appel
+à Grist, aucune reprise et aucune décision au nom de l’auteur. La demande reste masquée
+dans les deux modes. En cas de refus (code 2) ou d’interruption, vérifiez le journal
+puis refaites le diagnostic. Une référence déjà utilisée est refusée. Seul le contrôle
+général avec le code 0 et `total` à zéro permet de changer de mode.
+
+#### Clore une ancienne demande devenue inaccessible en mode services
+
+Certaines anciennes demandes de **modification** n’indiquent pas l’organisation Grist.
+En mode services, même leur auteur ne peut plus les consulter ni les refuser. Si la personne
+souhaite toujours la modification, une nouvelle proposition équivalente, vérifiée et demandée
+dans le même fil peut remplacer cette attente. Ne provoquez jamais une écriture pour
+débloquer la bascule.
+
+Quand la demande a été abandonnée, **seul l’exploitant, à l’arrêt**, peut la clore avec la
+procédure suivante. La clôture est définitive. Sauvegardez la base et la configuration,
+puis appliquez le contrôle à l’arrêt décrit plus haut et gardez les traitements arrêtés.
+Vérifiez dans l’historique de déploiement que les cartes en cours proviennent du mode services
+et que ce mode a été confirmé comme indiqué ci-dessus. La date de création et l’empreinte de
+l’action seules ne prouvent pas le mode d’origine. En cas de doute, gardez la bascule suspendue.
+
+1. Fournissez au processus le `DATABASE_URL` du serveur avec le nom de la base principale
+   et le `OPENBOT_SERVICES` **d’origine**. Vérifiez aussi l’hôte et le déploiement, car deux
+   installations peuvent avoir des copies identiques de la même base. Utilisez le schéma
+   standard `public` et le compte de maintenance habilité à lire toutes les lignes, verrouiller
+   les tables, clore la demande et inscrire sa trace. Aucune clé Grist n’est nécessaire.
+2. Depuis la racine du dépôt, lancez le diagnostic en lecture seule.
+
+   ```sh
+   bun --no-env-file server/scripts/clore-attente-grist.ts --diagnostic
+   ```
+
+   Chaque entrée de `attentes` contient uniquement la date UTC et une référence opaque.
+   Rapprochez la date des éléments d’exploitation et faites confirmer l’abandon de cette
+   demande précise. Si plusieurs demandes restent possibles, ne choisissez pas au hasard.
+   La commande écarte notamment les demandes récentes ou mal formées, celles liées à un
+   traitement et toute trace de décision, consommation, résultat ou reprise, même terminée.
+3. Pour **une seule** demande identifiée sans ambiguïté, remplacez `REFERENCE` par les
+   64 caractères de sa référence, sur le même déploiement, sans redémarrage intermédiaire.
+
+   ```sh
+   bun --no-env-file server/scripts/clore-attente-grist.ts --clore REFERENCE
+   ```
+
+   Le code 0 et la référence dans `cloturee` indiquent le succès. La demande et la trace
+   `approval.withdrawn` de l’exploitant sont enregistrées ensemble. La personne ne reçoit
+   aucune décision à son nom. Une marque interne conserve la provenance de cette attente.
+   La carte reste masquée dans les deux modes, même après une bascule. Le même appel ne
+   peut plus relire la ligne. Conservez une version qui prend en charge cette clôture.
+   La commande n’appelle pas Grist, ne lance aucune reprise et ne
+   change ni les accords, ni les reçus, ni le mode enregistré.
+4. En cas de refus (code 2) ou d’interruption, vérifiez l’arrêt, les droits, la configuration
+   et le journal avant de refaire le diagnostic. Une référence déjà traitée ou devenue
+   obsolète est refusée. N’éditez pas la base. **Même si la liste est vide**, refaites
+   `bun --no-env-file server/scripts/verifier-bascule-grist.ts`. Seul ce contrôle avec
+   le code 0 et `total` à zéro permet de changer de mode.
+
+#### Retour à une ancienne version ou restauration
+
+Sauvegardez ensemble la base complète, y compris `enterprise_settings` (clé
+`grist_approval_mode`), les demandes et la file, et conservez la configuration correspondante.
+Après restauration à l'arrêt, vérifiez que le mode de la sauvegarde correspond bien à celui
+des cartes. Rapprochez les reçus des écritures effectives dans Grist depuis la sauvegarde
+avant toute reprise. Une sauvegarde antérieure au contrôle peut demander la confirmation
+initiale. En cas de valeur illisible ou incohérente, gardez les traitements arrêtés et
+retrouvez une sauvegarde cohérente avec l'exploitant. Ne supprimez pas la clé.
+
+Une ancienne version ignore ce contrôle. Vérifiez sa compatibilité avec la base et gardez
+le dernier mode accepté pendant toute son utilisation. Avant de revenir à la version protégée,
+refaites le contrôle à l'arrêt et vérifiez l'historique de configuration. Si le mode a changé
+entre-temps, la clé peut être périmée même si elle correspond au mode prévu. Ne redémarrez
+alors qu'avec un contrôle vide et après vérification des écritures avec l'exploitant.
+
 ### Changer la clé du compte dédié
 
 Seule la personne qui a créé le compte de service peut changer sa clé.

@@ -258,8 +258,33 @@ const MUTANTS: Mutant[] = [
     name: "l'identifiant nommé doit avoir la casse exacte",
     group: "équipe",
     file: EQUIPE,
-    from: "(candidat) => candidat.id.toLowerCase() === voulu,",
-    to: "(candidat) => candidat.id === voulu,",
+    from: "  const parId = membres.find((candidat) => cle(candidat.id) === voulu);",
+    to: "  const parId = membres.find((candidat) => candidat.id === colleague);",
+    suites: [EQUIPE_TESTS],
+  },
+  // Escouade (#1452) : le nom affiché d'un collègue de la liste vaut son identifiant, s'il est seul.
+  {
+    name: "le nom affiché d'un collègue de la liste n'est pas reconnu",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  return parNom.length === 1 ? parNom[0] : undefined;",
+    to: "  return undefined;",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "un nom que portent deux collègues en choisit un",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  return parNom.length === 1 ? parNom[0] : undefined;",
+    to: "  return parNom[0];",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "le refus hors de l'équipe ne dit plus de répondre sans lui",
+    group: "équipe",
+    file: EQUIPE,
+    from: `  "Réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le créer.";`,
+    to: `  "";`,
     suites: [EQUIPE_TESTS],
   },
   {
@@ -544,7 +569,7 @@ const MUTANTS: Mutant[] = [
     name: "une consultation arrêtée par son minuteur passe pour une autre erreur",
     group: "délai",
     file: SUBAGENT,
-    from: "error instanceof TurnTimedOutError || minuterie?.signal.aborted",
+    from: "error instanceof TurnTimedOutError ||\n                minuterie?.signal.aborted",
     to: "error instanceof TurnTimedOutError",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -643,7 +668,7 @@ const MUTANTS: Mutant[] = [
     name: "une consultation qui échoue est rendue comme un sous-agent",
     group: "retour",
     file: SUBAGENT,
-    from: "if (collegue && !(error instanceof HeadlessToolSuspension)) {",
+    from: "if (collegue && (epuisee || !suspension)) {",
     to: "if (false) {",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -1341,17 +1366,9 @@ const MUTANTS: Mutant[] = [
     file: SUBAGENT,
     from:
       '            await inscrire({ reason: "approval_needed", tool });\n' +
-      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
-      "            const retrait = collegue\n" +
-      "              ? echecs.demandeRetiree(collegue.name)\n" +
-      "              : SUBAGENT_HANDED_BACK;\n" +
-      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n",
+      "            await retirer(error);\n",
     to:
-      "            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.\n" +
-      "            const retrait = collegue\n" +
-      "              ? echecs.demandeRetiree(collegue.name)\n" +
-      "              : SUBAGENT_HANDED_BACK;\n" +
-      "            await options.withdrawApprovals(parent.actorId, runId, retrait);\n" +
+      "            await retirer(error);\n" +
       '            await inscrire({ reason: "approval_needed", tool });\n',
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
@@ -1362,6 +1379,14 @@ const MUTANTS: Mutant[] = [
     from: "if (!collegue || !registre) return;",
     to: "if (!registre) return;",
     suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une demande de consultation peut s'ouvrir après son retrait",
+    group: "retour",
+    file: "server/src/approvals/service.ts",
+    from: "const retrait = retraitDeConsultation(action);",
+    to: "const retrait = undefined;",
+    suites: [INTEGRATION],
   },
 ];
 

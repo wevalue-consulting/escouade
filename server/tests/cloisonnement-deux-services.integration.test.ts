@@ -25,6 +25,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { AbstractAgent, type BaseEvent, type Message } from "@ag-ui/client";
 import {
   HANDLED_BY_PERSON,
   OUTCOME_UNKNOWN,
@@ -35,6 +36,7 @@ import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
+import { EMPTY, Observable } from "rxjs";
 import {
   canUseComputer,
   computerAccessCheck,
@@ -43,14 +45,33 @@ import {
   consultationInitiator,
   refusHorsConsultation,
 } from "../src/agents/consultation";
+import { createHandoffDesk, HANDOFF_KIND } from "../src/agents/handoff";
+import { ThreadBusyError } from "../src/agents/handoff-delivery";
+import { createHandoffRunner } from "../src/agents/handoff-runner";
 import { deploymentComputerSeats } from "../src/agents/isolation";
+import {
+  configureBotLifecycle,
+  createBotLifecycleStore,
+  resetBotLifecycleForTests,
+} from "../src/agents/lifecycle";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import { createSubagents } from "../src/agents/subagent";
+import {
+  createWakeUpRunner,
+  createWakeUpStore,
+  WAKE_UP_KIND,
+} from "../src/agents/wake-up";
 import { createApp } from "../src/app";
 import {
   type ApprovedActionDependencies,
   createApprovedActionExecutor,
 } from "../src/approvals/execute";
+import {
+  createPersonResponseTick,
+  type LanceurDesReprises,
+} from "../src/approvals/person-response-sweep";
+import { createQuestionAuthority } from "../src/approvals/question-authority";
 import {
   createApprovalResumeTick,
   RESUME_NOT_CARRIED_ON_GROUP_LINE,
@@ -67,13 +88,21 @@ import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createRoleRepository } from "../src/auth/guards";
 import {
+  type ChannelActivityEvent,
+  createChannelEventHub,
+  startChannelActivityListener,
+} from "../src/channels/events";
+import { travailleEnBase } from "../src/channels/file-d-attente";
+import {
   createGroupConversations,
   createGroupStore,
+  GROUP_TURN_KIND,
   type GroupBot,
   GroupNotFoundError,
 } from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
+import { websocket } from "../src/channels/socket";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { computerKeyText, seatText } from "../src/computer/computer-key";
@@ -89,7 +118,9 @@ import {
   auditEvents,
   channelMemberships,
   channels,
+  channelThreads,
   credentials,
+  groupMessages,
   mcpServers,
   mcpTools,
   mcpUserCredentials,
@@ -118,11 +149,21 @@ import {
   sourceThreadId,
 } from "../src/plugins/group-source";
 import {
+  ALREADY_FETCHED,
+  runCalls,
+  withAppCallsOf,
+} from "../src/plugins/run-calls";
+import {
   createPluginStore,
   type PluginStoreOptions,
 } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import { createRecorderExtension } from "../src/recorder/wiring";
+import {
+  createResponsibilityEngine,
+  RESPONSIBILITY_RUN_KIND,
+} from "../src/responsibilities/engine";
+import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createRoutineRunner } from "../src/routines/runner";
 import { createRoutineStore } from "../src/routines/store";
@@ -186,6 +227,7 @@ const store = createPluginStore({
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny, allow: ["true"] }),
   approvalGate: (candidate) => approvalService.gate(candidate),
+  mayReuseRead: approvalService.mayReuseRead,
   exchangeRefreshToken: async ({ refreshToken }) => {
     presented.push(refreshToken);
     return { accessToken: `at-${refreshToken}` };
@@ -1222,6 +1264,74 @@ describe("Google Drive : un collègue IA d'équipe ne lit jamais avec le compte 
     expect(await onceOf(rhB)).toEqual([]);
   });
 
+  test("#1197 : retirer le partage bloque la copie, la lecture en attente et la reprise déjà validée", async () => {
+    const owner = { id: financesA, role: "user" } as const;
+    const member = { id: rhB, role: "user" } as const;
+    await teamBots.consent(member, bot, DRIVE, "allow_always");
+    const calls = runCalls(1);
+    const reader = await withAppCallsOf(calls, () => toolOf(rhB, REF));
+    const read = (query: string) => reader.execute({ query });
+    expect(await read("budget")).toContain(refreshTokenOf(rhB));
+    expect(await read("budget")).toContain(ALREADY_FETCHED);
+    const continuation = inConversation(`mcp__${DRIVE}__${CREATE}`, {
+      name: "note",
+    });
+    const create = await toolOf(rhB, CREATE_REF);
+    await expect(
+      withApprovalContext(continuation, () =>
+        create.execute(continuation.args),
+      ),
+    ).rejects.toThrow(HeadlessToolSuspension);
+    const request = (await approvals.list(rhB)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("validation absente");
+    await approvalService.decide(rhB, request.id, "allow_once");
+    const sent = sentToDrive.length;
+    const opened = presented.length;
+    const gate = Promise.withResolvers<void>();
+    const block = calls.call(null, async () => {
+      await gate.promise;
+      return { text: "" };
+    });
+    try {
+      const queued = read("factures");
+      await teamBots.unpublish(owner, bot);
+      gate.resolve();
+      await block;
+      for (const result of [
+        await queued,
+        await read("budget"),
+        await read("bilan"),
+      ]) {
+        expect(result).toStartWith(REFUSAL_MARKER);
+        expect(result).toContain("plus accès à ce collègue");
+        expect(result).not.toContain(refreshTokenOf(rhB));
+      }
+      await approvalService.resume(rhB, request.id, {
+        validate: (action) =>
+          approvalService.validateReentry(action, () =>
+            executeApproved(action),
+          ),
+        execute: (action) => executeApproved(action),
+        continue: async () => undefined,
+      });
+      expect((await approvals.get(rhB, request.id)).result?.error).toContain(
+        "plus accès à ce collègue",
+      );
+      expect(sentToDrive.slice(sent)).toEqual([]);
+      expect(presented.slice(opened)).toEqual([]);
+    } finally {
+      gate.resolve();
+      await teamBots.publish(owner, bot, {
+        audience: "team",
+        emails: [],
+        groups: [],
+      });
+      await teamBots.consent(member, bot, DRIVE, "skip");
+    }
+  });
+
   test("un appel qui nommerait le compte de A pour B est refusé avant Google", async () => {
     const before = { presented: presented.length, sent: sentToDrive.length };
     const refused = await store
@@ -1352,9 +1462,17 @@ describe("Escouade (#633) : la liste d'adresses admises à la connexion", () => 
     args[0] = config;
     args[1] = auth as never;
     args[2] = roleRepository;
+    const hub = createChannelEventHub();
+    args[10] = createChannelStore(
+      database,
+      profiles,
+      createThreadIdentity(tag),
+    );
+    args[11] = hub;
     args[12] = auditStore;
+    args[17] = people;
     args[33] = { recorder };
-    return { auth, recorder, app: createApp(...args) };
+    return { auth, recorder, hub, app: createApp(...args) };
   }
 
   /** Un pot de cookies, comme le tient un navigateur. */
@@ -1527,6 +1645,88 @@ describe("Escouade (#633) : la liste d'adresses admises à la connexion", () => 
       .delete(revokedAccess)
       .where(like(revokedAccess.email, `%@${DOMAIN}`));
   });
+
+  // #1265 : le titre peut arriver après le retrait, y compris si le compte
+  // a été rétabli entre-temps. La connexion ouverte reste liée à sa session.
+  for (const retabli of [false, true]) {
+    test(`#1265 : le titre différé arrive à B et ferme la connexion de A après retrait${retabli ? " puis rétablissement" : ""}`, async () => {
+      const server = await boot(configWith());
+      const a = agent(`canal-a-${retabli}`, "11000000000005");
+      const b = agent(`canal-b-${retabli}`, "11000000000006");
+      const sessionA = await signIn(server, a);
+      const sessionB = await signIn(server, b);
+      const idA = await userIdOf(a.email);
+      const idB = await userIdOf(b.email);
+      if (!idA || !idB) throw new Error("Deux comptes sont nécessaires.");
+      const local = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        websocket,
+        fetch: (request, serverBun) =>
+          server.app.fetch(request, { server: serverBun }),
+      });
+      // Comme dans request-trust.integration.test.ts, Bun accepte les
+      // en-têtes d'ouverture en plus des options du navigateur.
+      const Socket = WebSocket as unknown as new (
+        url: string,
+        options: { headers: Record<string, string> },
+      ) => WebSocket;
+      const ouvrir = async (jar: Jar) => {
+        const ws = new Socket(
+          `ws://127.0.0.1:${local.port}/api/channels/events`,
+          {
+            headers: { origin: APP, cookie: jar.header() },
+          },
+        );
+        const ouvert = Promise.withResolvers<void>();
+        const fin = Promise.withResolvers<number>();
+        const titre = Promise.withResolvers<string>();
+        const recus: string[] = [];
+        ws.onopen = () => ouvert.resolve();
+        ws.onerror = () => ouvert.reject(new Error("Ouverture refusée."));
+        ws.onclose = (event) => fin.resolve(event.code);
+        ws.onmessage = (event) => {
+          recus.push(String(event.data));
+          titre.resolve(JSON.parse(String(event.data)).summary);
+        };
+        await ouvert.promise;
+        return {
+          recus,
+          suivant: Promise.race([titre.promise, fin.promise]),
+          fin: fin.promise,
+        };
+      };
+      try {
+        const filA = await ouvrir(sessionA.jar);
+        const filB = await ouvrir(sessionB.jar);
+        await people.revoke(idA, ADMIN);
+        if (retabli) await people.restore(idA);
+        expect(await sessionUser(server, sessionA.jar)).toBeNull();
+        server.hub.deliver({
+          channelId: tag,
+          memberIds: [idA, idB],
+          lastMessage: null,
+          lastMessageAt: null,
+          lastMessageAgentId: null,
+          summary: "Comité du lundi",
+        });
+        expect(await filA.suivant).toBe(4401);
+        expect(filA.recus).toEqual([]);
+        expect(server.hub.connectionCount(idA)).toBe(0);
+        expect(await filB.suivant).toBe("Comité du lundi");
+        expect(server.hub.connectionCount(idB)).toBe(1);
+
+        // Le rôle peut disparaître sans que la session de B soit supprimée.
+        await database.delete(userRoles).where(eq(userRoles.userId, idB));
+        expect(await sessionUser(server, sessionB.jar)).toBe(b.email);
+        server.hub.resyncAll();
+        expect(await filB.fin).toBe(4401);
+        expect(filB.recus).toHaveLength(1);
+      } finally {
+        await local.stop(true);
+      }
+    });
+  }
 
   describe("Escouade (#633) : sans liste d'adresses, rien ne change", () => {
     test("deux personnes du domaine se connectent, et l'extension de l'une répond", async () => {
@@ -2384,6 +2584,1260 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         error: PAS_FAITE,
       });
     }, 30_000);
+
+    /*
+     * Escouade (#663) : un serveur arrêté pendant la suite, après l'action validée, laisse la reprise
+     * prise, son bail passé : elle est lue coupée, et jamais refaite. Puis l'accès de A est retiré.
+     * Avant, le passage de sa routine finissait en échec, compté dans les dix ; il est sauté, et dit
+     * que l'action a été faite. Celui de B finit en échec, comme avant.
+     */
+    test("#663 : la reprise coupée de A ne compte pas d'échec, son passage est sauté ; celle de B finit en échec, comme avant", async () => {
+      const a = await personne("a");
+      const b = await personne("b");
+      const attenteA = await enAttente(a);
+      const attenteB = await enAttente(b);
+      for (const [qui, attente] of [
+        [a, attenteA],
+        [b, attenteB],
+      ] as const) {
+        const [prise] = await queue.claim({
+          kind: "approval.resume",
+          owner: `${prefixe}-arrete`,
+          leaseMs: 60_000,
+          only: sql`"work_items"."key" = ${attente.requestId}`,
+        });
+        if (!prise) throw new Error("La reprise n'est pas en file.");
+        const demande = await approvals.get(qui.id, attente.requestId);
+        expect(
+          await approvals.consume(
+            qui.id,
+            attente.requestId,
+            demande.action.actionDigest,
+          ),
+        ).toBe(true);
+        await approvals.saveResult(qui.id, attente.requestId, {
+          content: "Envoyé.",
+        });
+        await database
+          .update(workItems)
+          .set({
+            leaseUntil: sql`now() - interval '1 second'`,
+            updatedAt: sql`now() - interval '1 second'`,
+            runAt: new Date("1980-01-01T00:00:00Z"),
+          })
+          .where(
+            and(
+              eq(workItems.kind, "approval.resume"),
+              eq(workItems.key, attente.requestId),
+            ),
+          );
+      }
+      expect((await acces(a.id, true)).status).toBe(200);
+
+      const { tick, actions, reprises, fermes } = boucle();
+      await jusquAuBout(tick, [attenteA.requestId, attenteB.requestId]);
+
+      // Coupée, jamais refaite : ni action ni tour, pour personne.
+      expect(actions).toEqual([]);
+      expect(reprises).toEqual([]);
+      expect(await passage(attenteA.routineRunId)).toMatchObject({
+        status: "skipped",
+        error: FAITE,
+        waiting: null,
+      });
+      expect(await routineStore.consecutiveFailures(a.routineId)).toBe(0);
+      expect(await passage(attenteB.routineRunId)).toMatchObject({
+        status: "failed",
+        waiting: null,
+      });
+      expect(await routineStore.consecutiveFailures(b.routineId)).toBe(1);
+      // La ligne d'un groupe qui attendait A prend la phrase neutre, pas celle de la coupure.
+      expect(
+        fermes.filter((ferme) => ferme.approvalId === attenteA.requestId),
+      ).toEqual([
+        {
+          approvalId: attenteA.requestId,
+          text: RESUME_NOT_CARRIED_ON_GROUP_LINE,
+        },
+      ]);
+    }, 30_000);
+  });
+});
+
+/*
+ * Escouade (#663, suite de #645) : chaque autre chemin sans écran qui agit au nom de la personne.
+ * Pour chacun, l'essai à deux comptes : A est écartée (accès retiré par la vraie route de
+ * l'administration, ou plus de rôle), et son passage suivant ne fait partir aucun tour ; celui de B
+ * part. Chaque chemin est branché comme dans `index.ts`, avec la vraie vérification
+ * (`createEcartDeLaPersonne`), la vraie file et les vrais magasins. Seuls les tours du modèle sont
+ * remplacés, par des fonctions qui notent pour qui ils partent.
+ *
+ * Le cas « sans rôle » de chaque chemin dit où est la vérification : `actorFor` lève sans rôle, et
+ * une vérification placée après lui ne verrait jamais cette personne.
+ */
+describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tours de groupe et sous-agents ne partent plus en son nom", () => {
+  const prefixe = `ecart663-${suite}`;
+  const ADMIN = {
+    id: `${prefixe}-admin`,
+    email: `${prefixe}-admin@example.test`,
+    name: "Administratrice",
+    image: null,
+  };
+  const personnes: string[] = [];
+  const collegues: string[] = [];
+  /** Les lignes de file que ce bloc a mises en file, par sorte, pour n'effacer qu'elles. */
+  const cles: { kind: string; key: string }[] = [];
+  /** Due avant tout ce qu'un autre fichier aurait laissé dans la même base. */
+  const AUTREFOIS = new Date("1980-01-01T00:00:00Z");
+
+  const auditStore = createAuditStore(database);
+  const roleRepository = createRoleRepository(database);
+  /** Comme `index.ts` : le rôle relu à chaque fois, et `SansRole` sans rôle. */
+  const actorFor = async (id: string): Promise<AgentActor> => {
+    const roles = await roleRepository.rolesForUser(id);
+    if (!roles.includes("admin") && !roles.includes("user"))
+      throw new SansRole("A routine requires an authorized owner.");
+    return { id, role: roles.includes("admin") ? "admin" : "user" };
+  };
+  const people = createPeopleStore(database, []);
+  const ecart = createEcartDeLaPersonne({ people, actorFor });
+  const threadIdentity = createThreadIdentity(`deploiement-${prefixe}`);
+  const channelStore = createChannelStore(database, profiles, threadIdentity);
+  const queue = createWorkQueue(database);
+  const { sourceForCoordinationRun } = createRunSources(database);
+
+  /** L'écran Personnes de l'administration, par la vraie route. */
+  const app = createApp(
+    loadConfig(testEnvironment()),
+    {
+      handler: () => new Response(null, { status: 204 }),
+      api: { getSession: async () => ({ user: ADMIN }) },
+    } as never,
+    { rolesForUser: async () => ["admin"] },
+    ...(Array.from({ length: 9 }) as never[]),
+    auditStore as never,
+    ...(Array.from({ length: 4 }) as never[]),
+    people as never,
+  );
+
+  /** Les deux façons d'être écartée, et le début de la raison que chacune laisse. */
+  const FACONS = [
+    {
+      facon: "accès retiré par l'administrateur",
+      cause: "Its owner's access was removed",
+      ecarter: async (id: string) => {
+        const reponse = await app.request(
+          `http://openbot.test/api/admin/people/${id}/access`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ revoked: true }),
+          },
+        );
+        expect(reponse.status).toBe(200);
+      },
+    },
+    {
+      facon: "plus de rôle",
+      cause: "Its owner has no role on this deployment any more",
+      ecarter: async (id: string) => {
+        await database.delete(userRoles).where(eq(userRoles.userId, id));
+      },
+    },
+  ] as const;
+
+  /** Une personne avec son rôle, son collègue IA et leur conversation. */
+  async function personne(nom: string) {
+    const id = `${prefixe}-${nom}-${randomUUID().slice(0, 8)}`;
+    await database
+      .insert(users)
+      .values({ id, email: `${id}@example.test`, name: nom });
+    await database.insert(userRoles).values({ userId: id, role: "user" });
+    personnes.push(id);
+    const owner: AgentActor = { id, role: "user" };
+    const collegue = await profiles.create(owner, {
+      name: `Veille ${nom}`,
+      title: "Veille",
+      roleDescription: "Fait le point du matin.",
+      visibility: "private",
+    });
+    collegues.push(collegue.id);
+    const conversation = await channelStore.direct(owner, collegue.id);
+    return { id, owner, botId: collegue.id, conversation };
+  }
+  type Personne = Awaited<ReturnType<typeof personne>>;
+
+  /** Ce qui est en file pour ce bloc, mis en tête de file. */
+  async function enTete(kind: string, key: string) {
+    cles.push({ kind, key });
+    await database
+      .update(workItems)
+      .set({ runAt: AUTREFOIS })
+      .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+  }
+
+  async function ligneDeFile(kind: string, key: string) {
+    const [row] = await database
+      .select()
+      .from(workItems)
+      .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+    return row;
+  }
+
+  /** Fait passer une boucle jusqu'à ce que ces lignes de file soient finies. */
+  async function jusquAuBout(
+    passe: () => Promise<unknown>,
+    kind: string,
+    keys: string[],
+  ) {
+    for (let essai = 0; essai < 20; essai += 1) {
+      const finies = await database
+        .select({ key: workItems.key })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, kind),
+            inArray(workItems.key, keys),
+            isNotNull(workItems.finishedAt),
+          ),
+        );
+      if (finies.length === keys.length) return;
+      await passe();
+    }
+    throw new Error(`les lignes ${kind} ne sont pas allées au bout`);
+  }
+
+  beforeAll(async () => {
+    await database.insert(users).values({
+      id: ADMIN.id,
+      email: ADMIN.email,
+      name: ADMIN.name,
+    });
+  });
+
+  afterAll(async () => {
+    for (const { kind, key } of cles)
+      await database
+        .delete(workItems)
+        .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+    const leurs = await database
+      .select({ id: channelMemberships.channelId })
+      .from(channelMemberships)
+      .where(inArray(channelMemberships.userId, personnes));
+    if (leurs.length)
+      await database.delete(channels).where(
+        inArray(
+          channels.id,
+          leurs.map((row) => row.id),
+        ),
+      );
+    await database.delete(revokedAccess).where(
+      inArray(
+        revokedAccess.email,
+        personnes.map((id) => `${id}@example.test`),
+      ),
+    );
+    await database
+      .delete(users)
+      .where(inArray(users.id, [...personnes, ADMIN.id]));
+    if (collegues.length) {
+      await database
+        .delete(agentProfiles)
+        .where(inArray(agentProfiles.agentId, collegues));
+      await database.delete(agents).where(inArray(agents.id, collegues));
+    }
+  });
+
+  describe("les objectifs et leurs déclencheurs", () => {
+    /** Le vrai magasin des objectifs, avec la cible relue comme `index.ts` la relit. */
+    const objectifs = createResponsibilityStore(database, {
+      resolveTarget: async (ownerUserId, agentId, channelId) => {
+        const actor = await actorFor(ownerUserId);
+        const [collegue, conversation] = await Promise.all([
+          profiles.get(actor, agentId),
+          channelStore.get(actor, channelId),
+        ]);
+        return collegue &&
+          conversation?.active &&
+          conversation.agentIds.includes(agentId)
+          ? { threadId: conversation.threadId }
+          : null;
+      },
+      ecart,
+    });
+    let tours: string[] = [];
+    const moteur = createResponsibilityEngine({
+      store: objectifs,
+      queue,
+      runTurn: async (input) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Point fait." };
+      },
+    });
+
+    /** Un objectif de la personne, qu'un évènement GitHub `push` réveille aussi. */
+    async function objectif(qui: Personne) {
+      return objectifs.create(qui.id, {
+        agentId: qui.botId,
+        channelId: qui.conversation.id,
+        title: "Suivre les livraisons",
+        instruction: "Faire le point des livraisons.",
+        successCriteria: "Chaque livraison est signalée.",
+        subscriptions: [{ source: "github", eventType: "push" }],
+      });
+    }
+
+    async function run(runId: string) {
+      const [row] = await database
+        .select()
+        .from(responsibilityRuns)
+        .where(eq(responsibilityRuns.id, runId));
+      return row;
+    }
+
+    /** Les runs de A et de B, mis en file par `evenement`, puis passés par le vrai moteur. */
+    async function runsDe(
+      a: Personne,
+      b: Personne,
+      evenement: (qui: Personne, but: string) => Promise<string[]>,
+      avant: () => Promise<void>,
+    ) {
+      const butA = await objectif(a);
+      const butB = await objectif(b);
+      await avant();
+      const [runA] = await evenement(a, butA.id);
+      const [runB] = await evenement(b, butB.id);
+      if (!runA || !runB) throw new Error("aucun run en file");
+      await enTete(RESPONSIBILITY_RUN_KIND, runA);
+      await enTete(RESPONSIBILITY_RUN_KIND, runB);
+      tours = [];
+      await jusquAuBout(
+        () => moteur.dispatch({ owner: `${prefixe}-objectifs`, limit: 1 }),
+        RESPONSIBILITY_RUN_KIND,
+        [runA, runB],
+      );
+      return {
+        runA: await run(runA),
+        runB: await run(runB),
+        // Seulement les tours de ce bloc : la file peut porter ceux d'un autre fichier.
+        tours: tours.filter((id) => id === a.id || id === b.id),
+      };
+    }
+
+    /** Exécuter maintenant : un évènement manuel qui nomme l'objectif. */
+    const executerMaintenant = async (qui: Personne, but: string) =>
+      (
+        await moteur.ingest({
+          ownerUserId: qui.id,
+          responsibilityId: but,
+          source: "manual",
+          externalId: randomUUID(),
+          type: "requested",
+          payload: {},
+        })
+      ).runIds;
+    /** Un déclencheur : un évènement GitHub `push`, que l'abonnement de l'objectif reçoit. */
+    const declencheur = async (qui: Personne) =>
+      (
+        await moteur.ingest({
+          ownerUserId: qui.id,
+          source: "github",
+          externalId: randomUUID(),
+          type: "push",
+          payload: { ref: "refs/heads/main" },
+        })
+      ).runIds;
+
+    for (const { facon, cause, ecarter } of FACONS)
+      for (const [nom, evenement] of [
+        ["Exécuter maintenant", executerMaintenant],
+        ["un déclencheur", declencheur],
+      ] as const)
+        test(`essai à deux comptes, ${facon}, ${nom} : le run de A est sauté, sans tour ; celui de B part`, async () => {
+          const a = await personne("a");
+          const b = await personne("b");
+
+          const { runA, runB, tours } = await runsDe(a, b, evenement, () =>
+            ecarter(a.id),
+          );
+
+          expect(tours).toEqual([b.id]);
+          expect(runA).toMatchObject({
+            status: "skipped",
+            error: `${cause}, so the goal did not run.`,
+          });
+          expect(runA?.finishedAt).not.toBeNull();
+          expect(runB).toMatchObject({
+            status: "succeeded",
+            replyText: "Point fait.",
+          });
+        });
+
+    test("la vérification ne peut pas lire : le run est sauté, sans tour, avec sa raison", async () => {
+      const a = await personne("a");
+      const butA = await objectif(a);
+      const enPanne = createResponsibilityStore(database, {
+        resolveTarget: async () => {
+          throw new Error(
+            "La cible n'est pas lue quand la vérification lâche.",
+          );
+        },
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      const [runId] = await executerMaintenant(a, butA.id);
+      if (!runId) throw new Error("aucun run en file");
+      cles.push({ kind: RESPONSIBILITY_RUN_KIND, key: runId });
+
+      expect(await enPanne.beginRun(runId)).toBeNull();
+      expect(await run(runId)).toMatchObject({
+        status: "skipped",
+        error:
+          "Its owner's access could not be checked, so the goal did not run.",
+      });
+    });
+  });
+
+  describe("les réveils", () => {
+    /** Un jour ancien pour le magasin : les réveils de ce bloc sont dus avant tous les autres. */
+    const autrefois = new Date(Date.UTC(1999, 0, 1));
+    const reveils = createWakeUpStore(database, { now: () => autrefois });
+    let tours: string[] = [];
+    const boucle = createWakeUpRunner({
+      queue,
+      store: reveils,
+      owner: `${prefixe}-reveils`,
+      actorFor,
+      channels: channelStore,
+      runTurn: async (input) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Le build est passé." };
+      },
+      ecart,
+    });
+
+    async function reveilDe(qui: Personne) {
+      const reveil = await reveils.schedule({
+        ownerUserId: qui.id,
+        agentId: qui.botId,
+        reason: "Revoir le build.",
+        dueAt: new Date(autrefois.getTime() + 5 * 60_000),
+      });
+      cles.push({ kind: WAKE_UP_KIND, key: reveil.id });
+      return reveil.id;
+    }
+
+    const issue = async (qui: Personne, id: string) =>
+      (await reveils.list(qui.id, qui.botId)).find((reveil) => reveil.id === id)
+        ?.outcome;
+
+    for (const { facon, cause, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : le réveil de A est sauté, sans tour ; celui de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reveilA = await reveilDe(a);
+        const reveilB = await reveilDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        await jusquAuBout(() => boucle.sweep(), WAKE_UP_KIND, [
+          reveilA,
+          reveilB,
+        ]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        expect(await issue(a, reveilA)).toMatchObject({
+          status: "skipped",
+          detail: `${cause}, so the follow-up did not run.`,
+        });
+        expect(await issue(b, reveilB)).toMatchObject({ status: "succeeded" });
+      });
+
+    test("la vérification ne peut pas lire : le réveil est sauté, sans tour, avec sa raison", async () => {
+      const a = await personne("a");
+      const reveilA = await reveilDe(a);
+      const enPanne = createWakeUpRunner({
+        queue,
+        store: reveils,
+        owner: `${prefixe}-reveils`,
+        actorFor,
+        channels: channelStore,
+        runTurn: async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        },
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+
+      await jusquAuBout(() => enPanne.sweep(), WAKE_UP_KIND, [reveilA]);
+
+      expect(await issue(a, reveilA)).toMatchObject({
+        status: "skipped",
+        detail:
+          "Its owner's access could not be checked, so the follow-up did not run.",
+      });
+    });
+  });
+
+  describe("les réponses aux questions", () => {
+    /** Ce que la boucle a fait savoir hors de l'écran (Slack, téléphone), et à qui. */
+    let ditAilleurs: string[] = [];
+    let tours: string[] = [];
+    const recordDeadlineLine = async () => {
+      throw new Error("Cette réponse ne doit pas produire d'avis de délai.");
+    };
+    const reponses = createPersonResponseTick({
+      recordDeadlineLine,
+      approvalQueue: queue,
+      personResponseOwner: `${prefixe}-reponses`,
+      // Comme `index.ts` : la conversation de la question, et le collègue IA relu pour la personne.
+      authoriseQuestion: createQuestionAuthority({
+        sourceForCoordinationRun,
+        botAvailable: async (actorId, botId) =>
+          Boolean(await profiles.get(await actorFor(actorId), botId)),
+      }),
+      approvalContinuationRunner: (async (input: { ownerUserId: string }) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Je note : vendredi." };
+      }) as unknown as LanceurDesReprises,
+      // Lu seulement pour la question d'un objectif, ce que ces questions ne sont jamais.
+      responsibilityStore: {} as ResponsibilityStore,
+      responsibilityAnswerTurn: () => {
+        throw new Error("Aucune question d'objectif ici.");
+      },
+      sourceForCoordinationRun,
+      channelStore,
+      actorFor,
+      notify: async (scope) => {
+        ditAilleurs.push(scope.ownerUserId);
+      },
+      auditStore,
+      ecart,
+    });
+
+    /** La réponse de la personne à la question qu'une tâche programmée lui a posée, en file. */
+    async function reponseDe(qui: Personne) {
+      const key = `${prefixe}-reponse-${randomUUID()}`;
+      await queue.offer({
+        kind: "person.response",
+        key,
+        payload: {
+          ownerUserId: qui.id,
+          question: {
+            actorId: qui.id,
+            botId: qui.botId,
+            threadId: qui.conversation.threadId,
+            runId: randomUUID(),
+            question: "Quelle date donner à Sam ?",
+            mode: "completed_question",
+            initiator: { kind: "routine", id: `${qui.id}-routine` },
+          },
+          response: "Vendredi.",
+        },
+      });
+      await enTete("person.response", key);
+      return key;
+    }
+
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : la réponse de A n'est pas reprise, sans tour ni avis ; celle de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reponseA = await reponseDe(a);
+        const reponseB = await reponseDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        ditAilleurs = [];
+        await jusquAuBout(reponses, "person.response", [reponseA, reponseB]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        // Rien n'est dit à A, nulle part ; B reçoit la réponse de son collègue IA.
+        expect(ditAilleurs.filter((id) => id === a.id)).toEqual([]);
+        expect(ditAilleurs.filter((id) => id === b.id)).toEqual([b.id]);
+        // Finie à son unique essai, sans échec : sa raison est sur la ligne, pour l'exploitant.
+        expect(await ligneDeFile("person.response", reponseA)).toMatchObject({
+          attempts: 1,
+          lastError:
+            facon === "plus de rôle"
+              ? "The person who answered has no role on this deployment any more, so the answer was not picked up."
+              : "The access of the person who answered was removed, so the answer was not picked up.",
+        });
+        expect(
+          (await ligneDeFile("person.response", reponseB))?.lastError,
+        ).toBeNull();
+      });
+
+    /**
+     * Ce que laisse un serveur arrêté pendant le tour repris : la réponse prise à son unique essai,
+     * jamais rendue, son bail passé. La boucle suivante la lit coupée (`cutOff`).
+     */
+    async function coupee(key: string) {
+      const [prise] = await queue.claim({
+        kind: "person.response",
+        owner: `${prefixe}-arrete`,
+        leaseMs: 60_000,
+        only: sql`"work_items"."key" = ${key}`,
+      });
+      if (!prise) throw new Error("La réponse n'est pas en file.");
+      await database
+        .update(workItems)
+        .set({ leaseUntil: sql`now() - interval '1 second'` })
+        .where(
+          and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+        );
+    }
+
+    /** L'aperçu d'une conversation, tel que sa liste le montre. */
+    async function apercu(channelId: string) {
+      const [row] = await database
+        .select({
+          source: channels.lastMessageSourceId,
+          texte: channels.lastMessage,
+        })
+        .from(channels)
+        .where(eq(channels.id, channelId));
+      return row;
+    }
+
+    /*
+     * Revue de la PR 676 : la reprise coupée d'une réponse écrivait son avis dans la conversation
+     * avant toute vérification, au nom de la personne, et dans un groupe dans l'aperçu que tous les
+     * membres lisent.
+     */
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : la reprise coupée de A ne dit rien, ni dans sa conversation ni ailleurs ; B lit l'avis de la coupure`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reponseA = await reponseDe(a);
+        const reponseB = await reponseDe(b);
+        await coupee(reponseA);
+        await coupee(reponseB);
+        await ecarter(a.id);
+        const avantA = await apercu(a.conversation.id);
+
+        tours = [];
+        ditAilleurs = [];
+        // Une prise chacune : la coupure est lue, jamais refaite.
+        await reponses();
+        await reponses();
+
+        expect(tours).toEqual([]);
+        expect(ditAilleurs.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        expect(await apercu(a.conversation.id)).toEqual(avantA);
+        expect(await apercu(b.conversation.id)).toMatchObject({
+          source: `person-response:${reponseB}:failed`,
+        });
+        // Rendues toutes les deux comme avant, avec la raison de la coupure, et plus jamais prises.
+        for (const cle of [reponseA, reponseB])
+          expect(await ligneDeFile("person.response", cle)).toMatchObject({
+            attempts: 2,
+            finishedAt: null,
+            claimedBy: null,
+            lastError:
+              "The resumed turn was cut off partway through, by a restart or a crash, and is never run again.",
+          });
+      });
+
+    test("la vérification ne peut pas lire : rien n'est repris ni dit, et la réponse attend, sans essai compté", async () => {
+      const b = await personne("b");
+      const reponseB = await reponseDe(b);
+      await coupee(reponseB);
+      const avantB = await apercu(b.conversation.id);
+      const a = await personne("a");
+      const reponseA = await reponseDe(a);
+      const enPanne = createPersonResponseTick({
+        recordDeadlineLine,
+        approvalQueue: queue,
+        personResponseOwner: `${prefixe}-reponses`,
+        authoriseQuestion: async () => undefined,
+        approvalContinuationRunner: (async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        }) as unknown as LanceurDesReprises,
+        responsibilityStore: {} as ResponsibilityStore,
+        responsibilityAnswerTurn: () => {
+          throw new Error("Aucune question d'objectif ici.");
+        },
+        sourceForCoordinationRun,
+        channelStore,
+        actorFor,
+        notify: async (scope) => {
+          ditAilleurs.push(scope.ownerUserId);
+        },
+        auditStore,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      ditAilleurs = [];
+
+      await enPanne();
+      await enPanne();
+      expect(await apercu(b.conversation.id)).toEqual(avantB);
+      expect(await ligneDeFile("person.response", reponseB)).toMatchObject({
+        attempts: 2,
+        claimedBy: null,
+        lastError:
+          "The resumed turn was cut off partway through, by a restart or a crash, and is never run again.",
+      });
+      expect(ditAilleurs).toEqual([]);
+      expect(await ligneDeFile("person.response", reponseA)).toMatchObject({
+        attempts: 0,
+        finishedAt: null,
+        claimedBy: null,
+        lastError:
+          "The access of the person who answered could not be checked, so the answer was not picked up yet.",
+      });
+    });
+  });
+
+  describe("#1264 : les relais en dehors du groupe", () => {
+    const bureau = createHandoffDesk({
+      queue,
+      profiles,
+      actorFor,
+      auditStore,
+      mayAddress: async () => true,
+      caps: { maxDepth: 2, maxPerRun: 3 },
+      servicesEnabled: true,
+    });
+
+    /** Vraie offre entre deux collègues privés de la même personne. */
+    async function confier(qui: Personne) {
+      const cible = await profiles.create(qui.owner, {
+        name: "Lucie",
+        title: "Suivi de dossier",
+        roleDescription: "Retrouve les échéances.",
+        visibility: "private",
+      });
+      collegues.push(cible.id);
+      const runId = randomUUID();
+      const resultat = await bureau.send({
+        from: {
+          actorId: qui.id,
+          botId: qui.botId,
+          threadId: qui.conversation.threadId,
+          runId,
+          depth: 0,
+        },
+        target: cible.id,
+        envelope: { task: "Quelle échéance a été retenue ?" },
+      });
+      expect(resultat.ok).toBe(true);
+      const [ligne] = await database
+        .select({ key: workItems.key })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, HANDOFF_KIND),
+            sql`${workItems.payload}->>'runId' = ${runId}`,
+          ),
+        );
+      if (!ligne) throw new Error("Le relais n'est pas en file.");
+      const { key } = ligne;
+      for (const cle of [key, `relay:${key}`, `notice:${key}`])
+        cles.push({ kind: HANDOFF_KIND, key: cle });
+      return key;
+    }
+
+    /** Le passage s'arrête à la signature et à la remise. Aucun modèle externe. */
+    function boucleRelais(
+      ids: string[],
+      verifier = ecart,
+      avantRemise?: (id: string) => Promise<void>,
+    ) {
+      const signes: string[] = [];
+      const remis: string[] = [];
+      const signales: string[] = [];
+      const boucle = createHandoffRunner({
+        ecart: verifier,
+        queue: {
+          ...queue,
+          claim: (options) =>
+            queue.claim({
+              ...options,
+              only: inArray(
+                sql<string>`"work_items"."payload"->>'actorId'`,
+                ids,
+              ),
+            }),
+        },
+        owner: `${prefixe}-relais`,
+        onSettled: async (travail) => {
+          signales.push(travail.actorId);
+        },
+        auditStore,
+        sign: (travail) => {
+          signes.push(travail.actorId);
+          return "signature";
+        },
+        delivery: {
+          deliver: async ({ work }) => {
+            await avantRemise?.(work.actorId);
+            remis.push(work.actorId);
+            return { answer: work.answerIn ? null : "Le 16 décembre." };
+          },
+        },
+      });
+      return { boucle, signes, remis, signales };
+    }
+
+    for (const { facon, ecarter } of FACONS)
+      for (const retour of [false, true])
+        test(`${facon} avant ${retour ? "le retour" : "le départ"} : seul le relais de B arrive`, async () => {
+          const a = await personne("a");
+          const b = await personne("b");
+          const cleA = await confier(a);
+          const cleB = await confier(b);
+          const { boucle, signes, remis, signales } = boucleRelais([
+            a.id,
+            b.id,
+          ]);
+          if (retour) {
+            // Les deux réponses sont déjà en file lorsque la personne perd son accès.
+            await boucle.sweep();
+            expect(remis.sort()).toEqual([a.id, b.id].sort());
+            signes.length = 0;
+            remis.length = 0;
+            signales.length = 0;
+          }
+          await ecarter(a.id);
+          const rapport = await boucle.sweep();
+          expect(signes).toEqual([b.id]);
+          expect(remis).toEqual([b.id]);
+          expect(signales).toEqual([b.id]);
+          const cle = retour ? `relay:${cleA}` : cleA;
+          const raison =
+            facon === "plus de rôle"
+              ? "The person has no role on this deployment any more, so the handoff was stopped."
+              : "The person's access was removed, so the handoff was stopped.";
+          expect(rapport.skipped).toEqual([{ key: cle, reason: raison }]);
+          const ligne = await ligneDeFile(HANDOFF_KIND, cle);
+          expect(ligne?.finishedAt).toBeInstanceOf(Date);
+          expect(ligne?.lastError).toBe(raison);
+          expect(
+            await ligneDeFile(HANDOFF_KIND, `notice:${cleA}`),
+          ).toBeUndefined();
+          if (!retour) {
+            expect(
+              await ligneDeFile(HANDOFF_KIND, `relay:${cleA}`),
+            ).toBeUndefined();
+            await boucle.sweep();
+            expect(remis).toEqual([b.id, b.id]);
+          }
+          expect(
+            (await ligneDeFile(HANDOFF_KIND, `relay:${cleB}`))?.finishedAt,
+          ).toBeInstanceOf(Date);
+          const refus = await database
+            .select({ payload: auditEvents.payload })
+            .from(auditEvents)
+            .where(
+              and(
+                eq(auditEvents.actorUserId, a.id),
+                eq(auditEvents.eventType, "agent.handoff_failed"),
+              ),
+            );
+          expect(refus).toHaveLength(1);
+          expect(refus[0]?.payload).toMatchObject({ final: true });
+          expect(JSON.stringify(refus)).not.toContain("échéance");
+        });
+
+    test("la pause du collègue ne masque pas un retrait avant le retour", async () => {
+      const a = await personne("a");
+      const cle = await confier(a);
+      const { boucle, signales } = boucleRelais([a.id]);
+      await boucle.sweep();
+      signales.length = 0;
+      configureBotLifecycle({ database });
+      try {
+        await createBotLifecycleStore(database).pause(a.id, a.botId);
+        await FACONS[0].ecarter(a.id);
+        await boucle.sweep();
+        expect(signales).toEqual([]);
+        expect(
+          (await ligneDeFile(HANDOFF_KIND, `relay:${cle}`))?.lastError,
+        ).toContain("access was removed");
+      } finally {
+        resetBotLifecycleForTests();
+      }
+    });
+
+    test("le verrou expire après le retrait de A : seul B reçoit un signal de fin", async () => {
+      const a = await personne("a");
+      const b = await personne("b");
+      const cle = await confier(a);
+      await confier(b);
+      const { boucle, signales } = boucleRelais(
+        [a.id, b.id],
+        ecart,
+        async (id) => {
+          if (id !== a.id) return;
+          await FACONS[0].ecarter(a.id);
+          throw new ThreadBusyError("Le fil est occupé.");
+        },
+      );
+      await boucle.sweep();
+      expect(signales).toEqual([b.id]);
+      expect((await ligneDeFile(HANDOFF_KIND, cle))?.claimedBy).toBeNull();
+    });
+
+    for (const panne of [false, true])
+      test(`${panne ? "lecture impossible" : "accès retiré"} : ni activité ni liste des relais pour A, le fil se libère et B reçoit ses signaux`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        await confier(a);
+        const cleB = await confier(b);
+        const canaux = createChannelStore(
+          database,
+          profiles,
+          threadIdentity,
+          [],
+          async (id) => {
+            if (panne && id === a.id) throw new Error("lecture impossible");
+            return ecart(id);
+          },
+        );
+        const hub = createChannelEventHub();
+        const pourA: string[] = [];
+        const pourB: ChannelActivityEvent[] = [];
+        const fermerA = hub.register(a.id, (message) => pourA.push(message));
+        const fermerB = hub.register(b.id, (message) =>
+          pourB.push(JSON.parse(message)),
+        );
+        const ecoute = await startChannelActivityListener(
+          testDatabaseUrl(),
+          hub,
+        );
+        try {
+          if (!panne) await FACONS[0].ecarter(a.id);
+          // La fin du relais aller et le verrou au retour passent tous deux par signalBusy.
+          // Même si la notification est interdite, la file doit voir chaque prise et libération.
+          for (const {
+            conversation: { threadId },
+          } of [a, b]) {
+            for (const occupe of [true, false]) {
+              await canaux.signalBusy(threadId, occupe, "execution:retour");
+              const [etat] = await database
+                .select({ occupe: travailleEnBase })
+                .from(channelThreads)
+                .where(eq(channelThreads.threadId, threadId));
+              expect(etat?.occupe).toBe(occupe);
+            }
+            await canaux.signalWork(threadId);
+          }
+          // Les NOTIFY de B, sur la même écoute, suivent tous ceux de A.
+          const fin = Date.now() + 5000;
+          while (pourB.length < 3 && Date.now() < fin) await Bun.sleep(20);
+          expect(pourB.map((e) => e.busy)).toEqual([true, false, undefined]);
+          for (const e of pourB)
+            expect(e.work?.map((t) => t.key)).toEqual([cleB]);
+          expect(pourA).toEqual([]);
+        } finally {
+          fermerA();
+          fermerB();
+          await ecoute.stop();
+        }
+      });
+
+    test("lecture indisponible : ni tour ni avis, la remise reprend après vérification", async () => {
+      const a = await personne("a");
+      const cle = await confier(a);
+      let panne = true;
+      const { boucle, signes, remis, signales } = boucleRelais(
+        [a.id],
+        async (id) => {
+          if (panne) throw new Error("lecture impossible");
+          return ecart(id);
+        },
+      );
+      await boucle.sweep();
+      expect(signes).toEqual([]);
+      expect(remis).toEqual([]);
+      expect(signales).toEqual([]);
+      expect(await ligneDeFile(HANDOFF_KIND, cle)).toMatchObject({
+        attempts: 0,
+        claimedBy: null,
+        finishedAt: null,
+        lastError:
+          "The person's access could not be checked, so the handoff was postponed.",
+      });
+      expect(await ligneDeFile(HANDOFF_KIND, `notice:${cle}`)).toBeUndefined();
+      panne = false;
+      await enTete(HANDOFF_KIND, cle);
+      await boucle.sweep();
+      expect(remis).toEqual([a.id]);
+      expect(signales).toEqual([a.id]);
+    });
+  });
+
+  describe("les tours de groupe", () => {
+    let tours: string[] = [];
+    const creerGroupes = (pendantLeTour?: (id: string) => Promise<void>) =>
+      createGroupConversations({
+        store: createGroupStore(database, () => threadIdentity.mint()),
+        queue,
+        owner: `${prefixe}-groupes`,
+        // Comme `index.ts` : les collègues IA du groupe que la personne peut encore utiliser.
+        roster: async (ownerUserId, channelId) => {
+          const actor = await actorFor(ownerUserId);
+          const conversation = await channelStore.get(actor, channelId);
+          if (!conversation || conversation.agentIds.length < 2) return null;
+          const bots = [];
+          for (const agentId of conversation.agentIds) {
+            const profil = await profiles.get(actor, agentId);
+            if (profil) bots.push({ id: agentId, name: profil.name });
+          }
+          return bots;
+        },
+        runTurn: async (input) => {
+          tours.push(input.ownerUserId);
+          await pendantLeTour?.(input.ownerUserId);
+          return { replyText: "Voici ma part." };
+        },
+        caps: { maxDepth: 1, maxPerRun: 2 },
+        mayAddress: async () => true,
+        auditStore,
+        createChannel: async (ownerUserId, agentIds) =>
+          channelStore.create(await actorFor(ownerUserId), agentIds),
+        progressEveryMs: 0,
+        ecart,
+      });
+    const groupes = creerGroupes();
+
+    /** Un groupe de la personne avec deux de ses collègues IA, et son message en file. */
+    async function messageDe(qui: Personne) {
+      const second = await profiles.create(qui.owner, {
+        name: "Rédaction",
+        title: "Rédaction",
+        roleDescription: "Rédige.",
+        visibility: "private",
+      });
+      collegues.push(second.id);
+      const groupe = await groupes.create(qui.id, {
+        agentIds: [qui.botId, second.id],
+      });
+      const id = `${prefixe}-message-${randomUUID()}`;
+      await groupes.send(qui.id, groupe.id, { id, text: "Le point ?" });
+      await enTete(GROUP_TURN_KIND, id);
+      return id;
+    }
+
+    const reponsesDesCollegues = (message: string) =>
+      database
+        .select({
+          id: groupMessages.id,
+          status: groupMessages.status,
+          text: groupMessages.text,
+        })
+        .from(groupMessages)
+        .where(like(groupMessages.id, `${message}:%`));
+
+    for (const { facon, ecarter } of FACONS) {
+      const raison =
+        facon === "plus de rôle"
+          ? "The person this turn runs for has no role on this deployment any more, so no further Bot turn was started."
+          : "The access of the person this turn runs for was removed, so no further Bot turn was started.";
+      test(`essai à deux comptes, ${facon} : aucun collègue IA ne répond au message de A ; ceux de B répondent`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const messageA = await messageDe(a);
+        const messageB = await messageDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        await jusquAuBout(() => groupes.sweep(), GROUP_TURN_KIND, [
+          messageA,
+          messageB,
+        ]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+          b.id,
+        ]);
+        // Rien dans la conversation de A, que ses membres lisent ; la raison est sur la ligne.
+        expect(await reponsesDesCollegues(messageA)).toEqual([]);
+        expect(await reponsesDesCollegues(messageB)).toHaveLength(2);
+        expect(await ligneDeFile(GROUP_TURN_KIND, messageA)).toMatchObject({
+          attempts: 1,
+          lastError: raison,
+        });
+      });
+
+      test(`essai à deux comptes, ${facon} pendant le premier tour de groupe : sa réponse reste, le second ne part pas, les deux de B partent`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const messageA = await messageDe(a);
+        const messageB = await messageDe(b);
+        const enCours = creerGroupes(async (id) => {
+          if (id === a.id) await ecarter(a.id);
+        });
+
+        tours = [];
+        await jusquAuBout(() => enCours.sweep(), GROUP_TURN_KIND, [
+          messageA,
+          messageB,
+        ]);
+
+        expect(tours.filter((id) => id === a.id)).toHaveLength(1);
+        expect(tours.filter((id) => id === b.id)).toHaveLength(2);
+        expect(await reponsesDesCollegues(messageA)).toEqual([
+          {
+            id: `${messageA}:${a.botId}`,
+            status: "completed",
+            text: "Voici ma part.",
+          },
+        ]);
+        expect(await reponsesDesCollegues(messageB)).toHaveLength(2);
+        expect(await ligneDeFile(GROUP_TURN_KIND, messageA)).toMatchObject({
+          attempts: 1,
+          lastError: raison,
+        });
+      });
+    }
+
+    test("la vérification ne peut pas lire : aucun collègue IA ne répond, et le tour est rendu pour être relu", async () => {
+      const a = await personne("a");
+      const messageA = await messageDe(a);
+      const enPanne = createGroupConversations({
+        store: createGroupStore(database, () => threadIdentity.mint()),
+        queue,
+        owner: `${prefixe}-groupes`,
+        roster: async () => {
+          throw new Error(
+            "La liste n'est pas lue quand la vérification lâche.",
+          );
+        },
+        runTurn: async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        },
+        caps: { maxDepth: 1, maxPerRun: 2 },
+        mayAddress: async () => true,
+        auditStore,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+
+      await expect(enPanne.sweep()).rejects.toThrow("la base ne répond pas");
+
+      expect(await reponsesDesCollegues(messageA)).toEqual([]);
+      expect(await ligneDeFile(GROUP_TURN_KIND, messageA)).toMatchObject({
+        attempts: 1,
+        finishedAt: null,
+        claimedBy: null,
+        lastError: "la base ne répond pas",
+      });
+    });
+  });
+
+  describe("les sous-agents et les consultations", () => {
+    let tours: string[] = [];
+    class Silencieux extends AbstractAgent {
+      run() {
+        return EMPTY;
+      }
+    }
+    const sousAgents = createSubagents({
+      turn: {
+        // L'admission note pour qui le tour part.
+        admission: async (input) => {
+          tours.push(input.ownerUserId);
+          return input.signal ?? new AbortController().signal;
+        },
+        intelligence: {
+          getOrCreateThread: async () => undefined,
+          getThreadMessages: async () => ({ messages: [] }),
+          ɵacquireThreadLock: async () => undefined,
+          ɵrenewThreadLock: async () => undefined,
+          ɵcleanupThreadLock: async () => undefined,
+        } as never,
+        runner: {
+          run: (request: { agent: AbstractAgent }) =>
+            new Observable<BaseEvent>((subscriber) => {
+              request.agent.messages = [
+                ...request.agent.messages,
+                { id: randomUUID(), role: "assistant", content: "Trouvé." },
+              ] as Message[];
+              subscriber.complete();
+            }),
+          stop: async () => true,
+        } as never,
+      },
+      buildAgentFor: async () => new Silencieux(),
+      withdrawApprovals: async () => undefined,
+      ecart,
+    });
+
+    /** Le collègue IA de la personne lance un sous-agent, pendant un tour déjà admis. */
+    const lance = (qui: Personne) =>
+      sousAgents
+        .toolForRun({
+          actorId: qui.id,
+          botId: qui.botId,
+          threadId: qui.conversation.threadId,
+          initiator: PERSON_INITIATOR,
+        })
+        .execute({
+          task: "Lire les trois derniers comptes rendus.",
+          answer: "Les décisions prises.",
+        });
+
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : le sous-agent de A est refusé, sans tour ; celui de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        await ecarter(a.id);
+
+        tours = [];
+        const pourA = await lance(a);
+        const pourB = await lance(b);
+
+        expect(tours).toEqual([b.id]);
+        expect(pourA).toBe(
+          facon === "plus de rôle"
+            ? `${REFUSAL_MARKER} No subagent was started: the person you work for has no role on this deployment any more. Stop here.`
+            : `${REFUSAL_MARKER} No subagent was started: the access of the person you work for was removed. Stop here.`,
+        );
+        expect(JSON.parse(String(pourB))).toMatchObject({ answer: "Trouvé." });
+      });
+
+    test("la vérification ne peut pas lire : refusé, sans tour", async () => {
+      const a = await personne("a");
+      const enPanne = createSubagents({
+        turn: {
+          admission: async () => {
+            throw new Error("Aucun tour quand la vérification lâche.");
+          },
+          intelligence: {} as never,
+          runner: {} as never,
+        },
+        buildAgentFor: async () => new Silencieux(),
+        withdrawApprovals: async () => undefined,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      expect(
+        await enPanne
+          .toolForRun({
+            actorId: a.id,
+            botId: a.botId,
+            threadId: a.conversation.threadId,
+            initiator: PERSON_INITIATOR,
+          })
+          .execute({ task: "Lire.", answer: "Un résumé." }),
+      ).toBe(
+        `${REFUSAL_MARKER} No subagent was started: the access of the person you work for could not be checked. Stop here.`,
+      );
+    });
   });
 });
 
@@ -2655,15 +4109,20 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       if (url.pathname === `/api/docs/${document}`)
         return Response.json({
           id: document,
-          workspace: { org: { id: numero } },
+          access: "editors",
+          workspace: { id: numero + 100, org: { id: numero } },
         });
       if (url.pathname === `/api/docs/${document}/tables`)
         return Response.json({
           tables: [
             {
               id: "Tableau",
+              fields: { tableRef: 1 },
               columns: [
-                { id: "Libelle", fields: { type: "Text", isFormula: false } },
+                {
+                  id: "Libelle",
+                  fields: { colRef: 2, type: "Text", isFormula: false },
+                },
               ],
             },
           ],
@@ -2841,6 +4300,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       store: createGroupStore(database, () => fils.mint(), annuaire.declared),
       queue: file,
       owner: `groupe-grist-${suite}`,
+      ecart: async () => null,
       auditStore: optionsGrist.auditStore,
       caps: { maxDepth: 1, maxPerRun: 2 },
       mayAddress: async () => false,
@@ -3090,11 +4550,17 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     });
     const preuve = derniereLecture.gristOrganizations;
     expect(preuve?.length).toBe(1);
+    // #1129 : la personne garde accès à l'organisation commune après mutation.
+    // Cet accès ne suffit pas pour rendre un reçu portant aussi sur les finances.
+    const deuxOrganisations = await magasin.gristOrganizationsOf(financesA);
+    expect(deuxOrganisations).toHaveLength(2);
     try {
-      for (const { dejaExecute, retrait } of [
+      for (const { dejaExecute, retrait, partage } of [
         { dejaExecute: false, retrait: true },
         { dejaExecute: true, retrait: true },
         { dejaExecute: true, retrait: false },
+        { dejaExecute: true, retrait: true, partage: true },
+        { dejaExecute: true, retrait: false, partage: true },
       ]) {
         await affecter(financesA, [finances.service]);
         let cartes = 0;
@@ -3111,7 +4577,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
                     replay: {
                       text: "Écriture terminée.",
                       isError: false,
-                      gristOrganizations: preuve,
+                      gristOrganizations: partage ? deuxOrganisations : preuve,
                     },
                   }
                 : {}),
@@ -3119,18 +4585,23 @@ describe("#626 : les organisations Grist du service de la personne", () => {
             };
           },
         });
+        const args = {
+          docId: finances.document,
+          tableId: "Tableau",
+          columns: ["Libelle"],
+          rows: [["Essai"]],
+        };
         const reprise = avecGristFictif(() =>
-          avecCarte.callTool({
-            ref: `grist/${outil}`,
-            args: {
-              docId: finances.document,
-              tableId: "Tableau",
-              columns: ["Libelle"],
-              rows: [["Essai"]],
-            },
-            botId: collegue,
-            actorId: financesA,
-          }),
+          withApprovalContext(
+            inConversation(`mcp__grist__${outil}`, args),
+            () =>
+              avecCarte.callTool({
+                ref: `grist/${outil}`,
+                args,
+                botId: collegue,
+                actorId: financesA,
+              }),
+          ),
         );
         if (retrait)
           await expect(reprise).rejects.toThrow(
@@ -3182,10 +4653,16 @@ describe("#626 : les organisations Grist du service de la personne", () => {
     const chemin = `/api/docs/${finances.document}/tables/Tableau/records`;
     /** Entre la porte et la reprise : le changement de service que la carte a pu voir passer. */
     let apresLaPorte: (() => Promise<unknown>) | undefined;
+    const validationsGrist = createApprovalService(
+      createApprovalStore(database, { servicesEnabled: true }),
+      undefined,
+      undefined,
+      { gristOrganizationsOf: magasin.gristOrganizationsOf },
+    );
     const avecCartes = createPluginStore({
       ...optionsGrist,
       approvalGate: async (candidat) => {
-        const permis = await approvalService.gate(candidat);
+        const permis = await validationsGrist.gate(candidat);
         await apresLaPorte?.();
         return permis;
       },
@@ -3256,7 +4733,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         )
         .sort();
     ecritures.length = 0;
-    const regle = await approvalService.createRule(financesA, {
+    const regle = await validationsGrist.createRule(financesA, {
       botId: collegue,
       toolRef: ref,
       effect: "write",
@@ -3271,14 +4748,14 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         const { demande, attente } = await carte(continuation);
         expect(attente.handoff).toBe(true);
         expect(demande.action.policy?.behaviour).toBe("hand_off");
-        await approvalService.decide(financesA, demande.id, "handled");
+        await validationsGrist.decide(financesA, demande.id, "handled");
         // Au premier retour de la carte : la conversation lit la phrase de la reprise, sans enveloppe.
         expect(await tour(continuation, quitteLesFinances)).toBe(
           HANDLED_BY_PERSON,
         );
         // La reprise de la carte donne la même phrase à la conversation, sans rien exécuter.
         const suites: unknown[] = [];
-        await approvalService.resume(financesA, demande.id, {
+        await validationsGrist.resume(financesA, demande.id, {
           validate: async () => {
             throw new Error("une reprise par la personne n'est pas revalidée");
           },
@@ -3315,13 +4792,13 @@ describe("#626 : les organisations Grist du service de la personne", () => {
       expect(await registre()).toEqual([]);
 
       // 2. Une écriture validée : elle part une fois, et n'est rendue qu'aux organisations de A.
-      await approvalService.revoke(financesA, regle.id);
+      await validationsGrist.revoke(financesA, regle.id);
       regleEnPlace = false;
       const continuation = inConversation(`mcp__grist__${outil}`, args);
       const { demande, attente } = await carte(continuation);
       expect(attente.handoff).toBeUndefined();
       expect(ecritures).toEqual([]);
-      await approvalService.decide(financesA, demande.id, "allow_once");
+      await validationsGrist.decide(financesA, demande.id, "allow_once");
       const resultat = await tour(continuation);
       expect(resultat).toContain(
         `Added 1 record to table Tableau of document ${finances.document}: id 2.`,
@@ -3342,7 +4819,7 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         "mcp.call_succeeded",
       ]);
     } finally {
-      if (regleEnPlace) await approvalService.revoke(financesA, regle.id);
+      if (regleEnPlace) await validationsGrist.revoke(financesA, regle.id);
       await database
         .delete(workItems)
         .where(
@@ -3400,18 +4877,21 @@ describe("#626 : les organisations Grist du service de la personne", () => {
         return { replay: "Écriture terminée.", complete: async () => {} };
       },
     });
+    const args = {
+      docId: finances.document,
+      tableId: "Tableau",
+      columns: ["Libelle"],
+      rows: [["Essai"]],
+    };
     const relecture = avecGristFictif(() =>
-      avecCarte.callTool({
-        ref,
-        args: {
-          docId: finances.document,
-          tableId: "Tableau",
-          columns: ["Libelle"],
-          rows: [["Essai"]],
-        },
-        botId: collegue,
-        actorId: financesA,
-      }),
+      withApprovalContext(inConversation(`mcp__grist__${outil}`, args), () =>
+        avecCarte.callTool({
+          ref,
+          args,
+          botId: collegue,
+          actorId: financesA,
+        }),
+      ),
     );
     await expect(relecture).rejects.toThrow(
       "Les organisations Grist de ce résultat ne sont plus autorisées.",
@@ -3439,7 +4919,7 @@ const { PersonalMemoryMiddleware, memoryTools } = await import(
 const { createMemoryRuntime } = await import("../src/memory/runtime");
 const { createMemoryRoutes } = await import("../src/memory/routes");
 const { withSourceThread } = await import("../src/agents/source-thread");
-const { AbstractAgent, EventType } = await import("@ag-ui/client");
+const { EventType } = await import("@ag-ui/client");
 const { lastValueFrom, of, toArray } = await import("rxjs");
 type EntreeDuModele = import("@ag-ui/client").RunAgentInput;
 

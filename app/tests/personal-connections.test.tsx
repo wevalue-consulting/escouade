@@ -61,6 +61,14 @@ function entry(
 const CATALOGUE = [
   entry("notion", "Notion", "user-oauth", true),
   entry("google-drive", "Google Drive", "user-oauth", false),
+  {
+    ...entry("lasuite-docs", "Docs", "user-oauth", false),
+    docsOrigin: "https://docs.ministere.test",
+  },
+  {
+    ...entry("lasuite-drive", "Fichiers", "user-oauth", false),
+    driveOrigin: "https://fichiers.ministere.test",
+  },
   entry("exa", "Exa Search", "none", true),
   entry(
     "exa-authenticated",
@@ -240,7 +248,7 @@ describe("Connections in the personal edition", () => {
     expect(view.queryByTestId("account-google-drive")).toBeNull();
     expect(view.queryByTestId("account-exa-authenticated")).toBeNull();
     await user.click(
-      view.getByRole("button", { name: "Show 2 apps that need setup" }),
+      view.getByRole("button", { name: "Show 4 apps that need setup" }),
     );
     expect(tile(view, "google-drive")).toBeTruthy();
     expect(
@@ -344,6 +352,45 @@ describe("an app under Connections in the personal edition", () => {
     expect(view.getByText("Your account")).toBeTruthy();
   });
 });
+
+test("avant de connecter Docs, le lien ouvre l'instance sans actionner la tuile", () =>
+  dansLaLangue("fr", async () => {
+    servers = [server("lasuite-docs")];
+    const { view } = draw("team");
+    const link = await view.findByRole("link", { name: /Ouvrir Docs/ });
+    expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    expect(view.getByText(/Si vous n'avez jamais utilisé Docs/)).toBeTruthy();
+    const account = tile(view, "lasuite-docs");
+    expect(account.contains(link)).toBe(false);
+    expect(account.getAttribute("href")).toBe("/connections/lasuite-docs");
+    expect(writes).toEqual([]);
+  }));
+
+// #1415 : Fichiers, comme Docs, ne connaît une personne qu'après sa première visite.
+test("avant de connecter Fichiers, le lien ouvre son instance sans actionner la tuile", () =>
+  dansLaLangue("fr", async () => {
+    servers = [server("lasuite-docs"), server("lasuite-drive")];
+    const { view } = draw("team");
+    const link = await view.findByRole("link", { name: /Ouvrir Fichiers/ });
+    expect(link.getAttribute("href")).toBe("https://fichiers.ministere.test");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    expect(
+      view.getByText(/Si vous n'avez jamais utilisé Fichiers/).textContent,
+    ).toContain("ouvrez-le avec votre compte de travail");
+    const account = tile(view, "lasuite-drive");
+    expect(account.contains(link)).toBe(false);
+    expect(account.getAttribute("href")).toBe("/connections/lasuite-drive");
+    // Chaque lien mène à sa propre instance, sous son propre nom.
+    expect(
+      view.getByRole("link", { name: /Ouvrir Docs/ }).getAttribute("href"),
+    ).toBe("https://docs.ministere.test");
+    expect(view.getAllByRole("link", { name: /Ouvrir Fichiers/ })).toHaveLength(
+      1,
+    );
+    expect(writes).toEqual([]);
+  }));
 
 test("the team edition's Connections still lists only what an admin turned on, as your accounts", async () => {
   const { view } = draw("team");

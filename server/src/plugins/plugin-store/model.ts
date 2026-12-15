@@ -1,9 +1,11 @@
-import type { SourceGroupReader } from "../group-source";
-import type { SourceServiceScope } from "./source-scopes";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import type { PersonMessageCode } from "@openbot/shared/person-messages";
 import { and, eq, sql } from "drizzle-orm";
-import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
+import {
+  type ApprovalCandidate,
+  type ApprovalGate,
+  ApprovalRefusedError,
+} from "../../approvals/types";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -27,6 +29,7 @@ import type {
   CheckPrivateShare,
   PrivateShareSentPhrase,
 } from "../../proactive/private-share";
+import type { TeamBots } from "../../team-bots/team-bots";
 import {
   BROKERED_PROFILE,
   type BrokerProvider,
@@ -44,11 +47,13 @@ import type {
   PrepareComputerFile,
   SaveFileToComputer,
 } from "../fichier-ordinateur";
+import type { SourceGroupReader } from "../group-source";
 import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
 import type { TransportKind } from "../transport";
+import type { SourceServiceScope } from "./source-scopes";
 
 /**
  * The plugin store's model: its record types, errors, how a tool schema is stored, the token
@@ -515,9 +520,21 @@ export class PluginRefusedError extends Error {
   constructor(
     message: string,
     readonly rule: string | null,
+    /** #1044 : seul le magasin connaît ce motif. Jamais déduit d'un texte du fournisseur. */
+    readonly refusOAuth?: "absente" | "revoquee",
   ) {
     super(message);
     this.name = "PluginRefusedError";
+  }
+}
+
+/** #1095 et #1191 : ajout ou modification bloqués avant envoi, comparaison atomique ou refus du PUT. */
+export class GristWriteRefusal extends PluginRefusedError {
+  constructor(
+    message: string,
+    readonly outcome: "conflict" | "unmatched" | "blocked",
+  ) {
+    super(message, null);
   }
 }
 
@@ -1146,6 +1163,11 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
   searxng: false,
   messagerie: false,
   "albert-collections": false,
+  // Escouade (#1051) : l'agenda dit un statut ou une cause écrite ici, jamais le corps du serveur.
+  caldav: false,
+  // Escouade (#874) : les données ouvertes disent une cause écrite ici ; le corps d'une erreur de
+  // data.gouv.fr n'est jamais recopié (il nomme parfois une table interne).
+  "donnees-ouvertes": false,
 };
 
 /**
@@ -1561,11 +1583,17 @@ export type AccessToken = {
 };
 
 export type PluginStoreOptions = {
+  /** #1196. Installé par le serveur pour les outils d'un tour déjà admis. */
+  actorAccess?: (actorId: string) => Promise<boolean>;
+  /** #1327. Une relecture ne dépense jamais le consentement ponctuel du tour. */
+  unaskedOwnAccount?: TeamBots["unaskedOwnAccount"];
   sourceServicesOf?: (actorId: string) => Promise<string[]>;
   sourceGroupOfThread?: SourceGroupReader;
   declaredSourceServices?: readonly string[];
   prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
+  mayReuseRead?: (candidate: ApprovalCandidate) => Promise<boolean>;
+  mayReadForApproval?: (candidate: ApprovalCandidate) => Promise<boolean>;
   /**
    * The owner's permission before a connector call sends content to other people.
    * See plugins/share-target.ts and proactive/private-share.ts. Absent asks nothing.
@@ -1603,6 +1631,7 @@ export type PluginStoreOptions = {
     connection: {
       sourceService?: SourceServiceScope;
       gristServices?: readonly string[];
+      reloadGristServices?: () => Promise<readonly string[]>;
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
@@ -1626,6 +1655,8 @@ export type PluginStoreOptions = {
     isError: boolean;
     accountGone?: true;
     actionNotAllowed?: true;
+    calendarAccessDenied?: true;
+    calendarTimedOut?: true;
     /** Les identifiants touchés, gardés par l'audit ; voir `McpCallResult.identifiers`. */
     identifiers?: Readonly<Record<string, string | readonly string[]>>;
     /** La note du connecteur, hors de l'enveloppe ; voir `McpCallResult.note`. */

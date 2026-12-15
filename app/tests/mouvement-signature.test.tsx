@@ -644,6 +644,7 @@ describe("qui prend quelle entrée", () => {
         >
           <CopilotKitProvider>
             <ChatTranscript
+              threadId="thread-1"
               messages={[
                 user("u1", "Invite Sam and Kim to the spec review."),
                 {
@@ -721,7 +722,7 @@ describe("qui prend quelle entrée", () => {
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
           }
         >
-          <InlineApproval fallback={null} toolCallId="call-1" />
+          <InlineApproval fallback={null} approvalId="r1" />
         </QueryClientProvider>,
       );
       return await view.findByRole("region", {

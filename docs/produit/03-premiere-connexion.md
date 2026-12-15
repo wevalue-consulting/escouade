@@ -11,8 +11,9 @@ les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
 de vérification d'accessibilité.
 
 Spec 16 (7 décembre 2026, décision de Yacine confirmée par Félix le même jour) : l'accueil ne met plus de chef
-d'équipe en tête. Il suit l'ordre du paquet, et le paquet par défaut place « Chef d'équipe » en
-premier. Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+d'équipe en tête. Il suit l'ordre du paquet. Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+Depuis la décision D12 (14 décembre 2026, #1346), le paquet par défaut place l'Assistant général en
+premier et ne livre plus « Chef d'équipe ».
 
 Étape : v1. Lot : hors lot.
 
@@ -118,11 +119,15 @@ Non-objectifs :
 
 ### 2. Vos collègues IA
 
-- Une étape qui présente les collègues IA de l'administration, avec leur avatar et leur rôle en une
-  ligne, le chef d'équipe en premier (spec 01). Sans paquet, elle présente les collègues intégrés.
-- Son bouton ouvre une nouvelle conversation avec le chef d'équipe, ou, sans chef d'équipe, avec le
-  premier collègue du paquet. Avec Bienvenue et Nom, cela fait trois clics au plus ; deux quand le nom
-  est connu.
+- Afficher jusqu'à quatre collègues visibles avec leur avatar et leur rôle. Conserver le premier
+  collègue du paquet comme choix par défaut ou, sans paquet, le premier collègue intégré.
+  La personne peut choisir un autre collègue et afficher la liste complète.
+- Garder le choix de la personne, la cible du service et l'Assistant général s'il est disponible.
+  Dans l'édition équipe, réserver ensuite une place à un collègue déjà installé depuis le
+  catalogue, en privilégiant une première tâche disponible. Éviter les homonymes dans la
+  sélection courte. Ils restent accessibles avec des libellés distincts dans la liste complète.
+- « Écrire à… » ouvre le sujet en cours du collègue choisi ou un nouveau sujet, sans envoi.
+  Avec le choix par défaut, trois clics au plus suffisent depuis Bienvenue, deux si le nom est connu.
 
 ### 3. Première tâche guidée
 
@@ -145,17 +150,20 @@ Non-objectifs :
   relue est écartée, le serveur démarre, et le journal du serveur le dit : « Proposition “Lister les
   subventions” écartée : elle demande grist/add_records, qui n'est pas une lecture relue. » Un test
   charge le paquet livré et échoue si une proposition est écartée.
-- **Pour chaque personne**, le serveur ne retient qu'une proposition dont chaque outil est accordé au
-  collègue et utilisable par elle : l'application est active, et connectée par la personne si elle
-  demande son propre compte. Le serveur calcule la liste ; le navigateur ne filtre rien.
-- **Les trois montrées** : la première proposition retenue de chaque collègue, le chef d'équipe en
-  premier puis dans l'ordre du paquet, puis les deuxièmes, jusqu'à trois. Sans aucune proposition
-  retenue, trois tâches générales sans application (question ouverte 1), adressées au collègue de la
-  conversation de départ.
-- **Destination.** Chaque proposition montre l'avatar et le nom du collègue qui la porte. La choisir
-  envoie son message à ce collègue, dans une conversation avec lui seul. Si c'est un autre collègue que
-  celui de la conversation ouverte, la nouvelle conversation passe à lui avant l'envoi. Le message va
-  au spécialiste lui-même, pas au chef d'équipe : une première tâche ne dépend pas d'une délégation.
+- **Pour chaque personne**, le serveur vérifie que chaque lecture est accordée au collègue qui
+  l'exécute. L'application doit être ouverte pour le service et connectée par la personne si
+  elle demande son propre compte. Les propositions d'une équipe installée suivent la
+  [règle du lecteur unique](02-catalogue.md#les-collègues-installés-à-laccueil).
+- **Les trois montrées.** Prendre la première proposition retenue de chaque collègue, puis les
+  deuxièmes et les troisièmes, jusqu'à trois en tout. À chaque rang, commencer par le destinataire
+  par défaut, puis les installations les plus récentes dans l'ordre des membres de leur fiche,
+  puis les autres collègues du paquet dans leur ordre. En cas de doublon avec une installation
+  (même nom de collègue et même titre), garder la première occurrence. Chaque collègue conserve
+  ses propres propositions dans son sujet. Sans proposition retenue, afficher trois tâches
+  générales sans application.
+- **Destination.** Chaque proposition montre l'avatar et le nom du collègue qui la porte.
+  La choisir envoie son message à ce collègue dans une conversation avec lui seul, même si
+  la proposition demande la lecture d'un autre membre de son équipe.
 - **La conversation de départ.** La première conversation avec un seul collègue qui porte une
   proposition retenue devient la conversation de départ, retenue par `starterTourChannelId` comme
   aujourd'hui. Le test de `shared/starter-tour.ts` s'étend à ces collègues ; les deux collègues
@@ -255,8 +263,8 @@ Contraintes :
   invalide, le serveur refuse de démarrer avec le message du point 1 ; une personne qui a déjà sa
   ligne garde sa valeur quand la variable change, test à l'appui pour chaque cas.
 - `.env.souverain.example` porte `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true`.
-- L'étape « Vos collègues IA » présente les collègues installés, le chef d'équipe en premier, test à
-  l'appui.
+- L'étape « Vos collègues IA » respecte la cible du service et le choix de la personne, y compris
+  après réduction de la liste et en présence d'un collègue installé homonyme, test à l'appui.
 - Un paquet dont une proposition exige un outil hors des lectures relues charge sans elle, et le
   journal le dit ; le paquet livré charge sans proposition écartée, test à l'appui.
 - La conversation de départ montre au plus trois propositions, dans l'ordre du point 3, chacune avec

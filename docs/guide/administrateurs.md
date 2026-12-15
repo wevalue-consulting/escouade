@@ -27,6 +27,14 @@ attend 7 jours qu'elle se reconnecte, puis s'efface. La stratégie d'entreprise
 `AllowedIntelligenceUrls` de l'extension, qui listait les passerelles permises, n'existe plus :
 elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBotUrl` reste.
 
+**Si la machine disparaît, que retrouverez-vous ?** Demandez à l'exploitant la date de la
+dernière [sauvegarde restaurée sur une autre machine](../deployment.md#sauvegarder-et-restaurer-la-base).
+Convenez d'un délai acceptable de reprise et de la quantité de travail que vous pouvez perdre.
+Préparez un fil d'essai et une valeur fictive du coffre pour le contrôle. Après restauration,
+vérifiez les droits et rapprochez les opérations en attente des courriels et documents déjà
+créés avant d'autoriser une reprise. La sauvegarde de la base ne remet pas les applications
+connectées dans leur état antérieur.
+
 **Un seul serveur par base.** Le verrou des conversations est local au processus du serveur : un
 seul serveur peut tourner sur une base. Le serveur le fait respecter. Au démarrage, il prend un
 verrou d'instance dans PostgreSQL ; si un autre serveur tourne déjà sur la même base, il refuse de
@@ -197,10 +205,34 @@ projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont de
 non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
-s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Dr Éclosion,
-Courrier, Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français.
-Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet,
-copiez ce dossier.
+s'appelle Escouade et livre, dans cet ordre, les collègues IA d'administration que présente le site :
+Assistant général, Dr Éclosion, Courrier, Subventions, Veille, Accueil et Documentation, dont les
+consignes imposent le français. Contrôle interne et le collègue choisi à l'installation s'y ajoutent
+quand leur adresse est écrite. Chaque collègue IA y choisit sa tête (`avatar_seed: tete-01` à
+`tete-24`), et aucune ne se répète (#1373) : Documentation a `tete-05`, Contrôle interne `tete-07`
+et le collègue choisi à l'installation `tete-08`. Une autre graine que `tete-NN` donne une tête par
+hachage, qui peut être celle d'un autre collègue : dans votre paquet, nommez la tête de chacun. Pour
+votre propre paquet, copiez ce dossier.
+
+**L'Assistant général en tête, plus de Chef d'équipe (#1346, décision D12).** L'accueil ouvre le
+premier collègue du paquet : c'est l'Assistant général. Il fait le travail courant et consulte
+lui-même les spécialistes ([Une équipe de collègues IA](#une-équipe-de-collègues-ia)). **Accueil**
+(« Nouveaux arrivants », tête `tete-04`, celle de la maquette du site) prépare l'arrivée d'un nouvel
+agent : il rassemble les documents d'accueil avec la compétence `find-a-document`, puis rédige le
+livret dans Docs. La création du livret, comme tout envoi, partage ou invitation, passe par la carte
+de validation. Chef d'équipe n'est plus livré : un paquet peut toujours déclarer un collègue qui
+consulte les autres ([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)).
+
+**Un collègue qui sort du paquet.** Au redéploiement, un collègue que le paquet ne déclare plus,
+comme Chef d'équipe sur une instance qui l'avait, n'est ni supprimé ni caché. Il garde son nom, sa
+tête, ses consignes telles qu'au dernier démarrage, sa place dans la liste des collègues IA et ses
+sujets, que chacun relit comme avant. L'accueil ne le propose plus : il ne montre que les collègues du
+paquet et ceux installés depuis le catalogue. Le paquet lui reprend les droits qu'il lui donnait (ses
+droits `bot`, ses compétences) : Chef d'équipe ne peut donc plus consulter personne. Pour le garder
+en service, un administrateur lui rend les collègues qu'il peut solliciter, dans la section
+**Collègues IA qu'il peut solliciter** de sa page. Il reste un collègue du paquet : sa page ne le
+modifie ni ne le supprime. Seul un collègue distant laissé sans adresse est mis de côté au
+démarrage, ses sujets restant lisibles.
 
 **Dr Éclosion crée les collègues IA (#851).** C'est lui, et lui seul, qui porte les compétences
 `bot-creator` et `skill-creator` : elles font offrir à son tour les outils qui créent un collègue IA
@@ -213,8 +245,8 @@ l'écran ; le bouton de création de **Collègues IA** ne change pas. Sa tête,
 paquet peut la donner, une personne ne peut pas la choisir. Le serveur ignore cette graine dans une
 création ou une modification, et la copie d'un collègue qui la porte prend sa propre tête.
 
-**Ce que chaque collègue ne fait pas (#852).** Les consignes de Chef d'équipe, de l'Assistant
-général, de Courrier, Subventions, Veille, Documentation et Contrôle interne finissent par un
+**Ce que chaque collègue ne fait pas (#852).** Les consignes de l'Assistant général, de Courrier,
+Subventions, Veille, Accueil, Documentation et Contrôle interne finissent par un
 paragraphe « Ce que tu ne fais pas : ». Ce sont des consignes pour le modèle : rien ne les affiche.
 Une demande hors de son travail, le collègue le dit en une phrase et renvoie vers le collègue qui
 convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courrier :
@@ -231,15 +263,17 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   large reviendrait d'où il part : une invitation à rédiger n'est pas une réponse à un courrier, et
   Courrier la renverrait à l'Assistant général.
 - **Les propositions de première tâche restent dans le travail de leur collègue.** « Retrouver un
-  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Découvrir
-  l'équipe » dans celui de Chef d'équipe (« présenter l'équipe »), « Synthétiser un texte publié »
-  dans celui de Veille (« leur synthèse »).
-- **Chef d'équipe consulte au lieu de renvoyer.** Seul collègue du paquet à avoir des droits `bot`,
-  il consulte Courrier, Subventions, Veille et Documentation, et ne renvoie que vers Dr Éclosion et
-  l'Assistant général.
-- **L'Assistant général reste le collègue des demandes générales.** Il ne renvoie que ce qui revient
-  clairement à un spécialiste (Courrier, Subventions, Veille, ou Chef d'équipe pour répartir une
-  demande entre les spécialistes), ou la création d'un collègue IA, à Dr Éclosion.
+  dossier dans Docs » est dans celui de Courrier (« retrouver où en est un dossier »), « Rassembler
+  les documents d'accueil » dans celui d'Accueil (« préparer l'arrivée d'un nouvel agent »),
+  « Synthétiser un texte publié » dans celui de Veille (« leur synthèse »), « Trouver un chiffre
+  public » aussi (« les chiffres publics »), « Trouver une donnée publique » dans celui de
+  Documentation (« les données ouvertes de l'État »).
+- **L'Assistant général consulte au lieu de renvoyer (#1346).** Seul collègue du paquet à avoir des
+  droits `bot`, il consulte Courrier, Subventions, Veille, Accueil et Documentation, garde le reste,
+  et ne renvoie que vers Dr Éclosion la création d'un collègue IA ou d'une compétence.
+- **Accueil.** Subventions, Veille et Contrôle interne renvoient vers lui « pour préparer l'arrivée
+  d'un nouvel agent ». Faute de place, Courrier et Documentation ne le nomment pas : ils renvoient
+  le reste à l'Assistant général, qui le consulte.
 - **1 000 caractères au plus.** Les consignes d'un collègue livré tiennent dans la limite du
   formulaire d'un collègue IA, avec leur section. Pour faire la place, les consignes de l'Assistant
   général et de Documentation ne répètent plus les règles qu'Escouade donne déjà à chaque collègue
@@ -263,6 +297,34 @@ convient, par son nom, sans faire le travail à moitié. Par exemple, pour Courr
   commencer le travail », qu'aucune consigne ne nomme un collègue distant, et qu'aucune ligne de
   consignes n'est écrite en capitales.
 
+**Les données ouvertes de l'État dans le paquet (#875).** Veille et Documentation lisent les chiffres
+et les jeux publics de l'application « Données ouvertes » ([Ouvrir les données ouvertes de
+l'État](#ouvrir-les-données-ouvertes-de-létat)) :
+
+- **Leurs consignes.** Veille ne donne de mémoire ni un texte ni un chiffre public, qu'elle lit dans
+  les données ouvertes ; son travail dit « les chiffres publics ». Documentation répond d'après les
+  documents de l'administration « et les données ouvertes de l'État ». Pour tenir dans les
+  1 000 caractères, leurs consignes ont été resserrées, sans changer leur sens.
+- **La compétence `cite-open-data`** (« Citer une donnée publique »), accordée aux deux : chercher le
+  chiffre avec les outils de l'application avant de répondre, jamais de mémoire ; chercher des
+  catégories, jamais une personne, une adresse ou un dossier, car les mots de la recherche sortent
+  du déploiement ; recopier la ligne « Source : » de l'outil et son lien tel quel, ce qui donne la
+  mention « Lu à la source » ; dire la date d'une donnée de plus d'un an ; dire un résultat partiel.
+  Ses consignes sont en français. Comme toute compétence, elles ne partent au modèle que quand la
+  personne la choisit avec `/` : les consignes permanentes des deux collègues ne portent que
+  l'essentiel (chercher un chiffre public plutôt que le donner de mémoire), faute de place sous les
+  1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie que les deux la tiennent,
+  que chacun de ses outils est une lecture relue de l'application, et que ses consignes gardent les
+  règles de la spec 29 (§4).
+- **Leurs propositions de première tâche.** « Trouver un chiffre public » pour Veille, « Trouver une
+  donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
+  (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
+  `server/tests/accueil-propositions.test.ts` le vérifie.
+- **Le paquet n'accorde aucun outil.** La spec 29 proposait qu'une source publique sans clé, en
+  lecture seule, soit accordée par le paquet ; sa question 3 a tranché : pas d'exception (confirmé par
+  Félix le 15 décembre 2026). Vous accordez les outils de l'application à Veille et à Documentation
+  sur leur page, comme pour Grist.
+
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
 le datacenter du ministère : voir [Déploiement](../deployment.md).
@@ -272,9 +334,9 @@ le datacenter du ministère : voir [Déploiement](../deployment.md).
 Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solliciter :
 
 ```yaml
-- id: chef-equipe
+- id: general-assistant
   type: built-in
-  can_ask: [courrier, subventions, veille, knowledge]
+  can_ask: [courrier, subventions, veille, accueil, knowledge]
 ```
 
 - `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
@@ -289,12 +351,13 @@ Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solli
   (`{"type":"package-field-ignored","field":"team_lead","agent":"chef-equipe",…}`). Retirez-la de
   votre paquet.
 
-Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
-solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
-c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni
-Dr Éclosion, ni les collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a
-ni application ni compétence. Ce qu'il fait des collègues qu'il peut solliciter :
-[Une équipe de collègues IA](#une-équipe-de-collègues-ia).
+Le paquet par défaut donne ces droits à l'Assistant général, en premier, qui peut solliciter
+Courrier, Subventions, Veille, Accueil et Documentation (#1346). C'est le seul collègue du paquet
+par défaut qui a des droits `bot`. Ni Dr Éclosion ni les collègues distants (`risk-analyst`,
+`picked-harness`) n'en font partie. Le paquet ne livre plus `chef-equipe` : sur une instance qui
+l'avait, voir « Un collègue qui sort du paquet » dans
+[Installer pour un essai](#installer-pour-un-essai). Ce que l'Assistant général fait
+des collègues qu'il peut solliciter : [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
 l'écran ajoute :
@@ -324,14 +387,52 @@ trois propositions, montrées dans la première conversation d'une personne :
   quand même, et le journal le dit, par exemple : « Proposition “Lister les subventions” écartée :
   elle demande grist/add_records, qui n'est pas une lecture relue. » (ligne JSON de type
   `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
-- **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
-  collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
-  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue,
-  dans l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
-  générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
+- **Pour chaque personne**, chaque lecture doit être accordée au collègue qui l'effectue et
+  disponible dans son service. La personne doit avoir connecté son compte si nécessaire.
+  L'accueil présente jusqu'à trois tâches, d'abord la première de chacun, puis les suivantes.
+  Le destinataire par défaut vient en premier, suivi des installations du catalogue les plus
+  récentes, puis du reste du paquet. À défaut, trois tâches sans application sont proposées.
 
-Le paquet par défaut en livre quatre : Chef d'équipe (présenter l'équipe), Courrier (Docs),
-Subventions (Grist) et Veille (un texte collé).
+Le paquet par défaut en livre onze : l'Assistant général (trois : le compte rendu d'une réunion,
+sans application, le tri de la messagerie et un créneau dans l'agenda, #1347), Dr Éclosion (deux,
+sans application), Courrier (Docs), Subventions (Grist), Veille (deux : un texte joint ou collé, et
+un chiffre public lu dans les données ouvertes, #875), Accueil (Docs) et Documentation (une donnée
+publique, #875).
+
+**Les méthodes qu'un collègue lit lui-même** (#1347, décision D12). Les consignes d'une compétence
+ne parviennent au modèle que si la personne la choisit par `/`. Un collègue intégré que le paquet
+déclare avec `load_skills: true` lit lui-même celles de ses compétences quand une demande s'y
+rapporte :
+
+```yaml
+- id: general-assistant
+  type: built-in
+  skills: [compte-rendu-reunion, preparer-reunion, trier-messagerie, proposer-creneau, relancer]
+  load_skills: true
+```
+
+- Son prompt porte une ligne par compétence (son nom, son titre, son résumé) et une règle : lire la
+  méthode avec l'outil `load_skill` avant de répondre, puis la suivre, sauf si la demande donne déjà
+  la sienne. Les consignes elles-mêmes restent dans la compétence : elles ne comptent pas dans les
+  1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
+- `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
+  lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
+  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Il n'ouvre aucune
+  application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
+  validations.
+- La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
+  rendu**, qui a sa propre méthode), ni quand le collègue est consulté par un autre, ni aux
+  compétences apprises d'une personne, qui restent choisies par `/`.
+- `load_skills` n'accepte que `true` ou `false`, et seulement sur un collègue intégré : autre chose
+  fait refuser le paquet au démarrage. Absente, rien ne change.
+
+Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
+courant. Elles ne déclarent aucun outil (`tools: []`) : une compétence qui en déclare fait entrer son
+collègue dans la sélection des outils au-delà de 12 outils accordés, et la méthode choisie retirerait
+de son tour les lectures qu'elle ne nomme pas. Ce qu'il peut appeler reste ses droits, et ce qui
+envoie, partage ou invite passe toujours par la carte de validation :
+`server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
+travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
 
 Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
 compétence.
@@ -506,6 +607,51 @@ Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function
 le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil ;
 voir [Régler la dictée](#régler-la-dictée)).
 
+**Délai de réponse du modèle intégré** (#1044). Sur une demande envoyée depuis le navigateur,
+Escouade arrête le tour si le modèle reste muet pendant 60 secondes, avant d'ouvrir son flux
+ou entre deux fragments. Une réponse peut donc durer plusieurs minutes si elle avance.
+Le temps passé en file, dans un outil ou à attendre une validation ne compte pas.
+Le message d'arrêt reste dans le sujet. Aucune action n'est relancée automatiquement.
+
+Pour adapter cette durée au modèle, réglez `MODEL_STALL_TIMEOUT_MS` dans le `.env` du
+serveur puis redémarrez-le. La valeur est un nombre entier de millisecondes, par défaut
+`60000`. Mettez `0` pour désactiver la limite. Ce réglage ne change ni les tâches
+programmées ni le délai des collègues IA distants (`AGENT_STALL_TIMEOUT_MS`).
+
+**Limiter aussi un raisonnement qui continue** (#1044). Si un modèle répond par petits
+fragments pendant plusieurs minutes, vous pouvez fixer une durée cumulée par tour avec
+`MODEL_TURN_TIMEOUT_MS` dans le même fichier. Redémarrez le serveur. Par défaut, la valeur
+est `0` et seule la limite de silence s'applique. Les deux réglages sont indépendants.
+Essayez d'abord sur des données fictives et comparez la qualité et les durées sur des demandes
+courtes et longues avant de retenir un seuil.
+
+La durée cumulée additionne les temps d'ouverture et de lecture des flux du modèle intégré,
+y compris la réflexion et les appels successifs au cours du même tour du navigateur.
+Elle exclut les outils, les validations et la préparation des pièces. La première limite
+atteinte arrête le tour. Un tour de reprise a son propre compteur. Ce réglage ne couvre
+ni les consultations d'autres collègues IA ni le coût total de la demande. Les jetons
+du dernier appel interrompu peuvent manquer au bilan.
+
+**Limiter l'attente des collègues consultés** (#1180). Dans le `.env` du serveur, réglez
+`CONSULTATION_TURN_TIMEOUT_MS` en millisecondes entières puis redémarrez le serveur.
+La valeur `0` ou l'absence de réglage désactive la limite commune. Chaque consultation
+conserve son propre délai, même s'il est plus court.
+
+Escouade compte le temps pendant lequel au moins une consultation de collègue nommé est
+en cours, après vérification des droits. Deux consultations de quatre secondes lancées
+ensemble comptent pour quatre secondes. Lancées l'une après l'autre, elles comptent pour
+huit secondes. Les pauses entre les consultations ne comptent pas. Chaque appel consomme
+ses propres jetons, même en parallèle.
+
+Quand ce délai est écoulé, Escouade arrête les consultations en cours et refuse toute
+nouvelle consultation de ce tour. Le collègue qui les a demandées peut encore répondre
+avec les éléments déjà reçus et signaler ce qui manque. La préparation, la fermeture
+des opérations et la synthèse peuvent prolonger le temps de réponse affiché.
+
+La limite s'applique à un seul tour du navigateur. Une reprise a son propre compteur.
+Les tâches de fond, les copies du collègue demandeur et le délai de son modèle restent
+inchangés. Mesurez la durée et la qualité sur vos parcours avant de choisir une limite.
+
 **Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
 n'a écrite :
 
@@ -564,6 +710,40 @@ interroge le modèle lui-même (`GET …/models/<modèle>`), comme avant. Derri�
 compatible avec Anthropic (`ANTHROPIC_BASE_URL` qui n'est pas `api.anthropic.com`), rien ne peut être
 demandé : la ligne reste « Non vérifié » et nomme l'hôte.
 
+### Ce que la liste dit de chaque modèle
+
+**Disponible.** Le dialogue « Modèles autorisés » nomme chaque modèle de son nom propre quand l'équipe
+l'a essayé dans Escouade (« GLM-5.4 », « Mistral Small 4 »). Dessous viennent son nom complet
+(`openai/zai-glm-5-4`), le modèle par défaut, les niveaux de réflexion et le lieu de service, puis,
+sur une ligne à elle, la ligne d'usage tirée des essais (#1063). Sur un écran étroit, le nom complet
+reste visible. Un modèle que personne n'a essayé dit « Capacités non vérifiées dans
+Escouade » : rien n'empêche de l'autoriser. Le détail des essais, capacité par capacité, et la façon
+d'en ajouter un sont dans [Modèles : ce qui est vérifié](modeles.md). Ces lignes ne changent ni le
+modèle par défaut (`BOT_MODEL`) ni celui de l'aiguillage (`ROUTER_MODEL`).
+
+Sur une liste fixée par `MODEL_ALLOWLIST`, le dialogue ne s'ouvre pas : la liste en lecture seule
+nomme chaque modèle de la même façon, son nom propre, son nom complet dessous, puis sa ligne d'usage
+(#1422). Un modèle que personne n'a essayé n'y a que son nom complet. Le dialogue et cette liste
+disent aussi ce que veut dire le préfixe d'un nom : `openai/` ou `anthropic/` est le type de point
+d'accès du fournisseur (`BOT_PROVIDER`), pas l'entreprise qui fait tourner le modèle. Un modèle de
+Mistral servi par un point d'accès compatible avec l'API d'OpenAI s'écrit donc `openai/…`.
+
+La section « Utilisation » nomme chaque modèle de la même façon, son nom complet en tête de la ligne
+quand le nom propre en diffère. Elle compte ce nom tel qu'il est écrit : avec son préfixe pour un
+collègue IA intégré (`openai/zai-glm-5-4`), tel que sa réponse le donne pour un collègue IA distant.
+Chaque ligne finit par l'origine de ce nom, en mots :
+
+| Ligne | Ce qu'elle veut dire |
+|---|---|
+| modèle réglé avant l'exécution | le modèle d'un collègue IA intégré : celui que la personne a choisi dans la conversation, sinon le modèle par défaut |
+| modèle lu dans la réponse | le modèle qu'un collègue IA distant a donné dans sa réponse |
+| modèle inconnu | un collègue IA distant qui n'a donné aucun modèle ; la ligne porte le nom `remote:<identifiant du collègue IA>` |
+
+La section « Dans les conversations » ne parle du niveau de réflexion que si l'un des modèles
+proposés en offre un : en équipe, les modèles autorisés et le modèle par défaut, pas le reste de la
+liste du fournisseur. Avec la liste de Mistral, qui n'en donne pour aucun modèle, elle n'en parle
+pas.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
@@ -592,7 +772,8 @@ hors de l'Union européenne ou de lieu inconnu, le modèle sans fournisseur d'un
 compris : la variable refuse le démarrage, l'écran refuse l'enregistrement.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
-dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+dans l'écran, qui le dit. L'écran la donne en entier, chaque modèle nommé comme dans le dialogue (voir
+plus haut, « Ce que la liste dit de chaque modèle »). Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
 l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
 enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
 qui voit tous les modèles de son fournisseur.
@@ -663,8 +844,9 @@ ou d'une messagerie, il est compté au même endroit.
 
 **Où lire la consommation.** Administration, Fournisseurs, section « Consommation de jetons » : le
 plafond en vigueur, les jetons et les exécutions des dernières 24 heures et des 30 derniers jours, la
-plus forte consommation d'une personne sur 24 heures, le nombre de personnes au plafond, et les
-exécutions sans mesure. Rien n'y est affiché par personne. Le détail, exécution par exécution, reste
+plus forte consommation d'une personne sur 24 heures, le nombre de personnes au plafond et les
+exécutions sans mesure ou avec mesure partielle. « Au moins » indique un minimum connu.
+Si aucune exécution de la période n'a rendu de mesure, l'écran indique « Aucune mesure disponible ». Rien n'y est affiché par personne. Le détail, exécution par exécution, reste
 dans la table `consommation_jetons` de la base, pour un export ou un calcul de coût.
 
 **Poser un budget par personne.** Dans `.env`, puis redémarrez le serveur :
@@ -703,8 +885,56 @@ BOT_UNMETERED_TURNS=refuse
 Ce réglage n'est pas actif par défaut (`allow`). Il est prévu pour le bac à sable, où un quota qu'on
 ne peut pas tenir ne vaut rien.
 
-**Ce qui n'est pas compté.** Les appels au modèle faits hors d'un tour, sans collègue IA : le titre
-d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
+**Quand la mesure est partielle.** Si un modèle intégré rend les jetons d'entrée
+mais jamais ceux de sortie, le compteur de secours garde l'entrée et laisse la
+sortie vide en base. Même règle dans l'autre sens. Un zéro fourni reste un zéro.
+Une coupure avant l'ouverture du flux, sans aucune mesure disponible, laisse
+une ligne sans mesure, même si l'erreur arrive avant le premier événement.
+Une exécution partiellement mesurée reste comptée parmi les exécutions mesurées.
+Le plafond prend en compte les quantités connues, une seule fois. Si une étape manque, les sommes
+affichées indiquent un minimum. Pour estimer un coût, rapprochez-les des mesures
+du fournisseur comme le décrit le [guide de l'évaluation](evaluation.md).
+
+**Après un arrêt.** Si le flux se ferme sans notification de fin, Escouade conserve
+les jetons déjà reçus du modèle intégré. Chaque consultation a son propre relevé.
+Si le demandeur a reçu 100 jetons d'entrée et 10 de sortie avant l'arrêt et que le
+spécialiste n'a rien mesuré, le plafond retient 110 jetons. L'écran indique au moins
+110 jetons, une exécution avec mesure partielle et une sans mesure. Cette récupération
+suppose que le serveur puisse encore fermer le flux et écrire en base. Elle ne couvre
+ni un arrêt brutal du processus ni une panne de la base.
+
+**Mise à jour.** Appliquez la migration `0111_mesures_interrompues` avant la nouvelle
+version. Les quatre colonnes ajoutées à `consommation_jetons` restent vides sur les
+anciennes lignes. `mesure_partielle` vaut vrai pour une mesure de secours sans fin
+ou si des jetons d'entrée ou de sortie manquent. `jetons_cache_lu`, `jetons_cache_ecrit`
+et `jetons_raisonnement` contiennent les parts communiquées par le modèle, déjà
+comprises dans les entrées et sorties. Une valeur absente reste vide. Si le modèle
+ne fournit que ces détails, ils restent consultables en base et le total demeure
+inconnu. Si vous devez
+revenir à la version précédente, conservez la migration et son journal. L'ancienne
+version ignore ces colonnes et ne renseigne plus ces détails.
+
+**Titres automatiques.** Après une réponse écrite dans le fil, Escouade peut demander
+un titre à partir de la question correspondante. Une demande arrêtée ou échouée sans
+réponse garde son libellé provisoire. Vous pouvez aussi donner un titre au sujet.
+Avant de lire la question puis de demander le titre, Escouade vérifie les droits de la
+personne propriétaire du fil. Si son accès a été retiré ou si elle n'a plus de rôle,
+le sujet garde son libellé provisoire. Si le contrôle est indisponible, la tâche peut
+reprendre plus tard. Un appel déjà commencé peut se terminer.
+Avant chaque appel pour un titre, même une relance, Escouade vérifie le budget de la
+personne propriétaire du fil. Si le plafond est déjà atteint ou ne peut pas être vérifié,
+le sujet garde son libellé provisoire, sans appel ni consommation supplémentaire.
+Un appel admis peut lui-même faire franchir le plafond. Comme pour les tours, Escouade
+compte les jetons déjà enregistrés et ne réserve rien pour les appels en cours.
+
+Chaque appel de titre ajoute une exécution aux totaux, même en cas de refus du fournisseur.
+Dans `consommation_jetons`, elle porte `agent_id = 'channel.summary'`, le
+`thread_id` du sujet, la personne propriétaire du fil et son propre `run_id`. Le relevé
+ne contient ni la question ni le titre. Les jetons connus entrent dans le plafond de
+la personne pour les tours et les titres suivants.
+
+**Ce qui n'est pas compté.** Les autres appels hors d'un tour comprennent
+le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
 la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,
 qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
 n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir
@@ -924,9 +1154,11 @@ pas. Côté base, pgvector 0.8 ou plus : la migration `0105_rappel_par_sens` rec
 `vector`, ajoute deux colonnes vides à `personal_memories` et un index HNSW. Elle est sûre sur une
 instance qui a déjà des mémoires : aucune ligne n'est réécrite. Elle crée l'extension : si le rôle de
 `DATABASE_URL` n'est pas superutilisateur, un administrateur la crée avant la mise à jour
-([déploiement](../deployment.md)). Avec un pgvector plus ancien que 0.8, le rappel par sens tourne
-dégradé, avec un simple avertissement de Postgres : une personne peut retrouver moins de mémoires
-par le sens, jamais celles d'un autre.
+([déploiement](../deployment.md)). Une ancienne bibliothèque pgvector peut limiter le rappel
+aux mots ou réduire le nombre de résultats. L'image intégrée signale une version active
+insuffisante ou invérifiable par `pgvector-verification-required`. Après changement d'image,
+[contrôler le volume et la version de l'extension](../pgvector.md)
+avant de rouvrir le service.
 
 **Les réglages**, dans `.env` :
 
@@ -1134,7 +1366,7 @@ d'exécution, il ne lit pas, comme sans Landlock.
 
 Sur un noyau où Landlock est plus ancien que sa version 3 (Linux 6.2) ou 6 (Linux 6.12), le filtre
 seccomp ferme lui-même ce que Landlock ne couvre pas encore : tronquer un fichier, désigner le
-serveur pour recevoir des signaux. La CI le vérifie à chaque passage, dans les deux images, sur le
+serveur pour recevoir des signaux. La CI le vérifie avant chaque fusion, dans les deux images, sur le
 noyau des machines de GitHub. Pour savoir où en est votre instance, lancez la vérification dans le
 conteneur, sous l'utilisateur du serveur :
 
@@ -1206,14 +1438,22 @@ connexion d'Escouade porte le bouton **S'identifier avec ProConnect**. Le parcou
 
 1. Déclarez Escouade comme Fournisseur de Services sur
    [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr) : l'intégration d'abord,
-   puis la production, qui passe par DataPass (plus bas).
+   puis la production, qui passe par DataPass (plus bas). En intégration sur Internet, tout se fait
+   dans l'espace partenaires : « Créer une application » donne tout de suite un `client_id` et un
+   `client_secret`, et la page de l'application règle les points 2 et 3. Sur le RIE, l'intégration
+   passe aussi par formulaire.
 2. Déclarez les deux adresses de retour. ProConnect les compare au caractère près, barre finale
    comprise :
    - après la connexion : `<BETTER_AUTH_URL>/api/auth/callback/proconnect` ;
    - après la déconnexion : `<adresse de l'application>/sign`. L'adresse de l'application est
      `OPENBOT_APP_URL`, à défaut la première de `TRUSTED_ORIGINS`, à défaut `OPENBOT_PUBLIC_URL`, à
      défaut `BETTER_AUTH_URL`, sans barre finale. Exemple : `https://escouade.ministere.fr/sign`.
-3. Dans `.env` :
+3. Choisissez les algorithmes de signature : `ES256` ou `RS256`, pour l'id_token comme pour le
+   UserInfo. Sans algorithme pour le UserInfo, ProConnect le rend en JSON au lieu d'un JWT signé ;
+   Escouade l'accepte, mais un UserInfo signé vaut mieux. Jamais `HS256` : Escouade vérifie les
+   signatures avec les clés publiques que ProConnect publie (`jwks_uri` de sa découverte), et une
+   signature `HS256` ne s'y vérifie pas. La connexion échouerait.
+4. Dans `.env` :
 
 ```bash
 OPENBOT_SINGLE_USER=false
@@ -1237,7 +1477,21 @@ Domaines ProConnect : `fca.integ01.dev-agentconnect.fr` (intégration, Internet)
 Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
 
 Options : `PROCONNECT_SCOPES` (par défaut `openid,email,given_name,usual_name,uid,siret,idp_id`) et
-`PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification.
+`PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification. Les scopes d'un client ne se
+règlent pas dans l'espace partenaires : si ProConnect en refuse un, demandez-le à son support
+(adresse sur la page « Créer et modifier un client OIDC » de l'espace partenaires).
+
+**Essai en intégration.** Sur la page de ProConnect, n'importe quelle adresse du domaine
+`test.proconnect.gouv.fr` mène au fournisseur d'identité de test de ProConnect. Il laisse choisir
+l'adresse, le SIRET et le niveau d'authentification (ACR) qu'il renverra. Un premier essai vérifie :
+
+- la connexion revient sur Escouade, et la personne est connectée ;
+- la ligne `session.signed_in` du registre porte le `siret` choisi et l'`idp_id` du fournisseur de
+  test ;
+- une déconnexion faite plusieurs minutes après la connexion, avec un id_token expiré, ramène sur la
+  page de connexion d'Escouade sans page d'erreur de ProConnect ;
+- une nouvelle connexion repasse par la page de ProConnect : sa session a bien été fermée ;
+- le UserInfo reçu a la forme attendue : un JWT signé, ou du JSON sans algorithme (point 3).
 
 **Déconnexion.** Se déconnecter d'Escouade ferme aussi la session ProConnect de l'agent. La session
 d'Escouade est fermée d'abord ; le navigateur part ensuite vers ProConnect, avec l'id_token de la
@@ -1247,7 +1501,13 @@ vient de la configuration seule : celle qu'enverrait le navigateur est ignorée.
 pour cela dans la base, chiffré, dans le compte ProConnect de l'agent (table `accounts`, mis à jour à
 chaque connexion) ; il n'est écrit ni dans les journaux ni au registre, et ne passe par le
 navigateur que dans l'adresse de déconnexion (voir le
-[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Le `state`
+[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Il part même expiré : la
+déconnexion OIDC recommande au fournisseur de l'accepter passé son terme, tant que la session y est
+en cours ou récente. Sans id_token lisible (colonne vide, ou chiffré par un ancien
+`BETTER_AUTH_SECRET`), le navigateur part quand même, sans `id_token_hint` : ProConnect reconnaît
+alors Escouade à l'identifiant du client (`client_id`), envoyé à chaque déconnexion, comme sa
+documentation le prévoit. L'essai en intégration doit confirmer que ProConnect accepte ces deux cas.
+Le `state`
 n'est pas vérifié au retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit
 pas. Avec Microsoft Entra, Google, Okta ou un fournisseur SSO enregistré, se déconnecter ne ferme que
 la session d'Escouade, comme avant. Si la page n'a pas rejoint ProConnect au bout de dix secondes
@@ -1290,15 +1550,18 @@ prestataire peut les déposer pour elle) :
    - la plateforme (Internet ou RIE) et les données recueillies : les scopes de `PROCONNECT_SCOPES`,
      et leur usage dans Escouade : l'adresse identifie l'agent, son nom s'affiche, `siret` et
      `idp_id` vont au registre ; `uid` est demandé mais pas gardé.
-2. Le client de production, par le formulaire de ProConnect (Démarches Simplifiées) : les deux
-   adresses de retour du point 2, sur l'adresse de production. ProConnect envoie l'identifiant et le
-   secret de production ; posez-les dans `.env` avec `PROCONNECT_DOMAIN=auth.agentconnect.gouv.fr`
-   (`auth.agentconnect.rie.gouv.fr` sur le RIE).
+2. Le client de production, par le
+   [formulaire de création](https://www.demarches-simplifiees.fr/commencer/demande-creation-fs-fca)
+   de ProConnect (Démarche-Numérique) : les deux adresses de retour du point 2, sur l'adresse de
+   production, et les algorithmes du point 3. ProConnect envoie l'identifiant et le secret de
+   production dans les cinq jours ouvrés ; posez-les dans `.env` avec
+   `PROCONNECT_DOMAIN=auth.agentconnect.gouv.fr` (`auth.agentconnect.rie.gouv.fr` sur le RIE).
 
 Un client d'intégration ne sert pas en production, ni l'inverse : chaque environnement a les siens.
 
-**À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
-compte de test ProConnect.
+**À venir** ([#4](https://github.com/wevalue-consulting/escouade/issues/4)) : le bouton officiel
+ProConnect, qui attend une décision sur l'usage de la marque dans ce dépôt public, et l'essai de bout
+en bout en intégration, qui attend un client d'intégration (« Essai en intégration », plus haut).
 
 ## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
 
@@ -1607,8 +1870,10 @@ après un contenu tiers, ne s'y autorise que si son adresse y tient en entier.
 
 ### Vigilance renforcée par défaut
 
-**Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
-plus seulement avant les actions sensibles. Chaque agent la règle pour lui-même, sur l'écran
+**Vigilance renforcée** exige un accord ponctuel avant chaque modification, même si une règle
+d'équipe, une règle personnelle ou une autorisation du sujet l'autorise déjà. Ces autorisations
+restent enregistrées et reprennent effet à la désactivation. Les lectures, les refus et les actions
+laissées à la personne restent inchangés. Chaque agent règle la vigilance pour lui-même, sur l'écran
 Bienvenue ou dans **Paramètres → Validations**. La variable `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe
 sa valeur pour qui ne l'a pas encore réglée. Le profil souverain (`.env.souverain.example`) l'active :
 
@@ -1797,9 +2062,18 @@ son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arr�
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
 
-**Ce que le retrait de l'accès arrête** (#645) :
+**Ce que le retrait de l'accès arrête** (#645, #663). Avant chaque tour que le serveur lance sans
+écran en son nom, il relit en base si la personne est retirée, ou si elle n'a plus de rôle. Cela
+vaut aussi quand l'annuaire retire l'accès par SCIM, et pour ce qui était prévu avant le retrait et
+n'avait pas encore commencé. Si la lecture échoue (une panne de la base), rien ne part non plus.
+Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bout. Le retrait arrête :
 
-- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
+- **ses sessions locales** sont fermées. Le serveur vérifie la session avant chaque lot
+  de mises à jour du fil. Au prochain envoi, il ferme la connexion devenue invalide.
+  Les données déjà transmises ne peuvent pas être rappelées. Si l'organisation gère la
+  connexion (`OPENBOT_ORGANIZATION_AUTH_URL`), le retrait local bloque aussi l'accès à
+  cette instance. Pour fermer la session de l'organisation, terminez-la auprès de son
+  fournisseur. Sinon, elle peut encore être valide lorsque vous rétablissez l'accès ;
 - **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
   sa page des tâches programmées les montre « En pause ». La ligne du registre
   (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;
@@ -1813,7 +2087,43 @@ administratrice : l'écran ne la change pas. Chaque changement est inscrit au re
 - **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
   retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
   conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
-  l'attendait est sauté.
+  l'attendait est sauté. Une reprise coupée par un redémarrage (« Une reprise coupée », plus bas)
+  n'est jamais refaite, pour personne. Pour une personne écartée, le passage de la tâche qui
+  l'attendait est sauté lui aussi, au lieu de finir en échec : il ne compte pas dans les dix échecs,
+  et rien ne lui est dit ;
+- **chaque run de ses objectifs** : Exécuter maintenant, un déclencheur (webhook, Slack, GitHub,
+  courriel) ou la suite d'un run qui attendait. Le run est sauté, sans tour du modèle, avec sa
+  raison (« Its owner's access was removed, so the goal did not run. »). Ses objectifs ne sont pas
+  mis en pause : un déclencheur crée encore son run, qui est sauté ;
+- **ses réveils**, les suivis qu'un collègue IA a programmés pour revenir plus tard vers elle : le
+  réveil est sauté, sans tour, avec sa raison dans la liste des suivis (« Its owner's access was
+  removed, so the follow-up did not run. ») ;
+- **la reprise de ses réponses** : une réponse à la question d'un collègue IA, donnée avant le
+  retrait et pas encore reprise, ne l'est pas. Aucun tour ne part, et rien n'est dit, ni dans la
+  conversation, ni par Slack ou par téléphone. La raison reste sur la ligne de la file, pour
+  l'exploitant. Le run d'un objectif qui attendait cette réponse reste « en attente », comme pour
+  une question restée sans réponse. Une reprise de réponse coupée par un redémarrage n'est jamais
+  refaite, pour personne ; pour une personne écartée, l'avis de la coupure n'est pas écrit non
+  plus, ni dans sa conversation, ni dans l'aperçu d'un groupe ;
+- **ses tours de groupe**. Chaque collègue vérifie l'accès avant de répondre. Si une personne
+  perd l'accès pendant la première réponse, cette réponse peut se terminer, mais le collègue
+  suivant ne démarre pas. Seule la file conserve la raison de l'arrêt. Les autres membres
+  peuvent continuer à solliciter les collègues avec leurs propres droits.
+- **les relais entre collègues IA** (`message_bot`, #1264). Quand le serveur constate le
+  retrait ou la perte du dernier rôle, il arrête la demande en file, la réponse en retour
+  ou l'avis d'échec. Le registre indique le motif sous `agent.handoff_failed`. Aucun
+  message de remplacement ne part. Rétablir l'accès ne relance pas un relais ainsi clos.
+  Si le serveur ne peut pas vérifier l'accès, il reporte le relais et le vérifiera de
+  nouveau avant la remise.
+- **ses sous-agents et ses consultations** : un tour en cours au moment du retrait ne lance plus de
+  sous-agent ni de consultation d'un collègue. Le collègue IA reçoit un refus à la place.
+
+**Applications connectées pendant un tour en cours (#1196).** Le serveur vérifie de nouveau
+l'accès et le rôle de la personne avant chaque nouvel appel du collègue et avant de réutiliser
+une lecture. Un retrait, la perte du dernier rôle ou un contrôle impossible bloque cette
+demande. Le registre indique `actor_removed` ou `actor_unverified` quand il peut enregistrer
+le refus. Vérifiez dans l'application le résultat d'une action déjà envoyée avant le retrait.
+Les résultats déjà transmis ne sont pas effacés.
 
 **Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
 celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
@@ -1831,15 +2141,17 @@ was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne 
 mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
 porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
 tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
-reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
-ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
-tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
-sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+reprise : ses tâches programmées n'agissent plus en son nom, pas plus que ce que la liste ci-dessus
+arrête. **Retirer** ne se refait pas sur une ligne déjà retirée, et ne les met donc pas en pause. Ne
+passez pas par **Rétablir** pour y arriver : tant que l'accès est rendu, tout ce qui tourne en son
+nom repart, et ses décisions sont reprises, même si son adresse est retirée de
+`SIGNIN_ALLOWED_EMAILS`.
 
-Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
-toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
-réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
-c'est l'issue #663.
+La même vérification couvre, pour toute personne retirée, avant ou après cette version : ses tâches
+programmées, la reprise de ses décisions, ses objectifs et leurs déclencheurs, ses réveils, la
+reprise de ses réponses, ses tours de groupe, ses relais, ses sous-agents et ses consultations.
+Les tâches nées d'un point de suivi, les points de suivi eux-mêmes et les messages reçus par
+Slack, SMS ou téléphone la lisaient déjà, par les canaux de remise.
 
 ### Déclarer les services
 
@@ -1926,8 +2238,8 @@ coordination dans une section `consultation` de son prompt, juste après son rô
 consulter ces collègues IA : », la liste relue à chaque tour, puis la méthode. Un collègue sans droit
 `bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
 garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
-l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
-`bot`, donc seul lui la lit. La méthode lui dit de reconsulter une fois un collègue dont la réponse
+l'instant. » à la place de la liste. Dans le paquet par défaut, seul l'Assistant général a des
+droits `bot`, donc seul lui la lit (#1346). La méthode lui dit de reconsulter une fois un collègue dont la réponse
 est vide, sans source ou contredite par une autre, en lui écrivant ce qu'il a dit et ce qui manque ou
 se contredit : le collègue reconsulté ne voit pas sa première réponse. Puis de dire, dans sa
 synthèse, les contradictions qui restent
@@ -1957,8 +2269,12 @@ collègue intégré peut consulter l'ensemble des collègues de la personne. Un 
 jamais consulté. Sans droit `bot`, `run_subagent` reste le sous-agent habituel, une copie de
 lui-même ; s'il nomme quand même un collègue, la consultation est refusée : « Consultation refusée :
 « <identifiant> » ne fait pas partie des collègues IA que tu peux consulter. », suivi de la liste
-(« Tu peux consulter : … ») ou de la phrase vide. La carte dit à la personne : « Ce collègue IA ne
-fait pas partie de ceux que <Nom> peut consulter. »
+(« Tu peux consulter : … ») ou de la phrase vide, puis de « Réponds sans lui et dis-le, sans
+conclure qu'il n'existe pas ni proposer de le créer. ». Le refus est le même pour un collègue que la personne ne
+voit pas et pour un nom inventé : il ne dit pas si le collègue existe. La carte dit à la personne :
+« Ce collègue IA ne fait pas partie de ceux que <Nom> peut consulter. » Le collègue nommé est reconnu
+par son identifiant, ou par son nom affiché quand un seul de ceux qu'il peut consulter le porte
+([#1452](https://github.com/wevalue-consulting/escouade/issues/1452)).
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
 consignes et ses propres applications, jamais avec celles du collègue qui le consulte. Il ne reçoit
@@ -1975,13 +2291,33 @@ recherche sur le web (Veille ne cherche pas sur le web pendant une consultation)
 relais, ni consultation. Cette liste est appliquée deux fois : aux outils proposés, revérifiés à
 chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
 coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
-`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
-demande est retirée : la personne ne reçoit pas de carte de validation, et le collègue qui consulte lui dit
-qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
-proposition.
+`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste.
+Escouade enregistre la demande déjà retirée, même si son enregistrement finit après l'arrêt
+du tour. Aucune carte à valider, notification ou reprise n'est créée. Le registre conserve
+une trace `approval.withdrawn` attribuée à la consultation. Pour confier la lecture directement
+au spécialiste, la personne peut utiliser « Demander à » sur la carte de consultation.
 
 **Limites.**
 
+- Cinq appels aux applications peuvent avancer en parallèle dans un tour, consultations
+  comprises. Les autres attendent en gardant leur fil et leurs propres droits. Une lecture
+  identique peut être réutilisée par les copies du même collègue pour la même personne.
+  Un autre collègue doit effectuer sa propre lecture avec ses règles de validation.
+- Avant de remettre une copie, Escouade vérifie à nouveau les droits du collègue,
+  le compte utilisé, les règles de l'instance, de l'équipe et de la personne. Un retrait
+  ou une vérification impossible bloque la copie, y compris si la seconde demande
+  attendait la première réponse. Ce contrôle local ne contacte ni le fournisseur ni
+  le modèle, ne consomme aucun accord et n'ouvre aucune demande de validation.
+  Il ne retire pas les données déjà affichées et ne détecte pas une révocation connue
+  du seul fournisseur. Les sources classées par service gardent leur contrôle à chaque appel.
+- Deux cas nécessitent une nouvelle lecture à chaque demande explicite. Ce sont les
+  serveurs personnalisés qui échangent un jeton Entra pour leur propre périmètre et
+  les courtiers dont le droit est conservé exclusivement chez le fournisseur
+  (`grantIsLocal: false`). Trois demandes identiques peuvent alors produire trois appels
+  réussis et prendre jusqu'à trois fois le temps d'une lecture si elles se succèdent.
+  Il n'y a pas d'appel préalable de vérification. La limite de cinq appels simultanés
+  et les deux nouvelles tentatives au maximum par lecture en cas d'erreur passagère
+  restent les mêmes.
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
   Une seconde consultation du même collègue compte dans les cinq.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
@@ -1989,6 +2325,8 @@ proposition.
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
   alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le collègue qui consulte dit
   dans le même tour qui n'a pas répondu.
+- Dans le navigateur, `CONSULTATION_TURN_TIMEOUT_MS` permet aussi de limiter l'attente de
+  l'ensemble des consultations d'un tour. Ce délai commun est désactivé par défaut.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 
@@ -2020,11 +2358,12 @@ forme de réponse), `durationMs` et `steps`. Ni la tâche, ni la réponse, ni un
 peuvent porter ce que le spécialiste a lu. Une consultation refusée avant de partir (plafond, droit,
 pause, délai) n'a pas de ligne : la carte la montre dans la conversation. Une ligne qui ne s'écrit
 pas ne change rien à ce que reçoit le collègue qui consulte. Arrêtée avant une lecture à valider,
-la consultation écrit sa ligne avant de retirer sa demande : un retrait qui échoue ne la prive pas
-de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
+la consultation écrit sa ligne avant le retrait de secours des demandes encore ouvertes.
+Un échec de ce retrait ne la prive pas de sa ligne (#854). La ligne porte elle-même la chaîne de la demande qui l'a lancée.
 
-**Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
-paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
+**Avant de donner une application à un collègue qui en consulte d'autres.** Dans le paquet par
+défaut, c'est l'Assistant général qui consulte (#1346), et c'est souvent à lui qu'on donne des
+applications. Si vous en donnez à un collègue qui a des droits `bot`, ses
 écritures suivent ses propres règles d'action, comme pour tout collègue IA. Mais un contenu piégé
 qu'un collègue consulté a lu peut alors pousser une écriture : gardez-lui des règles qui demandent
 une validation. Sa page le rappelle, pour tout collègue qui a une application et un droit `bot` :
@@ -2288,8 +2627,8 @@ toutes les personnes. Avant d'écrire, l'installation revérifie chaque règle, 
 
 **Une fiche ne peut que resserrer.** `behaviour` vaut `ask` (demander une validation) ou `hand_off`
 (la personne le fait elle-même), écrit tel quel. `allow` et `pre_approved` élargiraient : une règle
-de l'équipe qui autorise fait passer sans carte une écriture ordinaire, même pour une personne qui a
-activé « Vigilance renforcée ». Une règle qui porte un autre champ (`bot_id`, `account`…) est
+de l'équipe qui autorise fait passer sans carte une écriture ordinaire quand la vigilance
+renforcée est désactivée. Une règle qui porte un autre champ (`bot_id`, `account`…) est
 refusée aussi.
 
 ### Une fiche écartée
@@ -2321,11 +2660,17 @@ raison.
 
 Une proposition déclare tous les outils dont elle dépend, même ceux d'un collègue qu'elle consulte.
 Celle de Coordination des subventions demande au suivi de lire le tableau : elle déclare les
-lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`). L'accueil ne
-montre aujourd'hui que les collègues du paquet de l'instance et leurs propositions : un collègue
-installé depuis le catalogue n'y paraît pas, et ses propositions non plus. Pour une équipe, l'accueil
-ne retient une proposition que si chacun de ses outils est accordé au collègue qui la porte. La règle
-pour une proposition qui consulte un autre collègue reste à décider.
+lectures de Grist (`grist/list_documents`, `grist/list_tables`, `grist/read_records`).
+
+**Les collègues installés à l'accueil** (#895). Une installation visible peut apparaître dans
+la sélection courte même si aucune de ses tâches n'est disponible. La mention **(catalogue)**
+distingue les homonymes. Une fiche dont la version installée diffère de la version livrée
+ne propose pas de première tâche.
+
+Si une proposition d'équipe manque, vérifiez qui doit effectuer chaque lecture. La fiche doit
+permettre d'identifier un seul lecteur pour chaque outil, dans la même installation. Vérifiez
+ses droits, les accès du service et, pour une consultation, le droit de le solliciter.
+Un droit accordé à un autre membre ne suffit pas. L'accueil ne crée aucun accès.
 
 Le catalogue livré est vérifié par la suite de tests : chaque fiche livrée se charge sans être
 écartée, et aucune de ses propositions ne l'est. Une fiche fautive est donc arrêtée avant d'être
@@ -2624,6 +2969,15 @@ coupée, et la personne l'apprend.
 Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir ;
 coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise par une erreur, elle
 restait prise pour toujours, sans que personne soit prévenu.
+
+**Une reprise refusée par le déploiement** (#663). Avant l'action validée, la reprise vérifie que
+le déploiement laisse encore ce collègue IA tourner pour cette personne : capacité « Use Bots », et
+modèle dans la liste autorisée. Sinon, rien n'est fait : le refus est enregistré sur la demande,
+qui est close, et la conversation ne reprend pas. Une tâche programmée ou un objectif dont le run
+attendait la validation finit en échec, avec ce refus pour raison, comme un tour que la même
+vérification refuse au départ. La ligne d'un groupe qui l'attendait dit **I could not carry on
+after the decision on my request.** Avant, ce run et cette ligne restaient « en attente » pour
+toujours.
 
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
 `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre. Une reprise encore
@@ -3160,6 +3514,32 @@ sur ce collègue IA.
 organisations Grist de la personne du tour. Une tâche programmée utilise les services de la
 personne qui l'a créée. Un administrateur qui utilise le collègue IA suit la même règle.
 
+**Avant de retirer un accès dans Grist**, coordonnez la suspension des écritures avec
+l'exploitant. Un droit sur l'espace peut continuer à donner accès au document. Faites
+[contrôler le retrait avec le compte de service](../grist.md#vérifier-le-retrait-du-compte-de-service)
+en lecture seule avant de relancer les traitements. Ne faites pas d'ajout de ligne pour
+tester le retrait sur les données du service.
+
+**Avant de changer de mode (#1095, #1137).** Vérifiez les demandes de modification de ligne
+en attente dans **Validations**. Avec l'exploitant, vérifiez aussi les accords déjà donnés dont
+l'exécution ou la reprise reste en file. Contrôlez le résultat dans le registre et dans Grist.
+Si le sort d'un ancien accord reste inconnu, conservez le mode actuel et faites vérifier la
+file par l'exploitant avant toute bascule. Ne relancez pas la modification pour la vérifier.
+
+**Attention aux accords antérieurs à cette mise à jour.** Les anciennes cartes ne permettent
+pas de distinguer les deux modes. En mode services, une carte sans identifiant d'organisation
+reste masquée et ne peut pas être acceptée. En revenant au mode historique, elle peut redevenir
+utilisable. Un accord déjà donné peut alors déclencher une écriture dans Grist, même si la
+carte avait disparu des validations en mode services.
+
+**Pour les cartes créées à partir de cette mise à jour**, un changement de mode bloque
+l'exécution des accords de l'autre mode, même pour la même organisation. Le démarrage ne
+retire aucune demande. Si une demande sans décision reste nécessaire, demandez une nouvelle
+proposition dans le même fil. Après vérification des droits, une proposition identique peut
+remplacer l'ancienne attente et exige alors une nouvelle décision. Le registre signale le
+retrait de l'ancienne carte. Son tour ne reprend pas et aucune écriture ne part sur cette carte.
+Les décisions déjà enregistrées sont conservées.
+
 Installez Grist et créez une organisation par service, chacune avec son propre compte de service
 éditeur. Si vous déclarez une organisation commune, réservez-la aux documents lisibles par tous,
 y compris les personnes sans service. Un service sans organisation propre a alors accès à la
@@ -3226,8 +3606,8 @@ Le détail des variables et des limites est dans
 
 **Ce que le collègue IA fait** : lister les documents des organisations ouvertes à la personne, lister les tables
 d'un document et leurs colonnes (avec celles calculées par une formule), lire des enregistrements
-(100 par appel, filtre par valeurs exactes, tri), ajouter des enregistrements et mettre à jour des
-enregistrements désignés par leur identifiant (20 par appel).
+(100 par appel, filtre par valeurs exactes, tri), ajouter jusqu'à 20 enregistrements par appel et
+mettre à jour une seule ligne désignée par son identifiant.
 **Ce qu'il ne fait pas** : supprimer, toucher aux tables, aux colonnes ou aux formules ; ces outils
 n'existent pas. Chaque lecture et chaque écriture exige que le document appartienne à une organisation
 ouverte à la personne. Cette règle vaut aussi pour un document public ou partagé avec le compte de service.
@@ -3236,9 +3616,24 @@ ouverte à la personne. Cette règle vaut aussi pour un document public ou parta
 Vigilance renforcée désactivée : une carte dans la conversation montre le document, la table, les
 colonnes et chaque valeur, et n'offre que **Autoriser une fois** et **Refuser**. Une écriture que la
 carte ne montrerait pas en entier, ou qui serait refusée ensuite, est refusée avant elle : plus de
-20 enregistrements ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
-formule, un document hors des organisations autorisées. Le collègue IA lit pourquoi, et peut découper
-l'écriture.
+20 ajouts ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
+formule, un document hors des organisations autorisées.
+
+Pour chaque mise à jour, la carte indique la ligne et les valeurs avant et après. Le collègue IA doit
+déjà disposer de `read_records` et de `update_records`. Le connecteur accepte les textes dans
+`Text` et `Choice`, les nombres dans `Numeric` et les entiers dans `Int`. Il refuse les valeurs
+absentes, les conversions de type et les colonnes à formule de déclenchement. Les lots de mises à
+jour restent manuels, car Grist peut n'en appliquer qu'une partie.
+
+La lecture des valeurs avant correction respecte aussi les règles individuelles et celles de
+l’équipe. Si la lecture exige un accord ou doit être faite par la personne, Escouade ne lit
+pas la ligne pour préparer la carte. La même vérification s’applique après l’accord. Une tâche
+qui demande une validation avant chaque lecture ne peut donc pas corriger cette ligne.
+
+Sur Grist 1.7.23, les règles d'accès détaillées peuvent bloquer une mise à jour conditionnelle
+si le compte ne peut pas tout lire ou créer de ligne, même quand la requête interdit tout ajout.
+Conservez les droits actuels. La personne peut vérifier et modifier la ligne dans Grist avec
+son propre compte. Les [limites de la vérification](rssi.md#grist) dépendent de l'API Grist.
 
 **Ce que la conversation montre d'une lecture** : chaque enregistrement en JSON, dans une zone de code
 (#367). Un texte qu'une personne a mis dans une cellule y reste du texte : ni image chargée à
@@ -3381,7 +3776,15 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
    `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
    défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
-   titre (voir « Limites connues »).
+   titre (voir « Limites connues »). Facultatif (#1151) : pour que la carte d'un courriel qui cite
+   un document dise si chaque destinataire peut l'ouvrir, ajouter aussi
+   `"document_access": {"enabled": True, "actions": ["list"]}` à `EXTERNAL_API`. Escouade n'y
+   appelle que cette liste, jamais un ajout, une modification ou une suppression d'accès. Sans elle,
+   l'accès d'un destinataire reste « inconnu », sauf pour un document public ou que seule la
+   personne peut ouvrir. Avant chaque création, Escouade lit la liste des documents là où le nouveau
+   serait créé, pour ne pas en créer un second au même titre (#1413) : sous un parent, l'action
+   `children` qui sert à créer ; à la racine, l'action `list` des documents, ouverte par défaut.
+   Fermée, la création n'est pas arrêtée, mais la carte dit que la vérification est partielle.
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -3411,21 +3814,26 @@ l'hôte de `LASUITE_DOCS_URL`.
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
-dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
-titre, le contenu et, sous un document parent, l'identifiant de ce parent, son titre (« Parent
-title ») et qui le voit (« Parent access » : le nombre d'accès nommés, personnes ou équipes, et qui
-d'autre l'ouvre par son lien). Ce nombre compte des accès, pas des personnes distinctes : Docs compte
-ceux du parent et de ses ancêtres, et une personne nommée à deux niveaux y compte deux fois. Escouade lit ce parent avec le compte de la personne juste avant la
-carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
-refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
-**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+dit. À chaque création, la carte **Créer un document dans Docs** montre la destination, le titre et
+le contenu. Elle indique **À la racine de Docs** ou, sous un document existant, le titre du
+**Document parent**, les **Accès au document parent** et son identifiant. Quand Docs les fournit,
+la carte précise le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le
+document par son lien. Docs compte les accès du parent et de ses ancêtres. Une personne nommée
+à deux niveaux compte donc deux fois. Escouade lit ce parent avec le compte de la personne juste
+avant la carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
+refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). La même lecture,
+refaite à la reprise d'un accord, se consigne en `refusal: after_approval_read` quand elle refuse
+(#1439). La carte n'offre que **Autoriser une fois** et **Refuser**. Elle coupe un texte au-delà de
+2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
 document dans Docs avant de le partager.
 
-**Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
-ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
-les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
-sous un document parent.
+**Le collègue IA peut** lister les documents récents, lire un document, lister ses sous-pages
+et créer un document au premier niveau ou sous un parent. Sa recherche par titre porte sur les
+documents auxquels la personne a directement accès. Elle ne parcourt pas automatiquement les
+sous-pages. Pour retrouver une sous-page accessible uniquement par son parent, le collègue peut
+consulter les sous-pages de ce parent avec les droits de la personne.
+
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
 n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
 « Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
@@ -3537,13 +3945,121 @@ est refusé sur l'hôte de `LASUITE_DRIVE_URL` et sur celui de `LASUITE_DRIVE_ST
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Fichiers, une carte lui
 propose de connecter son compte (ou **Connexions → Fichiers**), même si elle a déjà connecté Docs.
 Elle doit s'être déjà connectée une fois à Fichiers lui-même : Fichiers ne crée pas de compte depuis
-son API externe. À chaque dépôt, une carte lui montre le nom du fichier et son contenu et, dans un
-dossier, l'identifiant de ce dossier, son nom (« Folder title ») et qui le voit (« Folder access » :
-le nombre d'accès nommés, personnes ou équipes, et qui d'autre l'ouvre par son lien). Escouade lit ce
-dossier avec le compte de la personne juste avant la carte ; un dossier qui ne se lit pas, un fichier
+son API externe. À chaque dépôt, la carte **Déposer un fichier dans Fichiers** montre la destination,
+le nom du fichier et son contenu. Elle indique **À la racine de Fichiers** ou le chemin du **Dossier de
+destination**, les **Accès au dossier** et son identifiant. Quand Fichiers les fournit, la carte précise
+le nombre d'accès nommés (personnes ou équipes) et qui d'autre peut ouvrir le dossier par son lien.
+Escouade lit ce dossier avec le compte de la personne juste avant la carte. Un dossier illisible, un fichier
 pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé avant la carte
 (`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
 et **Refuser**.
+
+**Vérifier le chemin.** Pour un dépôt dans un dossier, Escouade lit les identifiants de
+`path` et demande le nom de chaque parent avec le même compte (`retrieve`). Aucun accès
+supplémentaire à ouvrir. « Atlas › Culture › Devis » nécessite deux lectures de parents par
+vérification. Le dossier et ses parents partagent un délai de 30 secondes, dans la limite de
+12 niveaux. Si un nom est absent ou contient le séparateur « › », si le chemin est incomplet
+ou si un dossier restreint forme une arborescence séparée, le dépôt s'arrête. Vérifiez alors
+la destination directement dans Fichiers.
+
+À la reprise, les noms et les identifiants doivent toujours correspondre à la carte. Pour une
+ancienne carte sans chemin dans un sous-dossier, refaites la demande. Ces lectures ne verrouillent
+pas le dossier dans Fichiers. Un déplacement après le dernier contrôle reste possible.
+
+**Qui pourra lire la copie ?** La carte de dépôt dans un dossier indique la portée du lien
+et le nombre d'accès communiqués par Fichiers, quand ils sont disponibles. Un accès peut
+désigner une équipe. Ces indications tiennent compte des dossiers parents. Elles ne donnent
+ni la liste des personnes ni la composition des équipes. Un changement de lecteur à
+effectif constant peut passer inaperçu entre la demande et le dépôt. Pour une diffusion
+limitée à des personnes précises, faites contrôler le partage directement dans Fichiers.
+En cas de doute, refusez le dépôt et gardez le document privé.
+
+Quand la personne a dit que le fichier est réservé à des personnes précises, le collègue IA le
+signale au connecteur (`restrictedAudience`, un simple oui, sans aucun nom). Dans un dossier, le
+dépôt s'arrête alors avant la carte, sans appel à Fichiers, sur « Dépôt impossible » (#1080).
+Au premier niveau, il reste possible : seule la personne ouvre le fichier. Le collègue IA ne
+retire ce signal que si la personne dit que le partage du dossier a été vérifié, par elle ou par
+le propriétaire du dossier. Ce signal
+dépend de ce que la personne a dit et de ce que le modèle en retient : il ne remplace pas la
+vérification du partage. La vérification nominative demanderait la liste des accès du dossier, que la
+configuration examinée de Fichiers n'ouvre pas au connecteur ; Escouade ne la lit pas.
+
+**Parcourir une liste.** Le premier niveau (`list_files`), le contenu d’un dossier (`list_folder`)
+et la recherche par nom (`search_files`, jusqu’à 200 caractères) rendent au plus 25 éléments par
+appel et s’arrêtent sur une ligne entière. Si la liste continue, une note invite le collègue IA à
+reprendre le même appel avec le repère `cursor`. Une recherche limitée au premier niveau le reste.
+Chaque reprise relit le début avec le compte courant. Si le nombre de résultats change ou si le
+début de la liste n’est plus le même, il faut recommencer. Escouade demande lui-même les pages
+numérotées à Fichiers et ne suit aucune adresse de suite.
+
+Chaque lecture s’arrête à 100 éléments ou cinq pages du service, selon la première limite atteinte.
+La note signale ce qui reste à vérifier dans Fichiers. Un accès refusé, une coupure ou une réponse
+incohérente donne une erreur. Une liste partielle ne permet jamais de conclure à l’absence d’un fichier.
+
+**Vérifier le nom avant le dépôt.** Dans un dossier, avant la carte et à la reprise après accord,
+Escouade lit aussi les noms visibles directement dans ce dossier avec les mêmes limites
+(`GET children`, droit `children_list`). Il compare les noms sur place, sans envoyer le nom proposé
+ni le contenu. Un nom identique, y compris la casse et l’extension, ou une erreur de lecture arrête
+le dépôt. En cas de doublon, choisissez la version à conserver et un autre nom avant de réessayer.
+Si la limite est atteinte ou si certains noms restent inconnus, la carte le signale (« Folder check »).
+Vérifiez alors le dossier dans Fichiers avant d’autoriser le dépôt.
+
+Ce contrôle ne porte ni sur les références dans les textes, ni sur les éléments que Fichiers ne liste
+pas. Un autre dépôt peut encore intervenir entre la lecture et la réservation. Au premier niveau,
+il n’y a pas de lecture automatique avant la carte. Si le nom doit être unique, consultez la liste
+jusqu’au bout et suspendez le dépôt au moindre doute.
+
+**Un grand dossier ne fait jamais écraser un fichier** (#1081). Dans un dossier de plus de
+100 éléments, un homonyme au-delà de la limite échappe au contrôle : la carte signale le doute, et
+le dépôt reste possible si la personne l’autorise. Fichiers v1.2.0 ne remplace pas alors le fichier
+existant : il donne à la nouvelle copie le suffixe suivant (`archive_01.txt`), et le reçu porte ce
+nom. Le même renommage s’applique quand un dépôt précédent est resté en attente dans le dossier,
+après un refus du stockage ou une coupure : Fichiers ne liste pas l’élément en attente, le contrôle
+ne le voit donc pas, et chaque nouveau dépôt du même nom devient `_01`, puis `_02`, sans refus
+« doublon ». Ce renommage n’existe que dans un dossier : au premier niveau, Fichiers accepte deux
+fichiers du même nom.
+
+**Après une interruption.** Un dépôt validé n'est jamais refait après une interruption.
+
+- **Le serveur redémarre pendant le dépôt, ou pendant le tour qui le suit.** La reprise est dite
+  coupée (#1085) : ni le dépôt ni le tour ne sont refaits. Le collègue IA écrit dans la
+  conversation qu'il a été interrompu et qu'une partie peut déjà être faite. Si Escouade avait
+  enregistré le reçu, il reste le résultat de la demande. Sinon, la demande porte la raison de la
+  coupure, et le fichier peut tout de même être dans Fichiers.
+- **Seul le tour qui suit le dépôt a échoué.** La reprise est réessayée, au besoin par un autre
+  processus. Elle rend le reçu enregistré sans renvoyer le fichier. Si la base n'a pas pu
+  enregistrer le reçu après le dépôt, elle dit que l'issue est inconnue, sans relancer le dépôt.
+- **Le même appel est rejoué.** Il retrouve le reçu enregistré sans renvoyer le fichier. Au premier
+  niveau, Escouade vérifie le droit du collègue IA et la connexion de la personne dans Escouade,
+  sans interroger Fichiers : si l'un des deux a été retiré, le reçu n'est pas rendu. Le reçu
+  atteste le dépôt initial. Il ne garantit pas que le fichier est encore accessible.
+
+Dans tous ces cas, vérifiez le fichier et ses accès dans Fichiers avant toute nouvelle demande. Au
+premier niveau, Fichiers accepte deux fichiers du même nom : un second dépôt créerait une copie.
+
+**Refus du stockage.** Fichiers a réservé l'élément, puis le stockage objet a refusé
+l'envoi du contenu (#1253). Le fil et le registre indiquent « Dépôt impossible ». Le
+détail distingue le manque de place (statut 507) des autres refus. Le registre garde
+l'identifiant de l'élément réservé, jamais l'adresse de transfert, le jeton ni la réponse du
+stockage. Fichiers garde cet élément en attente : il n'apparaît dans aucune liste. Escouade ne
+renvoie rien et ne touche ni à l'élément réservé ni aux fichiers existants. La cause se vérifie
+côté stockage objet : place libre, quota du seau, droits de l'adresse pré-signée. Une fois le
+stockage rétabli, la personne refait une demande, qui repasse par une nouvelle carte. Dans un
+dossier, l'élément en attente garde son nom : Fichiers v1.2.0 donne alors à la nouvelle copie le
+suffixe suivant (`releve_01.txt`). Le résultat enregistré du dépôt et la ligne du fil, une fois
+dépliée, portent ce nom ; la carte portait le nom demandé.
+
+**Dépôt à vérifier.** Le stockage a reçu le contenu, mais Escouade ne peut pas confirmer
+que Fichiers a terminé le dépôt. Le registre conserve une erreur d'appel et l'identifiant
+du fichier réservé. Cette erreur ne prouve pas l'absence du fichier. Vérifiez le dossier,
+le contenu et les droits avec le compte prévu. Une nouvelle demande avec un nouvel accord
+pourrait déposer une deuxième copie.
+
+Le même avertissement apparaît si Fichiers confirme le dépôt sous un autre identifiant que
+celui réservé (#1246). Fichiers v1.1.1 et v1.2.0 renvoient l'élément de l'adresse appelée :
+une telle réponse se contredit, par exemple derrière un intermédiaire mal réglé. Escouade garde
+l'identifiant réservé dans le registre et n'affiche ni le nom ni le lien de l'autre élément.
+Une confirmation sans identifiant reste un dépôt réussi.
 
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
@@ -3556,9 +4072,10 @@ caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'
 (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
 `.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
-RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
-le nom, le type, la taille et le lien.
+RSSI, « Les documents Word et OpenDocument joints »). Depuis #1407, un `.pptx` ou un `.odp` l'est
+aussi, diapositive par diapositive, avec ses notes de l'orateur. Le collègue IA sait où la lecture
+s'est arrêtée. Les autres fichiers (les images, par exemple) sont décrits, pas lus : le collègue IA
+en donne le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -3877,7 +4394,8 @@ lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
 un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
-(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+(depuis #571), une présentation PowerPoint ou OpenDocument aussi (depuis #1407). Un PDF ou une image
+déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
@@ -3916,8 +4434,9 @@ compte avait donné au projet d'Escouade.
 ## Brancher la messagerie (IMAP et SMTP)
 
 **Disponible en test.** Un collègue IA cherche, lit, résume, classe les courriels d'un agent et lui
-prépare des brouillons, dans sa boîte sur la messagerie de l'administration (Zimbra, BlueMind,
-Exchange sur site), par IMAP et SMTP. Il envoie aussi, mais seulement dans l'organisation et après la
+prépare des brouillons, dans sa boîte sur la messagerie de l'administration (OX App Suite de La
+Suite de l'État, Zimbra, BlueMind, Exchange sur site), par IMAP et SMTP : voir aussi
+[La Messagerie de La Suite](#la-messagerie-de-la-suite). Il envoie aussi, mais seulement dans l'organisation et après la
 validation de l'agent, à chaque fois. Escouade parle lui-même IMAP et SMTP : aucun serveur MCP à part,
 aucun service tiers. Exchange Online (Microsoft Graph) n'est pas couvert ici.
 
@@ -3962,14 +4481,37 @@ d'application, si la messagerie en délivre).
    chiffré par `KEY_ENCRYPTION_KEY`, comme les autres clés du coffre ; un nouvel accès remplace
    l'ancien. Il est révoqué quand l'agent est retiré d'Escouade ou que l'application est retirée.
 
+   Après mise à jour, faites actualiser les fenêtres d'Escouade avant de valider les courriels.
+   La carte privée d'envoi ou de brouillon indique l'adresse d'expédition. Les anciennes demandes
+   sans adresse doivent être refusées et reformulées. Une adresse d'expédition différente au
+   moment de l'écriture bloque l'opération. Les règles existantes pour les brouillons restent
+   en vigueur. Les validations de ces deux actions se font dans Escouade, y compris pour les
+   demandes commencées dans Slack ou Teams.
+
 Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
+
+**Si la messagerie ne répond pas.** Quand le serveur refuse la connexion, ne répond pas, ne salue
+pas à temps ou ne parle pas IMAP ou SMTP (une messagerie qui n'ouvre que son API web), le collègue
+IA lit « La messagerie n'a pas pu être jointe », avec le code système (`ECONNREFUSED`,
+`ETIMEDOUT`…), et rien n'est lu, écrit ni envoyé : le reçu d'un envoi dit « non envoyé », pas
+« incertain » (#1404). Vérifiez que `MESSAGERIE_IMAP_URL` et `MESSAGERIE_SMTP_URL` désignent un
+service IMAP et SMTP joignable depuis le serveur d'Escouade.
 
 **Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
 lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
 taille), lire le texte d'une pièce jointe PDF ou texte (`read_attachment`), rassembler les derniers
 messages d'un dossier pour les résumer, préparer un brouillon dans le dossier des brouillons,
-déplacer un message d'un dossier à un autre, et envoyer.
+déplacer un message d'un dossier à un autre, et envoyer. Après un envoi accepté, Escouade dépose
+le courriel tel qu'il est parti (mêmes octets, même Message-ID, marqué lu) dans le dossier des
+messages envoyés de l'agent, comme un logiciel de messagerie (#1402) : OX App Suite, Dovecot,
+BlueMind, Zimbra et Exchange sur site ne gardent pas eux-mêmes ce qu'on leur soumet en SMTP. Ce
+dossier est celui que le serveur déclare `\Sent`, sinon un dossier du premier niveau nommé
+exactement `Sent`, `Sent Items`, `Sent Messages`, `Envoyés`, `Éléments envoyés` ou
+`Messages envoyés`. Un dossier qui porte déjà ce Message-ID n'en reçoit pas un second : la
+recherche ne voit qu'une copie déjà présente au moment du dépôt, parmi les messages arrivés depuis
+la veille. Pour une messagerie qui garde elle-même la copie, surtout si elle la dépose après coup,
+`MESSAGERIE_COPIE_ENVOYES=non` coupe le dépôt.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
 choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
 qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une lecture ne
@@ -3988,6 +4530,27 @@ exactement `Drafts` ou `Brouillons` (à la racine de l'espace personnel : `INBOX
 Courier-IMAP), jamais un dossier rangé sous un autre (#335). Une messagerie qui range ses brouillons
 plus bas sans déclarer `\Drafts` n'a donc pas de brouillons pour le collègue IA : déclarez-le
 (SPECIAL-USE, RFC 6154).
+
+**Recherche dans un dossier.** `search_mail` exige au moins un critère et les combine tous.
+Le serveur IMAP cherche le texte (`query`) dans le sujet, l’expéditeur ou le corps. Il filtre aussi
+sur l’expéditeur (`sender` pour le champ De), un destinataire (`to`), une copie (`cc`) et les jours
+d’envoi (`since` inclus, `before` exclu, au format `AAAA-MM-JJ`). Les critères IMAP `SENTSINCE` et
+`SENTBEFORE` portent sur le jour de l’en-tête `Date`, sans conversion de fuseau. L’horodatage
+affiché est en UTC. Une date absente ou mal formée dépend du traitement du serveur.
+
+IMAP peut trouver une adresse dans un nom affiché ou une adresse plus longue. Escouade vérifie
+donc les adresses complètes dans les enveloppes des 25 premiers candidats au plus, par uid
+décroissant, sans télécharger le corps pour cette recherche. Chaque filtre attend une seule
+adresse sans nom, avec la casse exacte avant le `@`. Pour un domaine internationalisé, la recherche
+IMAP accepte les deux écritures, par exemple `école.example` et `xn--cole-9oa.example`.
+Le filtre `sender` écarte les messages qui déclarent plusieurs expéditeurs. Ces en-têtes ne
+permettent pas d’authentifier une personne.
+
+La recherche affiche 10 messages par défaut, au plus 25. Elle signale un résultat partiel lorsque
+des candidats restent à vérifier ou des résultats à afficher. Le dossier et l’uid servent ensemble
+à relire le message dans cette boîte tant que la validité des uid du dossier (`UIDVALIDITY`) reste
+la même. Après déplacement ou recréation du dossier, relancez la recherche. Le `Message-ID`
+lu dans le message peut manquer ou être réutilisé. Il ne garantit pas l’unicité d’un échange.
 
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
@@ -4039,22 +4602,37 @@ comme Dovecot (dix par personne et par adresse).
 **L'accès, jamais montré.** Le collègue IA ne voit ni l'identifiant ni le mot de passe : aucun outil
 ne les prend ni ne les rend. Il n'ouvre que la boîte de l'agent qui lui parle, jamais celle du
 propriétaire d'un collègue IA d'équipe, et seulement pendant sa session : une routine ou une
-responsabilité lancée sans l'agent ne l'ouvre pas.
+responsabilité lancée sans l'agent ne l'ouvre pas. La conversation d'une tâche lancée depuis un
+point de suivi reste aussi sans accès à la messagerie, y compris à la reprise. Pour consulter sa
+boîte, l'agent ouvre un sujet ordinaire. Le registre indique `outside_session` en cas de refus
+hors session, avant toute demande de validation.
 
 **Le registre** inscrit chaque lecture et chaque écriture avec le dossier, l'identifiant du message
 (uid, Message-ID), le nom et le numéro d'une pièce jointe lue et, pour un envoi ou un brouillon, les
 destinataires ; jamais un sujet, un texte, le contenu d'une pièce jointe ou l'accès.
 
+**En cas de refus partiel**, le serveur SMTP accepte le message pour une partie des adresses.
+Lisez la décision dans le registre, même si l'appel a réussi. Le champ `recipients` garde
+les adresses demandées et peut inclure deux fois une adresse figurant en copie. Seul le reçu
+dans le fil de la personne distingue les adresses acceptées et refusées. Pour vérifier le résultat,
+rapprochez le bilan et le journal de votre serveur de messagerie à l'aide du `Message-ID` quand il
+est disponible. Une acceptation SMTP ne confirme pas la remise en boîte. Si le résultat
+reste incertain, vérifiez-le avant de proposer un nouvel envoi. Chaque nouvelle tentative
+demande une nouvelle validation.
+
 **Limites connues.**
 
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.
-- Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
-  y est ou non.
+- La copie d'un envoi accepté dans le dossier des messages envoyés (#1402) suppose un dossier que le
+  serveur déclare `\Sent` ou qui porte l'un des noms usuels ; sinon le collègue IA dit qu'aucune
+  copie n'a été déposée. Une messagerie qui dépose elle-même sa copie après coup en aura deux :
+  `MESSAGERIE_COPIE_ENVOYES=non`.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA lit qu'il
   a peut-être eu lieu, avec pour consigne de vérifier avant de réessayer. C'est une consigne qu'il
   lit, pas un contrôle : rien n'empêche techniquement un nouvel envoi identique (#516). Quand la
-  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable), la
-  réponse qu'il lit dit que rien n'est parti.
+  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable) ou
+  n'aboutit pas (serveur qui refuse, ne répond pas ou ne salue pas en SMTP, #1404), la réponse
+  qu'il lit dit que rien n'est parti.
 - Une messagerie qui envoie ce qu'on dépose dans un dossier (l'option `OUTBOX` de Courier-IMAP,
   par exemple) ne doit pas avoir cette option ouverte. Escouade refuse les dossiers nommés comme une
   boîte d'envoi (Outbox, Boîte d'envoi, À envoyer…) ou marqués `\Outbox`, ne déplace aucun
@@ -4065,6 +4643,200 @@ destinataires ; jamais un sujet, un texte, le contenu d'une pièce jointe ou l'a
   compte » des collègues IA d'équipe n'est pas posée avant une lecture. Chaque envoi reste soumis.
 - Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
   Microsoft 365 ci-dessus (sans envoi).
+
+### La Messagerie de La Suite
+
+**La Suite numérique de l'État.** Sa messagerie repose sur OX App Suite, avec Dovecot pour IMAP
+et Postfix pour SMTP ([dépôt `suitenumerique/messagerie`](https://github.com/suitenumerique/messagerie)).
+Escouade s'y branche comme à toute messagerie IMAP et SMTP, par les trois étapes plus haut :
+
+- **Serveurs.** Les adresses IMAP et SMTP de soumission se demandent à l'opérateur. Relevé du
+  14 décembre 2026, sans identifiant : IMAP sur le port 993 et SMTP sur le port 465, chiffrés dès
+  la connexion. On écrit donc `imaps://…` et `smtps://…`. Escouade exige un certificat valide pour
+  le nom écrit : demandez à l'opérateur le nom que couvre le sien.
+- **Authentification.** Escouade présente un identifiant et un mot de passe (`PLAIN`, sinon
+  `LOGIN`), méthodes que ces serveurs annoncent. Ils annoncent aussi `OAUTHBEARER`, qu'Escouade ne
+  prend pas en charge : il faudrait savoir quel fournisseur émet les jetons que Dovecot accepte
+  (ProConnect ou un fournisseur propre à OX). `XOAUTH2` n'est pas annoncé.
+- **Mot de passe d'application.** Préférez un mot de passe propre à la boîte et révocable à celui
+  de l'agent. La Régie gère les boîtes par dimail, l'API de provisionnement d'OX
+  ([interopérabilité dimail](https://github.com/suitenumerique/people/blob/main/docs/interoperability/dimail.md)).
+  C'est l'API de dimail qui crée des mots de passe d'application par boîte, de type `imap`
+  notamment ([schéma de l'API dimail](https://api.osprod.dimail1.numerique.gouv.fr/openapi.json),
+  `POST /domains/{domain_name}/mailboxes/{user_name}/app_passwords`) ; La Régie n'en propose pas
+  (relevé du 14 décembre 2026). Il va au coffre par `messagerie-acces.ts` (étape 3). À demander à
+  l'opérateur : qui crée ce mot de passe, si un mot de passe de type `imap` vaut aussi pour la
+  soumission SMTP (dimail n'a pas de type `smtp`, et Escouade présente le même accès aux deux
+  serveurs), et s'il admet qu'un logiciel tiers se connecte en IMAP et en SMTP.
+- **Copie des envois.** OX ne garde pas, d'ordinaire, ce qu'on lui soumet en SMTP : Escouade dépose
+  lui-même la copie d'un envoi accepté dans les envoyés de l'agent (#1402). Si deux copies
+  apparaissent au premier essai, posez `MESSAGERIE_COPIE_ENVOYES=non`.
+- **Ce que le collègue IA y fait** : les outils et les limites décrits plus haut, sans différence.
+- **Limites connues.** Escouade n'a pas encore été essayé sur une boîte réelle de ce service. Les
+  essais ont été faits sur un Dovecot local, le même logiciel que sa partie IMAP, avec un serveur
+  SMTP de laboratoire.
+
+**Messages, de la Suite territoriale : non pris en charge.** Messages ne sert aucun client IMAP ou
+POP3, par choix ([README de Messages](https://github.com/suiteterritoriale/messages#based-on-standards)).
+Pour les messages eux-mêmes, son API externe ne fait aujourd'hui qu'envoyer
+([`submit.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/api/viewsets/submit.py),
+`POST /api/v1.0/submit/`) ; leur lecture est prévue, mais commentée dans le code
+([`enums.py`](https://github.com/suiteterritoriale/messages/blob/main/src/backend/core/enums.py)),
+et la réception passe par des webhooks sortants. Escouade ne peut donc ni chercher ni lire les
+échanges d'une boîte Messages.
+
+Ce que voit l'administrateur s'il essaie : la configuration ne vérifie que la forme des trois
+adresses. Des adresses vers Messages sont donc admises, et l'application s'active comme une autre.
+L'échec n'apparaît qu'au premier usage, dans la réponse du collègue IA et au registre : « La
+messagerie n'a pas pu être jointe » quand aucun serveur IMAP ne répond (#1404), ou « La connexion à
+la messagerie a échoué avant toute authentification » quand le chiffrement est impossible ou l'hôte
+introuvable. Dans les deux cas, rien n'est lu, écrit ni envoyé. Un adaptateur limité à l'envoi
+viendra si un client de la Suite territoriale le demande (décision du pilote sur #1050,
+14 décembre 2026).
+
+## Brancher l'agenda (CalDAV)
+
+**Disponible en test.** Un collègue IA lit l'agenda d'un agent et ses disponibilités, et, après sa
+validation à chaque fois, y inscrit un rappel ou une invitation, sans Microsoft 365 (#1051). Escouade
+parle CalDAV lui-même (RFC 4791) : aucun serveur MCP à part, aucun service tiers. Un seul connecteur
+couvre l'agenda d'OX App Suite (La Suite de l'État), Calendars (Suite territoriale, SabreDAV), et les
+autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
+
+**Ce qu'il faut.** L'adresse du serveur CalDAV, et pour chaque agent un identifiant et un secret :
+
+- **OX App Suite (La Suite de l'État)** : l'adresse de la boîte et un mot de passe d'application de
+  type `caldav`, délivré par La Régie (dimail). L'adresse du serveur est celle de la messagerie
+  (`/.well-known/caldav` y mène à `/dav/caldav`).
+- **Calendars (Suite territoriale)** : l'adresse de l'agent et le jeton d'un « channel » de portée
+  `user`, avec les portées `calendars:read`, `events:read` et `events:write` (le secret est
+  `<channel_id><token>`). Les droits de l'agenda s'appliquent en plus.
+
+1. **Dans `.env`** d'Escouade, puis redémarrer :
+
+   ```bash
+   AGENDA_CALDAV_URL=https://agenda.ministere.fr/
+   # Facultatif : le fuseau des heures lues et proposées, Europe/Paris par défaut.
+   # AGENDA_FUSEAU=America/Cayenne
+   ```
+
+   `https://` est exigé ; `http://` n'est admis que pour un hôte nommé dans `MCP_ALLOWED_HOSTS`.
+   L'adresse peut être la racine du serveur (la découverte passe par `/.well-known/caldav`) ou le
+   chemin du service CalDAV. Ni identifiant, ni paramètre. Tant qu'elle manque ou ne vaut rien,
+   l'application n'est pas proposée et aucun appel ne part.
+2. **Administration → Applications → Agenda** : activer l'agenda, puis donner ses outils aux
+   collègues IA voulus (**Donner des outils…**).
+3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
+   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
+   en argument, et refuse une entrée qui est un terminal :
+
+   ```bash
+   cd server
+   read -r IDENTIFIANT && read -rs SECRET && printf '%s\n%s\n' "$IDENTIFIANT" "$SECRET" \
+     | bun --env-file=../.env scripts/agenda-acces.ts poser agent@ministere.fr
+   # Pour le retirer :
+   bun --env-file=../.env scripts/agenda-acces.ts retirer agent@ministere.fr
+   ```
+
+   Avec la composition Docker : `docker compose exec -T -w /app/server server bun
+   scripts/agenda-acces.ts` (même tube, mêmes arguments). Un troisième argument donne l'adresse de
+   l'agent quand elle n'est pas celle de connexion : elle sert d'organisateur à ses invitations si
+   le serveur ne la donne pas. L'accès est chiffré par `KEY_ENCRYPTION_KEY`, ne part qu'en Basic
+   vers l'origine de `AGENDA_CALDAV_URL`, et n'est jamais montré au modèle ni écrit au registre. Il
+   est révoqué quand l'application est retirée.
+
+**Ce que le collègue IA lit.** La liste des agendas de l'agent, avec ce qu'il peut y faire
+(`list_calendars`) ; les événements d'une période de 62 jours au plus (`list_events`) ; des créneaux
+libres d'une durée donnée (`find_free_slots`). Chaque occurrence d'une série est montrée à part, à
+son heure dans le fuseau de l'agenda avec son décalage (`2026-10-26T14:00+01:00`), et dit si elle
+appartient à une série, si elle a été déplacée (et d'où), annulée, ou affichée comme libre. Une
+série est dépliée par Escouade, à l'heure murale : une réunion de 10 h reste à 10 h quand l'heure
+change. Une heure dont le fuseau ne se reconnaît pas est dite illisible, jamais lue comme UTC, et
+aucun créneau n'est alors proposé.
+
+**Les événements privés.** Un événement dont la classe n'est pas publique (`CLASS:PRIVATE`,
+`CONFIDENTIAL`, ou une classe inconnue) ne remonte qu'en créneau occupé : ni objet, ni lieu, ni
+description, ni participants. Cela vaut aussi pour les événements privés de l'agent lui-même : le
+collègue IA n'en lit que l'heure. Un objet marqué à accès restreint tout entier
+(`X-CALENDARSERVER-ACCESS`, à la manière d'Apple) l'est pour chacun de ses événements.
+
+**Les agendas en disponibilités seules.** Quand l'agent ne voit que les disponibilités d'un agenda
+(le droit CalDAV `read-free-busy` seul : l'agenda partagé d'un collègue, celui d'une salle), le
+connecteur lui demande ses seules périodes occupées (`free-busy-query`, RFC 4791 § 7.10) : le
+serveur ne rend rien d'autre, ni objet, ni lieu, ni participants. `list_calendars` le dit ;
+`list_events` montre ces périodes en « occupé », sans détail ; `find_free_slots` les compte, une
+période provisoire comme occupée, une période libre non. Par défaut, ces deux lectures prennent
+tous les agendas de l'agent, ceux-là compris ; le collègue IA peut n'en nommer que certains. Si le
+serveur ne rend pas ces disponibilités (refus, réponse illisible, heure qui n'est pas en UTC, plage
+plus courte que la période), le collègue IA lit qu'elles sont inconnues. Pris avec tous les autres,
+un tel agenda n'est alors qu'une note : les créneaux sont proposés sans lui. Nommé, il empêche de
+proposer un créneau. Un agenda dont l'agent ne
+voit ni les événements ni les disponibilités n'est pas lu : le collègue IA lit que la disponibilité
+y est inconnue, et, si aucun agenda ne se lit, il ne reçoit ni liste vide ni créneau libre, mais ce
+refus.
+
+**Ce que le collègue IA inscrit**, toujours après une carte fermée (« Autoriser une fois » ou
+« Refuser »), en entier, en français :
+
+- **un rappel** (`create_reminder`) : une entrée dans l'agenda de l'agent, **sans invité**. La carte
+  le dit : aucune invitation ne part ;
+- **une invitation** (`create_invitation`) : un événement avec des invités, l'agent étant
+  l'organisateur. La carte avertit que le serveur d'agenda peut envoyer l'invitation dès la
+  création.
+
+La carte montre l'agenda, l'objet, les invités, le début et la fin avec leur décalage, le lieu et la
+description. L'heure doit être écrite avec le décalage du fuseau de l'agenda à cette date : un
+rendez-vous de 10 h le 2 novembre écrit `+02:00` (l'heure d'été) est refusé avant la carte, avec
+l'heure qu'il désignerait vraiment. Le collègue IA a pour consigne de ne rien inventer : il demande
+le jour, l'heure, la durée ou l'agenda qui manque, et, pour l'échéance d'une autre personne qui n'est
+pas nommée, qui en est responsable, sans la chercher dans l'agenda. Un rappel que l'agent se donne
+est le sien.
+
+**Sans doublon.** Chaque entrée porte une référence (UID) tirée de l'agent, de l'agenda, des heures,
+de l'objet et des invités, et elle est déposée sans jamais écraser (`If-None-Match: *`). Une reprise
+de la même demande, après une coupure ou une nouvelle validation, ne crée rien de plus et ne renvoie
+aucune invitation : le collègue IA lit que l'entrée existait déjà. Une reprise qui change seulement
+le lieu ou la description n'écrit rien non plus, et le dit : ce connecteur ne modifie pas une entrée,
+l'agent la corrige dans son agenda. Après le dépôt, l'entrée est
+relue et comparée à ce qui a été validé ; sa référence est rendue (UID et chemin sur le serveur). Un
+refus sur la carte n'écrit rien.
+
+**Un créneau occupé.** Une entrée qui chevauche un moment occupé de l'agent, dans un agenda que le
+connecteur lit, est refusée avant la carte, avec les heures en cause et leur agenda, sans leur objet
+(ce refus peut être gardé au registre) : le collègue IA les lit s'il doit dire de quoi il s'agit,
+puis l'agent choisit un autre créneau ou accepte le chevauchement, que la carte montre alors. Les
+agendas en disponibilités seules ne comptent ici que si l'agent les nomme (par exemple « vérifie
+aussi l'agenda de la salle ») : un collègue occupé ne gêne pas un rappel que l'agent se donne. La
+carte montre alors ces agendas, sous « Disponibilités aussi consultées ». Si l'un d'eux ne rend pas
+ses disponibilités, le refus le dit ; un chevauchement que l'agent accepte vaut aussi pour cette
+disponibilité inconnue. Si un événement apparaît sur le créneau entre
+la proposition et la validation, l'écriture est refusée et l'agenda reste intact.
+
+**Un agenda en lecture seule.** Il n'est pas écrit : le collègue IA le dit, et propose à l'agent
+l'entrée au format `.ics`, à importer lui-même dans son agenda.
+
+**La perte d'accès.** Un secret refusé, révoqué ou expiré est dit tel quel : rien n'est lu ni
+inscrit, et l'exploitant remplace l'accès.
+
+**Essai local rejouable.** `cd server && bash scripts/essai-agenda-caldav.sh` lance un Radicale
+jetable (un conteneur, 128 Mo, sur `127.0.0.1`, données en mémoire), y dépose trois agendas fictifs,
+dont un en disponibilités seules, et joue les cas ci-dessus (`tests/caldav-live.test.ts`). Les mêmes cas tournent à chaque passage de
+la CI contre un serveur simulé (`tests/caldav.test.ts`, `tests/agenda-caldav.integration.test.ts`).
+
+**Limites connues.**
+
+- L'envoi des invitations dépend du serveur (planification implicite, RFC 6638) : Escouade ne sait
+  pas s'il a eu lieu. Il n'a pas été vérifié sur OX ni sur Calendars.
+- Aucune modification, suppression ni réponse à une invitation : ces outils n'existent pas.
+- Une entrée dure 7 jours au plus et s'écrit en heures précises ; une journée entière n'est pas
+  proposée.
+- Les périodes d'un agenda en disponibilités seules sont calculées par son serveur et relayées
+  telles quelles. Radicale 3.9.3 a été mesuré faux sur une série qui traverse le changement d'heure :
+  il la décale d'une heure et n'en retire ni les dates exclues ni les occurrences déplacées. OX et
+  Calendars n'ont pas encore été mesurés.
+- Seuls les agendas partagés que le serveur range dans le dossier de l'agent sont lus. La demande
+  de disponibilités à la messagerie d'un collègue (boîte d'envoi, RFC 6638) n'est pas faite.
+- Aucun écran ne permet encore à l'agent de poser son accès lui-même.
+- La carte nomme l'agenda par son identifiant (celui de `list_calendars`), pas par son nom affiché.
 
 ## Ouvrir la recherche sur le web
 
@@ -4102,7 +4874,162 @@ joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qu
 attendus de l'instance (dont le journal d'accès coupé) :
 [Recherche sur le web public](../web-research.md).
 
+## Ouvrir les données ouvertes de l'État
+
+Un collègue IA cherche dans tout le catalogue de data.gouv.fr (jeux de données, producteurs, API
+publiques), lit la fiche d'un jeu et interroge un tableau sans le télécharger (filtres, tri,
+colonnes). Deux applications le permettent, derrière le même interrupteur : l'application
+**Données ouvertes**, intégrée à Escouade (#874), et le serveur MCP de l'équipe de data.gouv.fr
+(#873). Préférez l'application : ses appels ne passent par aucun intermédiaire, et chaque résultat
+porte sa référence.
+
+L'exploitant ouvre la source dans `.env` (le profil souverain le fait déjà) :
+
+```bash
+OPENBOT_PUBLIC_SOURCES=donnees-ouvertes
+```
+
+Sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, aucune des deux n'est proposée, et un
+connecteur déjà ajouté est refusé à l'appel : « Données ouvertes est fermé sur ce déploiement :
+l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé. »
+
+Elles servent en conversation et dans une routine, pas dans un check-in, qui ne lit que les
+applications branchées par la personne elle-même. Ce que voit l'agent : le guide des agents,
+« Données ouvertes de l'État ».
+
+### L'application « Données ouvertes »
+
+**Disponible** (#874, #876, #877, spec 29 §1 à §5). **Administration → Applications**, ajout de
+**Données ouvertes** (sans adresse ni clé), puis accordez ses outils sur la page du collègue IA
+(Veille ou Documentation, par exemple). Ses dix outils sont des lectures : le collègue IA s'en sert
+sans carte de validation, même sous la Vigilance renforcée.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `search_datasets` | Chercher des jeux de données par mots-clés, chez les producteurs « service public » par défaut, chez les collectivités ou dans tout le catalogue sur demande. |
+| `get_dataset` | Lire la fiche d'un jeu : description, producteur, licence, fréquence, couverture, et ses fichiers, avec ceux qui s'interrogent comme un tableau. |
+| `search_organizations` | Trouver un producteur (un ministère, une collectivité) et son identifiant. |
+| `search_apis` | Chercher une API publique dans le catalogue des API : sa fiche, son accès, sa documentation, et si `call_open_api` l'appelle. |
+| `query_table` | Lire un tableau : filtres, tri, colonnes, 50 lignes par page, et le nombre de lignes retenues. |
+| `describe_table` | Décrire un tableau : ses colonnes, leur type, quelques valeurs fréquentes, son nombre de lignes. |
+| `count_table` | Compter, sommer, faire une moyenne, un minimum ou un maximum, par groupe et après filtres. |
+| `read_file` | Lire un fichier que data.gouv.fr héberge et qui n'est pas un tableau (#877) : un PDF page par page, un document ou un classeur (Word, Excel, OpenDocument), un texte (JSON, CSV, XML…), ou les noms des fichiers d'une archive ZIP, jamais décompressée. 2 Mo au plus. |
+| `call_open_api` | Appeler en lecture (GET) une API d'un producteur « service public » ou « collectivité territoriale » : ouverte sans clé (#876), comme la Recherche d'entreprises, le Découpage administratif ou l'Annuaire de l'administration ; ou à clé gratuite quand l'exploitant a posé sa clé, Sirene de l'INSEE ou Météo-France (#878). La réponse est rendue telle quelle, coupée à 20 000 caractères. |
+| `get_api_doc` | Lire la documentation OpenAPI d'une telle API, résumée : ses chemins en GET et leurs paramètres (#876). |
+
+Ce qu'il faut savoir :
+
+- **Ce qui part**, du serveur d'Escouade vers `www.data.gouv.fr` (le catalogue),
+  `tabular-api.data.gouv.fr` (l'API tabulaire) et `static.data.gouv.fr` (les fichiers hébergés,
+  #877), et vers aucun autre hôte : des lectures (GET), avec les mots de recherche, les filtres et
+  les identifiants de jeux et de fichiers, sans clé ni rien de la personne. Les trois hôtes sont
+  écrits dans le code et aucune adresse ne vient du modèle. Celle d'un fichier hébergé vient de sa
+  fiche : `read_file` ne la prend que sur `static.data.gouv.fr`, en https, sous `/resources/`, sans
+  sa requête ; un fichier qui n'est qu'un lien vers un autre site n'est jamais appelé. Une
+  redirection n'est pas suivie. Le détail est dans le guide du RSSI, ligne
+  « Données ouvertes de l'État, par l'application ».
+- **Les API ouvertes** (#876) sont l'exception : `call_open_api` et `get_api_doc` appellent l'hôte
+  de l'API, que donne sa fiche dans le catalogue de data.gouv.fr, relue à chaque appel. Seulement une
+  API ouverte sans clé, dont le producteur est badgé « service public » ou « collectivité
+  territoriale » sur data.gouv.fr (question 4 de la spec 29, décision D15 du
+  [journal des décisions](../decisions.md)) : une API
+  sur habilitation, une API à clé autre que celles de la puce suivante, ou celle d'un autre
+  producteur n'est pas appelée.
+  L'adresse doit être en https, un nom de domaine sans port ni identifiants ; le nom est résolu au
+  moment de l'appel, toute adresse privée, de bouclage ou du cloud fait tout refuser, et la connexion
+  se fait à l'adresse vérifiée. Le chemin que donne le collègue IA reste sous celui de l'API, aucune
+  redirection n'est suivie, et la limite publiée de l'API est tenue (10 appels par seconde au plus
+  vers un même hôte). **Ce qui part**, vers l'hôte de l'API (celui du producteur ou de son
+  hébergeur) : le chemin et les paramètres de
+  l'appel, qui peuvent porter un numéro SIREN, une commune ou une adresse que le collègue IA a
+  écrits. Le registre ne les garde pas : il garde l'API appelée.
+- **Les API à clé gratuite** (#878) : Sirene de l'INSEE et Météo-France, quand l'exploitant a posé
+  leur clé, une variable par API (question 7 de la spec 29, décision D16 du journal) :
+  `DONNEES_OUVERTES_CLE_SIRENE`, `DONNEES_OUVERTES_CLE_METEO_FRANCE` (voir [Configuration](../configuration.md)). Sans sa variable,
+  ou avec une variable vide, une API reste fermée, et le collègue IA dit laquelle manque. La clé se
+  demande sur le portail des API de l'INSEE ou de Météo-France : c'est un compte à créer chez eux.
+  Elle ne part que dans l'en-tête que l'API documente, vers `api.insee.fr` ou
+  `public-api.meteofrance.fr`, écrits dans le code : jamais vers l'adresse qu'une fiche du catalogue
+  donnerait, jamais vers une API ouverte ni vers une documentation. Elle ne revient ni dans la
+  réponse, ni dans le registre. Une clé refusée (expirée, révoquée) est dite au collègue IA, qui vous
+  le rapporte : renouvelez-la, puis reposez la variable. Toute autre API à clé, même gratuite, reste
+  fermée.
+- **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est
+  pas lu, le collègue IA donne le lien de la page du jeu) ; 10 requêtes par seconde vers data.gouv.fr pour
+  tout le serveur, dont 2 pour les calculs, comptées par processus. Si data.gouv.fr limite les appels
+  (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
+- **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
+  jusqu'à 5 000 lignes en 50 secondes, fait le calcul et dit combien de lignes il a lues. Un résultat
+  incomplet est marqué « Résultat PARTIEL ».
+- **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
+  lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
+  à la page du jeu sur data.gouv.fr.
+- **Le registre** garde chaque appel : l'outil, les jeux, le fichier, l'API, le nombre de lignes
+  rendues. Jamais les mots de recherche, les filtres, le chemin ou les paramètres d'un appel d'API,
+  ni le contenu rendu. Une réponse d'API qui refuse la demande (introuvable, paramètre manquant) est
+  rendue au collègue IA comme une réponse, pour que son texte n'aille pas au registre.
+- **Les fichiers lus** (#877) passent par le lecteur des pièces jointes, isolé dans un processus à
+  part : un PDF scanné, sans texte, n'est pas lu (l'OCR n'est pas appelé), ni un document protégé
+  par un mot de passe ou dans un ancien format (.doc, .xls). Une coupe est dite dans le texte, avant
+  la référence, pour que la mention « Lu à la source » reste posée.
+- **Pour un essai**, `DONNEES_OUVERTES_ENVIRONNEMENT=demo` fait appeler les hôtes d'essai de l'équipe
+  de data.gouv.fr (`demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr` et
+  `demo-static.data.gouv.fr`), qui n'ont pas les mêmes données. Toute autre valeur, ou rien : la production.
+- **La mention « Lu à la source »**, sur la page d'une conversation, marque chaque lien de la réponse
+  vers un jeu ou une API que l'application a rendu dans ce fil (#874). Escouade la pose en comparant
+  l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
+  l'application ; le modèle ne la pose pas. Rien de plus ne sort : elle se calcule dans le navigateur,
+  à partir de ce que le fil contient déjà.
+- **Veille et Documentation** portent la compétence `cite-open-data` et une proposition de départ
+  qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
+  [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
+  accordez-les sur leur page.
+- **Les API à clé gratuite** sont Sirene de l'INSEE et Météo-France (#878, plus haut) ; les autres,
+  et celles sur habilitation, ne sont pas appelées.
+
+### Le serveur MCP de data.gouv.fr
+
+**Disponible** (#873, spec 29 §7). Le serveur est celui que l'équipe de data.gouv.fr héberge, sans
+clé : Escouade ne fait que l'appeler, au nom du déploiement. **Administration → Applications**, ajout
+de **data.gouv.fr (serveur MCP)** (sans adresse ni clé), puis accordez ses outils sur la page du
+collègue IA. Ses dix outils sont des lectures, relus dans le code du serveur à sa version 1.0.3 : le
+collègue IA s'en sert sans carte de validation, même sous la Vigilance renforcée. Chaque appel est
+inscrit au registre, sans les mots de recherche.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `search_datasets` | Chercher des jeux de données par mots-clés. |
+| `get_dataset_info` | Lire la fiche d'un jeu : description, producteur, licence, mise à jour. |
+| `list_dataset_resources` | Lister les fichiers d'un jeu. |
+| `get_resource_info` | Lire la fiche d'un fichier, et dire s'il s'interroge comme un tableau. |
+| `query_resource_data` | Interroger un tableau : filtres, tri, colonnes, par pages. |
+| `search_organizations` | Trouver un producteur (un ministère, une collectivité) et son identifiant. |
+| `search_dataservices` | Chercher une API publique dans le catalogue des API. |
+| `get_dataservice_info` | Lire la fiche d'une API : adresse, accès, limite de débit. |
+| `get_dataservice_openapi_spec` | Lire la documentation d'une API, résumée. Escouade n'appelle pas l'API elle-même. |
+| `get_metrics` | Lire les statistiques de visite et de téléchargement d'un jeu ou d'un fichier. |
+
+Ce qu'il faut savoir :
+
+- **Ce qui part**, vers le serveur de l'équipe de data.gouv.fr : les mots de recherche, les filtres et
+  les identifiants. Ce serveur journalise chaque appel avec ses arguments. Demandez aux collègues IA
+  de chercher des catégories (« subventions aux associations »), jamais des personnes. Le détail est
+  dans le guide du RSSI, ligne « Données ouvertes de l'État par le serveur MCP de data.gouv.fr ».
+- **Un outil nouveau** que l'instance hébergée ajouterait compte comme une écriture : il demande une
+  validation, jusqu'à ce qu'une nouvelle relecture le nomme.
+- **Fermé**, son refus nomme « data.gouv.fr (serveur MCP) » au lieu de « Données ouvertes ».
+- **Ce qui manque** : la référence de chaque chiffre posée par Escouade (titre, producteur, licence,
+  date) et les bornes propres à Escouade. L'application les a. L'entrée du serveur sera retirée
+  quand l'application couvrira ce qu'il offre (#879).
+
 ## Ce que coupe le bouton Stop
+
+Si plusieurs appels attendent leur tour, **Stop** empêche ceux qui sont encore dans la file ou
+au choix du compte d'entrer dans le magasin des connecteurs (#1044). Ces appels n'ont donc pas
+de ligne d'appel au registre. Après validation, le magasin vérifie de nouveau l'arrêt avant de
+consommer un accord « Autoriser une fois », puis juste avant de transmettre l'appel au connecteur.
+Si l'arrêt intervient pendant la consommation de l'accord, celui-ci peut être dépensé sans que
+l'écriture parte. Le registre indique alors l'échec. Un résultat déjà enregistré reste acquis.
 
 Quand l'agent arrête un collègue IA (bouton **Stop**), ou que son tour s'arrête autrement (collègue
 IA mis en pause, délai du tour dépassé), l'appel d'application en cours s'arrête avec lui (#379).
@@ -4141,10 +5068,10 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 |---|---|---|
 | Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF ou d'un document | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
 | Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
-| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Fichiers | Listes et recherches, 30 s pour cinq pages au plus par lecture (le repli sur le premier niveau a son propre délai). `upload_file` : la lecture du dossier et de ses éléments avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
-| Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
+| Grist | `add_records`, `update_records` : l'organisation, le document, les tables, la ligne en cas de mise à jour, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
 | SearXNG | une recherche (15 s) | La recherche. Arrêtée avant de partir, elle ne compte pas parmi les 60 de la minute. |
 
 **Ce que le Stop ne coupe pas encore.**

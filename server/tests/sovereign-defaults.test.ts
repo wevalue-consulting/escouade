@@ -300,6 +300,46 @@ describe("interfaces générées : fermées par défaut", () => {
   });
 });
 
+/*
+ * #490 : l'interface écrite en HTML a son propre interrupteur, fermé par défaut, que celui des
+ * interfaces A2UI n'ouvre pas. Ce que le navigateur en lit (`/api/capabilities`), et ce que le runtime
+ * annonce (`openGenerativeUIEnabled`) sont tenus par `health.test.ts` et `copilot.test.ts`.
+ */
+describe("interfaces générées en HTML : fermées par défaut (#490)", () => {
+  const generativeHtml = (overrides: Record<string, string | undefined>) =>
+    loadConfig(defaults(testEnvironment(overrides))).generativeHtml;
+
+  test("éteintes quand rien n'est écrit, et `false` écrit", () => {
+    expect(generativeHtml({})).toBe(false);
+    expect(defaults(testEnvironment({})).OPENBOT_GENERATIVE_UI_HTML).toBe(
+      "false",
+    );
+  });
+
+  test("les interfaces A2UI ouvertes ne les ouvrent pas", () => {
+    expect(generativeHtml({ OPENBOT_GENERATIVE_UI: "true" })).toBe(false);
+  });
+
+  test("une ligne vide ne les rallume pas", () => {
+    expect(
+      generativeHtml({
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_HTML: "",
+      }),
+    ).toBe(false);
+  });
+
+  test("allumées par l'exploitant qui écrit true, avec les interfaces A2UI", () => {
+    expect(
+      generativeHtml({
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_HTML: "true",
+      }),
+    ).toBe(true);
+    expect(generativeHtml({ OPENBOT_GENERATIVE_UI_HTML: "true" })).toBe(false);
+  });
+});
+
 describe("dictée du navigateur : fermée par défaut (#110)", () => {
   const browserDictation = (overrides: Record<string, string | undefined>) =>
     loadConfig(defaults(testEnvironment(overrides))).browserDictation;

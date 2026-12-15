@@ -186,7 +186,13 @@ describe("un document Word", () => {
     const read = await extractOfficeText(docx("<w:p/>"));
     expect(read).toEqual({
       ok: true,
-      value: { text: "", format: "docx", truncated: false },
+      value: {
+        text: "",
+        format: "docx",
+        truncated: false,
+        // Escouade (#1077) : un document Word dit toujours sa restriction de modification.
+        restriction: { state: "none" },
+      },
     });
   });
 
@@ -820,23 +826,25 @@ describe("les documents qu'on ne lit pas", () => {
     );
   });
 
-  test("une archive qui n'est ni un document ni un classeur : un ZIP, une présentation, un ODF d'un autre type", async () => {
+  test("une archive qui n'est ni un document, ni un classeur, ni une présentation : un ZIP, un autre type OOXML, un ODF d'un autre type", async () => {
     expect(
       refusal(await extractOfficeText(zip([{ name: "a.txt", data: "b" }]))),
     ).toBe("not-office");
-    const sheet = zip([
+    // Escouade (#1407) : une présentation se lit depuis (`office-presentations.test.ts`) ; un dessin
+    // Visio ou OpenDocument, non.
+    const drawing = zip([
       {
         name: "[Content_Types].xml",
-        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>',
+        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/visio/document.xml" ContentType="application/vnd.ms-visio.drawing.main+xml"/></Types>',
       },
-      { name: "ppt/presentation.xml", data: "<presentation/>" },
+      { name: "visio/document.xml", data: "<VisioDocument/>" },
     ]);
-    expect(refusal(await extractOfficeText(sheet))).toBe("not-office");
+    expect(refusal(await extractOfficeText(drawing))).toBe("not-office");
     expect(
       refusal(
         await extractOfficeText(
           odt("<text:p>x</text:p>", {
-            mimetype: "application/vnd.oasis.opendocument.presentation",
+            mimetype: "application/vnd.oasis.opendocument.graphics",
           }),
         ),
       ),
@@ -1013,11 +1021,44 @@ describe("les plafonds", () => {
       "shape",
       "sheet",
       "sheetIndex",
+      "nextCell",
+      "nextIndex",
+      "nextAndSheet",
     ]) {
       const read = await extract(
         new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),
       );
       expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
+    }
+  });
+
+  test("réponse : le compte des feuilles d'une lecture partie d'une cellule (#658) n'est cru que s'il est un entier borné", async () => {
+    const extract = createOfficeExtractor(
+      { maxCharacters: 1_000 },
+      child("office-children", "liar"),
+    );
+    for (const lie of ["sheetsMissing", "sheetsNegative", "sheetsText"]) {
+      const read = await extract(
+        new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),
+        { start: { index: 2, cell: "A1" } },
+      );
+      expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
+    }
+  });
+
+  test("départ (#658) : un rang ou une cellule qui n'en sont pas sont refusés avant l'enfant", async () => {
+    for (const start of [
+      { index: 0, cell: "A1" },
+      { index: 1.5, cell: "A1" },
+      { index: 1, cell: "Budget!A1" },
+      { index: 1, cell: "a1" },
+      { index: 1, cell: "XFE1" },
+    ]) {
+      const read = await extractOfficeText(docx(wp("x")), { start });
+      expect({ start, reason: refusal(read) }).toEqual({
+        start,
+        reason: "failed",
+      });
     }
   });
 

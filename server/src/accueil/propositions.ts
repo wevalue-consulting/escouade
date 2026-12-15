@@ -11,21 +11,22 @@
  *   écartée, et le journal le dit. Le serveur démarre quand même. Un outil intégré, sans entrée au
  *   catalogue, ne passe pas.
  * - POUR CHAQUE PERSONNE (`createAccueil`) : une proposition n'est retenue que si chacun de ses outils
- *   est accordé au collègue qui la porte, annoncé par son application, toujours une lecture relue,
+ *   est accordé au collègue qui le lit, annoncé par son application, toujours une lecture relue,
  *   et utilisable par la personne : l'application est ouverte sur ce déploiement, connectée par la
  *   personne quand elle demande son propre compte, et sinon munie de la clé du déploiement (pour
  *   Grist, sa configuration). Une proposition sans outil est toujours retenue.
  *
  * Lu sans rien écrire : ni `listForAgent` ni `grantedTools`, qui sèment des droits dans l'édition
- * personnelle, seulement la liste des applications (`listServers`) et les connexions de la personne.
+ * personnelle. Les installations du catalogue ne donnent aucun droit en consultant l'accueil.
  */
 import { BUILT_IN_STARTERS } from "@openbot/shared/starter-tour";
 import {
-  closedEntryRefusal,
   catalogueEntry,
+  closedEntryRefusal,
   reviewedRead,
 } from "../plugins/catalogue";
 import type { StarterSuggestion } from "../tenant-package";
+import type { InstalleAccueil } from "./catalogue";
 
 /** Une proposition telle que la personne la voit : son collègue, son titre, son message. */
 export type PropositionMontree = {
@@ -40,10 +41,12 @@ export type CollegueAccueil = {
   name: string;
   roleDescription: string;
   avatarSeed: string;
+  catalogue?: true;
+  rangCatalogue?: number;
 };
 
 export type Accueil = {
-  /** Les collègues à présenter, dans l'ordre du paquet. */
+  /** Le paquet dans son ordre, puis les installations visibles les plus récentes d'abord. */
   collegues: CollegueAccueil[];
   /** Le collègue qu'ouvre le bouton de « Vos collègues IA » : le premier, dans l'ordre du paquet. */
   cible: string | null;
@@ -177,6 +180,8 @@ export type ProfilAccueil = {
   roleDescription: string;
   avatarSeed: string;
   systemOwned: boolean;
+  catalogue?: { entryId: string };
+  rangCatalogue?: number;
 };
 
 export type AccueilDeps = {
@@ -185,6 +190,14 @@ export type AccueilDeps = {
     id: string;
     starterSuggestions?: readonly StarterSuggestion[];
   }[];
+  /** Lecture des seuls profils visibles issus du catalogue, dans l’édition d’équipe. */
+  catalogue?: (actorId: string, ids: string[]) => Promise<InstalleAccueil[]>;
+  /** En mode services, l’organisation Grist ou le périmètre de la source. */
+  sourceOuverte?: (
+    actorId: string,
+    serverId: string,
+    toolName: string,
+  ) => Promise<boolean>;
   /** Les collègues que cette personne voit. */
   collegues: (actor: {
     id: string;
@@ -205,13 +218,10 @@ export function createAccueil(deps: AccueilDeps) {
       closedEntryRefusal(catalogueEntry(serverId)) === null);
 
   /**
-   * Les collègues à présenter, dans l'ordre du paquet (spec 16, question 12) ; et s'ils viennent du
-   * paquet ou, sans lui, des collègues intégrés.
+   * Le catalogue complète les collègues du paquet (ou les intégrés en son absence)
+   * sans changer la cible de départ (spec 16, question 12).
    */
-  async function colleguesDe(actor: {
-    id: string;
-    role: "admin" | "user";
-  }): Promise<{ collegues: CollegueAccueil[]; sansPaquet: boolean }> {
+  async function colleguesDe(actor: { id: string; role: "admin" | "user" }) {
     const visibles = await deps.collegues(actor);
     const parId = new Map(visibles.map((profil) => [profil.id, profil]));
     const duPaquet = deps.paquet.flatMap((agent) => {
@@ -219,17 +229,34 @@ export function createAccueil(deps: AccueilDeps) {
       return profil ? [profil] : [];
     });
     // Sans paquet (ou sans collègue du paquet visible), les collègues intégrés.
-    const montres =
+    const base =
       duPaquet.length > 0
         ? duPaquet
         : visibles.filter((profil) => profil.systemOwned);
+    const installes =
+      (await deps.catalogue?.(
+        actor.id,
+        visibles.filter((p) => p.catalogue).map((p) => p.id),
+      )) ?? [];
+    const catalogue = new Map(installes.map((c) => [c.id, c]));
+    const montres = [
+      ...base,
+      ...installes.flatMap(({ id }) => parId.get(id) ?? []),
+    ];
     return {
-      collegues: montres.map((profil) => ({
-        id: profil.id,
-        name: profil.name,
-        roleDescription: profil.roleDescription,
-        avatarSeed: profil.avatarSeed,
-      })),
+      catalogue,
+      collegues: montres.map(
+        (profil): CollegueAccueil => ({
+          id: profil.id,
+          name: profil.name,
+          roleDescription: profil.roleDescription,
+          avatarSeed: profil.avatarSeed,
+          ...(catalogue.has(profil.id) ? { catalogue: true } : {}),
+          ...(profil.rangCatalogue !== undefined
+            ? { rangCatalogue: profil.rangCatalogue }
+            : {}),
+        }),
+      ),
       sansPaquet: duPaquet.length === 0,
     };
   }
@@ -239,7 +266,7 @@ export function createAccueil(deps: AccueilDeps) {
       id: string;
       role: "admin" | "user";
     }): Promise<Accueil> {
-      const [{ collegues, sansPaquet }, serveurs, connectees] =
+      const [{ collegues, sansPaquet, catalogue }, serveurs, connectees] =
         await Promise.all([
           colleguesDe(actor),
           deps.serveurs(),
@@ -279,46 +306,80 @@ export function createAccueil(deps: AccueilDeps) {
             utilisable,
           });
       }
-      const retenue = (agentId: string, proposition: StarterSuggestion) =>
-        proposition.tools.every((ref) => {
-          const outil = outils.get(ref);
-          return (
-            outil?.utilisable === true &&
-            outil.reviewedRead &&
-            lectureRelue(ref) &&
-            outil.grantedTo.includes(agentId)
-          );
-        });
       const suggestions = new Map(
         deps.paquet.map((agent) => [agent.id, agent.starterSuggestions ?? []]),
       );
-      const retenues = collegues.map((collegue) => ({
-        agentId: collegue.id,
-        propositions: (suggestions.get(collegue.id) ?? []).filter(
-          (proposition) => retenue(collegue.id, proposition),
-        ),
-      }));
-      // La première de chaque collègue, puis les deuxièmes, jusqu'à trois.
-      const propositions: PropositionMontree[] = [];
-      for (let rang = 0; propositions.length < MONTREES; rang++) {
-        const deCeRang = retenues.flatMap(
-          ({ agentId, propositions: liste }) => {
-            const proposition = liste[rang];
-            return proposition
-              ? [
-                  {
-                    agentId,
-                    title: proposition.title,
-                    message: proposition.message,
-                  },
-                ]
-              : [];
-          },
-        );
-        if (deCeRang.length === 0) break;
-        propositions.push(...deCeRang.slice(0, MONTREES - propositions.length));
-      }
+      const sources = new Map<string, Promise<boolean>>();
+      // Une source n'est interrogée qu'après le contrôle de lecture et du droit.
+      // Le résultat est partagé entre propositions pour cette seule requête.
+      const utilisable = async (ref: string, lecteur: string | undefined) => {
+        const outil = outils.get(ref);
+        if (
+          !lecteur ||
+          !outil?.utilisable ||
+          !outil.reviewedRead ||
+          !lectureRelue(ref) ||
+          !outil.grantedTo.includes(lecteur)
+        )
+          return false;
+        if (!deps.sourceOuverte) return true;
+        const { server, tool } = parts(ref);
+        const acces =
+          sources.get(ref) ??
+          deps.sourceOuverte(actor.id, server, tool).catch(() => false);
+        sources.set(ref, acces);
+        return acces;
+      };
+      const retenues = await Promise.all(
+        collegues.map(async ({ id: agentId, name }) => {
+          const installe = catalogue.get(agentId);
+          const candidates =
+            installe?.propositions ?? suggestions.get(agentId) ?? [];
+          const propositions: StarterSuggestion[] = [];
+          for (const proposition of candidates) {
+            const lectures = await Promise.all(
+              proposition.tools.map((ref) =>
+                utilisable(
+                  ref,
+                  installe ? installe.lecteurs.get(ref) : agentId,
+                ),
+              ),
+            );
+            if (lectures.every(Boolean)) propositions.push(proposition);
+          }
+          return { agentId, name, propositions };
+        }),
+      );
       const cible = collegues[0]?.id ?? null;
+      // Cible inchangée, puis les installés, puis la suite du paquet. Ne
+      // pas répéter à l'accueil une tâche homonyme de la fiche et du paquet.
+      const priorite = (id: string) =>
+        id === cible ? 0 : catalogue.has(id) ? 1 : 2;
+      const ordre = [...retenues].sort(
+        (a, b) => priorite(a.agentId) - priorite(b.agentId),
+      );
+      const propositions: PropositionMontree[] = [];
+      const vues = new Map<string, boolean>();
+      for (
+        let rang = 0;
+        rang < MONTREES && propositions.length < MONTREES;
+        rang++
+      ) {
+        for (const { agentId, name, propositions: liste } of ordre) {
+          const proposition = liste[rang];
+          if (!proposition) continue;
+          const cle = JSON.stringify([name, proposition.title]);
+          const installe = catalogue.has(agentId);
+          if (vues.has(cle) && (installe || vues.get(cle))) continue;
+          vues.set(cle, installe);
+          propositions.push({
+            agentId,
+            title: proposition.title,
+            message: proposition.message,
+          });
+          if (propositions.length === MONTREES) break;
+        }
+      }
       // Sans paquet, les deux collègues intégrés de départ gardent leur place (spec 03 §3).
       const avecIntegres = (ids: string[]) =>
         sansPaquet ? [...new Set([...ids, ...BUILT_IN_STARTERS])] : ids;

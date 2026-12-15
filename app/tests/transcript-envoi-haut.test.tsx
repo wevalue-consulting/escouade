@@ -177,6 +177,72 @@ describe.skipIf(!asked)(
       ["sur bureau", 1440, 900],
       ["sur un téléphone", 390, 844],
     ] as const) {
+      test(`${name} : après un collage long, le titre de la réponse reste visible et la demande entière se déplie au clavier`, async () => {
+        const page = await open(width, height);
+        try {
+          const demande =
+            "Prépare le bulletin de la semaine.\n" +
+            "Le guichet des Aulnes ouvre le mardi matin.\n".repeat(38) +
+            "Dernière source.";
+          await page.evaluate((texte) => window.envoyer(texte), demande);
+          await where(page, "u1", '[data-testid="intro"]');
+          const details =
+            "Le guichet des Aulnes ouvre le mardi matin.\n\n".repeat(24);
+          await page.evaluate(
+            (texte) => window.repondre(texte, false),
+            `## Partial report\n\n${details}Fin du bulletin.`,
+          );
+          const titre = page.getByRole("heading", { name: "Partial report" });
+          await page.getByText("Fin du bulletin.").waitFor({ timeout: 8000 });
+          const final = await where(page, "u1", '[data-testid="intro"]');
+          expect(final.offset).toBeGreaterThanOrEqual(0);
+          expect(final.offset).toBeLessThanOrEqual(MARGE);
+          const position = await titre.boundingBox();
+          if (!position) throw new Error("Titre absent");
+          expect(position.y).toBeGreaterThanOrEqual(0);
+          expect(position.y + position.height).toBeLessThan(height);
+          const bouton = page.getByRole("button", {
+            name: "Show full message",
+          });
+          expect(await bouton.getAttribute("aria-expanded")).toBe("false");
+          const texte = page.locator(
+            ".conversation-person-message .whitespace-pre-wrap",
+          );
+          const apercu = await texte.evaluate((el) => el.clientHeight);
+          await bouton.press("Enter");
+          const reduire = page.getByRole("button", {
+            name: "Collapse message",
+          });
+          expect(await reduire.getAttribute("aria-expanded")).toBe("true");
+          expect(
+            await texte.evaluate((el) => el.getBoundingClientRect().height),
+          ).toBeGreaterThan(apercu);
+          expect(await texte.innerText()).toBe(demande);
+          await page.keyboard.press("Space");
+          await bouton.waitFor({ timeout: 3000 });
+          expect(await texte.evaluate((el) => el.clientHeight)).toBe(apercu);
+
+          // Lire la fin est un choix. Le deuxième envoi garde à nouveau le début.
+          await page.getByRole("button", { name: "Scroll to end" }).click();
+          await where(page, "u1", '[data-testid="intro"]');
+          const fin = await page.getByText("Fin du bulletin.").boundingBox();
+          if (!fin) throw new Error("Fin absente");
+          expect(fin.y + fin.height).toBeLessThanOrEqual(height);
+          await page.evaluate((texte) => window.envoyer(texte), demande);
+          await where(page, "u3", '[data-message-id="a2"]');
+          await page.evaluate(
+            (texte) => window.repondre(texte, false),
+            `## Deuxième aperçu, partiel\n\n${details}Fin de semaine.`,
+          );
+          await page.getByText("Fin de semaine.").waitFor({ timeout: 8000 });
+          const second = await where(page, "u3", '[data-message-id="a2"]');
+          expect(second.offset).toBe(final.offset);
+          expect(second.aboveBottom).toBeLessThanOrEqual(0);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
       test(`${name} : la réponse s'écrit dessous, et rien du tour d'avant ne dépasse`, async () => {
         const page = await open(width, height);
         try {
@@ -184,6 +250,11 @@ describe.skipIf(!asked)(
             window.envoyer("Draft a note on the grant request"),
           );
           const sent = await where(page, "u1", '[data-testid="intro"]');
+          expect(
+            await page
+              .getByRole("button", { name: "Show full message" })
+              .count(),
+          ).toBe(0);
           expect(sent.offset).toBeGreaterThanOrEqual(0);
           expect(sent.offset).toBeLessThanOrEqual(MARGE);
           // La carte de présentation est passée au-dessus, entière : pas un bout coupé.

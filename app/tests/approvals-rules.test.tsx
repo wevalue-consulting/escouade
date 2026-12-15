@@ -23,7 +23,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import {
+  ApprovalScopeContext,
+  InlineApproval,
+} from "@/components/approvals/inline-approval";
 import { ApprovalSettings } from "@/components/approvals/settings";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import {
@@ -310,6 +313,16 @@ test("with personal rules switched off by the team, they are shown as not applyi
   expect(view.queryByText(/, or always/)).toBeNull();
 });
 
+test("la vigilance active ne promet aucune autorisation durable (#810)", async () => {
+  inboxOverride = { enabled: true };
+  const view = draw(<ApprovalSettings />);
+  await view.findByText("Rules for every Bot");
+  expect(
+    view.getByText(/You can allow each one once, or deny it/),
+  ).toBeTruthy();
+  expect(view.queryByText(/for a conversation, or always/)).toBeNull();
+});
+
 test("with personal rules on, what always asks says it asks every time unless the admin opened it (#177)", async () => {
   const view = draw(<ApprovalSettings />);
   expect(
@@ -338,6 +351,59 @@ test("en français, règles personnelles désactivées, ce qui demande à chaque
     setLocale("en");
   }
 });
+
+test.each(["team", "personal"] as const)(
+  "Grist · une mention sans décision ni action dans l'historique personnel (%s)",
+  async (edition) => {
+    setLocale("fr");
+    try {
+      inboxOverride = {
+        gristHistoryUnavailableCount: edition === "team" ? 1 : 3,
+      };
+      const view = draw(<ApprovalSettings />, edition);
+      const heading = await view.findByRole("heading", {
+        name: "Historique des validations",
+        level: 2,
+      });
+      const section = heading.closest("section");
+      if (!section) throw new Error("Historique absent");
+      const history = within(section);
+      expect(
+        history.getByText("Ancienne demande Grist, détails indisponibles"),
+      ).toBeTruthy();
+      expect(history.queryAllByText("3 demandes concernées")).toHaveLength(
+        edition === "team" ? 0 : 1,
+      );
+      expect(
+        section.querySelector("a, button, input, details, [tabindex]"),
+      ).toBeNull();
+      expect(section.textContent).not.toContain("Pay now");
+      expect(sent).toEqual([]);
+    } finally {
+      setLocale("en");
+    }
+  },
+);
+
+test("Grist · une page entière ne produit qu'une seule mention", async () => {
+  inboxOverride = { gristHistoryUnavailableCount: 100, requests: [] };
+  const view = draw();
+  expect(
+    await view.findByText("Earlier Grist request, details unavailable"),
+  ).toBeTruthy();
+  expect(view.getByText("100 requests affected")).toBeTruthy();
+});
+
+test.each([undefined, 0, -1, 1.5, 101, "2", "<img>"])(
+  "Grist · pas de mention avec un décompte absent ou invalide (%s)",
+  async (count) => {
+    inboxOverride = { gristHistoryUnavailableCount: count };
+    const view = draw();
+    await view.findByText("Ask before taking action (team rule)");
+    expect(view.queryByText("Approval history")).toBeNull();
+    expect(view.queryByText(/Grist/)).toBeNull();
+  },
+);
 
 test("an administrator is told where team settings are", async () => {
   role = "admin";
@@ -419,11 +485,24 @@ test("a pending change is drawn in the conversation where the action was, and de
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <InlineApproval toolCallId="pay-call" fallback={<p>Clicked on page</p>} />
-      <InlineApproval
-        toolCallId="other-call"
-        fallback={<p>Filled in field</p>}
-      />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([
+            ["pay-call", "computer_click"],
+            ["other-call", "computer_type"],
+          ]),
+        }}
+      >
+        <InlineApproval
+          toolCallId="pay-call"
+          fallback={<p>Clicked on page</p>}
+        />
+        <InlineApproval
+          toolCallId="other-call"
+          fallback={<p>Filled in field</p>}
+        />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });
@@ -431,6 +510,7 @@ test("a pending change is drawn in the conversation where the action was, and de
   // Another call's line is left to its own renderer.
   expect(view.getByText("Filled in field")).toBeTruthy();
   expect(view.queryByText("Clicked on page")).toBeNull();
+  fireEvent.click(view.getByRole("radio", { name: "I did it myself" }));
   fireEvent.click(view.getByRole("button", { name: "I did it myself" }));
   await waitFor(() =>
     expect(sent).toContainEqual({
@@ -489,7 +569,14 @@ test("in the real transcript shape a waiting click is folded into browser activi
       }
     >
       {/* ToolActivity mounts the waiting cards beside its folded line itself. */}
-      <ToolActivity group={group} active={false} />
+      <ApprovalScopeContext.Provider
+        value={{
+          threadId: "thread",
+          tools: new Map([["pay-call", "computer_click"]]),
+        }}
+      >
+        <ToolActivity group={group} active={false} />
+      </ApprovalScopeContext.Provider>
     </QueryClientProvider>,
   );
   await view.findByRole("region", { name: "Waiting for your approval" });
@@ -497,7 +584,9 @@ test("in the real transcript shape a waiting click is folded into browser activi
   expect(
     view.getAllByRole("region", { name: "Waiting for your approval" }),
   ).toHaveLength(1);
-  expect(view.getByRole("button", { name: "I did it myself" })).toBeTruthy();
+  expect(
+    view.getByRole("radio", { name: "I did it myself", checked: false }),
+  ).toBeTruthy();
 });
 
 test("personal approvals keep the person's controls without team-only explanations or shared Bots", async () => {
@@ -550,7 +639,7 @@ test.each(["team", "personal"] as const)(
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+      "Require your approval for every change to your apps, websites, and files, even if a rule already allows it.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(

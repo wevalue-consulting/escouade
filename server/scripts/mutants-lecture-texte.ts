@@ -226,8 +226,8 @@ const MUTANTS: Mutant[] = [
     name: "la route d'envoi ne demande pas l'annonce d'un texte pour un .csv typé classeur Excel ancien",
     group: "pièce jointe",
     file: ROUTE,
-    from: "    const mimeType = sniffMimeType(bytes, uploadClaim(file.type, name));",
-    to: "    const mimeType = sniffMimeType(bytes, file.type);",
+    from: "uploadClaim(file.type, name)",
+    to: "file.type",
     suites: [PIECE_ROUTE_SUITE],
   },
   {

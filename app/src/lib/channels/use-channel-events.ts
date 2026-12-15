@@ -1,6 +1,8 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { sessionCheckOnRefusal } from "@/lib/client";
+import { groupKeys } from "@/lib/groups";
 import { noticeChannelEvent } from "@/lib/notifications/reply-notice";
 import { socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import {
@@ -312,6 +314,20 @@ export function applyChannelWork(
   };
 }
 
+export function followChannelWork(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  if (activity.work === undefined) return;
+  const key = channelKeys.detail(activity.channelId);
+  // #1111 : même une mise à jour à l’identique repasse la requête en
+  // succès. Seule une lecture autorisée peut rouvrir le fil et sa file.
+  if (queryClient.getQueryState(key)?.status !== "success") return;
+  queryClient.setQueryData(key, (channel: AgentChannel | undefined) =>
+    applyChannelWork(channel, activity),
+  );
+}
+
 /**
  * Escouade (#505) : ce qu'un évènement fait à la liste des sujets d'un collègue IA.
  *
@@ -453,21 +469,32 @@ export function useChannelEvents() {
     let retryDelay = FIRST_RETRY_MS;
     let stopped = false;
 
+    const recover = () => {
+      // Recover events missed while the socket was disconnected.
+      void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+      // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
+      void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
+      // Escouade (#429) : et les réactions posées pendant la coupure.
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.allReactions(),
+      });
+      // #1273. Le fil partagé a sa propre lecture, distincte de la barre.
+      // Au repos il ne se relit plus, même si deux réponses ont été manquées.
+      void queryClient.invalidateQueries({
+        queryKey: groupKeys.details(),
+        type: "active",
+      });
+    };
+
     const connect = () => {
       if (stopped) return;
+      const check = sessionCheckOnRefusal();
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
         retryDelay = FIRST_RETRY_MS;
-        // Recover events missed while the socket was disconnected.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-        // Escouade (#427) : la file aussi, et ce que le serveur sait du tour en cours.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.queues() });
-        // Escouade (#429) : et les réactions posées pendant la coupure.
-        void queryClient.invalidateQueries({
-          queryKey: channelKeys.allReactions(),
-        });
+        recover();
       };
 
       socket.onmessage = (message) => {
@@ -477,16 +504,7 @@ export function useChannelEvents() {
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
-          void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.details(),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.queues(),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.allReactions(),
-          });
+          recover();
           return;
         }
 
@@ -513,7 +531,7 @@ export function useChannelEvents() {
         if (activity.queue) return;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
         /*
@@ -554,13 +572,7 @@ export function useChannelEvents() {
           });
         });
 
-        if (activity.work !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyChannelWork(channel, activity),
-          );
-        }
+        followChannelWork(queryClient, activity);
 
         /*
          * Escouade (#86) : un travail vient de s'arrêter, et une validation l'a peut-être arrêté. La
@@ -606,8 +618,9 @@ export function useChannelEvents() {
       };
 
       // WebSocket needs explicit reconnect handling.
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (stopped) return;
+        if (event.code === 4401) check?.();
         retryTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
       };

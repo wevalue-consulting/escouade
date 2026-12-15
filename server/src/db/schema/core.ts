@@ -599,6 +599,8 @@ export const attachments = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     bytes: bytea("bytes").notNull(),
+    /** Coupure du classeur constatée à l'envoi. NULL aussi pour les anciennes pièces. */
+    spreadsheetCut: text("spreadsheet_cut"),
     createdAt: createdAt(),
     /**
      * When this appeared in a sent message. Null means staged.
@@ -662,3 +664,26 @@ export const attachments = pgTable(
       .where(sql`${table.attachedAt} is null`),
   ],
 );
+
+/**
+ * #1327. Une ligne privée par fil, séparée des attributs exportés du fil.
+ * Ni copie de la transcription ni secret. Disparaît avec le sujet.
+ */
+export const threadDocsReads = pgTable("thread_docs_reads", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => channelThreads.threadId, { onDelete: "cascade" }),
+  readings: jsonb("readings")
+    .$type<
+      {
+        toolCallId: string;
+        documentId: string;
+        scope: string;
+        fingerprint: string;
+        first: number;
+        last: number;
+        hasTimestamps: boolean;
+      }[]
+    >()
+    .notNull(),
+});

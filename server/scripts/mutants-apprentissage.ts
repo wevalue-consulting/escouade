@@ -881,11 +881,8 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: APP,
-        from: `                    ),
-                  coworker?.apprentissage?.menu,
-                )`,
-        to: `                    ),
-                )`,
+        from: "),\n              coworker?.apprentissage?.menu,",
+        to: "),",
       },
     ],
   },

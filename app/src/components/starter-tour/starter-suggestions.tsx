@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
 import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
+import { nomCollegue } from "@/lib/agents/nom-collegue";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -139,6 +140,7 @@ function StarterSuggestionChoices({
           const collegue = collegues.find(
             (candidate) => candidate.id === proposition.agentId,
           );
+          const name = collegue ? nomCollegue(collegue) : null;
           return (
             <li key={`${proposition.agentId}:${proposition.title}`}>
               <button
@@ -162,10 +164,10 @@ function StarterSuggestionChoices({
                 ) : null}
                 <span className="text-foreground">{proposition.title}</span>
                 {/* Une espace, pour qu'un lecteur d'écran ne colle pas le titre au nom. */}
-                {collegue ? " " : null}
-                {collegue ? (
+                {name ? " " : null}
+                {name ? (
                   <span data-starter-colleague="">
-                    {t(`avec ${collegue.name}`, `with ${collegue.name}`)}
+                    {t(`avec ${name}`, `with ${name}`)}
                   </span>
                 ) : null}
               </button>

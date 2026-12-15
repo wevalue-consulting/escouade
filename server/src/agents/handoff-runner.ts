@@ -17,12 +17,17 @@ import {
   recordAuditEvent,
 } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import { estUneChaine, ouvrirChaine } from "./chaine";
 import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
-import { ThreadBusyError } from "./handoff-delivery";
-import { BOT_PAUSED_REASON, isBotPaused } from "./lifecycle";
+import {
+  checkHandoffAccess,
+  HandoffAccessError,
+  ThreadBusyError,
+} from "./handoff-delivery";
+import { BotPausedError, isBotPaused } from "./lifecycle";
 import { reasonWithoutStatement } from "../db/query-failure";
 
 /** What a hop carries, as `handoff.ts` wrote it. */
@@ -132,6 +137,7 @@ const BUSY_RETRY_MAX_MS = 60_000;
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
 export function createHandoffRunner(options: {
+  ecart: EcartDeLaPersonne;
   queue: WorkQueue;
   delivery: HandoffDelivery;
   /** Who this replica is, for the lease. */
@@ -194,12 +200,28 @@ export function createHandoffRunner(options: {
     report: HandoffRunReport,
     work: HandoffWork,
     item: { key: string; attempts: number },
-    reason: string,
+    cause: string | HandoffAccessError,
     startedAt?: number,
   ) => {
-    await queue.finish({ kind: HANDOFF_KIND, key: item.key, owner });
+    const blocked = cause instanceof HandoffAccessError;
+    const reason = blocked ? cause.message : cause;
+    const kept = await queue.finish({
+      kind: HANDOFF_KIND,
+      key: item.key,
+      owner,
+      ...(blocked ? { reason } : {}),
+    });
+    if (!kept) {
+      report.skipped.push({
+        key: item.key,
+        reason: "the lease went elsewhere",
+      });
+      return;
+    }
     report.skipped.push({ key: item.key, reason });
-    await settled(work);
+    // #1264. Le signal de fin envoie au propriétaire la liste de ses travaux.
+    // Ne pas l'envoyer sur une connexion dont l'accès vient d'être retiré.
+    if (!blocked) await settled(work);
     await recordAuditEvent(auditStore, {
       eventType: "agent.handoff_failed",
       targetType: "agent",
@@ -222,7 +244,10 @@ export function createHandoffRunner(options: {
 
   const settled = async (work: HandoffWork) => {
     try {
-      await onSettled?.(work);
+      // #1264. Le verrou peut être resté occupé jusqu'au bout, sans
+      // seconde lecture sous verrou. Même alors, ne rien signaler après retrait.
+      if (onSettled && (await options.ecart(work.actorId)) === null)
+        await onSettled(work);
     } catch {
       // A conversation that has not heard is corrected by its next event or its next read; a hop
       // reported as failed for it would be run again.
@@ -407,13 +432,6 @@ export function createHandoffRunner(options: {
             report.skipped.push({ key: item.key, reason: "not a hop" });
             continue;
           }
-          // A hop to a Bot its person paused is dropped, not delivered, and recorded as such. See
-          // agents/lifecycle.ts.
-          if (await isBotPaused(work.actorId, work.toBotId)) {
-            ours.delete(item.key);
-            await notDelivered(report, work, item, BOT_PAUSED_REASON);
-            continue;
-          }
 
           /*
            * A hop that has already been tried is not a fresh one, and the difference matters here more
@@ -477,6 +495,11 @@ export function createHandoffRunner(options: {
           }
 
           try {
+            // #1264. Chaque élément a sa propre personne, y compris au retour.
+            // Vérifier avant de signer, lire le fil ou lancer le collègue.
+            await checkHandoffAccess(options.ecart, work.actorId);
+            if (await isBotPaused(work.actorId, work.toBotId))
+              throw new BotPausedError();
             const shown = summarise(work);
             const { answer } = await withSourceThread(
               work.sourceThreadId ?? work.threadId,
@@ -564,6 +587,32 @@ export function createHandoffRunner(options: {
               },
             });
           } catch (error) {
+            if (error instanceof BotPausedError) {
+              ours.delete(item.key);
+              await notDelivered(report, work, item, error.message, startedAt);
+              continue;
+            }
+            if (error instanceof HandoffAccessError) {
+              ours.delete(item.key);
+              if (error.reason !== "unchecked") {
+                await notDelivered(report, work, item, error, startedAt);
+              } else {
+                // Sans réponse de la base, rendre ce relais sans compter d'essai.
+                const released = await queue.release({
+                  kind: HANDOFF_KIND,
+                  key: item.key,
+                  owner,
+                  delayMs: 60_000,
+                  reason: error.message,
+                  uncounted: true,
+                });
+                report.skipped.push({
+                  key: item.key,
+                  reason: released ? error.message : "the lease went elsewhere",
+                });
+              }
+              continue;
+            }
             const reason =
               error instanceof Error ? error.message : "could not be delivered";
             /*

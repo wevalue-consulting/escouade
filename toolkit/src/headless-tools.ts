@@ -212,6 +212,11 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
           });
           if (subscriber.closed || failed) return;
           if (!terminal) throw new Error(RUN_ENDED_EARLY);
+          // L’agent peut annuler le tour sans Stop local, même après un appel complet (#1157).
+          if (terminal.outcome?.type === "cancelled") {
+            subscriber.next(terminal);
+            return;
+          }
           const answered = new Set(
             messages.flatMap((message) =>
               message.role === "tool" ? [message.toolCallId] : [],

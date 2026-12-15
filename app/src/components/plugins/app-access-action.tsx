@@ -6,6 +6,12 @@ import {
   type ConnectInNewTab,
   useConnectInNewTab,
 } from "@/components/plugins/connect-in-new-tab";
+import {
+  firstSuiteConnectionHint,
+  OpenSuiteLink,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
@@ -85,11 +91,15 @@ export function appAccessSentence(
           `Ready to use with your own ${name} account. You'll be asked to allow it the first time.`,
         );
       return t("Prêt à l'emploi.", "Ready to use.");
-    case "not_connected":
+    case "not_connected": {
+      // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
+      const suite = suiteFirstVisit(access.key);
+      if (suite) return firstSuiteConnectionHint(suite);
       return t(
         `Vous n'avez pas encore connecté votre compte ${name}.`,
         `You haven't connected your ${name} account yet.`,
       );
+    }
     case "reconnect":
       return owners
         ? t(
@@ -97,7 +107,7 @@ export function appAccessSentence(
             `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`,
           )
         : t(
-            `Votre connexion à ${name} doit être reconnectée.`,
+            `Reconnectez votre compte ${name} pour continuer.`,
             `Your ${name} connection needs reconnecting.`,
           );
     case "shared_not_connected":
@@ -196,7 +206,9 @@ function disabledSentence(
 export function AppAccessAction({
   agentId,
   access,
+  fromConversation = false,
 }: {
+  fromConversation?: boolean;
   agentId: string;
   access: AppAccess;
 }) {
@@ -213,7 +225,10 @@ export function AppAccessAction({
    * `ConnectAction` while the sign-in is still being asked for. Held here, the tab survives the
    * swap: it is navigated, and the button that replaced the first one goes on waiting for it.
    */
-  const tab = useConnectInNewTab();
+  const tab = useConnectInNewTab({
+    fromConversation:
+      fromConversation && !personal && access.connect === "oauth",
+  });
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
   if (
@@ -664,6 +679,7 @@ function ConnectAction({
       ? t("Reconnecter", "Reconnect")
       : t("Connecter", "Connect");
   const { waiting, stopWaiting } = tab;
+  const suite = suiteFirstVisit(access.key);
 
   /*
    * WATCHING THE SERVER WHILE A CONSENT IS OPEN in the other tab, because the return trip proves
@@ -743,6 +759,9 @@ function ConnectAction({
             "Finish in the tab that opened.",
           )}
         </p>
+      ) : null}
+      {access.state === "not_connected" && suite && !waiting ? (
+        <OpenSuiteLink app={suite} origin={suiteOrigin(suite, access)} />
       ) : null}
       <Button
         // Named for the app while it is idle; otherwise the visible words say what is happening.

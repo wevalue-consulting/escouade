@@ -10,6 +10,7 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -18,15 +19,23 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as NewBotSheetModule from "@/components/agents/new-bot-sheet";
 import * as SidebarToggleModule from "@/components/layout/sidebar-toggle";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { listenBeforeRouter } from "@/lib/draft-navigation";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import {
   NewBotCreationStub,
@@ -189,17 +198,25 @@ const testChannelNewRoute = ChannelNewRoute.update({
   path: "/channel/new",
   getParentRoute: () => appRoute,
 } as TestFileRouteWiring);
+const openedRoute = createRoute({
+  path: "/channel/$channelId",
+  getParentRoute: () => appRoute,
+  component: () => <p>Topic opened</p>,
+});
 const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([appRoute.addChildren([testChannelNewRoute])]),
+  authedRoute.addChildren([
+    appRoute.addChildren([testChannelNewRoute, openedRoute]),
+  ]),
 ]);
 
 function renderChannelNew(
   queryClient: QueryClient,
   initialEntry = "/channel/new",
+  history = createMemoryHistory({ initialEntries: [initialEntry] }),
 ) {
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    history,
   });
   return Object.assign(
     render(
@@ -453,7 +470,13 @@ test("+ while composing a new conversation with a Bot picked starts a fresh one"
   });
   await typeDraft("half a thought", view);
 
-  await pressPlus(view);
+  const confirm = spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    await pressPlus(view);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  } finally {
+    confirm.mockRestore();
+  }
 
   // The URL names no Bot, so neither does the screen, and the half-written message is gone.
   expect(view.router.state.location.href).toBe("/channel/new");
@@ -599,7 +622,22 @@ test("+ while writing to nobody yet starts a fresh conversation", async () => {
   const view = renderChannelNew(queryClientWithAgents(SEVERAL_BOTS));
   await typeDraftToNobody("not for anyone yet", view);
 
-  await userEvent.setup({ document }).click(plusButton(view));
+  // #1098 : à adresse identique, la nouvelle composition remplacerait aussi le champ.
+  const confirm = spyOn(window, "confirm")
+    .mockReturnValueOnce(false)
+    .mockReturnValue(true);
+  const user = userEvent.setup({ document });
+  try {
+    await user.click(plusButton(view));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(
+      view.getByRole("textbox", { hidden: true, name: "Message" }).textContent,
+    ).toBe("not for anyone yet");
+    await user.click(plusButton(view));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
 
   await expectPickerOpenAndFocused(view);
   expect(
@@ -731,3 +769,249 @@ test("+ with only one Bot still opens the menu with it, and the Bot picked there
     globalThis.fetch = originalFetch;
   }
 });
+
+test("première pièce : choix local, retrait et changement de destinataire sans perdre le texte", async () => {
+  const query = queryClientWithEdition(SEVERAL_BOTS, "team");
+  query.setQueryData(authKeys.currentUser(), { id: "owner" });
+  const view = renderChannelNew(query, "/channel/new?agent=general-assistant");
+  await typeDraft("Summarise.", view);
+  const input = await view.findByLabelText("File to attach");
+  const file = new File(["Hello."], "meeting.txt", { type: "text/plain" });
+  const user = userEvent.setup({ document });
+  await user.upload(input, file);
+  await user.click(await view.findByLabelText("Remove meeting.txt"));
+  expect(view.queryByText("meeting.txt")).toBeNull();
+  await user.upload(input, file);
+  await view.findByText("meeting.txt");
+  await user.type(await view.findByRole("combobox"), "Research");
+  fireEvent.click(
+    await view.findByRole("option", { name: /Research Assistant/ }),
+  );
+  await view.findByText(/Recipient or account changed/);
+  expect(view.queryByText("meeting.txt")).toBeNull();
+  expect(view.queryByLabelText("File to attach")).toBeNull();
+  expect(
+    view.getByRole("textbox", { hidden: true, name: "Message" }).textContent,
+  ).toBe("Summarise.");
+});
+
+test("une réponse perdue garde le fichier, les mots et la clé de reprise du premier envoi", async () => {
+  const original = globalThis.fetch;
+  const posts: string[] = [];
+  const sends: FormData[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (init?.method === "POST") {
+      posts.push(String(input));
+      if (String(input) === "/api/channels/first-message") {
+        sends.push(init.body as FormData);
+        if (sends.length === 1) throw new Error("offline");
+        return NativeResponse.json({ channelId: "retrouve" });
+      }
+    }
+    return NativeResponse.json({}, { status: 404 });
+  }) as typeof fetch;
+  try {
+    const query = queryClientWithEdition(SEVERAL_BOTS, "personal");
+    query.setQueryData(authKeys.currentUser(), { id: "owner" });
+    const view = renderChannelNew(
+      query,
+      "/channel/new?agent=general-assistant",
+    );
+    await typeDraft("Summarise.", view);
+    const user = userEvent.setup({ document });
+    await user.upload(
+      await view.findByLabelText("File to attach"),
+      new File(["Hello."], "meeting.txt", { type: "text/plain" }),
+    );
+    await view.findByText("meeting.txt");
+    expect(posts).toHaveLength(0);
+    for (const n of [1, 2]) {
+      await user.click(view.getByRole("textbox", { name: "Message" }));
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(sends).toHaveLength(n));
+      if (n === 1) {
+        await view.findByText(/Couldn't confirm/);
+        expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+          "Summarise.",
+        );
+        expect(view.getByText("meeting.txt")).toBeTruthy();
+      }
+      const request = sends[n - 1];
+      expect(request.get("text")).toBe("Summarise.");
+      expect(request.get("owner")).toBe("owner");
+      expect(request.get("agentId")).toBe("general-assistant");
+      expect((request.get("file") as File).name).toBe("meeting.txt");
+    }
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/channel/retrouve"),
+    );
+    expect(posts).toHaveLength(2);
+    expect(sends[0].get("requestId")).toBeTruthy();
+    expect(sends[0].get("requestId")).toBe(sends[1].get("requestId"));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+function reloadWarns() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function delayFirstFile() {
+  const original = globalThis.fetch;
+  const pending = Promise.withResolvers<Response>();
+  const sends: FormData[] = [];
+  globalThis.fetch = (async (input, init) => {
+    if (
+      String(input) === "/api/channels/first-message" &&
+      init?.method === "POST"
+    ) {
+      sends.push(init.body as FormData);
+      if (sends.length === 1) return pending.promise;
+      return NativeResponse.json({ channelId: "confirmed" });
+    }
+    return NativeResponse.json({}, { status: 404 });
+  }) as typeof fetch;
+  const query = queryClientWithEdition(SEVERAL_BOTS, "team");
+  query.setQueryData(authKeys.currentUser(), { id: "owner" });
+  // Donner une origine à l'historique pour que Retour change réellement de page.
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void };
+  };
+  const originalURL = window.location.href;
+  happyDOM.setURL("http://localhost/");
+  listenBeforeRouter();
+  const history = createBrowserHistory();
+  history.push("/channel/prior");
+  history.flush();
+  const entry = "/channel/new?agent=general-assistant";
+  history.push(entry, { newConversation: crypto.randomUUID() });
+  history.flush();
+  const view = renderChannelNew(query, entry, history);
+  const user = userEvent.setup({ document });
+  const send = async () =>
+    user.click(await view.findByRole("button", { name: "Send message" }));
+  const start = async (text: string) => {
+    if (text) await typeDraft(text, view);
+    await user.upload(
+      await view.findByLabelText("File to attach"),
+      new File(["Hello."], "meeting.txt", { type: "text/plain" }),
+    );
+    await view.findByText("meeting.txt");
+    expect(reloadWarns()).toBe(true);
+    await send();
+    await view.findByText(/Checking and sending your file/);
+  };
+  return {
+    query,
+    history,
+    view,
+    pending,
+    sends,
+    start,
+    send,
+    dispose: () => {
+      globalThis.fetch = original;
+      history.destroy();
+      happyDOM.setURL(originalURL);
+    },
+  };
+}
+
+for (const text of ["", "Summarise."]) {
+  test(`#1176 : pendant l'envoi de la pièce ${text ? "avec texte" : "seule"}, protéger le départ et reprendre après refus`, async () => {
+    const { view, history, pending, start, send, sends, dispose } =
+      delayFirstFile();
+    const confirm = spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await start(text);
+      expect(reloadWarns()).toBe(true);
+      await act(async () => history.push("/channel/other"));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0]?.[0]).toContain("being prepared");
+      expect(history.location.pathname).toBe("/channel/new");
+      await act(async () => window.history.back());
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(window.location.pathname).toBe("/channel/new");
+      pending.resolve(NativeResponse.json({}, { status: 503 }));
+      await view.findByText(/Couldn't confirm/);
+      expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+        text,
+      );
+      expect(view.getByText("meeting.txt")).toBeTruthy();
+      expect(reloadWarns()).toBe(true);
+      await send();
+      await view.findByText("Topic opened");
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(reloadWarns()).toBe(false);
+      expect(history.location.pathname).toBe("/channel/confirmed");
+      expect(sends).toHaveLength(2);
+      expect(sends[0].get("requestId")).toBeTruthy();
+      expect(sends[1].get("requestId")).toBe(sends[0].get("requestId"));
+      expect(sends[1].get("text")).toBe(text);
+    } finally {
+      confirm.mockRestore();
+      dispose();
+    }
+  });
+}
+
+for (const status of [201, 503]) {
+  test(`#1176 : réponse ${status} après changement de compte, sans sujet ni brouillon repris`, async () => {
+    const { view, query, pending, start, history, sends, dispose } =
+      delayFirstFile();
+    try {
+      await start("Private.");
+      query.setQueryData(authKeys.currentUser(), { id: "other" });
+      await act(async () => {
+        pending.resolve(NativeResponse.json({ channelId: "old" }, { status }));
+        await pending.promise;
+      });
+      await waitFor(() =>
+        expect(view.queryByText(/Checking and sending your file/)).toBeNull(),
+      );
+      expect(history.location.pathname).toBe("/channel/new");
+      expect(view.queryByText("meeting.txt")).toBeNull();
+      expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+        "",
+      );
+      expect(reloadWarns()).toBe(false);
+      expect(sends).toHaveLength(1);
+      expect(sends[0].get("owner")).toBe("owner");
+    } finally {
+      dispose();
+    }
+  });
+}
+
+for (const leave of [false, true]) {
+  test(`#1176 : succès différé après décision de ${leave ? "quitter la page" : "rester sur la page"}`, async () => {
+    const { view, start, history, pending, dispose } = delayFirstFile();
+    const confirm = spyOn(window, "confirm").mockReturnValue(leave);
+    try {
+      await start("Summarise.");
+      await act(async () => history.push("/channel/other"));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(history.location.pathname).toBe(
+        leave ? "/channel/other" : "/channel/new",
+      );
+      await act(async () => {
+        pending.resolve(
+          NativeResponse.json({ channelId: "confirmed" }, { status: 201 }),
+        );
+        await pending.promise;
+      });
+      await view.findByText("Topic opened");
+      expect(history.location.pathname).toBe(
+        leave ? "/channel/other" : "/channel/confirmed",
+      );
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(reloadWarns()).toBe(false);
+    } finally {
+      confirm.mockRestore();
+      dispose();
+    }
+  });
+}

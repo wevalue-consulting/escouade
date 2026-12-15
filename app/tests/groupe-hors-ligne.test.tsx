@@ -11,15 +11,30 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  MutationObserver,
   onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { GroupChat } from "@/components/channels/group-chat";
-import { type GroupMessage, groupKeys } from "@/lib/groups";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  answerGroupQuestionMutationOptions,
+  type GroupMessage,
+  groupKeys,
+  sendGroupMessageMutationOptions,
+  useOutgoingGroupLines,
+} from "@/lib/groups";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -68,6 +83,7 @@ let answerHeld: Promise<void> = Promise.resolve();
 /** The server refuses every message. */
 let refusing = false;
 let originalFetch: typeof fetch;
+let signOutResponse: Promise<Response> | undefined;
 
 /** Le réseau tombe ou revient, comme le navigateur le dit. */
 function network(online: boolean) {
@@ -78,6 +94,8 @@ function network(online: boolean) {
   window.dispatchEvent(new Event(online ? "online" : "offline"));
 }
 
+let lecture = 200;
+let readOnly = false;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   originalFetch = globalThis.fetch;
@@ -94,6 +112,8 @@ beforeAll(() => {
       "http://localhost",
     );
     const method = init?.method ?? "GET";
+    if (url.pathname === "/api/auth/sign-out" && signOutResponse)
+      return signOutResponse;
     if (url.pathname === "/api/me")
       return Response.json({
         user: { id: "me", role: "user", email: "me@example.test" },
@@ -114,7 +134,10 @@ beforeAll(() => {
           text: string;
         };
         groupSends.push(body);
-        if (refusing) return Response.json({ error: REFUSED }, { status: 503 });
+        if (refusing) {
+          await answerHeld;
+          return Response.json({ error: REFUSED }, { status: 503 });
+        }
         messages = [
           ...messages,
           line(body.id, null, body.text),
@@ -123,9 +146,11 @@ beforeAll(() => {
         await answerHeld;
         return Response.json({ id: body.id, queued: true }, { status: 202 });
       }
+      if (lecture !== 200)
+        return Response.json({ error: "Lecture refusée" }, { status: lecture });
       return Response.json({
         service: null,
-        readOnly: false,
+        readOnly,
         bots: [
           { id: ERRANDS, name: "Errand Helper" },
           { id: BUDGET, name: "Budget Buddy" },
@@ -160,6 +185,10 @@ beforeAll(() => {
     // id it gives every answer there (`approvals/questions.ts`).
     if (url.pathname === "/api/approvals/questions/q-1/respond") {
       answers.push(JSON.parse(String(init?.body)));
+      if (refusing) {
+        await answerHeld;
+        return Response.json({ error: REFUSED }, { status: 503 });
+      }
       questionOpen = false;
       messages = [...messages, line("person-response:q-1", null, ANSWER)];
       return Response.json({ id: "q-1", queued: true });
@@ -168,12 +197,15 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 beforeEach(() => {
+  lecture = 200;
+  readOnly = false;
   messages = [];
   groupSends = [];
   answers = [];
   questionOpen = false;
   answerHeld = Promise.resolve();
   refusing = false;
+  signOutResponse = undefined;
 });
 afterEach(() => {
   // Back online before anything unmounts, so TanStack Query hears it too.
@@ -337,6 +369,89 @@ test("a message written offline in a group the person has left goes once the net
   expect(groupSends).toHaveLength(1);
 });
 
+test("la déconnexion avant le retour du réseau empêche l'envoi du message au groupe", async () => {
+  const { view, wrap, user, queryClient } = group();
+  const box = await view.findByRole("textbox", { name: "Message" });
+  act(() => network(false));
+  await user.type(box, TEXT);
+  await user.keyboard("{Enter}");
+  await view.findByText(WAITING);
+  view.rerender(wrap(<p>Se connecter</p>));
+  forgetOfflineOutbox();
+  act(() => network(true));
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(groupSends).toHaveLength(0);
+});
+
+test.each([true, false])(
+  "message et réponse en attente pendant la déconnexion (réussie : %s)",
+  async (accepted) => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      provider(client)(children);
+    const lines = () =>
+      renderHook(() => useOutgoingGroupLines(CHANNEL), { wrapper });
+    const first = lines();
+    const ending = Promise.withResolvers<Response>();
+    signOutResponse = ending.promise;
+    const signingOut = new MutationObserver(
+      client,
+      signOutMutationOptions(client),
+    ).mutate();
+    await settleReactWork();
+    act(() => network(false));
+    const message = new MutationObserver(
+      client,
+      sendGroupMessageMutationOptions(client, CHANNEL),
+    ).mutate({ id: "m", text: TEXT, agentId: null });
+    const answer = new MutationObserver(
+      client,
+      answerGroupQuestionMutationOptions(client, CHANNEL),
+    ).mutate({ id: "q-1", response: ANSWER });
+    await waitFor(() =>
+      expect(first.result.current.map((line) => line.text)).toEqual([
+        TEXT,
+        ANSWER,
+      ]),
+    );
+    await act(async () => {
+      ending.resolve(Response.json({}, { status: accepted ? 200 : 503 }));
+      if (accepted) await signingOut;
+      else await expect(signingOut).rejects.toThrow();
+    });
+    const next = lines();
+    const expected = accepted ? [] : [TEXT, ANSWER];
+    expect(next.result.current.map((line) => line.text)).toEqual(expected);
+    await waitFor(() =>
+      expect(first.result.current.map((line) => line.text)).toEqual(expected),
+    );
+    // Les deux vues ont été quittées avant la reprise de la file.
+    first.unmount();
+    next.unmount();
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    await Promise.all([message, answer]);
+    expect(groupSends.map((line) => line.text)).toEqual(accepted ? [] : [TEXT]);
+    expect(answers).toEqual(accepted ? [] : [{ response: ANSWER }]);
+  },
+);
+
+test("la fermeture retire la réponse libre du groupe avant tout nouvel envoi", async () => {
+  questionOpen = true;
+  const { view, wrap, user, queryClient } = group();
+  await view.findByRole("region", { name: /waiting on your answer/ });
+  const box = view.getByRole("textbox", { name: "Message" });
+  await user.type(box, ANSWER);
+  const send = view.getByRole("button", { name: "Send message" });
+  act(forgetOfflineOutbox);
+  view.rerender(wrap(<GroupChat channelId={CHANNEL} />));
+  await user.click(send);
+  expect(box.isConnected).toBe(false);
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  expect(answers).toEqual([]);
+  expect(groupSends).toEqual([]);
+});
+
 test("an answer to a Bot's question, written offline, waits on screen too, and is answered once", async () => {
   questionOpen = true;
   const { view, user } = group();
@@ -408,3 +523,101 @@ test("online, a message goes at once, and is never marked as waiting", async () 
   await waitFor(() => expect(view.getAllByText(TEXT)).toHaveLength(1));
   expect(view.queryByText(WAITING)).toBeNull();
 });
+
+for (const status of [503, 403, 200])
+  test(`#1098 : le brouillon reste protégé si le groupe devient indisponible (lecture ${status})`, async () => {
+    messages = [line("precedent", null, "Message antérieur")];
+    const { view, user, queryClient } = group();
+    const field = await view.findByRole("textbox", { name: "Message" });
+    await user.type(field, "Brouillon privé");
+    expect(view.getByText("Message antérieur")).toBeTruthy();
+    const reload = async () => {
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(CHANNEL),
+        });
+      });
+    };
+    lecture = status;
+    readOnly = status === 200;
+    await reload();
+    if (readOnly) await view.findByText(/Read-only group/);
+    else {
+      await view.findByRole("alert");
+      expect(view.queryByText("Message antérieur")).toBeNull();
+      expect(view.queryByRole("textbox")).toBeNull();
+    }
+    expect(field.isConnected).toBe(true);
+    expect(
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ).toBe(false);
+    await user.keyboard("{Enter}");
+    expect(groupSends).toHaveLength(0);
+    expect(answers).toHaveLength(0);
+    lecture = 200;
+    readOnly = false;
+    if (status === 200) await reload();
+    else
+      await user.click(
+        view.getByRole("button", { name: "Reload conversation" }),
+      );
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Send message" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    expect(view.getByRole("textbox", { name: "Message" })).toBe(field);
+    expect(field.textContent).toBe("Brouillon privé");
+    expect(groupSends).toHaveLength(0);
+  });
+
+for (const question of [false, true])
+  for (const suite of ["", "suite"])
+    test(`#1106 : refus tardif après une erreur de lecture (réponse ${question}, suite ${!!suite})`, async () => {
+      questionOpen = question;
+      const { view, user, queryClient } = group();
+      const field = await view.findByRole("textbox", { name: "Message" });
+      if (question)
+        await view.findByRole("region", {
+          name: "Errand Helper is waiting on your answer",
+        });
+      const pending = Promise.withResolvers<void>();
+      answerHeld = pending.promise;
+      refusing = true;
+      const text = question ? ANSWER : TEXT;
+      const writes = question ? answers : groupSends;
+      try {
+        await user.type(field, text);
+        await user.keyboard("{Enter}");
+        await waitFor(() => expect(writes).toHaveLength(1));
+        expect(field.textContent).toBe("");
+        if (suite) await user.type(field, suite);
+        lecture = 503;
+        await act(async () => {
+          await queryClient.invalidateQueries({
+            queryKey: groupKeys.detail(CHANNEL),
+          });
+        });
+        await view.findByRole("alert");
+        expect(view.queryByRole("textbox")).toBeNull();
+        pending.resolve();
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        await settleReactWork();
+        expect(
+          window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+        ).toBe(false);
+        lecture = 200;
+        await user.click(
+          view.getByRole("button", { name: "Reload conversation" }),
+        );
+        const again = await view.findByRole("textbox", { name: "Message" });
+        expect(again).toBe(field);
+        expect(again.textContent).toBe([text, suite].filter(Boolean).join(" "));
+        expect(writes).toHaveLength(1);
+        expect(view.getByRole("alert").textContent).toBe(REFUSED);
+      } finally {
+        pending.resolve();
+      }
+    });

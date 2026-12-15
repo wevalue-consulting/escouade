@@ -6,11 +6,29 @@ import {
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
 import {
+  ODS_MIME,
+  transcriptMimeType,
+  XLSX_MIME,
+} from "@openbot/shared/attachments";
+import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
+import {
+  OUTILS_DONNEES_OUVERTES_PREFIXE,
+  sansLigneDesSources,
+} from "@openbot/shared/sources-lues";
+import {
+  readSpreadsheetCut,
+  SPREADSHEET_CUT_HEADER,
+  type SpreadsheetCut,
+} from "@openbot/shared/spreadsheet-cut";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
@@ -19,6 +37,7 @@ import {
   IconBox,
   IconChevronDown,
   IconClock,
+  IconExternalLink,
   IconFile,
   IconRefresh,
   IconX,
@@ -26,17 +45,29 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "motion/react";
 import {
+  createContext,
   memo,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { Streamdown } from "streamdown";
-import { InlineApproval } from "@/components/approvals/inline-approval";
+import { GristReview } from "@/components/approvals/grist-review";
+import {
+  ApprovalScopeContext,
+  InlineApproval,
+  type WorkbookWarning,
+} from "@/components/approvals/inline-approval";
+import {
+  actionDuBilan,
+  BilanActions,
+  retrouverCarte,
+} from "@/components/channels/bilan-actions";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -66,7 +97,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { attachmentUrl } from "@/lib/channels/attachments";
+import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
 import type { CardPlace } from "@/lib/copilot/carry-on";
@@ -83,6 +114,7 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { t } from "@/lib/i18n";
+import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
   outcomeForPerson,
@@ -97,15 +129,25 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
+import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
+import {
+  type confirmationSuite,
+  creationDansFil,
+  depotDansFil,
+  ecritureSuite,
+  recuSansAccord,
+} from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
 import {
+  agendaForPerson,
   asText,
   doneByYou,
   forDisplay,
+  isEventTool,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -113,6 +155,11 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import {
+  replyMarkdownComponents,
+  SourcesLuesContext,
+  sourcesDesAppels,
+} from "@/lib/sources-lues";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
@@ -132,6 +179,12 @@ import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
+import {
+  type PieceAComparer,
+  RelireTranscription,
+  type TranscriptionJointe,
+  TranscriptionsDuFil,
+} from "./relire-transcription";
 import { ResearchResults } from "./research-results";
 import {
   LiveSpeaker,
@@ -173,9 +226,16 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
+import {
+  referenceLocale,
+  type Source,
+  sourceDeTranscription,
+} from "./transcription";
+import { type SourceDocs, useLecturesDocs } from "./transcription-docs";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
+  bilanRef?: React.Ref<HTMLDetailsElement>;
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
   busy?: boolean;
@@ -195,6 +255,8 @@ type ChatTranscriptProps = {
    * offer queueing at all.
    */
   queued?: readonly QueuedMessage[];
+  /** Début de la liste à distinguer quand les deux files sont visibles. */
+  localCount?: number;
   /** Take one back before it runs. Without it a queued line is shown but cannot be undone. */
   onRemoveQueued?: (id: string) => void;
   /** History has been asked for and has not arrived. Drawn only when there is nothing else to draw. */
@@ -576,10 +638,12 @@ function describeParked(
  * hover over the words it is offering to delete.
  */
 function Queued({
+  local,
   attachments,
   text,
   onRemove,
 }: {
+  local: boolean;
   attachments: readonly Attachment[];
   text: string;
   onRemove?: (() => void) | undefined;
@@ -620,7 +684,11 @@ function Queued({
            * to queue something is not being interrupted by the news that it is queued.
            */}
           <span role="status">
-            {online ? t("En attente", "Queued") : waitingForNetwork()}
+            {online
+              ? local
+                ? t("En attente dans cet onglet", "Queued in this tab")
+                : t("En attente", "Queued")
+              : waitingForNetwork()}
           </span>
           {onRemove ? (
             <button
@@ -908,6 +976,72 @@ function ResponsibilityFiring({
   );
 }
 
+function isPreviewCut(element: HTMLElement) {
+  return element.scrollHeight > element.clientHeight + 1;
+}
+
+/**
+ * #1210. Le début de la demande reste en haut du fil (#530). Un long
+ * collage laisse aussi voir le début de la réponse. Le texte reste entier
+ * dans le même élément, y compris pour la sélection et la copie.
+ */
+function SentText({
+  text,
+  children,
+}: {
+  text: string;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  const content = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Éviter un observateur sur chaque courte question de l'historique.
+  const preview = text.length > 160 || text.includes("\n");
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element || !preview || open) return;
+    const measure = () => setCut(isPreviewCut(element));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, preview]);
+
+  return (
+    <>
+      {preview && cut ? (
+        <button
+          aria-controls={id}
+          aria-expanded={open}
+          className="mb-1 flex min-h-6 select-none items-center gap-1 rounded-sm font-medium text-xs underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setOpen((was) => !was)}
+          type="button"
+        >
+          {open
+            ? t("Réduire le message", "Collapse message")
+            : t("Afficher le message entier", "Show full message")}
+          <IconChevronDown
+            aria-hidden
+            className={cn("size-3.5", open && "rotate-180")}
+          />
+        </button>
+      ) : null}
+      <span
+        className={cn(
+          "whitespace-pre-wrap",
+          preview && !open && "line-clamp-6",
+        )}
+        data-sent-preview={preview && !open ? "" : undefined}
+        id={id}
+        ref={content}
+      >
+        {children}
+      </span>
+    </>
+  );
+}
+
 /**
  * One drawn message, and it is memoised on PRIMITIVES ON PURPOSE.
  *
@@ -924,6 +1058,7 @@ function ResponsibilityFiring({
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copyText,
+  transcription,
   lastAnswer = false,
   onRetry,
   role,
@@ -942,6 +1077,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * entière, que « Copier » met dans le presse-papiers (`answersToCopy`). Absent ailleurs.
    */
   copyText?: string | undefined;
+  transcription?: readonly PieceAComparer[] | undefined;
   /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
   lastAnswer?: boolean;
   /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
@@ -1051,7 +1187,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
                 // the thing that was already a chip in the composer as a chip here too, so the
                 // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
+                <SentText text={said}>
                   {origin && (
                     <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
                       via {origin.via}
@@ -1074,7 +1210,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                   ) : (
                     said
                   )}
-                </span>
+                </SentText>
               ) : (
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
@@ -1088,7 +1224,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 <div ref={resultRef}>
                   <Streamdown
                     className="conversation-reply"
-                    components={markdownComponents}
+                    // #874 : un lien vers une source que l'application a rendue porte « Lu à la source ».
+                    components={replyMarkdownComponents}
                     mode={mode}
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
@@ -1108,6 +1245,26 @@ const TranscriptMessage = memo(function TranscriptMessage({
               />
             ) : null}
           </Bubble>
+          {finished && transcription && (
+            <div className="flex flex-wrap items-center gap-1">
+              {transcription.length > 1 && (
+                <span className="text-sm text-muted-foreground">
+                  {t(
+                    "Choisir la transcription à relire",
+                    "Choose a transcript to review",
+                  )}
+                </span>
+              )}
+              {transcription.map((piece) => (
+                <RelireTranscription
+                  key={piece.source.id}
+                  {...piece}
+                  choixSource={transcription.length > 1}
+                  reponse={copyText}
+                />
+              ))}
+            </div>
+          )}
           {finished ? (
             <AnswerActions
               justFinished={!finishedOnArrival}
@@ -1216,7 +1373,7 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
     <MessageRow align="end">
       <MessageContent>
         <Arriving>
-          <AttachmentTiles attachments={attachments} />
+          <AttachmentTiles attachments={attachments} sent />
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -1236,10 +1393,12 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
  * `Bubble` escapes this because it carries its own `group-data-[align=end]/message:self-end`.
  */
 function AttachmentTiles({
+  sent = false,
   attachments,
   className,
 }: {
   attachments: readonly SentAttachment[];
+  sent?: boolean;
   className?: string;
 }) {
   return (
@@ -1250,8 +1409,8 @@ function AttachmentTiles({
       )}
     >
       {attachments.map((attachment) => (
-        <li key={attachment.id}>
-          <SentAttachmentTile attachment={attachment} />
+        <li key={attachment.id} className="max-w-full">
+          <SentAttachmentTile attachment={attachment} sent={sent} />
         </li>
       ))}
     </ul>
@@ -1304,25 +1463,27 @@ function AttachmentTiles({
  * comment below names. That was the argument then and it is the whole argument now. Holding onto
  * "this file is GONE" is sound, deletion being terminal, but it buys nothing worth the branch.
  */
-const probesInFlight = new Map<string, Promise<boolean>>();
+const probesInFlight = new Map<string, Promise<Response>>();
 
 /**
  * Asks the route whether this file is missing, and answers the SAME question only once at a time.
  *
- * Resolves true for 404 and false for every other answer; a fetch that never arrives rejects, and
- * the caller declines to draw a conclusion from it.
+ * Only 404 means missing. Successful probes also identify transcripts and partial spreadsheet reads.
  */
-function probeDocument(url: string): Promise<boolean> {
+function probeDocument(url: string): Promise<Response> {
   const existing = probesInFlight.get(url);
   if (existing) return existing;
 
-  const probe = fetch(url, { method: "HEAD", credentials: "include" })
-    .then((response) => response.status === 404)
-    .finally(() => {
-      // Cleared however it settled, so the next mount asks again rather than inheriting an answer
-      // that has had time to stop being true.
-      probesInFlight.delete(url);
-    });
+  const probe = fetch(url, {
+    method: "HEAD",
+    credentials: "include",
+    redirect: "error",
+    mode: "same-origin",
+  }).finally(() => {
+    // Cleared however it settled, so the next mount asks again rather than inheriting an answer
+    // that has had time to stop being true.
+    probesInFlight.delete(url);
+  });
 
   probesInFlight.set(url, probe);
   return probe;
@@ -1376,8 +1537,15 @@ function probeDocument(url: string): Promise<boolean> {
  * also puts a document back in step with the picture beside it — an `<img>` handed a 401 shows a
  * broken image, not a sentence swearing the file was deleted.
  */
-function useDocumentIsGone(url: string, ask: boolean): boolean {
-  const [gone, setGone] = useState(false);
+function useDocumentProbe(url: string, id: string, ask: boolean) {
+  const [probe, setProbe] = useState<{
+    url: string;
+    id: string;
+    gone: boolean;
+    source?: Source;
+    workbook?: boolean;
+    cut?: SpreadsheetCut;
+  }>();
 
   useEffect(() => {
     if (!ask) {
@@ -1385,14 +1553,23 @@ function useDocumentIsGone(url: string, ask: boolean): boolean {
     }
     // A tile reused at the same position for a different file starts the question over rather than
     // inheriting the previous file's answer.
-    setGone(false);
+    setProbe(undefined);
 
     let cancelled = false;
     void probeDocument(url)
-      .then((missing) => {
-        if (!cancelled && missing) {
-          setGone(true);
-        }
+      .then((response) => {
+        if (cancelled) return;
+        const gone = response.status === 404;
+        if (gone) return setProbe({ url, id, gone });
+        if (response.status !== 200 || url !== attachmentUrl(id)) return;
+        const source = sourceDeTranscription(id, url, response.headers);
+        const type = mediaTypeOf(response.headers.get("Content-Type") ?? "");
+        if (source) return setProbe({ url, id, gone, source });
+        if (type !== XLSX_MIME && type !== ODS_MIME) return;
+        const header = response.headers.get(SPREADSHEET_CUT_HEADER);
+        const cut = readSpreadsheetCut(header);
+        if (header === null || cut)
+          setProbe({ url, id, gone, workbook: true, cut });
       })
       .catch(() => {
         // Deliberately nothing: see above. Not knowing is not the same as knowing it is gone.
@@ -1401,12 +1578,288 @@ function useDocumentIsGone(url: string, ask: boolean): boolean {
     return () => {
       cancelled = true;
     };
-  }, [ask, url]);
+  }, [ask, url, id]);
 
-  return gone;
+  return ask && probe?.url === url && probe.id === id ? probe : undefined;
 }
 
-function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+// Seule la tuile de la pièce envoyée connaît le format vérifié par le serveur.
+// Partager cette indication dans le fil, sans deuxième HEAD ni lecture du texte.
+const SignalerTranscription = createContext<
+  ((id: string, piece: TranscriptionJointe) => () => void) | null
+>(null);
+
+function useTranscriptions(
+  items: readonly TranscriptItem[],
+  premiereLigne: number,
+  docs: ReadonlyMap<string, SourceDocs>,
+) {
+  const [pieces, changer] = useState(
+    () => new Map<string, TranscriptionJointe>(),
+  );
+  const signaler = useCallback((id: string, piece: TranscriptionJointe) => {
+    changer((avant) => new Map(avant).set(id, piece));
+    return () =>
+      changer((avant) => {
+        const suite = new Map(avant);
+        suite.delete(id);
+        return suite;
+      });
+  }, []);
+
+  // #1338. Recalculé à chaque rendu, mais rendu avec les mêmes tableaux et
+  // les mêmes `Map` tant que leur contenu ne change pas : sinon chaque
+  // réponse et chaque carte du fil se redessinent à chaque jeton.
+  const precedent = useRef<PiecesDuFil>(undefined);
+  const suite = piecesDuFil(items, premiereLigne, docs, pieces);
+  const stable = {
+    reponses: garderPieces(precedent.current?.reponses, suite.reponses),
+    avant: garderPieces(precedent.current?.avant, suite.avant),
+  };
+  precedent.current = stable;
+  return { signaler, ...stable };
+}
+
+type PiecesDuFil = {
+  reponses: ReadonlyMap<string, readonly PieceAComparer[]>;
+  avant: ReadonlyMap<string, readonly PieceAComparer[]>;
+};
+
+function memePiece(a: PieceAComparer, b: PieceAComparer) {
+  if (a === b) return true;
+  if (a.nom !== b.nom) return false;
+  const x: Record<string, unknown> = a.source;
+  const y: Record<string, unknown> = b.source;
+  const cles = Object.keys(x);
+  return (
+    cles.length === Object.keys(y).length &&
+    cles.every((cle) => Object.is(x[cle], y[cle]))
+  );
+}
+
+// Garde l'ancien tableau d'une clé quand ses pièces sont les mêmes, et
+// l'ancienne `Map` quand toutes ses clés le sont.
+function garderPieces(
+  avant: ReadonlyMap<string, readonly PieceAComparer[]> | undefined,
+  suite: Map<string, readonly PieceAComparer[]>,
+): ReadonlyMap<string, readonly PieceAComparer[]> {
+  if (!avant) return suite;
+  let identique = avant.size === suite.size;
+  for (const [cle, pieces] of suite) {
+    const ancien = avant.get(cle);
+    if (
+      ancien &&
+      ancien.length === pieces.length &&
+      ancien.every((piece, i) => memePiece(piece, pieces[i]))
+    )
+      suite.set(cle, ancien);
+    else identique = false;
+  }
+  return identique ? avant : suite;
+}
+
+function piecesDuFil(
+  items: readonly TranscriptItem[],
+  premiereLigne: number,
+  docs: ReadonlyMap<string, SourceDocs>,
+  pieces: ReadonlyMap<string, TranscriptionJointe>,
+) {
+  const reponses = new Map<string, readonly PieceAComparer[]>();
+  let lectures: PieceAComparer[] = [];
+  let ordre = 0;
+  // #1052. Contrairement au raccourci sous la réponse, une comparaison
+  // laisse choisir parmi les pièces déjà envoyées dans ce fil. Chaque carte
+  // ne voit que les pièces antérieures, y compris après un rechargement.
+  const avant = new Map<string, readonly PieceAComparer[]>();
+  const presentes = new Map<string, PieceAComparer>();
+  let liste: readonly PieceAComparer[] | undefined;
+  let piece: TranscriptionJointe | undefined;
+  let demande: string | undefined;
+  if (!pieces.size && !premiereLigne && !docs.size) return { reponses, avant };
+  for (const [index, item] of items.entries()) {
+    if (item.kind === "attachments") {
+      demande = turnOf(item);
+      lectures = [];
+      piece = undefined;
+      for (const fichier of item.attachments) {
+        // #1301. Une pièce antérieure à la première ligne dessinée n'a
+        // pas de tuile. Proposer son nom aux validations suivantes, sans
+        // requête ni raccourci sous la réponse avant vérification.
+        if (index < premiereLigne) {
+          const { attachmentId: id, filename, modality, url } = fichier;
+          if (
+            modality === "document" &&
+            filename &&
+            transcriptMimeType("", filename) &&
+            referenceLocale(id, url) &&
+            !presentes.has(id)
+          ) {
+            presentes.set(id, { source: { id }, nom: filename });
+            liste = undefined;
+          }
+          continue;
+        }
+        const jointe = pieces.get(fichier.id);
+        if (
+          !jointe ||
+          jointe.source.id !== fichier.attachmentId ||
+          attachmentUrl(jointe.source.id) !== fichier.url
+        )
+          continue;
+        if (item.attachments.length === 1) piece = jointe;
+        if (!presentes.has(jointe.source.id)) {
+          presentes.set(jointe.source.id, jointe);
+          liste = undefined;
+        }
+      }
+    } else if (item.kind === "tools" || item.kind === "tool") {
+      // Plusieurs appels peuvent partager une ligne. Une validation ne
+      // propose que les sources déjà lues au moment de cet appel.
+      for (const { toolCall } of item.kind === "tools" ? item.steps : [item]) {
+        if (presentes.size) {
+          liste ??= [...presentes.values()];
+          avant.set(toolCall.id, liste);
+        }
+        const source = docs.get(toolCall.id);
+        if (!source) continue;
+        ordre++;
+        const nom =
+          docs.size === 1
+            ? t("Transcription Docs", "Docs transcript")
+            : t(`Lecture Docs ${ordre}`, `Docs reading ${ordre}`);
+        const lecture = { source, nom };
+        presentes.set(source.id, lecture);
+        liste = undefined;
+        lectures = [...lectures, lecture];
+      }
+    } else if (item.kind === "text") {
+      // La légende de la pièce fait partie de la même demande.
+      if (item.role === "user") {
+        if (item.id !== demande) {
+          piece = undefined;
+          lectures = [];
+        }
+      } else if (piece || lectures.length)
+        reponses.set(item.id, piece ? [piece, ...lectures] : lectures);
+    }
+  }
+  return { reponses, avant };
+}
+
+// La pièce et sa légende appartiennent à la même demande. Ne jamais reporter
+// la coupure sur une carte du tour suivant, même si le HEAD arrive en retard.
+const ReportWorkbook = createContext<
+  ((id: string, url: string, partial: boolean) => () => void) | null
+>(null);
+
+function useWorkbookWarning(
+  items: readonly TranscriptItem[],
+  turnStart: number,
+  messages: ChatTranscriptProps["messages"],
+) {
+  const [reads, setReads] = useState(
+    () => new Map<string, { url: string; partial: boolean }>(),
+  );
+  const report = useCallback((id: string, url: string, partial: boolean) => {
+    setReads((current) => new Map(current).set(id, { url, partial }));
+    return () =>
+      setReads((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+  }, []);
+  const last = items[turnStart - 1];
+  const files = last?.kind === "attachments" ? last : items[turnStart - 2];
+  if (files?.kind !== "attachments" || turnOf(files) !== turnOf(last)) return;
+  // Un message sans contenu visible peut lui aussi ouvrir une nouvelle demande.
+  if (
+    messages.findLast((message) => message?.role === "user")?.id !==
+    turnOf(files)
+  )
+    return;
+  // Dès le premier rendu, l'extension justifie la prudence. Seul le HEAD
+  // permet de confirmer une coupure ou de lever le doute.
+  let warning: WorkbookWarning | undefined;
+  for (const file of files.attachments) {
+    if (file.modality !== "document") continue;
+    const read = reads.get(file.id);
+    if (
+      read?.url === file.url &&
+      file.url === attachmentUrl(file.attachmentId)
+    ) {
+      if (read.partial) {
+        warning = "partial";
+        break;
+      }
+    } else if (/\.(xlsx|ods)$/i.test(file.filename?.trim() ?? "")) {
+      warning = "unverified";
+    }
+  }
+  return { files, report, warning };
+}
+
+function SpreadsheetReadNote({
+  filename,
+  cut,
+}: {
+  filename?: string;
+  cut: SpreadsheetCut;
+}) {
+  const name = filename ?? t("Classeur sans nom", "Untitled spreadsheet");
+  return (
+    <div
+      role="note"
+      aria-label={name}
+      className="flex min-h-32 w-64 max-w-full flex-col gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm [overflow-wrap:anywhere]"
+    >
+      <p className="font-medium" dir="auto">
+        {name}
+      </p>
+      {cut === "notes" ? (
+        <p>
+          {t(
+            "La lecture s'est arrêtée après les valeurs. Certaines annotations peuvent manquer.",
+            "Reading stopped after the cell values. Some annotations may be missing.",
+          )}
+        </p>
+      ) : (
+        <>
+          <p className="flex items-center gap-1.5 font-medium">
+            <IconAlertTriangle
+              aria-hidden
+              className="size-4 shrink-0 text-warning"
+            />
+            {t("Lecture partielle", "Partial read")}
+          </p>
+          <p>
+            {cut === "values"
+              ? t(
+                  "Certaines valeurs n'ont pas été lues.",
+                  "Some cell values were not read.",
+                )
+              : t(
+                  `Arrêt à ${cut.cell}, feuille ${cut.index} sur ${cut.count}.`,
+                  `Stopped at ${cut.cell}, sheet ${cut.index} of ${cut.count}.`,
+                )}{" "}
+            {t(
+              "Vérifiez le classeur avant tout import.",
+              "Check the spreadsheet before importing.",
+            )}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SentAttachmentTile({
+  attachment,
+  sent,
+}: {
+  attachment: SentAttachment;
+  sent: boolean;
+}) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*
@@ -1426,13 +1879,32 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
    * announces the reader exactly as fetching it would. An off-site url is already unavailable
    * without anybody being asked.
    */
-  const gone = useDocumentIsGone(url, servable && modality === "document");
-  const unavailable = failedToLoad || gone || !servable;
+  const probe = useDocumentProbe(
+    url,
+    attachment.attachmentId,
+    servable && modality === "document",
+  );
+  const unavailable = failedToLoad || probe?.gone || !servable;
+  const report = useContext(ReportWorkbook);
+  const verified = sent && !unavailable && probe?.workbook;
+  const partial = Boolean(probe?.cut && probe.cut !== "notes");
+  useEffect(() => {
+    if (verified && report) return report(attachment.id, url, partial);
+  }, [verified, partial, report, attachment.id, url]);
+  const signaler = useContext(SignalerTranscription);
+  const source = probe?.source;
+  useEffect(() => {
+    if (signaler && source)
+      return signaler(attachment.id, {
+        source,
+        nom: filename ?? t("Transcription", "Transcript"),
+      });
+  }, [signaler, source, attachment.id, filename]);
 
   /*
    * ABSENCE IS DECIDED BEFORE MODALITY IS, and that ordering is the whole point of this block
    * sitting above the document card rather than below it. A document whose url is not ours to
-   * serve, or whose row `useDocumentIsGone` found deleted, drew as an intact card naming a file
+   * serve, or whose row `useDocumentProbe` found deleted, drew as an intact card naming a file
    * that is not there. A missing picture at least looked missing; a missing document looked
    * present. Whether the file can be shown at all is the first question either kind asks.
    */
@@ -1461,6 +1933,16 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   }
 
   if (modality === "document") {
+    if (sent && probe?.cut)
+      return <SpreadsheetReadNote cut={probe.cut} filename={filename} />;
+    if (sent && probe?.source)
+      return (
+        <RelireTranscription
+          key={url}
+          source={probe.source}
+          nom={filename ?? t("Transcription", "Transcript")}
+        />
+      );
     return (
       <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
         <IconFile className="size-6 text-muted-foreground" />
@@ -1524,7 +2006,7 @@ function unavailableSentence(filename?: string): string {
  *
  * THE TILE CANNOT COVER THIS ONE. Its own `<img>` has already loaded by the time there is anything
  * to click, and a loaded image does not fire `error` again because the file behind it went away; the
- * request that finds out is this one. Nor can the probe beside it: `useDocumentIsGone` deliberately
+ * request that finds out is this one. Nor can the probe beside it: `useDocumentProbe` deliberately
  * never asks about a picture, because a picture's own load is supposed to be the answer — and this
  * is the load it meant.
  *
@@ -1765,29 +2247,34 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  // #1181, #1241 : seul le rendu de la carte peut consulter les valeurs
+  // Grist ou le reçu d’un envoi. Ne pas les confier à un rendu générique.
+  const drawn =
+    name === GRIST_ADD_TOOL ||
+    name === SEND_MAIL_TOOL ||
+    name === GRIST_UPDATE_TOOL ||
+    foreignCodingCall(name, args)
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),
     [toolCallId, latest, spokeAfter],
   );
 
-  return (
+  const body = (
     <ToolRenderBoundary
       final={toolCallFinal(args, result)}
       name={name}
@@ -1811,18 +2298,25 @@ const ToolCallBody = memo(function ToolCallBody({
         {drawn ?? (
           <InlineApproval
             toolCallId={toolCallId}
-            fallback={
+            toolResult={result}
+            fallback={(confirmation) => (
               <ServerToolLine
                 args={args}
+                confirmation={confirmation}
                 name={name}
                 place={{ toolCallId, latest }}
                 result={result}
               />
-            }
+            )}
           />
         )}
       </ToolPlaceContext.Provider>
     </ToolRenderBoundary>
+  );
+  return actionDuBilan(name) ? (
+    <div data-action-card={toolCallId}>{body}</div>
+  ) : (
+    body
   );
 });
 
@@ -1834,6 +2328,9 @@ const ToolCallBody = memo(function ToolCallBody({
  * `groupToolSteps`.
  */
 type ToolRowProps = {
+  threadId?: string;
+  workbookWarning?: WorkbookWarning;
+  ambiguousCalls?: ReadonlySet<string>;
   id: string;
   steps: ToolGroup["steps"];
   active: boolean;
@@ -1854,6 +2351,9 @@ type ToolRowProps = {
 export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
   return (
     a.id === b.id &&
+    a.threadId === b.threadId &&
+    a.workbookWarning === b.workbookWarning &&
+    a.ambiguousCalls === b.ambiguousCalls &&
     a.active === b.active &&
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
@@ -1873,6 +2373,9 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
 }
 
 const ToolRow = memo(function ToolRow({
+  threadId,
+  workbookWarning,
+  ambiguousCalls,
   id,
   steps,
   active,
@@ -1881,31 +2384,113 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
 }: ToolRowProps) {
   const [only] = steps;
+  const scope = threadId
+    ? {
+        threadId,
+        workbookWarning,
+        tools: new Map(
+          steps
+            .filter(({ toolCall }) => !ambiguousCalls?.has(toolCall.id))
+            .map(({ toolCall }) => [toolCall.id, toolCall.function.name]),
+        ),
+      }
+    : undefined;
   return (
-    <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {steps.length === 1 &&
-        only &&
-        !isBrowserStep(only) &&
-        // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
-        only.toolCall.function.name !== SUBAGENT_TOOL ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <ToolCallBody
-              args={only.toolCall.function.arguments}
-              latest={latest}
-              name={only.toolCall.function.name}
-              result={only.result}
-              spokeAfter={spokeAfter}
-              toolCallId={only.toolCall.id}
+    <ApprovalScopeContext.Provider value={scope}>
+      <TurnInFlightContext.Provider value={inFlight}>
+        <Arriving>
+          {steps.length === 1 &&
+          only &&
+          !isBrowserStep(only) &&
+          // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
+          only.toolCall.function.name !== SUBAGENT_TOOL ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <ToolCallBody
+                args={only.toolCall.function.arguments}
+                latest={latest}
+                name={only.toolCall.function.name}
+                result={only.result}
+                spokeAfter={spokeAfter}
+                toolCallId={only.toolCall.id}
+              />
+            </ArgumentsArrivingContext.Provider>
+          ) : (
+            <ToolActivity
+              active={active}
+              group={{ kind: "tools", id, steps }}
             />
-          </ArgumentsArrivingContext.Provider>
-        ) : (
-          <ToolActivity active={active} group={{ kind: "tools", id, steps }} />
-        )}
-      </Arriving>
-    </TurnInFlightContext.Provider>
+          )}
+        </Arriving>
+      </TurnInFlightContext.Provider>
+    </ApprovalScopeContext.Provider>
   );
 }, sameToolRow);
+
+/**
+ * Escouade (#1414) : le reçu d'une création dans Docs ou d'un dépôt dans Fichiers, dans la langue
+ * de la personne. Le lien est celui que la validation confirme (`confirmationSuite`) ; une note de
+ * renommage dit seulement que le titre reste à vérifier, sans ce que Docs a répondu.
+ */
+function RecuSuite({
+  confirmation,
+  docs,
+}: {
+  confirmation?: ReturnType<typeof confirmationSuite>;
+  docs: boolean;
+}) {
+  if (!confirmation)
+    return (
+      <p>
+        {docs
+          ? t(
+              "Création non confirmée ici. Vérifiez dans Docs si le document existe avant de le demander à nouveau.",
+              "Creation not confirmed here. Check in Docs whether the document exists before asking for it again.",
+            )
+          : t(
+              "Dépôt non confirmé ici. Vérifiez dans Fichiers si le fichier existe avant de le demander à nouveau.",
+              "Upload not confirmed here. Check in Files whether the file exists before asking for it again.",
+            )}
+      </p>
+    );
+  const lien = docs ? confirmation.documentUrl : confirmation.fichierUrl;
+  return (
+    <div className="space-y-2">
+      <p>
+        {docs
+          ? t(
+              "Le document est créé dans Docs.",
+              "The document was created in Docs.",
+            )
+          : t(
+              `Le fichier « ${confirmation.nom} » est déposé dans Fichiers. Fichiers le vérifie avant de le servir : il s'ouvre une fois cette vérification faite.`,
+              `The file “${confirmation.nom}” was uploaded to Files. Files checks new files before it serves them: it opens once that check is done.`,
+            )}
+      </p>
+      {confirmation.titreAVerifier ? (
+        <p>
+          {t(
+            "Docs n'a pas confirmé le titre validé : son titre peut finir par « .md ». Vous pouvez le renommer dans Docs. Inutile de le recréer : il existe déjà.",
+            "Docs did not confirm the approved title: it may end in .md. You can rename it in Docs. No need to create it again: it already exists.",
+          )}
+        </p>
+      ) : null}
+      {lien ? (
+        <a
+          className="inline-flex items-center gap-1 text-sm text-link underline underline-offset-4"
+          href={lien}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {docs
+            ? t("Ouvrir le document dans Docs", "Open the document in Docs")
+            : t("Ouvrir le fichier dans Fichiers", "Open the file in Files")}
+          <IconExternalLink aria-hidden="true" className="size-4 shrink-0" />
+          <span className="sr-only">{t(" (nouvel onglet)", " (new tab)")}</span>
+        </a>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * A tool the runtime executed, drawn for the person watching.
@@ -1918,20 +2503,34 @@ const ToolRow = memo(function ToolRow({
 export function ServerToolLine({
   name,
   args,
+  confirmation,
   result,
   place,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
   args?: string;
+  confirmation?: ReturnType<typeof confirmationSuite>;
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
 }) {
   const running = result === undefined;
   const named = readToolName(name, running);
-  const { label } = named;
+  const label = confirmation?.label ?? named.label;
+  const suite = ecritureSuite(name);
+  const creationDocs = suite === "lasuite-docs/create_document";
   const folders = useContext(FolderNamesContext);
+  // #1095 : sans carte privée rattachée à cet appel, même une réponse
+  // qui affirme le succès ne le prouve pas. Ne pas afficher le texte technique.
+  if (name === GRIST_ADD_TOOL)
+    return <ToolLine label={unavailableGristAddition()} />;
+  if (name === GRIST_UPDATE_TOOL)
+    return running ? (
+      <ToolLine running label={label} detail={named.detail} />
+    ) : (
+      <GristReview />
+    );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
   const detail =
@@ -1975,7 +2574,7 @@ export function ServerToolLine({
    * times over by the end of the sentence. Stripped here rather than on the server, because the
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
-  const body = refused ? reason : answer;
+  const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
   const consent = refused ? readTeamBotConsent(body) : null;
   if (consent) return <TeamBotConsentCard {...consent} />;
@@ -1991,6 +2590,44 @@ export function ServerToolLine({
       ? readConnectPrompt(answer)
       : null;
   if (card) return <AppAccessCard place={place} prompt={card} />;
+  const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
+  if (depot)
+    return (
+      <ToolLine label={depot.label} detail={named.detail}>
+        <p>{depot.detail}</p>
+      </ToolLine>
+    );
+  // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
+  // ne prouve rien, même si un ancien appel annonçait un succès.
+  if (name === SEND_MAIL_TOOL && !running) {
+    if (refused || invalid || unoffered)
+      return <ToolLine label={label} refused={refused} failed={!refused} />;
+    const words = mailWords("uncertain");
+    return (
+      <ToolLine label={words.label}>
+        <p>{words.detail}</p>
+      </ToolLine>
+    );
+  }
+  /*
+   * Escouade (#1414) : une création dans Docs ou un dépôt dans Fichiers se lit dans la langue de la
+   * personne. Le reçu est écrit pour le collègue IA ; confirmé par sa validation, il garde son lien.
+   * Sans confirmation, il n'en a aucun, et la ligne ne dit pas que la validation manque : la liste des
+   * validations peut être en cours de lecture, en erreur, ou ne plus la contenir (revue de la PR 1435).
+   */
+  if (
+    suite &&
+    !running &&
+    !refused &&
+    !failed &&
+    !unfinished &&
+    (confirmation || recuSansAccord(name, answer))
+  )
+    return (
+      <ToolLine label={label} {...(detail ? { detail } : {})}>
+        <RecuSuite confirmation={confirmation} docs={creationDocs} />
+      </ToolLine>
+    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the
@@ -2065,6 +2702,10 @@ export function ServerToolLine({
     >
       {invalid ? (
         <InvalidCallBody {...invalid} />
+      ) : shown && (isEventTool(name) || creationDocs) ? (
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {forDisplay(shown)}
+        </p>
       ) : shown ? (
         <Streamdown
           components={markdownComponents}
@@ -2073,7 +2714,10 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {forDisplay(shown)}
+          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. */}
+          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE)
+            ? sansLigneDesSources(forDisplay(shown))
+            : forDisplay(shown)}
         </Streamdown>
       ) : null}
     </ToolLine>
@@ -2225,7 +2869,7 @@ function useSmoothSendScroll(
   viewport: React.RefObject<HTMLDivElement | null>,
   newestUserMessageId: string | null,
   restoring: boolean,
-  onSend: () => void,
+  onSend: (preview: boolean) => void,
 ) {
   const reducedMotion = useReducedMotion();
   const seenRef = useRef<string | null>(null);
@@ -2244,14 +2888,19 @@ function useSmoothSendScroll(
     seenRef.current = restoring ? null : newestUserMessageId;
     openRef.current = !restoring;
 
-    // A send picks following back up whatever the motion setting; only the glide depends on it.
+    // Seul le glissement dépend du réglage de mouvement.
     if (
       wasOpen &&
       !restoring &&
       newestUserMessageId !== null &&
       newestUserMessageId !== previous
     ) {
-      onSend();
+      // #1210. La demande ancrée laisse voir le début de la réponse. Quand celle-ci
+      // dépasse l'écran, le suivi automatique sauterait à sa dernière ligne.
+      const preview = element?.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(newestUserMessageId)}"] [data-sent-preview]`,
+      );
+      onSend(preview ? isPreviewCut(preview) : false);
     }
 
     if (
@@ -2418,7 +3067,30 @@ const EarlierItem = memo(function EarlierItem({
   }
 });
 
+/**
+ * Ce que les lignes et les réponses du fil lisent de tout le fil : les dossiers nommés par ses étapes,
+ * et (#874) les sources que l'application « Données ouvertes » y a rendues.
+ */
+function ContextesDuFil({
+  folders,
+  lues,
+  children,
+}: {
+  folders: FolderNames;
+  lues: ReturnType<typeof sourcesDesAppels>;
+  children: React.ReactNode;
+}) {
+  return (
+    <FolderNamesContext.Provider value={folders}>
+      <SourcesLuesContext.Provider value={lues}>
+        {children}
+      </SourcesLuesContext.Provider>
+    </FolderNamesContext.Provider>
+  );
+}
+
 export function ChatTranscript({
+  bilanRef,
   threadId,
   busy = false,
   commandLabels = "",
@@ -2426,6 +3098,7 @@ export function ChatTranscript({
   messages,
   onRemoveQueued,
   queued = EMPTY_QUEUE,
+  localCount = 0,
   restoring = false,
   stopped,
   onRetry,
@@ -2459,6 +3132,14 @@ export function ChatTranscript({
     toVisibleChatItems(messages, isComponent),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // #1087 : une même clé d'appel dans deux tours du fil ne désigne plus une étape unique.
+  const calls = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const item of visible) {
+    if (item.kind !== "tool") continue;
+    if (calls.has(item.toolCall.id)) ambiguous.add(item.toolCall.id);
+    calls.add(item.toolCall.id);
+  }
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2478,6 +3159,30 @@ export function ChatTranscript({
   if (namedKey !== foldersRef.current.key)
     foldersRef.current = { key: namedKey, names: named };
   const folders = foldersRef.current.names;
+  /*
+   * #874 : ce que l'application « Données ouvertes » a rendu dans ce fil, pour la mention « Lu à la
+   * source » des réponses. La même carte tant que les sources sont les mêmes, pour la raison des
+   * dossiers ci-dessus.
+   */
+  const sourcesRef = useRef<{
+    key: string;
+    lues: ReturnType<typeof sourcesDesAppels>;
+  }>({ key: "", lues: new Map() });
+  const lues = sourcesDesAppels(
+    visible.flatMap((item) =>
+      item.kind === "tool"
+        ? [
+            {
+              nom: item.toolCall.function.name,
+              ...(item.result === undefined ? {} : { resultat: item.result }),
+            },
+          ]
+        : [],
+    ),
+  );
+  const luesKey = JSON.stringify([...lues]);
+  if (luesKey !== sourcesRef.current.key)
+    sourcesRef.current = { key: luesKey, lues };
 
   /*
    * ONLY WHILE THERE IS NOTHING ELSE TO LOOK AT. Once a reply starts streaming, or a tool line
@@ -2527,7 +3232,7 @@ export function ChatTranscript({
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
   const followOnSend = useCallback(
-    () => dispatchFollow({ type: "send" }),
+    (preview: boolean) => dispatchFollow({ type: "send", preview }),
     [dispatchFollow],
   );
   const followOnQueued = useCallback(
@@ -2556,6 +3261,7 @@ export function ChatTranscript({
   );
   /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
   const answers = answersToCopy(items);
+  const workbook = useWorkbookWarning(items, turnStart, messages);
   /*
    * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
    * qu'aucun échec ne le porte déjà sous le fil. Passé par une référence, pour que la ligne garde une
@@ -2634,6 +3340,21 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+  // #1327. Un tour en cours n'est pas encore enregistré dans le fil.
+  const appelsDocs: string[] = [];
+  for (const [index, item] of items.entries()) {
+    if (busy && index >= turnStart) break;
+    if (item.kind !== "tool" && item.kind !== "tools") continue;
+    for (const { toolCall } of item.kind === "tools" ? item.steps : [item]) {
+      if (
+        toolCall.function.name === "mcp__lasuite-docs__read_document" &&
+        !ambiguous.has(toolCall.id)
+      )
+        appelsDocs.push(toolCall.id);
+    }
+  }
+  const docs = useLecturesDocs(restoring ? undefined : threadId, appelsDocs);
+  const transcriptions = useTranscriptions(items, pagesFrom, docs);
 
   /*
    * Escouade (#509, spec 15 §6) : au-dessus du sujet en cours, une fois toutes ses lignes dessinées,
@@ -2799,7 +3520,9 @@ export function ChatTranscript({
    * a smooth scroll up passes the top margin and draws pages above while it is moving, and the
    * scroller's hold on the reader's place would fight it.
    */
-  const jumpRef = useRef<string | null>(null);
+  const jumpRef = useRef<string | { card: string; threadId: string } | null>(
+    null,
+  );
   const goToTurn = useCallback((id: string) => {
     const element = viewportRef.current;
     const row = element?.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
@@ -2852,10 +3575,12 @@ export function ChatTranscript({
     if (id === null) return;
     const frame = window.requestAnimationFrame(() => {
       jumpRef.current = null;
-      goToTurnStill(id);
+      if (typeof id === "string") goToTurnStill(id);
+      else if (id.threadId === threadId)
+        retrouverCarte(viewportRef.current, id.card);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, goToTurnStill]);
+  }, [pagesFrom, goToTurnStill, threadId]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
@@ -2882,8 +3607,9 @@ export function ChatTranscript({
            * composer that cleared with nothing appearing reads as a message that vanished, and the
            * person types it again.
            */}
-          {queued.map((message) => (
+          {queued.map((message, index) => (
             <Queued
+              local={index < localCount}
               attachments={message.attachments}
               key={message.id}
               onRemove={
@@ -2897,6 +3623,56 @@ export function ChatTranscript({
     );
   }
 
+  // #1052. Le nom d'une pièce hors page peut situer le bilan. Seul
+  // un HEAD à la demande permettra ensuite de lire la pièce choisie.
+  const bilan: { step: ToolGroup["steps"][number]; index: number }[] = [];
+  let dernier = -1;
+  if (threadId) {
+    let apresPiece = false;
+    for (const [index, item] of items.entries()) {
+      if (item.kind === "attachments" && !apresPiece) {
+        apresPiece = item.attachments.some(
+          (file) =>
+            file.modality === "document" &&
+            /^[a-zA-Z0-9_-]+$/.test(file.attachmentId) &&
+            file.url === attachmentUrl(file.attachmentId) &&
+            transcriptMimeType("", file.filename ?? ""),
+        );
+      }
+      if (item.kind !== "tool" && item.kind !== "tools") continue;
+      for (const step of item.kind === "tool" ? [item] : item.steps) {
+        if (!apresPiece && !transcriptions.avant.has(step.toolCall.id))
+          continue;
+        if (
+          ambiguous.has(step.toolCall.id) ||
+          !actionDuBilan(step.toolCall.function.name)
+        )
+          continue;
+        bilan.push({ step, index });
+        dernier = index;
+      }
+    }
+  }
+  const panneau =
+    threadId && bilan.length ? (
+      <BilanActions
+        key={threadId}
+        panneauRef={bilanRef}
+        onRead={() => dispatchFollow({ type: "jump" })}
+        threadId={threadId}
+        steps={bilan}
+        onJump={(id, index) => {
+          // La carte peut grandir en se dépliant. Garder son début à l'écran
+          // même si le lecteur suivait la dernière réponse du fil.
+          dispatchFollow({ type: "jump" });
+          if (index >= pagesFrom)
+            return retrouverCarte(viewportRef.current, id);
+          jumpRef.current = { card: id, threadId };
+          drawTo(index);
+        }}
+      />
+    ) : null;
+
   /*
    * One row, wherever it is drawn. `index` is the row's place in `items`, not in the slice being
    * drawn, so "the last row" and "latest" mean the same with or without older pages above.
@@ -2909,14 +3685,22 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         {speakerAt(item.id, index)}
-        <ToolRow
-          active={busy && index === items.length - 1}
-          id={item.id}
-          inFlight={busy && index >= turnStart}
-          latest={index >= latestIndex}
-          spokeAfter={lastBotWords > index}
-          steps={item.kind === "tools" ? item.steps : [item]}
-        />
+        <TranscriptionsDuFil.Provider
+          value={transcriptions.avant.size ? transcriptions.avant : undefined}
+        >
+          <ToolRow
+            threadId={threadId}
+            workbookWarning={index >= turnStart ? workbook?.warning : undefined}
+            ambiguousCalls={ambiguous.size ? ambiguous : undefined}
+            active={busy && index === items.length - 1}
+            id={item.id}
+            inFlight={busy && index >= turnStart}
+            latest={index >= latestIndex}
+            spokeAfter={lastBotWords > index}
+            steps={item.kind === "tools" ? item.steps : [item]}
+          />
+        </TranscriptionsDuFil.Provider>
+        {index === dernier ? panneau : null}
       </MessageScrollerItem>
     ) : item.kind === "activity" ? (
       <MessageScrollerItem
@@ -2941,6 +3725,7 @@ export function ChatTranscript({
           settled={!busy || index < turnStart}
           commandLabels={commandLabels}
           copyText={answers.get(item.id)}
+          transcription={transcriptions.reponses.get(item.id)}
           lastAnswer={index === lastBotWords && index >= turnStart}
           onRetry={
             retryUnderAnswer && index === lastBotWords && index >= turnStart
@@ -2972,7 +3757,13 @@ export function ChatTranscript({
         scrollAnchor={anchorRows.has(item.id)}
         {...openingProps(item.id)}
       >
-        <TranscriptAttachments attachments={item.attachments} />
+        <SignalerTranscription.Provider value={transcriptions.signaler}>
+          <ReportWorkbook.Provider
+            value={item === workbook?.files ? workbook.report : null}
+          >
+            <TranscriptAttachments attachments={item.attachments} />
+          </ReportWorkbook.Provider>
+        </SignalerTranscription.Provider>
       </MessageScrollerItem>
     ) : item.kind === "reasoning" ? (
       <MessageScrollerItem
@@ -3035,7 +3826,7 @@ export function ChatTranscript({
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}
-      <FolderNamesContext.Provider value={folders}>
+      <ContextesDuFil folders={folders} lues={sourcesRef.current.lues}>
         <LateRenderersContext.Provider value={renderersVersion}>
           {/*
            * Escouade (#530, point 1) : le message envoyé monte en haut de la zone visible, et la
@@ -3182,8 +3973,9 @@ export function ChatTranscript({
                       />
                     ) : null}
                     {working}
-                    {queued.map((message) => (
+                    {queued.map((message, index) => (
                       <Queued
+                        local={index < localCount}
                         attachments={message.attachments}
                         key={message.id}
                         onRemove={
@@ -3200,6 +3992,7 @@ export function ChatTranscript({
                     .map((item, offset) =>
                       renderRow(item, pages.split + offset),
                     )}
+                  {dernier < pagesFrom ? panneau : null}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
               <MessageScrollerButton
@@ -3221,7 +4014,7 @@ export function ChatTranscript({
             </MessageScroller>
           </MessageScrollerProvider>
         </LateRenderersContext.Provider>
-      </FolderNamesContext.Provider>
+      </ContextesDuFil>
     </ArrivalsLive>
   );
 }

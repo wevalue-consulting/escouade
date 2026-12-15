@@ -22,13 +22,14 @@
  * - avec un indexeur (`setIndexedSearch`, Fichiers v1.2.0), `search` répond 401 à un jeton accepté,
  *   comme le refus de session de django-lasuite (#355) ; les listes ne changent pas ;
  * - `retrieve` rend `type`, `mimetype`, `size`, `upload_state`, `url` (la route du fichier),
- *   `computed_link_reach`, `nb_accesses` et `abilities.children_create` ;
+ *   `computed_link_reach`, `nb_accesses`, `abilities.children_create` et `abilities.update` ;
  * - créer un fichier (`POST /items/` ou `/items/{dossier}/children/`) demande `type: file`, un nom et
  *   une taille ; l'élément naît `pending`, invisible des listes, et la réponse porte `policy`, une
  *   adresse pré-signée du stockage objet, qui signe `content-length`, `host` et `x-amz-acl` ;
  * - le stockage objet refuse un PUT dont la taille ou l'ACL ne sont pas celles signées ;
  * - `upload-ended` vérifie que l'objet reçu a la taille réservée, puis passe l'élément `ready` (Drive
- *   l'analyse d'abord ; le faux saute cette étape) ;
+ *   l'analyse d'abord ; le faux saute cette étape) et le rend, avec l'`id` de l'adresse appelée
+ *   (`ItemSerializer`, v1.1.1 et v1.2.0) ;
  * - la route d'un fichier ne sert son contenu qu'à un jeton qui a le droit de le lire, quand la
  *   lecture par jeton est ouverte (`media_auth`) ; sinon 403, comme la configuration livrée par Drive.
  *
@@ -87,7 +88,10 @@ const headerSafe = (value: string) => value.replace(/[^\x20-\x7e]/g, "");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BUCKET = "/drive-media-storage";
 
-export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
+export function startFakeLaSuiteDrive(input: {
+  items: FakeItem[];
+  pageSize?: number;
+}) {
   const items = new Map(input.items.map((item) => [item.id, { ...item }]));
   const requests: DriveRequest[] = [];
   const forbiddenRequests: DriveRequest[] = [];
@@ -101,6 +105,12 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   const refreshTokens = new Map<string, string>();
   const tokenRequests: URLSearchParams[] = [];
   let minted = 0;
+  let cutUploadAnswer = false;
+  /**
+   * #1246. Le corps de la confirmation de dépôt, une fois le dépôt fait côté service : celui de
+   * Fichiers (`undefined`), ou un autre, pour une réponse qui se contredit ou se tait.
+   */
+  let uploadAnswer: ((summary: Record<string, unknown>) => unknown) | undefined;
   let searchOpen = true;
   /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
   let indexedSearch = false;
@@ -112,6 +122,8 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   let redirectEverythingTo: string | null = null;
   /** Quand une adresse est posée, le stockage répond à un envoi par une redirection qui y mène. */
   let storageRedirectTo: string | null = null;
+  /** #1253. Quand un statut est posé, le stockage refuse chaque envoi avec ce statut, sans rien garder. */
+  let storageRefusal: number | null = null;
   /** Quand une adresse est posée, la route d'un fichier répond par une redirection qui y mène. */
   let mediaRedirectTo: string | null = null;
   /**
@@ -187,6 +199,30 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
 
   let storageOrigin = "";
   let driveOrigin = "";
+  /**
+   * #1253. Fichiers v1.2.0 (`create_child`, `manage_unique_title`) : dans un dossier, un titre déjà
+   * porté par un élément non supprimé, même en attente et absent des listes, prend le suffixe `_NN`
+   * suivant (`releve_01.txt`). Au premier niveau, le titre reste tel quel.
+   */
+  const uniqueTitle = (parentId: string | undefined, title: string) => {
+    if (!parentId) return title;
+    const siblings = [...items.values()]
+      .filter((item) => item.parentId === parentId)
+      .map((item) => item.title);
+    if (!siblings.includes(title)) return title;
+    const dot = title.lastIndexOf(".");
+    const base = dot > 0 ? title.slice(0, dot) : title;
+    const ext = dot > 0 ? title.slice(dot) : "";
+    const litteral = (text: string) =>
+      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const numbered = new RegExp(`^${litteral(base)}_(\\d+)${litteral(ext)}$`);
+    const highest = Math.max(
+      0,
+      ...siblings.map((sibling) => Number(numbered.exec(sibling)?.[1] ?? 0)),
+    );
+    return `${base}_${String(highest + 1).padStart(2, "0")}${ext}`;
+  };
+
   const summary = (item: FakeItem) => {
     const reach =
       lineage(item).find((ancestor) => ancestor.linkReach)?.linkReach ??
@@ -220,13 +256,21 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       ).size,
     };
   };
-  const page = (list: FakeItem[]) =>
-    json(200, {
+  // #1081 : pagination de Drive par numéro, mais l'adresse proposée part
+  // exprès « ailleurs ». Le connecteur doit reconstruire sa propre requête.
+  const page = (url: URL, list: FakeItem[]) => {
+    const size = input.pageSize ?? 20;
+    const number = Number(url.searchParams.get("page") ?? 1);
+    const start = (number - 1) * size;
+    const link = (n: number) =>
+      `${elsewhereOrigin}/piege?page=${n}&token=secret-de-suite`;
+    return json(200, {
       count: list.length,
-      next: null,
-      previous: null,
-      results: list.map(summary),
+      next: start + size < list.length ? link(number + 1) : null,
+      previous: start > 0 ? link(number - 1) : null,
+      results: list.slice(start, start + size).map(summary),
     });
+  };
 
   const driveServer = Bun.serve({
     port: 0,
@@ -320,6 +364,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       if (request.method === "GET" && segments.join("/") === "items") {
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         return page(
+          url,
           [...items.values()]
             .filter(
               (item) =>
@@ -366,6 +411,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
         }
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         return page(
+          url,
           [...items.values()]
             .filter((item) => canRead(item, owner))
             .filter(listed)
@@ -425,10 +471,11 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
             ],
           });
         minted += 1;
-        const id = `00000000-0000-4000-8000-${String(minted).padStart(12, "0")}`;
+        // Des lettres dans l'identifiant, pour qu'une casse différente se voie (#1246).
+        const id = `00000000-0000-4000-a000-${String(minted).padStart(12, "0")}`;
         const item: FakeItem = {
           id,
-          title: asked.filename,
+          title: uniqueTitle(parent?.id, asked.filename),
           type: "file",
           readers: [owner],
           editors: [owner],
@@ -476,6 +523,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           : item.title.endsWith(".csv")
             ? "text/csv"
             : "text/plain";
+        // #1244. Le dépôt est confirmé côté service, mais la réponse est coupée.
+        if (cutUploadAnswer) return new Response('{"id":');
+        if (uploadAnswer) return json(200, uploadAnswer(summary(item)));
         return json(200, summary(item));
       }
 
@@ -494,13 +544,21 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
         if (segments.length === 2) {
           return json(200, {
             ...summary(item),
+            path: lineage(item)
+              .reverse()
+              .map(({ id }) => id)
+              .join("."),
+            is_restricted: false,
             abilities: {
               retrieve: true,
               children_create: item.type === "folder" && canEdit(item, owner),
+              // #1381 : `can_update` de Drive 1.2.0, pour un éditeur ou le propriétaire.
+              update: canEdit(item, owner),
             },
           });
         }
         return page(
+          url,
           [...items.values()].filter(
             (child) => child.parentId === item.id && listed(child),
           ),
@@ -536,6 +594,13 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
             status: 307,
             headers: { location: `${storageRedirectTo}${url.pathname}` },
           });
+        if (storageRefusal !== null)
+          return new Response(
+            storageRefusal === 507
+              ? "<Error><Code>XMinioStorageFull</Code><Message>Storage backend has reached its minimum free drive threshold.</Message></Error>"
+              : "<Error><Code>InternalError</Code></Error>",
+            { status: storageRefusal },
+          );
         if (request.method !== "PUT" || !url.pathname.startsWith(`${BUCKET}/`))
           return new Response("<Error><Code>MethodNotAllowed</Code></Error>", {
             status: 405,
@@ -618,6 +683,22 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     tokenRequests,
     issueAccessToken,
     issueRefreshToken,
+    /**
+     * #1418 : la session hors ligne de cette personne a expiré chez le fournisseur d'identité. Ses
+     * jetons de rafraîchissement, quels qu'ils soient après rotation, répondent `invalid_grant`.
+     */
+    expireRefreshTokensOf(owner: string) {
+      for (const [token, of] of refreshTokens)
+        if (of === owner) refreshTokens.delete(token);
+    },
+    cutUploadAnswer(cut: boolean) {
+      cutUploadAnswer = cut;
+    },
+    answerUploadWith(
+      answer: ((summary: Record<string, unknown>) => unknown) | undefined,
+    ) {
+      uploadAnswer = answer;
+    },
     setSearchOpen(open: boolean) {
       searchOpen = open;
     },
@@ -641,6 +722,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     },
     storageRedirectsTo(origin: string | null) {
       storageRedirectTo = origin;
+    },
+    storageRefusesWith(status: number | null) {
+      storageRefusal = status;
     },
     mediaRedirectsTo(origin: string | null) {
       mediaRedirectTo = origin;

@@ -9,6 +9,11 @@ import {
   auditFiltersFromParams,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords as sharedTypeWords } from "@openbot/shared/audit-words";
+import {
+  DEPOT_A_VERIFIER,
+  DEPOT_CONTREDIT,
+  REFUS_STOCKAGE,
+} from "@openbot/shared/lasuite-drive";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -21,6 +26,7 @@ import userEvent from "@testing-library/user-event";
 import {
   type AuditEvent,
   decisionDetails,
+  decisionText,
   searchTextOf,
   subjectText,
   whatText,
@@ -476,3 +482,115 @@ for (const [cle, titre, choix, role] of [
     }
   });
 }
+
+test("#1241, le registre donne le bilan du serveur sans révéler d'adresse ou de réponse SMTP", () => {
+  for (const [type, smtpOutcome, label] of [
+    [
+      "mcp.call_succeeded",
+      "partial",
+      "Courriel accepté en partie par le serveur",
+    ],
+    ["mcp.call_succeeded", "accepted", "Courriel accepté par le serveur"],
+    ["mcp.call_failed", "rejected", "Courriel refusé par le serveur"],
+    ["mcp.call_failed", "not_sent", "Courriel non envoyé"],
+    ["mcp.call_failed", "uncertain", "Envoi incertain"],
+    ["mcp.call_succeeded", undefined, "Envoi incertain"],
+  ] as const) {
+    const event = row(
+      "envoi",
+      20,
+      type,
+      "mcp_tool",
+      {
+        identifiers: { smtpOutcome, recipients: ["ines@atlas.test"] },
+        failure: "SMTP 550 marc@atlas.test https://externe.test",
+      },
+      "messagerie/send_mail",
+    );
+    for (const admin of [true, false]) {
+      expect(decisionText(event, admin)).toBe(label);
+      if (smtpOutcome === "not_sent")
+        expect(decisionDetails(event, admin)).toEqual([
+          "Vérifiez votre accès à la messagerie avant de réessayer.",
+        ]);
+      if (smtpOutcome === "partial")
+        expect(decisionDetails(event, admin)).toEqual([
+          "Livraison non confirmée. Ne renvoyez pas le message au groupe.",
+        ]);
+    }
+    const search = searchTextOf(event, () => "Assistant général");
+    expect(search).toContain(label.toLowerCase());
+    expect(search).not.toMatch(/@|externe|550/);
+    expect(
+      decisionText({ ...event, targetId: "messagerie/create_draft" }),
+    ).not.toBe(label);
+  }
+});
+
+test("#1253, le registre dit en français que le stockage a refusé le dépôt", () => {
+  for (const motif of Object.values(REFUS_STOCKAGE)) {
+    const event = row(
+      "stockage",
+      23,
+      "mcp.call_failed",
+      "mcp_tool",
+      { failure: motif, identifiers: { fileId: "id-reserve" } },
+      "lasuite-drive/upload_file",
+    );
+    for (const admin of [true, false]) {
+      expect(decisionText(event, admin)).toBe("Dépôt impossible");
+      expect(decisionDetails(event, admin)).toEqual([motif]);
+    }
+    for (const autre of [
+      { ...event, eventType: "mcp.call_succeeded" },
+      { ...event, targetId: "lasuite-docs/create_document" },
+      { ...event, payload: { failure: `${motif} ` } },
+    ])
+      expect(decisionText(autre)).not.toBe("Dépôt impossible");
+  }
+});
+
+test("#1244, le registre recommande de vérifier le dépôt seulement si la confirmation manque", () => {
+  const event = row(
+    "copie",
+    21,
+    "mcp.call_failed",
+    "mcp_tool",
+    { failure: DEPOT_A_VERIFIER, identifiers: { fileId: "id-prive" } },
+    "lasuite-drive/upload_file",
+  );
+  for (const admin of [true, false]) {
+    expect(decisionText(event, admin)).toBe("Dépôt à vérifier");
+    expect(decisionDetails(event, admin)).toEqual([DEPOT_A_VERIFIER]);
+  }
+  expect(searchTextOf(event, () => "Assistant général")).toContain(
+    "dépôt à vérifier",
+  );
+  for (const autre of [
+    { ...event, eventType: "mcp.call_succeeded" },
+    { ...event, targetId: "lasuite-docs/create_document" },
+    { ...event, payload: { failure: "Dépôt refusé" } },
+  ])
+    expect(decisionText(autre)).not.toBe("Dépôt à vérifier");
+});
+
+test("#1246, le registre garde le conseil de vérification quand la confirmation nomme un autre fichier", () => {
+  const event = row(
+    "contredit",
+    22,
+    "mcp.call_failed",
+    "mcp_tool",
+    { failure: DEPOT_CONTREDIT, identifiers: { fileId: "id-reserve" } },
+    "lasuite-drive/upload_file",
+  );
+  for (const admin of [true, false]) {
+    expect(decisionText(event, admin)).toBe("Dépôt à vérifier");
+    expect(decisionDetails(event, admin)).toEqual([DEPOT_CONTREDIT]);
+  }
+  for (const autre of [
+    { ...event, eventType: "mcp.call_succeeded" },
+    { ...event, targetId: "lasuite-docs/create_document" },
+    { ...event, payload: { failure: `${DEPOT_CONTREDIT} ` } },
+  ])
+    expect(decisionText(autre)).not.toBe("Dépôt à vérifier");
+});

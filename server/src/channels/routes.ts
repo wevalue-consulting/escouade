@@ -40,12 +40,24 @@ import {
   users,
 } from "../db/schema";
 import { parsePageLimit } from "../paging";
+import type { EcartDeLaPersonne } from "../people/ecart";
 import {
   type Inscription,
   inscription,
   refusSansTrace,
 } from "../trace-obligatoire";
 import type { UserPreferencesStore } from "../user-preferences";
+import {
+  ACCENTED,
+  type AloneConversation,
+  type ColleagueProfile,
+  type ColleagueRow,
+  colleagueRows,
+  colleaguesNamed,
+  folded,
+  PLAIN,
+  searchPattern,
+} from "./collegues";
 import {
   CHANNEL_ACTIVITY_TOPIC,
   type ChannelActivityEvent,
@@ -58,18 +70,7 @@ import {
   requireWritableGroup,
   serviceForNewGroup,
 } from "./group-service";
-import { upgradeWebSocket } from "./socket";
-import {
-  ACCENTED,
-  type AloneConversation,
-  type ColleagueProfile,
-  type ColleagueRow,
-  colleagueRows,
-  colleaguesNamed,
-  folded,
-  PLAIN,
-  searchPattern,
-} from "./collegues";
+import { subscribeChannelSocket, upgradeWebSocket } from "./socket";
 import {
   currentSubject,
   currentSubjects,
@@ -325,6 +326,8 @@ export type ChannelStore = {
     agentIds: string[],
     transaction?: ChannelTransaction,
     service?: string,
+    /** Identifiant dérivé sur le serveur pour une reprise du premier message (#1074). */
+    firstChannelId?: string,
   ): Promise<AgentChannel>;
   /**
    * The one conversation this person has with this Bot alone, made if they have not had one yet.
@@ -376,11 +379,12 @@ export type ChannelStore = {
    * Escouade (#506, spec 15 §3) : la barre de gauche, une ligne par collègue IA (`colleagueRows`,
    * channels/collegues.ts), lue en quelques lectures groupées, quel que soit le nombre de
    * conversations : un collègue IA dont le dernier sujet est au-delà des 50 premières a sa ligne.
-   * `includeHidden` garde les collègues IA masqués sans non-lu, pour la recherche.
+   * `includeHidden` garde les collègues IA masqués sans non-lu, et `withoutSubject` ceux que la
+   * personne peut utiliser sans sujet ni épingle, pour la recherche (#1421).
    */
   colleagues(
     actor: AgentActor,
-    options?: { includeHidden?: boolean },
+    options?: { includeHidden?: boolean; withoutSubject?: boolean },
   ): Promise<ColleagueRow[]>;
   /**
    * Escouade (#506, question 6 de la spec 15) : épingler la ligne épingle le collègue IA (comme dans
@@ -448,6 +452,12 @@ export type ChannelStore = {
       id: string;
       /** Enrich this source's preview at the same timestamp only while this text still matches. */
       enrichFrom?: string;
+      /** File du serveur : le départ et l'activité sont validés ensemble (#1139). */
+      startTurn?: {
+        threadId: string;
+        reserve: (tx: ChannelTransaction) => Promise<void>;
+        checkAccess: (tx: ChannelTransaction) => Promise<void>;
+      };
     },
   ): Promise<void>;
   /**
@@ -512,7 +522,7 @@ function previewOf(text: string) {
  * What a person's message says, as the conversation's name until it has one. A routine's framed
  * instruction is its instruction, the same as the summary sweep reads it.
  */
-function openingOf(text: string) {
+export function openingOf(text: string) {
   return plainLine(readFiring(text) ?? text, MAX_TITLE_GRAPHEMES);
 }
 
@@ -570,6 +580,7 @@ export function createChannelStore(
   profileStore: AgentProfileStore,
   threadIdentity: ThreadIdentity,
   declaredServices: readonly string[] = [],
+  ecart?: EcartDeLaPersonne,
 ): ChannelStore {
   /**
    * Making a channel, on a transaction the caller already holds.
@@ -585,6 +596,7 @@ export function createChannelStore(
     actor: AgentActor,
     agentIds: string[],
     selectedService?: string,
+    id = `channel_${crypto.randomUUID()}`,
   ): Promise<AgentChannel> => {
     // Validated on this transaction, not through `profileStore.get`: the read has to share
     // the connection this transaction already holds, and has to hold the profile so an agent
@@ -599,7 +611,6 @@ export function createChannelStore(
       profilesById.set(agentId, profile);
     }
 
-    const id = `channel_${crypto.randomUUID()}`;
     // Minted rather than a bare random id, so the thread says which deployment it belongs to
     // in a project that may hold more than one. See thread-identity.ts.
     const threadId = threadIdentity.mint();
@@ -663,8 +674,9 @@ export function createChannelStore(
     channelId: string,
     thread: { threadId: string; userId: string } | null,
     busy?: boolean,
-    connection: Pick<Database, "select" | "execute"> = database,
+    transaction?: ChannelTransaction,
   ): Promise<void> => {
+    const connection = transaction ?? database;
     const members = await connection
       .select({ userId: channelMemberships.userId })
       .from(channelMemberships)
@@ -702,12 +714,20 @@ export function createChannelStore(
             { id: channelId, threadId: owner.threadId, userId: owner.userId },
           ])
         ).get(channelId) ?? [];
-      await notify({
-        ...base,
-        memberIds: [owner.userId],
-        work: work.map(channelWorkDto),
-        ...(stamp ? { workAt: stamp.at } : {}),
-      });
+      // #1264. Hors de la transaction du tour, une connexion ouverte
+      // peut survivre au retrait. Seul un accès confirmé reçoit la liste.
+      // L'état du tour et le signal sans contenu aux autres restent utiles.
+      if (
+        transaction ||
+        (await ecart?.(owner.userId).catch(() => undefined)) === null
+      ) {
+        await notify({
+          ...base,
+          memberIds: [owner.userId],
+          work: work.map(channelWorkDto),
+          ...(stamp ? { workAt: stamp.at } : {}),
+        });
+      }
     }
     // A settle with no turn moving has nothing to tell anybody but the thread's owner.
     if (busy !== undefined && others.length > 0)
@@ -715,12 +735,18 @@ export function createChannelStore(
   };
 
   const store: ChannelStore = {
-    create(actor, agentIds, transaction, service) {
+    create(actor, agentIds, transaction, service, firstChannelId) {
       if (transaction)
-        return makeChannel(transaction, actor, agentIds, service);
+        return makeChannel(
+          transaction,
+          actor,
+          agentIds,
+          service,
+          firstChannelId,
+        );
       return database.transaction(
         async (transaction) =>
-          makeChannel(transaction, actor, agentIds, service),
+          makeChannel(transaction, actor, agentIds, service, firstChannelId),
         { isolationLevel: "read committed" },
       );
     },
@@ -830,7 +856,10 @@ export function createChannelStore(
     restoreCurrentSubject: (actor, discardedChannelId, previous) =>
       restoreCurrentSubject(database, actor.id, discardedChannelId, previous),
 
-    async colleagues(actor, { includeHidden = false } = {}) {
+    async colleagues(
+      actor,
+      { includeHidden = false, withoutSubject = false } = {},
+    ) {
       /*
        * Escouade (#506, spec 15 §3) : toutes les conversations de la personne avec un collègue IA
        * seul, une ligne chacune, sans page : une ligne de la barre réunit tous ses sujets, et un
@@ -984,7 +1013,7 @@ export function createChannelStore(
           withWork: new Set(work.keys()),
           pending,
         },
-        { includeHidden },
+        { includeHidden, withoutSubject },
       );
     },
 
@@ -1496,7 +1525,15 @@ export function createChannelStore(
     recordActivity(actor, channelId, activity, source) {
       return database.transaction(
         async (transaction) => {
-          const [membership] = await transaction
+          // Comme la suppression et les contrôles de service, verrouiller le
+          // canal avant le membre. Puis la file verrouillera le fil et la prise.
+          if (source?.startTurn)
+            await transaction
+              .select({ id: channels.id })
+              .from(channels)
+              .where(eq(channels.id, channelId))
+              .for("no key update");
+          const check = transaction
             .select({ channelId: channelMemberships.channelId })
             .from(channelMemberships)
             // Joined rather than checked on the membership alone, so a deleted channel is refused
@@ -1516,6 +1553,9 @@ export function createChannelStore(
                 eq(channelMemberships.userId, actor.id),
               ),
             );
+          const [membership] = await (source?.startTurn
+            ? check.for("share", { of: channelMemberships })
+            : check);
           // Not a member, no such channel, or a deleted one: the same answer every way, so belonging
           // to a channel is not something an outsider can probe for.
           if (!membership) throw new ChannelNotFoundError(channelId);
@@ -1537,6 +1577,17 @@ export function createChannelStore(
                 ),
               );
             if (!linked) throw new AgentNotFoundError(activity.agentId);
+          }
+
+          if (source?.startTurn) {
+            const { threadId, reserve } = source.startTurn;
+            await reserve(transaction);
+            await announceWork(
+              channelId,
+              { threadId, userId: actor.id },
+              true,
+              transaction,
+            );
           }
 
           // A person's message and the agent's reply are reported separately, so they can arrive out
@@ -1596,7 +1647,8 @@ export function createChannelStore(
             ).length > 0;
 
           // Nothing changed, so there is nothing to announce: a stale report is not news.
-          if (applied.length === 0 && !opened) return;
+          if (applied.length === 0 && !opened)
+            return source?.startTurn?.checkAccess(transaction);
 
           const members = await transaction
             .select({ userId: channelMemberships.userId })
@@ -1643,6 +1695,9 @@ export function createChannelStore(
               sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
             );
           }
+          // #1144 : la dernière lecture voit aussi un retrait intervenu
+          // après la réservation. Un refus annule tout, NOTIFY compris.
+          return source?.startTurn?.checkAccess(transaction);
         },
         { isolationLevel: "read committed" },
       );
@@ -1935,11 +1990,46 @@ function openedToWrite(body: unknown): boolean {
   );
 }
 
+export async function claimStarter(
+  actor: AgentActor,
+  channel: AgentChannel,
+  preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
+  depart?: (actor: {
+    id: string;
+    role: "admin" | "user";
+  }) => Promise<readonly string[]>,
+) {
+  if (preferences && channel.agentIds.length === 1) {
+    try {
+      const { id, role } = actor;
+      if (
+        isStarterTourAgent(
+          channel.agentIds[0] ?? "",
+          depart ? await depart({ id, role }) : undefined,
+        )
+      )
+        await preferences.claimStarterTour(id, channel.id);
+    } catch (error) {
+      // Creation already succeeded. A preference failure must not invite a duplicate retry.
+      console.error(
+        JSON.stringify({
+          type: "starter-tour-claim-failed",
+          channelId: channel.id,
+          error: String(error),
+        }),
+      );
+    }
+  }
+}
+
 export function createChannelRoutes(
   store: ChannelStore,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
   /** Absent in tests and wherever live updates are not wanted; the routes still work without it. */
-  events?: ChannelEventHub,
+  events?: {
+    hub: ChannelEventHub;
+    maySend(headers: Headers, userId: string): Promise<boolean>;
+  },
   /** Where a channel's removal is written. Absent in tests that do not care about the trail. */
   auditStore?: AuditStore,
   preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
@@ -2171,8 +2261,15 @@ export function createChannelRoutes(
       return context.json({ colleagues: [], channels: [], more: false });
     try {
       const [rows, page] = await Promise.all([
-        // Un collègue IA masqué se trouve aussi par son nom : chercher, c'est le demander.
-        store.colleagues(context.var.actor, { includeHidden: true }),
+        /*
+         * Un collègue IA masqué se trouve aussi par son nom : chercher, c'est le demander. Escouade
+         * (#1421) : et tout collègue IA qu'elle peut utiliser, même sans sujet ni épingle, comme dans
+         * Collègues IA. Sinon, sur un compte neuf, la recherche n'en trouvait aucun.
+         */
+        store.colleagues(context.var.actor, {
+          includeHidden: true,
+          withoutSubject: true,
+        }),
         store.list(context.var.actor, { search: text, limit: SEARCH_PAGE }),
       ]);
       return context.json({
@@ -2194,13 +2291,19 @@ export function createChannelRoutes(
       "/events",
       requireUser,
       upgradeWebSocket((context) => {
-        // Resolved at upgrade, not per message: the connection belongs to whoever authenticated it,
-        // and nothing it later sends can change that.
         const { id: userId } = context.var.actor;
+        // Garder uniquement les justificatifs de l'ouverture, jamais la requête.
+        const headers = new Headers();
+        for (const key of ["cookie", "authorization"]) {
+          const value = context.req.header(key);
+          if (value) headers.set(key, value);
+        }
         let detach = () => {};
         return {
           onOpen: (_event, ws) => {
-            detach = events.register(userId, (payload) => ws.send(payload));
+            detach = subscribeChannelSocket(events.hub, userId, ws, () =>
+              events.maySend(headers, userId),
+            );
           },
           onClose: () => detach(),
           onError: () => detach(),
@@ -2236,27 +2339,7 @@ export function createChannelRoutes(
         ? await pointerBefore(context, channel.agentIds[0] ?? "")
         : undefined;
       if (writing) await markSubject(context, channel.id, "channel-create");
-      if (preferences && channel.agentIds.length === 1) {
-        try {
-          const { id, role } = context.var.actor;
-          if (
-            isStarterTourAgent(
-              channel.agentIds[0] ?? "",
-              depart ? await depart({ id, role }) : undefined,
-            )
-          )
-            await preferences.claimStarterTour(id, channel.id);
-        } catch (error) {
-          // Creation already succeeded. A preference failure must not invite a duplicate retry.
-          console.error(
-            JSON.stringify({
-              type: "starter-tour-claim-failed",
-              channelId: channel.id,
-              error: String(error),
-            }),
-          );
-        }
-      }
+      await claimStarter(context.var.actor, channel, preferences, depart);
       return context.json(
         {
           channel: channelDto(channel),

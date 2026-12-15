@@ -1,8 +1,5 @@
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
@@ -83,7 +80,7 @@ export function botSharedAppsQueryOptions(botId: string) {
 }
 
 export function decideSharedUseMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async ({
       id,
       decision,
@@ -106,7 +103,7 @@ export function decideSharedUseMutationOptions(queryClient: QueryClient) {
 }
 
 export function requestSharedUseMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (body: {
       botId: string;
       serverId: string;

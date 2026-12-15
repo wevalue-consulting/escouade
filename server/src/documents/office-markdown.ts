@@ -3,7 +3,9 @@
 /**
  * Escouade (#571) : le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), en Markdown, et
  * les valeurs d'un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`), chacune avec sa feuille et sa
- * cellule (voir « Les classeurs », plus bas).
+ * cellule (voir « Les classeurs », plus bas). Escouade (#1407) : le texte d'une présentation
+ * PowerPoint (`.pptx`) ou OpenDocument (`.odp`), diapositive par diapositive, avec ses notes de
+ * l'orateur et ses commentaires (voir « Les présentations », plus bas).
  *
  * Ne tourne que dans le processus enfant (`office-text-child.ts`), sur des octets venus de
  * l'extérieur ; les tests l'appellent directement. Rien ici ne touche au réseau ni au disque : une
@@ -18,19 +20,34 @@
  * retirent : la marque `[modification n]` en tient la place.
  *
  * CE QUI N'EST JAMAIS LU : les images, les objets incorporés ou liés (OLE), les macros
- * (`vbaProject.bin`, `Basic/`), les modèles, les en-têtes et pieds de page, les tables des matières
- * et index (qui répètent le texte), et toute relation vers l'extérieur (`TargetMode="External"`,
- * `xlink:href`) : seules les parties nommées ici sont décompressées, et aucune adresse n'est suivie.
- * Le texte masqué n'est pas lu, et la fin du texte dit combien de passages l'étaient : ce qu'une
- * personne ne voit pas à l'écran n'arrive pas au modèle. Masqué sur le passage lui-même
+ * (`vbaProject.bin`, `Basic/`), les modèles, les tables des matières et index (qui répètent le
+ * texte), et toute relation vers l'extérieur (`TargetMode="External"`, `xlink:href`) : seules les
+ * parties nommées ici sont décompressées, et aucune adresse n'est suivie. Les en-têtes et pieds de
+ * page ne sont pas lus pour le modèle : seul le texte de recherche d'un document Word, demandé par
+ * l'inventaire d'un lot et qui ne va jamais au modèle, les lit ({@link WordSearchText}, #1434).
+ * Le texte masqué n'est pas lu pour le modèle (le texte de recherche, lui, le lit), et la fin du
+ * texte dit combien de passages l'étaient : ce qu'une personne ne voit pas à l'écran n'arrive pas
+ * au modèle. Masqué sur le passage lui-même
  * (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style :
  * côté Word, le style de caractère, de paragraphe ou de tableau, leurs styles de base, les styles
  * par défaut et `w:docDefaults` ; côté OpenDocument, `text:display="none"` dans le style d'un
  * paragraphe ou d'un passage, leurs parents et les styles par défaut, et une section masquée. Un
  * texte écrit en blanc ou en très petit n'est pas masqué au sens du format : il est lu.
+ *
+ * LA RESTRICTION DE MODIFICATION D'UN DOCUMENT WORD (#1077). La partie de paramètres
+ * (`word/settings.xml`, par la relation `settings`) est aussi lue, après le texte, sous les mêmes
+ * bornes, pour ses seuls éléments `w:documentProtection` et `w:writeProtection` : rien n'en passe
+ * dans le texte, la lecture rend un état codé (`restriction-modification.ts`). Aucune protection
+ * n'est retirée ni contournée : l'empreinte d'un mot de passe n'est jamais lue pour elle-même, seule
+ * sa présence compte. Un document OpenDocument ou un classeur n'a pas cet état.
  */
 
 import { type Attributes, parseXml, type XmlHandler } from "./office-xml";
+import {
+  RESTRICTION_KINDS,
+  type RestrictionKind,
+  type WordEditRestriction,
+} from "./restriction-modification";
 import {
   hasCompoundFileSignature,
   hasZipSignature,
@@ -40,7 +57,7 @@ import {
   ZipRefusal,
 } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods" | "pptx" | "odp";
 
 export type OfficeLimits = ZipLimits & {
   /** Caractères rendus au plus, commentaires, modifications et notes compris. */
@@ -49,7 +66,7 @@ export type OfficeLimits = ZipLimits & {
 
 /** Ce que le lecteur refuse, de lui-même. */
 export type OfficeChildRefusal =
-  /** Ni un document Word, ni un classeur Excel, ni un document ou un classeur OpenDocument. */
+  /** Ni un document, ni un classeur, ni une présentation de Word, d'Excel, de PowerPoint ou OpenDocument. */
   | "not-office"
   /**
    * Un fichier composite d'OLE : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), ou un
@@ -71,9 +88,28 @@ export type OfficeReading =
        * `false` si tout a été lu. Sinon, la part du corps lue, en pour cent : 100 quand le corps
        * l'a été en entier et que ce sont les commentaires, les modifications ou les notes qui
        * manquent. Pour un classeur, `sheet` dit en plus la feuille (son rang) et la cellule où la
-       * lecture s'est arrêtée.
+       * lecture s'est arrêtée. Escouade (#658) : quand la place a manqué hors d'une cellule (entre
+       * deux feuilles, dans les fusions d'une feuille), `next` dit à la place où reprendre : la
+       * première feuille dont aucune valeur n'a été écrite.
        */
-      truncated: false | { readPercent: number; sheet?: SheetStop };
+      truncated:
+        | false
+        | { readPercent: number; sheet?: SheetStop; next?: SheetStop };
+      /**
+       * Escouade (#658) : les feuilles de valeurs du classeur, quand la lecture partait d'une cellule
+       * donnée (`start`). La note dit alors « feuille 2 sur 3 », ou qu'il n'y a pas de feuille 5.
+       */
+      sheets?: number;
+      /**
+       * Escouade (#1077) : la restriction de modification d'un document Word, toujours présente pour
+       * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
+       */
+      restriction?: WordEditRestriction;
+      /**
+       * Escouade (#1434) : le texte de recherche d'un document Word ({@link WordSearchText}),
+       * seulement quand il est demandé. Il ne s'ajoute jamais au texte rendu au modèle.
+       */
+      searchText?: WordSearchText;
     }
   | { ok: false; reason: OfficeChildRefusal };
 
@@ -1093,6 +1129,11 @@ function resolvePart(folder: string, target: string): string {
   return parts.join("/");
 }
 
+const OFFICE_DOCUMENT_RELATIONS = new Set([
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument",
+]);
+
 /** Une relation interne d'une partie : son identifiant, son type (le dernier mot) et sa cible. */
 type Relation = { id: string; type: string; target: string };
 
@@ -1112,6 +1153,13 @@ function readRelations(zip: ZipArchive, partName: string): Relation[] {
     visit((name, attributes) => {
       if (name !== "pr:Relationship") return;
       if ((attributes.TargetMode ?? "").toLowerCase() === "external") return;
+      // À la racine du paquet (_rels/.rels), seule la partie principale nous intéresse.
+      if (
+        partName === "" &&
+        (!OFFICE_DOCUMENT_RELATIONS.has(attributes.Type) ||
+          (attributes.TargetMode ?? "Internal").toLowerCase() !== "internal")
+      )
+        return;
       const type = (attributes.Type ?? "").split("/").at(-1) ?? "";
       const target = attributes.Target ?? "";
       if (type === "" || target === "") return;
@@ -1137,20 +1185,71 @@ function readRelationships(
   return byType;
 }
 
-/** La partie principale d'un document Word ou d'un classeur, d'après `[Content_Types].xml`, ou null. */
-function mainPart(zip: ZipArchive, types: ReadonlySet<string>): string | null {
+/**
+ * La relation officeDocument désigne la partie principale. Seul son Override compte, même
+ * lorsqu'il exclut le type de classeur déclaré par défaut pour les XML (#659). Sans _rels/.rels,
+ * on conserve la lecture des archives minimales par déclaration explicite uniquement.
+ */
+function mainPart(
+  zip: ZipArchive,
+): { name: string; format: "docx" | "xlsx" | "pptx" } | null {
   const typesName = entryName(zip, "[Content_Types].xml");
   if (!typesName) return null;
-  let main: string | null = null;
+  let target: string | null = null;
+  if (entryName(zip, "_rels/.rels")) {
+    const roots = readRelations(zip, "");
+    if (roots.length !== 1) return null;
+    target = entryName(zip, roots[0].target);
+    if (!target || !/\.xml$/i.test(target)) return null;
+  }
+
+  const wanted = target?.toLowerCase();
+  // undefined : déclaration absente. Une déclaration vide ou en double ("") ne donne
+  // aucun type valable et, pour Override, interdit de reprendre le type par défaut.
+  let override: string | undefined;
+  let xmlDefault: string | undefined;
+  let word: string | undefined;
+  let book: string | undefined;
+  let deck: string | undefined;
   parseXml(
     readXml(zip, typesName) ?? new Uint8Array(),
     visit((name, attributes) => {
-      if (name !== "ct:Override" || main !== null) return;
-      if (types.has((attributes.ContentType ?? "").trim()))
-        main = attributes.PartName ?? null;
+      const type = (attributes.ContentType ?? "").trim();
+      if (
+        name === "ct:Default" &&
+        attributes.Extension?.toLowerCase() === "xml"
+      ) {
+        xmlDefault = xmlDefault === undefined ? type : "";
+      }
+      if (name !== "ct:Override" || !attributes.PartName) return;
+      if (wanted === undefined) {
+        if (WORD_MAIN_TYPES.has(type)) word ??= attributes.PartName;
+        if (SHEET_MAIN_TYPES.has(type)) book ??= attributes.PartName;
+        if (PRESENTATION_MAIN_TYPES.has(type)) deck ??= attributes.PartName;
+      } else if (
+        attributes.PartName.replace(/^\/+/, "").toLowerCase() === wanted
+      ) {
+        override = override === undefined ? type : "";
+      }
     }),
   );
-  return main === null ? null : entryName(zip, main);
+
+  if (target === null) {
+    const document = word && entryName(zip, word);
+    if (document) return { name: document, format: "docx" };
+    const workbook = book && entryName(zip, book);
+    if (workbook) return { name: workbook, format: "xlsx" };
+    const presentation = deck && entryName(zip, deck);
+    return presentation ? { name: presentation, format: "pptx" } : null;
+  }
+  if (WORD_MAIN_TYPES.has(override ?? ""))
+    return { name: target, format: "docx" };
+  // Escouade (#1407) : une présentation se reconnaît à son Override, jamais au type par défaut.
+  if (PRESENTATION_MAIN_TYPES.has(override ?? ""))
+    return { name: target, format: "pptx" };
+  if (SHEET_MAIN_TYPES.has(override ?? xmlDefault ?? ""))
+    return { name: target, format: "xlsx" };
+  return null;
 }
 
 /**
@@ -1243,6 +1342,389 @@ function readWord(
   fill("endnotes", "w:endnote", annexes.endnotes);
   annexes.write(writer);
   return writer.full ? 100 : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Word : le texte de recherche (#1434).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Escouade (#1434) : le texte d'un document Word où chercher une mention avant un traitement par
+ * lot (`inventaire-lot.ts`). Il est lu à part, et seulement sur demande : le texte rendu au modèle
+ * ne change pas, et celui-ci n'y va jamais. Il réunit, partie par partie pour dire où une mention a
+ * été trouvée, le corps, TOUS les en-têtes et pieds de page (par défaut, de première page, des pages
+ * paires, de chaque section), les commentaires et les notes, texte masqué compris, sans aucune
+ * marque de commentaire, de note ou de modification : une mention coupée par l'une d'elles, ou
+ * ajoutée en plusieurs morceaux, s'y lit d'un tenant. Le contenu de repli (`mc:Fallback`), qui
+ * répète celui d'une zone de texte, n'est pas lu deux fois.
+ *  - `accepted` : les modifications suivies acceptées (ajouts lus, retraits ôtés) ;
+ *  - `original` : les mêmes refusées (ajouts ôtés, retraits lus) ;
+ *  - `images` (#1444) : pour chaque partie, si elle porte une image ou un objet dont le texte ne se
+ *    lit pas (`WORD_UNREAD_OBJECTS`), où qu'il soit, modification suivie ou contenu de repli
+ *    compris. Seule sa présence est notée : rien de plus n'est décompressé, ni l'image ni ce
+ *    qu'elle contient, et aucun texte n'en est tiré (pas de reconnaissance de caractères) ;
+ *  - `complete` : faux si une vue dépasse la limite de caractères (toutes parties confondues), si
+ *    une partie annoncée par une relation manque, ou si une partie ne se lit pas (la borne de
+ *    décompression atteinte, par exemple). Une absence ne se prouve alors pas. La lecture du
+ *    document, elle, reste valable : son texte et sa restriction ne dépendent pas de celle-ci.
+ */
+export const WORD_SEARCH_PARTS = [
+  "body",
+  "header",
+  "footer",
+  "comments",
+  "notes",
+] as const;
+export type WordSearchPart = (typeof WORD_SEARCH_PARTS)[number];
+export type WordSearchViews = { accepted: string; original: string };
+export type WordSearchText = {
+  complete: boolean;
+  parts: Record<WordSearchPart, WordSearchViews>;
+  images: Record<WordSearchPart, boolean>;
+};
+
+/**
+ * Escouade (#1444) : les éléments dont le texte de recherche ne lit rien, alors qu'ils peuvent porter
+ * une mention : une image ou une forme DrawingML (un logo, un graphique, un SmartArt, une zone de
+ * dessin, une zone de texte aussi, dont le texte, lui, est lu), une forme VML (un filigrane, dont le
+ * texte est un attribut), un objet incorporé (OLE), un contenu importé d'un autre fichier.
+ */
+const WORD_UNREAD_OBJECTS: ReadonlySet<string> = new Set([
+  "w:drawing",
+  "w:pict",
+  "w:object",
+  "w:altChunk",
+]);
+
+/** La partie de recherche de chaque type de relation du corps que le texte de recherche lit. */
+const SEARCH_PART_OF: ReadonlyMap<string, WordSearchPart> = new Map([
+  ["header", "header"],
+  ["footer", "footer"],
+  ["comments", "comments"],
+  ["footnotes", "notes"],
+  ["endnotes", "notes"],
+]);
+
+/** Où va un morceau de texte : dans les deux vues, ou dans l'une seulement. */
+type SearchView = "both" | "accepted" | "original";
+
+/** Le texte brut des parties Word, en deux vues, sans mise en forme ni marque. */
+class WordSearchReader implements XmlHandler {
+  readonly parts = Object.fromEntries(
+    WORD_SEARCH_PARTS.map((part) => [part, { accepted: "", original: "" }]),
+  ) as Record<WordSearchPart, WordSearchViews>;
+  readonly images = Object.fromEntries(
+    WORD_SEARCH_PARTS.map((part) => [part, false]),
+  ) as Record<WordSearchPart, boolean>;
+  part: WordSearchPart = "body";
+  full = false;
+  private acceptedLength = 0;
+  private originalLength = 0;
+  private inText: "text" | "deleted" | null = null;
+  private added = 0;
+  private removed = 0;
+  private fallback = 0;
+
+  constructor(private readonly maxCharacters: number) {}
+
+  /** Ajoute à la partie en cours ; au-delà de la limite, la vue est coupée et la lecture s'arrête. */
+  add(text: string, view: SearchView): void {
+    if (this.full || this.fallback > 0) return;
+    const views = this.parts[this.part];
+    if (view !== "original") {
+      const room = this.maxCharacters - this.acceptedLength;
+      views.accepted += text.slice(0, room);
+      this.acceptedLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
+    }
+    if (view !== "accepted") {
+      const room = this.maxCharacters - this.originalLength;
+      views.original += text.slice(0, room);
+      this.originalLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
+    }
+  }
+
+  /** Un ajout suivi n'est lu que dans la vue acceptée, un retrait que dans la vue d'origine. */
+  private view(): SearchView {
+    if (this.removed > 0) return "original";
+    return this.added > 0 ? "accepted" : "both";
+  }
+
+  open(name: string): void {
+    // Une image ou un objet est noté où qu'il soit, même au-delà de la limite de caractères.
+    if (WORD_UNREAD_OBJECTS.has(name)) this.images[this.part] = true;
+    switch (name) {
+      case "w:t":
+        this.inText = "text";
+        return;
+      case "w:delText":
+        this.inText = "deleted";
+        return;
+      case "w:ins":
+      case "w:moveTo":
+        this.added++;
+        return;
+      case "w:del":
+      case "w:moveFrom":
+        this.removed++;
+        return;
+      case "mc:Fallback":
+        this.fallback++;
+        return;
+      case "w:tab":
+      case "w:ptab":
+        this.add(" ", this.view());
+        return;
+      case "w:br":
+      case "w:cr":
+        this.add("\n", this.view());
+        return;
+      case "w:noBreakHyphen":
+        this.add("-", this.view());
+        return;
+      default:
+        return;
+    }
+  }
+
+  close(name: string): void {
+    switch (name) {
+      case "w:t":
+      case "w:delText":
+        this.inText = null;
+        return;
+      case "w:ins":
+      case "w:moveTo":
+        this.added = Math.max(0, this.added - 1);
+        return;
+      case "w:del":
+      case "w:moveFrom":
+        this.removed = Math.max(0, this.removed - 1);
+        return;
+      case "mc:Fallback":
+        this.fallback = Math.max(0, this.fallback - 1);
+        return;
+      case "w:p":
+        this.add("\n", "both");
+        return;
+      default:
+        return;
+    }
+  }
+
+  text(text: string): void {
+    if (this.inText === null) return;
+    this.add(text, this.inText === "deleted" ? "original" : this.view());
+  }
+}
+
+/**
+ * Le texte de recherche du document Word dont `mainName` est le corps : le corps, puis chaque partie
+ * qu'annonce une relation du corps (toutes, pas la première de chaque type), dans leur ordre.
+ */
+function readWordSearchText(
+  zip: ZipArchive,
+  mainName: string,
+  maxCharacters: number,
+): WordSearchText {
+  const reader = new WordSearchReader(maxCharacters);
+  let complete = true;
+  const read = (part: WordSearchPart, name: string | null) => {
+    const bytes = name === null ? null : readXml(zip, name);
+    if (bytes === null) {
+      complete = false;
+      return;
+    }
+    reader.part = part;
+    parseXml(bytes, reader);
+    reader.add("\n", "both");
+  };
+  try {
+    read("body", mainName);
+    for (const relation of readRelations(zip, mainName)) {
+      const part = SEARCH_PART_OF.get(relation.type);
+      if (part !== undefined) read(part, entryName(zip, relation.target));
+    }
+  } catch {
+    // Une partie au-delà de la borne de décompression, ou illisible : le texte de recherche est
+    // incomplet, et la lecture du document reste valable, comme pour la restriction.
+    complete = false;
+  }
+  return {
+    complete: complete && !reader.full,
+    parts: reader.parts,
+    images: reader.images,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Word : la restriction de modification (#1077).
+// ---------------------------------------------------------------------------------------------
+
+/** ST_OnOff d'ECMA-376 : les seules valeurs que la norme prévoit, en minuscules : « TRUE » n'en est pas une. */
+const ON_OFF: ReadonlyMap<string, boolean> = new Map([
+  ["true", true],
+  ["on", true],
+  ["1", true],
+  ["false", false],
+  ["off", false],
+  ["0", false],
+]);
+
+/** Absent : `undefined` ; une valeur de la norme : vrai ou faux ; toute autre : `null`. */
+function onOff(value: string | undefined): boolean | null | undefined {
+  if (value === undefined) return undefined;
+  return ON_OFF.get(value.trim()) ?? null;
+}
+
+/** ST_DocProtect : ce que `w:edit` restreint. « none » : rien. */
+const EDIT_KINDS: ReadonlyMap<string, RestrictionKind | "none"> = new Map([
+  ["none", "none"],
+  ["readOnly", "read-only"],
+  ["comments", "comments"],
+  ["trackedChanges", "tracked-changes"],
+  ["forms", "forms"],
+]);
+
+/** Une empreinte de mot de passe, sous l'un ou l'autre de ses noms (avant et depuis Office 2010). */
+function hasPasswordHash(attributes: Attributes): boolean {
+  return (
+    attributes["w:hash"] !== undefined ||
+    attributes["w:hashValue"] !== undefined
+  );
+}
+
+/**
+ * `w:documentProtection` : appliquée si `w:enforcement` est vrai (« ignorée, mais conservée,
+ * sinon », dit la norme). Absent, `w:enforcement` laisse un doute dès que la protection restreint
+ * quelque chose : le fichier ne dit pas explicitement qu'elle est inactive.
+ */
+function documentProtection(attributes: Attributes): WordEditRestriction {
+  const edit = attributes["w:edit"];
+  const editKind = edit === undefined ? undefined : EDIT_KINDS.get(edit.trim());
+  const formatting = onOff(attributes["w:formatting"]);
+  const enforcement = onOff(attributes["w:enforcement"]);
+  if (editKind === undefined && edit !== undefined)
+    return { state: "unknown", doubt: "value-unknown" };
+  if (formatting === null || enforcement === null)
+    return { state: "unknown", doubt: "value-unknown" };
+  if (enforcement === false) return { state: "inactive" };
+  const kinds: RestrictionKind[] = [];
+  if (editKind !== undefined && editKind !== "none") kinds.push(editKind);
+  if (formatting === true) kinds.push("formatting");
+  if (kinds.length > 0)
+    return enforcement === true
+      ? { state: "active", kinds }
+      : { state: "unknown", doubt: "enforcement-missing" };
+  // Rien n'est restreint : explicitement si `w:edit` dit « none », sinon le fichier ne le dit pas.
+  if (editKind === "none") return { state: "inactive" };
+  return enforcement === true
+    ? { state: "unknown", doubt: "edit-missing" }
+    : { state: "unknown", doubt: "enforcement-missing" };
+}
+
+/**
+ * `w:writeProtection`. La norme : une empreinte de mot de passe, ou aucun attribut, fait demander un
+ * mot de passe pour sortir de la lecture seule ; `w:recommended` seul fait recommander la lecture
+ * seule, que la personne peut refuser. La recommandation est tenue pour une restriction : c'est ce
+ * que l'auteur a demandé, et une copie modifiée n'est pas préparée contre son avis.
+ */
+function writeProtection(attributes: Attributes): WordEditRestriction {
+  const recommended = onOff(attributes["w:recommended"]);
+  if (recommended === null) return { state: "unknown", doubt: "value-unknown" };
+  const kinds: RestrictionKind[] = [];
+  if (hasPasswordHash(attributes) || recommended === undefined)
+    kinds.push("write-password");
+  if (recommended === true) kinds.push("read-only-recommended");
+  return kinds.length > 0 ? { state: "active", kinds } : { state: "inactive" };
+}
+
+/**
+ * Plusieurs constats réunis : une restriction active l'emporte (elle suspend, et se dit), puis un
+ * doute, puis une protection explicitement inactive, puis rien.
+ */
+function combineRestrictions(
+  found: readonly WordEditRestriction[],
+): WordEditRestriction {
+  const kinds = new Set<RestrictionKind>();
+  for (const one of found)
+    if (one.state === "active") for (const kind of one.kinds) kinds.add(kind);
+  if (kinds.size > 0)
+    return {
+      state: "active",
+      kinds: RESTRICTION_KINDS.filter((kind) => kinds.has(kind)),
+    };
+  const doubt = found.find((one) => one.state === "unknown");
+  if (doubt) return doubt;
+  if (found.some((one) => one.state === "inactive"))
+    return { state: "inactive" };
+  return { state: "none" };
+}
+
+/**
+ * La restriction de modification d'un document Word, lue dans sa partie de paramètres. Même
+ * archive, mêmes bornes que le reste du document (`readXml`, et le budget de décompression de
+ * l'archive) : lue APRÈS le texte, elle ne prend rien au budget de décompression d'une lecture qui
+ * passait déjà. Le délai et la mémoire, eux, valent pour toute la lecture : des paramètres gonflés
+ * qui les dépassent font refuser le document entier. Ne lève jamais : ce qui empêche de trancher
+ * devient un doute, jamais une absence de restriction.
+ */
+function readWordRestriction(
+  zip: ZipArchive,
+  mainName: string,
+): WordEditRestriction {
+  try {
+    const settings = readRelations(zip, mainName).filter(
+      (relation) => relation.type === "settings",
+    );
+    if (settings.length > 1)
+      return { state: "unknown", doubt: "settings-duplicated" };
+    if (settings.length === 0) {
+      // Word trouve ses paramètres par la relation. Une partie de paramètres que rien ne relie peut
+      // porter une protection qu'un autre logiciel lirait : le doute suspend.
+      const slash = mainName.lastIndexOf("/");
+      const orphan = entryName(
+        zip,
+        `${mainName.slice(0, slash + 1)}settings.xml`,
+      );
+      return orphan
+        ? { state: "unknown", doubt: "settings-unlinked" }
+        : { state: "none" };
+    }
+    const name = entryName(zip, settings[0].target);
+    if (!name) return { state: "unknown", doubt: "settings-missing" };
+    const bytes = readXml(zip, name);
+    if (!bytes) return { state: "unknown", doubt: "settings-unreadable" };
+    let root = null as string | null;
+    let documentProtections = 0;
+    let writeProtections = 0;
+    const found: WordEditRestriction[] = [];
+    parseXml(
+      bytes,
+      visit((element, attributes) => {
+        root ??= element;
+        if (element === "w:documentProtection") {
+          documentProtections++;
+          found.push(documentProtection(attributes));
+        } else if (element === "w:writeProtection") {
+          writeProtections++;
+          found.push(writeProtection(attributes));
+        }
+      }),
+    );
+    // Une racine qui n'est pas `w:settings` (un autre espace de noms derrière le préfixe `w:`) : les
+    // protections qu'elle porte ne se reconnaîtraient pas, et leur absence ne prouverait rien.
+    if (root !== "w:settings")
+      return { state: "unknown", doubt: "settings-unreadable" };
+    if (documentProtections > 1 || writeProtections > 1)
+      found.push({ state: "unknown", doubt: "protection-duplicated" });
+    return combineRestrictions(found);
+  } catch {
+    // Les bornes de l'archive (une bombe, le budget déjà pris par le texte), une entrée chiffrée ou
+    // abîmée : le texte, lui, a été lu.
+    return { state: "unknown", doubt: "settings-unreadable" };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1449,11 +1931,16 @@ class OdtReader implements XmlHandler {
   } | null = null;
   private inBody = false;
 
+  /**
+   * `body` : l'élément qui porte le texte, `office:text` pour un document ; `office:presentation`
+   * pour le texte d'une présentation (#1407), que `OdpReader` lui confie diapositive par diapositive.
+   */
   constructor(
     top: Sink,
     private readonly annexes: Annexes,
     private readonly room: () => number,
     private readonly styles: OdtStyles,
+    private readonly body = "office:text",
   ) {
     this.sinks = [top];
   }
@@ -1515,7 +2002,7 @@ class OdtReader implements XmlHandler {
       };
       return;
     }
-    if (name === "office:text") {
+    if (name === this.body) {
       this.inBody = true;
       return;
     }
@@ -1766,7 +2253,7 @@ class OdtReader implements XmlHandler {
       else this.styleSection.handler.close(name);
       return;
     }
-    if (name === "office:text") {
+    if (name === this.body) {
       this.inBody = false;
       return;
     }
@@ -1924,8 +2411,46 @@ function readOdt(zip: ZipArchive, writer: Writer): number | null {
 /** Où la lecture d'un classeur s'est arrêtée, faute de place : le rang de la feuille et la cellule. */
 export type SheetStop = { index: number; count: number; cell: string };
 
+/**
+ * Escouade (#658) : où commencer la lecture d'un classeur, pour en lire la suite. La feuille par son
+ * rang (le même que celui des titres « Feuille 2 sur 3 » et de la note de coupe), puis la cellule.
+ * Ce qui la précède dans l'ordre de lecture n'est pas écrit : les feuilles d'avant, les lignes
+ * au-dessus d'elle, et les cellules à sa gauche sur sa ligne. Tout le reste est lu comme sans départ,
+ * avec le même plafond, et les marques des cellules cachées restent les mêmes : ce qui les décide
+ * (colonnes déclarées en tête de feuille, ligne, format) est lu, puisque la feuille de départ est
+ * parcourue depuis son début.
+ */
+export type SheetStart = { index: number; row: number; column: number };
+
 /** Ce que rend la lecture d'un classeur : la part lue (comme un document), et où elle s'est arrêtée. */
-type SheetsResult = { cut: number | null; stop: SheetStop | null };
+type SheetsResult = {
+  cut: number | null;
+  stop: SheetStop | null;
+  /** Où reprendre quand la place a manqué hors d'une cellule (#658) : voir `SheetOutput.next`. */
+  next: SheetStop | null;
+  count: number;
+};
+
+/** Caractères au plus pour une liste de feuilles de l'en-tête ; au-delà, leur nombre (#658). */
+const MAX_SHEET_LIST_CHARS = 1_000;
+
+/**
+ * Des noms de feuilles en liste, bornée : un classeur de 540 feuilles masquées remplissait l'en-tête,
+ * et aucun départ n'atteignait plus une valeur (revue de la PR 674). Chaque valeur d'une feuille
+ * masquée garde sa propre marque : la liste n'est qu'un avis.
+ */
+function sheetList(names: readonly string[]): string {
+  const shown: string[] = [];
+  let size = 0;
+  for (const name of names) {
+    const item = `« ${name} »`;
+    if (shown.length > 0 && size + item.length > MAX_SHEET_LIST_CHARS) break;
+    shown.push(item);
+    size += item.length + 2;
+  }
+  const more = names.length - shown.length;
+  return `${shown.join(", ")}${more === 0 ? "" : `, et ${more} autre${more > 1 ? "s" : ""}`}`;
+}
 
 /** Lignes et colonnes d'une feuille au plus (Excel, LibreOffice). */
 const SHEET_MAX_ROWS = 1_048_576;
@@ -1971,16 +2496,84 @@ function sheetReference(name: string): string {
     : `'${name.replaceAll("'", "''")}'`;
 }
 
-/** Une valeur ou une formule sur une ligne, bornée. */
+/**
+ * Une valeur ou une formule sur une ligne, bornée. Coupée, elle le dit (#658) : sans la marque, une
+ * valeur réduite à ses 2 000 premiers caractères passait pour entière, même relue à partir d'elle.
+ */
 function oneLineValue(text: string, max = 2_000): string {
-  return cutAt(text.replace(/\s*[\r\n]+\s*/g, " / ").trim(), max);
+  const line = text.replace(/\s*[\r\n]+\s*/g, " / ").trim();
+  if (line.length <= max) return line;
+  return `${cutAt(line, max)}… [valeur coupée : ${max} caractères sur ${line.length}]`;
 }
 
-/** Un nombre tel qu'enregistré, et sa lecture en pour cent quand son format le dit. */
+/** Un nombre écrit dans un classeur : signe, partie entière, décimales, exposant. */
+const NUMBER_TEXT = /^[+-]?(\d*)(?:\.(\d*))?(?:([eE])([+-]?)(\d+))?$/;
+
+/** Les chiffres significatifs qu'Excel montre d'un nombre, et LibreOffice Calc de même. */
+const SHOWN_DIGITS = 15;
+
+/**
+ * Escouade (#1374) : un nombre tel qu'Excel le montre, au plus 15 chiffres significatifs, suivi de
+ * `after` (une unité, une lecture en pour cent).
+ *
+ * Excel enregistre un nombre décimal sur 17 chiffres : `2316758,05` saisi devient
+ * `<v>2316758.0499999998</v>`, le nombre binaire le plus proche, et l'écran montre 2 316 758,05. Lu
+ * tel quel, le collègue IA recopiait les 17 chiffres dans sa note. Le nombre est donc arrondi à
+ * 15 chiffres, sans zéros inutiles, dans la forme où le fichier l'écrit (point décimal, exposant).
+ * Un nombre de 15 chiffres significatifs ou moins, un entier écrit sans point ni exposant, et ce
+ * qui n'est pas un nombre restent tels qu'écrits.
+ *
+ * La valeur enregistrée n'est jamais perdue. Quand les 15 chiffres désignent le même nombre binaire
+ * qu'elle (`2316758.05` et `2316758.0499999998`), elle n'ajoute rien. Sinon (`0.1+0.2`, enregistré
+ * `0.30000000000000004`, montré `0.3`), elle suit : « (valeur enregistrée : …) ».
+ */
+function shownNumber(raw: string, after = ""): string {
+  const text = raw.trim();
+  const parts = text.match(NUMBER_TEXT);
+  if (!parts) return `${raw}${after}`;
+  const [, whole = "", fraction, letter, plus = "", power] = parts;
+  if (fraction === undefined && letter === undefined) return `${raw}${after}`;
+  const significant = `${whole}${fraction ?? ""}`
+    .replace(/^0+/, "")
+    .replace(/0+$/, "");
+  const value = Number(text);
+  // Hors des nombres que la machine représente (`1E-400` tombe à 0, `1E+400` à l'infini) : tel
+  // qu'écrit, pour ne pas le perdre.
+  if (
+    significant.length <= SHOWN_DIGITS ||
+    !Number.isFinite(value) ||
+    value === 0
+  )
+    return `${raw}${after}`;
+  const [mantissa = "", exponent = "0"] = value
+    .toExponential(SHOWN_DIGITS - 1)
+    .split("e");
+  const negative = mantissa.startsWith("-");
+  const digits = mantissa.replace(/[-.]/g, "").replace(/0+$/, "") || "0";
+  const scale = Number(exponent);
+  let shown: string;
+  if (letter !== undefined && power !== undefined) {
+    const rest = digits.length > 1 ? `.${digits.slice(1)}` : "";
+    const sign = scale < 0 ? "-" : plus === "+" ? "+" : "";
+    shown = `${digits[0]}${rest}${letter}${sign}${Math.abs(scale)}`;
+  } else if (scale >= 0) {
+    const units = digits.slice(0, scale + 1).padEnd(scale + 1, "0");
+    const decimals = digits.slice(scale + 1);
+    shown = decimals ? `${units}.${decimals}` : units;
+  } else {
+    shown = `0.${"0".repeat(-scale - 1)}${digits}`;
+  }
+  shown = `${negative ? "-" : ""}${shown}`;
+  return Number(shown) === value
+    ? `${shown}${after}`
+    : `${shown}${after} (valeur enregistrée : ${text})`;
+}
+
+/** Un nombre tel qu'Excel le montre, et sa lecture en pour cent quand son format le dit. */
 function percentOf(raw: string): string {
   const value = Number(raw);
   if (!Number.isFinite(value)) return raw;
-  return `${raw} (${Number((value * 100).toPrecision(12))} %)`;
+  return shownNumber(raw, ` (${Number((value * 100).toPrecision(12))} %)`);
 }
 
 /**
@@ -2079,29 +2672,78 @@ class SheetOutput {
   stop: SheetStop | null = null;
   readonly comments: CellComment[] = [];
   index = 0;
+  /** Le rang de la dernière feuille dont toutes les valeurs ont été écrites (#658). */
+  private valuesThrough = 0;
 
   constructor(
     private readonly writer: Writer,
     readonly count: number,
+    private readonly start: SheetStart | null = null,
   ) {}
 
   get full(): boolean {
     return this.writer.full;
   }
 
+  /** La feuille en cours précède la feuille de départ (#658) : rien n'en est écrit. */
+  get skipping(): boolean {
+    return this.start !== null && this.index < this.start.index;
+  }
+
+  /** La première ligne à écrire dans la feuille en cours : au-delà de la feuille si elle est sautée. */
+  get firstRow(): number {
+    if (this.start === null || this.index > this.start.index) return 1;
+    return this.index === this.start.index
+      ? this.start.row
+      : SHEET_MAX_ROWS + 1;
+  }
+
+  /** La cellule précède le départ dans l'ordre de lecture : ligne par ligne, de gauche à droite. */
+  private before(column: number, row: number): boolean {
+    if (this.start === null || this.index > this.start.index) return false;
+    if (this.index < this.start.index) return true;
+    return (
+      row < this.start.row ||
+      (row === this.start.row && column < this.start.column)
+    );
+  }
+
   block(text: string): void {
     this.writer.add({ text, list: false });
   }
 
+  /** Les valeurs de la feuille en cours sont toutes écrites : seules ses annexes peuvent suivre. */
+  sheetDone(): void {
+    this.valuesThrough = this.index;
+  }
+
+  /**
+   * Escouade (#658) : où reprendre quand la place a manqué hors d'une cellule, entre deux feuilles
+   * ou dans les fusions d'une feuille. C'est la première feuille dont aucune valeur n'a été écrite,
+   * en A1, ou au départ demandé s'il tombe dans cette feuille. Null quand une cellule a été coupée
+   * (`stop` dit alors où reprendre), ou quand toutes les feuilles ont été lues.
+   */
+  get next(): SheetStop | null {
+    if (this.stop !== null) return null;
+    const index = Math.max(this.valuesThrough + 1, this.start?.index ?? 1);
+    if (index > this.count) return null;
+    const cell =
+      this.start !== null && index === this.start.index
+        ? `${columnName(this.start.column)}${this.start.row}`
+        : "A1";
+    return { index, count: this.count, cell };
+  }
+
   sheet(name: string, hidden: boolean): void {
     this.index++;
+    if (this.skipping) return;
     this.block(
       `## Feuille ${this.index} sur ${this.count} : « ${name} »${hidden ? " (feuille masquée)" : ""}`,
     );
   }
 
   cell(column: number, row: number, line: string): void {
-    if (this.writer.full) return;
+    if (this.writer.full || this.before(column, row)) return;
     this.writer.add({ text: line, list: true });
     if (this.writer.full && this.stop === null) {
       this.stop = {
@@ -2112,9 +2754,14 @@ class SheetOutput {
     }
   }
 
+  /** Le commentaire d'une cellule, gardé pour la liste s'il ne précède pas le départ. */
+  comment(column: number, row: number, comment: CellComment): void {
+    if (!this.before(column, row)) this.comments.push(comment);
+  }
+
   /** Les cellules fusionnées d'une feuille, après ses valeurs. */
   merges(ranges: string[], total: number): void {
-    if (total === 0) return;
+    if (total === 0 || this.skipping) return;
     const more =
       total > ranges.length ? `, et ${total - ranges.length} autres` : "";
     this.block(
@@ -2127,12 +2774,12 @@ class SheetOutput {
     const lines: string[] = [];
     if (hidden.length > 0) {
       lines.push(
-        `Feuilles masquées, lues : ${hidden.map((name) => `« ${name} »`).join(", ")}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
+        `Feuilles masquées, lues : ${sheetList(hidden)}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
       );
     }
     if (unread.length > 0) {
       lines.push(
-        `Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : ${unread.map((name) => `« ${name} »`).join(", ")}.`,
+        `Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : ${sheetList(unread)}.`,
       );
     }
     if (links > 0) {
@@ -2316,7 +2963,7 @@ function readXlsxComments(
       } else if (name === "x:comment" && comment !== null) {
         const cell = parseCell(comment.ref);
         if (cell) {
-          output.comments.push({
+          output.comment(cell.column, cell.row, {
             reference: `${sheet}!${columnName(cell.column)}${cell.row}`,
             mark: cellMark(sheetHidden, false),
             author: sheetName(authors[comment.authorId] ?? ""),
@@ -2533,10 +3180,10 @@ class XlsxSheetReader implements XmlHandler {
         const number = oneLineValue(raw, 50);
         value =
           kind === "date"
-            ? (excelDate(number, this.date1904) ?? number)
+            ? (excelDate(number, this.date1904) ?? shownNumber(number))
             : kind === "percent"
               ? percentOf(number)
-              : number;
+              : shownNumber(number);
       }
     }
     if (value === null && formula === null) return;
@@ -2560,6 +3207,7 @@ function readXlsx(
   zip: ZipArchive,
   bookName: string,
   writer: Writer,
+  start: SheetStart | null,
 ): SheetsResult {
   const relations = readRelations(zip, bookName);
   const byId = new Map(relations.map((relation) => [relation.id, relation]));
@@ -2605,7 +3253,9 @@ function readXlsx(
     }
     const hiddenSheet =
       sheet.state === "hidden" || sheet.state === "veryHidden";
-    if (hiddenSheet) hidden.push(sheet.name);
+    // Une feuille d'avant le départ (#658) n'est pas lue : l'en-tête ne la dit pas « lue ».
+    if (hiddenSheet && readable.length + 1 >= (start?.index ?? 1))
+      hidden.push(sheet.name);
     readable.push({
       name: sheet.name,
       target: relation.target,
@@ -2613,7 +3263,8 @@ function readXlsx(
     });
   }
 
-  const output = new SheetOutput(writer, readable.length);
+  const output = new SheetOutput(writer, readable.length, start);
+  const count = output.count;
   output.preamble(hidden, unread, links);
   const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
   const styles = readXlsxStyles(partOf(firstOfType("styles")));
@@ -2622,11 +3273,19 @@ function readXlsx(
     // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
     // sont pas lues, et la part rendue le dit (jamais « toutes les valeurs ont été lues »).
     if (writer.full)
-      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };
+      return {
+        cut: sheetPercent(done + 1, output.count, 0),
+        stop: null,
+        next: output.next,
+        count,
+      };
     output.sheet(sheet.name, sheet.hidden);
+    // Une feuille d'avant le départ (#658) n'est pas même ouverte.
+    if (output.skipping) continue;
     const bytes = partOf(sheet.target);
     if (!bytes) {
       output.block("(feuille illisible : sa partie manque dans le fichier)");
+      output.sheetDone();
       continue;
     }
     const reference = sheetReference(sheet.name);
@@ -2643,8 +3302,11 @@ function readXlsx(
       return {
         cut: sheetPercent(output.index, output.count, cut),
         stop: output.stop,
+        next: output.next,
+        count,
       };
     }
+    output.sheetDone();
     const comments = readRelations(
       zip,
       entryName(zip, sheet.target) ?? sheet.target,
@@ -2653,7 +3315,12 @@ function readXlsx(
     output.merges(reader.merges, reader.mergeCount);
   }
   output.writeComments();
-  return { cut: writer.full ? 100 : null, stop: output.stop };
+  return {
+    cut: writer.full ? 100 : null,
+    stop: output.stop,
+    next: null,
+    count,
+  };
 }
 
 // --- OpenDocument tableur ----------------------------------------------------------------------
@@ -3061,7 +3728,10 @@ class OdsReader implements XmlHandler {
   close(name: string): void {
     if (name === "table:table") {
       this.depth--;
-      if (this.depth === 0) this.output.merges(this.merges, this.mergeCount);
+      if (this.depth === 0) {
+        this.output.sheetDone();
+        this.output.merges(this.merges, this.mergeCount);
+      }
       return;
     }
     if (this.depth !== 1) return;
@@ -3142,14 +3812,19 @@ class OdsReader implements XmlHandler {
     let value: string | null;
     switch (type) {
       case "float":
-        value = oneLineValue(attributes["office:value"] ?? text, 50);
+        value = shownNumber(
+          oneLineValue(attributes["office:value"] ?? text, 50),
+        );
         break;
       case "percentage":
         value = percentOf(oneLineValue(attributes["office:value"] ?? "", 50));
         break;
       case "currency": {
         const currency = attributes["office:currency"];
-        value = `${oneLineValue(attributes["office:value"] ?? "", 50)}${currency ? ` ${oneLineValue(currency, 10)}` : ""}`;
+        value = shownNumber(
+          oneLineValue(attributes["office:value"] ?? "", 50),
+          currency ? ` ${oneLineValue(currency, 10)}` : "",
+        );
         break;
       }
       case "date":
@@ -3177,7 +3852,7 @@ class OdsReader implements XmlHandler {
     const row = this.row + 1;
     if (column <= SHEET_MAX_COLUMNS && row <= SHEET_MAX_ROWS) {
       for (const comment of this.pendingComments) {
-        this.output.comments.push({
+        this.output.comment(column, row, {
           reference: `${this.sheetRef}!${columnName(column)}${row}`,
           mark: cellMark(this.sheetHidden, false),
           ...comment,
@@ -3200,7 +3875,13 @@ class OdsReader implements XmlHandler {
     const top = this.row;
     this.row = Math.min(this.row + this.rowRepeat, SHEET_MAX_ROWS);
     if (this.cells.every((cell) => cell.empty)) return;
-    for (let row = top + 1; row <= this.row; row++) {
+    // Les lignes d'avant le départ (#658) ne sont pas parcourues : une ligne répétée un million de
+    // fois dans une feuille sautée ne coûte rien.
+    for (
+      let row = Math.max(top + 1, this.output.firstRow);
+      row <= this.row;
+      row++
+    ) {
       let column = 0;
       for (const cell of this.cells) {
         if (cell.empty) {
@@ -3227,7 +3908,11 @@ class OdsReader implements XmlHandler {
   }
 }
 
-function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
+function readOds(
+  zip: ZipArchive,
+  writer: Writer,
+  start: SheetStart | null,
+): SheetsResult {
   const styles = newOdtStyles();
   const formats: OdsFormats = { data: new Map(), cells: new Map() };
   const stylesName = entryName(zip, "styles.xml");
@@ -3242,15 +3927,26 @@ function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
   const { names, hidden, links } = odsSheets(content, styles, formats);
-  const output = new SheetOutput(writer, names.length);
+  const output = new SheetOutput(writer, names.length, start);
+  const count = output.count;
+  // Une feuille d'avant le départ (#658) n'est pas lue : l'en-tête ne la dit pas « lue ».
   output.preamble(
-    names.filter((_, position) => hidden.has(position)),
+    names.filter(
+      (_, position) =>
+        hidden.has(position) && position + 1 >= (start?.index ?? 1),
+    ),
     [],
     links,
   );
   const reader = new OdsReader(output, hidden, names, styles, formats);
   const cut = readPart(content, reader, writer);
-  if (cut !== null) return { cut: Math.min(cut, 99), stop: output.stop };
+  if (cut !== null)
+    return {
+      cut: Math.min(cut, 99),
+      stop: output.stop,
+      next: output.next,
+      count,
+    };
   output.writeComments();
   if (reader.hiddenText > 0 && !writer.full) {
     const many = reader.hiddenText > 1;
@@ -3258,17 +3954,841 @@ function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
       `[Ce classeur contient ${reader.hiddenText} passage${many ? "s" : ""} en texte masqué, qui n'${many ? "ont" : "a"} pas été lu${many ? "s" : ""}.]`,
     );
   }
-  return { cut: writer.full ? 100 : null, stop: output.stop };
+  return {
+    cut: writer.full ? 100 : null,
+    stop: output.stop,
+    next: null,
+    count,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Les présentations : PowerPoint (PresentationML) et OpenDocument présentation (#1407).
+//
+// DIAPOSITIVE PAR DIAPOSITIVE, dans l'ordre de la présentation (`p:sldIdLst` pour PowerPoint, l'ordre
+// des `draw:page` pour OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la diapositive
+// (`###`), le texte de ses zones (paragraphes, listes, tableaux), puis ses notes de l'orateur et ses
+// commentaires, chacun sous son titre, jamais mêlés au texte de la diapositive.
+//
+// CE QUI EST MASQUÉ. Une diapositive masquée (`show="0"` ; un style de page
+// `presentation:visibility="hidden"`) est lue, et dite masquée : la personne la voit dans son éditeur,
+// comme une feuille masquée d'un classeur. Une forme masquée (`p:cNvPr hidden="1"`, le volet de
+// sélection de PowerPoint ; `draw:display="none"`, ou `"printer"`, imprimée seulement) n'est PAS
+// lue, comme un texte masqué : on ne la voit pas à l'écran. Il en va de même dans les notes. La fin
+// du texte dit combien il y en avait. De la page de notes, tout est lu sauf l'image de la
+// diapositive, l'en-tête, le pied de page, la date et le numéro.
+//
+// CE QUI N'EST JAMAIS OUVERT : les images, les vidéos et les sons, les objets incorporés ou liés
+// (OLE), les graphiques et les SmartArt (leur texte est dans des parties à part), la macro d'un
+// `.pptm`, les masques et les dispositions (leur texte de modèle n'est pas celui de la diapositive),
+// les en-têtes, pieds de page, dates et numéros de diapositive, et toute relation vers l'extérieur.
+// Seules les parties nommées ici sont décompressées, et seulement si ce sont des parties XML
+// (`readXml`) : la présentation, ses diapositives, leurs notes, leurs commentaires et la liste de
+// leurs auteurs.
+// ---------------------------------------------------------------------------------------------
+
+/** Le type de la partie principale d'une présentation PowerPoint : diaporama, modèle et macros compris. */
+const PRESENTATION_MAIN_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+  "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+  "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
+  "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
+  "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+]);
+
+const ODP_MIMETYPES: ReadonlySet<string> = new Set([
+  "application/vnd.oasis.opendocument.presentation",
+  "application/vnd.oasis.opendocument.presentation-template",
+]);
+
+/** Une valeur booléenne d'OOXML qui dit « vrai ». */
+const ooxmlTrue = (value: string | undefined): boolean =>
+  value === "1" || value === "true" || value === "on";
+
+/** Une valeur booléenne d'OOXML qui dit « faux ». */
+const ooxmlFalse = (value: string | undefined): boolean =>
+  value === "0" || value === "false" || value === "off";
+
+/** Le titre d'une diapositive dans le texte rendu : son rang, et sa marque si elle est masquée. */
+function slideHeading(index: number, count: number, hidden: boolean): Block {
+  return {
+    text: `## Diapositive ${index} sur ${count}${hidden ? " (diapositive masquée)" : ""}`,
+    list: false,
+  };
+}
+
+/** Un commentaire d'une diapositive : son auteur, sa date, son texte, et s'il répond à un autre. */
+type SlideComment = Annotation & { reply: boolean };
+
+/**
+ * Ce qui suit le texte d'une diapositive : ses notes de l'orateur sur une ligne, puis ses
+ * commentaires, numérotés dans l'ordre de la présentation (`numbered` donne le premier numéro libre).
+ */
+function writeSlideAnnexes(
+  sink: Sink,
+  index: number,
+  notes: string,
+  comments: readonly SlideComment[],
+  numbered: { next: number },
+): void {
+  if (notes !== "")
+    sink.add({ text: `Notes de l'orateur : ${notes}`, list: false });
+  if (comments.length === 0) return;
+  sink.add({
+    text: `Commentaires sur la diapositive ${index} :`,
+    list: false,
+  });
+  for (const comment of comments) {
+    const by = byline(comment.author, comment.date);
+    sink.add({
+      text: `[commentaire ${numbered.next++}]${comment.reply ? " réponse" : ""}${by} : ${comment.text || "(vide)"}`,
+      list: true,
+    });
+  }
+}
+
+/** La note de fin sur ce qui est masqué dans une présentation, et n'a pas été lu. */
+function presentationHiddenNote(shapes: number, passages: number): string {
+  const parts: string[] = [];
+  if (shapes > 0)
+    parts.push(
+      `${shapes} forme${shapes > 1 ? "s" : ""} masquée${shapes > 1 ? "s" : ""}`,
+    );
+  if (passages > 0)
+    parts.push(`${passages} passage${passages > 1 ? "s" : ""} en texte masqué`);
+  if (parts.length === 0) return "";
+  const many = shapes + passages > 1;
+  // « lues » pour des formes seules ; le masculin l'emporte dès qu'un passage s'y ajoute.
+  const feminine = passages === 0 ? "e" : "";
+  return `[Cette présentation contient ${parts.join(" et ")}, qui n'${many ? "ont" : "a"} pas été lu${feminine}${many ? "s" : ""}.]`;
+}
+
+/**
+ * Les zones réservées dont le texte n'est jamais lu : en-tête, pied de page, date, numéro de la
+ * diapositive, et l'image de la diapositive dans la page de notes.
+ */
+const SKIPPED_PLACEHOLDERS: ReadonlySet<string> = new Set([
+  "dt",
+  "ftr",
+  "hdr",
+  "sldNum",
+  "sldImg",
+]);
+
+/** Les zones réservées au titre d'une diapositive. */
+const TITLE_PLACEHOLDERS: ReadonlySet<string> = new Set(["title", "ctrTitle"]);
+
+/**
+ * Les zones dont les paragraphes sont des puces tant qu'ils ne disent pas le contraire (`a:buNone`) :
+ * le corps et le contenu d'une diapositive, que le masque met en liste.
+ */
+const BULLETED_PLACEHOLDERS: ReadonlySet<string> = new Set(["body", "obj"]);
+
+/** Les formes d'une diapositive. Un groupe en contient d'autres. */
+const SLIDE_SHAPES: ReadonlySet<string> = new Set([
+  "p:sp",
+  "p:grpSp",
+  "p:graphicFrame",
+  "p:cxnSp",
+  "p:pic",
+  "p:contentPart",
+]);
+
+/**
+ * Les éléments dont rien n'est lu : le contenu de repli (son texte double celui du choix), les
+ * extensions, les animations et les transitions, le texte de remplacement d'un objet incorporé.
+ */
+const SLIDE_SKIPPED: ReadonlySet<string> = new Set([
+  "mc:Fallback",
+  "p:extLst",
+  "a:extLst",
+  "p:timing",
+  "p:transition",
+  "p:oleObj",
+]);
+
+/**
+ * Le texte d'une diapositive PowerPoint (`p:sld`), ou de sa page de notes (`p:notes`). Seul compte ce
+ * qui est dans `p:cSld` : les formes et leur texte. Une forme masquée n'est pas lue, et comptée ;
+ * une zone d'en-tête, de pied de page, de date ou de numéro n'est pas lue.
+ */
+class SlideReader implements XmlHandler {
+  private skip = 0;
+  private inSlide = false;
+  private readonly shapes: { placeholder: string | null }[] = [];
+  /** 1 + le rang, dans la pile, de la forme dont rien n'est lu ; 0 si aucune. */
+  private closedAt = 0;
+  private paragraph:
+    | (Paragraph & {
+        level: number;
+        bullet: "none" | "char" | "number" | null;
+      })
+    | null = null;
+  private inText = false;
+  private readonly sinks: Sink[];
+  private readonly tables: Table[] = [];
+  private readonly cells: Collector[] = [];
+  /** Les formes masquées rencontrées, qui n'ont pas été lues. */
+  hidden = 0;
+
+  /**
+   * `heading` : le rang de la diapositive et le nombre de diapositives, pour son titre ; absent pour
+   * une page de notes. `bulletedBody` : les paragraphes du corps sont des puces par défaut (jamais
+   * dans une page de notes, dont le masque n'en met pas).
+   */
+  constructor(
+    top: Sink,
+    private readonly room: () => number,
+    private readonly heading: { index: number; count: number } | null,
+    private readonly bulletedBody: boolean,
+  ) {
+    this.sinks = [top];
+  }
+
+  private get sink(): Sink {
+    return this.sinks[this.sinks.length - 1];
+  }
+
+  open(name: string, attributes: Attributes): void {
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    if (name === "p:sld" && this.heading) {
+      const { index, count } = this.heading;
+      this.sink.add(slideHeading(index, count, ooxmlFalse(attributes.show)));
+      return;
+    }
+    if (name === "p:cSld") {
+      this.inSlide = true;
+      return;
+    }
+    if (!this.inSlide) return;
+    if (SLIDE_SKIPPED.has(name)) {
+      this.skip = 1;
+      return;
+    }
+    if (SLIDE_SHAPES.has(name)) {
+      this.shapes.push({ placeholder: null });
+      return;
+    }
+    if (this.closedAt > 0) return;
+    switch (name) {
+      case "p:cNvPr":
+        // Une forme masquée dans le volet de sélection : on ne la voit pas, on ne la lit pas.
+        if (this.shapes.length > 0 && ooxmlTrue(attributes.hidden)) {
+          this.hidden++;
+          this.closedAt = this.shapes.length;
+        }
+        return;
+      case "p:ph": {
+        const shape = this.shapes.at(-1);
+        if (!shape) return;
+        shape.placeholder = attributes.type ?? "obj";
+        if (SKIPPED_PLACEHOLDERS.has(shape.placeholder))
+          this.closedAt = this.shapes.length;
+        return;
+      }
+      case "a:tbl":
+        this.tables.push(new Table(this.room));
+        return;
+      case "a:tr": {
+        const table = this.tables.at(-1);
+        if (table) table.row = [];
+        return;
+      }
+      case "a:tc": {
+        const collector = new Collector();
+        this.cells.push(collector);
+        this.sinks.push(collector);
+        return;
+      }
+      case "a:p": {
+        const placeholder = this.shapes.at(-1)?.placeholder ?? null;
+        const title =
+          this.cells.length === 0 &&
+          placeholder !== null &&
+          TITLE_PLACEHOLDERS.has(placeholder);
+        this.paragraph = {
+          text: "",
+          heading: title ? 3 : 0,
+          list: null,
+          after: new Collector(),
+          sink: this.sink,
+          level: 0,
+          bullet: null,
+        };
+        return;
+      }
+      case "a:pPr":
+        if (this.paragraph) {
+          const level = intAttribute(attributes.lvl) ?? 0;
+          this.paragraph.level = level >= 0 ? Math.min(level, 8) : 0;
+        }
+        return;
+      case "a:buNone":
+        if (this.paragraph) this.paragraph.bullet = "none";
+        return;
+      case "a:buChar":
+      case "a:buBlip":
+        if (this.paragraph) this.paragraph.bullet = "char";
+        return;
+      case "a:buAutoNum":
+        if (this.paragraph) this.paragraph.bullet = "number";
+        return;
+      case "a:t":
+        this.inText = true;
+        return;
+      case "a:br":
+        if (this.paragraph) this.paragraph.text += "\n";
+        return;
+      default:
+        return;
+    }
+  }
+
+  text(text: string): void {
+    if (this.skip > 0 || this.closedAt > 0 || !this.inText) return;
+    if (this.paragraph) this.paragraph.text += text;
+  }
+
+  close(name: string): void {
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    if (name === "p:cSld") {
+      this.inSlide = false;
+      return;
+    }
+    if (!this.inSlide) return;
+    if (SLIDE_SHAPES.has(name)) {
+      if (this.closedAt === this.shapes.length) this.closedAt = 0;
+      this.shapes.pop();
+      return;
+    }
+    if (this.closedAt > 0) return;
+    switch (name) {
+      case "a:t":
+        this.inText = false;
+        return;
+      case "a:p": {
+        const paragraph = this.paragraph;
+        this.paragraph = null;
+        if (!paragraph) return;
+        const placeholder = this.shapes.at(-1)?.placeholder ?? null;
+        const bulleted =
+          paragraph.bullet === "char" ||
+          paragraph.bullet === "number" ||
+          (paragraph.bullet === null &&
+            this.bulletedBody &&
+            this.cells.length === 0 &&
+            placeholder !== null &&
+            BULLETED_PLACEHOLDERS.has(placeholder));
+        if (bulleted && paragraph.heading === 0)
+          paragraph.list = {
+            level: paragraph.level,
+            ordered: paragraph.bullet === "number",
+            continuation: false,
+          };
+        finishParagraph(paragraph);
+        return;
+      }
+      case "a:tc": {
+        const cell = this.cells.pop();
+        this.sinks.pop();
+        if (cell) this.tables.at(-1)?.addCell(cell.inline("<br>"));
+        return;
+      }
+      case "a:tr":
+        this.tables.at(-1)?.endRow();
+        return;
+      case "a:tbl": {
+        const table = this.tables.pop();
+        if (!table) return;
+        const text = table.render(this.cells.length > 0);
+        if (text !== "") this.sink.add({ text, list: false });
+        return;
+      }
+      default:
+        return;
+    }
+  }
+}
+
+/**
+ * Les auteurs des commentaires d'une présentation PowerPoint, par identifiant : ceux des
+ * commentaires d'avant 2018 (`p:cmAuthor`) et ceux des commentaires « modernes » (`p188:author`).
+ */
+function readCommentAuthors(
+  zip: ZipArchive,
+  relations: readonly Relation[],
+): Map<string, string> {
+  const authors = new Map<string, string>();
+  for (const relation of relations) {
+    if (relation.type !== "commentAuthors" && relation.type !== "authors")
+      continue;
+    const name = entryName(zip, relation.target);
+    const bytes = name ? readXml(zip, name) : null;
+    if (!bytes) continue;
+    parseXml(
+      bytes,
+      visit((element, attributes) => {
+        if (element !== "p:cmAuthor" && element !== "p188:author") return;
+        const id = attributes.id ?? "";
+        if (id !== "" && !authors.has(id))
+          authors.set(
+            id,
+            cutAt((attributes.name ?? "").replace(/\s+/g, " ").trim(), 200),
+          );
+      }),
+    );
+  }
+  return authors;
+}
+
+/** Un commentaire en cours de lecture, avec la profondeur de son élément et ses paragraphes. */
+type PendingComment = {
+  author: string;
+  date: string;
+  reply: boolean;
+  depth: number;
+  paragraphs: string[];
+};
+
+/**
+ * Les commentaires d'une partie de commentaires d'une diapositive, dans l'ordre : ceux d'avant 2018
+ * (`p:cm`, leur texte dans `p:text`) et les « modernes » (`p188:cm`, leur texte en DrawingML dans
+ * `p188:txBody`, avec leurs réponses). Le schéma de PowerPoint place la liste des réponses
+ * (`p188:replyLst`) avant le texte du commentaire : le commentaire reste donc ouvert jusqu'à la
+ * fermeture de son élément, ses réponses mises de côté, et il s'écrit avant elles.
+ */
+function readSlideComments(
+  bytes: Uint8Array,
+  authors: ReadonlyMap<string, string>,
+): SlideComment[] {
+  const comments: SlideComment[] = [];
+  let comment: PendingComment | null = null;
+  let reply: PendingComment | null = null;
+  let replies: SlideComment[] = [];
+  let depth = 0;
+  let inText = false;
+  const start = (attributes: Attributes, isReply: boolean): PendingComment => ({
+    author: authors.get(attributes.authorId ?? "") ?? "",
+    date: dayOf(attributes.dt ?? attributes.created),
+    reply: isReply,
+    depth,
+    paragraphs: [],
+  });
+  // Écrit le commentaire ouvert, puis ses réponses.
+  const flush = () => {
+    if (reply) replies.push(finish(reply));
+    if (comment) comments.push(finish(comment));
+    comments.push(...replies);
+    comment = null;
+    reply = null;
+    replies = [];
+  };
+  parseXml(bytes, {
+    open(name, attributes) {
+      depth++;
+      if (name === "p188:reply" && comment) {
+        if (reply) replies.push(finish(reply));
+        reply = start(attributes, true);
+        return;
+      }
+      if (name === "p:cm" || name === "p188:cm" || name === "p188:reply") {
+        flush();
+        comment = start(attributes, name === "p188:reply");
+        return;
+      }
+      const target = reply ?? comment;
+      if (!target) return;
+      if (name === "p:text" || name === "a:t") inText = true;
+      else if (name === "a:p") target.paragraphs.push("");
+    },
+    text(text) {
+      const target = reply ?? comment;
+      if (!target || !inText) return;
+      if (target.paragraphs.length === 0) target.paragraphs.push("");
+      target.paragraphs[target.paragraphs.length - 1] += text;
+    },
+    close(name) {
+      if (name === "p:text" || name === "a:t") inText = false;
+      if (reply && depth === reply.depth) {
+        replies.push(finish(reply));
+        reply = null;
+      } else if (comment && depth === comment.depth) flush();
+      depth--;
+    },
+  });
+  flush();
+  function finish(pending: PendingComment): SlideComment {
+    const text = pending.paragraphs
+      .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
+      .filter((paragraph) => paragraph !== "")
+      .join(" / ");
+    return {
+      author: pending.author,
+      date: pending.date,
+      text,
+      reply: pending.reply,
+    };
+  }
+  return comments;
+}
+
+/**
+ * Une présentation PowerPoint : les diapositives dans l'ordre de `p:sldIdLst`, chacune lue une fois
+ * même si la liste la nomme deux fois, puis ses notes et ses commentaires. Rend la part lue, en pour
+ * cent des diapositives, si la place a manqué ; 100 si seule la note de fin manque.
+ */
+function readPptx(
+  zip: ZipArchive,
+  mainName: string,
+  writer: Writer,
+): number | null {
+  const presentation = readXml(zip, mainName);
+  if (!presentation) throw new ZipRefusal("malformed");
+  const relations = readRelations(zip, mainName);
+  const slideTargets = new Map<string, string>();
+  for (const relation of relations) {
+    if (relation.type === "slide" && relation.id !== "")
+      slideTargets.set(relation.id, relation.target);
+  }
+  const slides: string[] = [];
+  const seen = new Set<string>();
+  parseXml(
+    presentation,
+    visit((name, attributes) => {
+      if (name !== "p:sldId") return;
+      const target = slideTargets.get(attributes["r:id"] ?? "");
+      const entry = target ? entryName(zip, target) : null;
+      if (!entry || seen.has(entry)) return;
+      seen.add(entry);
+      slides.push(entry);
+    }),
+  );
+  const authors = readCommentAuthors(zip, relations);
+  const room = () => writer.room;
+  const numbered = { next: 1 };
+  let hidden = 0;
+  for (const [position, slideName] of slides.entries()) {
+    const reached = (part: number) =>
+      Math.min(99, Math.floor((position * 100 + part) / slides.length));
+    const bytes = readXml(zip, slideName);
+    if (!bytes) continue;
+    const reader = new SlideReader(
+      writer,
+      room,
+      { index: position + 1, count: slides.length },
+      true,
+    );
+    const cut = readPart(bytes, reader, writer);
+    hidden += reader.hidden;
+    if (cut !== null) return reached(cut);
+
+    // Ses notes de l'orateur, puis ses commentaires.
+    const slideRelations = readRelations(zip, slideName);
+    let notes = "";
+    const notesTarget = slideRelations.find(
+      (relation) => relation.type === "notesSlide",
+    )?.target;
+    const notesName = notesTarget ? entryName(zip, notesTarget) : null;
+    const notesBytes = notesName ? readXml(zip, notesName) : null;
+    if (notesBytes) {
+      const collector = new Collector();
+      const notesReader = new SlideReader(collector, room, null, false);
+      parseXml(notesBytes, notesReader);
+      hidden += notesReader.hidden;
+      notes = collector.inline();
+    }
+    const comments: SlideComment[] = [];
+    for (const relation of slideRelations) {
+      if (relation.type !== "comments") continue;
+      const name = entryName(zip, relation.target);
+      const commentBytes = name ? readXml(zip, name) : null;
+      if (commentBytes)
+        comments.push(...readSlideComments(commentBytes, authors));
+    }
+    writeSlideAnnexes(writer, position + 1, notes, comments, numbered);
+    if (writer.full) return reached(100);
+  }
+  const note = presentationHiddenNote(hidden, 0);
+  if (note !== "") writer.add({ text: note, list: false });
+  return writer.full ? 100 : null;
+}
+
+/**
+ * Le texte d'une présentation OpenDocument (`office:presentation`). Le texte de chaque page
+ * (`draw:page`) passe par le lecteur des documents OpenDocument ({@link OdtReader}), avec ses styles,
+ * son texte masqué, ses listes et ses tableaux ; ce lecteur-ci n'ajoute que ce qui fait une
+ * diapositive : son titre et sa marque si elle est masquée, son titre propre (le cadre
+ * `presentation:class="title"`), ses notes (`presentation:notes`) et ses commentaires
+ * (`officeooo:annotation` chez LibreOffice, `office:annotation` en ODF 1.3), chacun lu à part par un
+ * lecteur à lui. Une forme masquée (`draw:display="none"` ou `"printer"`) n'est pas lue, et comptée,
+ * jusque dans les notes ; un cadre d'en-tête, de pied de page, de date ou de numéro de page n'est pas
+ * lu.
+ */
+class OdpReader implements XmlHandler {
+  private skip = 0;
+  private readonly body: OdtReader;
+  private sub: {
+    reader: OdtReader;
+    collector: Collector;
+    annexes: Annexes;
+    kind: "title" | "notes" | "comment";
+    depth: number;
+  } | null = null;
+  /** Le style de page (`style:style` de la famille `drawing-page`) en cours de lecture. */
+  private pageStyle: string | null = null;
+  private readonly hiddenPageStyles = new Set<string>();
+  private page: {
+    index: number;
+    notes: string[];
+    comments: SlideComment[];
+  } | null = null;
+  private pages = 0;
+  private readonly numbered = { next: 1 };
+  /** Les formes masquées, et les passages masqués des titres, notes et commentaires. */
+  hiddenShapes = 0;
+  hiddenPassages = 0;
+
+  constructor(
+    private readonly writer: Writer,
+    private readonly annexes: Annexes,
+    private readonly styles: OdtStyles,
+    private readonly count: number,
+  ) {
+    this.body = new OdtReader(
+      writer,
+      annexes,
+      () => writer.room,
+      styles,
+      "office:presentation",
+    );
+  }
+
+  private startSub(kind: "title" | "notes" | "comment"): void {
+    const collector = new Collector();
+    const annexes = new Annexes();
+    const reader = new OdtReader(
+      collector,
+      annexes,
+      () => this.writer.room,
+      this.styles,
+      "office:presentation",
+    );
+    reader.open("office:presentation", {});
+    this.sub = { reader, collector, annexes, kind, depth: 1 };
+  }
+
+  private finishSub(): void {
+    const sub = this.sub;
+    this.sub = null;
+    if (!sub) return;
+    this.hiddenPassages += sub.annexes.hidden;
+    if (sub.kind === "title") {
+      const title = sub.collector.inline(" ");
+      if (title !== "") this.writer.add({ text: `### ${title}`, list: false });
+      return;
+    }
+    if (!this.page) return;
+    if (sub.kind === "notes") {
+      const notes = sub.collector.inline();
+      if (notes !== "") this.page.notes.push(notes);
+      return;
+    }
+    const annotation = sub.annexes.comments[0]?.annotation;
+    if (annotation) this.page.comments.push({ ...annotation, reply: false });
+  }
+
+  open(name: string, attributes: Attributes): void {
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    // Sur une page, dans ses notes, son titre ou ses commentaires : une forme masquée n'est pas lue,
+    // et elle est comptée ; un cadre d'en-tête, de pied de page, de date ou de numéro n'est pas lu.
+    if (this.page || this.sub) {
+      if (isHiddenOdpShape(attributes)) {
+        this.hiddenShapes++;
+        this.skip = 1;
+        return;
+      }
+      const role = attributes["presentation:class"];
+      if (
+        name === "draw:frame" &&
+        (role === "header" ||
+          role === "footer" ||
+          role === "date-time" ||
+          role === "page-number")
+      ) {
+        this.skip = 1;
+        return;
+      }
+    }
+    const sub = this.sub;
+    if (sub) {
+      sub.depth++;
+      sub.reader.open(
+        name === "officeooo:annotation" ? "office:annotation" : name,
+        attributes,
+      );
+      return;
+    }
+    // Les styles de page, dans les styles automatiques : ceux qui masquent une diapositive.
+    if (name === "style:style")
+      this.pageStyle =
+        attributes["style:family"] === "drawing-page"
+          ? (attributes["style:name"] ?? null)
+          : null;
+    else if (
+      name === "style:drawing-page-properties" &&
+      this.pageStyle !== null &&
+      attributes["presentation:visibility"] === "hidden"
+    )
+      this.hiddenPageStyles.add(this.pageStyle);
+
+    if (name === "draw:page") {
+      this.pages++;
+      const hidden = this.hiddenPageStyles.has(
+        attributes["draw:style-name"] ?? "",
+      );
+      this.writer.add(
+        slideHeading(this.pages, Math.max(this.count, this.pages), hidden),
+      );
+      this.page = { index: this.pages, notes: [], comments: [] };
+      this.body.open(name, attributes);
+      return;
+    }
+    if (this.page) {
+      const role = attributes["presentation:class"];
+      if (name === "draw:frame" && role === "title") {
+        this.startSub("title");
+        return;
+      }
+      if (name === "presentation:notes") {
+        this.startSub("notes");
+        return;
+      }
+      if (name === "officeooo:annotation" || name === "office:annotation") {
+        this.startSub("comment");
+        this.sub?.reader.open("office:annotation", attributes);
+        return;
+      }
+    }
+    this.body.open(name, attributes);
+  }
+
+  text(text: string): void {
+    if (this.skip > 0) return;
+    if (this.sub) this.sub.reader.text(text);
+    else this.body.text(text);
+  }
+
+  close(name: string): void {
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    const sub = this.sub;
+    if (sub) {
+      sub.depth--;
+      if (sub.depth > 0) {
+        sub.reader.close(
+          name === "officeooo:annotation" ? "office:annotation" : name,
+        );
+        return;
+      }
+      if (sub.kind === "comment") sub.reader.close("office:annotation");
+      this.finishSub();
+      return;
+    }
+    this.body.close(name);
+    if (name === "style:style") this.pageStyle = null;
+    if (name === "draw:page" && this.page) {
+      const page = this.page;
+      this.page = null;
+      writeSlideAnnexes(
+        this.writer,
+        page.index,
+        page.notes.join(" / "),
+        page.comments,
+        this.numbered,
+      );
+    }
+  }
+}
+
+/**
+ * Une forme qu'Impress ne montre pas à l'écran : `draw:display="none"` (ni montrée ni imprimée) ou
+ * `"printer"` (imprimée seulement, ce que LibreOffice écrit pour une forme ni visible, mais
+ * imprimable). Elle n'est pas lue, comme un texte masqué.
+ */
+function isHiddenOdpShape(attributes: Attributes): boolean {
+  const display = attributes["draw:display"];
+  return display === "none" || display === "printer";
+}
+
+/** Les pages d'une présentation OpenDocument : leur nombre, pour « Diapositive 3 sur 12 ». */
+function odpPageCount(content: Uint8Array): number {
+  let count = 0;
+  parseXml(
+    content,
+    visit((name) => {
+      if (name === "draw:page") count++;
+    }),
+  );
+  return count;
+}
+
+function readOdp(zip: ZipArchive, writer: Writer): number | null {
+  const styles = newOdtStyles();
+  const stylesName = entryName(zip, "styles.xml");
+  const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
+  if (stylesBytes) parseXml(stylesBytes, odtStylesHandler(styles));
+  const contentName = entryName(zip, "content.xml");
+  const content = contentName ? readXml(zip, contentName) : null;
+  if (!content) throw new ZipRefusal("malformed");
+  const annexes = new Annexes();
+  const reader = new OdpReader(writer, annexes, styles, odpPageCount(content));
+  const cut = readPart(content, reader, writer);
+  if (cut !== null) return cut;
+  const note = presentationHiddenNote(
+    reader.hiddenShapes,
+    annexes.hidden + reader.hiddenPassages,
+  );
+  if (note !== "") writer.add({ text: note, list: false });
+  return writer.full ? 100 : null;
 }
 
 // ---------------------------------------------------------------------------------------------
 // La porte.
 // ---------------------------------------------------------------------------------------------
 
-/** Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. */
+/**
+ * Le départ d'une lecture de classeur, tel que le serveur le passe : le rang de la feuille et la
+ * référence de la cellule (`C340`). Null s'il n'est pas lisible.
+ */
+export function sheetStartOf(index: number, cell: string): SheetStart | null {
+  const at = parseCell(cell);
+  if (!Number.isInteger(index) || index < 1 || at === null) return null;
+  return { index, row: at.row, column: at.column };
+}
+
+/**
+ * Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. `start` (#658) ne
+ * vaut que pour un classeur : un document se lit toujours depuis son début. `search` (#1434)
+ * demande en plus le texte de recherche d'un document Word ({@link WordSearchText}) ; il est sans
+ * effet sur les autres formats et sur le texte rendu.
+ */
 export function readOfficeDocument(
   bytes: Uint8Array,
   limits: OfficeLimits,
+  start: SheetStart | null = null,
+  search = false,
 ): OfficeReading {
   if (hasCompoundFileSignature(bytes)) return { ok: false, reason: "legacy" };
   if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
@@ -3278,33 +4798,41 @@ export function readOfficeDocument(
     let format: OfficeFormat;
     let cut: number | null;
     let stop: SheetStop | null = null;
+    let next: SheetStop | null = null;
+    let count: number | null = null;
+    let restriction: WordEditRestriction | null = null;
+    let searchText: WordSearchText | null = null;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
         .trim();
       const text = ODT_MIMETYPES.has(declared);
-      if (!text && !ODS_MIMETYPES.has(declared))
+      const slides = ODP_MIMETYPES.has(declared);
+      if (!text && !slides && !ODS_MIMETYPES.has(declared))
         return { ok: false, reason: "not-office" };
       if (odtEncrypted(zip)) return { ok: false, reason: "encrypted" };
       if (text) {
         format = "odt";
         cut = readOdt(zip, writer);
+      } else if (slides) {
+        format = "odp";
+        cut = readOdp(zip, writer);
       } else {
         format = "ods";
-        ({ cut, stop } = readOds(zip, writer));
+        ({ cut, stop, next, count } = readOds(zip, writer, start));
       }
     } else {
-      const main = mainPart(zip, WORD_MAIN_TYPES);
-      const book = main === null ? mainPart(zip, SHEET_MAIN_TYPES) : null;
-      if (main !== null) {
-        format = "docx";
-        cut = readWord(zip, main, writer);
-      } else if (book !== null) {
-        format = "xlsx";
-        ({ cut, stop } = readXlsx(zip, book, writer));
-      } else {
-        return { ok: false, reason: "not-office" };
-      }
+      const main = mainPart(zip);
+      if (!main) return { ok: false, reason: "not-office" };
+      format = main.format;
+      if (format === "docx") {
+        cut = readWord(zip, main.name, writer);
+        restriction = readWordRestriction(zip, main.name);
+        if (search)
+          searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
+      } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
+      else
+        ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
     }
     return {
       ok: true,
@@ -3313,9 +4841,16 @@ export function readOfficeDocument(
       truncated:
         cut === null
           ? false
-          : stop === null || cut >= 100
-            ? { readPercent: Math.max(0, cut) }
-            : { readPercent: Math.max(0, cut), sheet: stop },
+          : cut >= 100
+            ? { readPercent: cut }
+            : stop !== null
+              ? { readPercent: Math.max(0, cut), sheet: stop }
+              : next !== null
+                ? { readPercent: Math.max(0, cut), next }
+                : { readPercent: Math.max(0, cut) },
+      ...(start !== null && count !== null ? { sheets: count } : {}),
+      ...(restriction !== null ? { restriction } : {}),
+      ...(searchText !== null ? { searchText } : {}),
     };
   } catch (error) {
     if (error instanceof ZipRefusal) {

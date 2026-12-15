@@ -265,7 +265,7 @@ describe("une invitation Microsoft 365 est soumise à la personne à chaque fois
 });
 
 describe("la règle ne touche que l'invitation", () => {
-  test("un brouillon n'est pas soumis, et reste ouvert aux réponses habituelles", async () => {
+  test("un brouillon ordinaire demande un accord ponctuel si la vigilance est active (#810)", async () => {
     const outcome = await decideAction({ ...open, candidate: draft() });
     expect(outcome.behaviour).toBe("allow");
     expect(outcome.closed).toBeUndefined();
@@ -276,8 +276,8 @@ describe("la règle ne touche que l'invitation", () => {
       candidate: draft(),
     });
     expect(asked.behaviour).toBe("ask");
-    expect(asked.closed).toBeUndefined();
-    expect(offersStandingRule({ policy: asked })).toBe(true);
+    expect(asked.closed).toBeTrue();
+    expect(offersStandingRule({ policy: asked })).toBe(false);
   });
 
   test("une lecture de la boîte n'est pas soumise", async () => {

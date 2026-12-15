@@ -7,15 +7,23 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
+import { eventReceipt, outlookEventUrl } from "@openbot/shared/microsoft-event";
 import { productName } from "@openbot/shared/product-name";
+import { z } from "zod";
+import { withEvent } from "../approvals/event";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import {
@@ -49,6 +57,14 @@ import {
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import {
+  type CalendarEvent,
+  calendarBusy,
+  calendarPage,
+  interval,
+  unavailableAttendees,
+  VIEW_MINUTES,
+} from "./microsoft-calendar";
 import {
   MAX_START_LINE,
   readLines,
@@ -117,6 +133,17 @@ const MAX_AUDITED_IDS = 50;
  * pour Docs, Fichiers et Grist. Sa phrase est coupée à 300 caractères (`messageDuReseau`).
  */
 const MAX_GRAPH_ERROR_BODY_CHARS = 20_000;
+
+const windowFields = (precision: "millisecond" | "second") => ({
+  start: {
+    type: "string",
+    description: `Start, ISO 8601 with Z or an explicit offset, e.g. 2026-12-07T08:00:00+01:00. At most ${precision} precision.`,
+  },
+  end: {
+    type: "string",
+    description: `End, ISO 8601 with Z or an explicit offset, at most ${precision} precision. Must be after start and within ${MAX_WINDOW_DAYS} days.`,
+  },
+});
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -191,12 +218,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description:
-            "Start of the window, ISO 8601 with a time zone, e.g. 2026-12-07T08:00:00+01:00.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields("millisecond"),
       },
       required: ["start", "end"],
     },
@@ -204,18 +226,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_free_slots",
     description:
-      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). Uses the person's calendar and their colleagues' free/busy. Times in UTC. Reads only.",
+      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). All requested calendars must be readable. Times in UTC. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
-        start: {
-          type: "string",
-          description: "Start of the window, ISO 8601.",
-        },
-        end: { type: "string", description: "End of the window, ISO 8601." },
+        ...windowFields("millisecond"),
         durationMinutes: {
-          type: "number",
-          description: "How long the meeting lasts, in minutes.",
+          type: "integer",
+          minimum: 5,
+          maximum: 480,
+          description:
+            "Meeting length in whole minutes, 5 to 480. Fractions are rejected.",
         },
         attendees: {
           type: "array",
@@ -233,11 +254,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       type: "object",
       properties: {
         subject: { type: "string", description: "The event's title." },
-        start: {
-          type: "string",
-          description: "Start, ISO 8601 with a time zone.",
-        },
-        end: { type: "string", description: "End, ISO 8601 with a time zone." },
+        ...windowFields("second"),
         attendees: {
           type: "array",
           items: { type: "string" },
@@ -271,13 +288,14 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated), and PowerPoint or OpenDocument presentations (slide by slide, with speaker notes and comments); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
         driveId: { type: "string", description: "The file's driveId." },
         itemId: { type: "string", description: "The file's itemId." },
         startLine: START_LINE_SCHEMA,
+        ...SHEET_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -436,23 +454,35 @@ function addresses(
   return { ok: true, list };
 }
 
-/** Un instant ISO 8601 venu du modèle, ou null. Sans fuseau, il est lu en UTC. */
+// Vérifier le jour civil avant la conversion en UTC. Date seule reporte
+// le 31 février en mars et tronque les fractions de milliseconde.
+const zonedDateTime = z.iso.datetime({ offset: true });
 function instant(value: unknown): Date | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const text = value.trim();
-  const withZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
-  const date = new Date(withZone);
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (typeof value !== "string") return null;
+  const text = value
+    .trim()
+    .replace(/z$/, "Z")
+    .replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  if (!zonedDateTime.safeParse(text).success || /\.\d{3}0*[1-9]/.test(text))
+    return null;
+  const date = new Date(text);
+  // Graph reçoit une année à quatre chiffres, même après le décalage.
+  const year = date.getUTCFullYear();
+  return year >= 1 && year <= 9999 ? date : null;
 }
 
 /** Une fenêtre de temps valide, ou l'erreur à rendre au modèle. */
-function timeWindow(
+export function timeWindow(
   args: Record<string, unknown>,
 ): { ok: true; start: Date; end: Date } | { ok: false; message: string } {
   const start = instant(args.start);
   const end = instant(args.end);
   if (!start || !end) {
-    return { ok: false, message: "start and end must be ISO 8601 date-times." };
+    return {
+      ok: false,
+      message:
+        "start and end must be ISO 8601 date-times with a valid calendar date, Z or an explicit offset, and at most millisecond precision.",
+    };
   }
   if (end.getTime() <= start.getTime()) {
     return { ok: false, message: "end must be after start." };
@@ -466,16 +496,27 @@ function timeWindow(
   return { ok: true, start, end };
 }
 
+// Une invitation doit partir aux heures validées, à la seconde exacte.
+// Même contrôle avant la carte et à la reprise de l’écriture.
+function eventWindow(
+  args: Record<string, unknown>,
+): ReturnType<typeof timeWindow> {
+  const span = timeWindow(args);
+  if (!span.ok) return span;
+  if (span.start.getUTCMilliseconds() || span.end.getUTCMilliseconds())
+    return {
+      ok: false,
+      message:
+        "create_event requires whole seconds for start and end. Fractional seconds cannot be sent.",
+    };
+  return span;
+}
+
 /** Une date pour Graph : sans fuseau ni millisecondes, accompagnée de `timeZone: "UTC"`. */
 const graphDateTime = (date: Date) => ({
   dateTime: date.toISOString().slice(0, 19),
   timeZone: "UTC",
 });
-
-/** Une date renvoyée par Graph en UTC (sans `Z`), relue comme un instant. */
-function fromGraph(value: { dateTime?: string } | undefined): Date | null {
-  return value?.dateTime ? instant(value.dateTime) : null;
-}
 
 /** Un texte non vide, ou null. */
 function text(value: unknown): string | null {
@@ -502,7 +543,10 @@ async function graph(
     prefer?: string;
     write?: true;
   } = {},
-): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; response: Response; signal: AbortSignal }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
+> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
   }
@@ -517,6 +561,9 @@ async function graph(
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.prefer) headers.prefer = options.prefer;
 
+  const signal = options.write
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -526,13 +573,12 @@ async function graph(
         ? { body: JSON.stringify(options.body) }
         : {}),
       redirect: "manual",
-      signal: options.write
-        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
+      signal,
     });
   } catch (error) {
     return {
       ok: false,
+      signal,
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
@@ -540,7 +586,7 @@ async function graph(
     };
   }
   if (response.status >= 300 && response.status < 400) {
-    return { ok: true, response };
+    return { ok: true, response, signal };
   }
   if (!response.ok) {
     /*
@@ -580,12 +626,14 @@ async function graph(
     const statut = code ? `${response.status}, ${code}` : `${response.status}`;
     return {
       ok: false,
+      status: response.status,
+      signal,
       message: detail
         ? `Microsoft 365 refused this request (${statut}): ${detail}`
         : `Microsoft 365 refused this request (${statut}).`,
     };
   }
-  return { ok: true, response };
+  return { ok: true, response, signal };
 }
 
 /**
@@ -628,6 +676,15 @@ async function jsonApresEcriture<T>(response: Response): Promise<T | null> {
   return lu.ok ? (lu.value as T | null) : null;
 }
 
+// #1309. Comme pour un événement, une redirection ou une simple prise
+// en charge ne confirme pas la création. Ne pas répéter le POST.
+async function draftUnconfirmed(response: Response) {
+  await response.body?.cancel().catch(() => {});
+  return failure(
+    "Microsoft 365 n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
+  );
+}
+
 type Recipient = { emailAddress?: { name?: string; address?: string } };
 type Message = {
   id?: string;
@@ -643,19 +700,6 @@ type Message = {
   webLink?: string;
   parentFolderId?: string;
 };
-type Event = {
-  id?: string;
-  subject?: string;
-  start?: { dateTime?: string };
-  end?: { dateTime?: string };
-  location?: { displayName?: string };
-  organizer?: Recipient;
-  attendees?: (Recipient & { status?: { response?: string } })[];
-  showAs?: string;
-  isCancelled?: boolean;
-  webLink?: string;
-};
-
 /*
  * CE QU'UN TIERS A ÉCRIT ET QUE LE MODÈLE LIT (#328). Un courriel, une invitation, un fichier
  * partagé viennent de n'importe qui. Leur texte passe par `cleanText`, la règle des PDF (#111) et de
@@ -743,13 +787,13 @@ function messageLine(message: Message): string {
   return `- ${parts.join(" · ")}${preview ? `\n  ${markdownLine(preview.slice(0, PREVIEW_CHARS).toWellFormed())}` : ""}`;
 }
 
-function eventLine(event: Event): string {
+function eventLine(event: CalendarEvent): string {
   const subject = cleanField(event.subject) || "(no title)";
   const parts = [
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
       : markdownLine(subject),
-    `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
+    `${event.start.dateTime}Z → ${event.end.dateTime}Z`,
   ];
   const location = cleanField(event.location?.displayName);
   if (location) parts.push(`at ${markdownText(location)}`);
@@ -788,6 +832,13 @@ async function listMessages(
   };
 }
 
+/** Une lecture partielle (206) peut aussi contenir un JSON bien formé. */
+async function calendarResponse(response: Response) {
+  if (response.status === 200) return json<unknown>(response);
+  await response.body?.cancel().catch(() => {});
+  return null;
+}
+
 /** Les événements d'une fenêtre, en UTC. */
 async function eventsBetween(
   connection: Connection,
@@ -795,7 +846,8 @@ async function eventsBetween(
   end: Date,
   top: number,
 ): Promise<
-  { ok: true; events: Event[]; more: boolean } | { ok: false; message: string }
+  | { ok: true; events: CalendarEvent[]; more: boolean }
+  | { ok: false; message: string; status?: number; signal?: AbortSignal }
 > {
   const result = await graph(connection, "GET", "/me/calendarView", {
     query: {
@@ -809,14 +861,19 @@ async function eventsBetween(
     prefer: 'outlook.timezone="UTC"',
   });
   if (!result.ok) return result;
-  const body = await json<{ value?: Event[]; "@odata.nextLink"?: string }>(
-    result.response,
+  const page = calendarPage(
+    await calendarResponse(result.response),
+    start,
+    end,
   );
-  return {
-    ok: true,
-    events: body?.value ?? [],
-    more: typeof body?.["@odata.nextLink"] === "string",
-  };
+  if (!page)
+    return {
+      ok: false,
+      signal: result.signal,
+      message:
+        "Microsoft 365 returned an unreadable calendar. Availability is not verified. Do not infer free times.",
+    };
+  return { ok: true, ...page };
 }
 
 type Interval = [number, number];
@@ -976,7 +1033,11 @@ type DriveHit = {
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
-): Promise<{ args: Record<string, unknown> } | null> {
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  if (toolName === "create_event") {
+    const span = eventWindow(args);
+    if (!span.ok) return { refusal: span.message };
+  }
   const ecrits =
     toolName === "create_draft"
       ? brouillonSansEchappement(args)
@@ -1139,6 +1200,8 @@ async function appeler(
         },
       );
       if (!result.ok) return failure(result.message);
+      if (result.response.status !== 201)
+        return draftUnconfirmed(result.response);
       const draft = await jsonApresEcriture<Message>(result.response);
       const link = markdownAutolink(draft?.webLink);
       return {
@@ -1181,6 +1244,8 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
+    if (result.response.status !== 201)
+      return draftUnconfirmed(result.response);
     const draft = await jsonApresEcriture<Message>(result.response);
     const link = markdownAutolink(draft?.webLink);
     return {
@@ -1203,7 +1268,27 @@ async function appeler(
       span.end,
       PAGE_SIZE * 2,
     );
-    if (!listed.ok) return failure(listed.message);
+    if (!listed.ok) {
+      // #1044 : un 403 reste un refus même si son corps tarde. Le signal
+      // couvre aussi la lecture après les en-têtes, sans se fier au texte.
+      if (listed.status === 403)
+        return {
+          ...refusal(listed.message),
+          calendarAccessDenied: true,
+          note: REPLI_AGENDA,
+        };
+      if (listed.signal?.aborted && !connection.signal?.aborted)
+        return {
+          ...refusal(
+            listed.status
+              ? listed.message
+              : "Le délai de lecture de l’agenda Microsoft 365 est dépassé.",
+          ),
+          calendarTimedOut: true,
+          note: REPLI_AGENDA,
+        };
+      return failure(listed.message);
+    }
     const lines = listed.events.map(eventLine);
     if (listed.more)
       lines.push("[more events exist in this window: ask for a shorter one]");
@@ -1220,27 +1305,31 @@ async function appeler(
       typeof args.durationMinutes === "number"
         ? args.durationMinutes
         : Number.NaN;
-    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 8 * 60) {
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 8 * 60) {
       return failure(
-        "durationMinutes must be a number of minutes between 5 and 480.",
+        "durationMinutes must be a whole number of minutes between 5 and 480.",
       );
     }
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
 
-    const own = await eventsBetween(
-      connection,
-      span.start,
-      span.end,
-      BUSY_PAGE_SIZE,
-    );
+    // getSchedule reçoit des secondes entières. Resserre la période vers
+    // l’intérieur pour interroger et comparer tous les agendas aux mêmes bornes.
+    const start = new Date(Math.ceil(span.start.getTime() / 1000) * 1000);
+    const end = new Date(Math.floor(span.end.getTime() / 1000) * 1000);
+    const durationMs = minutes * 60_000;
+    if (end.getTime() - start.getTime() < durationMs)
+      return asResult("The requested duration does not fit in this window.");
+    const own = await eventsBetween(connection, start, end, BUSY_PAGE_SIZE);
     if (!own.ok) return failure(own.message);
+    if (own.more)
+      return failure(
+        "The calendar has more events than were read. Ask for a shorter window before checking free times.",
+      );
     const busy: Interval[] = [];
     for (const event of own.events) {
       if (event.isCancelled || event.showAs === "free") continue;
-      const from = fromGraph(event.start);
-      const to = fromGraph(event.end);
-      if (from && to) busy.push([from.getTime(), to.getTime()]);
+      busy.push(interval(event));
     }
 
     const unknown: string[] = [];
@@ -1252,61 +1341,43 @@ async function appeler(
         {
           body: {
             schedules: people.list,
-            startTime: graphDateTime(span.start),
-            endTime: graphDateTime(span.end),
-            availabilityViewInterval: 30,
+            startTime: graphDateTime(start),
+            endTime: graphDateTime(end),
+            availabilityViewInterval: VIEW_MINUTES,
           },
           prefer: 'outlook.timezone="UTC"',
         },
       );
       if (!schedule.ok) return failure(schedule.message);
-      const body = await json<{
-        value?: {
-          scheduleId?: string;
-          error?: unknown;
-          scheduleItems?: {
-            status?: string;
-            start?: { dateTime?: string };
-            end?: { dateTime?: string };
-          }[];
-        }[];
-      }>(schedule.response);
-      for (const person of body?.value ?? []) {
-        if (person.error) {
-          /*
-           * `scheduleId` est l'écho, par Graph, d'une adresse demandée (#346, point 5). Le résultat
-           * ne redit que l'adresse telle qu'elle a été demandée, déjà vérifiée par `addresses`, et
-           * jamais l'écho : ce que Graph en rendrait d'autre n'arrive pas au modèle.
-           */
-          const asked = people.list.find(
-            (address) =>
-              address.toLowerCase() === person.scheduleId?.toLowerCase(),
-          );
-          unknown.push(asked ? markdownText(asked) : "(someone)");
-          continue;
-        }
-        for (const item of person.scheduleItems ?? []) {
-          if (item.status === "free") continue;
-          const from = fromGraph(item.start);
-          const to = fromGraph(item.end);
-          if (from && to) busy.push([from.getTime(), to.getTime()]);
-        }
+      const response = await calendarResponse(schedule.response);
+      const calendars = calendarBusy(response, people.list, { start, end });
+      if (!calendars) {
+        const failed = unavailableAttendees(response, people.list);
+        const detail = failed.length
+          ? ` Free/busy unknown for: ${failed.map((i) => `attendee #${i}`).join(", ")}.`
+          : "";
+        return failure(
+          `Microsoft 365 did not return usable availability for all requested calendars. Do not propose a time.${detail}`,
+        );
       }
+      for (const range of calendars.busy) busy.push(range);
+      for (const address of calendars.unknown)
+        unknown.push(address ? markdownText(address) : "(someone)");
     }
 
-    const slots = freeSlots(span.start, span.end, minutes * 60_000, busy);
-    const lines = slots.map(
-      ([from, to]) =>
-        `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
-    );
-    if (slots.length === 0)
-      lines.push("No slot in this window suits everybody.");
-    if (own.more)
+    const lines: string[] = [];
+    if (unknown.length > 0) {
       lines.push(
-        "[the person's calendar has more events than were read: check the slots before proposing them]",
+        "Availability could not be verified for everyone. Do not propose a time.",
+        `Free/busy unknown for: ${unknown.join(", ")}.`,
       );
-    if (unknown.length > 0)
-      lines.push(`Free/busy unknown for: ${unknown.join(", ")}.`);
+    } else {
+      for (const [from, to] of freeSlots(start, end, durationMs, busy))
+        lines.push(
+          `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
+        );
+      if (!lines.length) lines.push("No slot in this window suits everybody.");
+    }
     return {
       text: lines.join("\n"),
       isError: false,
@@ -1318,7 +1389,7 @@ async function appeler(
   if (toolName === "create_event") {
     const subject = text(args.subject);
     if (!subject) return failure("An event needs a subject.");
-    const span = timeWindow(args);
+    const span = eventWindow(args);
     if (!span.ok) return failure(span.message);
     const people = addresses(args.attendees, "attendees");
     if (!people.ok) return failure(people.message);
@@ -1345,14 +1416,35 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
-    const event = await jsonApresEcriture<Event>(result.response);
-    const link = markdownAutolink(event?.webLink);
-    return {
-      text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
-      isError: false,
-      truncated: false,
-      identifiers: { eventId: event?.id ?? "", attendees: capped(people.list) },
-    };
+    // #1270. Graph confirme la création par 201. Une autre réponse après
+    // le POST peut cacher une écriture. Ne pas inciter à la répéter.
+    if (result.response.status !== 201) {
+      await result.response.body?.cancel().catch(() => {});
+      return {
+        text: "Microsoft 365 n’a pas confirmé la création de l’événement. Vérifiez votre agenda avant de réessayer.",
+        isError: true,
+        truncated: false,
+      };
+    }
+    const event = await jsonApresEcriture<{ id?: string; webLink?: string }>(
+      result.response,
+    );
+    // Le modèle et la carte utilisent le même reçu. Ne pas recopier une
+    // adresse libre ni un identifiant qui pourrait former un lien Markdown.
+    const receipt = eventReceipt(event?.id, event?.webLink);
+    const link = markdownAutolink(outlookEventUrl(receipt));
+    return withEvent(
+      {
+        text: `Event created${link ? `: ${link}` : ""}${receipt ? ` (id: ${receipt.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
+        isError: false,
+        truncated: false,
+        identifiers: {
+          eventId: receipt?.id ?? "",
+          attendees: capped(people.list),
+        },
+      },
+      receipt,
+    );
   }
 
   if (toolName === "search_files") {
@@ -1446,6 +1538,13 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête. La copie n'en a
+    // pas : elle prend le fichier entier, comme pour `startLine`.
+    const asked =
+      toolName === "read_file"
+        ? sheetStartArgument(args)
+        : ({ ok: true, start: undefined } as const);
+    if (!asked.ok) return { ...failure(asked.message), identifiers };
     const metadata = await graph(
       connection,
       "GET",
@@ -1513,6 +1612,13 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
+    // document Word ou OpenDocument) est refusé avant le téléchargement, comme `startLine` ailleurs.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
+    )
+      return { ...sheetStartRefusal(inline), identifiers };
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -1650,6 +1756,7 @@ async function appeler(
           name: inline,
           reader: pdfReader(connection) ?? "",
           source: "Microsoft 365",
+          start: asked.start,
         })),
         identifiers,
       };

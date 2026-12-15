@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   providerName,
   signInWith,
@@ -11,9 +11,20 @@ import {
  * is the browser's own business, and threading it through as an argument would only move the same
  * value to the caller.
  */
-(globalThis as { window?: unknown }).window = {
-  location: { origin: "http://localhost:3010" },
-};
+let originalWindow: PropertyDescriptor | undefined;
+beforeAll(() => {
+  originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    writable: true,
+    value: { location: { origin: "http://localhost:3010" } },
+  });
+});
+afterAll(() => {
+  if (originalWindow)
+    Object.defineProperty(globalThis, "window", originalWindow);
+  else Reflect.deleteProperty(globalThis, "window");
+});
 
 /**
  * Starting sign-in, for each provider a deployment can configure.

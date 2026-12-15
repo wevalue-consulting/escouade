@@ -51,6 +51,9 @@ type Limits = {
   maxTotalBytes: number;
 };
 
+/** Escouade (#658) : où commencer la lecture d'un classeur, tel que le serveur l'a revérifié. */
+type Start = { index: number; cell: string };
+
 function readLimits(): Limits {
   const parsed = JSON.parse(process.argv[2] ?? "{}") as Partial<Limits>;
   const limits = {
@@ -65,6 +68,25 @@ function readLimits(): Limits {
   return limits;
 }
 
+function readStart(): Start | null {
+  const { start } = JSON.parse(process.argv[2] ?? "{}") as {
+    start?: Partial<Start>;
+  };
+  if (start === undefined) return null;
+  if (typeof start.index !== "number" || typeof start.cell !== "string") {
+    throw new Error("Départ de lecture illisible.");
+  }
+  return { index: start.index, cell: start.cell };
+}
+
+/** Escouade (#1434) : le texte de recherche d'un document Word est-il demandé ? */
+function readSearch(): boolean {
+  const { search } = JSON.parse(process.argv[2] ?? "{}") as {
+    search?: unknown;
+  };
+  return search === true;
+}
+
 closeTheNetwork();
 silenceTheConsole();
 await volunteerForTheOomKiller();
@@ -72,9 +94,14 @@ await volunteerForTheOomKiller();
 let result: unknown;
 try {
   const limits = readLimits();
+  const asked = readStart();
   const bytes = new Uint8Array(await Bun.stdin.arrayBuffer());
-  const { readOfficeDocument } = await import("./office-markdown");
-  result = readOfficeDocument(bytes, limits);
+  const reader = await import("./office-markdown");
+  const start =
+    asked === null ? null : reader.sheetStartOf(asked.index, asked.cell);
+  if (asked !== null && start === null)
+    throw new Error("Départ de lecture illisible.");
+  result = reader.readOfficeDocument(bytes, limits, start, readSearch());
 } catch {
   result = { ok: false, reason: "malformed" };
 }

@@ -1,12 +1,28 @@
+import { isAgendaEvent } from "@openbot/shared/agenda-event";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
-  mutationOptions,
+  GRIST_ADD,
+  GRIST_UPDATE,
+  type GristAddOutcome,
+  type GristUpdateOutcome,
+} from "@openbot/shared/grist-update";
+import {
+  type EventReceipt,
+  MICROSOFT_EVENT,
+} from "@openbot/shared/microsoft-event";
+import {
+  focusManager,
+  onlineManager,
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { isOnline, watchOnline } from "@/lib/online";
+import { type MailReceipt, SEND_MAIL } from "@/lib/plugins/recu-courriel";
 export type ApprovalDecision =
   | "allow_once"
   | "allow_conversation"
@@ -61,12 +77,27 @@ export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
 };
 export type ApprovalInboxData = {
   enabled: boolean;
+  /** #1175 : nombre de demandes historiques sans provenance vérifiable dans cette page. */
+  gristHistoryUnavailableCount?: number;
   requests: {
+    /** Marque locale, jusqu'à la prochaine lecture au premier plan. */
+    gristSuspended?: true;
     id: string;
     status: string;
     createdAt: string;
     /** When the person (or a rule) decided it; null while it waits. */
     decidedAt?: string | null;
+    consumedAt?: string | null;
+    decision?: ApprovalDecision | null;
+    result?: {
+      error?: string;
+      mail?: MailReceipt;
+      draftSaved?: true;
+      event?: EventReceipt;
+      gristUpdate?: GristUpdateOutcome;
+      gristAdd?: GristAddOutcome;
+      gristAddedIds?: number[];
+    } | null;
     action: {
       botId: string;
       toolRef: string;
@@ -77,6 +108,13 @@ export type ApprovalInboxData = {
       args: unknown;
       target: unknown;
       notionDestination?: unknown;
+      linksToDocs?: boolean;
+      /** #1286. Adresse de la boîte vérifiée pour cette validation privée en attente. */
+      mailSender?: string;
+      /** Lien de consultation calculé par le serveur pour un parent déjà vérifié. */
+      suiteDestinationUrl?: string;
+      /** Instance Docs actuelle vérifiée par le serveur après création. */
+      docsOrigin?: string;
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {
@@ -136,17 +174,129 @@ export type ApprovalInboxData = {
     createdAt: string;
   }[];
 };
+// #1181 : une décision peut être refusée après un changement de service
+// sur un autre écran. Retirer la carte avant de revérifier sa visibilité.
+export function recheckGristApproval(cache: QueryClient, id: string) {
+  const requests =
+    cache.getQueryData<ApprovalInboxData>(approvalsKey)?.requests;
+  if (
+    !requests?.some(
+      (request) =>
+        request.id === id && !request.gristSuspended && isGristWrite(request),
+    )
+  )
+    return;
+  cache.setQueryData<ApprovalInboxData>(
+    approvalsKey,
+    (inbox) =>
+      inbox && {
+        ...inbox,
+        requests: inbox.requests.filter((request) => request.id !== id),
+      },
+  );
+  return cache.invalidateQueries({ queryKey: approvalsKey });
+}
+
+function isGristWrite({ action }: ApprovalInboxData["requests"][number]) {
+  return action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE;
+}
+
+type ApprovalRequest = ApprovalInboxData["requests"][number];
+
+function connected() {
+  return isOnline() && onlineManager.isOnline();
+}
+
+function canReadGrist() {
+  return connected() && focusManager.isFocused();
+}
+
+function suspendGrist(inbox: ApprovalInboxData) {
+  return {
+    ...inbox,
+    requests: inbox.requests.map((request) =>
+      isGristWrite(request)
+        ? { ...request, gristSuspended: true as const }
+        : request,
+    ),
+  };
+}
+
+const gristReadPeriod = new WeakMap<QueryClient, symbol>();
+
+// #1190 : un seul abonnement pour le fil, les paramètres et le tableau.
+// La réponse d'une lecture commencée avant le retour ne suffit pas, même
+// si elle arrive après. Ne jamais annuler ni rejouer le POST de décision.
+export function watchGristApprovals(cache: QueryClient) {
+  const change = () => {
+    const available = canReadGrist();
+    if (available) gristReadPeriod.set(cache, Symbol());
+    const inbox = cache.getQueryData<ApprovalInboxData>(approvalsKey);
+    if (!inbox?.requests.some(isGristWrite)) return;
+    // Le navigateur peut ne signaler que le retour au premier plan.
+    cache.setQueryData(approvalsKey, suspendGrist(inbox));
+    if (available)
+      void cache.refetchQueries({
+        queryKey: approvalsKey,
+        exact: true,
+        type: "active",
+      });
+  };
+  if (!canReadGrist()) change();
+  const connection = onlineManager.subscribe(change);
+  const visibility = focusManager.subscribe(change);
+  return () => {
+    connection();
+    visibility();
+  };
+}
+
 export const approvalInboxOptions = () =>
   queryOptions({
     queryKey: ["approvals"],
-    queryFn: async (): Promise<ApprovalInboxData> => {
-      const response = await client("/api/approvals", {
-        fallback: t(
-          "Vos validations n'ont pas pu être chargées.",
-          "Your approvals could not be loaded.",
-        ),
-      });
-      return response.json();
+    queryFn: async ({ client: cache, signal }): Promise<ApprovalInboxData> => {
+      const read = async (): Promise<ApprovalInboxData> => {
+        const response = await client("/api/approvals", {
+          signal,
+          fallback: t(
+            "Vos validations n'ont pas pu être chargées.",
+            "Your approvals could not be loaded.",
+          ),
+        });
+        return response.json();
+      };
+      try {
+        let period = gristReadPeriod.get(cache);
+        let inbox = await read();
+        // Une première lecture en vol ne révélait pas encore de carte Grist.
+        // Si elle en apporte une après le retour, la relire au plus une fois.
+        if (
+          !signal.aborted &&
+          canReadGrist() &&
+          period !== gristReadPeriod.get(cache) &&
+          inbox.requests.some(isGristWrite)
+        ) {
+          period = gristReadPeriod.get(cache);
+          inbox = await read();
+        }
+        return canReadGrist() && period === gristReadPeriod.get(cache)
+          ? inbox
+          : suspendGrist(inbox);
+      } catch (error) {
+        // #1181 : après un échec, TanStack conserve la dernière réponse.
+        // Le droit de relire ces cellules ne peut plus être vérifié. Les
+        // retirer aussi pour les autres vues, sans toucher à une autre session.
+        if (!signal.aborted)
+          cache.setQueryData<ApprovalInboxData>(approvalsKey, (inbox) => {
+            if (!inbox?.requests) return;
+            const requests = inbox.requests.filter(
+              (request) => !isGristWrite(request),
+            );
+            if (requests.length !== inbox.requests.length)
+              return { ...inbox, requests };
+          });
+        throw error;
+      }
     },
     refetchInterval: 10_000,
   });
@@ -185,6 +335,44 @@ export function carryingOnAfterApproval(
   );
 }
 
+/**
+ * #1151 : ce que Docs dit de l'accès d'un destinataire aux documents qu'un courriel cite, lu avec le
+ * compte Docs de la personne à l'ouverture de la carte. « inconnu » ne bloque rien.
+ */
+export type AccesDocsDestinataire = {
+  adresse: string;
+  acces: "confirme" | "aucun" | "inconnu";
+};
+export type AccesDocsDeLaCarte = {
+  destinataires: AccesDocsDestinataire[];
+  /** Des documents ou des destinataires que la vérification n'a pas lus (au-delà des plafonds). */
+  incomplet: boolean;
+};
+/** Sa propre racine : `["approvals"]`, que chaque décision invalide, relirait Docs à chaque fois. */
+export const approvalDocsAccessKeys = {
+  all: ["approval-docs-access"] as const,
+  detail: (approvalId: string) => ["approval-docs-access", approvalId] as const,
+};
+export const approvalDocsAccessQueryOptions = (approvalId: string) =>
+  queryOptions({
+    queryKey: approvalDocsAccessKeys.detail(approvalId),
+    queryFn: async ({ signal }): Promise<AccesDocsDeLaCarte> =>
+      (
+        await client(
+          `/api/approvals/${encodeURIComponent(approvalId)}/acces-docs`,
+          {
+            signal,
+            fallback: t(
+              "L'accès des destinataires n'a pas pu être lu dans Docs.",
+              "Recipients' access could not be read in Docs.",
+            ),
+          },
+        )
+      ).json(),
+    // Relu au retour sur la page : les droits changent dans Docs.
+    staleTime: 60_000,
+  });
+
 /** Whether a conversation asks before every step, by its thread. Its own root: see below. */
 export const approvalThreadKeys = {
   all: ["approval-thread"] as const,
@@ -211,8 +399,98 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ),
     staleTime: Number.POSITIVE_INFINITY,
   });
-export const decideApproval = (id: string, decision: ApprovalDecision) =>
-  client(`/api/approvals/${encodeURIComponent(id)}/decision`, {
+// #1257, #1259 : l'accord se donne en ligne, même pour un événement sans invités.
+export function isMailOrEvent({ action }: ApprovalRequest) {
+  return (
+    action.toolRef === SEND_MAIL ||
+    action.toolRef === MICROSOFT_EVENT ||
+    isAgendaEvent(action.toolRef)
+  );
+}
+
+// Au chargement hors ligne, TanStack peut encore se croire en ligne.
+// Écouter aussi le navigateur pour ne pas manquer le retour du réseau.
+function watchDecisionConnection(change: () => void) {
+  const browser = watchOnline(change);
+  const manager = onlineManager.subscribe(change);
+  return () => {
+    browser();
+    manager();
+  };
+}
+
+const ignoreConnection = () => () => {};
+const alwaysOnline = () => true;
+
+export function useDecisionPaused(request?: ApprovalRequest) {
+  const watch = request?.status === "pending" && isMailOrEvent(request);
+  return !useSyncExternalStore(
+    watch ? watchDecisionConnection : ignoreConnection,
+    watch ? connected : alwaysOnline,
+    alwaysOnline,
+  );
+}
+
+export function decisionBlockedOffline(request: ApprovalRequest) {
+  return isMailOrEvent(request) && !connected();
+}
+
+// Ne jamais mettre un choix Grist, courriel ou agenda en file. Le contrôle
+// dans la mutation couvre une coupure entre le clic et le départ du POST.
+export function decisionNetwork(request?: ApprovalRequest) {
+  return request && (isGristWrite(request) || isMailOrEvent(request))
+    ? { networkMode: "always" as const, retry: false as const }
+    : {};
+}
+
+export function decideApproval(
+  cache: QueryClient,
+  id: string,
+  decision: ApprovalDecision,
+  request?: ApprovalRequest,
+) {
+  if (request && isMailOrEvent(request)) {
+    const current = cache
+      .getQueryData<ApprovalInboxData>(approvalsKey)
+      ?.requests.find((item) => item.id === id);
+    if (
+      request.id !== id ||
+      current?.status !== "pending" ||
+      current.action.toolRef !== request.action.toolRef ||
+      !connected()
+    )
+      throw new Error(
+        request.action.toolRef === MICROSOFT_EVENT ||
+          isAgendaEvent(request.action.toolRef)
+          ? t(
+              "Vérifiez l'événement en ligne avant de confirmer.",
+              "Review the event online before confirming.",
+            )
+          : t(
+              "Vérifiez la demande de courriel en ligne avant de confirmer.",
+              "Review the email request online before confirming.",
+            ),
+      );
+  }
+  if (request && isGristWrite(request)) {
+    const current = cache
+      .getQueryData<ApprovalInboxData>(approvalsKey)
+      ?.requests.find((item) => item.id === id);
+    if (
+      !canReadGrist() ||
+      !current ||
+      current.gristSuspended ||
+      current.status !== "pending" ||
+      !isGristWrite(current)
+    )
+      throw new Error(
+        t(
+          "La demande Grist doit être vérifiée.",
+          "The Grist request needs to be checked.",
+        ),
+      );
+  }
+  return client(`/api/approvals/${encodeURIComponent(id)}/decision`, {
     method: "POST",
     body: { decision },
     fallback: t(
@@ -220,6 +498,7 @@ export const decideApproval = (id: string, decision: ApprovalDecision) =>
       "Your decision could not be saved.",
     ),
   });
+}
 export const revokeConversationGrant = (id: string) =>
   client(`/api/approvals/conversation-grants/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -300,13 +579,16 @@ export const answerPersonQuestion = async (
   id: string,
   response: string,
   inConversation = false,
+  queueMessageId?: string,
 ) =>
   (await client<boolean | undefined>(
     `/api/approvals/questions/${encodeURIComponent(id)}/respond`,
     "continueHere",
     {
       method: "POST",
-      body: inConversation ? { response, inConversation } : { response },
+      body: inConversation
+        ? { response, inConversation, queueMessageId }
+        : { response },
       fallback: t(
         "Votre réponse n'a pas pu être enregistrée.",
         "Your answer could not be saved.",
@@ -352,17 +634,17 @@ const settle = (queryClient: QueryClient) => () =>
   queryClient.invalidateQueries({ queryKey: approvalsKey });
 
 export const approvalPreferencesMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: setApprovalPreferences,
     onSettled: settle(queryClient),
   });
 export const createApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: createApprovalRule,
     onSettled: settle(queryClient),
   });
 export const updateApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateApprovalRule(id, { behaviour }),
     onSettled: settle(queryClient),
@@ -371,31 +653,31 @@ export const updateApprovalRuleMutationOptions = (queryClient: QueryClient) =>
 export const revokeConversationGrantMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeConversationGrant,
     onSettled: settle(queryClient),
   });
 export const revokeApprovalRuleMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeApprovalRule,
     onSettled: settle(queryClient),
   });
 export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: setTeamApprovalSettings,
     onSettled: settle(queryClient),
   });
 export const createTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: createTeamApprovalRule,
     onSettled: settle(queryClient),
   });
 export const updateTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id, behaviour }: { id: string; behaviour: RuleBehaviour }) =>
       updateTeamApprovalRule(id, { behaviour }),
     onSettled: settle(queryClient),
@@ -403,29 +685,47 @@ export const updateTeamApprovalRuleMutationOptions = (
 export const revokeTeamApprovalRuleMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: revokeTeamApprovalRule,
     onSettled: settle(queryClient),
   });
 /** Allow once, for this conversation or always, deny, or "I did it myself" on one waiting action. */
-export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+export const decideApprovalMutationOptions = (
+  queryClient: QueryClient,
+  onDecided?: (id: string, choice: ApprovalDecision) => void,
+  request?: ApprovalRequest,
+) => ({
+  ...decisionNetwork(request),
+  ...sessionMutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
-      decideApproval(id, choice),
-    onSuccess: settle(queryClient),
-  });
+      decideApproval(queryClient, id, choice, request),
+    onError: (_, { id }) => recheckGristApproval(queryClient, id),
+    onSuccess: (_, { id, choice }) => {
+      onDecided?.(id, choice);
+      return settle(queryClient)();
+    },
+  }),
+});
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({
       id,
       response,
       inConversation,
+      queueMessageId,
+      beforeRespond,
     }: {
       id: string;
       response: string;
       inConversation?: boolean;
-    }) => answerPersonQuestion(id, response, inConversation),
+      queueMessageId?: string;
+      /** Lié à cet envoi, même quand TanStack le reprend après un nouveau rendu. */
+      beforeRespond?: () => void;
+    }) => {
+      beforeRespond?.();
+      return answerPersonQuestion(id, response, inConversation, queueMessageId);
+    },
     /*
      * Answered is answered, whatever the turn that carries the answer comes to: the question's card
      * goes at once, and the badge that counted it is read again rather than on its next poll.
@@ -452,7 +752,7 @@ export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
 export const dismissPersonQuestionMutationOptions = (
   queryClient: QueryClient,
 ) =>
-  mutationOptions({
+  sessionMutationOptions({
     mutationFn: ({ id }: { id: string }) => dismissPersonQuestion(id),
     onSuccess: () => queryClient.invalidateQueries(),
   });

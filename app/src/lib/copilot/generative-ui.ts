@@ -53,3 +53,30 @@ MECHANICS.
 - Guard every read of browser storage in try/catch. It throws outright in some contexts.
 - Interactive controls need a visible focus ring, real button elements, and hit targets of at least 32px.
 - Prefer one clear interface over a dashboard of panels. A single legible chart beats four cramped ones.`;
+
+/**
+ * Escouade (#490) : ce que le fournisseur du SDK reçoit pour l'interface générée en HTML
+ * (`generateSandboxedUi`), selon `capabilities.generativeHtml` (`OPENBOT_GENERATIVE_UI_HTML`, fermé
+ * par défaut), et non plus selon l'interrupteur des interfaces A2UI.
+ *
+ * Absent, le SDK ne dessine aucune interface en HTML, à moins que le runtime ne l'annonce
+ * (`openGenerativeUIEnabled` de `/api/copilotkit/info`), ce que le serveur ne fait qu'avec le même
+ * interrupteur (`server/src/copilot.ts`). Une interface en HTML déjà dans une conversation, écrite
+ * quand l'interrupteur était ouvert, ne se dessine donc plus : aucun moteur de rendu ne la prend.
+ *
+ * POURQUOI SON PROPRE INTERRUPTEUR. Ce HTML, son CSS et ses scripts, écrits par le modèle, tournent
+ * dans un cadre `sandbox="allow-scripts"` du SDK, qui charge ce qu'ils demandent : une bibliothèque
+ * d'un CDN, une image, une police, un `fetch`, un cadre… Une politique de sécurité du contenu posée
+ * dans le cadre arrêterait ces ressources, mais pas la navigation du cadre lui-même (`location`,
+ * `<meta http-equiv="refresh">`, un lien) : seule la politique de la page qui le contient la règle
+ * (`frame-src`), et l'application n'en impose aucune. Mesuré dans Chromium par
+ * `app/tests/images-exterieures-navigateur.test.tsx`.
+ *
+ * The object carries guidance only, when present: it replaces the SDK's shadcn-flavoured house style
+ * with OpenBot's. It never turns on anything the server has not.
+ */
+export function generativeHtmlProviderOptions(enabled: boolean | undefined) {
+  return enabled
+    ? { openGenerativeUI: { designSkill: GENERATIVE_UI_DESIGN_SKILL } }
+    : {};
+}

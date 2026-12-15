@@ -1,4 +1,4 @@
-import { sourceThreadId, withSourceThread } from "../agents/source-thread";
+import { createHash } from "node:crypto";
 import { HANDLED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
@@ -12,8 +12,12 @@ import {
   type ToolExecution,
 } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { sourceThreadId, withSourceThread } from "../agents/source-thread";
 import { SEARCH_TOOLS, systemOf } from "../agents/tool-search";
-import { ApprovalRefusedError } from "../approvals/types";
+import {
+  ApprovalRefusedError,
+  currentApprovalContext,
+} from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import { currentEdition } from "../edition";
 import { markUntrusted } from "../untrusted-content";
@@ -25,6 +29,8 @@ import {
   researchRoleFor,
 } from "./catalogue";
 import { reseauDit } from "./markdown-link";
+import type { EchecAgenda } from "./microsoft-calendar";
+import { timeWindow } from "./microsoft-graph";
 import { appCallsOfRun, sameArguments } from "./run-calls";
 import type { SelectableSkill } from "./selection";
 import {
@@ -327,6 +333,9 @@ export function grantedToolGuidance(
           personal
             ? "is connected and offers the step that connects it. Do not browse to its website instead."
             : "can be switched on and lets them ask an administrator. Do not browse to its website instead.",
+          "Do not retry an unchanged refusal or show the same access card again in this turn.",
+          "If the app is optional, continue with verified information and say what you could not check.",
+          "If an essential app is unavailable, offer a useful outline or ask one question. Never invent availability or take action on a guess.",
         ]
       : []),
   ].join("\n");
@@ -408,13 +417,13 @@ function appsGuidance(
     `You can use these apps for the person you are working with: ${apps
       .map((app) => `${app.displayName} (${standing(app)})`)
       .join(", ")}.`,
-    `When a request involves one of them, use its tools${searching ? `, finding them with ${SEARCH_TOOLS} when they are not in front of you` : ""}.`,
-    "Never tell the person you have no access to an app named here as connected or ready, and do not",
-    "offer to check it: check it.",
+    `When a request involves a ready or connected app, use its tools${searching ? `, finding them with ${SEARCH_TOOLS} when they are not in front of you` : ""}.`,
+    "Never tell the person you have no access to an app named here as connected or ready unless a call now says so.",
+    "Do not offer to check it: check it.",
     ...(unconnected && showsCards
       ? [
           `For one that needs connecting or reconnecting, call ${SHOW_APP_ACCESS_TOOL} with its name: the card`,
-          "in front of the person offers Connect.",
+          "in front of the person offers Connect. Do this only when the app is needed and the card has not already been shown.",
         ]
       : []),
   ];
@@ -605,6 +614,16 @@ export async function grantedTools(
    * and take that run's calls (`appCallsOfRun`). See `./run-calls`.
    */
   const calls = appCallsOfRun();
+  // #1044 : ces outils sont ceux d'une personne et d'un collègue IA. Ne pas
+  // partager les refus avec les sous-agents qui empruntent la même file.
+  // Par empreinte, le motif OAuth ou l’échec de lecture de l’agenda,
+  // sans jeton, arguments, carte ni texte du fournisseur.
+  const echecsAgenda = new Map<string, EchecAgenda>();
+  const agendasEnCours = new Map<string, Promise<void>>();
+  const refus = new Map<
+    string,
+    NonNullable<PluginRefusedError["refusOAuth"]>
+  >();
 
   return granted.tools.map((tool) => ({
     name: tool.toolName,
@@ -628,36 +647,144 @@ export async function grantedTools(
           ? (args as Record<string, unknown>)
           : {};
       // Only a read is answered again from earlier in the run: a write asked twice is done twice.
-      const key = tool.read ? `${tool.ref} ${sameArguments(callArgs)}` : null;
-      return calls.call(key, async () => {
+      const contexte = currentApprovalContext();
+      // #1189. Une file commune ne donne pas les mêmes droits au demandeur et au
+      // spécialiste. Deux copies du même collègue gardent le cache du même fil d'origine.
+      const key = tool.read
+        ? sameArguments([
+            actorId,
+            botId,
+            initiator ?? contexte?.initiator ?? { kind: "person" },
+            sourceThreadId() ?? origin ?? contexte?.threadId,
+            !!credentialActorFor,
+            tool.ref,
+            callArgs,
+          ])
+        : null;
+      const empreinteDuTour = (cle: string) =>
+        createHash("sha256")
+          .update(JSON.stringify([contexte?.threadId, contexte?.runId, cle]))
+          .digest("hex");
+      const empreinte =
+        key &&
+        catalogueEntry(tool.ref.split("/")[0] ?? "")?.auth.kind === "user-oauth"
+          ? empreinteDuTour(key)
+          : null;
+      // #1044 : seul l’échec de l’agenda porte sur les bornes UTC envoyées.
+      // Les contrôles et la réutilisation d'un succès gardent les arguments reçus.
+      const periode =
+        empreinte && tool.ref === "microsoft-365/list_events"
+          ? timeWindow(callArgs)
+          : null;
+      const agenda = periode?.ok
+        ? empreinteDuTour(
+            `${periode.start.toISOString()} ${periode.end.toISOString()}`,
+          )
+        : null;
+      const arrete = {
+        text: "Tour arrêté avant l'appel à l'application.",
+      };
+      // Même une lecture déjà obtenue reste soumise au choix du compte et au
+      // consentement actuel. Un résultat réutilisé ne déclenche aucun envoi.
+      const nonConfirme = `${REFUSAL_MARKER} Droits de lecture non confirmés. Le résultat précédent reste indisponible pour cette demande.`;
+      const refusAvantReemploi = async (canReuse: () => Promise<boolean>) => {
+        if (execution?.signal?.aborted) return arrete.text;
         try {
-          const result = await withSourceThread(origin, async () =>
-            store.callTool({
+          const compte = credentialActorFor
+            ? await withSourceThread(origin, () => credentialActorFor(tool.ref))
+            : actorId;
+          if (execution?.signal?.aborted) return arrete.text;
+          if (compte !== actorId)
+            return `${REFUSAL_MARKER} Impossible de confirmer votre compte.`;
+          const autorise = await withSourceThread(origin, canReuse).catch(
+            () => false,
+          );
+          if (execution?.signal?.aborted) return arrete.text;
+          return autorise ? null : nonConfirme;
+        } catch (error) {
+          if (error instanceof HeadlessToolSuspension) throw error;
+          return error instanceof PluginRefusedError
+            ? failedCall(error, botId)
+            : nonConfirme;
+        }
+      };
+      const appeler = async () => {
+        let canReuse: (() => Promise<boolean>) | undefined;
+        try {
+          // #1044 : le tour a pu s'arrêter dans la file, ou pendant le choix du
+          // compte. Dans ces deux cas, ne pas même ouvrir une carte de validation.
+          if (execution?.signal?.aborted) return arrete;
+          const result = await withSourceThread(origin, async () => {
+            const compte = credentialActorFor
+              ? { credentialActorId: await credentialActorFor(tool.ref) }
+              : {};
+            if (execution?.signal?.aborted) return null;
+            const precedent = empreinte ? refus.get(empreinte) : undefined;
+            return store.callTool({
+              ...(key
+                ? {
+                    onReusableRead: (check) => {
+                      canReuse = check;
+                    },
+                  }
+                : {}),
+              ...(precedent ? { refusOAuth: precedent } : {}),
+              ...(agenda
+                ? {
+                    echecAgenda: {
+                      precedent: echecsAgenda.get(agenda),
+                      retenir: (echec: EchecAgenda) => {
+                        echecsAgenda.set(agenda, echec);
+                      },
+                    },
+                  }
+                : {}),
               ref: tool.ref,
               args: callArgs,
               botId,
               actorId,
               ...(initiator ? { initiator } : {}),
-              ...(credentialActorFor
-                ? { credentialActorId: await credentialActorFor(tool.ref) }
-                : {}),
+              ...compte,
               ...(spendOneTimeConsent
                 ? { beforeVendorCall: () => spendOneTimeConsent(tool.ref) }
                 : {}),
               // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
               ...(execution?.signal ? { signal: execution.signal } : {}),
-            }),
-          );
+            });
+          });
+          if (!result) return arrete;
+          if (empreinte) refus.delete(empreinte);
           // Le périmètre d'une source peut changer pendant ce même tour.
           return {
             text: vendorAnswer(result),
-            reusable: !result.isError && !result.recheckSourceService,
+            ...(canReuse && !result.isError && !result.recheckSourceService
+              ? { canReuse }
+              : {}),
           };
         } catch (error) {
+          if (empreinte) {
+            if (error instanceof PluginRefusedError && error.refusOAuth)
+              refus.set(empreinte, error.refusOAuth);
+            else refus.delete(empreinte);
+          }
           if (error instanceof HeadlessToolSuspension) throw error;
-          return { text: failedCall(error, botId), reusable: false };
+          return { text: failedCall(error, botId) };
         }
-      });
+      };
+      if (!agenda) return calls.call(key, appeler, refusAvantReemploi);
+      // Deux écritures ISO peuvent arriver ensemble. Attendre la fin de la
+      // précédente avant d'entrer dans la file, sans reprendre sa réponse.
+      const precedent = agendasEnCours.get(agenda);
+      const fin = Promise.withResolvers<void>();
+      agendasEnCours.set(agenda, fin.promise);
+      try {
+        if (precedent) await precedent;
+        return await calls.call(key, appeler, refusAvantReemploi);
+      } finally {
+        fin.resolve();
+        if (agendasEnCours.get(agenda) === fin.promise)
+          agendasEnCours.delete(agenda);
+      }
     },
   }));
 }

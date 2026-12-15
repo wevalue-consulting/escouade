@@ -77,7 +77,7 @@ const providerTokenPatterns: RegExp[] = [
 const MAX_NODES = 2_000;
 const MAX_DEPTH = 20;
 const MAX_FINDINGS = 20;
-const MAX_STRING_LENGTH = 64 * 1024;
+export const MAX_STRING_LENGTH = 64 * 1024;
 
 function normalizedFieldName(value: string): string {
   const normalized = value.toLowerCase().replace(/[-.\s]/g, "_");

@@ -19,6 +19,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { CataloguePage } from "@/components/admin/catalogue/catalogue-page";
 import { FichePage } from "@/components/admin/catalogue/fiche-page";
+import { accueilKey } from "@/lib/accueil/queries";
 import type { EcranCatalogue } from "@/lib/catalogue/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -264,6 +265,7 @@ test("an entry's page shows what it reads, its apps, and every grant and rule be
 });
 
 test("Install sends back the version and every grant the dialog showed, and the page says what was installed", async () => {
+  queryClient.setQueryData(accueilKey, { collegues: [] });
   const view = await draw(() => <FichePage ficheId="veille" />);
   fireEvent.click(await view.findByRole("button", { name: "Install…" }));
   const dialog = await view.findByRole("dialog");
@@ -289,6 +291,7 @@ test("Install sends back the version and every grant the dialog showed, and the 
     ]),
   );
   await view.findByText(/Veille was installed\./);
+  expect(queryClient.getQueryState(accueilKey)?.isInvalidated).toBe(true);
 });
 
 test("a rule limited to one effect or one scope says so, on the page and in the dialog", async () => {

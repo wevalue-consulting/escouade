@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { GRIST_ADD } from "@openbot/shared/grist-update";
 import {
   appToolName as appNameIn,
   approvalDetails as approvalDetailsIn,
@@ -13,7 +14,9 @@ import {
   ruleTitle as ruleTitleIn,
   type ToolName,
 } from "@openbot/shared/tool-name";
-import { locale } from "./index";
+import { SEND_MAIL } from "@/lib/plugins/recu-courriel";
+import { gristAddDetails } from "./grist-add";
+import { locale, t } from "./index";
 
 /**
  * Escouade (#24) : les étapes d'un collègue IA (« A ouvert la page », « Enregistrer un fichier »),
@@ -81,7 +84,57 @@ export function approvalDetails(
   destination?: unknown,
   target?: unknown,
 ): { label: string; value: string }[] {
+  // #1163 : l'interface peut faire défiler toutes les lignes. Le calcul de
+  // ce qui tient en entier sur une carte Slack ou Teams reste inchangé.
+  if (toolRef === GRIST_ADD) {
+    const rows = gristAddDetails(args);
+    if (rows) return rows;
+    return [
+      {
+        label: t("Ajout à vérifier", "Check this addition"),
+        value: t(
+          "La carte ne permet pas de vérifier chaque valeur avec sa colonne. Refusez cet ajout et demandez une nouvelle proposition.",
+          "The card cannot match every value to a column. Decline this addition and request a new proposal.",
+        ),
+      },
+      ...approvalDetailsIn(args, locale(), toolRef, destination, target),
+    ];
+  }
   return approvalDetailsIn(args, locale(), toolRef, destination, target);
+}
+
+// #1286. La carte et la comparaison avec la transcription utilisent la même
+// adresse, fournie séparément dans la boîte privée de validations.
+export function withMailSender(
+  details: ReturnType<typeof approvalDetails>,
+  toolRef: string,
+  mailSender?: string,
+) {
+  if (toolRef !== SEND_MAIL && toolRef !== "messagerie/create_draft")
+    return details;
+  const label = t("Expéditeur", "Sender");
+  const value =
+    typeof mailSender === "string" && mailSender.trim()
+      ? mailSender
+      : t(
+          "Adresse non vérifiée. Refusez cette demande et demandez une nouvelle proposition.",
+          "Unverified address. Decline this request and ask for a new proposal.",
+        );
+  // En anglais, les noms de champs libres du modèle deviennent des libellés.
+  return [
+    { label, value },
+    ...details.map((line) =>
+      /^(sender|from|mail sender)$/i.test(line.label)
+        ? {
+            ...line,
+            label: t(
+              `Autre champ « ${line.label} »`,
+              `Other field “${line.label}”`,
+            ),
+          }
+        : line,
+    ),
+  ];
 }
 
 /**

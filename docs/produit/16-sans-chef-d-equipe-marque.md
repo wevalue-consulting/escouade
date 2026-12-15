@@ -16,6 +16,14 @@ Félix : une décision produit de Yacine seul n'est pas appliquée d'office
 (règle de pilotage de l'équipe, hors de ce dépôt). Les références au code sont relues sur `main` au
 commit `df46afb`.
 
+Décision D12 (14 décembre 2026, Yacine, confirmée par Félix ;
+[#1346](https://github.com/wevalue-consulting/escouade/issues/1346)) : écart avec les questions 3 et
+12. Le paquet par défaut ne garde plus de collègue « Chef d'équipe » : l'Assistant général vient en
+tête, c'est lui que l'accueil ouvre, et c'est lui qui a les droits `bot` (Courrier, Subventions,
+Veille, Accueil, Documentation). Une instance qui avait `chef-equipe` le garde au redéploiement, avec
+ses sujets ; le paquet lui reprend ses droits. Le reste de la spec vaut toujours : la consultation
+par le seul droit `bot`, sans marqueur.
+
 Étape (questions 1 à 5) : v1, en tête de la liste. Lot : hors lot.
 
 ## Pourquoi
@@ -187,11 +195,20 @@ Non-objectifs :
 
   ```text
   Modèle : Consultation refusée : « <identifiant> » ne fait pas partie des collègues IA que tu peux
-  consulter. Tu peux consulter : <Nom> (<identifiant>), … .
+  consulter. Tu peux consulter : <Nom> (<identifiant>), … . Réponds sans lui et dis-le, sans
+  conclure qu'il n'existe pas ni proposer de le créer.
   Personne : Ce collègue IA ne fait pas partie de ceux que <Nom> peut consulter.
   ```
 
   Sans aucun collègue consultable, la liste est remplacée par la phrase vide ci-dessous.
+
+  Escouade (#1452) : la dernière phrase du modèle vient d'un essai sur l'instance pilote.
+  Sans elles, le modèle concluait d'un refus que le collègue n'existait pas, et conseillait de le
+  créer avec Dr Éclosion : un homonyme. Le refus ne dit toujours pas si le collègue existe, ni ne
+  conseille de lui écrire, pour un collègue que la personne ne voit pas comme pour les autres. Le
+  verdict reconnaît aussi un collègue par son nom affiché, quand un seul de ceux qu'il peut consulter
+  le porte : le modèle passait « Rédaction » pour `redaction`, et la carte montrait un refus puis la
+  réponse.
 - **La section du prompt** (question 7) est donnée à tout collègue intégré qui a au moins un droit
   `bot`, compté avant le filtre de visibilité et de pause. Elle s'appelle `consultation` au
   lieu de `team_lead`, à la même place. Ses trois premières lignes changent ; la méthode

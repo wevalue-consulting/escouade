@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { UserPreferences } from "@openbot/shared/user-preferences";
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
  * Escouade (#84) : ce que le serveur calcule pour l'accueil de la personne (`GET /api/accueil`,
- * `server/src/accueil/propositions.ts`). Le navigateur l'affiche tel quel et ne filtre rien.
+ * `server/src/accueil/propositions.ts`). Seul le serveur décide des droits et des tâches retenues.
  */
 export type CollegueAccueil = {
   id: string;
   name: string;
   roleDescription: string;
   avatarSeed: string;
+  catalogue?: true;
+  rangCatalogue?: number;
 };
 
 export type PropositionMontree = {
@@ -36,9 +35,11 @@ export type Accueil = {
   depart: string[];
 };
 
+export const accueilKey = ["accueil"] as const;
+
 export function accueilQueryOptions() {
   return queryOptions({
-    queryKey: ["accueil"] as const,
+    queryKey: accueilKey,
     queryFn: ({ signal }): Promise<Accueil> =>
       client("/api/accueil", "accueil", {
         signal,
@@ -60,7 +61,7 @@ export function approvalCardExplainedMutationOptions(
   userId: string | undefined,
 ) {
   const queryKey = userPreferencesQueryOptions(userId).queryKey;
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: (): Promise<UserPreferences> =>
       client("/api/settings/preferences", "preferences", {
         method: "PATCH",

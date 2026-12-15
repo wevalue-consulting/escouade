@@ -53,6 +53,10 @@ export type AppUnavailable =
 export type AppAccessRequestKind = "enable" | "grant" | "connect_shared";
 
 export type AppAccess = {
+  /** Origine de navigation de Docs, si configurée. */
+  docsOrigin?: string;
+  /** #1415 : origine de navigation de Fichiers, si configurée. */
+  driveOrigin?: string;
   /** The server id the app has, or the one enabling it would mint. What a request names. */
   key: string;
   /** The app's own name — "Gmail", never a humanised server id. */

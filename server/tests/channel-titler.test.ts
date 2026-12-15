@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RunAgentInput } from "@ag-ui/client";
+import type { RunAgentInput, TokenUsage } from "@ag-ui/client";
 import { createChannelTitler } from "../src/channels/titler";
 import { resolveModelApiKey } from "../src/credentials";
 
@@ -105,16 +105,47 @@ describe("asking the model for a title", () => {
   test("asks nothing at all when the deployment has no key", async () => {
     const { calls, fetchImpl } = respondWith({});
 
+    const usage: TokenUsage[] = [];
     const answer = await createChannelTitler({
       model: "gpt-4.1-mini",
       resolveApiKey: async () => null,
       fetchImpl,
-    })("Asked: anything?");
+    })("Asked: anything?", async (entry) => {
+      usage.push(entry);
+    });
+    expect(usage).toHaveLength(0);
 
     // Not a failure. A deployment with no model configured does not name conversations, and must
     // not spend a request finding that out on every pass.
     expect(answer).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+
+  test("une mesure partielle, un zéro et un échec réseau restent distincts", async () => {
+    const usage: TokenUsage[] = [];
+    for (const body of [{ prompt_tokens: 0 }, { completion_tokens: 5 }, null]) {
+      const title = createChannelTitler({
+        model: "local",
+        resolveApiKey: async () => "key",
+        environment: OPENAI_ITSELF,
+        fetchImpl: body
+          ? respondWith({ usage: body }).fetchImpl
+          : ((async () => {
+              throw new Error("secret");
+            }) as unknown as typeof fetch),
+      });
+      const result = title("Asked: test", async (entry) => {
+        usage.push(entry);
+      });
+      if (body) expect(await result).toBeNull();
+      else await expect(result).rejects.toThrow("network error");
+    }
+    const model = { provider: "openai", model: "local" };
+    expect(usage).toEqual([
+      { ...model, inputTokens: 0 },
+      { ...model, outputTokens: 5 },
+      model,
+    ]);
   });
 
   test("throws when the provider refuses, so the work is tried again", async () => {
@@ -188,7 +219,12 @@ describe("a deployment whose Bots run on Anthropic", () => {
         model: "claude-sonnet-5-5",
         content: [{ type: "text", text }],
         stop_reason: "end_turn",
-        usage: { input_tokens: 40, output_tokens: 6 },
+        usage: {
+          input_tokens: 40,
+          output_tokens: 6,
+          cache_read_input_tokens: 5,
+          cache_creation_input_tokens: 2,
+        },
       });
     }) as unknown as typeof fetch;
     return { calls, fetchImpl };
@@ -197,13 +233,24 @@ describe("a deployment whose Bots run on Anthropic", () => {
   test("names the conversation on Anthropic's Messages API, with the key in its own header", async () => {
     const { calls, fetchImpl } = anthropicAnswer("Lisbon trip planning");
 
+    const usage: TokenUsage[] = [];
     const answer = await createChannelTitler({
       provider: "anthropic",
       model: "claude-sonnet-5-5",
       resolveApiKey: async () => "sk-ant-test",
       environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetchImpl,
-    })("Asked: plan three days in Lisbon.");
+    })("Asked: plan three days in Lisbon.", async (entry) => {
+      usage.push(entry);
+    });
+    expect(usage).toEqual([
+      {
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        inputTokens: 47,
+        outputTokens: 6,
+      },
+    ]);
 
     expect(answer).toBe("Lisbon trip planning");
     expect(calls[0]?.url).toBe("https://api.anthropic.com/v1/messages");

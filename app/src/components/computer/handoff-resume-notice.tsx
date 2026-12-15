@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { readControl } from "@/lib/computers/control";
 import {
   forgetHandoff,
   hasActiveHandoff,
@@ -8,6 +7,7 @@ import {
   rememberHandoff,
   wasHandoffAnswered,
 } from "@/lib/computers/handoff";
+import { useComputerControl } from "@/lib/computers/use-control";
 import {
   findPendingTool,
   type HandoffAgent,
@@ -31,18 +31,22 @@ export function HandoffResumeNotice({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const { control, unavailable } = useComputerControl(botId, ready);
+  const request = control?.request;
+
+  // Seul le départ de cette conversation interrompt une reprise en cours.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: la durée de vie de la reprise dépend de la conversation et de son état.
+  useEffect(() => {
+    if (ready) return () => controller.current?.abort("detached");
+  }, [botId, agent, ready]);
+
   useEffect(() => {
     if (!ready) return;
-    const lookup = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const check = async () => {
+    // Le suivi du poste est commun avec le bandeau de conversation. Les
+    // réponses en mémoire et les messages du SDK peuvent changer séparément.
+    const check = () => {
       let stored = pendingHandoff(botId);
       if (!stored) {
-        const state = await readControl(botId, undefined, lookup.signal).catch(
-          () => null,
-        );
-        if (lookup.signal.aborted) return;
-        const request = state?.request;
         if (request?.toolCallId) {
           const candidate = {
             requestId: request.id,
@@ -77,15 +81,11 @@ export function HandoffResumeNotice({
           ? stored
           : null,
       );
-      timer = setTimeout(() => void check(), 1000);
     };
-    void check();
-    return () => {
-      lookup.abort();
-      clearTimeout(timer);
-      controller.current?.abort("detached");
-    };
-  }, [botId, agent, ready]);
+    check();
+    const timer = setInterval(check, 1000);
+    return () => clearInterval(timer);
+  }, [botId, agent, ready, request]);
 
   const resume = async () => {
     if (!pending || busy) return;
@@ -106,7 +106,8 @@ export function HandoffResumeNotice({
       controller.current = null;
     }
   };
-  if (!pending && !busy && !problem) return null;
+  // Une ancienne demande mémorisée ne suffit pas après un refus du poste.
+  if (!busy && (unavailable || !ready || (!pending && !problem))) return null;
   return (
     <div
       className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-warning-surface p-3 text-sm"

@@ -96,7 +96,9 @@ export function useCarryOn({
   // Only re-renders this card once it has sent, so `carried` is read again.
   const [, rerender] = useState(0);
   useEffect(() => {
-    if (ready === false) sawBlocked.current = true;
+    // Une vérification en échec interrompt le suivi. Si la suivante
+    // trouve l'accès prêt, laisser la personne choisir de continuer.
+    if (ready !== true) sawBlocked.current = ready === false;
   }, [ready]);
 
   const toolCallId = place?.toolCallId;

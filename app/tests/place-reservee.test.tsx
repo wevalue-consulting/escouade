@@ -157,7 +157,8 @@ test("the Bots screen draws its lists only once Needs you knows what it holds, a
       return Response.json({ suggestions: [] });
     if (url === "/api/tasks") return Response.json({ tasks: [] });
     if (url.startsWith("/api/channels"))
-      return Response.json({ channels: [], nextCursor: null });
+      // `colleagues` : la liste de la barre, que lit l'écran Collègues IA (#1055).
+      return Response.json({ channels: [], nextCursor: null, colleagues: [] });
     return Response.json({
       agents: url.includes("hidden=true") ? [] : [bot({ id: "mine" })],
     });
@@ -197,7 +198,8 @@ test("once drawn, the Bots screen stays when a read that failed is tried again",
       return Response.json({ suggestions: [] });
     if (url === "/api/tasks") return Response.json({ tasks: [] });
     if (url.startsWith("/api/channels"))
-      return Response.json({ channels: [], nextCursor: null });
+      // `colleagues` : la liste de la barre, que lit l'écran Collègues IA (#1055).
+      return Response.json({ channels: [], nextCursor: null, colleagues: [] });
     if (url.includes("/api/bots/attention"))
       return Response.json({ bots: [], lastPingId: null });
     return Response.json({
@@ -253,7 +255,8 @@ test("a Bot's page waits for its state before drawing anything under its title",
     const url = String(input);
     if (url.endsWith("/lifecycle")) return lifecycle.promise;
     if (url.startsWith("/api/channels"))
-      return Response.json({ channels: [], nextCursor: null });
+      // `colleagues` : la liste de la barre, que lit l'écran Collègues IA (#1055).
+      return Response.json({ channels: [], nextCursor: null, colleagues: [] });
     return Response.json({}, { status: 404 });
   }) as unknown as typeof fetch;
   seedAllButLifecycle("subventions");
@@ -377,7 +380,8 @@ test("the Bot's page draws nothing under its title until its shape is known, the
     if (url === "/api/agents/subventions")
       return Response.json({ agent: subventions });
     if (url.startsWith("/api/channels"))
-      return Response.json({ channels: [], nextCursor: null });
+      // `colleagues` : la liste de la barre, que lit l'écran Collègues IA (#1055).
+      return Response.json({ channels: [], nextCursor: null, colleagues: [] });
     return Response.json({}, { status: 404 });
   }) as unknown as typeof fetch;
   seedAllButLifecycle("subventions");

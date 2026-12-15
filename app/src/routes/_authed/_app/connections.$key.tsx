@@ -22,6 +22,11 @@ import {
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
+import {
+  SuiteFirstConnection,
+  suiteFirstVisit,
+  suiteOrigin,
+} from "@/components/plugins/suite-first-connection";
 import { GrantList } from "@/components/plugins/grant-list";
 import { RoutinesConnectionPage } from "@/components/routines/routines-connection-page";
 import { Button } from "@/components/ui/button";
@@ -40,6 +45,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { takeConversationTab } from "@/lib/connections/conversation-tab";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { intlLocale, t } from "@/lib/i18n";
@@ -182,6 +188,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
   });
   const { action } = Route.useSearch();
   const paths = useManagePaths();
+  const [conversationApp, setConversationApp] = useState<string | null>(null);
+  useEffect(() => {
+    if (takeConversationTab() === key) setConversationApp(key);
+  }, [key]);
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
@@ -664,6 +674,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     );
   }
 
+  // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
+  const firstSuiteVisit = enabled && !connection ? suiteFirstVisit(key) : null;
   return (
     <PageShell
       backButton={back}
@@ -683,32 +695,56 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
         </p>
       ) : null}
 
+      {conversationApp === key &&
+      enabled &&
+      connection &&
+      !connection.revoked ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-muted p-4">
+          <p className="text-sm" role="status">
+            {t(
+              "Retrouvez votre demande dans l'onglet de la conversation.",
+              "Switch back to the conversation tab to find your request.",
+            )}
+          </p>
+          <Button onClick={() => window.close()} size="sm" type="button">
+            {t("Fermer cet onglet", "Close this tab")}
+          </Button>
+        </div>
+      ) : null}
+
       {/* One decision, so no heading: it would only repeat the row's own title. */}
       <PageSection>
         <PageRows className="mt-0">
           <Item size="sm">
-            <ItemContent>
+            <ItemContent className={firstSuiteVisit ? "basis-60" : undefined}>
               {/* Not "Connect your account": the row is also the connected state, and a title has to
                   read for both. */}
               <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
-              <ItemDescription>
-                {!enabled
-                  ? t(
-                      "Pas encore disponible. L'administrateur doit d'abord l'activer.",
-                      "Not available yet. An admin has to turn this on first.",
-                    )
-                  : connection
+              {firstSuiteVisit ? (
+                <SuiteFirstConnection
+                  app={firstSuiteVisit}
+                  origin={suiteOrigin(firstSuiteVisit, entry)}
+                />
+              ) : (
+                <ItemDescription>
+                  {!enabled
                     ? t(
-                        "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
-                        "Bots you allow use this as you, and see only what you can see.",
+                        "Pas encore disponible. L'administrateur doit d'abord l'activer.",
+                        "Not available yet. An admin has to turn this on first.",
                       )
-                    : t(
-                        `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
-                        `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
-                      )}
-              </ItemDescription>
+                    : connection
+                      ? t(
+                          "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+                          "Bots you allow use this as you, and see only what you can see.",
+                        )
+                      : t(
+                          `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
+                          `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
+                        )}
+                </ItemDescription>
+              )}
             </ItemContent>
-            <ItemActions>
+            <ItemActions className={firstSuiteVisit ? "ml-auto" : undefined}>
               {connection ? (
                 /*
                  * A state and a menu, not a switch. Connected is a fact about a grant that lives at

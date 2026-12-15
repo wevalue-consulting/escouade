@@ -1,0 +1,29 @@
+[admin]
+user: admin
+collection: .*
+permissions: RrWw
+
+[racine]
+user: .+
+collection:
+permissions: R
+
+[service-lecture-seule]
+user: alice
+collection: alice/service(/.*)?
+permissions: r
+
+[collegue-disponibilites]
+user: alice
+collection: alice/collegue(/.*)?
+permissions: f
+
+[principal]
+user: .+
+collection: {user}
+permissions: RW
+
+[agendas]
+user: .+
+collection: {user}/[^/]+
+permissions: rw

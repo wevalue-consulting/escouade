@@ -267,6 +267,21 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(result.rejected).toEqual([]);
   });
 
+  test("accepte une présentation PowerPoint ou OpenDocument, typée ou non (#1407)", () => {
+    const decks = [
+      file(
+        "plan.pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+      file("seance.odp", "application/vnd.oasis.opendocument.presentation"),
+      file("plan.pptx", ""),
+      file("seance.odp", "application/zip"),
+    ];
+    const result = screenPickedFiles(decks, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(decks);
+    expect(result.rejected).toEqual([]);
+  });
+
   test("accepte un document que le poste n'a pas typé : aucun type, octet-stream ou archive ZIP", () => {
     // Revue de la PR 595 : le serveur exige la signature ZIP, puis lit le document.
     const untyped = [
@@ -310,6 +325,9 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
       file("ancien.doc", "application/msword"),
       file("budget.xls", "application/vnd.ms-excel"),
       file("ancien.doc", ""),
+      // Escouade (#1407) : l'ancien PowerPoint, par son type ou par son nom.
+      file("plan.ppt", "application/vnd.ms-powerpoint"),
+      file("plan.ppt", ""),
     ]) {
       const result = screenPickedFiles([legacy], { alreadyStaged: 0 });
       expect(result.accepted).toEqual([]);
@@ -328,9 +346,14 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
       ".odt",
       ".xlsx",
       ".ods",
+      ".pptx",
+      ".odp",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.oasis.opendocument.presentation",
     ])
       expect(accepted).toContain(entry);
     expect(accepted).not.toContain(".doc");
+    expect(accepted).not.toContain(".ppt");
   });
 });
 
@@ -378,5 +401,46 @@ describe("screenPickedFiles et un .csv typé classeur Excel ancien (#742)", () =
       expect(refused.reason).toMatch(
         /ancien format de Word ou d'Excel|old Word or Excel format/,
       );
+  });
+});
+
+describe("transcriptions de réunion (#1048)", () => {
+  test("le sélecteur propose les deux formats, même sur un poste sans type associé", () => {
+    const accept = FILE_PICKER_ACCEPT.split(",");
+    for (const entry of ["text/vtt", "application/x-subrip", ".vtt", ".srt"])
+      expect(accept).toContain(entry);
+  });
+
+  test("la limite d'un texte s'applique dès la sélection, même sans type", () => {
+    for (const [name, type] of [
+      ["comité.vtt", "text/vtt;charset=utf-8"],
+      ["comité.srt", "application/x-subrip"],
+      ["comité.srt", "text/plain;charset=utf-8"],
+      ["comité.srt", "text/srt"],
+      ["comité.srt", "text/x-srt"],
+      ["comité.VTT", ""],
+      ["comité.SRT", "application/octet-stream"],
+    ]) {
+      const ok = file(name, type, MAX_FILE_BYTES);
+      const big = file(name, type, MAX_FILE_BYTES + 1);
+      const result = screenPickedFiles([big, ok], {
+        alreadyStaged: MAX_ATTACHMENTS_PER_MESSAGE - 1,
+      });
+      expect(result.accepted).toEqual([ok]);
+      expect(result.rejected).toHaveLength(1);
+      expect(result.rejected[0].reason).toContain("1MB");
+    }
+  });
+
+  test("un nom de transcription ne fait pas accepter un autre format", () => {
+    const files = [
+      file("comité.vtt", "image/svg+xml"),
+      file("comité.srt", "text/html"),
+      file("comité.srt", "application/zip"),
+      file("comité.exe", "text/srt"),
+    ];
+    const result = screenPickedFiles(files, { alreadyStaged: 0 });
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected).toHaveLength(files.length);
   });
 });

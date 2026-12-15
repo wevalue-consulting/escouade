@@ -4,6 +4,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLayoutEffect, useRef, useState } from "react";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   createGroupMutationOptions,
@@ -17,7 +19,11 @@ import {
   deleteChannelMutationOptions,
   discardFailedStartMutationOptions,
 } from "./mutations";
-import { pendingStartPath, settlePendingStart } from "./pending-start";
+import {
+  pendingStartPath,
+  readPendingStart,
+  settlePendingStart,
+} from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
 
@@ -60,12 +66,13 @@ export async function startWithChosen(input: {
 export async function startGroupWith(input: {
   agentIds: string[];
   text: string;
-  create: (agentIds: string[]) => Promise<{ id: string }>;
+  create: (agentIds: string[]) => Promise<{ id: string } | null>;
   send: (channelId: string, text: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const group = await input.create(input.agentIds);
+  if (!group) return;
   try {
     await input.send(group.id, input.text);
   } catch (error) {
@@ -88,7 +95,7 @@ export async function startGroupWith(input: {
 export async function startWithModel<Created extends { id: string }>(input: {
   /** Null, or both halves null, when everything is the default and nothing needs saving. */
   pick: ConversationModel | null;
-  create: () => Promise<Created>;
+  create: () => Promise<Created | null>;
   save: (channelId: string, pick: ConversationModel) => Promise<unknown>;
   /**
    * Given what `create` returned, so the discard undoes all the creation did. Escouade (#781) : a
@@ -98,6 +105,7 @@ export async function startWithModel<Created extends { id: string }>(input: {
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const channel = await input.create();
+  if (!channel) return;
   const { pick } = input;
   if (pick && (pick.model !== null || pick.effort !== null)) {
     try {
@@ -124,14 +132,39 @@ export async function startWithModel<Created extends { id: string }>(input: {
  */
 export function useStartChannel() {
   const queryClient = useQueryClient();
+  // #1098 : la création peut se terminer après la déconnexion, même sans passage
+  // par /start. Le premier message et le choix du modèle appartiennent à cette session.
+  const [session] = useState(outboxSession);
+  const signedOut = () => session !== outboxSession();
   const navigate = useNavigate();
   const router = useRouter();
+  // Seule la page qui a lancé la création peut lui passer la suite en cours de saisie.
+  // Précédent peut rouvrir l'entrée avec le même identifiant dans une autre
+  // instance du formulaire. Une ancienne création n'en prend jamais la suite.
+  const composition = router.state.location.state.newConversation;
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const leftPage = () =>
+    composition !== undefined &&
+    (!active.current ||
+      router.state.location.state.newConversation !== composition);
   const createChannel = useMutation(createChannelMutationOptions(queryClient));
   const createGroup = useMutation(createGroupMutationOptions(queryClient));
   const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
   const discardFailedStart = useMutation(
     discardFailedStartMutationOptions(queryClient),
   );
+
+  // #1101 : une création écartée à la reprise de la file ne doit pas
+  // restituer le premier message au champ d'une autre session.
+  const reportFailure = (error: unknown) => {
+    if (!signedOut()) throw error;
+  };
 
   const start = (
     agentId: string,
@@ -144,21 +177,32 @@ export function useStartChannel() {
     startWithModel({
       pick: pick ?? null,
       create: async () => {
+        if (signedOut()) return null;
         const { channel, replacedSubject } = await createChannel.mutateAsync([
           agentId,
         ]);
+        if (signedOut()) return null;
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return { id: channel.id, replacedSubject };
       },
-      save: saveConversationModel,
+      save: async (id, model) => {
+        if (!signedOut()) await saveConversationModel(id, model);
+      },
       discard: async ({ id, replacedSubject }) => {
+        if (signedOut()) return;
         await discardFailedStart.mutateAsync({
           channelId: id,
           replacedSubject,
         });
       },
       open: async (channelId) => {
+        if (
+          signedOut() ||
+          (pendingId !== undefined && !readPendingStart(pendingId))
+        )
+          return;
         stashFirstMessage(channelId, text);
+        if (leftPage()) return;
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.
           settlePendingStart(pendingId, channelId);
@@ -167,11 +211,12 @@ export function useStartChannel() {
         }
         await navigate({
           params: { channelId },
+          ...(composition ? { state: { createdFrom: composition } } : {}),
           replace: true,
           to: "/channel/$channelId",
         });
       },
-    });
+    }).catch(reportFailure);
 
   const startGroup = (
     agentIds: string[],
@@ -184,30 +229,38 @@ export function useStartChannel() {
       agentIds,
       text,
       create: async (ids) => {
+        if (signedOut()) return null;
         const channel = await createGroup.mutateAsync({
           agentIds: ids,
           service,
         });
+        if (signedOut()) return null;
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
       // The group's id only exists once it is made, so the send's factory is bound here, per
       // group, and run through an observer rather than a hook created ahead of time.
-      send: (channelId, message) =>
-        new MutationObserver(
+      send: async (channelId, message) => {
+        if (signedOut()) return;
+        await new MutationObserver(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
-        ).mutate({ id: newId(), text: message, agentId }),
+        ).mutate({ id: newId(), text: message, agentId });
+      },
       discard: async (channelId) => {
+        if (signedOut()) return;
         await deleteChannel.mutateAsync(channelId);
       },
-      open: (channelId) =>
-        navigate({
+      open: async (channelId) => {
+        if (signedOut() || leftPage()) return;
+        await navigate({
           params: { channelId },
+          ...(composition ? { state: { createdFrom: composition } } : {}),
           replace: true,
           to: "/group/$channelId",
-        }),
-    });
+        });
+      },
+    }).catch(reportFailure);
 
   return {
     pending: createChannel.isPending || createGroup.isPending,
@@ -224,7 +277,9 @@ export function useStartChannel() {
       startWithChosen({
         agentId,
         text,
-        record: routeMessage,
+        record: async (message, id) => {
+          if (!signedOut()) await routeMessage(message, id);
+        },
         start: (id, message) => start(id, message, pick, pendingId),
       }),
   };

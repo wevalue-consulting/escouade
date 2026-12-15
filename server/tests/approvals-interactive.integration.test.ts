@@ -8,7 +8,6 @@ import {
   createApprovalService,
   DECLINED_BY_PERSON,
   WITHDRAWN_APPROVALS_OFF,
-  WITHDRAWN_RULE_ALLOWS,
 } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -79,8 +78,18 @@ const run = (snapshot: ApprovalContinuation, actorId: string, bot = botId) => {
     signal: new AbortController().signal,
   });
 };
-const service = createApprovalService(store, undefined, (actorId, bot, snap) =>
-  run(snap, actorId, bot),
+const service = createApprovalService(
+  store,
+  undefined,
+  (actorId, bot, snap) => run(snap, actorId, bot),
+  {
+    review: async () =>
+      JSON.stringify({
+        verdict: "needs_approval",
+        preApproved: false,
+        reason: "Vérifier ce clic.",
+      }),
+  },
 );
 const execute = (action: ApprovalAction) =>
   run(
@@ -257,15 +266,43 @@ test("deny blocks the click and tells the conversation", async () => {
 });
 
 test("always allow runs this one and saves a rule, so the next click in this place does not ask", async () => {
-  clicks.length = 0;
-  const pending = await call(owner, `/computer/${botId}`, snapshot());
-  const { approvalId } = (await pending.json()) as { approvalId: string };
-  await call(owner, `/${approvalId}/decision`, { decision: "allow_always" });
-  await resume(approvalId);
-  expect(clicks).toHaveLength(1);
-  const next = await call(owner, `/computer/${botId}`, snapshot());
-  expect(next.status).toBe(200);
+  await service.setPreferences(owner, { enabled: false, autoReview: true });
+  try {
+    clicks.length = 0;
+    const pending = await call(owner, `/computer/${botId}`, snapshot());
+    const { approvalId } = (await pending.json()) as { approvalId: string };
+    expect(
+      (
+        await call(owner, `/${approvalId}/decision`, {
+          decision: "allow_always",
+        })
+      ).status,
+    ).toBe(200);
+    await service.setPreferences(owner, { autoReview: false });
+    await resume(approvalId);
+    expect(clicks).toHaveLength(1);
+    const next = await call(owner, `/computer/${botId}`, snapshot());
+    expect(next.status).toBe(200);
+    expect(clicks).toHaveLength(2);
+  } finally {
+    await service.setPreferences(owner, { enabled: true, autoReview: false });
+  }
+  // La même règle ne suffit plus. L'accord ponctuel exécute exactement un clic.
+  const waiting = await call(owner, `/computer/${botId}`, snapshot());
+  expect(waiting.status).toBe(202);
+  const { approvalId } = (await waiting.json()) as { approvalId: string };
   expect(clicks).toHaveLength(2);
+  expect(
+    (await call(owner, `/${approvalId}/decision`, { decision: "allow_once" }))
+      .status,
+  ).toBe(200);
+  await resume(approvalId);
+  await resume(approvalId);
+  expect(clicks).toHaveLength(3);
+  expect((await call(owner, `/computer/${botId}`, snapshot())).status).toBe(
+    202,
+  );
+  expect(clicks).toHaveLength(3);
 });
 
 test("a click whose identity is not an unanswered call in the conversation is refused", async () => {
@@ -368,7 +405,7 @@ test("switching approvals off withdraws what was only waiting on it, resumes the
   }
 });
 
-test("a new allow rule withdraws the requests it now covers", async () => {
+test("a new allow rule leaves the vigilant request pending (#810)", async () => {
   clicks.length = 0;
   const bot = `${prefix}-bot-${randomUUID()}`;
   const threadId = `${prefix}-rule-${randomUUID()}`;
@@ -389,10 +426,10 @@ test("a new allow rule withdraws the requests it now covers", async () => {
     scope: "*",
     behaviour: "allow",
   });
-  expect(await pendingFor(threadId)).toEqual([]);
-  expect(await resume(approvalId)).toEqual([
-    { content: WITHDRAWN_RULE_ALLOWS, error: WITHDRAWN_RULE_ALLOWS },
+  expect((await pendingFor(threadId)).map((row) => row.id)).toEqual([
+    approvalId,
   ]);
+  await expect(resume(approvalId)).rejects.toThrow("still waiting");
   expect(clicks).toEqual([]);
 });
 

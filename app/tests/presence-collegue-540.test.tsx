@@ -613,6 +613,40 @@ const enTeteDeGroupe = (view: ReturnType<typeof render>, agentId: string) =>
   ) as HTMLElement;
 
 describe("en groupe, chaque réponse dit qui répond", () => {
+  test("#1286, le groupe n'affiche pas l'expéditeur de la validation privée", async () => {
+    groupe = [
+      ligne("m-1", null, "Préparez le courriel."),
+      ligne("m-1:redaction", REDACTION.id, "", "waiting"),
+    ];
+    boite.requests = [
+      {
+        id: "courriel",
+        status: "pending",
+        action: {
+          botId: REDACTION.id,
+          threadId: "fil-redaction-groupe-540",
+          toolRef: "messagerie/send_mail",
+          scope: "messagerie",
+          effect: "write",
+          mailSender: "service@atlas.test",
+          args: { to: ["paul@atlas.test"] },
+        },
+      },
+    ];
+    const queryClient = client();
+    const view = dessiner(queryClient, () => <GroupChat channelId={GROUPE} />);
+    await view.findByText("Préparez le courriel.");
+    await waitFor(() =>
+      expect(tete(enTeteDeGroupe(view, REDACTION.id)).etat).toBe("waiting"),
+    );
+    expect(
+      queryClient.getQueryData(approvalInboxOptions().queryKey),
+    ).toMatchObject({
+      requests: boite.requests,
+    });
+    expect(view.container.innerHTML).not.toContain("service@atlas.test");
+  });
+
   test("la tête et le nom au-dessus de chaque réponse, et la tête suit sa ligne", async () => {
     groupe = [
       ligne("m-1", null, "Préparez le conseil de jeudi."),

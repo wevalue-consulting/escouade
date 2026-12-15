@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { pipeline, type Readable } from "node:stream";
+import { domainToUnicode } from "node:url";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
-import { ImapFlow } from "imapflow";
+import {
+  ImapFlow,
+  type MessageEnvelopeObject,
+  type SearchObject,
+} from "imapflow";
 import {
   type AddressObject,
   type AttachmentCommon,
@@ -17,7 +22,13 @@ import {
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
 import MailComposer from "nodemailer/lib/mail-composer";
-import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import {
+  notSentMail,
+  smtpReceipt,
+  uncertainMail,
+  withMail,
+} from "../approvals/mail";
+import { APPROVAL_PREVIEW_CHARS, hidesSecret } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
@@ -30,6 +41,7 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
+import { messagerieAnnulee } from "./arret-des-appels";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
 import {
@@ -98,7 +110,8 @@ import { PluginRefusedError } from "./plugin-store/model";
  * contenu de la pièce qu'il lit, jamais celui des autres pièces du message (#350).
  *
  * LES CONNEXIONS (#317). Les autres outils IMAP (`list_folders`, `search_mail`, `move_mail`,
- * `create_draft`) ouvrent deux connexions à la fois au plus par personne, à part de la file des
+ * `create_draft`, et la copie d'un envoi accepté dans les envoyés, #1402) ouvrent deux connexions à
+ * la fois au plus par personne, à part de la file des
  * lectures. L'attente d'une place est bornée (60 secondes), et un appel annulé (Stop) sort de la file
  * tout de suite. Une lecture de message déjà commencée s'arrête aussi : sa connexion est fermée. Une
  * écriture déjà commencée va à son terme : arrêtée en route, on ne saurait plus si elle a eu lieu.
@@ -169,13 +182,34 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_mail",
     description:
-      "Search one folder of the person's mailbox (subject, sender and text) on the organisation's mail server. Returns the newest matching messages with their uid, date, sender and subject. Reads only: nothing is marked as read.",
+      "Search one mailbox folder, combining all supplied filters. Give at least one of query, sender, to, cc, since or before. Dates use the calendar day in the Date header, ignoring time and zone. Returns uid, UTC timestamp, sender and subject, highest uid first. Use folder and uid together in read_mail. Search again after a move or folder reset. Addresses in headers are not proof of identity. Narrow a partial search. Reads only, without marking messages as read.",
     inputSchema: {
       type: "object",
       properties: {
         query: {
           type: "string",
-          description: "Words to look for: a name, a subject, a phrase.",
+          description: "Text in the subject, sender or body.",
+        },
+        sender: {
+          type: "string",
+          description:
+            "Sole From address, e.g. name@example.org. Use bare addresses, preserving case before @.",
+        },
+        to: {
+          type: "string",
+          description: "One bare email address in To.",
+        },
+        cc: {
+          type: "string",
+          description: "One bare email address in Cc.",
+        },
+        since: {
+          type: "string",
+          description: "First day sent, inclusive (YYYY-MM-DD).",
+        },
+        before: {
+          type: "string",
+          description: "First day excluded (YYYY-MM-DD), later than since.",
         },
         folder: {
           type: "string",
@@ -184,7 +218,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
         limit: { type: "integer", description: LIMITE_HELP },
       },
-      required: ["query"],
+      additionalProperties: false,
     },
   },
   {
@@ -324,6 +358,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 ]);
 
 type Connection = {
+  mailSender?: string;
   url: string;
   token?: string;
   actorId?: string;
@@ -701,7 +736,13 @@ async function avecBoite<T>(
   arret?.addEventListener("abort", fermer, { once: true });
   try {
     arret?.throwIfAborted();
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (error) {
+      // #1404. La connexion ou l'authentification n'a pas abouti : `travail` n'a pas commencé, rien
+      // n'est lu ni écrit. Un échec plus tard peut, lui, suivre une écriture.
+      throw marqueeAvantTravail(error);
+    }
     try {
       return await travail(client);
     } finally {
@@ -1008,15 +1049,121 @@ function adressesLues(
     .join(", ");
 }
 
-function ligneEnveloppe(message: {
-  uid: number;
-  envelope?: {
-    date?: Date | string;
-    subject?: string;
-    from?: { address?: string; name?: string }[];
-  };
-}): string {
-  const de = message.envelope?.from?.[0];
+const CHAMPS_IMAP = { sender: "from", to: "to", cc: "cc" } as const;
+
+function jourDe(valeur: unknown, nom: string): string {
+  if (
+    typeof valeur !== "string" ||
+    !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(valeur) ||
+    !Number.isFinite(Date.parse(valeur)) ||
+    new Date(valeur).toISOString().slice(0, 10) !== valeur
+  )
+    return refuser(`${nom} doit être une date valide au format AAAA-MM-JJ.`);
+  return valeur;
+}
+
+function criteresDe(args: Record<string, unknown>): SearchObject {
+  // Un filtre inconnu ou illisible ne doit jamais élargir la recherche.
+  const permis = [
+    "query",
+    "folder",
+    "limit",
+    ...Object.keys(CHAMPS_IMAP),
+    "since",
+    "before",
+  ];
+  if (Object.keys(args).some((cle) => !permis.includes(cle)))
+    return refuser(`search_mail accepte seulement ${permis.join(", ")}.`);
+  const criteres: SearchObject = {};
+  if (args.query !== undefined) {
+    const query = texteDe(args, "query", MAX_REQUETE, true);
+    criteres.or = [{ subject: query }, { from: query }, { body: query }];
+  }
+  for (const [champ, cle] of Object.entries(CHAMPS_IMAP)) {
+    const valeur = args[champ];
+    if (valeur === undefined) continue;
+    const adresse =
+      typeof valeur === "string" && estAdresseNue(valeur)
+        ? adresseComparable(valeur)
+        : null;
+    if (!adresse)
+      return refuser(
+        `${champ} attend une adresse nue, comme agent@ministere.example.`,
+      );
+    criteres[cle] = adresse;
+  }
+  if (args.since !== undefined)
+    criteres.sentSince = jourDe(args.since, "since");
+  if (args.before !== undefined)
+    criteres.sentBefore = jourDe(args.before, "before");
+  if (
+    criteres.sentSince &&
+    criteres.sentBefore &&
+    criteres.sentSince >= criteres.sentBefore
+  )
+    return refuser("before doit être après since (jour exclu).");
+  if (!Object.keys(criteres).length)
+    return refuser(
+      "search_mail attend au moins un critère parmi query, sender, to, cc, since et before.",
+    );
+  return criteres;
+}
+
+/** Le domaine ignore la casse. On ne rabat ni la partie locale ni les alias. */
+function adresseComparable(brute: string | undefined): string | null {
+  if (!brute || brute !== brute.trim()) return null;
+  const adresse = adresseLue(brute);
+  if (!adresse) return null;
+  const debut = adresse.indexOf("@") + 1;
+  return adresse.slice(0, debut) + adresse.slice(debut).toLowerCase();
+}
+
+/**
+ * SEARCH compare le texte avant que l'on puisse vérifier l'enveloppe. Un domaine peut y être
+ * écrit en punycode ou en UTF-8. Les trois champs peuvent même mêler les deux écritures.
+ * Une seule recherche, au plus huit combinaisons, avec les mêmes critères de texte et de date.
+ */
+function criteresImap(criteres: SearchObject): SearchObject {
+  let variantes = [criteres];
+  for (const cle of Object.values(CHAMPS_IMAP)) {
+    const adresse = criteres[cle];
+    if (!adresse) continue;
+    const debut = adresse.indexOf("@") + 1;
+    const domaine = adresse.slice(debut);
+    if (!domaine.includes("xn--")) continue;
+    const unicode = domainToUnicode(domaine);
+    if (!unicode || unicode === domaine) continue;
+    const autre = adresse.slice(0, debut) + unicode;
+    variantes = variantes.flatMap((variante) => [
+      variante,
+      { ...variante, [cle]: autre },
+    ]);
+  }
+  return variantes.length === 1 ? criteres : { or: variantes };
+}
+
+/**
+ * IMAP cherche une sous-chaîne, y compris dans le nom affiché. Seule compte ici l'adresse
+ * complète du champ demandé. On écarte les expéditeurs multiples quand on filtre par expéditeur.
+ */
+function participantsConformes(
+  enveloppe: MessageEnvelopeObject,
+  criteres: SearchObject,
+): boolean {
+  if (criteres.from && enveloppe.from?.length !== 1) return false;
+  return Object.values(CHAMPS_IMAP).every((cle) => {
+    const demandee = criteres[cle];
+    return (
+      !demandee ||
+      enveloppe[cle]?.some(
+        ({ address }) => adresseComparable(address) === demandee,
+      )
+    );
+  });
+}
+
+function ligneEnveloppe(uid: number, enveloppe: MessageEnvelopeObject): string {
+  const de = enveloppe.from?.[0];
   const nom = surUneLigne(de?.name ?? "").trim();
   // L'adresse de l'enveloppe, qu'imapflow recolle sans la vérifier (#358) : `<adresse>` ou illisible.
   const adresse = adresseMontree(de?.address);
@@ -1027,30 +1174,36 @@ function ligneEnveloppe(message: {
       ? `${citationMarkdown(nom)} ${adresse}`
       : adresse
     : "(unknown sender)";
-  const date = message.envelope?.date ? new Date(message.envelope.date) : null;
+  const date = enveloppe.date ? new Date(enveloppe.date) : null;
   const quand =
     date && !Number.isNaN(date.getTime()) ? date.toISOString() : "(no date)";
-  const sujet = surUneLigne(message.envelope?.subject ?? "").trim();
-  return `- uid ${message.uid} — ${quand} — from ${qui} — ${sujet ? markdownText(sujet) : "(no subject)"}`;
+  const sujet = surUneLigne(enveloppe.subject ?? "").trim();
+  return `- uid ${uid} — ${quand} — from ${qui} — ${sujet ? markdownText(sujet) : "(no subject)"}`;
 }
 
 async function enveloppes(
   client: ImapFlow,
   uids: readonly number[],
-): Promise<string[]> {
-  if (uids.length === 0) return [];
+  criteres: SearchObject,
+) {
   const lues = new Map<number, string>();
-  for await (const message of client.fetch(
-    uids.join(","),
-    { uid: true, envelope: true },
-    { uid: true },
-  )) {
-    lues.set(message.uid, ligneEnveloppe(message));
+  const manquantes = new Set(uids);
+  if (uids.length) {
+    for await (const message of client.fetch(
+      uids.join(","),
+      { uid: true, envelope: true },
+      { uid: true },
+    )) {
+      if (!message.envelope || !manquantes.delete(message.uid)) continue;
+      if (participantsConformes(message.envelope, criteres))
+        lues.set(message.uid, ligneEnveloppe(message.uid, message.envelope));
+    }
   }
-  return uids.flatMap((uid) => {
+  const lignes = uids.flatMap((uid) => {
     const ligne = lues.get(uid);
-    return ligne ? [ligne] : [];
+    return ligne ? [{ uid, ligne }] : [];
   });
+  return { lignes, incomplet: manquantes.size > 0 };
 }
 
 async function listFolders(
@@ -1070,38 +1223,50 @@ async function searchMail(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  const query = texteDe(args, "query", MAX_REQUETE, true);
+  const criteres = criteresDe(args);
   const dossier = dossierDe(args);
   const limite = entierDe(args, "limit", MAX_RECHERCHE, RECHERCHE_DEFAUT);
-  const { uids, lignes } = await avecBoite(
+  const { lignes, partiel } = await avecBoite(
     configuration.imap,
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      const trouves =
-        (await client.search(
-          { or: [{ subject: query }, { from: query }, { body: query }] },
-          { uid: true },
-        )) || [];
-      const choisis = [...trouves].sort((a, b) => b - a).slice(0, limite);
-      return { uids: choisis, lignes: await enveloppes(client, choisis) };
+      const trouves = await client.search(criteresImap(criteres), {
+        uid: true,
+        strict: true,
+      });
+      if (!trouves)
+        return echouer("Le serveur de messagerie a refusé la recherche.");
+      // Vérifier les adresses avant d'appliquer la limite demandée, sans lire plus de
+      // MAX_RECHERCHE enveloppes même si le serveur renvoie des milliers de candidats.
+      const maximum =
+        criteres.from || criteres.to || criteres.cc ? MAX_RECHERCHE : limite;
+      const candidats = trouves.sort((a, b) => b - a).slice(0, maximum);
+      const { lignes, incomplet } = await enveloppes(
+        client,
+        candidats,
+        criteres,
+      );
+      return {
+        lignes: lignes.slice(0, limite),
+        partiel:
+          incomplet || trouves.length > maximum || lignes.length > limite,
+      };
     },
   );
   const identifiers = {
     folder: dossier,
-    uids: capped(uids.map(String)),
+    uids: capped(lignes.map(({ uid }) => String(uid))),
   };
-  if (lignes.length === 0)
-    return {
-      ...asResult(`No message in ${dossier} matches the search.`),
-      identifiers,
-    };
-  return {
-    ...asResult(
-      `Messages in ${dossier} matching the search, newest first:\n${lignes.join("\n")}`,
-    ),
-    identifiers,
-  };
+  const entete = partiel
+    ? `Partial search in ${dossier}. Some messages were not checked or shown. Narrow the date range or other filters.`
+    : lignes.length
+      ? `Messages in ${dossier} matching the search, newest first:`
+      : `No message in ${dossier} matches the search.`;
+  const resultat = asResult(
+    [entete, ...lignes.map(({ ligne }) => ligne)].join("\n"),
+  );
+  return { ...resultat, truncated: partiel || resultat.truncated, identifiers };
 }
 
 /**
@@ -1747,14 +1912,48 @@ export function dossierBrouillons(
   liste: readonly Dossier[],
   prefixe = "",
 ): string | null {
-  const marque = liste.find((dossier) => porteAttribut(dossier, "\\Drafts"));
+  return dossierDeRole(liste, prefixe, "\\Drafts", NOMS_BROUILLONS);
+}
+
+/**
+ * Les noms que le repli de {@link dossierEnvoyes} admet, tels quels : ceux que posent Dovecot,
+ * OX App Suite, Exchange, Thunderbird et leurs traductions françaises.
+ */
+const NOMS_ENVOYES: ReadonlySet<string> = new Set([
+  "Sent",
+  "Sent Items",
+  "Sent Messages",
+  "Envoyés",
+  "Éléments envoyés",
+  "Messages envoyés",
+]);
+
+/**
+ * Le dossier où l'envoi dépose sa copie (#1402) : la règle stricte de {@link dossierBrouillons},
+ * pour `\Sent`. Celui que le serveur déclare, sinon un dossier du premier niveau de l'espace personnel
+ * nommé exactement comme l'un de {@link NOMS_ENVOYES}, jamais un dossier rangé sous un autre.
+ */
+export function dossierEnvoyes(
+  liste: readonly Dossier[],
+  prefixe = "",
+): string | null {
+  return dossierDeRole(liste, prefixe, "\\Sent", NOMS_ENVOYES);
+}
+
+function dossierDeRole(
+  liste: readonly Dossier[],
+  prefixe: string,
+  attribut: string,
+  noms: ReadonlySet<string>,
+): string | null {
+  const marque = liste.find((dossier) => porteAttribut(dossier, attribut));
   if (marque) return marque.path;
   const nomme = liste.find((dossier) => {
     const nom =
       prefixe && dossier.path.startsWith(prefixe)
         ? dossier.path.slice(prefixe.length)
         : dossier.path;
-    return NOMS_BROUILLONS.has(nom);
+    return noms.has(nom);
   });
   return nomme ? nomme.path : null;
 }
@@ -1798,7 +1997,13 @@ async function createDraft(
         "Cette boîte n'a pas de dossier des brouillons : aucun dossier n'est déclaré \\Drafts par le serveur, et aucun dossier du premier niveau n'est nommé exactement Drafts ou Brouillons. Rien n'a été écrit.",
       );
     const ajoute = await client.append(dossier, brut, ["\\Draft", "\\Seen"]);
-    return { dossier, uid: ajoute ? ajoute.uid : undefined };
+    // #1309. Sans session authentifiée, append peut rendre false. Un
+    // enregistrement réussi, même sans UIDPLUS, rend un objet.
+    if (!ajoute)
+      return echouer(
+        "La messagerie n’a pas confirmé l’enregistrement du brouillon. Vérifiez votre boîte avant de réessayer.",
+      );
+    return { dossier, uid: ajoute.uid };
   });
   // Le nom du dossier vient du serveur, et un tiers a pu le choisir (#310).
   const dossierPose = nomDeDossier(pose.dossier);
@@ -1876,14 +2081,134 @@ async function moveMail(
   };
 }
 
+/**
+ * Ce que devient la copie d'un envoi accepté dans le dossier des messages envoyés de la personne
+ * (#1402), pour le modèle et le registre (`sentCopy`) :
+ * - `saved` : déposée, marquée lue ;
+ * - `present` : le dossier porte déjà ce Message-ID (une messagerie qui garde elle-même la copie) ;
+ * - `off` : l'exploitant a coupé la copie (`MESSAGERIE_COPIE_ENVOYES=non`) ;
+ * - `no_folder` : la boîte n'a pas de dossier des envoyés reconnu ({@link dossierEnvoyes}) ;
+ * - `failed` : la copie n'a pas pu être déposée, ou pas confirmée.
+ */
+type CopieEnvoyee =
+  | { etat: "saved"; dossier: string; uid?: number }
+  | { etat: "present"; dossier: string }
+  | { etat: "off" | "no_folder" | "failed" };
+
+/**
+ * Dépose dans le dossier des messages envoyés de la personne les octets exacts qu'un envoi accepté a
+ * remis au serveur SMTP (#1402), comme le fait un logiciel de messagerie : OX App Suite, Dovecot,
+ * BlueMind, Zimbra et Exchange sur site ne gardent pas eux-mêmes ce qu'on leur soumet en SMTP. Sans
+ * cette copie, la personne ne retrouvait pas dans sa messagerie le compte rendu envoyé depuis
+ * Escouade, ni le collègue IA par `search_mail`.
+ *
+ * Après l'acceptation seulement : un envoi refusé, incertain ou non parti n'a pas de copie, qui
+ * ferait croire à un envoi. Rien n'y est relancé : un échec ici ne change pas l'issue de l'envoi, il
+ * se dit. Pas de doublon : un dossier qui porte déjà ce Message-ID n'en reçoit pas un second. La
+ * connexion passe sous la borne des autres outils IMAP (#317), sans signal d'arrêt : l'envoi est fait.
+ */
+async function deposerCopie(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  personne: string,
+  brut: Buffer,
+  messageId: string,
+): Promise<CopieEnvoyee> {
+  if (!configuration.copieEnvoyes) return { etat: "off" };
+  try {
+    const faite = await connexions(personne, () =>
+      avecBoite(
+        configuration.imap,
+        acces,
+        async (client): Promise<CopieEnvoyee> => {
+          const liste = await dossiers(client);
+          const chemin = dossierEnvoyes(liste, client.namespace?.prefix ?? "");
+          const dossier = liste.find((connu) => connu.path === chemin);
+          // Jamais une boîte d'envoi ni la corbeille, même déclarée `\Sent` (`move_mail`).
+          if (!chemin || !dossier || destinationRefusee(dossier))
+            return { etat: "no_folder" };
+          await client.mailboxOpen(chemin, { readOnly: true });
+          // Bornée aux messages arrivés depuis la veille : la copie qu'une messagerie garde d'elle-même
+          // vient d'arriver, et un gros dossier des envoyés n'est pas parcouru en entier.
+          const deja = await client.search(
+            {
+              header: { "message-id": messageId },
+              since: new Date(Date.now() - 86_400_000),
+            },
+            { uid: true },
+          );
+          if (deja && deja.length > 0)
+            return { etat: "present", dossier: chemin };
+          const ajoute = await client.append(chemin, brut, ["\\Seen"]);
+          // #1309 : sans confirmation, `append` rend false.
+          if (!ajoute) return { etat: "failed" };
+          return {
+            etat: "saved",
+            dossier: chemin,
+            ...(ajoute.uid ? { uid: ajoute.uid } : {}),
+          };
+        },
+      ),
+    );
+    return "fait" in faite ? faite.fait : { etat: "failed" };
+  } catch {
+    return { etat: "failed" };
+  }
+}
+
+/** La phrase du modèle et les identifiants du registre pour la copie d'un envoi (#1402). */
+function copieDite(copie: CopieEnvoyee): {
+  phrase: string;
+  identifiers: Record<string, string>;
+} {
+  if (copie.etat === "saved" || copie.etat === "present") {
+    // Le nom vient du serveur, et un tiers a pu le choisir (#310).
+    const nom = `${nomDeDossier(copie.dossier)}${mentionDuNom(copie.dossier)}`;
+    return {
+      phrase:
+        copie.etat === "saved"
+          ? `A copy is saved in ${nom}${copie.uid ? ` (uid ${copie.uid})` : ""}.`
+          : `${nom} already holds this message, so no second copy was saved.`,
+      identifiers: {
+        sentCopy: copie.etat,
+        sentFolder: nomDeDossier(copie.dossier),
+        ...(copie.etat === "saved" && copie.uid
+          ? { sentUid: String(copie.uid) }
+          : {}),
+      },
+    };
+  }
+  const phrases = {
+    off: "No copy was saved in the Sent folder: on this deployment the mail server keeps it.",
+    no_folder:
+      "No copy was saved: this mailbox has no Sent folder that the server declares or that is named Sent or Envoyés.",
+    failed:
+      "No copy could be saved in the Sent folder. The mail itself was accepted: do not send it again.",
+  } as const;
+  return {
+    phrase: phrases[copie.etat],
+    identifiers: { sentCopy: copie.etat },
+  };
+}
+
 async function sendMail(
   configuration: ConfigurationMessagerie,
   acces: AccesMessagerie,
   args: Record<string, unknown>,
+  personne: string,
 ): Promise<McpCallResult> {
   // De nouveau ici, avec la configuration de cet instant : ce qui a changé pendant que la carte
   // attendait est refusé maintenant.
   const envoi = envoiDe(args, configuration);
+  /*
+   * #1402. Le message est composé une fois, Message-ID compris : ces octets partent en SMTP, et les
+   * mêmes vont dans le dossier des messages envoyés. Un message brut, nodemailer ne le relit pas :
+   * l'enveloppe est celle qu'il tirait lui-même des en-têtes (`getEnvelope`, domaine en punycode).
+   */
+  const noeud = composer(acces, envoi).compile();
+  const messageId = noeud.messageId();
+  const enveloppe = noeud.getEnvelope();
+  const brut = await noeud.build();
   const smtp = configuration.smtp;
   const transport = nodemailer.createTransport({
     host: smtp.host,
@@ -1900,31 +2225,94 @@ async function sendMail(
     socketTimeout: DELAI_MS,
     tls: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
   });
-  let info: { messageId?: string; accepted?: unknown[]; rejected?: unknown[] };
+  let info: { accepted?: unknown[]; rejected?: unknown[] };
   try {
     info = await transport.sendMail({
-      from: acces.adresse,
-      to: envoi.to,
-      ...(envoi.cc.length > 0 ? { cc: envoi.cc } : {}),
-      subject: envoi.subject,
-      text: envoi.body,
+      envelope: enveloppe,
+      raw: brut,
       disableFileAccess: true,
       disableUrlAccess: true,
     });
+  } catch (error) {
+    // Lorsque tous les RCPT sont refusés, Nodemailer lève EENVELOPE avant
+    // DATA. Une coupure, même après un ou plusieurs RCPT, ne prouve rien.
+    if (
+      error &&
+      typeof error === "object" &&
+      codeDe(error) === "EENVELOPE" &&
+      "command" in error &&
+      error.command === "RCPT TO" &&
+      "rejected" in error
+    ) {
+      const mail = smtpReceipt(envoi.destinataires, [], error.rejected);
+      if (mail.outcome === "rejected") {
+        return withMail(
+          {
+            text: "Le serveur de messagerie a refusé toutes les adresses. Vérifiez-les avant toute nouvelle validation.",
+            isError: true,
+            truncated: false,
+            identifiers: { smtpOutcome: mail.outcome },
+          },
+          mail,
+        );
+      }
+    }
+    const mail =
+      estAuthentification(error) ||
+      avantToutEchange(error) ||
+      avantConnexion(error)
+        ? notSentMail()
+        : uncertainMail();
+    return withMail(
+      {
+        ...echec(error, "send_mail"),
+        // #1402. Un envoi peut-être parti garde son Message-ID au registre : l'exploitant le
+        // cherche dans le journal du serveur d'envoi, la personne dans la boîte d'un destinataire.
+        identifiers: {
+          smtpOutcome: mail.outcome,
+          ...(mail.outcome === "uncertain" ? { messageId } : {}),
+        },
+      },
+      mail,
+    );
   } finally {
     transport.close();
   }
-  const refuses = (info.rejected ?? []).map(String);
-  const identifiers = {
-    ...(info.messageId ? { messageId: info.messageId } : {}),
-    recipients: capped(envoi.destinataires),
-  };
-  return {
-    ...asResult(
-      `Sent to ${envoi.destinataires.length - refuses.length} recipient(s).${refuses.length > 0 ? ` The mail server refused: ${refuses.join(", ")}.` : ""}`,
-    ),
-    identifiers,
-  };
+  const mail = smtpReceipt(envoi.destinataires, info.accepted, info.rejected);
+  if (!mail.accepted.length) {
+    return withMail(
+      {
+        text: "Le résultat de l'envoi est incertain. Vérifiez la messagerie avant toute nouvelle tentative.",
+        isError: true,
+        truncated: false,
+        identifiers: { smtpOutcome: "uncertain", messageId },
+      },
+      uncertainMail(),
+    );
+  }
+  const partial = mail.outcome === "partial";
+  const copie = copieDite(
+    await deposerCopie(configuration, acces, personne, brut, messageId),
+  );
+  return withMail(
+    {
+      ...asResult(
+        `The mail server accepted ${mail.accepted.length} address(es). Delivery is not confirmed.${partial ? ` Refused: ${mail.rejected.map(markdownText).join(", ")}.` : ""} ${copie.phrase}`,
+      ),
+      ...(partial
+        ? {
+            note: "Do not resend to the group. Report the partial acceptance. Only a new request and approval can send to corrected refused addresses.",
+          }
+        : {}),
+      identifiers: {
+        messageId,
+        recipients: capped(envoi.destinataires),
+        smtpOutcome: mail.outcome,
+        ...copie.identifiers,
+      },
+    },
+    mail,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1961,6 +2349,71 @@ function avantToutEchange(error: unknown): boolean {
   );
 }
 
+/** #1404. La marque d'un échec IMAP survenu avant tout travail dans la boîte ({@link avecBoite}). */
+const AVANT_TRAVAIL = Symbol("échec avant tout travail IMAP");
+
+function marqueeAvantTravail(error: unknown): unknown {
+  if (error && typeof error === "object")
+    return Object.assign(error, { [AVANT_TRAVAIL]: true });
+  return Object.assign(new Error(String(error)), { [AVANT_TRAVAIL]: true });
+}
+
+/**
+ * Les délais de la mise en place d'une connexion SMTP chez nodemailer (`timeoutType`) : se
+ * connecter, attendre le salut du serveur, chiffrer par STARTTLS. Tous avant l'authentification.
+ * Pas `SOCKET_TIMEOUT`, qui peut survenir en plein envoi.
+ */
+const DELAIS_DE_MISE_EN_PLACE: ReadonlySet<string> = new Set([
+  "CONNECT_TIMEOUT",
+  "GREETING_TIMEOUT",
+  "UPGRADE_TIMEOUT",
+]);
+
+/**
+ * #1404. Un échec de la connexion elle-même, donc avant tout envoi et toute écriture : le serveur
+ * refuse la connexion ou ne la prend pas (port fermé, hôte injoignable, service qui ne parle ni IMAP
+ * ni SMTP : `syscall: "connect"` de Node), ou ne salue pas à temps ; ou, en IMAP, tout échec de
+ * `connect()` d'imapflow ({@link avecBoite}). La commande `CONN` de nodemailer ne suffit pas : il la
+ * pose aussi sur une coupure en plein envoi, qui reste incertaine.
+ */
+function avantConnexion(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string | symbol, unknown>;
+  return (
+    record[AVANT_TRAVAIL] === true ||
+    record.syscall === "connect" ||
+    // Un nom qui donne plusieurs adresses : nodemailer les essaie toutes, et l'échec de chacune
+    // revient dans une `AggregateError` sans `syscall`, que ses sous-erreurs portent (revue de la
+    // PR 1429). Toutes doivent être des échecs de connexion.
+    (Array.isArray(record.errors) &&
+      record.errors.length > 0 &&
+      record.errors.every(
+        (sous) =>
+          !!sous &&
+          typeof sous === "object" &&
+          (sous as { syscall?: unknown }).syscall === "connect",
+      )) ||
+    (typeof record.timeoutType === "string" &&
+      DELAIS_DE_MISE_EN_PLACE.has(record.timeoutType)) ||
+    saluDeTravers(record)
+  );
+}
+
+/**
+ * Un serveur qui salue autrement qu'en SMTP (un serveur IMAP ou SSH derrière `MESSAGERIE_SMTP_URL`) :
+ * le salut est le premier échange, rien n'est parti. nodemailer lève alors `EPROTOCOL` sous `CONN`
+ * avec « Invalid greeting », qu'il lève aussi, sous le même code, sur une réponse inattendue plus
+ * tard : seul ce début de message les distingue. Un test le joue contre un vrai faux serveur.
+ */
+function saluDeTravers(record: Record<string | symbol, unknown>): boolean {
+  return (
+    record.code === "EPROTOCOL" &&
+    record.command === "CONN" &&
+    typeof record.message === "string" &&
+    record.message.startsWith("Invalid greeting")
+  );
+}
+
 /**
  * Les lectures de messages entiers, une file pour tout le processus (#299) : voir
  * `messagerie-lectures.ts`.
@@ -1990,18 +2443,6 @@ export function lectureOccupee({ occupee }: Occupee): McpCallResult {
     instance: `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
   };
   return { text: phrases[occupee], isError: true, truncated: false };
-}
-
-/**
- * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
- * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
- */
-function appelAnnule(): McpCallResult {
-  return {
-    text: "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
-    isError: true,
-    truncated: false,
-  };
 }
 
 /** Les lectures de messages entiers, que l'annulation de l'appel arrête en route (#317). */
@@ -2039,11 +2480,77 @@ function echec(error: unknown, outil: string): McpCallResult {
       isError: true,
       truncated: false,
     };
+  if (avantConnexion(error)) {
+    // Le code système (ECONNREFUSED) dit mieux ce qui s'est passé que celui de nodemailer (ESOCKET).
+    const systeme =
+      codeDe({ code: (error as { originalCode?: unknown }).originalCode }) ??
+      code;
+    return {
+      text: `La messagerie n'a pas pu être jointe${systeme ? ` (${systeme})` : ""} : la connexion n'a pas abouti, et rien n'a été lu, écrit ni envoyé. Un nouvel essai plus tard peut aboutir. Si cela dure, l'exploitant vérifie que MESSAGERIE_IMAP_URL et MESSAGERIE_SMTP_URL désignent un service IMAP et SMTP joignable.`,
+      isError: true,
+      truncated: false,
+    };
+  }
   return {
     text: `La messagerie n'a pas répondu comme prévu${code ? ` (${code})` : ""}.${apres}`,
     isError: true,
     truncated: false,
   };
+}
+
+async function accesPourAppel(personne: string): Promise<AccesMessagerie> {
+  const acces = await accesMessagerieDe(personne).catch(() =>
+    refuser(
+      `L'accès de cette personne ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,
+    ),
+  );
+  if (acces === "coffre-absent")
+    return refuser(
+      `Le coffre de la messagerie n'est pas branché sur ce serveur. ${RIEN}`,
+    );
+  if (!acces)
+    return refuser(
+      `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
+    );
+  return acces;
+}
+
+// #1286. La carte est en texte brut. Nodemailer encode le domaine
+// internationalisé dans l'enveloppe et l'en-tête From. Ne jamais modifier
+// la partie locale ni accepter un domaine transformé sans retour possible.
+function expediteurEffectif(adresse: string): string | undefined {
+  const nue = adresseNue(adresse);
+  if (
+    !nue ||
+    nue.adresse !== adresse ||
+    cleanText(adresse) !== adresse ||
+    hidesSecret(adresse)
+  )
+    return;
+  const at = adresse.lastIndexOf("@");
+  const domaine = adresse.slice(at + 1).toLowerCase();
+  if (domaine !== nue.domaine && domainToUnicode(nue.domaine) !== domaine)
+    return;
+  const { from } = new MailComposer({ from: adresse }).compile().getEnvelope();
+  if (from === adresse.slice(0, at + 1) + nue.domaine && !hidesSecret(from))
+    return from;
+}
+
+// #1286. Une seule donnée sort du coffre pour la carte privée. L'accès
+// lui-même reste dans le transport et sera relu pour l'écriture.
+export async function expediteurPourCarte(personne: string): Promise<string> {
+  try {
+    const { adresse } = await accesPourAppel(personne);
+    const from = expediteurEffectif(adresse);
+    if (from) return from;
+  } catch (error) {
+    if (error instanceof Arret)
+      throw new PluginRefusedError(error.message, null);
+  }
+  throw new PluginRefusedError(
+    "L'adresse d'expédition n'est pas vérifiable. Rien n'a été enregistré ni envoyé.",
+    null,
+  );
 }
 
 export async function callTool(
@@ -2052,6 +2559,8 @@ export async function callTool(
   args: Record<string, unknown>,
   environment: Environment = process.env,
 ): Promise<McpCallResult> {
+  // Seul le connecteur sait si le refus précède la remise au transport.
+  let avantSmtp = toolName === "send_mail";
   try {
     const configuration = configurationOuRefus(environment);
     if (!TOOLS.some((tool) => tool.name === toolName))
@@ -2068,22 +2577,18 @@ export async function callTool(
       );
     // Un appel annulé pendant qu'il attendait son tour dans le tour du collègue IA ne part pas (#317).
     const signal = connection.signal;
-    if (signal?.aborted) return appelAnnule();
+    if (signal?.aborted) return messagerieAnnulee();
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
     if (toolName === "send_mail" || toolName === "create_draft")
       redactionDansLOrganisation(args, configuration, toolName);
-    const acces = await accesMessagerieDe(personne as string).catch(() =>
-      refuser(
-        `L'accès de cette personne ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,
-      ),
-    );
-    if (acces === "coffre-absent")
+    const acces = await accesPourAppel(personne as string);
+    // Même objet que celui utilisé pour le From, avant toute ouverture réseau.
+    if (
+      connection.mailSender !== undefined &&
+      connection.mailSender !== expediteurEffectif(acces.adresse)
+    )
       return refuser(
-        `Le coffre de la messagerie n'est pas branché sur ce serveur. ${RIEN}`,
-      );
-    if (!acces)
-      return refuser(
-        `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
+        "L'adresse d'expédition a changé. Rien n'a été enregistré ni envoyé. Demandez une nouvelle proposition.",
       );
     try {
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
@@ -2108,7 +2613,7 @@ export async function callTool(
           signal,
         );
         if ("lu" in lue) return lue.lu;
-        return "annulee" in lue ? appelAnnule() : lectureOccupee(lue);
+        return "annulee" in lue ? messagerieAnnulee() : lectureOccupee(lue);
       }
       // Les autres outils IMAP : deux connexions à la fois par personne, à part des lectures (#317).
       if (AUTRES_OUTILS_IMAP.has(toolName)) {
@@ -2126,19 +2631,24 @@ export async function callTool(
           signal,
         );
         if ("fait" in faite) return faite.fait;
-        return "annulee" in faite ? appelAnnule() : lectureOccupee(faite);
+        return "annulee" in faite ? messagerieAnnulee() : lectureOccupee(faite);
       }
-      return await sendMail(configuration, acces, args);
+      avantSmtp = false;
+      return await sendMail(configuration, acces, args, personne as string);
     } catch (error) {
       if (error instanceof Arret) throw error;
       // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.
       if (signal?.aborted && LECTURES_ENTIERES.has(toolName))
-        return appelAnnule();
+        return messagerieAnnulee();
       return echec(error, toolName);
     }
   } catch (error) {
     if (error instanceof Arret) {
-      if (error.refus) throw new PluginRefusedError(error.message, null);
+      if (error.refus)
+        throw withMail(
+          new PluginRefusedError(error.message, null),
+          avantSmtp ? notSentMail() : undefined,
+        );
       return { text: error.message, isError: true, truncated: false };
     }
     throw error;

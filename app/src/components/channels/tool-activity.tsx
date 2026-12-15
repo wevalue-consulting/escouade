@@ -5,6 +5,10 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { texteDeLaPersonne } from "@openbot/shared/consultation";
+import {
+  GRIST_ADD_TOOL,
+  GRIST_UPDATE_TOOL,
+} from "@openbot/shared/grist-update";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -42,7 +46,8 @@ import {
   folderStepBody,
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
-import { plural, t } from "@/lib/i18n";
+import { locale, plural, t } from "@/lib/i18n";
+import { unavailableGristAddition } from "@/lib/i18n/grist-add";
 import {
   invalidToolCallForPerson,
   outcomeForPerson,
@@ -55,15 +60,19 @@ import {
   markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
+import { SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
+import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
   readResearchSources,
 } from "@/lib/plugins/research-results";
 import {
+  agendaForPerson,
   asText,
   doneByYou,
   forDisplay,
+  isEventTool,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -204,7 +213,17 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    * registry cannot say so. Never folded — not even while its answer is still on the way, or the
    * card would land inside a group and then jump out of it.
    */
-  if (name === SHOW_APP_ACCESS_TOOL) return false;
+  // #1095 : le résultat de la mise à jour doit rester visible, même
+  // entre deux lectures. Son détail vient de la carte privée du fil.
+  if (
+    name === SHOW_APP_ACCESS_TOOL ||
+    // #1049. Un refus dans Fichiers ne doit pas masquer la création dans Docs.
+    ecritureSuite(name) ||
+    name === SEND_MAIL_TOOL ||
+    name === GRIST_UPDATE_TOOL ||
+    name === GRIST_ADD_TOOL
+  )
+    return false;
   return !asksThePerson(item.result);
 }
 
@@ -256,7 +275,12 @@ function asksThePerson(result: string | undefined): boolean {
 
 /** The app a tool item draws a card for, or null when it draws none. */
 function cardApp(item: ToolItem): string | null {
-  if (item.result === undefined) return null;
+  if (
+    item.result === undefined ||
+    item.toolCall.function.name === GRIST_UPDATE_TOOL ||
+    item.toolCall.function.name === GRIST_ADD_TOOL
+  )
+    return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
     ? readConnectPrompt(answer.slice(REFUSAL_MARKER.length).trim())
@@ -304,6 +328,7 @@ type StepKind =
   | "subtask";
 
 export type StepDetails = {
+  eventCallId?: string;
   id: string;
   kind: StepKind;
   label: string;
@@ -428,6 +453,26 @@ export function stepDetailsIn(
 }
 
 function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
+  // #1181 : les étapes d'un sujet précédent ou d'une consultation n'ont
+  // pas la carte privée. Ni les arguments ni le résultat ne font foi ici.
+  const name = step.toolCall.function.name;
+  if (name === GRIST_ADD_TOOL || name === GRIST_UPDATE_TOOL)
+    return {
+      id: step.id,
+      kind: "connector",
+      label:
+        name === GRIST_ADD_TOOL
+          ? unavailableGristAddition()
+          : t(
+              "Modification dans Grist, détails indisponibles",
+              "Grist change, details unavailable",
+            ),
+      pending: false,
+      failed: false,
+      refused: false,
+      pages: 0,
+      inputs: [],
+    };
   const args = objectOf(step.toolCall.function.arguments);
   const inputs = readableInputs(step.toolCall.function.name, args);
   if (isBrowserStep(step)) {
@@ -448,7 +493,6 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     };
   }
 
-  const name = step.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
@@ -478,7 +522,9 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
-  const body = refused ? outcomeForPerson(reason) : answer;
+  const body =
+    agendaForPerson(name, answer) ??
+    (refused ? outcomeForPerson(reason) : answer);
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
@@ -579,9 +625,13 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   return {
     ...base,
     kind: "connector",
+    ...(isEventTool(name) ? { eventCallId: step.toolCall.id } : {}),
+    ...(isEventTool(name) && "output" in outcome
+      ? { output: forDisplay(outcome.output), verbatim: true }
+      : {}),
     ...(detail ? { detail } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: connectorName(server, locale()),
   };
 }
 
@@ -996,6 +1046,9 @@ export function StepRow({
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
    */
+  const action = step.eventCallId
+    ? { "data-action-step": step.eventCallId }
+    : {};
   const running = active && step.pending;
   const line = (
     <span className="flex min-w-0 items-center gap-2">
@@ -1032,13 +1085,13 @@ export function StepRow({
   // and what came back, which no other place in the transcript shows.
   if (step.kind === "browser" || (!step.inputs.length && !step.output))
     return (
-      <li className="min-w-0">
+      <li className="min-w-0" {...action}>
         {line}
         {reason}
       </li>
     );
   return (
-    <li className="min-w-0">
+    <li className="min-w-0" {...action}>
       <details className="tool-line min-w-0">
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
           <span

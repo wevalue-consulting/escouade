@@ -50,7 +50,7 @@ export const NO_KNOWN_READS: ReadonlySet<string> = new Set();
  *
  * Restent « non exécutés », parce qu'ils ne font que lire ou ne laissent rien derrière eux :
  * `host_list_folders`, `host_list_files`, `host_read_file`, `recall_personal_memory`,
- * `list_follow_ups`, `list_goals`, `search_tools`, `show_app_access` et `offer_check_in` (leur carte
+ * `list_follow_ups`, `list_goals`, `search_tools`, `load_skill`, `show_app_access` et `offer_check_in` (leur carte
  * vient de leur réponse, perdue avec elle), et, dans le harnais, `Read`, `Grep`, `Glob`, `LS`,
  * `WebFetch`, `WebSearch`, `TodoWrite` et `TaskUpdate` (la liste de tâches du harnais, réécrite à
  * l'identique). Les actions d'ordinateur ont leur propre règle (`computerActionMayHaveRun`).

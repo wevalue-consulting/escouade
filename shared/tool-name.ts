@@ -1,14 +1,30 @@
+import {
+  AGENDA_INVITATION,
+  AGENDA_REMINDER,
+  agendaEventDetailsFr,
+  isAgendaEvent,
+} from "./agenda-event";
+import { APPROVAL_CARD_ENTRIES } from "./approval-card-limits";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GRIST_ADD, GRIST_UPDATE } from "./grist-update";
+import { LOAD_SKILL } from "./methodes";
+import { eventDetailsFr, MICROSOFT_EVENT } from "./microsoft-event";
+import { NOMS_DU_CATALOGUE } from "./noms-du-catalogue";
 import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { REACT_TO_MESSAGE_TOOL } from "./reactions";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
+  MAIL_FIELDS_FR,
+  MAIL_WRITES_FR,
+  OUTLOOK_REPLY_FIELDS_FR,
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
+  READ_STEPS_FR,
   ROUTINES_APP_FR,
   ROUTINES_TOOLS_FR,
+  SUITE_WRITES_FR,
   type ToolLanguage,
 } from "./tool-name-fr";
 import { lowerFirst, nameInWords } from "./tool-name-words";
@@ -38,8 +54,8 @@ export type ToolName = {
 
 /**
  * Escouade (#24) : `language` dit les étapes propres d'un collègue IA en français pour l'interface
- * (`app/src/lib/i18n/tool-words.ts`). Le nom d'un outil d'application reste celui que l'application
- * lui donne. Anglais par défaut, mot pour mot : le serveur ne change pas.
+ * (`app/src/lib/i18n/tool-words.ts`). Les outils propres au produit peuvent aussi avoir un
+ * libellé français. Anglais par défaut, mot pour mot : le serveur ne change pas.
  */
 export function readToolName(
   name: string,
@@ -58,6 +74,10 @@ export function readToolName(
     };
 
   const [, rawServer, ...rest] = parts;
+  // Les lectures du fil ont leur propre libellé, sans toucher aux cartes de validation.
+  const read = language === "fr" && READ_STEPS_FR.get(name);
+  if (read && rawServer)
+    return { label: read, detail: connectorName(rawServer, language) };
   /*
    * OpenBot's own Routines app also carries a goal's tools for a conversation. They are the tools a
    * goal's run holds, so they read in its words, "Created a goal", and not "Create goal" beside
@@ -74,14 +94,16 @@ export function readToolName(
 const ROUTINES_APP = "routines";
 
 /**
- * Escouade (#196) : une application par son nom, dans la langue de l'interface : celle du produit
- * se dit « Tâches programmées » en français, comme la navigation la nomme. Les autres gardent le
- * leur ({@link connectorName}).
+ * Escouade (#1390) : le nom d'une application du catalogue, ou undefined pour une autre clé.
+ * Celui de l'administration ({@link NOMS_DU_CATALOGUE}), sauf l'application du produit, « Tâches
+ * programmées » en français (#196).
  */
-function appNameIn(app: string, language: ToolLanguage): string {
-  return app === ROUTINES_APP && language === "fr"
-    ? ROUTINES_APP_FR
-    : connectorName(app);
+function nomDuCatalogue(
+  server: string,
+  language: ToolLanguage,
+): string | undefined {
+  if (server === ROUTINES_APP && language === "fr") return ROUTINES_APP_FR;
+  return NOMS_DU_CATALOGUE.get(server);
 }
 
 /** Escouade (#196) : une action de l'application Tâches programmées, en français, ou undefined. */
@@ -106,10 +128,38 @@ export function appToolName(
 ): ToolName {
   /*
    * Escouade (#196) : les actions de l'application du produit, Tâches programmées, dans la langue de
-   * l'interface (`ROUTINES_TOOLS_FR`). Le nom de l'action d'une autre application reste le sien.
+   * l'interface (`ROUTINES_TOOLS_FR`). De même pour les écritures de Docs et Fichiers (#1049).
    */
   const routines = routinesActionFr(server, tool, language);
   if (routines) return { label: routines };
+  if (`${server}/${tool}` === GRIST_ADD)
+    return {
+      label: language === "fr" ? "Ajouter des lignes" : "Add rows",
+      detail: connectorName(server),
+    };
+  if (`${server}/${tool}` === GRIST_UPDATE)
+    return {
+      label: language === "fr" ? "Modifier une ligne" : "Update a row",
+      detail: connectorName(server),
+    };
+  if (language === "fr" && `${server}/${tool}` === MICROSOFT_EVENT)
+    return { label: "Créer un événement", detail: connectorName(server) };
+  // #1051 : le rappel personnel et l'invitation de l'agenda CalDAV, nommés pour ce qu'ils font.
+  if (language === "fr" && `${server}/${tool}` === AGENDA_REMINDER)
+    return {
+      label: "Inscrire un rappel dans votre agenda",
+      detail: connectorName(server),
+    };
+  if (language === "fr" && `${server}/${tool}` === AGENDA_INVITATION)
+    return { label: "Créer une invitation", detail: connectorName(server) };
+  const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
+  if (mail) return { label: mail, detail: connectorName(server) };
+  const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
+  if (suite)
+    return {
+      label: suite.action.charAt(0).toUpperCase() + suite.action.slice(1),
+      detail: suite.place,
+    };
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -180,14 +230,25 @@ export function appToolName(
   const serverWords = wordsOf(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: server };
+  // #1390 : une application du catalogue par son nom, jamais par sa clé ; une autre, par sa clé.
+  return named
+    ? { label: said }
+    : { label: said, detail: nomDuCatalogue(server, language) ?? server };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
  * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ *
+ * Escouade (#1390) : une application du catalogue porte le nom que lui donne l'administration
+ * (« Données ouvertes », « data.gouv.fr (serveur MCP) », « Fichiers »), et non sa clé mise en mots.
  */
-export function connectorName(server: string): string {
+export function connectorName(
+  server: string,
+  language: ToolLanguage = "en",
+): string {
+  const nom = nomDuCatalogue(server, language);
+  if (nom) return nom;
   return wordsOf(brokeredApp(server) ?? server)
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join(" ");
@@ -278,8 +339,10 @@ function approvalParts(
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
     const tool = action.toolRef.slice(slash + 1);
-    const { label } = appToolName(app, tool, language);
-    const words = lowerFirst(label);
+    const suite =
+      language === "fr" ? SUITE_WRITES_FR.get(action.toolRef) : undefined;
+    const words =
+      suite?.action ?? lowerFirst(appToolName(app, tool, language).label);
     /*
      * Escouade (#196) : « créer une tâche programmée », et non « Create routine sur Routines ».
      * L'action nomme déjà l'application du produit : la phrase ne la répète pas, et la ligne qui
@@ -289,7 +352,7 @@ function approvalParts(
     if (routinesActionFr(app, tool, language))
       return {
         action: words,
-        place: appNameIn(app, language),
+        place: connectorName(app, language),
         joiner: "on",
         placeSaid: true,
       };
@@ -297,8 +360,11 @@ function approvalParts(
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: appNameIn(app, language),
-      joiner: "on",
+      place: suite?.place ?? connectorName(app, language),
+      joiner:
+        suite || action.toolRef === GRIST_ADD || action.toolRef === GRIST_UPDATE
+          ? "in"
+          : "on",
     };
   }
   /*
@@ -341,6 +407,69 @@ function approvalParts(
   return { action: words, place: action.scope, joiner: "on" };
 }
 
+/**
+ * #1093 : une ligne par colonne, avec le texte entre guillemets (y compris
+ * la chaîne vide). Une ancienne carte ou une forme incohérente garde tous
+ * ses arguments dans la présentation habituelle.
+ */
+function gristUpdateDetails(args: Record<string, unknown>, fr: boolean) {
+  const { docId, tableId, columns, updates, verification } = args;
+  const cells = (verification as { cellules?: unknown } | null)?.cellules;
+  if (
+    typeof docId !== "string" ||
+    typeof tableId !== "string" ||
+    !Array.isArray(updates) ||
+    updates.length !== 1 ||
+    !Number.isSafeInteger(updates[0]?.id) ||
+    !Array.isArray(columns) ||
+    !columns.length ||
+    !Array.isArray(cells) ||
+    cells.length !== columns.length ||
+    !Array.isArray(updates[0].values) ||
+    updates[0].values.length !== columns.length ||
+    Object.keys(args).length !== 5 ||
+    Object.keys(updates[0]).length !== 2
+  )
+    return;
+  const details = [
+    { label: "Document", value: docId },
+    { label: "Table", value: tableId },
+    { label: fr ? "Ligne" : "Row", value: String(updates[0].id) },
+  ];
+  const formatCell = (value: string | number) =>
+    fr && typeof value === "number"
+      ? String(value).replace(".", ",")
+      : JSON.stringify(value);
+  for (const [index, cell] of cells.entries()) {
+    if (
+      typeof cell?.colonne !== "string" ||
+      cell.colonne !== columns[index] ||
+      typeof cell.type !== "string" ||
+      cell.apres !== updates[0].values[index] ||
+      !["string", "number"].includes(typeof cell.avant) ||
+      typeof cell.avant !== typeof cell.apres
+    )
+      return;
+    const before = formatCell(cell.avant);
+    const after = formatCell(cell.apres);
+    details.push({
+      label: `${cell.colonne} (${cell.type})`,
+      value: fr
+        ? `Avant  ${before}\nAprès  ${after}`
+        : `Before  ${before}\nAfter  ${after}`,
+    });
+  }
+  return details;
+}
+
+/** Un brouillon à vérifier avant l’envoi depuis la boîte de la personne. */
+export function isMailDraft(toolRef: string) {
+  return (
+    toolRef === "messagerie/create_draft" ||
+    toolRef === "microsoft-365/create_draft"
+  );
+}
+
 /** Handles the model cites and the run carries, which name nothing a person could check. */
 const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
 
@@ -368,15 +497,86 @@ export function approvalDetails(
   /** Ce que vise l'action, tel que la carte le reçoit (`target`) : l'adresse d'un lien suivi. */
   target?: unknown,
 ): { label: string; value: string }[] {
+  if (language === "fr" && toolRef === MICROSOFT_EVENT)
+    return eventDetailsFr(args);
+  if (language === "fr" && isAgendaEvent(toolRef))
+    return agendaEventDetailsFr(args);
   // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
   if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
   const address = followedAddress(args, toolRef, target);
   const opens = address === undefined ? [] : [{ label: "URL", value: address }];
   if (!args || typeof args !== "object" || Array.isArray(args)) return opens;
+  if (toolRef === GRIST_UPDATE) {
+    const changes = gristUpdateDetails(
+      args as Record<string, unknown>,
+      language === "fr",
+    );
+    if (changes) return changes;
+  }
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
-  const lines = Object.entries(args).flatMap(([key, value]) => {
+  const suite =
+    language === "fr" && toolRef ? SUITE_WRITES_FR.get(toolRef) : undefined;
+  const mail =
+    language === "fr" && toolRef !== undefined && MAIL_WRITES_FR.has(toolRef);
+  let entries = Object.entries(args);
+  let labels = suite?.labels;
+  if (mail) {
+    const fields = new Map(entries);
+    // Dans une réponse Outlook, les destinataires viennent du message d'origine.
+    // Ne jamais les déduire de son identifiant ou des champs absents.
+    const reply =
+      toolRef === "microsoft-365/create_draft" &&
+      fields.get("replyToMessageId") != null;
+    labels = reply ? OUTLOOK_REPLY_FIELDS_FR : MAIL_FIELDS_FR;
+    const cc = fields.get("cc");
+    // Au plafond de l'aperçu, une ligne absente peut avoir été coupée.
+    if (
+      isMailDraft(toolRef) &&
+      (fields.size >= APPROVAL_CARD_ENTRIES ||
+        [fields.get("to"), cc].some(
+          (v) => Array.isArray(v) && v.length >= APPROVAL_CARD_ENTRIES,
+        ))
+    )
+      opens.push({
+        label: "Aperçu",
+        value:
+          "Des adresses ou des champs peuvent manquer. Vérifiez le brouillon dans votre messagerie avant l'envoi.",
+      });
+    else if (
+      !reply &&
+      Array.isArray(fields.get("to")) &&
+      (cc === undefined || (Array.isArray(cc) && cc.length === 0))
+    )
+      fields.set("cc", "Aucune adresse indiquée");
+    const keys = new Set([...MAIL_FIELDS_FR.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
+  if (suite) {
+    const fields = new Map(entries);
+    // Comme les deux connecteurs, seul un identifiant absent, nul ou vide désigne la racine.
+    // Ne rien déduire des accès, ni annoncer la racine sur une carte incomplète ou contradictoire.
+    const id = `${suite.container}Id`;
+    const name = fields.get(suite.nameKey);
+    if (
+      typeof name === "string" &&
+      name.trim() &&
+      (fields.get(id) ?? "") === "" &&
+      !fields.has(`${suite.container}Title`) &&
+      !fields.has(`${suite.container}Access`)
+    ) {
+      opens.push({
+        label: "Destination",
+        value: `À la racine de ${suite.place}`,
+      });
+      fields.delete(id);
+    }
+    // Les éventuels champs supplémentaires restent visibles après les champs connus.
+    const keys = new Set([...suite.labels.keys(), ...fields.keys()]);
+    entries = Array.from(keys, (key) => [key, fields.get(key)]);
+  }
+  const lines = entries.flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
     const text =
@@ -390,6 +590,17 @@ export function approvalDetails(
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    // Un champ ajouté par le modèle, par exemple « destinataires », ne doit
+    // pas emprunter le libellé d'une adresse effectivement prise en compte.
+    if (
+      mail &&
+      (!labels?.has(key) ||
+        (key === "replyToMessageId" &&
+          toolRef !== "microsoft-365/create_draft"))
+    )
+      return [{ label: `Autre champ « ${key} »`, value: text }];
+    const fieldLabel = labels?.get(key);
+    if (fieldLabel) return [{ label: fieldLabel, value: text }];
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour
@@ -530,7 +741,7 @@ export function ruleTitle(
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: any.app(appNameIn(app, language)), place: named };
+      return { title: any.app(connectorName(app, language)), place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
     // Escouade (#196) : la phrase de la carte, « Créer une tâche programmée » comme « Send email sur Gmail ».
     return {
@@ -799,6 +1010,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for a tool",
     answersTheModel: true,
   },
+  // Escouade (#1347) : la méthode d'une compétence, que le collègue lit lui-même (`agents/methodes.ts`).
+  [LOAD_SKILL]: {
+    running: "Reading a skill",
+    done: "Read a skill",
+    answersTheModel: true,
+  },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).
   ToolSearch: {
@@ -856,6 +1073,19 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked available skills",
   },
   save_bot: { running: "Proposing a new Bot", done: "Proposed a new Bot" },
+
+  // Escouade (#1316) : relire un classeur joint à la conversation (`server/src/channels/classeur-joint.ts`).
+  read_attached_spreadsheet: {
+    running: "Reading an attached spreadsheet",
+    done: "Read an attached spreadsheet",
+    attempted: "Read an attached spreadsheet",
+  },
+  // Escouade (#1403) : relire un fichier texte joint, une transcription par exemple (`server/src/channels/texte-joint.ts`).
+  read_attached_text: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
+    attempted: "Read an attached file",
+  },
 
   // Its memory of you.
   recall_personal_memory: {

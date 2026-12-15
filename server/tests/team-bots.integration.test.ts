@@ -20,12 +20,14 @@ import {
   agents,
   channels,
   channelThreads,
+  userRoles,
   users,
 } from "../src/db/schema";
 import { PluginRefusedError } from "../src/plugins/store";
 import {
   createTeamBots,
   TEAM_BOT_CONSENT_MARKER,
+  TeamBotNotFoundError,
   TeamBotRefusedError,
 } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -333,6 +335,85 @@ describe("Team Bots in PostgreSQL", () => {
     await teamBots.clearConsents(teammate);
     await expect(as("gmail/send")).rejects.toThrow(PluginRefusedError);
   });
+  test("#1197 : les outils déjà chargés respectent le périmètre actuel et les accords existants", async () => {
+    const owner = await person();
+    const member = await person("user", ["Finances"]);
+    const outsider = await person();
+    const bot = await privateBot(owner);
+    const read = teamBots.credentialActorFor(member.id, bot);
+    const spend = teamBots.spendOneTimeConsent(member.id, bot);
+    connected.set(member.id, new Set(["gmail"]));
+    const publish = () =>
+      teamBots.publish(owner, bot, {
+        audience: "people",
+        groups: ["Finances"],
+        emails: [],
+      });
+    await publish();
+    await expect(
+      teamBots.consent(outsider, bot, "gmail", "allow_always"),
+    ).rejects.toThrow(TeamBotNotFoundError);
+    await teamBots.consent(member, bot, "gmail", "allow_once");
+    await database
+      .update(users)
+      .set({ groups: [] })
+      .where(eq(users.id, member.id));
+    await expect(read("gmail/read")).rejects.toThrow(PluginRefusedError);
+    await expect(read("shared-docs/search")).rejects.toThrow(
+      PluginRefusedError,
+    );
+    await expect(spend("gmail/read")).rejects.toThrow(PluginRefusedError);
+    expect(
+      await (await teamBots.unaskedOwnAccount(member.id, bot))?.("gmail/read"),
+    ).toBe(false);
+    await teamBots.unpublish(owner, bot);
+    await expect(read("gmail/read")).rejects.toThrow(PluginRefusedError);
+    expect(await teamBots.credentialActorFor(owner.id, bot)("gmail/read")).toBe(
+      owner.id,
+    );
+    await database
+      .update(users)
+      .set({ groups: ["Finances"] })
+      .where(eq(users.id, member.id));
+    await publish();
+    expect(await read("gmail/read")).toBe(member.id);
+    await spend("gmail/read");
+    await expect(read("gmail/read")).rejects.toThrow(TEAM_BOT_CONSENT_MARKER);
+    await teamBots.unpublish(owner, bot);
+    await database
+      .update(agentProfiles)
+      .set({ visibility: "public", ownerUserId: null })
+      .where(eq(agentProfiles.agentId, bot));
+    expect(await read("gmail/read")).toBe(member.id);
+    await database
+      .update(agentProfiles)
+      .set({ deletedAt: new Date() })
+      .where(eq(agentProfiles.agentId, bot));
+    await expect(read("gmail/read")).rejects.toThrow(PluginRefusedError);
+  });
+
+  test("#1197 : les accès d'administration sont relus, le mode individuel garde son accès", async () => {
+    const bot = await privateBot(await person());
+    const admin = await person("admin");
+    await database
+      .insert(userRoles)
+      .values({ userId: admin.id, role: "admin" });
+    const read = teamBots.credentialActorFor(admin.id, bot);
+    expect(await read("shared-docs/search")).toBe(admin.id);
+    await database.delete(userRoles).where(eq(userRoles.userId, admin.id));
+    await expect(read("shared-docs/search")).rejects.toThrow(
+      PluginRefusedError,
+    );
+    const local = createTeamBots({
+      database,
+      singleUser: true,
+      connectedServers: async () => new Set(),
+    });
+    expect(
+      await local.credentialActorFor(admin.id, bot)("shared-docs/search"),
+    ).toBe(admin.id);
+  });
+
   test("always allow for all Team Bots, and a Bot nobody described stays hidden", async () => {
     const owner = await person();
     const teammate = await person();

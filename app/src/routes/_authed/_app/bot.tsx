@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
-import { BOT_MESSAGE_VIEW } from "@/components/channels/bot-chat-view";
+import { BotMessageView } from "@/components/channels/bot-chat-view";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { DetailPanel } from "@/components/layout/detail-panel";
@@ -301,7 +301,7 @@ function BotChat({ agentId, bot }: { agentId: string; bot: AgentProfile }) {
           {threadId ? (
             <CopilotChat
               agentId={agentId}
-              messageView={BOT_MESSAGE_VIEW}
+              messageView={BotMessageView}
               key={`${agentId}:${threadId}`}
               labels={chatLabels()}
               threadId={threadId}

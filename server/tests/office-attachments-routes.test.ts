@@ -10,17 +10,21 @@ import { randomUUID } from "node:crypto";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
+  ODP_MIME,
   ODS_MIME,
   ODT_MIME,
+  PPTX_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { readPersonMessage } from "@openbot/shared/person-messages";
+import { SPREADSHEET_CUT_HEADER } from "@openbot/shared/spreadsheet-cut";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
+  createAttachmentRoutes,
   createChannelAttachmentRoutes,
   loadAttachmentForTurn,
 } from "../src/channels/attachments";
@@ -32,7 +36,20 @@ import {
   channels,
   users,
 } from "../src/db/schema";
-import { docx, ods, odt, wp, xlsx, xrow, zip } from "./fixtures/office";
+import {
+  ap,
+  docx,
+  odp,
+  odpFrame,
+  ods,
+  odt,
+  pptx,
+  psp,
+  wp,
+  xlsx,
+  xrow,
+  zip,
+} from "./fixtures/office";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { fillOfficeLane } from "./support/office-lane";
 
@@ -116,6 +133,13 @@ async function rowsIn(channelId: string) {
     .select({ id: attachments.id, mimeType: attachments.mimeType })
     .from(attachments)
     .where(eq(attachments.channelId, channelId));
+}
+
+function soixanteLignes(longueur: number) {
+  const valeur = "a".repeat(longueur);
+  return Array.from({ length: 60 }, (_, i) =>
+    xrow(i + 1, `<c r="A${i + 1}" t="inlineStr"><is><t>${valeur}</t></is></c>`),
+  ).join("");
 }
 
 describe("joindre un document Word ou OpenDocument", () => {
@@ -263,6 +287,105 @@ describe("joindre un document Word ou OpenDocument", () => {
     expect(((await response.json()) as { mimeType: string }).mimeType).toBe(
       ODS_MIME,
     );
+  });
+
+  test("une présentation est acceptée et rangée sous le type qu'a trouvé la lecture : un .odp renommé .pptx est rangé OpenDocument (#1407)", async () => {
+    const { userId, channelId } = await memberChannel();
+    const deck = await upload(
+      userId,
+      channelId,
+      pptx([{ shapes: psp(ap("Plan"), { placeholder: "title" }) }]),
+      "plan.pptx",
+    );
+    expect(deck.status).toBe(201);
+    expect(((await deck.json()) as { mimeType: string }).mimeType).toBe(
+      PPTX_MIME,
+    );
+    const renamed = await upload(
+      userId,
+      channelId,
+      odp(
+        `<draw:page draw:name="p1">${odpFrame("<text:p>Séance</text:p>", "title")}</draw:page>`,
+      ),
+      "seance.pptx",
+    );
+    expect(renamed.status).toBe(201);
+    expect(((await renamed.json()) as { mimeType: string }).mimeType).toBe(
+      ODP_MIME,
+    );
+  });
+
+  test("la coupure subsiste sans le cache, sur la seule pièce autorisée, sans le nom de la feuille", async () => {
+    const { userId, channelId } = await memberChannel();
+    const autre = await memberChannel();
+    const bytes = xlsx([
+      { name: "Dépôts privés", rows: soixanteLignes(2_000) },
+      { name: "Archives", rows: xrow(1, '<c r="A1"><v>7</v></c>') },
+    ]);
+    const response = await upload(userId, channelId, bytes, "test.xlsx");
+    expect(response.status).toBe(201);
+    const { id } = (await response.json()) as { id: string };
+    forgetOfficeTexts();
+    const routes = createAttachmentRoutes(database, signedInAs(userId));
+    const tiers = createAttachmentRoutes(database, signedInAs(autre.userId));
+    for (const method of ["HEAD", "GET"]) {
+      const lu = await routes.request(`/${id}`, { method });
+      expect(lu.status).toBe(200);
+      expect(lu.headers.get(SPREADSHEET_CUT_HEADER)).toBe("1/2:A60");
+      if (method === "GET")
+        expect(Buffer.from(await lu.arrayBuffer()).equals(bytes)).toBe(true);
+      const refus = await tiers.request(`/${id}`, { method });
+      expect(refus.status).toBe(404);
+      expect(refus.headers.has(SPREADSHEET_CUT_HEADER)).toBe(false);
+    }
+    // Une position incohérente en base ne doit jamais être reprise dans l'en-tête.
+    for (const spreadsheetCut of [
+      "3/2:A4",
+      "1/2:XFE1",
+      "1/2:A1048577",
+      "1/2:Privé!A1",
+      null,
+    ]) {
+      await database
+        .update(attachments)
+        .set({ spreadsheetCut })
+        .where(eq(attachments.id, id));
+      const sonde = await routes.request(`/${id}`, { method: "HEAD" });
+      expect(sonde.status).toBe(200);
+      expect(sonde.headers.has(SPREADSHEET_CUT_HEADER)).toBe(false);
+    }
+  });
+
+  test("une coupure entre deux feuilles, des annexes seules et une lecture entière se distinguent", async () => {
+    const { userId, channelId } = await memberChannel();
+    const routes = createAttachmentRoutes(database, signedInAs(userId));
+    // Les 60 cellules tiennent dans les 120 000 caractères, les fusions qui suivent débordent.
+    const feuille = {
+      name: "Dépôts",
+      rows: soixanteLignes(1_960),
+      merges: Array.from({ length: 200 }, (_, i) => `B${i + 1}:C${i + 1}`),
+    };
+    const suite = { name: "Suite", rows: xrow(1, '<c r="A1"><v>1</v></c>') };
+    for (const [bytes, nom, attendu] of [
+      [xlsx([feuille, suite]), "partiel.xlsx", "values"],
+      [xlsx([feuille]), "annexes.xlsx", "notes"],
+      [xlsx([suite]), "entier.xlsx", null],
+      [
+        ods(
+          `<table:table table:name="F"><table:table-row table:number-rows-repeated="60"><table:table-cell office:value-type="string"><text:p>${"a".repeat(2_000)}</text:p></table:table-cell></table:table-row></table:table>`,
+        ),
+        "table.ods",
+        "1/1:A60",
+      ],
+      [docx(wp("a".repeat(120_001))), "texte.docx", null],
+    ] as const) {
+      const response = await upload(userId, channelId, bytes, nom);
+      expect(response.status).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      const sonde = await routes.request(`/${id}`, { method: "HEAD" });
+      expect(sonde.status).toBe(200);
+      expect(sonde.headers.get(SPREADSHEET_CUT_HEADER)).toBe(attendu);
+    }
   });
 
   test("le cache chaud ne dispense pas du contrôle d'accès : un non-membre n'a pas le texte", async () => {

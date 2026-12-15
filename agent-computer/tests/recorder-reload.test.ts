@@ -43,6 +43,10 @@ function fakeBrowser(
     freshAnswersAfterMs?: number;
     oldStopsWhenAsked?: boolean;
     oldSwallowsFirstQuestion?: boolean;
+    currentAtLaunch?: boolean;
+    // #1010 : numéros des lectures qui ne donnent pas le script ou sa source.
+    noScriptAt?: number[];
+    noSourceAt?: number[];
   } = {},
 ) {
   const listeners = new Map<string, Listener[]>();
@@ -52,6 +56,9 @@ function fakeBrowser(
     }, afterMs);
   const workers = { old: "worker-old", fresh: "worker-fresh" };
   let reloaded = false;
+  let loads = 0;
+  let reads = 0;
+  const debuggerCalls: string[] = [];
   let sessions = 0;
   /** Le worker de chaque session ouverte par le lanceur. */
   const workerOf = new Map<string, string>();
@@ -95,7 +102,8 @@ function fakeBrowser(
       oldStopped = true;
       return;
     }
-    const source = worker === workers.old ? EARLIER : REBUILT;
+    const source =
+      worker === workers.old && !options.currentAtLaunch ? EARLIER : REBUILT;
     const afterMs =
       worker === workers.fresh ? (options.freshAnswersAfterMs ?? 0) : 0;
     const reply = (result: unknown) =>
@@ -104,7 +112,10 @@ function fakeBrowser(
         { sessionId, message: JSON.stringify({ id, result }) },
         afterMs,
       );
+    if (method.startsWith("Debugger.")) debuggerCalls.push(method);
     if (method === "Debugger.enable") {
+      reads++;
+      if (options.noScriptAt?.includes(reads)) return reply({});
       emit(
         "Target.receivedMessageFromTarget",
         {
@@ -118,7 +129,9 @@ function fakeBrowser(
       );
       reply({});
     } else if (method === "Debugger.getScriptSource")
-      reply({ scriptSource: source });
+      reply(
+        options.noSourceAt?.includes(reads) ? {} : { scriptSource: source },
+      );
     else if (method === "Runtime.evaluate") reply({ result: { value: true } });
     else reply({});
   };
@@ -158,6 +171,7 @@ function fakeBrowser(
         return {};
       }
       if (method === "Extensions.loadUnpacked") {
+        loads++;
         reloaded = true;
         return { id: RECORDER_ID };
       }
@@ -188,6 +202,9 @@ function fakeBrowser(
     attachedTo,
     questionsOn,
     woken: () => woken,
+    loads: () => loads,
+    reads: () => reads,
+    debuggerCalls,
   };
 }
 
@@ -236,11 +253,100 @@ describe("le Recorder rechargé dans un navigateur qui l'exécute", () => {
     const browser = fakeBrowser();
     const launcher = await reload(browser);
 
+    expect(browser.reads()).toBe(2);
+    expect(browser.loads()).toBe(1);
     expect(browser.askedSinceReload.length).toBeGreaterThan(0);
     expect(browser.askedSinceReload).not.toContain(browser.workers.old);
     expect(browser.askedSinceReload).not.toContain("unknown");
     expect(await launcher.workerSource(URL)).toBe(REBUILT);
   }, 30_000);
+
+  test("garde le temps de lire la source et de fermer le débogueur après un inventaire tardif (#1010)", async () => {
+    const browser = fakeBrowser({ currentAtLaunch: true });
+    const clock = spyOn(performance, "now").mockImplementation(() =>
+      browser.debuggerCalls.length === 0 ? 0 : 15_000,
+    );
+    try {
+      await reload(browser);
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(browser.loads()).toBe(0);
+    expect(browser.debuggerCalls).toEqual([
+      "Debugger.enable",
+      "Debugger.getScriptSource",
+      "Debugger.disable",
+    ]);
+  });
+
+  test("ferme le débogueur sans rouvrir de délai si le premier inventaire a épuisé le sien (#1010)", async () => {
+    const browser = fakeBrowser({ noScriptAt: [1] });
+    const launcher = createRecorderLauncher({
+      session: browser.session,
+      context: browser.context,
+      recorderId: RECORDER_ID,
+    });
+    const clock = spyOn(performance, "now").mockImplementation(() =>
+      browser.debuggerCalls.length === 0 ? 0 : 15_000,
+    );
+    try {
+      expect(await launcher.workerSource(URL)).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(browser.debuggerCalls).toEqual([
+      "Debugger.enable",
+      "Debugger.disable",
+    ]);
+  });
+
+  test("relit le script absent sans recharger un Recorder déjà à jour (#1010)", async () => {
+    const browser = fakeBrowser({ currentAtLaunch: true, noScriptAt: [1] });
+    await reload(browser);
+
+    expect(browser.loads()).toBe(0);
+    expect(browser.attachedTo).toEqual([browser.workers.old]);
+    expect(browser.debuggerCalls).toEqual([
+      "Debugger.enable",
+      "Debugger.disable",
+      "Debugger.enable",
+      "Debugger.getScriptSource",
+      "Debugger.disable",
+    ]);
+  });
+
+  test("relit une réponse sans source et reconnaît l'ancienne version (#1010)", async () => {
+    const browser = fakeBrowser({ noSourceAt: [1] });
+    const launcher = createRecorderLauncher({
+      session: browser.session,
+      context: browser.context,
+      recorderId: RECORDER_ID,
+    });
+    expect(await launcher.workerSource(URL)).toBe(EARLIER);
+    expect(browser.loads()).toBe(0);
+    expect(browser.reads()).toBe(2);
+  });
+
+  test("relit aussi le script du nouveau worker après le seul rechargement (#1010)", async () => {
+    const browser = fakeBrowser({ noScriptAt: [1, 3] });
+    await reload(browser);
+
+    expect(browser.loads()).toBe(1);
+    expect(browser.reads()).toBe(4);
+    expect(browser.attachedTo).toEqual([
+      browser.workers.old,
+      browser.workers.fresh,
+    ]);
+  });
+
+  test("ne déclare jamais une version à jour après deux lectures sans source (#1010)", async () => {
+    const browser = fakeBrowser({ noScriptAt: [1, 2, 3, 4] });
+
+    await expect(reload(browser)).rejects.toThrow("did not replace it");
+    expect(browser.loads()).toBe(1);
+    expect(browser.reads()).toBe(4);
+  });
 
   /*
    * #268. Sur une machine chargée, un worker répond tard, il ne se tait pas. `ready()` abandonnait sa

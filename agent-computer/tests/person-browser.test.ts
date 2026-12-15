@@ -1296,14 +1296,12 @@ for (const variant of VARIANTS) {
         await cp(FIXTURE, recorder, { recursive: true });
         const worker = join(recorder, "service-worker.js");
         const fixture = await readFile(worker, "utf8");
-        const build = (name: string) =>
-          writeFile(
-            worker,
-            fixture.replace(
-              'const BUILD = "fixture";',
-              `const BUILD = "${name}";`,
-            ),
+        const source = (name: string) =>
+          fixture.replace(
+            'const BUILD = "fixture";',
+            `const BUILD = "${name}";`,
           );
+        const build = (name: string) => writeFile(worker, source(name));
 
         const { createProfiles } = (await import(
           `../src/profiles?rebuilt=${variant.window}`
@@ -1321,6 +1319,28 @@ for (const variant of VARIANTS) {
           }),
         );
         server = routes;
+        // #1010: the reload log is the same when the debugger found no
+        // script and when it found A. Keep the actual reads per launch, so
+        // B answering after a second reload cannot hide what triggered it.
+        const launchers = await import("../src/recorder-launcher");
+        const create = launchers.createRecorderLauncher;
+        const reads: Promise<string | undefined>[][] = [];
+        const observed = spyOn(
+          launchers,
+          "createRecorderLauncher",
+        ).mockImplementation((input) => {
+          const launcher = create(input);
+          const read = launcher.workerSource;
+          const launch: Promise<string | undefined>[] = [];
+          reads.push(launch);
+          launcher.workerSource = (url) => {
+            // Observe the original promise, without delaying the reload.
+            const result = read(url);
+            launch.push(result);
+            return result;
+          };
+          return launcher;
+        });
         const said = spyOn(console, "info");
         const reloads = () =>
           said.mock.calls.filter(([line]) =>
@@ -1357,8 +1377,21 @@ for (const variant of VARIANTS) {
 
           // Current now, so the next launch leaves its worker alone.
           expect(await openAndClose()).toBe("B");
+          const version = (running: string | undefined) => {
+            if (running === undefined) return "missing";
+            if (running === source("A")) return "A";
+            if (running === source("B")) return "B";
+            return "other";
+          };
+          const versions = await Promise.all(
+            reads.map(async (launch) =>
+              (await Promise.all(launch)).map(version),
+            ),
+          );
+          expect(versions).toEqual([["A"], ["A", "B"], ["B"]]);
           expect(reloads()).toBe(1);
         } finally {
+          observed.mockRestore();
           said.mockRestore();
         }
       }, 120_000);

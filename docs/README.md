@@ -2,6 +2,11 @@
 
 Commencer par le [README](../README.md) puis le [guide](guide/README.md).
 
+## Cap
+
+- [Le cap](cap.md) : pour qui, la promesse, l'indicateur, les besoins et les paris en cours.
+- [Journal des décisions](decisions.md) : ce qui change le cap, qui l'a décidé et pourquoi.
+
 ## Guide
 
 - [Présentation](guide/README.md) : ce que fait Escouade, vue d'ensemble.

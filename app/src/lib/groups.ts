@@ -5,9 +5,15 @@ import {
   queryOptions,
   useMutationState,
 } from "@tanstack/react-query";
+import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
-import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
-import { client } from "@/lib/client";
+import { sessionMutationOptions } from "@/lib/auth/session-mutation";
+import {
+  type AgentChannel,
+  channelKeys,
+  channelReadDenied,
+} from "@/lib/channels/queries";
+import { client, failureOf, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
@@ -44,6 +50,7 @@ export type GroupConversation = {
 };
 
 export const groupKeys = {
+  details: () => ["groups"] as const,
   detail: (channelId: string) => ["groups", channelId] as const,
   /**
    * Escouade (#556) : ce que la personne envoie au groupe, message ou réponse à une question, tant
@@ -52,10 +59,12 @@ export const groupKeys = {
    * d'une vue du groupe fermée depuis (`useOutgoingGroupLines`).
    */
   outgoing: (channelId: string) => ["groups", channelId, "outgoing"] as const,
+  // #1098 : à la déconnexion, changer de clé détache aussi l'observateur. Sinon un
+  // nouveau rendu pourrait remplacer la fonction d'un envoi suspendu par celle du compte suivant.
   send: (channelId: string) =>
-    ["groups", channelId, "outgoing", "message"] as const,
+    ["groups", channelId, "outgoing", outboxSession(), "message"] as const,
   answer: (channelId: string) =>
-    ["groups", channelId, "outgoing", "answer"] as const,
+    ["groups", channelId, "outgoing", outboxSession(), "answer"] as const,
 };
 
 /**
@@ -65,16 +74,21 @@ export const groupKeys = {
 export function groupQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: groupKeys.detail(channelId),
-    queryFn: async (): Promise<GroupConversation> => {
-      const response = await client(
+    queryFn: async (): Promise<GroupConversation | null> => {
+      const response = await tryClient(
         `/api/groups/${encodeURIComponent(channelId)}`,
-        {
-          fallback: t(
+      );
+      // #1276. Un refus remplace le fil et ses membres en cache. Une panne
+      // reste une erreur temporaire, avec la reprise habituelle de la lecture.
+      if (channelReadDenied(response)) return null;
+      if (!response.ok)
+        throw await failureOf(
+          response,
+          t(
             "Cette conversation de groupe n'a pas pu être chargée.",
             "This group conversation could not be loaded.",
           ),
-        },
-      );
+        );
       return (await response.json()) as GroupConversation;
     },
     refetchInterval: (query) =>
@@ -131,7 +145,7 @@ export function waitingForTurn(
  * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
  * so a turn the server gave up on before any Bot started does not poll for ever.
  */
-function awaitingFirstReply(data: GroupConversation | undefined) {
+function awaitingFirstReply(data: GroupConversation | null | undefined) {
   const last = data?.messages.at(-1);
   return (
     last !== undefined &&
@@ -158,9 +172,12 @@ export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const session = outboxSession();
   return mutationOptions({
     mutationKey: groupKeys.send(channelId),
     mutationFn: async (input: GroupMessageInput) => {
+      // #1098 : le réseau peut revenir après la fermeture de cette session.
+      if (session !== outboxSession()) return;
       await client(`/api/groups/${encodeURIComponent(channelId)}`, {
         method: "POST",
         body: input,
@@ -170,8 +187,12 @@ export function sendGroupMessageMutationOptions(
         ),
       });
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    onSettled: () => {
+      if (session !== outboxSession()) return;
+      return queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+      });
+    },
   });
 }
 
@@ -187,11 +208,26 @@ export function answerGroupQuestionMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const session = outboxSession();
+  const answer = answerPersonQuestionMutationOptions(queryClient);
   return mutationOptions({
-    ...answerPersonQuestionMutationOptions(queryClient),
+    ...answer,
     mutationKey: groupKeys.answer(channelId),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    mutationFn: async (input, context) => {
+      if (session !== outboxSession()) return false;
+      return answer.mutationFn?.(input, context) ?? false;
+    },
+    onSuccess: (...args) => {
+      // Ne pas fermer une question du compte suivant si la réponse revient tard.
+      if (session !== outboxSession()) return;
+      return answer.onSuccess?.(...args);
+    },
+    onSettled: () => {
+      if (session !== outboxSession()) return;
+      return queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+      });
+    },
   });
 }
 
@@ -236,14 +272,20 @@ function outgoingLine(
  */
 export function useOutgoingGroupLines(channelId: string): OutgoingGroupLine[] {
   return useMutationState({
-    filters: { mutationKey: groupKeys.outgoing(channelId), status: "pending" },
+    filters: {
+      mutationKey: groupKeys.outgoing(channelId),
+      status: "pending",
+      // Relire la session même si l'écran est encore monté quand la déconnexion finit.
+      predicate: (mutation) =>
+        mutation.options.mutationKey?.at(-2) === outboxSession(),
+    },
     select: outgoingLine,
   });
 }
 
 /** Start a group; the Bots answer in the order given. */
 export function createGroupMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (input: {
       agentIds: string[];
       service?: string;
@@ -268,7 +310,7 @@ export function addGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (email: string) => {
       await client(`/api/groups/${encodeURIComponent(channelId)}/members`, {
         method: "POST",
@@ -290,7 +332,7 @@ export function removeGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
-  return mutationOptions({
+  return sessionMutationOptions({
     mutationFn: async (userId: string) => {
       await client(
         `/api/groups/${encodeURIComponent(channelId)}/members/${encodeURIComponent(userId)}`,

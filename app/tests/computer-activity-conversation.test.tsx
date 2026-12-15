@@ -603,8 +603,9 @@ test("a command that waits for approval shows once the person allows it and its 
 
   // Waiting on the person: nothing has run, so nothing is in Activity.
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   expect(
     activityOf(view).getByText(
       "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
@@ -802,11 +803,12 @@ test("a command the person did themselves shows as done by them, not as refused,
 
   await user.click(
     await view.findByRole(
-      "button",
+      "radio",
       { name: "I did it myself" },
       { timeout: 5000 },
     ),
   );
+  await user.click(view.getByRole("button", { name: "I did it myself" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),
@@ -886,6 +888,51 @@ test("a file the Bot saves shows its path and size, never its contents, beside a
   expect(saved).not.toContain("Buy milk");
   expect(read).toContain("Read");
   expect(read).toContain("Buy milk");
+});
+
+test("le fil résume la longue ligne du bilan, l'activité reste détaillée", async () => {
+  const output = JSON.stringify(
+    Array.from({ length: 20 }, (_, index) => ({
+      fiche: index + 1,
+      proposition: "copie",
+    })),
+  );
+  stored = [
+    { id: "lot", role: "user", content: "Vérifiez les 20 fiches." },
+    calling("analyse", "computer_run_command", { command: "bilan" }),
+    answering("analyse", commandResult("bilan", output, 0)),
+    {
+      id: "bilan",
+      role: "assistant",
+      content: "Voici le bilan des 20 fiches.",
+    },
+  ];
+  const view = render(app());
+  const button = await view.findByRole(
+    "button",
+    { name: "Command details" },
+    { timeout: 5000 },
+  );
+  const section = button.closest("section");
+  expect(section?.textContent).toContain("Command succeeded");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeTruthy();
+  await waitFor(() => expect(entries(view)[0]).toContain(output));
+  expect(activityOf(view).getByText(output).closest("[hidden]")).toBeNull();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const viewport = button.closest("[data-following]");
+  expect(viewport?.getAttribute("data-following")).toBe("true");
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(viewport?.getAttribute("data-following")).toBe("false");
+  expect(section?.querySelector("pre")?.closest("[hidden]")).toBeNull();
+  expect(section?.querySelector("pre")?.textContent).toBe(output);
+  expect(section?.textContent).toContain("$bilan");
+  await user.keyboard(" ");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(gated).toHaveLength(0);
+  expect(runs).toHaveLength(0);
 });
 
 test("reopening a conversation shows what was already done, once each, without claiming when", async () => {
@@ -1162,6 +1209,15 @@ test("a command allowed on the Bot's own approval card is listed once, as the co
     "Run the command rm -f notes.md in your workspace.",
   );
 
+  const choice = await view.findByRole(
+    "radio",
+    { name: "Delete file", checked: false },
+    { timeout: 5000 },
+  );
+  expect(view.queryByRole("button", { name: "Delete file" })).toBeNull();
+  expect(gated).toHaveLength(0);
+  await user.click(choice);
+  expect(gated).toHaveLength(0);
   await user.click(
     await view.findByRole("button", { name: "Delete file" }, { timeout: 5000 }),
   );
@@ -1377,8 +1433,9 @@ test("a step held for the person before a reload, allowed on the opened page, sa
   const view = render(app());
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+    await view.findByRole("radio", { name: "Allow once" }, { timeout: 5000 }),
   );
+  await user.click(view.getByRole("button", { name: "Allow once" }));
   act(() => {
     queryClient.setQueryData<InfiniteData<ChannelPage>>(
       channelKeys.list(),

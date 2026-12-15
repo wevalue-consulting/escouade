@@ -24,6 +24,28 @@ const nombre = (n: number) => n.toLocaleString(intlLocale());
 /** Les lignes de la section, dans l'ordre où l'administrateur les lit. Exporté pour les tests. */
 export function lignesConsommation(donnees: ConsommationJetons) {
   const { plafondJournalier: plafond, jour, mois } = donnees;
+  const sansMesure = (periode: ConsommationJetons["mois"]) =>
+    periode.executions > 0 && periode.inconnues === periode.executions;
+  const indisponible = t("Aucune mesure disponible", "No counts available");
+  function quantite(periode: ConsommationJetons["mois"], jetons: number) {
+    const minimum = periode.inconnues > 0 || periode.partielles > 0;
+    return t(
+      `${minimum ? "Au moins " : ""}${nombre(jetons)} jetons`,
+      `${minimum ? "At least " : ""}${nombre(jetons)} tokens`,
+    );
+  }
+  function total(periode: ConsommationJetons["mois"]) {
+    if (sansMesure(periode)) return indisponible;
+    const jetons = quantite(
+      periode,
+      periode.jetonsEntree + periode.jetonsSortie,
+    );
+    return t(
+      `${jetons}, ${nombre(periode.executions)} ${plural(periode.executions, "exécution", "exécutions")}`,
+      `${jetons}, ${nombre(periode.executions)} runs`,
+    );
+  }
+  const maximum = quantite(jour, jour.plusForte);
   return [
     {
       titre: t("Plafond par personne", "Limit per person"),
@@ -38,10 +60,7 @@ export function lignesConsommation(donnees: ConsommationJetons) {
     },
     {
       titre: t("Ces 24 heures", "Last 24 hours"),
-      valeur: t(
-        `${nombre(jour.jetonsEntree + jour.jetonsSortie)} jetons, ${nombre(jour.executions)} ${plural(jour.executions, "exécution", "exécutions")}`,
-        `${nombre(jour.jetonsEntree + jour.jetonsSortie)} tokens, ${nombre(jour.executions)} runs`,
-      ),
+      valeur: total(jour),
       icone: IconChartBar,
     },
     {
@@ -49,24 +68,28 @@ export function lignesConsommation(donnees: ConsommationJetons) {
         "Plus forte consommation d'une personne",
         "Most used by one person",
       ),
-      valeur:
-        plafond === null
-          ? t(
-              `${nombre(jour.plusForte)} jetons`,
-              `${nombre(jour.plusForte)} tokens`,
-            )
+      valeur: sansMesure(jour)
+        ? indisponible
+        : plafond === null
+          ? maximum
           : t(
-              `${nombre(jour.plusForte)} jetons, ${nombre(jour.auPlafond)} ${plural(jour.auPlafond, "personne", "personnes")} au plafond`,
-              `${nombre(jour.plusForte)} tokens, ${nombre(jour.auPlafond)} ${jour.auPlafond === 1 ? "person" : "people"} at the limit`,
+              `${maximum}, ${nombre(jour.auPlafond)} ${plural(jour.auPlafond, "personne", "personnes")} au plafond`,
+              `${maximum}, ${nombre(jour.auPlafond)} ${jour.auPlafond === 1 ? "person" : "people"} at the limit`,
             ),
       icone: IconGauge,
     },
     {
       titre: t("Ces 30 jours", "Last 30 days"),
-      valeur: t(
-        `${nombre(mois.jetonsEntree + mois.jetonsSortie)} jetons, ${nombre(mois.executions)} ${plural(mois.executions, "exécution", "exécutions")}`,
-        `${nombre(mois.jetonsEntree + mois.jetonsSortie)} tokens, ${nombre(mois.executions)} runs`,
+      valeur: total(mois),
+      icone: IconChartBar,
+    },
+    {
+      titre: t(
+        "Exécutions avec mesure partielle, ces 30 jours",
+        "Runs with a partial count, last 30 days",
       ),
+      valeur:
+        mois.partielles === undefined ? indisponible : nombre(mois.partielles),
       icone: IconChartBar,
     },
     {
@@ -97,8 +120,8 @@ export function ConsommationSection() {
               `Input and output tokens of every Bot. The limit is set in the deployment's configuration (BOT_DAILY_TOKEN_BUDGET). A turn on a Bot ${PRODUCT} does not count is refused (BOT_UNMETERED_TURNS=refuse).`,
             )
           : t(
-              "Jetons d'entrée et de sortie de tous les collègues IA. Le plafond se règle dans la configuration du déploiement (BOT_DAILY_TOKEN_BUDGET). Une exécution sans mesure, celle d'un agent externe par exemple, compte zéro.",
-              "Input and output tokens of every Bot. The limit is set in the deployment's configuration (BOT_DAILY_TOKEN_BUDGET). A run with no count, from an external agent for example, counts as zero.",
+              "Jetons d'entrée et de sortie de tous les collègues IA. Le plafond se règle dans la configuration du déploiement (BOT_DAILY_TOKEN_BUDGET). Seuls les jetons mesurés comptent pour le plafond.",
+              "Input and output tokens of every Bot. The limit is set in the deployment's configuration (BOT_DAILY_TOKEN_BUDGET). Only measured tokens count towards the limit.",
             )
       }
       title={t("Consommation de jetons", "Token usage")}

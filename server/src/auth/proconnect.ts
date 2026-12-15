@@ -9,9 +9,11 @@ import type { ProConnectAuthConfig } from "../config";
  * ProConnect (DINUM) comme fournisseur d'identité, par le plugin OAuth générique de Better Auth.
  *
  * Ce qui diffère d'un OIDC ordinaire, et pourquoi ce module existe :
- * - le point UserInfo de ProConnect répond un JWT signé (`application/jwt`), pas du JSON. Il est
- *   vérifié ici contre le JWKS publié par la découverte, avec l'émetteur attendu, avant qu'un seul
- *   champ soit lu ; un JSON simple est accepté aussi, pour un environnement qui en renverrait ;
+ * - le point UserInfo de ProConnect répond un JWT signé (`application/jwt`) si un algorithme de
+ *   signature a été choisi pour le client, du JSON sinon (#4). Le JWT est vérifié ici contre le JWKS
+ *   publié par la découverte, avec l'émetteur attendu, avant qu'un seul champ soit lu. Un client
+ *   réglé en `HS256` ne passe donc pas, ni pour le UserInfo ni pour l'id_token : le guide fait
+ *   choisir `ES256` ou `RS256` ;
  * - le nom d'usage est `usual_name`, pas `family_name` ;
  * - `siret` et `idp_id` disent pour quelle structure et par quel fournisseur d'identité l'agent est
  *   arrivé : ils sont écrits dans la ligne `session.signed_in` du registre (#4, voir

@@ -998,6 +998,7 @@ describe("les comptes reliés (#549)", () => {
 describe("un évènement qui déclenche le travail d'un collègue IA (#549)", () => {
   test("refusé : l'évènement n'est pas rangé, et rien ne part", async () => {
     const store = createResponsibilityStore(database, {
+      ecart: async () => null,
       resolveTarget: async () => null,
     });
     const externalId = `test549b-${randomUUID()}`;

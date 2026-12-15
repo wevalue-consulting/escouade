@@ -5,6 +5,7 @@ import type { Message, MiddlewareFunction } from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import { QUEUED_MESSAGE_NOTICE } from "@openbot/shared/run-notices";
 import { tap } from "rxjs";
+import { currentApprovalContext } from "../src/continuation";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
 import type {
   MessageARemettre,
@@ -13,6 +14,7 @@ import type {
 import { parametersFor } from "../src/granted-tool";
 import { HeadlessToolSuspension } from "../src/headless-tools";
 import { executeNativeApprovalTool } from "../src/native-approval";
+import { turnMessages } from "../src/run-turn";
 
 /**
  * Escouade (#428, spec 14 §2 et §3) : le message qu'une personne écrit pendant que son collègue IA
@@ -737,6 +739,87 @@ describe("rien de perdu", () => {
 });
 
 describe("les validations", () => {
+  test("la validation garde la référence de la pièce et le modèle la relit à la reprise (#1280)", async () => {
+    const consigne = { type: "text", text: "Relis le compte rendu." } as const;
+    const demande: Message = {
+      id: "q",
+      role: "user",
+      content: [
+        consigne,
+        {
+          type: "document",
+          source: { type: "url", value: "/api/attachments/seance" },
+          metadata: { attachmentId: "seance", filename: "seance.vtt" },
+        },
+      ],
+    };
+    const appels: Appel[] = [];
+    let snapshot: ReturnType<typeof currentApprovalContext>;
+    const config = configuration(
+      [envoyer(1), repondre()],
+      appels,
+      8,
+      undefined,
+      async () => {
+        snapshot = currentApprovalContext();
+        throw new HeadlessToolSuspension("Valider ?", {
+          kind: "approval",
+          requestId: "carte",
+        });
+      },
+    );
+    let lectures = 0;
+    const agent = () =>
+      new BuiltInAgentWithSaneHistory(config, {
+        observe: (run) => run,
+        inline: async (messages) =>
+          messages.map((message): Message => {
+            if (message.id !== demande.id || message.role !== "user")
+              return message;
+            expect(message).toEqual(demande);
+            lectures += 1;
+            return {
+              ...message,
+              content: [
+                consigne,
+                { type: "text", text: `WEBVTT lecture ${lectures}` },
+              ],
+            };
+          }),
+      });
+    const debut = agent();
+    debut.threadId = "conversation";
+    debut.setMessages([demande]);
+    await debut.runAgent({});
+    expect(motsDeLaPersonne(appels[0]?.prompt ?? [])).toEqual([
+      "Relis le compte rendu.WEBVTT lecture 1",
+    ]);
+    if (!snapshot) throw new Error("Validation absente");
+    expect(snapshot.messages.filter((m) => m.role === "user")).toEqual([
+      demande,
+    ]);
+
+    const { messages, persistedInputMessages } = turnMessages({
+      seeded: debut.messages,
+      historicIds: new Set(debut.messages.map((m) => m.id)),
+      turn: demande,
+      continuation: {
+        snapshot,
+        messageId: "recu",
+        result: { content: "Envoyé." },
+      },
+    });
+    expect(persistedInputMessages.map((m) => m.id)).toEqual(["recu"]);
+    const suite = agent();
+    suite.threadId = debut.threadId;
+    suite.setMessages(messages);
+    await suite.runAgent({});
+    expect(motsDeLaPersonne(appels[1]?.prompt ?? [])).toEqual([
+      "Relis le compte rendu.WEBVTT lecture 2",
+    ]);
+    expect(suite.messages.filter((m) => m.role === "user")).toEqual([demande]);
+  });
+
   test("après un « j'accepte », une carte reste non décidée : l'action redemandée repasse par la porte, et l'exécution s'arrête sur la carte", async () => {
     const appels: Appel[] = [];
     const accepte = { id: "m-accepte", text: "j'accepte" };

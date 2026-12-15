@@ -11,6 +11,7 @@ import {
   BREAKDOWN_DESCRIPTION,
   breakdownProps,
 } from "./a2ui-breakdown";
+import type { NomSousContrat, ProprietesSousContrat } from "./a2ui-contrats";
 import { sansAdresseCss } from "./a2ui-css";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
 import { MEDIAS_EN_TEXTE } from "./a2ui-medias";
@@ -57,37 +58,75 @@ export const OMITTED_STANDARD_COMPONENTS = [
  */
 const BASE = standardUI.omit([...OMITTED_STANDARD_COMPONENTS]);
 
-/** The components OpenBot draws in place of the SDK's, under the SDK's names and props. */
-const SURCHARGES: Record<string, ComponentType<never>> = {
-  Code: A2UICode,
-  Markdown: A2UIMarkdown,
-  TextField: A2UITextField,
-  ...Object.fromEntries(
-    Object.entries(MEDIAS_EN_TEXTE).map(([nom, { component }]) => [
-      nom,
-      component as ComponentType<never>,
-    ]),
-  ),
+/**
+ * Escouade (#490) : ce que `createGenerativeUI` attend d'une surcharge, d'après le SDK lui-même : pour
+ * chaque composant de la base qu'elle nomme, un composant React qui accepte les propriétés de celui-ci.
+ * Aujourd'hui, ces propriétés valent `any` (le SDK les type avec Zod 3, l'application résout Zod 4) :
+ * ce type ne vérifie que les noms. Le contrat de chaque surcharge, plus bas, vérifie ses propriétés.
+ */
+type SurchargesDuSdk = NonNullable<
+  Parameters<typeof createGenerativeUI<[typeof BASE]>>[0]["overrides"]
+>;
+
+/** Escouade (#490) : pour chaque contrat (`a2ui-contrats.ts`), un composant qui en accepte les propriétés. */
+type SurchargesSousContrat = {
+  [Nom in NomSousContrat]: {
+    component: ComponentType<ProprietesSousContrat<Nom>>;
+  };
 };
+
+/**
+ * The components OpenBot draws in place of the SDK's, under the SDK's names and props.
+ *
+ * Escouade (#490) : chacun est typé par le contrat de sa surcharge, que `satisfies` exige ici, et
+ * `app/tests/a2ui-surcharges.test.ts` confronte chaque contrat au manifeste du SDK. Une surcharge qui
+ * lit une propriété que son contrat ne déclare pas fait échouer `tsc`, un contrat qui ne correspond
+ * plus au SDK (une propriété renommée, retirée, d'un autre type ou rendue obligatoire par une montée
+ * du SDK) fait échouer le test, et une surcharge sans contrat aussi. La PR 475 (#463) les passait par
+ * `as never`, qui ne vérifiait plus rien.
+ */
+export const SURCHARGES = {
+  Code: { component: A2UICode },
+  Markdown: { component: A2UIMarkdown },
+  TextField: { component: A2UITextField },
+  ...MEDIAS_EN_TEXTE,
+} satisfies SurchargesDuSdk & SurchargesSousContrat;
 for (const nom of Object.keys(SURCHARGES))
   if (!BASE.components.has(nom))
     throw new Error(
       `A2UI : la surcharge ${nom} ne remplace aucun composant du SDK.`,
     );
 
+/**
+ * Chaque surcharge, enveloppée par `sansAdresseCss`, sous son type : l'enveloppe garde les propriétés
+ * du composant qu'elle reçoit (`ComponentType<P>` donne `ComponentType<P>`).
+ */
+function surchargesSansAdresseCss<
+  S extends Record<string, { component: ComponentType<never> }>,
+>(surcharges: S): S {
+  return Object.fromEntries(
+    Object.entries(surcharges).map(([nom, { component }]) => [
+      nom,
+      { component: sansAdresseCss(component) },
+    ]),
+  ) as S;
+}
+
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
   extends: [BASE],
-  overrides: Object.fromEntries(
-    [...BASE.components].map(([nom, definition]) => [
-      nom,
-      {
-        component: sansAdresseCss(
-          SURCHARGES[nom] ?? (definition.component as ComponentType<never>),
-        ),
-      },
-    ]),
-  ) as never,
+  overrides: {
+    // Chaque composant de la base, celui du SDK, enveloppé : un composant qu'un SDK plus récent
+    // ajoute l'est aussi.
+    ...Object.fromEntries(
+      [...BASE.components].map(([nom, definition]) => [
+        nom,
+        { component: sansAdresseCss(definition.component) },
+      ]),
+    ),
+    // Puis ceux d'Escouade à leur place, sous leur type (plus haut).
+    ...surchargesSansAdresseCss(SURCHARGES),
+  },
   components: {
     Breakdown: {
       description: BREAKDOWN_DESCRIPTION,

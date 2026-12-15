@@ -8,19 +8,24 @@ import { t } from "@/lib/i18n";
  */
 export function RoutinesAppHint() {
   return (
-    <span className="ml-auto flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
-      <span className="truncate">
-        {t(
-          "par ex. « chaque jour ouvré à 9 h, envoyez-moi… »",
-          "e.g. “every weekday at 9, send me…”",
-        )}
+    <>
+      <span className="text-muted-foreground text-xs">
+        {t("Toujours disponible", "Always available")}
       </span>
-      <Link
-        className="shrink-0 font-medium text-foreground underline underline-offset-2 hover:decoration-2"
-        to="/routines"
-      >
-        {t("Ouvrir les tâches programmées", "Open Routines")}
-      </Link>
-    </span>
+      <span className="flex w-full flex-wrap items-center justify-between gap-2 text-muted-foreground text-xs">
+        <span>
+          {t(
+            "par ex. « chaque jour ouvré à 9 h, envoyez-moi… »",
+            "e.g. “every weekday at 9, send me…”",
+          )}
+        </span>
+        <Link
+          className="shrink-0 font-medium text-foreground underline underline-offset-2 hover:decoration-2"
+          to="/routines"
+        >
+          {t("Ouvrir les tâches programmées", "Open Routines")}
+        </Link>
+      </span>
+    </>
   );
 }

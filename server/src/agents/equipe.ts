@@ -328,6 +328,15 @@ export function avecLaDescriptionPourConsulter<T extends GrantedTool>(
 /** Ce que lisent le modèle (après `Refused.` pour un refus) et la personne, sur la carte. */
 export type DeuxTextes = { modele: string; personne: string };
 
+/**
+ * Escouade (#1452) : ce que le refus hors de l'équipe dit de faire sans ce collègue. Le refus ne dit
+ * pas s'il existe : un collègue que la personne ne voit pas, ou que ses droits `bot` ne lui ouvrent
+ * pas, reçoit le même. Sans cette phrase, le modèle concluait qu'il n'existait pas et conseillait de
+ * le créer, donc un homonyme.
+ */
+const SANS_LUI =
+  "Réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le créer.";
+
 /** Ceux qu'il peut consulter, en noms et identifiants, pour un refus ; la phrase vide sinon. */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
@@ -357,7 +366,7 @@ export const refus = {
     equipe: readonly Coequipier[],
     chef: string,
   ): DeuxTextes => ({
-    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)}`,
+    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)} ${SANS_LUI}`,
     personne: `Ce collègue IA ne fait pas partie de ceux ${elide("que", chef)} peut consulter.`,
   }),
   enPause: (nom: string): DeuxTextes => ({
@@ -396,6 +405,10 @@ export const refus = {
 
 /** Les échecs du tableau de la spec (§2) : la consultation a tourné et n'a pas abouti. */
 export const echecs = {
+  attenteEpuisee: (nom: string): DeuxTextes => ({
+    modele: `Le délai commun aux consultations de ce tour est écoulé. Aucune réponse de ${nom} pour cet appel. Ne relance aucune consultation. Réponds avec les éléments déjà vérifiés et précise ce qui manque.`,
+    personne: `Le délai des consultations est écoulé. Aucune réponse de ${nom} pour cette demande.`,
+  }),
   /**
    * `raccourci` : le délai a été raccourci par l'échéance du chef. Escouade (#150) : le modèle lit
    * « à temps » quel que soit le délai, pour ne pas répéter « 4 minutes » quand il a été raccourci ;
@@ -449,6 +462,28 @@ export type Verdict =
   | { ok: true; collegue: Coequipier }
   | { ok: false; refus: DeuxTextes };
 
+/** Un identifiant ou un nom, pour les comparer : sans espaces autour, sans casse, accents composés. */
+function cle(texte: string): string {
+  return texte.normalize("NFC").trim().toLocaleLowerCase("fr");
+}
+
+/**
+ * Le collègue que désigne `colleague` : par son identifiant d'abord, sinon par son nom affiché,
+ * quand un seul le porte. Escouade (#1452) : le modèle passe parfois « Rédaction » pour `redaction`.
+ * `membres` ne contient que des collègues que la personne voit et que ses droits ouvrent : les
+ * reconnaître aussi par leur nom ne révèle personne.
+ */
+function designe(
+  membres: readonly Coequipier[],
+  colleague: string,
+): Coequipier | undefined {
+  const voulu = cle(colleague);
+  const parId = membres.find((candidat) => cle(candidat.id) === voulu);
+  if (parId) return parId;
+  const parNom = membres.filter((candidat) => cle(candidat.name) === voulu);
+  return parNom.length === 1 ? parNom[0] : undefined;
+}
+
 /**
  * Peut-il consulter ce collègue, maintenant. Dans l'ordre : ceux qu'il peut consulter (demandeur
  * intégré, droit `bot`, collègue qui existe et que la personne voit, lus par `equipe`), un collègue
@@ -460,10 +495,7 @@ export function verdictDeConsultation(
   equipe: Equipe,
   colleague: string,
 ): Verdict {
-  const voulu = colleague.trim().toLowerCase();
-  const membre = equipe.membres.find(
-    (candidat) => candidat.id.toLowerCase() === voulu,
-  );
+  const membre = designe(equipe.membres, colleague);
   if (!membre)
     return {
       ok: false,

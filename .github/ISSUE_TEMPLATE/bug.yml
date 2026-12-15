@@ -1,0 +1,27 @@
+name: Signaler un problème
+description: Décrire une erreur reproductible dans Escouade ou sa documentation.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ce ticket sera public. En cas de faille possible, utilisez le [formulaire privé](https://github.com/wevalue-consulting/escouade/security/advisories/new).
+        Utilisez des données fictives. Ne joignez ni secret, ni fichier .env, ni journal brut.
+  - type: input
+    id: version
+    attributes:
+      label: Version et environnement
+      description: Tag ou commit si connu, navigateur ou mode de déploiement. Pour le guide, indiquez la page.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Comment reproduire le problème ?
+      description: Décrivez les étapes à partir de la page ou de la commande de départ.
+    validations:
+      required: true
+  - type: textarea
+    id: resultat
+    attributes:
+      label: Quel résultat obtenez-vous et qu’attendiez-vous ?
+    validations:
+      required: true

@@ -72,10 +72,14 @@ function postgresEnvironment() {
   return environment;
 }
 
-async function mount(person: { id: string; name: string }) {
+async function mount(
+  person: { id: string; name: string },
+  /** Des variables de plus, écrites par l'exploitant. */
+  ajouts: Record<string, string> = {},
+) {
   const runner = await PostgresAgentRunner.create({ database });
   runners.push(runner);
-  const config = loadConfig(postgresEnvironment());
+  const config = loadConfig({ ...postgresEnvironment(), ...ajouts });
   expect(config.runtime.mode).toBe("postgres");
   const row = registeredAgentFromRow({
     id: "echo",
@@ -311,4 +315,43 @@ describe("runtime en mode THREAD_STORE=postgres", () => {
     expect(JSON.stringify(info)).not.toContain("ws://");
     expect(JSON.stringify(info)).not.toContain("wss://");
   });
+
+  /*
+   * Escouade (#490) : le SDK du navigateur dessine les interfaces écrites en HTML dès que /info
+   * annonce `openGenerativeUIEnabled`, quel que soit le réglage que lui passe l'application. Le
+   * runtime ne l'annonce qu'avec leur propre interrupteur, et jamais avec celui des interfaces A2UI
+   * seul.
+   */
+  test.each([
+    ["par défaut", {}, false],
+    [
+      "avec les interfaces A2UI seules",
+      { OPENBOT_GENERATIVE_UI: "true" },
+      false,
+    ],
+    [
+      "avec les interfaces en HTML sans les interfaces A2UI",
+      { OPENBOT_GENERATIVE_UI: "false", OPENBOT_GENERATIVE_UI_HTML: "true" },
+      false,
+    ],
+    [
+      "avec les deux interrupteurs",
+      { OPENBOT_GENERATIVE_UI: "true", OPENBOT_GENERATIVE_UI_HTML: "true" },
+      true,
+    ],
+  ] as const)(
+    "/info annonce les interfaces écrites en HTML %s : %p (#490)",
+    async (_cas, ajouts, annoncees) => {
+      const person = { id: `u-${randomUUID()}`, name: "Sacha" };
+      const { runtime } = await mount(person, ajouts);
+      const response = await runtime.handler.fetch(
+        new Request("http://127.0.0.1/api/copilotkit/info"),
+      );
+      expect(response.status).toBe(200);
+      const info = (await response.json()) as {
+        openGenerativeUIEnabled?: unknown;
+      };
+      expect(info.openGenerativeUIEnabled === true).toBe(annoncees);
+    },
+  );
 });
