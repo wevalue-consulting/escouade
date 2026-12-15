@@ -283,6 +283,23 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__agenda__list_calendars", "Voir vos agendas"],
   ["mcp__agenda__list_events", "Lecture de votre agenda"],
   ["mcp__agenda__find_free_slots", "Chercher des créneaux libres"],
+  /*
+   * #1537 : les lectures de Données ouvertes, l'application du produit (`OUTILS_DONNEES_OUVERTES`,
+   * `server/src/plugins/donnees-ouvertes.ts`). Dépliée, la ligne « Utilisé Données ouvertes » disait
+   * « Search datasets », « Get dataset », « Query table » au décideur de la démonstration.
+   * `server/tests/donnees-ouvertes-fil-francais.test.ts` vérifie que chaque outil de l'application
+   * est ici.
+   */
+  ["mcp__donnees-ouvertes__search_datasets", "Rechercher des jeux de données"],
+  ["mcp__donnees-ouvertes__get_dataset", "Lire la fiche d'un jeu de données"],
+  ["mcp__donnees-ouvertes__search_organizations", "Rechercher des producteurs"],
+  ["mcp__donnees-ouvertes__search_apis", "Rechercher des API publiques"],
+  ["mcp__donnees-ouvertes__describe_table", "Décrire un tableau"],
+  ["mcp__donnees-ouvertes__query_table", "Lire un tableau"],
+  ["mcp__donnees-ouvertes__count_table", "Compter dans un tableau"],
+  ["mcp__donnees-ouvertes__read_file", "Lire un fichier du jeu"],
+  ["mcp__donnees-ouvertes__get_api_doc", "Lire la documentation d'une API"],
+  ["mcp__donnees-ouvertes__call_open_api", "Appeler une API publique"],
 ]);
 
 /** #1050 : les écritures de courrier dont le produit définit les arguments. */

@@ -172,6 +172,62 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       "Consulter les derniers courriels",
       "Messagerie",
     ],
+    // #1537 : les lectures de Données ouvertes, l'application du produit.
+    [
+      "donnees-ouvertes",
+      "search_datasets",
+      "Rechercher des jeux de données",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "get_dataset",
+      "Lire la fiche d'un jeu de données",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "search_organizations",
+      "Rechercher des producteurs",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "search_apis",
+      "Rechercher des API publiques",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "describe_table",
+      "Décrire un tableau",
+      "Données ouvertes",
+    ],
+    ["donnees-ouvertes", "query_table", "Lire un tableau", "Données ouvertes"],
+    [
+      "donnees-ouvertes",
+      "count_table",
+      "Compter dans un tableau",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "read_file",
+      "Lire un fichier du jeu",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "get_api_doc",
+      "Lire la documentation d'une API",
+      "Données ouvertes",
+    ],
+    [
+      "donnees-ouvertes",
+      "call_open_api",
+      "Appeler une API publique",
+      "Données ouvertes",
+    ],
   ])("%s/%s dans le fil", (app, tool, label, detail) => {
     const name = `mcp__${app}__${tool}`;
     for (const running of [true, false]) {
@@ -190,7 +246,17 @@ describe("les lectures du compte rendu et des échanges préparatoires (#1220)",
       label: "Read file",
       detail: "Fichiers",
     });
+    // #1537 : en anglais, Données ouvertes garde aussi son libellé.
+    expect(readToolName("mcp__donnees-ouvertes__search_datasets")).toEqual({
+      label: "Search datasets",
+      detail: "Données ouvertes",
+    });
     for (const name of [
+      // #1537 : les outils homonymes de Données ouvertes, chez d'autres applications.
+      "mcp__autre__search_datasets",
+      "mcp__autre__query_table",
+      "mcp__datagouv-mcp__search_datasets",
+      "mcp__datagouv-mcp__get_dataset",
       "mcp__autre__read_document",
       "mcp__autre__read_attachment",
       // #1461 : les outils homonymes de Fichiers, chez d'autres applications.
