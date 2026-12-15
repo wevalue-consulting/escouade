@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import {
   type ListingAnswer,
@@ -6,6 +7,7 @@ import {
   modelCheckOutcome,
   reportModelAvailability,
 } from "../src/model-availability-check";
+import { stripComments } from "./support/source-scan";
 
 const KEY = "sk-proj-not-a-real-key-0123456789";
 
@@ -430,5 +432,23 @@ describe("Escouade (#1578) : la ligne du démarrage, en français", () => {
     expect(JSON.parse(lines[0] ?? "{}").fix).toBe(
       "Impossible de demander à Anthropic si claude-x est disponible. C'est souvent passager.",
     );
+  });
+});
+
+/**
+ * Escouade (#1578) : `index.ts` ne se lance pas dans un test, il démarre tout le serveur. Le seul
+ * appel de la vérification, au démarrage comme pour « Vérifier à nouveau », se lit donc dans sa
+ * source : sans `pinned`, la ligne d'un modèle épinglé par `BOT_MODEL` renverrait de nouveau à
+ * `model.yaml` (revue de la PR 1646).
+ */
+describe("Escouade (#1578) : index.ts dit à la vérification si BOT_MODEL a choisi le modèle", () => {
+  test("l'unique appel passe le modèle du runtime et son épinglage", async () => {
+    const source = stripComments(
+      await Bun.file(resolve(import.meta.dir, "../src/index.ts")).text(),
+    );
+    const appels = source.match(/reportModelAvailability\(\{[^}]*\}/g) ?? [];
+    expect(appels).toHaveLength(1);
+    expect(appels[0]).toContain("model: runtimeModel.defaultModel,");
+    expect(appels[0]).toContain("pinned: runtimeModel.pinned === true,");
   });
 });
