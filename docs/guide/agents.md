@@ -2330,6 +2330,12 @@ carte est refusé comme elle, jusque dans une adresse ; un libellé entre guille
 passe » (`password "Show"`) aussi. Un mot de passe fait de mots seuls (« MDP Soleil ») reste
 lisible : n'écrivez pas de mot de passe dans une conversation.
 
+Depuis #1568, une valeur entre guillemets espacés après « Mot de passe : » ou `token:` (« Mot de
+passe : « Soleil2024 » », `password: “ hunter2 ”`) est masquée jusqu'au guillemet qui la ferme :
+le registre n'en montrait que le guillemet ouvrant masqué, et le mot de passe en clair. L'action qui
+la porte était déjà refusée d'avance, et le reste. Un guillemet fermant seul plus loin sur la ligne
+(`password: abc et puis il a dit » fin`) peut faire masquer aussi ce qui le précède.
+
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
 de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
 (`X-Amz-Security-Token=…`), même quand c'est la page qui l'a mis dans le lien : le collègue IA
