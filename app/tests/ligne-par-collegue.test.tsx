@@ -382,6 +382,65 @@ describe("deux sections", () => {
   });
 });
 
+/*
+ * Escouade (#1456) : la tête dit à qui la voit qu'il s'agit d'un collègue IA ; sa ligne le dit à un
+ * lecteur d'écran, après son nom (« Courrier, Bot » en anglais, « Courrier, collègue IA » en
+ * français). Celle d'un groupe porte le nom du groupe, et ne le dit pas.
+ */
+describe("#1456 : un lecteur d'écran entend qu'un collègue IA en est un", () => {
+  test("la ligne d'un collègue IA le dit après son nom ; celle d'un groupe, non", async () => {
+    const { view } = renderSidebar(
+      [colleague("courrier"), colleague("veille")],
+      [group("g1")],
+    );
+    const conversations = await view.findByRole("region", {
+      name: "Conversations",
+    });
+    expect(
+      within(conversations).getByRole("link", { name: /Courrier ?, Bot/ }),
+    ).toBeTruthy();
+    expect(
+      within(conversations).getByRole("link", { name: /Veille ?, Bot/ }),
+    ).toBeTruthy();
+    const groupe = within(
+      view.getByRole("region", { name: "Groups" }),
+    ).getByRole("link", { name: /Groupe g1/ });
+    expect(groupe.querySelector('[data-slot="colleague-kind"]')).toBeNull();
+  });
+
+  test("dans la recherche : un collègue IA et un sujet le disent, un groupe non", async () => {
+    answer = (call) =>
+      call.url.startsWith("/api/channels/search")
+        ? Response.json({
+            colleagues: [colleague("veille")],
+            channels: [
+              {
+                ...group("ancien"),
+                name: "Courrier",
+                agentIds: ["courrier"],
+                summary: "Budget de l'été",
+              },
+              { ...group("g2"), summary: "Budget commun" },
+            ],
+            more: false,
+          })
+        : undefined;
+    const { view, user } = renderSidebar([colleague("courrier")]);
+    await user.type(
+      await view.findByRole("searchbox", { name: "Search conversations" }),
+      "budget",
+    );
+    expect(
+      await view.findByRole("link", { name: /Veille ?, Bot.*Sujet de veille/ }),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("link", { name: /Courrier ?, Bot.*Budget de l'été/ }),
+    ).toBeTruthy();
+    const groupe = view.getByRole("link", { name: /Budget commun/ });
+    expect(groupe.querySelector('[data-slot="colleague-kind"]')).toBeNull();
+  });
+});
+
 describe("ce que dit la ligne", () => {
   test("il travaille si l'un de ses sujets travaille, il attend si une validation attend dans l'un d'eux", async () => {
     const { row, stateOf } = renderSidebar([

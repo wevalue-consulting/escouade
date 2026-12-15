@@ -1,5 +1,8 @@
 import { IconPinFilled } from "@tabler/icons-react";
-import type { ColleagueState } from "@/components/agents/colleague-face";
+import {
+  ColleagueKind,
+  type ColleagueState,
+} from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { useNomCollegue } from "@/lib/agents/nom-collegue";
 import { t } from "@/lib/i18n";
@@ -56,6 +59,11 @@ export function ChannelItemContent({
             title={libelle}
           >
             {libelle}
+            {/*
+             * Escouade (#1456) : la ligne d'un collègue IA seul le dit à un lecteur d'écran, après son
+             * nom. Celle d'un groupe porte le nom du groupe : rien.
+             */}
+            {participantIds.length === 1 ? <ColleagueKind /> : null}
           </span>
           {/*
            * While a Bot works on it, the row says so where its time goes, in the one colour that means a Bot is acting

@@ -231,6 +231,15 @@ collègue IA lui répond, sa réponse porte sa tête et son nom à lui. Avant qu
 quoi que ce soit, sa tête et son nom sont au-dessus de « Réflexion… », à l'endroit où sa réponse va
 s'écrire (#540).
 
+**Un lecteur d'écran entend qu'un collègue IA en est un** (#1456). Sa tête le montre. Là où elle
+est dessinée à côté de son nom, un lecteur d'écran entend « collègue IA » juste après ce nom, par
+exemple « Jordan, collègue IA » : sur sa ligne de la barre de gauche et dans les résultats de la
+recherche, dans l'en-tête de la conversation, et au-dessus de ses réponses. Au-dessus des réponses,
+il l'entend sur la première affichée, puis chaque fois que celui qui répond change : pas
+à chaque réponse du même collègue IA, même après votre message ou celui d'un membre de l'équipe.
+Le nom d'un groupe et la ligne d'une personne d'un groupe ne le disent jamais. Rien ne change à
+l'écran.
+
 **Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
 la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
 la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler
@@ -2490,7 +2499,8 @@ sujets avec lui : ils restent à lire.
 
 **Ce que dit la ligne**, tous ses sujets confondus :
 
-- son visage et son nom ;
+- son visage et son nom ; un lecteur d'écran entend « collègue IA » après le nom (#1456). La ligne
+  d'un groupe porte le nom du groupe, sans ces mots ;
 - « En cours », et son visage au travail, si l'un de ses sujets travaille : une réponse, un relais,
   une tâche programmée ; son visage qui attend si une validation vous attend dans l'un d'eux ;
 - un point si l'un de ses sujets a un message que vous n'avez pas lu, sauf celui qui est à l'écran ;

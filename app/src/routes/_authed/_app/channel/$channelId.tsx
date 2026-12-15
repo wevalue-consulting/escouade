@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
+import { ColleagueKind } from "@/components/agents/colleague-face";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -222,6 +223,8 @@ function RouteComponent() {
                 }}
               >
                 {libelle}
+                {/* Escouade (#1456) : dit à un lecteur d'écran, comme la ligne de la barre. */}
+                {channel?.agentIds.length === 1 ? <ColleagueKind /> : null}
                 {/* Escouade (#505) : le nom du collègue IA, puis le titre du sujet. */}
                 {channel?.agentIds.length === 1 && channel.title ? (
                   <span

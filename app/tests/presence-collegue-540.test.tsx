@@ -366,13 +366,21 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
     const view = dessiner(queryClient, () => <Fil depart={depart} />);
     await view.findByText("Le conseil a voté le budget.");
 
-    for (const reponse of [
-      "Le conseil a voté le budget.",
-      "Je pose la question à Veille.",
-      "Veille a répondu : les seuils ont changé.",
-    ]) {
+    /*
+     * Escouade (#1456) : un lecteur d'écran entend « collègue IA » après le nom, sur sa première
+     * réponse et sur celle qui suit la réponse de Veille, quand l'auteur change ; pas sur la réponse
+     * suivante du même collègue IA, après le message de la personne.
+     */
+    for (const [reponse, nomEntendu] of [
+      ["Le conseil a voté le budget.", `${REDACTION.name}, collègue IA`],
+      ["Je pose la question à Veille.", REDACTION.name],
+      [
+        "Veille a répondu : les seuils ont changé.",
+        `${REDACTION.name}, collègue IA`,
+      ],
+    ] as const) {
       const enTete = enTeteDe(view, reponse) as HTMLElement;
-      expect(enTete.textContent).toBe(REDACTION.name);
+      expect(enTete.textContent).toBe(nomEntendu);
       // Au-dessus de la réponse, sur sa ligne.
       expect(
         enTete.compareDocumentPosition(view.getByText(reponse)) &
@@ -388,7 +396,8 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
     // La réponse de Veille, sous sa tête et son nom à elle, sur une ligne au-dessus de sa réponse.
     const veille = await waitFor(() => {
       const enTete = enTeteDe(view, "Un décret de 2025 a changé les seuils.");
-      expect(enTete?.textContent).toBe(VEILLE.name);
+      // Un autre auteur : « collègue IA » après son nom (#1456).
+      expect(enTete?.textContent).toBe(`${VEILLE.name}, collègue IA`);
       return enTete as HTMLElement;
     });
     expect(tete(veille).taille).toBe(`${SPEAKER_FACE}px`);
@@ -532,7 +541,7 @@ describe("en tête-à-tête, chaque réponse dit qui répond", () => {
     ));
     const veille = await waitFor(() => {
       const enTete = enTeteDe(view, DECRET);
-      expect(enTete?.textContent).toBe(VEILLE.name);
+      expect(enTete?.textContent).toBe(`${VEILLE.name}, collègue IA`);
       return enTete as HTMLElement;
     });
     expect(allureDe(veille)).toBe(allure(VEILLE.avatarSeed));
@@ -662,8 +671,11 @@ describe("en groupe, chaque réponse dit qui répond", () => {
       view.container.querySelector(
         `[data-speaker="${agentId}"] [data-slot="speaker"]`,
       ) as HTMLElement;
+    // Trois auteurs l'un après l'autre : chacun dit « collègue IA » après son nom (#1456).
     for (const { id, name } of [REDACTION, VEILLE, SUBVENTIONS]) {
-      await waitFor(() => expect(enTete(id)?.textContent).toBe(name));
+      await waitFor(() =>
+        expect(enTete(id)?.textContent).toBe(`${name}, collègue IA`),
+      );
       expect(tete(enTete(id)).taille).toBe(`${SPEAKER_FACE}px`);
       expect(tete(enTete(id)).cachee).toBe(true);
     }
@@ -682,6 +694,58 @@ describe("en groupe, chaque réponse dit qui répond", () => {
     );
     await view.findByText("Rien de neuf cette semaine.");
     expect(tete(enTete(VEILLE.id)).etat).toBe("done");
+  });
+
+  /*
+   * Escouade (#1456) : un lecteur d'écran entend « collègue IA » après le nom de qui répond, à la
+   * première ligne d'un collègue IA puis quand l'auteur change ; jamais sur la ligne d'une personne,
+   * et le même collègue IA qui reprend après un membre de l'équipe ne le redit pas.
+   */
+  test("#1456 : « collègue IA » après le nom quand l'auteur change, jamais sur la ligne d'une personne", async () => {
+    const membre = (id: string, text: string): GroupMessage => ({
+      ...ligne(id, null, text),
+      ownerUserId: "lea",
+    });
+    groupe = [
+      membre("m-1", "Préparez le conseil de jeudi."),
+      ligne("m-1:redaction", REDACTION.id, "L'ordre du jour est prêt."),
+      ligne("m-1:veille", VEILLE.id, "Rien de neuf cette semaine."),
+      membre("m-2", "Et le budget ?"),
+      ligne("m-2:veille", VEILLE.id, "Le budget est voté."),
+      ligne("m-2:redaction", REDACTION.id, "Je l'ajoute à l'ordre du jour."),
+    ];
+    const view = dessiner(client(), () => <GroupChat channelId={GROUPE} />);
+    await view.findByText("Je l'ajoute à l'ordre du jour.");
+
+    const nomEntendu = (texte: string) =>
+      view
+        .getByText(texte)
+        .closest("[data-speaker]")
+        ?.querySelector('[data-slot="speaker"]')?.textContent;
+    await waitFor(() =>
+      expect(nomEntendu("L'ordre du jour est prêt.")).toBe(
+        `${REDACTION.name}, collègue IA`,
+      ),
+    );
+    expect(nomEntendu("Rien de neuf cette semaine.")).toBe(
+      `${VEILLE.name}, collègue IA`,
+    );
+    // Le même collègue IA, après le message d'un membre de l'équipe : son nom seul.
+    expect(nomEntendu("Le budget est voté.")).toBe(VEILLE.name);
+    expect(nomEntendu("Je l'ajoute à l'ordre du jour.")).toBe(
+      `${REDACTION.name}, collègue IA`,
+    );
+
+    // La ligne d'une personne : son nom, sans repère.
+    const personnes = view.getAllByText("Un membre de l'équipe");
+    expect(personnes).toHaveLength(2);
+    for (const personne of personnes) {
+      expect(personne.textContent).toBe("Un membre de l'équipe");
+      expect(personne.querySelector('[data-slot="colleague-kind"]')).toBeNull();
+    }
+    expect(
+      view.container.querySelectorAll('[data-slot="colleague-kind"]'),
+    ).toHaveLength(3);
   });
 
   test("une question après avoir travaillé : ni « a fini », ni « attend votre validation »", async () => {
@@ -1550,7 +1614,8 @@ describe("la tête montre la réflexion et la consultation", () => {
     const reflexion = await view.findByText("Réflexion…");
     const attente = reflexion.closest('[data-slot="thinking"]') as HTMLElement;
     const avant = attente.querySelector('[data-slot="speaker"]') as HTMLElement;
-    expect(avant.textContent).toBe(REDACTION.name);
+    // La première ligne de qui répond du fil : « collègue IA » après le nom (#1456).
+    expect(avant.textContent).toBe(`${REDACTION.name}, collègue IA`);
     expect(avant.getAttribute("data-speaker-state")).toBe("thinking");
     expect(tete(avant)).toEqual({
       etat: "thinking",

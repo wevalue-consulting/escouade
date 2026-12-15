@@ -2,6 +2,7 @@ import type { Message } from "@ag-ui/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
+import { ColleagueKind } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   ConversationIntro,
@@ -103,6 +104,8 @@ function RouteComponent() {
             {agentId
               ? (bot?.name ?? "")
               : t("Choix d'un collègue IA", "Picking a Bot")}
+            {/* Escouade (#1456) : comme l'en-tête de la conversation qui va le remplacer. */}
+            {agentId && bot ? <ColleagueKind /> : null}
           </span>
         </div>
       </div>

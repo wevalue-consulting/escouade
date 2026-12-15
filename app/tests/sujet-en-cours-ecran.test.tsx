@@ -632,6 +632,27 @@ describe("les mots de l'écran : un sujet, ou la conversation d'une tâche confi
     ).toContain("Budget 2027");
   });
 
+  /*
+   * Escouade (#1456) : la tête de l'en-tête est cachée aux lecteurs d'écran ; le nom écrit à côté dit
+   * à leur place qu'il s'agit d'un collègue IA, avant le titre du sujet.
+   */
+  test("the header says its Bot is a Bot, after its name and before the topic's title", async () => {
+    serving([subject("s1", { summary: "Budget 2027" })]);
+    const view = openScreen("/channel/s1");
+    const header = () =>
+      view.container.querySelector('[data-slot="conversation-header"]');
+    await waitFor(() =>
+      expect(
+        header()?.querySelector('[data-slot="subject-title"]')?.textContent,
+      ).toContain("Budget 2027"),
+    );
+    const name = within(header() as HTMLElement).getByText(BOT.name);
+    expect(name.textContent).toBe(`${BOT.name}, Bot · Budget 2027`);
+    expect(
+      name.querySelector('[data-slot="colleague-kind"]')?.className,
+    ).toContain("sr-only");
+  });
+
   test("in a topic, the panel's Delete topic… names it by its title, not by its Bot", async () => {
     serving([subject("s1", { summary: "Budget 2027" })]);
     const view = openScreen("/channel/s1?settings=true");

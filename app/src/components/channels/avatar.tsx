@@ -25,6 +25,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
  * are hidden from screen readers: the row beside the avatar names the conversation, and an id read
  * aloud would name nothing. Where the avatar carries a state, what the orb shows besides the name, its
  * state, is said in one hidden phrase instead (« Au travail… »).
+ *
+ * Escouade (#1456) : what the orb also shows, that this is a colleague IA, is said by the name beside
+ * it, not here (`ColleagueKind`, after the name: « Jordan, collègue IA »). Said here, it would come
+ * before the name, and in the pickers that draw this avatar it would rename every option.
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,

@@ -15,12 +15,17 @@
  * le redirait. Son état n'est pas lu ici : la conversation est un journal (`role="log"`), qui lit ce
  * qui y change, et un état relu à chaque appel d'outil couvrirait la réponse. « Réflexion… » (une
  * région `status`) et les lignes d'outil le disent déjà en mots.
+ *
+ * Ce que la tête montre aussi, qu'il s'agit d'un collègue IA, se dit en mots après le nom (#1456,
+ * `ColleagueKind`) : « Jordan, collègue IA ». Pas à chaque réponse, pour la même raison que l'état :
+ * à la première ligne de qui répond du fil, puis quand l'auteur change (`reperesCollegueIA`).
  */
 
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import type { ReactNode } from "react";
 import {
   ColleagueFace,
+  ColleagueKind,
   type ColleagueState,
 } from "@/components/agents/colleague-face";
 import { VOICE_CHAT_ACTIVITY } from "@/lib/voice/archive";
@@ -48,17 +53,22 @@ export type TranscriptSpeaker = {
 /**
  * La tête et le nom de qui répond, sur une ligne, au-dessus de sa réponse. `detail` suit le nom dans
  * le même texte (« · réponse de Budget », dans un groupe) : lus ensemble, d'un trait.
+ *
+ * `ditCollegueIA` : un lecteur d'écran entend « collègue IA » après le nom (#1456). L'appelant le
+ * décide par `reperesCollegueIA`.
  */
 export function SpeakerHeader({
   name,
   seed,
   state = "idle",
   detail,
+  ditCollegueIA,
 }: {
   name: string;
   seed: string;
   state?: ColleagueState;
   detail?: ReactNode;
+  ditCollegueIA: boolean;
 }) {
   return (
     <div
@@ -76,6 +86,7 @@ export function SpeakerHeader({
       </span>
       <span className="min-w-0 truncate font-medium text-foreground">
         {name}
+        {ditCollegueIA ? <ColleagueKind /> : null}
         {detail}
       </span>
     </div>
@@ -88,6 +99,8 @@ type LiveSpeakerProps = {
   toolOpen: boolean;
   threadId?: string | undefined;
   stopped?: boolean;
+  /** Dit « collègue IA » après son nom (`SpeakerHeader`). */
+  ditCollegueIA: boolean;
 };
 
 /**
@@ -105,10 +118,11 @@ type LiveSpeakerProps = {
  * pas encore, le fil le calcule de son propre tour (`busy`, `toolOpen`, `stopped`).
  */
 export function LiveSpeaker(props: LiveSpeakerProps) {
-  const { speaker } = props;
+  const { speaker, ditCollegueIA } = props;
   if (speaker.state === undefined) return <OwnTurnSpeaker {...props} />;
   return (
     <SpeakerHeader
+      ditCollegueIA={ditCollegueIA}
       name={speaker.name}
       seed={speaker.avatarSeed}
       state={speaker.state}
@@ -123,6 +137,7 @@ function OwnTurnSpeaker({
   toolOpen,
   threadId,
   stopped = false,
+  ditCollegueIA,
 }: LiveSpeakerProps) {
   const state = useConversationColleague({
     agentIds: [speaker.id],
@@ -136,6 +151,7 @@ function OwnTurnSpeaker({
   });
   return (
     <SpeakerHeader
+      ditCollegueIA={ditCollegueIA}
       name={speaker.name}
       seed={speaker.avatarSeed}
       state={state}
@@ -187,6 +203,62 @@ export function prisesDeParole(items: readonly TranscriptItem[]): Set<string> {
     avant = voix;
   }
   return ids;
+}
+
+/** Une ligne d'un fil, et le collègue IA qui y parle sous sa tête et son nom, ou personne. */
+export type LigneDuFil = {
+  id: string;
+  /** L'identifiant du collègue IA dont la ligne porte la tête et le nom ; `null` sinon. */
+  auteur: string | null;
+};
+
+/**
+ * Escouade (#1456) : les lignes de qui répond qui disent « collègue IA » après le nom, pour un
+ * lecteur d'écran, et l'auteur de la dernière de ces lignes.
+ *
+ * La première ligne de qui répond du fil le dit, puis chaque ligne dont l'auteur n'est pas celui de
+ * la ligne de qui répond d'avant. Le même collègue IA qui reprend la parole ne le redit pas, après un
+ * message de la personne ou d'un membre de l'équipe compris : en tête-à-tête, seule sa première
+ * réponse le dit, et sa réponse qui suit celle d'un autre collègue IA. Relu à chaque réponse, le
+ * repère couvrirait la réponse, comme l'état (`avatar.tsx`). Les lignes sans auteur (la personne, un
+ * membre de l'équipe, un appel vocal) ne le disent jamais, et ne coupent pas la suite.
+ *
+ * `avant` : l'auteur de la ligne de qui répond juste au-dessus du premier élément de `lignes`, s'il
+ * y en a une.
+ */
+export function reperesCollegueIA(
+  lignes: Iterable<LigneDuFil>,
+  avant?: string,
+): { ids: Set<string>; dernier: string | undefined } {
+  const ids = new Set<string>();
+  let dernier = avant;
+  for (const { id, auteur } of lignes) {
+    if (auteur === null) continue;
+    if (auteur !== dernier) ids.add(id);
+    dernier = auteur;
+  }
+  return { ids, dernier };
+}
+
+/**
+ * Les lignes d'un fil en tête-à-tête et leur auteur : le collègue IA de la conversation là où il prend
+ * la parole (`prises`, de `prisesDeParole`), un autre collègue IA sur sa réponse (`answeredBy`), et
+ * personne ailleurs.
+ */
+export function lignesDuTeteATete(
+  items: readonly TranscriptItem[],
+  prises: ReadonlySet<string>,
+  collegue: string | undefined,
+): LigneDuFil[] {
+  return items.map((item) => ({
+    id: item.id,
+    auteur:
+      collegue !== undefined && prises.has(item.id)
+        ? collegue
+        : voixDe(item) === "autre"
+          ? answeredBy(item.id)
+          : null,
+  }));
 }
 
 /**
