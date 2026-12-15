@@ -2810,6 +2810,15 @@ au serveur. Une question au registre qui vise cette origine pose la même puce. 
 rien lire de plus que la liste sans filtre : sur une instance à services, le texte d'un relais ou
 d'une question reste retiré (#631, #771).
 
+**Disponible.** La vue **Sans témoin** réunit ce qui a tourné sans personne pour le suivre : une
+tâche programmée, un relais entre collègues IA, une consultation entre collègues IA, un objectif et
+une source de mémoire. La colonne **Lancé par** les écrit en couleur d'avertissement, et la consigne
+d'une question au registre donne la même liste au modèle quand on lui demande ce qui a tourné sans
+personne pour regarder. La consultation en fait partie depuis #945 : elle tourne comme ce qui a
+lancé la demande, une personne dans sa conversation, qui voit sa carte, ou une tâche programmée sans
+elle, et sa ligne du registre ne garde pas cette origine. La vue la compte donc toujours, comme le
+relais.
+
 **Disponible.** **Exporter en CSV** prend toute la période du filtre, sans plafond (#549) : le
 navigateur télécharge le fichier au fil de l'eau, quelle que soit sa taille. Le registre inscrit
 qui a lancé l'export et avec quels filtres (`audit.export_started`), puis, à la fin, le nombre de
