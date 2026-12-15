@@ -503,3 +503,39 @@
     transform: translateY(3px);
   }
 }
+
+/*
+ * Escouade (#822) : le cadre de ce qu'une validation lancerait (`ApprovalDetails`, waiting.tsx) signale
+ * sa suite. Il défile au-delà de sa hauteur (#804), et une commande, un texte tapé ou des retours à la
+ * ligne pouvaient repousser la fin hors de la vue sans que rien ne le dise : sous macOS, la barre de
+ * défilement ne se montre qu'en défilant. Une ombre se pose sur le bord du cadre derrière lequel le
+ * texte continue, et disparaît quand on en atteint le bout.
+ *
+ * Modern Web Guidance (`scrollability-affordance-hints`) préfère des requêtes d'état de défilement, ou
+ * une animation liée au défilement, mais Firefox 121 et Safari 17.4 (le plancher du `CLAUDE.md`) n'ont
+ * ni l'une ni l'autre. Le guide donne pour eux les arrière-plans attachés : le cadre a un fond plein
+ * (`--muted`), donc ce procédé, sans script, vaut ici pour tous les navigateurs. Chaque ombre (`scroll`)
+ * reste au bord du cadre ; un cache de la couleur du fond (`local`) défile avec le texte et la couvre
+ * quand le texte s'arrête à ce bord. L'ombre prend la couleur du texte, pour se voir dans les deux
+ * thèmes. Hors couche, la règle passe devant `bg-muted` : elle finit donc par le même fond.
+ */
+.cadre-suite {
+  background:
+    linear-gradient(var(--muted) 30%, transparent) top / 100% 2.5rem no-repeat
+    local,
+    linear-gradient(transparent, var(--muted) 70%) bottom / 100% 2.5rem
+    no-repeat local,
+    radial-gradient(
+      farthest-side at 50% 0,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    top / 100% 0.75rem no-repeat scroll,
+    radial-gradient(
+      farthest-side at 50% 100%,
+      color-mix(in oklab, var(--foreground) 22%, transparent),
+      transparent
+    )
+    bottom / 100% 0.75rem no-repeat scroll,
+    var(--muted);
+}

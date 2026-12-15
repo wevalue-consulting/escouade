@@ -510,6 +510,10 @@ Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
 lignes au plus, chacune avec un libellé de 60 caractères et une valeur de 300 caractères au plus.
 Escouade sait donc ce qu'elle coupe, et une action fermée qu'elle ne montrerait pas en entier n'y
 arrive pas (voir [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
+Il en va de même, fermée ou non, d'une action de l'ordinateur d'un collègue IA ou d'un dossier de
+l'ordinateur d'un agent (#822) : une longue frappe, une longue commande, le contenu d'un fichier ou
+une adresse longue se décident dans Escouade, dont la carte les montre en entier. Une action
+ordinaire d'une application connectée, elle, arrive coupée et s'y autorise, comme avant.
 Le rendu d'OpenTag, lui, n'est pas dans ce dépôt : rien ne vérifie que Slack ou Teams ne coupent pas
 davantage ni ne réinterprètent le texte. Le mrkdwn de Slack, par exemple, affiche
 `<https://x|texte>` comme « texte » seul, et la carte adaptative de Teams a sa propre mise en page.
@@ -1895,8 +1899,10 @@ réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les 
 lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
 aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Un lien que le collègue IA suit sur
 une page montre aussi l'adresse qu'il ouvrira, en entier, secret masqué (#819). Slack et Teams
-gardent leur limite (voir « Limite connue de Slack et Teams ») : la carte fermée d'un lien suivi,
-après un contenu tiers, ne s'y autorise que si son adresse y tient en entier.
+gardent leur limite (voir « Limite connue de Slack et Teams ») : depuis #822, une action d'un
+ordinateur, fermée ou non, lien suivi compris, ne s'y autorise que si leur carte la montre en
+entier ; sinon un message renvoie l'agent à Escouade. Le cadre de ce qui partira signale sa suite :
+une ombre se pose sur le bord derrière lequel le texte continue.
 
 ### Vigilance renforcée par défaut
 

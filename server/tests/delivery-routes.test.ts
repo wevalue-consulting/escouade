@@ -914,6 +914,15 @@ const underParent = (content: string) =>
       },
     },
   });
+/**
+ * Une action ordinaire d'une application connectée, ni fermée ni d'un ordinateur, que la carte Slack
+ * coupe : le choix de #104 tient, elle y arrive en carte et s'y autorise.
+ */
+const ORDINARY_LONG = {
+  toolRef: "mcp/salesforce/update_record",
+  scope: "salesforce",
+  args: { description: "x".repeat(400) },
+};
 const answer = (f: ReturnType<typeof fixture>, value: unknown) =>
   run(f, {
     forwardedProps: {
@@ -937,14 +946,9 @@ test("Escouade : une action fermée que la carte Slack coupe ne s'autorise que d
   ).toContain("Allowed once");
   expect(short.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
 
-  // Sans action fermée, la carte décide comme avant, même coupée.
-  const ordinary = fixture({
-    action: {
-      toolRef: "computer_type",
-      scope: "example.com",
-      args: { text: "x".repeat(400) },
-    },
-  });
+  // Sans action fermée, la carte d'une application connectée décide comme avant, même coupée (#104).
+  // Celle d'une action d'un ordinateur, non : voir #822 plus bas.
+  const ordinary = fixture({ action: ORDINARY_LONG });
   await answer(ordinary, { confirmed: true, by: "slack:T1:U1" });
   expect(ordinary.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
 });
@@ -1205,17 +1209,97 @@ test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas 
     allow_always: false,
   });
 
-  // Une action ordinaire, même coupée sur la carte, y arrive comme avant.
-  const ordinary = await asked(
+  // Une action ordinaire d'une application connectée, même coupée sur la carte, y arrive comme avant.
+  // Celle d'une action d'un ordinateur, non (#822, plus bas).
+  const ordinary = await asked(waitingOn({ action: ORDINARY_LONG }));
+  expect(interruptOf(ordinary)).toBeDefined();
+});
+/*
+ * Escouade (#822) : la carte d'une action d'un ordinateur montre ses textes en entier dans Escouade
+ * (#804), mais Slack et Teams les coupaient à 300 caractères, et « Autoriser une fois » y lançait
+ * l'action entière, fermée ou non : une frappe, une commande, le contenu d'un fichier, sur
+ * l'ordinateur d'un collègue IA (`computer_*`) comme dans un dossier de l'ordinateur de l'agent
+ * (`host/*`). Une telle action, si la carte de la messagerie ne la montre pas en entier, n'y arrive
+ * plus en carte : un message renvoie à Escouade. Une carte plus ancienne ne l'autorise pas, même avec
+ * « Toujours » ; la refuser reste possible. Une action qui tient sur la carte y arrive et s'y
+ * autorise comme avant.
+ */
+const TAPE_LONGUE = {
+  toolRef: "computer_type",
+  scope: "example.com",
+  args: { text: `Bonjour, ${"x".repeat(300)} fin-de-frappe-822` },
+};
+const COMMANDE_LONGUE = {
+  toolRef: "host/run_command",
+  scope: "workspace",
+  args: { command: `echo debut-822 ${"x".repeat(300)} && echo fin-822` },
+};
+test("Escouade (#822) : une action d'un ordinateur que la carte Slack coupe n'y arrive pas en carte, fermée ou non", async () => {
+  for (const action of [TAPE_LONGUE, COMMANDE_LONGUE]) {
+    const result = await asked(waitingOn({ action }));
+    expect(interruptOf(result)).toBeUndefined();
+    expect(said(result.events)).toContain(
+      "Research Bot attend votre validation pour une action que cette messagerie ne peut pas montrer en entier",
+    );
+    expect(said(result.events)).toContain("décidez dans Escouade");
+    // Rien du texte coupé ne passe dans la messagerie.
+    expect(JSON.stringify(result.events)).not.toContain("fin-");
+  }
+  // Une frappe ou une commande qui tient sur la carte y arrive, comme avant.
+  const short = await asked(
     waitingOn({
       action: {
         toolRef: "computer_type",
         scope: "example.com",
-        args: { text: "x".repeat(400) },
+        args: { text: "Bonjour." },
       },
     }),
   );
-  expect(interruptOf(ordinary)).toBeDefined();
+  expect(
+    interruptOf(short)?.value.__copilotkit_interrupt_value__.args.fields,
+  ).toEqual([{ label: "Text", value: "Bonjour." }]);
+  const shortCommand = await asked(
+    waitingOn({
+      action: {
+        toolRef: "host/run_command",
+        scope: "workspace",
+        args: { command: "ls" },
+      },
+    }),
+  );
+  expect(interruptOf(shortCommand)).toBeDefined();
+});
+test("Escouade (#822) : une carte Slack plus ancienne n'autorise pas une action d'un ordinateur qu'elle coupait", async () => {
+  for (const action of [TAPE_LONGUE, COMMANDE_LONGUE]) {
+    const long = fixture({ action });
+    const refused = await answer(long, { confirmed: true, by: "slack:T1:U1" });
+    expect(said(refused.events)).toContain(
+      "Cette carte ne peut pas montrer en entier ce que vous autoriseriez, donc rien n'a été décidé : décidez dans Escouade.",
+    );
+    // « Toujours » n'y change rien.
+    await answer(long, { confirmed: true, always: true, by: "slack:T1:U1" });
+    expect(long.decisions).toEqual([]);
+    // La refuser reste possible ici.
+    await answer(long, { confirmed: false, by: "slack:T1:U1" });
+    expect(long.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+  }
+  // Ouverte sous une catégorie fermée, de même.
+  const closed = fixture({ policy: CLOSED, action: TAPE_LONGUE });
+  await answer(closed, { confirmed: true, by: "slack:T1:U1" });
+  expect(closed.decisions).toEqual([]);
+
+  // Une frappe qui tient sur la carte s'autorise une fois, comme avant.
+  const short = fixture({
+    action: {
+      toolRef: "computer_type",
+      scope: "example.com",
+      args: { text: "Bonjour." },
+    },
+  });
+  expect(
+    said((await answer(short, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("Allowed once");
+  expect(short.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
 });
 /*
  * Escouade (#174) : la carte d'un partage privé, telle que le contrôle du partage l'ouvre, arrive
@@ -1595,17 +1679,15 @@ test("Escouade (#819) : la carte Slack d'un lien suivi montre l'adresse qu'il ou
     }),
   );
   expect(fieldsOf(byModel)).toEqual([{ label: "URL", value: address }]);
-  // Une carte ordinaire, même longue, y arrive comme avant : l'adresse coupée et marquée « … ».
+  // Escouade (#822) : une carte ordinaire dont l'adresse ne tient pas n'y arrive plus, comme une carte
+  // fermée (test suivant) : la messagerie l'aurait coupée à 300 caractères.
   const long = await asked(
     waitingOn({ action: followedLink(`${address}?suivi=${"a".repeat(400)}`) }),
   );
-  const [field] = fieldsOf(long);
-  expect(field.label).toBe("URL");
-  expect(field.value).toHaveLength(300);
-  expect(field.value.startsWith(`${address}?suivi=`)).toBe(true);
-  expect(field.value.endsWith("…")).toBe(true);
+  expect(interruptOf(long)).toBeUndefined();
+  expect(said(long.events)).toContain("décidez dans Escouade");
 });
-test("Escouade (#819) : l'adresse d'un lien suivi est masquée sur la carte Slack comme sur toute carte", async () => {
+test("Escouade (#819) : l'adresse masquée d'un lien suivi ne passe pas dans Slack, même ordinaire (#822)", async () => {
   const result = await asked(
     waitingOn({
       action: followedLink(
@@ -1613,12 +1695,8 @@ test("Escouade (#819) : l'adresse d'un lien suivi est masquée sur la carte Slac
       ),
     }),
   );
-  expect(fieldsOf(result)).toEqual([
-    {
-      label: "URL",
-      value: "https://achats.example.test/desinscription?token=[private value]",
-    },
-  ]);
+  // La carte ne la montrerait pas en entier : elle se décide dans Escouade (#822).
+  expect(interruptOf(result)).toBeUndefined();
   expect(JSON.stringify(result.events)).not.toContain("zq81x9t4kd02");
 });
 test("Escouade (#819) : fermée, la carte d'un lien suivi ne s'autorise depuis Slack que si son adresse y tient en entier", async () => {

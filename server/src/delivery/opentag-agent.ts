@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
-import { approvalPhrase, followedAddress } from "@openbot/shared/tool-name";
+import { approvalPhrase, ownApprovalTool } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
 import { avecEnvoiIdentique } from "../approvals/envoi-identique";
@@ -630,9 +630,18 @@ async function link(
  * et celle d'un envoi de la messagerie dont un même courriel est parti, ou peut-être parti, qui ne se
  * décide déjà pas ici (`usesMailSender`).
  *
+ * Escouade (#822) : c'est enfin toute action d'un ordinateur, fermée ou non (`ownApprovalTool` :
+ * l'ordinateur d'un collègue IA, `computer_*`, ou un dossier de l'ordinateur de l'agent, `host/*`),
+ * que la carte de la messagerie ne montre pas en entier. Sa carte dans Escouade montre ses textes en
+ * entier (`cardLimitsOf`, #804) : une commande, une adresse, un texte tapé, le contenu d'un fichier.
+ * Celle de la messagerie les coupait à 300 caractères, et « Autoriser une fois » y lançait quand même
+ * l'action entière. Elle se décide donc dans Escouade, comme une action fermée ; la refuser reste
+ * possible ici. Une action ordinaire d'une application connectée garde le choix de #104 : même
+ * coupée, elle arrive en carte.
+ *
  * Escouade (#819) : l'adresse qu'ouvrira un lien suivi compte aussi, car la carte la montre
- * (`followedAddress`). La carte fermée d'un lien suivi après un contenu tiers, vers un site pas encore
- * ouvert, ne s'autorise d'ici que si son adresse y tient en entier.
+ * (`followedAddress`, que seule une action d'un ordinateur porte) : `shownWholeInChat` la lit dans la
+ * cible. Un lien suivi ne s'autorise d'ici que si son adresse y tient en entier.
  */
 function notDecidedInChat(action: {
   args: unknown;
@@ -645,16 +654,17 @@ function notDecidedInChat(action: {
   // de la carte privée. La garde vaut aussi pour les anciennes cartes.
   if (usesMailSender(action.toolRef)) return true;
   if (action.policy?.readReasonFirst === true) return true;
+  if (ownApprovalTool(action.toolRef))
+    return !shownWholeInChat(
+      action.args,
+      action.toolRef,
+      undefined,
+      action.target,
+    );
   if (
     placesNotionPage(action.toolRef) &&
     action.policy?.closed === true &&
     !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
-  )
-    return true;
-  if (
-    followedAddress(action.args, action.toolRef, action.target) !== undefined &&
-    action.policy?.closed === true &&
-    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)
   )
     return true;
   return action.policy?.closed === true && !shownWholeInChat(action.args);
@@ -808,10 +818,11 @@ async function decideFromCard(
   }
   /*
    * Escouade : toute action fermée, y compris un type que l'administrateur a réglé sur « Demander à
-   * chaque fois », ne s'autorise ici que si cette carte l'a montrée en entier, alors qu'elle coupe
-   * au-delà de dix lignes et de 300 caractères ({@link notDecidedInChat}). Sinon la personne
-   * autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte en montre davantage
-   * (2 000 caractères par texte). Une telle action n'arrive plus en carte ; cette garde vaut pour une
+   * chaque fois », et toute action d'un ordinateur (#822), ne s'autorise ici que si cette carte l'a
+   * montrée en entier, alors qu'elle coupe au-delà de dix lignes et de 300 caractères
+   * ({@link notDecidedInChat}). Sinon la personne autoriserait ce qu'elle n'a pas lu : elle décide
+   * dans Escouade, dont la carte en montre davantage (2 000 caractères par texte, le texte entier pour
+   * une action d'un ordinateur). Une telle action n'arrive plus en carte ; cette garde vaut pour une
    * carte envoyée avant. Refuser reste possible ici.
    */
   if (resume.confirmed && notDecidedInChat(record.action))
