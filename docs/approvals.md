@@ -441,6 +441,21 @@ Trois règles valent pour la carte d'un envoi reconnu :
       comme une erreur (`{ ok: false, error }`). La ligne dit « Sans succès », le bloc « Non
       exécuté », sans la phrase.
 
+    Un refus de l'ordinateur lui-même, et non de la porte, prend les mêmes chemins : une règle
+    d'action de l'administration (`ActionRefusedError`, `govern`), la politique réseau d'une
+    navigation (`NavigationRefusedError`) ou la limite de l'espace de travail
+    (`WorkspaceRefusedError`). Depuis #946, la route des validations le rend comme les routes
+    directes, par une seule fonction (`computerRefusal`, `server/src/computer/gateway.ts`) : 403,
+    la raison, et la règle pour une règle d'action (`null` quand aucune règle n'autorise l'action).
+    Avant, il retombait à son `onError` et sortait en panne (500 `request.failed`) : une commande
+    se dessinait « Non exécuté », une page « A ouvert, sans succès ». Il se dessine « Bloqué », avec
+    la raison (`failedComputerCall` lit un refus à 403). Éprouvé côté serveur, route des
+    validations et route directe pour le même appel
+    (`server/tests/refus-regle-route-validations.test.ts`, banc `mutants-refus-regle.ts`), et dans
+    la conversation pour une commande et une navigation
+    (`app/tests/computer-activity-conversation.test.tsx`). Une panne de l'ordinateur reste une
+    panne, et un refus de la porte reste un 400.
+
     Contreparties, qui sont celles du repérage d'un secret, resserré par #483 (voir « Ce qui n'a
     que la forme d'un secret », plus bas) :
     - une adresse dont un paramètre se nomme seulement comme un secret est refusée aussi, alors

@@ -16,6 +16,7 @@ import {
   HANDLED_BY_PERSON,
   SECRET_HIDDEN_ON_CARD,
 } from "@openbot/shared/approval-outcomes";
+import { policyRefusal } from "@openbot/shared/policy-refusal";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -1865,4 +1866,81 @@ test("Escouade (#802) : a message the gate refuses before its card, because the 
   });
   expect(entries(view)[0]).toContain(forPerson);
   noSentenceForTheBot(view);
+});
+
+/*
+ * Escouade (#946) : un refus d'une règle de l'ordinateur, par la route des validations. Une règle
+ * d'action de l'administration (`ActionRefusedError`) ou la politique réseau d'une navigation
+ * (`NavigationRefusedError`) y sortait en panne, 500 `request.failed`, et la conversation dessinait
+ * « Non exécuté » ou « A ouvert, sans succès ». La route répond maintenant comme les routes directes
+ * de l'ordinateur : 403, la raison, et la règle (`computerRefusal`, server/src/computer/gateway.ts ;
+ * le rouge avant et le vert après sont éprouvés côté serveur, `refus-regle-route-validations.test.ts`).
+ * Ces cas épinglent le dessin de cette réponse : « Bloqué », avec la raison de la règle.
+ */
+function computerRefuses(body: { error: string; rule?: string | null }) {
+  return NativeResponse.json(body, { status: 403 });
+}
+
+test("Escouade (#946) : a command an action rule refuses, through the approval route, shows as blocked with the rule's reason, not as a command that didn't run", async () => {
+  const command = "rm -rf /tmp/rapport";
+  const rule = 'intent == "run_command"';
+  const reason = policyRefusal({ kind: "command", command }, rule);
+  const reply = "I couldn't run it: your administration blocks commands.";
+  turns = [
+    {
+      call: {
+        id: "call-rule",
+        name: "computer_run_command",
+        args: { command },
+      },
+    },
+    { reply },
+  ];
+  gate = () => computerRefuses({ error: reason, rule });
+  const view = render(app());
+  await ask(view, "Clean up the report folder.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_run_command"]);
+  expect(direct.filter((route) => route === "/exec")).toEqual([]);
+
+  const block = await lineSaying(view, reason);
+  expect(block).toContain("Blocked");
+  expect(block).not.toContain("Didn't run");
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  expect(entries(view)[0]).toContain(reason);
+});
+
+test("Escouade (#946) : a page the network policy refuses, through the approval route, shows as blocked with why, not as a page that didn't open", async () => {
+  // A task started from a check-in asks before every step: a navigation then goes through the gate.
+  everyStep = true;
+  const reason =
+    "That address is inside Escouade's own network, so the Bot can't open it.";
+  const reply = "I can't open internal addresses.";
+  turns = [
+    {
+      call: {
+        id: "call-internal",
+        name: "computer_navigate",
+        args: { url: "http://10.0.0.8/admin" },
+      },
+    },
+    { reply },
+  ];
+  gate = () => computerRefuses({ error: reason });
+  const view = render(app());
+  await ask(view, "Open the admin page.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_navigate"]);
+  expect(direct.filter((route) => route === "/navigate")).toEqual([]);
+
+  const line = await lineSaying(view, reason);
+  expect(line).toContain("Opened page");
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  expect(entries(view)[0]).toContain(reason);
 });

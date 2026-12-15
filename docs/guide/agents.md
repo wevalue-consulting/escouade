@@ -4324,4 +4324,7 @@ paraît tout de suite.
   [Mots de passe et connexions](#mots-de-passe-et-connexions)). Il ne voit pas non plus les jetons de
   vos comptes connectés.
 - Il ne contourne pas les règles fixées par votre administration : une action refusée par une règle
-  est refusée, et le registre dit quelle règle l'a bloquée.
+  est refusée, et le registre dit quelle règle l'a bloquée. Dans la conversation, l'action est
+  marquée **Bloqué**, avec la raison de la règle, qu'elle soit un changement (une commande, un
+  fichier, un champ) ou une page à ouvrir (#946). Dans une tâche qui tourne sans Escouade ouvert,
+  elle reste **Sans succès** ou **Non exécuté**, et la réponse du collègue IA dit pourquoi.
