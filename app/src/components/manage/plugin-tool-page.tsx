@@ -25,6 +25,7 @@ import { grantRoster } from "@/lib/agents/grant-roster";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { intlLocale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   setPluginGrantMutationOptions,
@@ -87,6 +88,16 @@ export function PluginToolPage({
   const setReadConfirmation = useMutation({
     ...setReadConfirmationMutationOptions(queryClient),
     onError: (thrown: Error) => setError(thrown.message),
+    // Un retrait fait même registre en panne le dit, comme les autres gestes d'arrêt.
+    onSuccess: (answer) => {
+      if (answer?.nonInscrite)
+        setError(
+          t(
+            "La confirmation est retirée : l'outil redevient une écriture. Le registre d'audit n'a pas pu l'inscrire.",
+            "The confirmation is withdrawn: the tool is a write again. The audit log couldn't record it.",
+          ),
+        );
+    },
   });
 
   const server = plugins.data?.servers.find((row) => row.id === key);
@@ -217,10 +228,15 @@ export function PluginToolPage({
             <ItemContent>
               <ItemTitle>{t("Effet", "Effect")}</ItemTitle>
               <ItemDescription>
-                {t(
-                  "Défini par l'application, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
-                  "Set by the connector, not the tool's name. Anything unknown counts as a write.",
-                )}
+                {confirmation?.etat === "confirmee"
+                  ? t(
+                      "Confirmé en lecture par un administrateur, sur la déclaration du serveur (ligne suivante).",
+                      "Confirmed as a read by an admin, on the server's own declaration (next row).",
+                    )
+                  : t(
+                      "Défini par l'application, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
+                      "Set by the connector, not the tool's name. Anything unknown counts as a write.",
+                    )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -453,8 +469,8 @@ function ReadConfirmationRow({
           </ItemTitle>
           <ItemDescription>
             {t(
-              "Le serveur le déclare en lecture seule, mais Escouade ne croit pas sur parole une application ajoutée par adresse : chaque appel demande une validation. Relisez sa description et le schéma de ses arguments. Une fois confirmé, il s'appelle sans carte, et la confirmation est inscrite au registre.",
-              "The server says it's read-only, but Escouade doesn't take an app added by address at its word: every call asks for approval. Review its description and argument schema. Once confirmed, it's called without a card, and the confirmation is written to the audit log.",
+              `Le serveur le déclare en lecture seule, mais ${PRODUCT} ne croit pas sur parole une application ajoutée par adresse : ses appels demandent une validation. Relisez sa description et le schéma de ses arguments. Une fois confirmé, il s'appelle sans carte, et la confirmation est inscrite au registre.`,
+              `The server says it's read-only, but ${PRODUCT} doesn't take an app added by address at its word: its calls ask for approval. Review its description and argument schema. Once confirmed, it's called without a card, and the confirmation is written to the audit log.`,
             )}
           </ItemDescription>
         </ItemContent>
@@ -484,12 +500,12 @@ function ReadConfirmationRow({
         <ItemDescription>
           {confirmation.etat === "destructive"
             ? t(
-                "Le serveur déclare que cet outil détruit ou modifie quelque chose : il reste une écriture, et chaque appel demande une validation.",
-                "The server says this tool destroys or changes something: it stays a write, and every call asks for approval.",
+                "Le serveur déclare que cet outil détruit ou modifie quelque chose : il reste une écriture, et ses appels demandent une validation.",
+                "The server says this tool destroys or changes something: it stays a write, and its calls ask for approval.",
               )
             : t(
-                "Le serveur ne déclare pas cet outil en lecture seule : il reste une écriture, et chaque appel demande une validation.",
-                "The server doesn't say this tool is read-only: it stays a write, and every call asks for approval.",
+                "Le serveur ne déclare pas cet outil en lecture seule : il reste une écriture, et ses appels demandent une validation.",
+                "The server doesn't say this tool is read-only: it stays a write, and its calls ask for approval.",
               )}
         </ItemDescription>
       </ItemContent>

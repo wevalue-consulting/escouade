@@ -247,7 +247,7 @@ export function setReadConfirmationMutationOptions(queryClient: QueryClient) {
       empreinte: string | null;
     }) => {
       const path = `/api/plugins/servers/${encodeURIComponent(variables.serverId)}/tools/${encodeURIComponent(variables.toolName)}/read-confirmation`;
-      await client(
+      const response = await client(
         path,
         variables.empreinte === null
           ? {
@@ -266,6 +266,11 @@ export function setReadConfirmationMutationOptions(queryClient: QueryClient) {
               ),
             },
       );
+      // `nonInscrite` : retirée, mais le registre n'a pas pu l'inscrire (un geste d'arrêt se fait
+      // quand même, et le dit).
+      return (await response.json().catch(() => ({}))) as {
+        nonInscrite?: true;
+      };
     },
     onSettled: () => invalidatePlugins(queryClient),
   });

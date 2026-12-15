@@ -37,6 +37,7 @@ import {
 } from "../src/db/schema";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
+import { readWhatIfVocabulary } from "../src/what-if";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -320,6 +321,11 @@ describe("un outil confirmé en lecture par un administrateur", () => {
     expect(
       offered.tools.find((tool) => tool.ref === `${SERVER}/${ECRIRE}`)?.read,
     ).toBe(false);
+    // Et l'aperçu « Que se passerait-il si… » juge l'outil comme l'appel.
+    const apps = (await readWhatIfVocabulary(database)).apps;
+    const tools = apps.find((app) => app.id === SERVER)?.tools ?? [];
+    expect(tools.find((tool) => tool.name === RECHERCHER)?.effect).toBe("read");
+    expect(tools.find((tool) => tool.name === ECRIRE)?.effect).toBe("write");
   });
 
   test("est inscrit au registre, avec qui l'a confirmé", async () => {

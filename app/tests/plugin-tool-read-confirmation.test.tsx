@@ -86,9 +86,12 @@ function serverWith(confirmation?: ConfirmationDeLecture): PluginServer {
 }
 
 const writes: { method: string; path: string; body: unknown }[] = [];
+/** Ce que répond une écriture : `nonInscrite` quand le registre n'a pas pu inscrire un retrait. */
+let answer: Record<string, unknown> = { ok: true };
 const originalFetch = global.fetch;
 beforeEach(() => {
   writes.length = 0;
+  answer = { ok: true };
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0] ?? "";
@@ -98,7 +101,7 @@ beforeEach(() => {
           path,
           body: init.body ? JSON.parse(String(init.body)) : undefined,
         });
-        return Response.json({ ok: true });
+        return Response.json(answer);
       }
       return new Response(null, { status: 404 });
     },
@@ -185,6 +188,26 @@ test("a confirmed tool says who confirmed it, and the confirmation can be withdr
   );
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({ method: "DELETE", path: PATH });
+});
+
+test("a withdrawal the audit log couldn't record says so, and that it is done", async () => {
+  answer = { ok: true, retiree: true, nonInscrite: true };
+  const view = draw(
+    serverWith({
+      etat: "confirmee",
+      empreinte: EMPREINTE,
+      par: "admin@example.test",
+      le: "2026-12-15T10:00:00.000Z",
+    }),
+  );
+  await userEvent.click(
+    await view.findByRole("button", {
+      name: "Withdraw the read confirmation for rechercher_decisions",
+    }),
+  );
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "The confirmation is withdrawn: the tool is a write again. The audit log couldn't record it.",
+  );
 });
 
 test("a tool the server doesn't declare read-only offers nothing to confirm", async () => {

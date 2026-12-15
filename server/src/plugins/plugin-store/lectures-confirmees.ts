@@ -303,6 +303,8 @@ export function lectureConfirmeeMethods({
             server: input.serverId,
             tool: input.toolName,
             url: serveur.url,
+            // L'empreinte de l'outil relu : quelle version de l'outil a été confirmée.
+            fingerprint: empreinte,
           },
         }))(transaction, undefined);
         return { confirmee };

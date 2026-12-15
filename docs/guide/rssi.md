@@ -3471,9 +3471,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
   révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
   un ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que
-  le serveur a changé l'outil (#887) : le geste est fait et dit fait. Il l'est aussi quand il arrive au milieu d'une
-  modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`), ou
-  une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
+  le serveur a changé l'outil (#887) : le geste est fait et dit fait. Il l'est aussi quand il
+  arrive au milieu d'une modification : un collègue IA qui désactive une routine en la modifiant
+  (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
   d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne
   défait que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant
   privé. Le reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran

@@ -37,7 +37,7 @@ const REFUS_DE_LECTURE: Record<RefusDeLecture, [400 | 404 | 409, string]> = {
   ],
   catalogue: [
     400,
-    "Cette application est relue dans le catalogue d'Escouade : ce qu'elle lit et ce qu'elle modifie y est déjà dit.",
+    "Cette application est relue dans le catalogue : ce qu'elle lit et ce qu'elle modifie y est déjà dit.",
   ],
   not_custom: [
     400,
