@@ -506,3 +506,42 @@ describe("la route signale un export par son seul début (#1514)", () => {
     expect(debutEstExportTranscripts(avecMarque, true)).toBe(true);
   });
 });
+
+describe("un export enregistré en Windows-1252 est signalé comme le tour le lit (#1618)", () => {
+  const N = DEBUT_EXPORT_TRANSCRIPTS_OCTETS;
+  /** Un export passé par Word ou un ancien Bloc-notes : un octet par caractère, « · » compris. */
+  const ansi = (texte: string) => Buffer.from(texte, "latin1");
+  const exportComite = exportMarkdown("Comité des mobilités", COMITE);
+  const exportLong = exportMarkdown(TITRE_LONG, COMITE_LONG);
+
+  test("le fichier entier est signalé, comme le premier brouillon et la note le reconnaissent", () => {
+    const octets = ansi(exportComite);
+    expect(octets.length).toBeLessThanOrEqual(N);
+    expect(estExportTranscriptsRange("text/markdown", octets)).toBe(true);
+    expect(debutEstExportTranscripts(octets, true)).toBe(true);
+  });
+
+  test("un export plus long que le début lu est signalé sur son seul début", () => {
+    const octets = ansi(exportLong);
+    expect(octets.length).toBeGreaterThan(N);
+    expect(estExportTranscriptsRange("text/plain", octets)).toBe(true);
+    expect(debutEstExportTranscripts(octets.subarray(0, N), false)).toBe(true);
+  });
+
+  test("un texte ordinaire en Windows-1252 ne l'est pas, et un UTF-8 abîmé plus loin non plus", () => {
+    for (const texte of [
+      "# Notes\n\nLe vote est reporté.",
+      "# Programme\n\n**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
+    ]) {
+      expect(debutEstExportTranscripts(ansi(texte), true)).toBe(false);
+      expect(estExportTranscriptsRange("text/markdown", ansi(texte))).toBe(
+        false,
+      );
+    }
+    const abime = new Uint8Array([
+      ...new TextEncoder().encode(exportComite),
+      0xff,
+    ]);
+    expect(debutEstExportTranscripts(abime, true)).toBe(false);
+  });
+});

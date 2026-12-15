@@ -2236,6 +2236,61 @@ describe("GET /:id", () => {
     }
   });
 
+  // #1618. Le même export, passé par Word ou un ancien Bloc-notes, est rangé en Windows-1252 (#742) :
+  // le tour le lit, et la route le signale aussi, sur le fichier entier comme sur son seul début.
+  test("#1618, a Transcripts export saved in Windows-1252 is flagged like the same export in UTF-8", async () => {
+    const { database: db, channelId, memberId, member } = await harness();
+    const exportMd = [
+      "# Conseil du 12 mars",
+      "**00:05 · Participant 1**  Bonjour à tous. ",
+      "**01:27 · Participant 2**  Le vote est reporté à septembre. ",
+    ].join("\n\n");
+    const exportLong = [
+      exportMd,
+      ...Array.from(
+        { length: 2000 },
+        (_, i) => `**02:00:00 · Participant 1**  Point ${i}, sans décision. `,
+      ),
+    ].join("\n\n");
+    const ansi = (texte: string) =>
+      Uint8Array.from(Buffer.from(texte, "latin1"));
+    expect(ansi(exportLong).length).toBeGreaterThan(
+      DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+    );
+
+    for (const [texte, mimeType, signale] of [
+      [exportMd, "text/markdown", true],
+      [exportMd, "text/plain", true],
+      [exportLong, "text/markdown", true],
+      ["# Notes\n\nLe vote est reporté.", "text/markdown", false],
+    ] as const) {
+      const bytes = ansi(texte);
+      const id = await uploadBytes(db, {
+        channelId,
+        uploadedBy: memberId,
+        name: "conseil.md",
+        mimeType,
+        bytes,
+        attachedAt: new Date(),
+      });
+      const app = attachmentApp(db, member);
+      const head = await app.request(`http://test/${id}`, { method: "HEAD" });
+      const get = await app.request(`http://test/${id}`);
+      expect([mimeType, head.status, get.status]).toEqual([mimeType, 200, 200]);
+      const attendu = signale ? "1" : null;
+      expect([mimeType, head.headers.get(EXPORT_TRANSCRIPTS_HEADER)]).toEqual([
+        mimeType,
+        attendu,
+      ]);
+      expect([mimeType, get.headers.get(EXPORT_TRANSCRIPTS_HEADER)]).toEqual([
+        mimeType,
+        attendu,
+      ]);
+      // Les octets rangés sont servis tels quels : c'est le navigateur qui les décode.
+      expect(new Uint8Array(await get.arrayBuffer())).toEqual(bytes);
+    }
+  });
+
   test("#1514, the HEAD of a text reads its start, never the whole column", async () => {
     const { database: db, channelId, memberId, member } = await harness();
     const id = await uploadBytes(db, {
