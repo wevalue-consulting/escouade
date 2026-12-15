@@ -155,10 +155,11 @@ test("the placeholder for a Bot named with @ is that conversation's own screen, 
         ?.textContent?.includes("Summarize our onboarding policy"),
     ).toBe(true),
   );
+  // Escouade (#1456) : a screen reader hears that Knowledge is a Bot, after its name.
   expect(
     view.container.querySelector('[data-slot="conversation-header"]')
       ?.textContent,
-  ).toBe("Knowledge");
+  ).toBe("Knowledge, Bot");
   // Escouade (#540) : the Bot's face and name above "Thinking…", where its answer will be written,
   // and the face is thinking.
   const speaker = await waitFor(() => {
@@ -168,7 +169,7 @@ test("the placeholder for a Bot named with @ is that conversation's own screen, 
     expect(found).not.toBeNull();
     return found as HTMLElement;
   });
-  expect(speaker.textContent).toBe("Knowledge");
+  expect(speaker.textContent).toBe("Knowledge, Bot");
   expect(speaker.getAttribute("data-speaker-state")).toBe("thinking");
 });
 

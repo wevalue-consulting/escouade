@@ -86,11 +86,56 @@ test("another Bot's answer is drawn under that Bot's name, and this Bot's own li
     ).toContain("Knowledge"),
   );
   const answer = view.container.querySelector('[data-speaker="knowledge"]');
+  /*
+   * Escouade (#1456) : « , Bot » after its name, for a screen reader. With no `speaker` here, its
+   * answer is the thread's first line that says who answers, so it says Knowledge is a Bot.
+   */
   expect(
     answer?.querySelector('[data-slot="message-header"]')?.textContent,
-  ).toBe("Knowledge");
+  ).toBe("Knowledge, Bot");
+  expect(answer?.querySelector('[data-slot="colleague-kind"]')?.className).toBe(
+    "sr-only",
+  );
   expect(answer?.textContent).toContain(ANSWER);
   // The asking Bot's own line is its own: no other Bot's mark on it. Escouade (#540) : son en-tête à
   // lui vient de `speaker`, que cette vue ne reçoit pas ici (`presence-collegue-540.test.tsx`).
   expect(view.container.querySelectorAll("[data-speaker]")).toHaveLength(1);
+});
+
+/*
+ * Escouade (#1456) : the answer of a Bot no longer in the person's list is drawn under « A Bot no
+ * longer here », which already says it is a Bot: no « , Bot » after it, though it is the thread's
+ * first line that says who answers.
+ */
+test("the answer of a Bot no longer here does not say Bot twice", async () => {
+  queryClient.setQueryData(agentKeys.list(false), [
+    { id: "general-assistant", name: "General Assistant", avatarSeed: "ga" },
+  ] as AgentProfile[]);
+
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <ConversationView
+        channelId="c-1"
+        messages={[
+          { id: "u1", role: "user", content: "Ask Knowledge what it can do." },
+          {
+            id: answerMessageId("knowledge", "run-1"),
+            role: "assistant",
+            content: ANSWER,
+          },
+        ]}
+        onSubmit={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+
+  const header = await waitFor(() => {
+    const found = view.container.querySelector(
+      '[data-speaker="knowledge"] [data-slot="message-header"]',
+    );
+    expect(found?.textContent).toContain("A Bot no longer here");
+    return found as HTMLElement;
+  });
+  expect(header.textContent).toBe("A Bot no longer here");
+  expect(header.querySelector('[data-slot="colleague-kind"]')).toBeNull();
 });

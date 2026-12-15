@@ -52,7 +52,7 @@ import { newId } from "@/lib/new-id";
 import { Composer, toAgentOptions } from "./composer";
 import { readOnlyGroupNotice } from "./group-read-only";
 import { OfflineNotice, waitingForNetwork } from "./offline-notice";
-import { SpeakerHeader } from "./speaker";
+import { reperesCollegueIA, SpeakerHeader } from "./speaker";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
 /**
@@ -211,6 +211,13 @@ export function GroupChat({
   const denied = data === null || channelReadDenied(channel?.error);
   const loading = hidden && !denied && !group.error && !channel?.error;
   const unavailable = hidden || readOnly;
+  /*
+   * Escouade (#1456) : les lignes de qui répond qui disent « collègue IA » après le nom : la première,
+   * puis chaque fois que le collègue IA qui répond change. Jamais la ligne d'une personne.
+   */
+  const reperes = reperesCollegueIA(
+    messages.map((message) => ({ id: message.id, auteur: message.agentId })),
+  ).ids;
   const transcript = hidden ? (
     <div className="p-8" role="alert">
       <p className="text-sm text-destructive">
@@ -295,6 +302,10 @@ export function GroupChat({
             mine={message.ownerUserId === me?.id}
             queued={queued.has(message.id)}
             readOnly={readOnly}
+            // « Un collègue IA qui n'est plus là » le dit déjà.
+            saysColleague={
+              reperes.has(message.id) && names.has(message.agentId ?? "")
+            }
           />
         ))}
         {outgoing.map((line) => (
@@ -416,6 +427,7 @@ function GroupLine({
   mine,
   queued,
   readOnly,
+  saysColleague,
 }: {
   message: GroupMessage;
   name: string;
@@ -424,6 +436,8 @@ function GroupLine({
   /** Escouade (#425) : un message de personne qu'aucun tour n'a encore lu. */
   queued: boolean;
   readOnly: boolean;
+  /** Escouade (#1456) : la ligne d'un collègue IA dit « collègue IA » après son nom. */
+  saysColleague: boolean;
 }) {
   if (message.agentId === null)
     return (
@@ -469,6 +483,7 @@ function GroupLine({
         <GroupSpeaker
           agentId={message.agentId}
           channelId={message.channelId}
+          ditCollegueIA={saysColleague}
           detail={
             answeredBy
               ? t(
@@ -589,12 +604,14 @@ function GroupSpeaker({
   name,
   status,
   detail,
+  ditCollegueIA,
 }: {
   agentId: string;
   channelId: string;
   name: string;
   status: GroupMessage["status"];
   detail?: string | undefined;
+  ditCollegueIA: boolean;
 }) {
   const { data: seed } = useQuery({
     ...agentListQueryOptions(),
@@ -649,6 +666,7 @@ function GroupSpeaker({
   return (
     <SpeakerHeader
       detail={detail}
+      ditCollegueIA={ditCollegueIA}
       name={name}
       seed={seed || agentId}
       state={etatDevantSaQuestion(

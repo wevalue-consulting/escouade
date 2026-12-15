@@ -644,6 +644,36 @@ describe("accessibilité", () => {
     expect(content(view.container).getAttribute("role")).toBe("log");
   });
 
+  /*
+   * Escouade (#1456) : un lecteur d'écran entend « , Bot » après le nom de qui répond sur la première
+   * réponse de chaque sujet, le précédent compté à part, et pas sur la réponse suivante du même
+   * collègue IA.
+   */
+  test("a screen reader hears that the Bot is a Bot on the first answer of each topic, not on the next one", async () => {
+    const calls = { load: 0, retry: 0 };
+    const view = transcript({
+      messages: turns("now", 4),
+      earlier: stack(calls, {
+        more: false,
+        loaded: [previous("s1", "Receipts", turns("s1", 4))],
+      }),
+    });
+    await drawAll(view.container);
+
+    const heard = (rows: HTMLElement[], text: string) =>
+      rows
+        .find((row) => row.textContent?.includes(text))
+        ?.querySelector('[data-slot="speaker"]')?.textContent;
+    const previousRows = earlierRows(view.container, "s1");
+    expect(heard(previousRows, "s1 a1")).toBe("Expenses, Bot");
+    expect(heard(previousRows, "s1 a3")).toBe("Expenses");
+    const currentRows = rows(view.container).filter(
+      (row) => !row.hasAttribute("data-earlier-subject"),
+    );
+    expect(heard(currentRows, "now a1")).toBe("Expenses, Bot");
+    expect(heard(currentRows, "now a3")).toBe("Expenses");
+  });
+
   test("a failed read says so at the top, as an alert, with Try again", async () => {
     const calls = { load: 0, retry: 0 };
     const view = transcript({

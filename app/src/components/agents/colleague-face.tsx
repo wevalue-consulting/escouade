@@ -32,7 +32,8 @@
  * - rien au repos.
  *
  * Le texte alternatif dit le nom et l'état (`colleagueLabel`). La pastille du béret, qui disait le
- * chef d'équipe, est partie avec le marqueur (spec 16).
+ * chef d'équipe, est partie avec le marqueur (spec 16). Là où la tête est cachée à côté du nom écrit,
+ * « collègue IA » suit ce nom en texte masqué (`ColleagueKind`, #1456).
  *
  * Escouade (#851) : une seule tête porte des accessoires, celle de Dr Éclosion (`savant-fou`), le
  * collègue IA qui fabrique les collègues IA. Une mèche ébouriffée et des lunettes rondes de labo :
@@ -295,6 +296,25 @@ export function colleagueStatus({ state = "idle" }: Marks): string | null {
   return state === "working" || state === "thinking"
     ? `${sentence}…`
     : sentence;
+}
+
+/**
+ * Escouade (#1456) : ce que la tête dit à qui la voit, qu'il s'agit d'un collègue IA, dit en mots à
+ * un lecteur d'écran. Là où la tête est cachée parce que le nom est écrit à côté (la ligne de la
+ * barre de gauche, l'en-tête de la conversation, la ligne de qui répond), ce texte masqué suit le
+ * nom : « Jordan, collègue IA ». Le nom reste en tête de ce qui est lu, tel qu'il est affiché, et un
+ * collègue IA au prénom humain ne s'entend plus comme une personne d'un groupe.
+ *
+ * C'est l'équivalent en mots d'un signe visible, la tête (WCAG 1.1.1), et pas une information
+ * réservée aux lecteurs d'écran : seul un collègue IA a une tête, une personne n'en a jamais.
+ * Jamais sur la ligne d'une personne, ni sur le nom d'un groupe.
+ */
+export function ColleagueKind() {
+  return (
+    <span className="sr-only" data-slot="colleague-kind">
+      {t(", collègue IA", ", Bot")}
+    </span>
+  );
 }
 
 /**
