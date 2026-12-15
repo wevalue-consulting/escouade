@@ -3652,7 +3652,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   est partielle, précisez la période ou ajoutez un mot. Pour relire un message après l’avoir
   déplacé, cherchez-le dans son nouveau dossier.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
-  les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
+  les résumer. Un message lu par lui n'est pas marqué comme lu. Un courriel écrit seulement en
+  HTML, même accompagné d'une pièce jointe ou d'un logo dans la signature, est lu par son texte,
+  sans la mise en forme (#1588). Si ce HTML ne peut pas être converti en texte, le collègue IA le
+  sait et ne prend pas le message pour un courriel vide. Il nomme et numérote les pièces
   jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
   lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
