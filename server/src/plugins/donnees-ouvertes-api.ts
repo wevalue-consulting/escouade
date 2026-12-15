@@ -25,6 +25,9 @@
  *   (`tls.serverName`). Une connexion n'est pas réutilisée (`keepalive: false`). L'option `lookup` de
  *   `node:https` n'est pas employée : Bun 1.4 ne la consulte pas toujours (mesuré le 14/12, une
  *   adresse de documentation 192.0.2.1 rendue par `lookup` a reçu la réponse du vrai hôte).
+ * - LA CLÉ (#878). Seulement pour une API à clé gratuite (`./donnees-ouvertes-cles.ts`), posée par
+ *   l'exploitant, dans l'en-tête que l'API documente, et seulement vers l'origine et sous le chemin
+ *   écrits dans le code pour cette clé : vérifié par `./donnees-ouvertes.ts` sur l'adresse composée.
  * - LES BORNES. GET, sans corps ni en-tête fournis par le modèle ; aucune redirection suivie ; 15 s ;
  *   2 Mo lus ; la limite publiée de l'API (`rate_limiting`) quand elle se lit, et jamais plus de 10
  *   appels par seconde vers un même hôte ; un 429 dit, jamais rejoué.
@@ -319,6 +322,7 @@ const UNITES: Readonly<Record<string, number>> = Object.freeze({
   secondes: 1_000,
   mn: 60_000,
   min: 60_000,
+  mins: 60_000,
   minute: 60_000,
   minutes: 60_000,
   h: 3_600_000,
@@ -332,21 +336,23 @@ const UNITES: Readonly<Record<string, number>> = Object.freeze({
 });
 
 const LIMITE =
-  /(\d[\d   ]{0,9})\s*(?:appels?|requ[êe]tes?|calls?|requests?|req\.?)?\s*(?:\/|par|per)\s*(?:une?\s+)?(secondes?|second|sec|s|minutes?|min|mn|heures?|hour|h|jours?|day|j)(?![\p{L}\p{N}])/iu;
+  /(\d[\d   ]{0,9})\s*(?:appels?|requ[êe]tes?|calls?|requests?|req\.?)?\s*(?:\/|par|per)\s*(?:une?\s+)?(?:(\d{1,4})\s*)?(secondes?|second|sec|s|minutes?|mins?|mn|heures?|hour|h|jours?|day|j)(?![\p{L}\p{N}])/iu;
 
 /**
  * La limite publiée dans la fiche (`rate_limiting`, un texte libre) : « 7 appels / seconde »,
- * « 1000 requêtes/min par IP », « 30 requêtes par minute ». `null` quand elle ne se lit pas : le
- * plafond de 10 appels par seconde vaut seul.
+ * « 1000 requêtes/min par IP », « 30 requêtes par minute », « 850 req/5mins ». `null` quand elle
+ * ne se lit pas : le plafond de 10 appels par seconde vaut seul.
  */
 export function limiteLue(texte: unknown): Limite | null {
   if (typeof texte !== "string") return null;
   const trouvee = texte.slice(0, 500).match(LIMITE);
   if (!trouvee) return null;
   const nombre = Number((trouvee[1] ?? "").replace(/[\s  ]/g, ""));
-  const fenetreMs = UNITES[(trouvee[2] ?? "").toLowerCase()];
-  if (!Number.isInteger(nombre) || nombre < 1 || !fenetreMs) return null;
-  return { nombre, fenetreMs };
+  const fois = trouvee[2] === undefined ? 1 : Number(trouvee[2]);
+  const unite = UNITES[(trouvee[3] ?? "").toLowerCase()];
+  if (!Number.isInteger(nombre) || nombre < 1 || !unite || fois < 1)
+    return null;
+  return { nombre, fenetreMs: unite * fois };
 }
 
 /** Le plafond de l'instance vers un même hôte d'API, sous sa limite publiée (spec 29 §1). */
@@ -438,18 +444,26 @@ export type ReponseDeLApi =
   | { ok: true; statut: number; type: string; octets: Uint8Array }
   | Echec;
 
+/** La clé de l'exploitant jointe à un appel (#878) : son en-tête, et le nom de sa variable. */
+export type CleJointe = Readonly<{
+  entetes: Readonly<Record<string, string>>;
+  variable: string;
+}>;
+
 /**
  * Un GET vers `adresse`, déjà vérifiée par `adresseLueDansLaFiche` et `adresseDansLApi`, à l'adresse
  * IP vérifiée de son nom. Rend le corps d'une réponse 2xx ou d'un refus de la demande (4xx, hors 401,
  * 403 et 429) : l'API y dit ce qui ne va pas, et le modèle en a besoin pour corriger son appel. Une
  * redirection, un 401, un 403, un 429 ou une erreur du serveur sont des échecs, dits sans le corps.
+ * `cle`, quand elle est jointe, ne passe que dans les en-têtes, avant `accept` et `host`, qu'elle ne
+ * remplace pas.
  */
 export async function lireAupresDeLApi(
   adresse: URL,
   accept: string,
-  options: { arret?: AbortSignal; limite: Limite | null },
+  options: { arret?: AbortSignal; limite: Limite | null; cle?: CleJointe },
 ): Promise<ReponseDeLApi> {
-  const { arret, limite } = options;
+  const { arret, limite, cle } = options;
   const nom = adresse.hostname;
   const place = await prendrePlaceAupres(nom, limite, arret);
   if (!place.ok) return place;
@@ -463,7 +477,7 @@ export async function lireAupresDeLApi(
   try {
     response = await fetch(cible, {
       method: "GET",
-      headers: { accept, host: adresse.host },
+      headers: { ...cle?.entetes, accept, host: adresse.host },
       redirect: "manual",
       keepalive: false,
       tls: { serverName: nom },
@@ -507,7 +521,9 @@ export async function lireAupresDeLApi(
     return {
       ok: false,
       statut,
-      raison: `L'API (${nom}) refuse l'accès (${statut}) : elle demande sans doute une clé ou une habilitation que sa fiche ne dit pas.`,
+      raison: cle
+        ? `L'API (${nom}) refuse la clé de l'exploitant (${statut}) : elle a pu expirer, être révoquée, ou ne pas être abonnée à cette API. L'exploitant la renouvelle (${cle.variable}).`
+        : `L'API (${nom}) refuse l'accès (${statut}) : elle demande sans doute une clé ou une habilitation que sa fiche ne dit pas.`,
     };
   }
   if (statut >= 500 || statut < 200) {

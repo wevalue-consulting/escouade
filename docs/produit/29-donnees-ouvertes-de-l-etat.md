@@ -297,8 +297,13 @@ réponse :
   référence : l'API, son producteur, l'adresse appelée et l'heure.
 - `get_api_doc` : la documentation OpenAPI de l'API, résumée (chemins, paramètres), pour que le
   collègue IA sache quoi appeler.
-- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) attendent l'issue 5 : une clé par API,
-  posée par l'exploitant dans la configuration, jamais dans la conversation.
+- Les API à clé gratuite (Sirene de l'INSEE, Météo-France) : une clé par API, posée par
+  l'exploitant dans le coffre de l'instance (`DONNEES_OUVERTES_CLE_SIRENE`,
+  `DONNEES_OUVERTES_CLE_METEO_FRANCE`), jamais dans la conversation (question 7). Livrées par #878.
+  La clé ne part que dans l'en-tête que l'API documente, vers l'origine et sous le chemin écrits dans
+  le code pour elle, jamais vers l'adresse qu'une fiche donnerait. Météo-France : ses fiches donnent
+  la page de l'API sur son portail ; l'adresse se lit dans la description OpenAPI que la fiche donne,
+  sur le portail, et n'est retenue que sous l'origine de la clé.
 
 ### 6. Ouvrir, accorder, voir
 
@@ -464,8 +469,8 @@ Dans l'ordre de valeur, la première d'abord :
 4. **Données ouvertes : les fichiers hors tableau** (PDF, JSON, ZIP hébergés par data.gouv.fr), lus
    comme une pièce jointe, avec les mêmes bornes. Palier C.
 5. **Données ouvertes : les API à clé gratuite** (Sirene de l'INSEE, Météo-France), clé de
-   l'exploitant. Palier C. Question 7 tranchée : une variable par API. La clé ne sert qu'à l'essai
-   réel (geste de l'exploitant).
+   l'exploitant. Palier C. Question 7 tranchée : une variable par API. Faite : #878, sur réponses
+   simulées ; l'essai réel attend la clé (geste de l'exploitant).
 6. **Retirer l'entrée du serveur MCP officiel**, si la question 8 choisit l'application entière,
    quand l'issue 1 est déployée. Palier C.
 

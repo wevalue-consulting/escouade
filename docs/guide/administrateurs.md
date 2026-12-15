@@ -4910,7 +4910,7 @@ sans carte de validation, même sous la Vigilance renforcée.
 | `describe_table` | Décrire un tableau : ses colonnes, leur type, quelques valeurs fréquentes, son nombre de lignes. |
 | `count_table` | Compter, sommer, faire une moyenne, un minimum ou un maximum, par groupe et après filtres. |
 | `read_file` | Lire un fichier que data.gouv.fr héberge et qui n'est pas un tableau (#877) : un PDF page par page, un document ou un classeur (Word, Excel, OpenDocument), un texte (JSON, CSV, XML…), ou les noms des fichiers d'une archive ZIP, jamais décompressée. 2 Mo au plus. |
-| `call_open_api` | Appeler en lecture (GET) une API ouverte sans clé d'un producteur « service public » ou « collectivité territoriale » (#876) : la Recherche d'entreprises, le Découpage administratif, l'Annuaire de l'administration… La réponse est rendue telle quelle, coupée à 20 000 caractères. |
+| `call_open_api` | Appeler en lecture (GET) une API d'un producteur « service public » ou « collectivité territoriale » : ouverte sans clé (#876), comme la Recherche d'entreprises, le Découpage administratif ou l'Annuaire de l'administration ; ou à clé gratuite quand l'exploitant a posé sa clé, Sirene de l'INSEE ou Météo-France (#878). La réponse est rendue telle quelle, coupée à 20 000 caractères. |
 | `get_api_doc` | Lire la documentation OpenAPI d'une telle API, résumée : ses chemins en GET et leurs paramètres (#876). |
 
 Ce qu'il faut savoir :
@@ -4938,6 +4938,17 @@ Ce qu'il faut savoir :
   hébergeur) : le chemin et les paramètres de
   l'appel, qui peuvent porter un numéro SIREN, une commune ou une adresse que le collègue IA a
   écrits. Le registre ne les garde pas : il garde l'API appelée.
+- **Les API à clé gratuite** (#878) : Sirene de l'INSEE et Météo-France, quand l'exploitant a posé
+  leur clé, une variable par API (question 7 de la spec 29) : `DONNEES_OUVERTES_CLE_SIRENE`,
+  `DONNEES_OUVERTES_CLE_METEO_FRANCE` (voir [Configuration](../configuration.md)). Sans sa variable,
+  ou avec une variable vide, une API reste fermée, et le collègue IA dit laquelle manque. La clé se
+  demande sur le portail des API de l'INSEE ou de Météo-France : c'est un compte à créer chez eux.
+  Elle ne part que dans l'en-tête que l'API documente, vers `api.insee.fr` ou
+  `public-api.meteofrance.fr`, écrits dans le code : jamais vers l'adresse qu'une fiche du catalogue
+  donnerait, jamais vers une API ouverte ni vers une documentation. Elle ne revient ni dans la
+  réponse, ni dans le registre. Une clé refusée (expirée, révoquée) est dite au collègue IA, qui vous
+  le rapporte : renouvelez-la, puis reposez la variable. Toute autre API à clé, même gratuite, reste
+  fermée.
 - **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est
   pas lu, le collègue IA donne le lien de la page du jeu) ; 10 requêtes par seconde vers data.gouv.fr pour
   tout le serveur, dont 2 pour les calculs, comptées par processus. Si data.gouv.fr limite les appels
@@ -4968,8 +4979,8 @@ Ce qu'il faut savoir :
   qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
   [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
   accordez-les sur leur page.
-- **Ce qui manque encore** : les API à clé gratuite, comme Sirene de l'INSEE ou Météo-France
-  (#878).
+- **Les API à clé gratuite** sont Sirene de l'INSEE et Météo-France (#878, plus haut) ; les autres,
+  et celles sur habilitation, ne sont pas appelées.
 
 ### Le serveur MCP de data.gouv.fr
 
