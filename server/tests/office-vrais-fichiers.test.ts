@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#571, #1408, #1406) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
+ * Escouade (#571, #1408, #1406, #1455) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
  * lus par le vrai processus enfant. Les fixtures écrites par programme (`fixtures/office.ts`)
  * suivent les normes ; ceux-ci ont la forme qu'un logiciel leur donne (styles automatiques,
  * répétitions, extensions `loext:` et `calcext:`, vignette, réglages), celle des fichiers que les
@@ -59,11 +59,14 @@ function entryText(bytes: Uint8Array, name: string): string {
  *     `p188:author`) ;
  *   - l'auteur d'une modification suivie, la personne d'un fil de commentaires (`w15:person`,
  *     `person` d'Excel, avec son `displayName`), et celle qui réserve un classeur en écriture
- *     (`userName`).
+ *     (`userName`) ;
+ *   - le compte d'un auteur (`userId`, `providerId`), que Microsoft 365 pose avec un commentaire
+ *     ou une modification suivie.
  * Chacun est vide, vaut « Escouade », ou vaut ce que Word, Excel et PowerPoint écrivent à la place
  * d'un nom quand « Supprimer les informations personnelles de ce fichier à l'enregistrement » est
- * coché : « Auteur » en français, « Author » en anglais, initiale « A ». Toute autre valeur fait
- * échouer le test, quel qu'en soit le nom.
+ * coché : « Auteur » en français, « Author » en anglais, initiale « A ». Un `providerId` n'est admis
+ * que vide ou « None », c'est-à-dire sans fournisseur de compte. Toute autre valeur fait échouer le
+ * test, quel qu'en soit le nom.
  */
 const PERSON_ELEMENTS = [
   "dc:creator",
@@ -78,18 +81,23 @@ const PERSON_ELEMENTS = [
   "author",
 ];
 const PERSON_ATTRIBUTES =
-  /\s(?:[\w.-]+:)?(author|initials|userName)="([^"]*)"/g;
+  /\s(?:[\w.-]+:)?(author|initials|userName|userId|providerId)="([^"]*)"/g;
 const NAMED_PERSONS =
   /<(?:[\w.-]+:)?(cmAuthor|author|person|userInfo)\b[^>]*?\s(name|displayName)="([^"]*)"/g;
 const ALLOWED_PERSON = new Set(["", "Escouade", "Auteur", "Author"]);
 const ALLOWED_INITIALS = new Set(["", "A"]);
+const ALLOWED_PROVIDER = new Set(["", "None"]);
 const allowed = (field: string, value: string) =>
-  (/initials/i.test(field) ? ALLOWED_INITIALS : ALLOWED_PERSON).has(value);
+  (/initials/i.test(field)
+    ? ALLOWED_INITIALS
+    : /providerId/i.test(field)
+      ? ALLOWED_PROVIDER
+      : ALLOWED_PERSON
+  ).has(value);
 
 /**
  * Ce qui ne doit apparaître nulle part dans les parties XML :
- *   - un identifiant de compte (Microsoft 365 le pose avec un commentaire ou une modification
- *     suivie) ;
+ *   - le renvoi d'un fil de commentaires à une personne (`personId`) ;
  *   - une personne de `word/people.xml` ou de `xl/persons/` ;
  *   - une étiquette de confidentialité ;
  *   - une propriété personnalisée (`docProps/custom.xml`, `meta:user-defined`) ;
@@ -97,8 +105,6 @@ const allowed = (field: string, value: string) =>
  *   - un chemin local ou une adresse de partage.
  */
 const FORBIDDEN = [
-  /userId=/i,
-  /providerId=/i,
   /personId=/i,
   /<(?:[\w.-]+:)?person[\s>/]/,
   /MSIP_Label/i,
@@ -370,8 +376,9 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
  * Félix. Elle a ajouté, par le dictionnaire AppleScript de l'application, un commentaire et une
  * modification suivie dans Word, et une note dans Excel. Puis elle a enregistré en local, avec
  * « Supprimer les informations personnelles de ce fichier à l'enregistrement ». Word et Excel ont
- * réécrit tout le paquet : les parties, les propriétés, les espaces de noms et les identifiants
- * sont les leurs. Voir `fixtures/office/PROVENANCE.md`.
+ * réécrit le paquet : les parties, les propriétés, les espaces de noms et les identifiants sont les
+ * leurs. Il ne reste de LibreOffice que le nom de la palette du thème et une extension `loext` du
+ * classeur. Voir `fixtures/office/PROVENANCE.md`.
  */
 describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16 pour Mac (#1406)", () => {
   const DOCX = "note-service-word.docx";
@@ -573,6 +580,92 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
   });
 });
 
+/*
+ * Microsoft PowerPoint 16 pour Mac (#1455). LibreOffice Impress 26.8.3.1 a d'abord enregistré le
+ * contenu en `.pptx`, depuis une source en OpenDocument plat gardée hors du dépôt. La session de
+ * pilotage a ensuite ouvert le fichier dans PowerPoint, avec l'accord de Félix, et y a ajouté un
+ * commentaire moderne et sa réponse. PowerPoint a réécrit le paquet, sauf le nom de la palette du
+ * thème. PowerPoint pour Mac n'a
+ * pas l'option « Supprimer les informations personnelles » : l'auteur a donc été anonymisé à la
+ * main après l'enregistrement, dans `ppt/authors.xml` et `cp:lastModifiedBy` seulement. Voir
+ * `fixtures/office/PROVENANCE.md`.
+ */
+describe("PowerPoint : un .pptx enregistré par PowerPoint 16 pour Mac, avec un commentaire moderne et sa réponse (#1455)", () => {
+  const PPTX = "presentation-powerpoint.pptx";
+
+  test("son docProps/app.xml nomme PowerPoint 16, et ses commentaires sont ceux qu'écrit PowerPoint : la réponse avant le texte", () => {
+    const bytes = real(PPTX);
+    const app = entryText(bytes, "docProps/app.xml");
+    expect(app).toContain(
+      "<Application>Microsoft Macintosh PowerPoint</Application>",
+    );
+    expect(app).toContain("<AppVersion>16.0000</AppVersion>");
+    // L'ordre du schéma [MS-PPTX] que #1407 a dû suivre : la liste des réponses vient avant le
+    // texte du commentaire. PowerPoint l'écrit bien ainsi.
+    expect(entryText(bytes, "ppt/comments/modernComment_101_0.xml")).toMatch(
+      /<p188:cm [^>]*><pc:sldMkLst[\s\S]*<\/pc:sldMkLst><p188:replyLst><p188:reply [\s\S]*<\/p188:replyLst><p188:txBody>/,
+    );
+    expect(
+      [...entries(bytes).keys()].filter(
+        (name) =>
+          name.startsWith("ppt/comments/") || name === "ppt/authors.xml",
+      ),
+    ).toEqual(["ppt/comments/modernComment_101_0.xml", "ppt/authors.xml"]);
+  });
+
+  test("le .pptx : chaque diapositive, ses notes, le commentaire et sa réponse marqués ; la diapositive masquée lue et dite", async () => {
+    expect(await textOf(real(PPTX))).toBe(
+      [
+        "## Diapositive 1 sur 4",
+        "Projet fictif Passerelle",
+        "Comité de pilotage fictif du 2 décembre 2026",
+        "Notes de l'orateur : Rappeler que le projet et ses chiffres sont fictifs.",
+        "## Diapositive 2 sur 4",
+        "Objectifs du projet",
+        [
+          "- Ouvrir un guichet numérique unique.",
+          "- Réduire le délai d'instruction de trente à quinze jours.",
+          "- Publier chaque décision en données ouvertes.",
+        ].join("\n"),
+        "Notes de l'orateur : Insister sur le délai d'instruction.",
+        "Commentaires sur la diapositive 2 :",
+        [
+          "[commentaire 1] (Auteur, 2026-12-15) : Le délai de quinze jours est-il tenable dès 2027 ? (commentaire fictif)",
+          "[commentaire 2] réponse (Auteur, 2026-12-15) : Oui, si le guichet ouvre avant l'été 2027. (réponse fictive)",
+        ].join("\n"),
+        "## Diapositive 3 sur 4",
+        "Budget prévisionnel",
+        [
+          "| Poste | Montant |",
+          "| --- | --- |",
+          "| Développement | 120 000,00 € |",
+          "| Accompagnement | 35 500,50 € |",
+        ].join("\n"),
+        "Notes de l'orateur : Les montants sont fictifs et arrondis.",
+        "## Diapositive 4 sur 4 (diapositive masquée)",
+        "Diapositive masquée : brouillon",
+        "Brouillon fictif, masqué à la projection.",
+      ].join("\n\n"),
+    );
+    expect(entryText(real(PPTX), "ppt/slides/slide4.xml")).toContain(
+      'show="0"',
+    );
+  });
+
+  test("aucune propriété ne porte de nom de personne, de compte ni de chemin local", () => {
+    const report = identityOf(real(PPTX));
+    expect(report.refused).toEqual([]);
+    // Le test n'est pas vide : l'auteur des commentaires, son compte et le dernier à avoir modifié
+    // le fichier ont été lus. Ils valent « Auteur », « None » et rien.
+    expect(report.checked).toContain("ppt/authors.xml author@name");
+    expect(report.checked).toContain("ppt/authors.xml @initials");
+    expect(report.checked).toContain("ppt/authors.xml @userId");
+    expect(report.checked).toContain("ppt/authors.xml @providerId");
+    expect(report.checked).toContain("docProps/core.xml cp:lastModifiedBy");
+    expect(report.checked).toContain("docProps/core.xml dc:creator");
+  });
+});
+
 describe("la vérification d'identité se vérifie elle-même", () => {
   const refused = (name: string, xml: string) =>
     identityOfParts(new Map([[name, xml]])).refused;
@@ -678,9 +771,17 @@ describe("la vérification d'identité se vérifie elle-même", () => {
         '<p188:author id="{1}" name="Prénom Nom" initials="PN" userId="a@b" providerId="AD"/>',
       ),
     ).toHaveLength(4);
+    // Un compte local : un vrai nom dans userId, sans fournisseur. « None » est admis pour
+    // providerId, jamais pour faire passer le nom.
+    expect(
+      refused(
+        "ppt/authors.xml",
+        '<p188:author id="{1}" name="Auteur" initials="A" userId="Prénom Nom" providerId="None"/>',
+      ),
+    ).toEqual(["ppt/authors.xml @userId = Prénom Nom"]);
   });
 
-  test("ce que Word, Excel et PowerPoint écrivent case cochée, et « Escouade » : rien n'est refusé", () => {
+  test("les valeurs neutres (Word et Excel case cochée, l'auteur anonymisé de PowerPoint, « Escouade ») : rien n'est refusé", () => {
     expect(
       refused(
         "parties.xml",
@@ -688,6 +789,7 @@ describe("la vérification d'identité se vérifie elle-même", () => {
           '<w:comment w:id="1" w:author="Auteur" w:initials="A">',
           "<authors><author>Author</author></authors>",
           '<p:cmAuthor id="1" name="Auteur" initials="A"/>',
+          '<p188:author id="{1}" name="Auteur" initials="A" userId="Auteur" providerId="None"/>',
           "<dc:creator>Escouade</dc:creator><cp:lastModifiedBy></cp:lastModifiedBy>",
         ].join(""),
       ),
