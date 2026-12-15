@@ -30,6 +30,7 @@ import {
   createChannelAttachmentRoutes,
   loadActorAttachment,
 } from "../src/channels/attachments";
+import { NOTE_EXPORT_TRANSCRIPTS } from "../src/channels/export-transcripts";
 import {
   ATTACHED_TEXT_READ_CHARACTERS,
   attachedLines,
@@ -114,6 +115,7 @@ async function joindre(
   channelId: string,
   bytes: Uint8Array | string,
   name: string,
+  type?: string,
 ): Promise<string> {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.route(
@@ -123,7 +125,11 @@ async function joindre(
   const body = new FormData();
   body.set(
     "file",
-    new File([typeof bytes === "string" ? bytes : new Uint8Array(bytes)], name),
+    new File(
+      [typeof bytes === "string" ? bytes : new Uint8Array(bytes)],
+      name,
+      type === undefined ? undefined : { type },
+    ),
   );
   body.set("uploadGroup", randomUUID());
   const response = await routes.request(
@@ -674,6 +680,138 @@ describe("les passages manquants d'une transcription jointe, dits au collègue I
     expect(partie(suivi.messages, 0)).toEndWith(
       `${FIN_ENVELOPPE}\n\n[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]\n${attendue}`,
     );
+  }, 30_000);
+});
+
+/** Un export Markdown de Transcripts, écrit comme `buildTranscriptMarkdown` du dictaphone l'écrit. */
+function exportTranscripts(tours: number): string {
+  const repereEcoule = (secondes: number) => {
+    const heures = Math.floor(secondes / 3600);
+    const minutes = Math.floor((secondes % 3600) / 60);
+    return heures > 0
+      ? `${pad(heures)}:${pad(minutes)}:${pad(secondes % 60)}`
+      : `${pad(minutes)}:${pad(secondes % 60)}`;
+  };
+  let sortie = "# Comité des mobilités\n\n";
+  for (let n = 1; n <= tours; n++)
+    sortie += `**${repereEcoule((n - 1) * 6)} · Participant ${(n % 2) + 1}**  ${parole(n)} \n\n`;
+  return sortie.trim();
+}
+
+/** Les tours d'une lecture d'un export Markdown, chacun entier, dans l'ordre. Le titre est mis à part. */
+function toursLus(texte: string): number[] {
+  const lus: number[] = [];
+  for (const bloc of texte.split(/\n[ \t]*\n/)) {
+    const paragraphe = bloc.trim();
+    if (paragraphe === "" || paragraphe === "# Comité des mobilités") continue;
+    const found = paragraphe.match(
+      /^\*\*\d\d:\d\d(?::\d\d)? · Participant [12]\*\* {2}Intervenant \d : au point (\d+) de la séance/,
+    );
+    expect(found).not.toBeNull();
+    const n = Number(found?.[1]);
+    expect(paragraphe).toEndWith(`  ${parole(n)}`);
+    lus.push(n);
+  }
+  return lus;
+}
+
+describe("un export Markdown de Transcripts joint, reconnu (#1490)", () => {
+  test("un export de deux heures joint en .md : la note suit la pièce à chaque tour, et l'outil lit tout le reste, chaque tour de parole une fois et une seule", async () => {
+    const contenu = exportTranscripts(PASSAGES);
+    expect(contenu.length).toBeGreaterThan(MAX_EXTRACTED_CHARACTERS);
+    expect(contenu).toContain("**01:00:00 · Participant 2**");
+    const alice = await person();
+    const sujet = await subject(alice);
+    const id = await joindre(
+      alice,
+      sujet.channelId,
+      contenu,
+      "comite.md",
+      "text/markdown",
+    );
+    const charger = loadActorAttachment(database, alice);
+
+    // Premier tour : la note de coupe, puis celle de l'export, hors de l'enveloppe.
+    const premier = await tour(charger, sujet.threadId, [
+      portant("m1", id, "comite.md"),
+    ]);
+    const piece = deballer(partie(premier.messages, 0));
+    const notes = piece.note.split("\n");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toStartWith("[attachment truncated: lines 1 to ");
+    expect(notes[1]).toBe(NOTE_EXPORT_TRANSCRIPTS);
+    expect(piece.dedans).not.toContain("[Transcripts export:");
+
+    // La coupe de la lecture longue ne change pas : l'outil lit tout le reste, sans doublon.
+    const lus = toursLus(piece.dedans);
+    let ligne = reprise(piece.note, id);
+    let appels = 0;
+    while (ligne !== null) {
+      appels += 1;
+      expect(appels).toBeLessThan(20);
+      const suite = lue(
+        await premier.relire({ attachmentId: id, startLine: ligne }),
+      );
+      expect(suite.tete).toContain(`lignes ${ligne} à `);
+      lus.push(...toursLus(suite.lignes));
+      ligne = reprise(suite.note, id);
+    }
+    expect(lus).toEqual(UN_A(PASSAGES));
+
+    // Tour suivant : la pièce est dans l'historique, rejouée avec la même note.
+    const suivant = await tour(
+      charger,
+      sujet.threadId,
+      plusTot(id, "comite.md"),
+    );
+    expect(deballer(partie(suivant.messages, 0)).note.split("\n")[1]).toBe(
+      NOTE_EXPORT_TRANSCRIPTS,
+    );
+
+    // Un point de suivi, sans l'outil : la coupe au caractère, puis la même note.
+    const suivi = await tour(
+      charger,
+      sujet.threadId,
+      [portant("m1", id, "comite.md")],
+      proactiveInitiator(`run-${randomUUID()}`),
+    );
+    expect(partie(suivi.messages, 0)).toEndWith(
+      `${FIN_ENVELOPPE}\n\n[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]\n${NOTE_EXPORT_TRANSCRIPTS}`,
+    );
+  }, 30_000);
+
+  test("un export joint en .txt, rangé en texte simple, est reconnu aussi, et un .md ordinaire ne reçoit rien", async () => {
+    const alice = await person();
+    const sujet = await subject(alice);
+    const charger = loadActorAttachment(database, alice);
+
+    const exporte = await joindre(
+      alice,
+      sujet.channelId,
+      exportTranscripts(3),
+      "court.txt",
+    );
+    const vu = await tour(charger, sujet.threadId, [
+      portant("m1", exporte, "court.txt"),
+    ]);
+    const [rangee] = await database
+      .select({ mimeType: attachments.mimeType })
+      .from(attachments)
+      .where(eq(attachments.id, exporte));
+    expect(rangee?.mimeType).toBe("text/plain");
+    expect(deballer(partie(vu.messages, 0)).note).toBe(NOTE_EXPORT_TRANSCRIPTS);
+
+    const ordinaire = await joindre(
+      alice,
+      sujet.channelId,
+      "# Programme\n\n**09:00 · Accueil** Café.\n\n**09:30 · Ouverture** Mot de la direction.",
+      "programme.md",
+      "text/markdown",
+    );
+    const autre = await tour(charger, sujet.threadId, [
+      portant("m1", ordinaire, "programme.md"),
+    ]);
+    expect(partie(autre.messages, 0)).toEndWith(FIN_ENVELOPPE);
   }, 30_000);
 });
 
