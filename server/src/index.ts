@@ -1853,10 +1853,12 @@ modelCatalogue.start();
 // Escouade (#192) : derrière un point d'accès compatible (Albert), la réponse est la lecture de
 // `<OPENAI_BASE_URL>/models` par le catalogue, une seule à la fois : au démarrage, celle que
 // `start()` vient de lancer ; « Vérifier à nouveau », une lecture de plus, à la même adresse.
+// Escouade (#1578) : un modèle épinglé par `BOT_MODEL` fait nommer `BOT_MODEL` à la ligne du refus.
 const checkModelAvailability = (reuse?: boolean) =>
   reportModelAvailability({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
+    pinned: runtimeModel.pinned === true,
     apiKey: resolveRuntimeModelApiKey,
     listing: () => modelCatalogue.listingAnswer({ reuse: reuse === true }),
   });
