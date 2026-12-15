@@ -320,9 +320,10 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
   (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
   `server/tests/accueil-propositions.test.ts` le vérifie.
-- **Le paquet n'accorde aucun outil.** La spec 29 propose qu'une source publique sans clé, en lecture
-  seule, soit accordée par le paquet (question 3, ouverte) : ce n'est pas fait. Vous accordez les
-  outils de l'application à Veille et à Documentation sur leur page, comme pour Grist.
+- **Le paquet n'accorde aucun outil.** La spec 29 proposait qu'une source publique sans clé, en
+  lecture seule, soit accordée par le paquet ; sa question 3 a tranché : pas d'exception (confirmé par
+  Félix le 15 décembre 2026). Vous accordez les outils de l'application à Veille et à Documentation
+  sur leur page, comme pour Grist.
 
 **Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
 conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
@@ -4894,21 +4895,23 @@ applications branchées par la personne elle-même. Ce que voit l'agent : le gui
 
 ### L'application « Données ouvertes »
 
-**Disponible** (#874, #877, spec 29 §1 à §3). **Administration → Applications**, ajout de **Données
-ouvertes** (sans adresse ni clé), puis accordez ses outils sur la page du collègue IA (Veille ou
-Documentation, par exemple). Ses huit outils sont des lectures : le collègue IA s'en sert sans carte
-de validation, même sous la Vigilance renforcée.
+**Disponible** (#874, #876, #877, spec 29 §1 à §5). **Administration → Applications**, ajout de
+**Données ouvertes** (sans adresse ni clé), puis accordez ses outils sur la page du collègue IA
+(Veille ou Documentation, par exemple). Ses dix outils sont des lectures : le collègue IA s'en sert
+sans carte de validation, même sous la Vigilance renforcée.
 
 | Outil | Ce qu'il fait |
 |---|---|
 | `search_datasets` | Chercher des jeux de données par mots-clés, chez les producteurs « service public » par défaut, chez les collectivités ou dans tout le catalogue sur demande. |
 | `get_dataset` | Lire la fiche d'un jeu : description, producteur, licence, fréquence, couverture, et ses fichiers, avec ceux qui s'interrogent comme un tableau. |
 | `search_organizations` | Trouver un producteur (un ministère, une collectivité) et son identifiant. |
-| `search_apis` | Chercher une API publique dans le catalogue des API : sa fiche, son accès, sa documentation. L'application n'appelle pas l'API. |
+| `search_apis` | Chercher une API publique dans le catalogue des API : sa fiche, son accès, sa documentation, et si `call_open_api` l'appelle. |
 | `query_table` | Lire un tableau : filtres, tri, colonnes, 50 lignes par page, et le nombre de lignes retenues. |
 | `describe_table` | Décrire un tableau : ses colonnes, leur type, quelques valeurs fréquentes, son nombre de lignes. |
 | `count_table` | Compter, sommer, faire une moyenne, un minimum ou un maximum, par groupe et après filtres. |
 | `read_file` | Lire un fichier que data.gouv.fr héberge et qui n'est pas un tableau (#877) : un PDF page par page, un document ou un classeur (Word, Excel, OpenDocument), un texte (JSON, CSV, XML…), ou les noms des fichiers d'une archive ZIP, jamais décompressée. 2 Mo au plus. |
+| `call_open_api` | Appeler en lecture (GET) une API ouverte sans clé d'un producteur « service public » ou « collectivité territoriale » (#876) : la Recherche d'entreprises, le Découpage administratif, l'Annuaire de l'administration… La réponse est rendue telle quelle, coupée à 20 000 caractères. |
+| `get_api_doc` | Lire la documentation OpenAPI d'une telle API, résumée : ses chemins en GET et leurs paramètres (#876). |
 
 Ce qu'il faut savoir :
 
@@ -4921,6 +4924,20 @@ Ce qu'il faut savoir :
   sa requête ; un fichier qui n'est qu'un lien vers un autre site n'est jamais appelé. Une
   redirection n'est pas suivie. Le détail est dans le guide du RSSI, ligne
   « Données ouvertes de l'État, par l'application ».
+- **Les API ouvertes** (#876) sont l'exception : `call_open_api` et `get_api_doc` appellent l'hôte
+  de l'API, que donne sa fiche dans le catalogue de data.gouv.fr, relue à chaque appel. Seulement une
+  API ouverte sans clé, dont le producteur est badgé « service public » ou « collectivité
+  territoriale » sur data.gouv.fr (question 4 de la spec 29, décision D15 du
+  [journal des décisions](../decisions.md)) : une API
+  sur habilitation, une API à clé, même gratuite, ou celle d'un autre producteur n'est pas appelée.
+  L'adresse doit être en https, un nom de domaine sans port ni identifiants ; le nom est résolu au
+  moment de l'appel, toute adresse privée, de bouclage ou du cloud fait tout refuser, et la connexion
+  se fait à l'adresse vérifiée. Le chemin que donne le collègue IA reste sous celui de l'API, aucune
+  redirection n'est suivie, et la limite publiée de l'API est tenue (10 appels par seconde au plus
+  vers un même hôte). **Ce qui part**, vers l'hôte de l'API (celui du producteur ou de son
+  hébergeur) : le chemin et les paramètres de
+  l'appel, qui peuvent porter un numéro SIREN, une commune ou une adresse que le collègue IA a
+  écrits. Le registre ne les garde pas : il garde l'API appelée.
 - **Les bornes** : 15 secondes et 2 Mo par requête, donc par fichier lu (un fichier plus gros n'est
   pas lu, le collègue IA donne le lien de la page du jeu) ; 10 requêtes par seconde vers data.gouv.fr pour
   tout le serveur, dont 2 pour les calculs, comptées par processus. Si data.gouv.fr limite les appels
@@ -4931,8 +4948,10 @@ Ce qu'il faut savoir :
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
   à la page du jeu sur data.gouv.fr.
-- **Le registre** garde chaque appel : l'outil, les jeux, le fichier, le nombre de lignes rendues.
-  Jamais les mots de recherche, les filtres ni le contenu rendu.
+- **Le registre** garde chaque appel : l'outil, les jeux, le fichier, l'API, le nombre de lignes
+  rendues. Jamais les mots de recherche, les filtres, le chemin ou les paramètres d'un appel d'API,
+  ni le contenu rendu. Une réponse d'API qui refuse la demande (introuvable, paramètre manquant) est
+  rendue au collègue IA comme une réponse, pour que son texte n'aille pas au registre.
 - **Les fichiers lus** (#877) passent par le lecteur des pièces jointes, isolé dans un processus à
   part : un PDF scanné, sans texte, n'est pas lu (l'OCR n'est pas appelé), ni un document protégé
   par un mot de passe ou dans un ancien format (.doc, .xls). Une coupe est dite dans le texte, avant
@@ -4949,7 +4968,8 @@ Ce qu'il faut savoir :
   qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
   [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
   accordez-les sur leur page.
-- **Ce qui manque encore** : l'appel des API ouvertes de l'État (#876).
+- **Ce qui manque encore** : les API à clé gratuite, comme Sirene de l'INSEE ou Météo-France
+  (#878).
 
 ### Le serveur MCP de data.gouv.fr
 

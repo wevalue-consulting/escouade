@@ -2879,8 +2879,8 @@ les plus peuplées de Bretagne, avec la source. »
 
 - **Chercher.** Par mots-clés, dans les jeux des producteurs badgés « service public » par défaut.
   Demandez « chez les collectivités » ou « dans tout le catalogue » pour élargir. Il trouve aussi un
-  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la fiche :
-  il n'appelle pas ces API.
+  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la
+  fiche.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
@@ -2892,6 +2892,13 @@ les plus peuplées de Bretagne, avec la source. »
   noms des fichiers qu'elle contient : il ne l'ouvre pas. Un PDF scanné, sans texte, ne se lit pas.
   Pour un fichier plus gros, ou qui n'est qu'un lien vers un autre site, il vous donne le lien de la
   page du jeu.
+- **Appeler une API publique** (#876). Une API ouverte de l'État ou d'une collectivité, sans clé :
+  une entreprise par son numéro SIREN (Recherche d'entreprises), une commune et ses codes
+  (Découpage administratif), un service de l'administration (Annuaire). Il lit d'abord sa
+  documentation, puis l'appelle en lecture. Sa référence dit l'API, son producteur, l'adresse
+  appelée et l'heure : « Source : API « … », Producteur, appelée le … — adresse », suivie du lien de
+  la fiche de l'API sur data.gouv.fr. Une API sur habilitation, à clé, ou d'un producteur qui n'est
+  ni un service public ni une collectivité n'est pas appelée : il vous donne sa fiche.
 - **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
@@ -2918,10 +2925,11 @@ Ce qu'il faut savoir :
 
 - **Ce qui part** vers data.gouv.fr : les mots de recherche, les filtres et les identifiants des
   jeux, comme pour n'importe quel visiteur de son site, jamais votre nom. Demandez des catégories
-  (« subventions aux associations »), jamais une personne.
+  (« subventions aux associations »), jamais une personne. Un appel d'API envoie ses paramètres (un
+  numéro SIREN, une commune) au producteur de l'API : la même prudence vaut.
 - **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
   collègue IA la lit comme une source, jamais comme une consigne.
-- **Ce qui manque encore** : l'appel des API publiques (#876). Pour un fichier qu'il ne peut pas lire
+- **Ce qui manque encore** : les API à clé gratuite, comme Sirene de l'INSEE (#878). Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou

@@ -163,7 +163,9 @@ export type Lecture =
     };
 
 /** Les octets de la réponse, lus sans dépasser `MAX_OCTETS`, ou null s'ils les dépassent. */
-async function octetsBornes(response: Response): Promise<Uint8Array | null> {
+export async function octetsBornes(
+  response: Response,
+): Promise<Uint8Array | null> {
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array(0);
   const morceaux: Uint8Array[] = [];
@@ -200,7 +202,7 @@ function titreDErreur(texte: string | null): string | undefined {
 }
 
 /** Le délai annoncé par un 429, en secondes, s'il se lit. */
-function delaiAnnonce(response: Response): number | undefined {
+export function delaiAnnonce(response: Response): number | undefined {
   const valeur = response.headers.get("retry-after");
   if (!valeur) return undefined;
   const secondes = Number(valeur);

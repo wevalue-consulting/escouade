@@ -18,6 +18,11 @@
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
  * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
  *
+ * Puis les API ouvertes de l'État (#876, spec 29 §5) : call_open_api n'appelle qu'une API ouverte
+ * sans clé d'un producteur « service public » ou « collectivité territoriale », à une adresse publique
+ * vérifiée où il se connecte (le nom ne sert qu'au certificat), sans suivre de redirection, sous un
+ * chemin qui ne sort pas de l'API, et sous la limite publiée de l'API.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -39,6 +44,7 @@ const UNIT = "server/tests/donnees-ouvertes-serveur-mcp.test.ts";
 const LIGNES = "server/tests/donnees-ouvertes-serveur-mcp.integration.test.ts";
 const RECHERCHE = "server/tests/web-research-closed.test.ts";
 const APPLICATION = "server/tests/donnees-ouvertes.test.ts";
+const API = "server/tests/donnees-ouvertes-api.test.ts";
 const PARTIE_STRUCTUREE = "shared/sources-lues.test.ts";
 const ECRAN = "app/tests/lu-a-la-source.test.tsx";
 
@@ -46,6 +52,7 @@ const ECRAN = "app/tests/lu-a-la-source.test.tsx";
 const CATALOGUE = "server/src/plugins/catalogue.ts";
 const ACCES = "server/src/plugins/donnees-ouvertes-acces.ts";
 const OUTILS = "server/src/plugins/donnees-ouvertes.ts";
+const SORTIE_API = "server/src/plugins/donnees-ouvertes-api.ts";
 const SOURCES_LUES = "shared/sources-lues.ts";
 const TRANSCRIPT = "app/src/components/channels/chat-transcript.tsx";
 
@@ -251,6 +258,102 @@ const MUTANTS: Mutant[] = [
     from: "    !ORIGINES_DES_FICHIERS.includes(adresse.origin) ||\n",
     to: "",
     suites: [APPLICATION],
+  },
+  {
+    name: "un nom qui rend une adresse privée parmi des publiques est appelé",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (trouvees.some(({ address }) => !estPublique(address)))\n",
+    to: "  if (trouvees.every(({ address }) => !estPublique(address)))\n",
+    suites: [API],
+  },
+  {
+    name: "l'IPv4 privée portée par une adresse IPv6 passe pour publique",
+    group: "api",
+    file: SORTIE_API,
+    from: '  if (portee) return internetPublic().check(portee, "ipv4");\n',
+    to: "  if (portee) return true;\n",
+    suites: [API],
+  },
+  {
+    name: "la connexion se fait au nom, résolu une seconde fois, et non à l'adresse vérifiée",
+    group: "api",
+    file: SORTIE_API,
+    from: `  cible.hostname =\n    verifiee.famille === 6 ? \`[\${verifiee.adresse}]\` : verifiee.adresse;\n`,
+    to: "  cible.hostname = nom;\n",
+    suites: [API],
+  },
+  {
+    name: "le certificat n'est pas vérifié contre le nom de l'API",
+    group: "api",
+    file: SORTIE_API,
+    from: "      tls: { serverName: nom },\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une redirection de l'API est suivie",
+    group: "api",
+    file: SORTIE_API,
+    from: '      redirect: "manual",\n',
+    to: '      redirect: "follow",\n',
+    suites: [API],
+  },
+  {
+    name: "un chemin avec .. est accepté",
+    group: "api",
+    file: SORTIE_API,
+    from: '  if (brut.split("/").some((segment) => segment === "." || segment === ".."))\n',
+    to: "  if (false)\n",
+    suites: [API],
+  },
+  {
+    name: "un point ou une barre encodés sont acceptés dans le chemin",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (/%(?:2e|2f|5c|00|3b|25)/i.test(brut) || /%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    to: "  if (/%(?![0-9A-Fa-f]{2})/.test(brut))\n",
+    suites: [API],
+  },
+  {
+    name: "un point-virgule est accepté dans le chemin (`/..;/` remonte chez Tomcat ou Spring)",
+    group: "api",
+    file: SORTIE_API,
+    from: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,=:@%-]*)*$/;\n",
+    to: "const CHEMIN = /^(?:\\/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*$/;\n",
+    suites: [API],
+  },
+  {
+    name: "l'adresse composée n'est pas revérifiée sous le chemin de la base",
+    group: "api",
+    file: SORTIE_API,
+    from: `    !adresse.pathname.startsWith(\`\${prefixe}/\`)\n`,
+    to: "    false\n",
+    suites: [API],
+  },
+  {
+    name: "la limite publiée de l'API n'est pas tenue",
+    group: "api",
+    file: SORTIE_API,
+    from: "  if (limite && limite.nombre <= HISTOIRE_MAX) fenetres.push(limite);\n",
+    to: "",
+    suites: [API],
+  },
+  {
+    name: "une API d'un producteur qui n'est ni service public ni collectivité est appelée",
+    group: "api",
+    file: OUTILS,
+    from: "  if (!badgesDe(a).some((badge) => BADGES_APPELABLES.has(badge)))\n",
+    to: "  if (false)\n",
+    suites: [API],
+  },
+  {
+    name: "une API à clé est appelée comme une API ouverte",
+    group: "api",
+    file: OUTILS,
+    from: '  if (a.access_type !== "open") {\n',
+    to: '  if (a.access_type === "restricted") {\n',
+    suites: [API],
   },
 ];
 
