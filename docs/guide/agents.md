@@ -1043,6 +1043,11 @@ un passage horodaté suivi de son texte. Un fichier VTT commence par `WEBVTT`. V
 joindre une transcription en texte libre (`.txt`), ou [l'export Markdown de Transcripts](#retrouver-la-bonne-réunion)
 (`.md`).
 
+Le fichier part vers Escouade dès que vous le joignez. Si le réseau coupe pendant cet envoi, le
+fichier quitte le champ du message et un bandeau le dit au-dessus : « L'envoi a été coupé avant la
+fin », ou « Vous êtes hors ligne » quand votre navigateur n'a plus de réseau. Joignez-le à nouveau
+une fois la connexion revenue.
+
 ### Vérifier trois citations
 
 Pour cet exercice, joignez le fichier du [comité d'accueil fictif](exemples/reunion/comite-accueil.srt).
