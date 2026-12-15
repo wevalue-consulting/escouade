@@ -1985,7 +1985,11 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   n'est jamais suivie, même vers une entrée de l'archive. Aucune adresse n'est demandée.
 - **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
   commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
-  jamais mêlés au texte ; le texte d'une zone de texte.
+  jamais mêlés au texte ; le texte d'une zone de texte. Une cellule de tableau couverte par une
+  fusion (`w:vMerge`, `w:gridSpan` ou `w:hMerge` ; `table:covered-table-cell`) porte la marque de sa
+  fusion, « (fusionnée avec la cellule au-dessus) » ou « de gauche », jamais la valeur de la
+  première cellule, qui ne se compte qu'une fois (#1475). Les anciennes propriétés d'une cellule,
+  gardées par une modification suivie (`w:tcPrChange`), ne sont pas lues.
 - **Le texte masqué n'est pas lu** pour le modèle (seul le texte de recherche de #1434, plus bas, qui
   ne va jamais au modèle, le lit), et le modèle est prévenu qu'il y en a : un passage masqué est une
   façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même
@@ -2286,7 +2290,10 @@ propre :
 
 - **Diapositive par diapositive**, dans l'ordre de la présentation (`p:sldIdLst` de PowerPoint,
   l'ordre des `draw:page` d'OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la
-  diapositive, le texte de ses zones, ses listes et ses tableaux. Une diapositive que la liste ne
+  diapositive, le texte de ses zones, ses listes et ses tableaux. Une cellule couverte par une
+  fusion porte la marque de sa fusion dans un tableau d'OpenDocument (`table:covered-table-cell`,
+  #1475), pas encore dans un tableau de PowerPoint (`hMerge`, `vMerge`, #1485).
+  Une diapositive que la liste ne
   nomme pas n'est pas lue ; nommée deux fois, elle l'est une fois. Les puces et la numérotation que
   la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules
   les zones de corps et de contenu sont tenues pour des listes, sauf `a:buNone`.
