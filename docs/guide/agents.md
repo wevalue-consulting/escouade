@@ -390,6 +390,16 @@ deux fois dans la conversation. Une réponse à moitié écrite est remplacée p
 bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
 là si la nouvelle tentative échoue aussi.
 
+Après l'échec, vos mots reviennent aussi dans la zone de saisie, pièces jointes comprises. Si vous
+cliquez sur **Réessayer** sans les avoir changés, la zone de saisie est vidée quand la relance part :
+la demande est déjà dans la conversation, et Envoyer ne la fait plus partir une seconde fois (#1626).
+Si vous les avez modifiés ou complétés, ils restent, pour que vous décidiez de leur sort. Sans clic
+sur **Réessayer**, ou quand il ne relance rien (plus bas), ils restent aussi : vous pouvez les
+renvoyer. Seul **Réessayer** sous l'échec de cette demande vide la zone de saisie : un message
+refusé avant même de partir (par exemple parce que le nouveau modèle choisi n'a pas pu être
+enregistré) garde ses mots, même si vous cliquez ensuite sur **Réessayer** sous une réponse
+précédente.
+
 **Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
 dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
 repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple

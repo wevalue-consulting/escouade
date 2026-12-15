@@ -28,7 +28,10 @@ import {
 } from "@/components/approvals/question-notice";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
-import { toAgentOptions } from "@/components/channels/composer";
+import {
+  type ComposerDraft,
+  toAgentOptions,
+} from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { outboxSession } from "@/components/channels/composer/offline-outbox";
 import {
@@ -536,6 +539,47 @@ export function toMessageContent(
   if (attachments.length === 0) return trimmed;
   const refs = attachments.map(toAttachmentPart);
   return trimmed ? [{ type: "text" as const, text: trimmed }, ...refs] : refs;
+}
+
+/**
+ * #1626 : la demande du fil porte-t-elle ces mots et ces pièces jointes, ni plus ni moins ? Les
+ * pièces se comparent par l'identifiant sous lequel le serveur les garde. Une pièce sans identifiant
+ * ne se compare pas : la réponse est non, et rien n'est retiré du champ.
+ */
+export function carriesDraft(
+  content: Message["content"],
+  draft: Pick<ComposerDraft, "text" | "attachments">,
+): boolean {
+  const parts =
+    typeof content === "string"
+      ? [{ type: "text", text: content }]
+      : Array.isArray(content)
+        ? (content as { type?: unknown; text?: unknown; metadata?: unknown }[])
+        : [];
+  const text = parts
+    .flatMap((part) =>
+      part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+    )
+    .join("\n")
+    .trim();
+  const sent = parts.flatMap((part) => {
+    const id = (part.metadata as { attachmentId?: unknown } | undefined)
+      ?.attachmentId;
+    return part.type !== "text" && typeof id === "string" ? [id] : [];
+  });
+  let held: string[];
+  try {
+    held = draft.attachments.map(
+      (attachment) => uploadedAttachment(attachment).attachmentId,
+    );
+  } catch {
+    return false;
+  }
+  return (
+    text === draft.text.trim() &&
+    sent.length === held.length &&
+    sent.every((id, index) => id === held[index])
+  );
 }
 
 /** What the roster's "last thing said" reads when a message carried no caption. */
@@ -1059,6 +1103,19 @@ export function ChannelChat({
    * handle that `copilotkit.runAgent` does not hand back.
    */
   const turnFailure = useRef<string | null>(null);
+  /**
+   * #1626 : vide le champ quand « Réessayer » relance la demande que l'échec y avait remise, et
+   * qu'il la contient encore telle quelle (`Composer`). Sans cela, Envoyer la ferait partir deux fois.
+   */
+  const clearRetriedDraft =
+    useRef<(isRequest: (draft: ComposerDraft) => boolean) => void>(null);
+  /**
+   * #1626 : la demande que le dernier envoi du champ a mise dans le fil, quand son tour a échoué.
+   * Oubliée à chaque envoi du champ : un envoi refusé avant d'entrer dans le fil (modèle non
+   * enregistré, suite refusée) remet aussi ses mots, mais « Réessayer » relancerait alors une autre
+   * demande, et le champ ne doit pas être vidé.
+   */
+  const failedRequest = useRef<string | null>(null);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
   /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
@@ -1380,6 +1437,18 @@ export function ChannelChat({
     setRunError(null);
     setStoppedByPerson(false);
     turnFailure.current = null;
+    /*
+     * #1626 : la relance part, avec la demande restée dans le fil. Pas avant : refusée plus haut,
+     * elle laisse les mots dans le champ, seul moyen alors de la renvoyer. Et seulement si c'est la
+     * demande dont l'échec a remis les mots : la même, et qui porte encore ces mots et ces pièces.
+     */
+    if (again) {
+      const request = target.messages[lastRequestIndex(target.messages)];
+      if (request !== undefined && request.id === failedRequest.current)
+        clearRetriedDraft.current?.((draft) =>
+          carriesDraft(request.content, draft),
+        );
+    }
     reportedReply.current = null;
     assistantMessagesBeforeRun.current = new Set(
       target.messages
@@ -1409,14 +1478,15 @@ export function ChannelChat({
       );
 
     // A retry sends no new words: the request is already in the thread, and already on the roster.
+    let added: string | undefined;
     if (!again) {
-      target.addMessage(
-        sent ?? {
-          content: toMessageContent(trimmed, attachments),
-          id: newId(),
-          role: "user",
-        },
-      );
+      const request = sent ?? {
+        content: toMessageContent(trimmed, attachments),
+        id: newId(),
+        role: "user" as const,
+      };
+      added = request.id;
+      target.addMessage(request);
       report(trimmed || describeAttachments(attachments), null, queued);
     }
 
@@ -1551,6 +1621,8 @@ export function ChannelChat({
      * transcript kept the turn.
      */
     if (turnFailure.current !== null) {
+      // #1626 : la demande est dans le fil, et c'est elle que « Réessayer » relancera.
+      if (added !== undefined) failedRequest.current = added;
       throw new Error(turnFailure.current);
     }
     // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.
@@ -2243,6 +2315,7 @@ export function ChannelChat({
               }
               disabled={!writable}
               restoreQuestionnaire={restoreQuestionnaire}
+              clearRetriedDraft={clearRetriedDraft}
               watchAnswer={watchAnswer}
               preparingMessage={preparingMessage}
               preparingAnswer={preparingAnswers > 0}
@@ -2341,6 +2414,8 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // Une prise de file déjà partie peut revenir pendant l'erreur.
                 if (!writable) throw new Error(NOT_SENT);
+                // #1626 : un nouvel envoi du champ, dont les mots reviendront s'il échoue.
+                failedRequest.current = null;
                 setClosedAnswer(undefined);
                 const watch = draft.checkConfirmedAnswer
                   ? undefined
