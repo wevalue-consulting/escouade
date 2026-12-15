@@ -46,8 +46,12 @@
  * périmètre, avant toute copie. Une image dans le corps, un commentaire ou une note n'en donne pas.
  *
  * L'ÉTAT DES ORIGINAUX (#1520) : l'inventaire rend aussi le relevé de l'empreinte et de la taille de
- * chaque original (`originaux-lot.ts`), pris sur les mêmes octets que ses décisions. Revérifié plus
- * tard sur les mêmes fichiers relus, il dit si chaque original est resté intact.
+ * chaque original (`originaux-lot.ts`). Il est pris, comme la porte des copies modifiées, sur la
+ * copie des octets que le connecteur a gardée à la lecture (#1528), jamais sur `source.contenu`, que
+ * l'appelant a pu réécrire en place ; une source qui ne vient pas de son connecteur y est « non
+ * vérifiée ». Le repérage des doublons, lui, lit `source.contenu`. Un même fichier reçu deux fois y
+ * compte un original. Revérifié plus tard sur les mêmes fichiers relus, le relevé dit si chaque
+ * original est resté intact.
  *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
@@ -180,8 +184,9 @@ export type Inventaire = {
     parMotif: Record<MotifEcart, number>;
   };
   /**
-   * L'empreinte et la taille de chaque original, dans l'ordre reçu, prises sur les octets que
-   * l'inventaire a examinés (#1520) : à revérifier par `verifierOriginaux` sur les fichiers relus.
+   * L'empreinte et la taille de chaque original, dans l'ordre reçu, un même fichier une fois, prises
+   * sur les octets que son connecteur a gardés à la lecture (#1520, #1528) : à revérifier par
+   * `verifierOriginaux` sur les fichiers relus.
    */
   originaux: OriginalReleve[];
 };

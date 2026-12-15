@@ -20,6 +20,7 @@ import {
   texteComparable,
 } from "../src/documents/inventaire-lot";
 import type { OfficeExtraction } from "../src/documents/office-text";
+import { empreinteDe } from "../src/documents/originaux-lot";
 import {
   FICHE_IMAGE_EN_TETE,
   ficheDuLot,
@@ -454,7 +455,7 @@ describe("le jeu fictif n'est fait que de fiches inventées", () => {
 describe("suites de la revue : un même document, les noms, les causes", () => {
   test("le même document reçu deux fois est traité une fois, et le doublon nomme le premier", async () => {
     const octets = ficheDuLot(1);
-    const { decisions } = await inventaireAvantTraitement({
+    const { decisions, originaux } = await inventaireAvantTraitement({
       documents: [
         { nom: "a.docx", source: source(octets) },
         { nom: "a.docx", source: source(octets) },
@@ -462,6 +463,16 @@ describe("suites de la revue : un même document, les noms, les causes", () => {
       table: [{ document: "a.docx", numero: "DOS-1" }],
       mention: MENTION_FICTIVE,
     });
+    // Le même fichier, reçu deux fois, est un seul original au relevé (#1528).
+    expect(originaux).toEqual([
+      {
+        nom: "a.docx",
+        service: "fichiers",
+        fichier: "fictif",
+        empreinte: empreinteDe(octets),
+        sourceLiee: true,
+      },
+    ]);
     expect(decisions[0]).toMatchObject({
       statut: "a-traiter",
       numero: "DOS-1",
