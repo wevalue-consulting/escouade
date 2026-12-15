@@ -57,6 +57,8 @@ const suite = randomUUID().slice(0, 8);
 const SERVER = `lecture-${suite}`;
 const HOST = `lecture-${suite}.example.test`;
 const OTHER_HOST = `ailleurs-${suite}.example.test`;
+/** Une adresse qui ne répond pas : la relecture qui suit l'ajout échoue. */
+const SILENT_HOST = `muet-${suite}.example.test`;
 const BOT = `bot-lecture-${suite}`;
 const PERSON = `person-lecture-${suite}`;
 const ADMIN = `admin-lecture-${suite}`;
@@ -227,6 +229,8 @@ beforeAll(async () => {
   mockUrl = await mock.start();
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const target = String(input instanceof Request ? input.url : input);
+    if (target.startsWith(`https://${SILENT_HOST}`))
+      return Promise.reject(new TypeError("fetch failed"));
     return realFetch(
       target.startsWith(`https://${HOST}`) ||
         target.startsWith(`https://${OTHER_HOST}`)
@@ -456,6 +460,20 @@ describe("la confirmation est défaite quand l'outil change", () => {
       "possible",
     );
     expect(await confirmationRow(RECHERCHER)).toBeUndefined();
+  });
+
+  test("quand le serveur est repris à une autre adresse qui ne répond pas", async () => {
+    expect((await confirm(RECHERCHER)).status).toBe(200);
+    await addServer(SILENT_HOST);
+    // La relecture a échoué : les outils d'avant sont gardés, la confirmation non.
+    expect((await toolOf(RECHERCHER)).confirmationDeLecture?.etat).toBe(
+      "possible",
+    );
+    expect(await effectOfCall(RECHERCHER)).toBe("write");
+    expect(await confirmationRow(RECHERCHER)).toBeUndefined();
+    expect(
+      (await trail("mcp_tool_read_confirmation_undone"))[0]?.payload,
+    ).toMatchObject({ reason: "changed" });
   });
 
   test("une relecture qui ne change rien la garde", async () => {
