@@ -32,7 +32,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { colleagueLabel } from "@/components/agents/colleague-face";
+import {
+  colleagueLabel,
+  colleagueLook,
+} from "@/components/agents/colleague-face";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -659,6 +662,49 @@ describe("le message d'attente", () => {
     expect(
       await view.findByText("Consulte Veille · une sous-tâche en cours…"),
     ).toBeTruthy();
+  });
+
+  /*
+   * Escouade (#1459) : le serveur lance une consultation nommée par le nom affiché du collègue
+   * (#1452). L'écran le reconnaît par la même règle : sa tête et son nom dès le départ, sur la ligne
+   * repliée comme sur la carte, et une seule tête pour « Rédaction » et `redaction`.
+   */
+  test("en cours, nommé par son nom affiché : sa tête et son nom dès le départ", async () => {
+    const REDACTION: Profil = {
+      id: "redaction",
+      name: "Rédaction",
+      avatarSeed: "tete-07",
+    };
+    liste = [SUBVENTIONS, VEILLE, REDACTION];
+    const sienne = colleagueLook(REDACTION.avatarSeed);
+    const attendue = `${sienne.hue}-${sienne.shape}`;
+    // La tête de repli, tirée du texte de l'appel, n'est pas la sienne : sinon le test ne prouve rien.
+    const repli = colleagueLook("Rédaction");
+    expect(`${repli.hue}-${repli.shape}`).not.toBe(attendue);
+    const { view } = dessiner(
+      tour([
+        { id: "appel-nom", colleague: "Rédaction" },
+        { id: "appel-id", colleague: "redaction", task: "Et la note ?" },
+      ]),
+      { busy: true },
+    );
+    expect(await view.findByText("Consulte Rédaction…")).toBeTruthy();
+    // Une ligne par appel, chacune au nom du collègue : la tête de la première.
+    const [ligne] = await view.findAllByText("Rédaction", {
+      selector: "summary span",
+    });
+    const li = ligne?.closest("li") as HTMLElement;
+    await waitFor(() =>
+      expect(li.querySelector("[data-look]")?.getAttribute("data-look")).toBe(
+        attendue,
+      ),
+    );
+    // Sur la ligne repliée, une seule tête, la sienne, pour les deux appels.
+    const tetes = [...view.container.querySelectorAll("[data-look]")]
+      .filter((tete) => !li.contains(tete))
+      .map((tete) => tete.getAttribute("data-look"));
+    expect(tetes.filter((look) => look === attendue).length).toBeGreaterThan(0);
+    expect(tetes.every((look) => look === attendue)).toBe(true);
   });
 
   test("un même spécialiste consulté deux fois n'est nommé qu'une fois", async () => {

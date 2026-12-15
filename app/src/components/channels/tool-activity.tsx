@@ -4,7 +4,10 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
-import { texteDeLaPersonne } from "@openbot/shared/consultation";
+import {
+  collegueDesigne,
+  texteDeLaPersonne,
+} from "@openbot/shared/consultation";
 import {
   GRIST_ADD_TOOL,
   GRIST_UPDATE_TOOL,
@@ -750,7 +753,8 @@ export function sansSoiMeme(
 
 /**
  * Escouade (#127) : le nom de chaque collègue consulté que le résultat ne nomme pas encore (en cours,
- * refusé), pris dans la liste des collègues de la personne, à la casse près comme le serveur.
+ * refusé), pris dans la liste des collègues de la personne, avec la règle du serveur : identifiant,
+ * ou nom affiché porté par un seul collègue (`collegueDesigne`, #1459).
  */
 export function avecLesNoms(
   steps: readonly StepDetails[],
@@ -759,8 +763,7 @@ export function avecLesNoms(
   return steps.map((step) => {
     const consultation = step.subtask?.consultation;
     if (!step.subtask || !consultation || consultation.nom) return step;
-    const voulu = consultation.id.toLowerCase();
-    const nom = roster?.find((bot) => bot.id.toLowerCase() === voulu)?.name;
+    const nom = collegueDesigne(roster ?? [], consultation.id)?.name;
     return nom
       ? {
           ...step,
@@ -1239,13 +1242,20 @@ const TETES_MONTREES = 3;
 export function consultesDe(
   steps: readonly StepDetails[],
   active: boolean,
-  roster: readonly { id: string; avatarSeed?: string }[] | undefined,
+  roster:
+    | readonly { id: string; name: string; avatarSeed?: string }[]
+    | undefined,
 ): Consulte[] {
   const parId = new Map<string, Consulte>();
   for (const step of steps) {
     const consultation = step.subtask?.consultation;
     if (!consultation || step.refused) continue;
-    const cle = consultation.id.toLowerCase();
+    /*
+     * Escouade (#1459) : le collègue de la liste, nommé par son identifiant ou par son nom affiché,
+     * comme le serveur le reconnaît. « Rédaction » et `redaction` sont alors une seule tête.
+     */
+    const collegue = collegueDesigne(roster ?? [], consultation.id);
+    const cle = (collegue?.id ?? consultation.id).toLowerCase();
     const running = active && step.pending;
     const rendue = etatDeLaConsultation(step, running) === "rendue";
     const deja = parId.get(cle);
@@ -1254,11 +1264,9 @@ export function consultesDe(
       deja.rendue ||= rendue;
       continue;
     }
-    const seed = roster?.find(
-      (bot) => bot.id.toLowerCase() === cle,
-    )?.avatarSeed;
+    const seed = collegue?.avatarSeed;
     parId.set(cle, {
-      id: consultation.id,
+      id: collegue?.id ?? consultation.id,
       nom: nomDuConsulte(step),
       seed: seed || consultation.id,
       running,

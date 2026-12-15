@@ -22,6 +22,7 @@
  *
  * Les textes lus par le modèle et par la personne sont ceux de la spec, au mot près.
  */
+import { collegueDesigne } from "@openbot/shared/consultation";
 import { de, elide } from "@openbot/shared/elision";
 import { productName } from "@openbot/shared/product-name";
 import { SUBAGENT_TOOL, SUBAGENTS_PER_ANSWER } from "@openbot/shared/subagent";
@@ -462,28 +463,6 @@ export type Verdict =
   | { ok: true; collegue: Coequipier }
   | { ok: false; refus: DeuxTextes };
 
-/** Un identifiant ou un nom, pour les comparer : sans espaces autour, sans casse, accents composés. */
-function cle(texte: string): string {
-  return texte.normalize("NFC").trim().toLocaleLowerCase("fr");
-}
-
-/**
- * Le collègue que désigne `colleague` : par son identifiant d'abord, sinon par son nom affiché,
- * quand un seul le porte. Escouade (#1452) : le modèle passe parfois « Rédaction » pour `redaction`.
- * `membres` ne contient que des collègues que la personne voit et que ses droits ouvrent : les
- * reconnaître aussi par leur nom ne révèle personne.
- */
-function designe(
-  membres: readonly Coequipier[],
-  colleague: string,
-): Coequipier | undefined {
-  const voulu = cle(colleague);
-  const parId = membres.find((candidat) => cle(candidat.id) === voulu);
-  if (parId) return parId;
-  const parNom = membres.filter((candidat) => cle(candidat.name) === voulu);
-  return parNom.length === 1 ? parNom[0] : undefined;
-}
-
 /**
  * Peut-il consulter ce collègue, maintenant. Dans l'ordre : ceux qu'il peut consulter (demandeur
  * intégré, droit `bot`, collègue qui existe et que la personne voit, lus par `equipe`), un collègue
@@ -495,7 +474,12 @@ export function verdictDeConsultation(
   equipe: Equipe,
   colleague: string,
 ): Verdict {
-  const membre = designe(equipe.membres, colleague);
+  /*
+   * Escouade (#1452) : par son identifiant, ou par son nom affiché quand un seul le porte
+   * (`collegueDesigne`). `membres` ne contient que des collègues que la personne voit et que ses
+   * droits ouvrent : les reconnaître aussi par leur nom ne révèle personne.
+   */
+  const membre = collegueDesigne(equipe.membres, colleague);
   if (!membre)
     return {
       ok: false,

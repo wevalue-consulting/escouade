@@ -254,30 +254,38 @@ const MUTANTS: Mutant[] = [
     to: "  if (false) return",
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
   },
+  /*
+   * Escouade (#1452, #1459) : le collègue nommé, par son identifiant ou par son nom affiché porté par
+   * un seul collègue. Une règle dans `shared/consultation.ts`, pour le serveur et pour l'écran.
+   */
   {
-    name: "l'identifiant nommé doit avoir la casse exacte",
+    name: "l'identifiant nommé doit être écrit exactement : casse, espaces autour, accents",
     group: "équipe",
-    file: EQUIPE,
-    from: "  const parId = membres.find((candidat) => cle(candidat.id) === voulu);",
-    to: "  const parId = membres.find((candidat) => candidat.id === colleague);",
-    suites: [EQUIPE_TESTS],
+    file: PERSONNE,
+    from: "  const parId = liste.find((candidat) => cleDeCollegue(candidat.id) === voulu);",
+    to: "  const parId = liste.find((candidat) => candidat.id === nomme);",
+    suites: [EQUIPE_TESTS, SHARED_CONSULTATION],
   },
-  // Escouade (#1452) : le nom affiché d'un collègue de la liste vaut son identifiant, s'il est seul.
   {
     name: "le nom affiché d'un collègue de la liste n'est pas reconnu",
     group: "équipe",
-    file: EQUIPE,
+    file: PERSONNE,
     from: "  return parNom.length === 1 ? parNom[0] : undefined;",
     to: "  return undefined;",
-    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+    suites: [
+      EQUIPE_TESTS,
+      CONSULTATION_TESTS,
+      SHARED_CONSULTATION,
+      CARTE_CONSULTATION,
+    ],
   },
   {
     name: "un nom que portent deux collègues en choisit un",
     group: "équipe",
-    file: EQUIPE,
+    file: PERSONNE,
     from: "  return parNom.length === 1 ? parNom[0] : undefined;",
     to: "  return parNom[0];",
-    suites: [EQUIPE_TESTS],
+    suites: [EQUIPE_TESTS, SHARED_CONSULTATION],
   },
   {
     name: "le refus hors de l'équipe ne dit plus de répondre sans lui",
@@ -856,8 +864,25 @@ const MUTANTS: Mutant[] = [
     name: "un spécialiste au travail est nommé par son identifiant, pas par son nom",
     group: "carte",
     file: ACTIVITE,
-    from: "    const nom = roster?.find((bot) => bot.id.toLowerCase() === voulu)?.name;",
+    from: "    const nom = collegueDesigne(roster ?? [], consultation.id)?.name;",
     to: "    const nom = undefined;",
+    suites: [CARTE_CONSULTATION],
+  },
+  // Escouade (#1459) : la tête d'une consultation nommée par le nom affiché, dès son départ.
+  {
+    name: "la ligne repliée ne reconnaît le collègue consulté que par son identifiant",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    const collegue = collegueDesigne(roster ?? [], consultation.id);",
+    to: "    const collegue = roster?.find((bot) => bot.id === consultation.id);",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "la carte ne reconnaît le collègue consulté que par son identifiant",
+    group: "carte",
+    file: ETAPE,
+    from: "  const liste_ = liste.data ? collegueDesigne(liste.data, id) : undefined;",
+    to: "  const liste_ = liste.data?.find((bot) => bot.id === id);",
     suites: [CARTE_CONSULTATION],
   },
   {
