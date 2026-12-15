@@ -8,6 +8,7 @@ import { createStoreContext } from "./plugin-store/context";
 import { docsAcces } from "./plugin-store/docs-acces";
 import { docsTranscripts } from "./plugin-store/docs-transcripts";
 import { grantMethods } from "./plugin-store/grants";
+import { lectureConfirmeeMethods } from "./plugin-store/lectures-confirmees";
 import type { PluginStoreOptions } from "./plugin-store/model";
 import { serverMethods } from "./plugin-store/servers";
 import { skillMethods } from "./plugin-store/skills";
@@ -74,6 +75,8 @@ export function createPluginStore(options: PluginStoreOptions) {
     ...sourceScopeMethods(context),
     ...skillMethods(context),
     ...grantMethods(context),
+    // Escouade (#887) : confirmer qu'un outil d'un serveur ajouté par adresse ne fait que lire.
+    ...lectureConfirmeeMethods(context),
     ...connectionMethods(context),
     ...calls,
     docsTranscripts: docsTranscripts(context, calls),

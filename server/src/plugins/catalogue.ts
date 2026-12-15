@@ -1830,7 +1830,9 @@ export function resolveServerUrl(
  *
  * Unknown counts as a write throughout. A server with no catalogue entry behind it is a write unless
  * the vendor recorded a read for that action — there is no reviewed list to consult, so an unlabelled
- * action of theirs has nothing saying it is safe.
+ * action of theirs has nothing saying it is safe. Escouade (#887) : ou sauf si un administrateur a
+ * relu l'outil d'un serveur ajouté par adresse, que ce serveur déclare en lecture seule, et l'a
+ * confirmé (`lectureConfirmee`) : c'est alors une personne qui le dit, pas le serveur.
  *
  * So there are two ways to earn a read, and both require somebody to have said so. Either the vendor
  * labelled the action a read and no reviewed list contradicts them, or the server advertised it and a
@@ -1858,6 +1860,14 @@ export function classifyTool(
    * heard of, cannot widen what a Bot may do unasked.
    */
   recorded?: string | null,
+  /**
+   * Escouade (#887) : un administrateur a confirmé que cet outil d'un serveur ajouté par adresse ne
+   * fait que lire, et la confirmation tient pour l'outil tel qu'il est enregistré maintenant
+   * (`lectureConfirmeeTient` dans `lecture-confirmee.ts`). Lu seulement là où le serveur n'a pas
+   * d'entrée de catalogue, après tout le reste : un nom jamais annoncé, une liste relue ou ce que
+   * l'éditeur a enregistré (un `destructiveHint` est enregistré `write`) l'emportent sur elle.
+   */
+  lectureConfirmee = false,
 ): "read" | "write" {
   // A name the server never listed came from a model, and nothing reviewed says it only reads —
   // checked first, so neither later source can rescue a name that was never advertised.
@@ -1872,8 +1882,9 @@ export function classifyTool(
   if (typeof recorded === "string")
     return recorded === "read" ? "read" : "write";
   // A server an administrator added by URL has no reviewed tool catalogue behind it, so nothing here
-  // can say a tool of theirs only reads. Everything it offers is a write.
-  if (!entry) return "write";
+  // can say a tool of theirs only reads. Everything it offers is a write, unless a person who
+  // administers this deployment read the tool and confirmed it (Escouade, #887).
+  if (!entry) return lectureConfirmee ? "read" : "write";
   // Advertised, not on the reviewed write list, and nothing recorded. Two sources had the chance to
   // call it a write and neither did.
   return "read";
