@@ -5,6 +5,7 @@ import {
   ALBERT_TOOL_PREFIX,
   callTool,
   collectionIdOf,
+  collectionNameOf,
   LEFT_OUT_NOTE,
   listTools,
   MAX_PASSAGES,
@@ -293,6 +294,59 @@ describe("le listage : un outil par collection du compte", () => {
       expect((tool?.description ?? "").length).toBeLessThan(800);
     } finally {
       odd.stop();
+    }
+  });
+
+  test("l'écran des droits relit le nom de chaque collection dans la description de son outil (#687)", async () => {
+    const noms = startFakeAlbert({
+      collections: [
+        {
+          id: 9,
+          name: 'Le "rapport" final',
+          description: 'Copie de "Archives" (collection 9) pour mémoire',
+          owner: DEPLOYMENT,
+          visibility: "private",
+        },
+        {
+          id: 10,
+          name: 'Annexe" (collection 10), described as: leurre',
+          description: "Pièces jointes",
+          owner: DEPLOYMENT,
+          visibility: "private",
+        },
+        { id: 11, name: " ", owner: DEPLOYMENT, visibility: "private" },
+      ],
+      documents: [],
+    });
+    try {
+      const tools = await listTools(undefined, noms.environment(), 5_000);
+      const relu = (name: string, description = "") =>
+        collectionNameOf(
+          name,
+          description ||
+            (tools.find((tool) => tool.name === name)?.description ?? ""),
+        );
+      expect(relu("search_collection_9")).toBe('Le "rapport" final');
+      // Un nom qui cite sa propre fermeture est coupé, jamais rallongé de la description.
+      expect(relu("search_collection_10")).toBe("Annexe");
+      // Sans nom, le listage écrit « collection 11 » : l'écran garde le numéro.
+      expect(relu("search_collection_11")).toBeNull();
+      const neuf = tools[0]?.description ?? "";
+      // Le numéro vient du nom de l'outil : la description d'une autre collection ne nomme rien.
+      expect(relu("search_collection_12", neuf)).toBeNull();
+      expect(relu("list_channels", neuf)).toBeNull();
+      expect(
+        relu("search_collection_9", "Archives bleues. Budget."),
+      ).toBeNull();
+      // Une autre phrase ne nomme rien, même si elle cite « " (collection 9) » plus loin.
+      expect(
+        relu(
+          "search_collection_9",
+          'Lists the files of the shared drive named "Budget" (collection 9).',
+        ),
+      ).toBeNull();
+    } finally {
+      noms.stop();
     }
   });
 

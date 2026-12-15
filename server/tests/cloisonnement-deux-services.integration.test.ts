@@ -918,6 +918,7 @@ describe("#625 : une collection Albert appartient à un service", () => {
         (await magasin.listSourceServiceScopes("albert")).sources,
       ).toContainEqual({
         toolName: nonClassee.outil,
+        title: null,
         scope: null,
       });
       await verifier(rhB, collections, historique);
