@@ -171,20 +171,22 @@ describe("pile La Suite : la connexion à Escouade (#1526)", () => {
   test("le .env du README démarre le serveur, branché sur ce royaume", () => {
     const config = loadServerConfig(readmeEnvironment());
     expect(config.singleUser).toBe(false);
-    expect(config.auth?.proconnect).toBeUndefined();
-    expect(config.auth?.okta).toEqual({
+    const auth = config.auth;
+    if (!auth) throw new Error("le .env du README ne règle aucune connexion");
+    expect(Object.hasOwn(auth, "proconnect")).toBe(false);
+    expect(auth.okta).toEqual({
       clientId: "escouade-connexion",
       clientSecret: client?.secret ?? "",
       issuer: `http://localhost:8083/realms/${connexion.realm}`,
     });
     // Le retour que Better Auth annonce est l'un de ceux du client.
     expect(client?.redirectUris).toContain(
-      `${config.auth?.baseUrl}${OKTA_CALLBACK_PATH}`,
+      `${auth.baseUrl}${OKTA_CALLBACK_PATH}`,
     );
     // L'administratrice est une personne du royaume.
     const emails = connexion.users.map(({ email }) => email);
-    expect(config.auth?.initialAdminEmails.length).toBeGreaterThan(0);
-    for (const admin of config.auth?.initialAdminEmails ?? []) {
+    expect(auth.initialAdminEmails.length).toBeGreaterThan(0);
+    for (const admin of auth.initialAdminEmails) {
       expect(emails).toContain(admin);
     }
   });
