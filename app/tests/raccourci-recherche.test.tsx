@@ -18,6 +18,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  redirect,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -38,6 +39,8 @@ import {
   HOTKEYS,
 } from "@/lib/hotkeys/hotkeys";
 import {
+  abandonnerLaRecherche,
+  attendreLaRecherche,
   demanderLaRecherche,
   oublierLaRecherche,
   recevoirLaRecherche,
@@ -164,8 +167,10 @@ function SidebarState() {
 /**
  * Les raccourcis de l'application connectée, autour de deux sortes de pages : celles de
  * l'application, avec la barre de gauche, et les réglages, qui ont la leur, sans la recherche.
+ * Comme `_authed`, une personne qui n'a pas fini son accueil y est renvoyée tant que
+ * `accueil.enCours` vaut vrai.
  */
-function renderApp(start = "/") {
+function renderApp(start = "/", accueil = { enCours: false }) {
   const root = createRootRoute({
     component: () => (
       <SidebarProvider>
@@ -178,6 +183,9 @@ function renderApp(start = "/") {
   const app = createRoute({
     getParentRoute: () => root,
     id: "app",
+    beforeLoad: () => {
+      if (accueil.enCours) throw redirect({ to: "/onboarding" });
+    },
     component: () => (
       <>
         <AppSidebar />
@@ -196,16 +204,31 @@ function renderApp(start = "/") {
   const settings = createRoute({
     getParentRoute: () => root,
     path: "/settings",
-    // Un champ des réglages, qu'on n'a pas encore enregistré.
+    // Un champ des réglages, qu'on n'a pas encore enregistré, et les contrôles de son formulaire.
     component: () => (
       <>
         <p>Settings</p>
-        <input aria-label="Name" />
+        <form>
+          <input aria-label="Name" />
+          <button aria-checked="false" role="switch" type="button">
+            Notifications
+          </button>
+          <button type="submit">Save</button>
+        </form>
       </>
     ),
   });
+  const onboarding = createRoute({
+    getParentRoute: () => root,
+    path: "/onboarding",
+    component: () => <p>Onboarding</p>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([app.addChildren([home]), settings]),
+    routeTree: root.addChildren([
+      app.addChildren([home]),
+      settings,
+      onboarding,
+    ]),
     history: createMemoryHistory({ initialEntries: [start] }),
   });
   const view = render(
@@ -273,6 +296,18 @@ describe("le raccourci de la recherche, sur un grand écran (#1449)", () => {
     expect(message).toHaveProperty("value", "Bonjour");
   });
 
+  test("Maj+N, une majuscule, reste au champ où l'on écrit : seul un raccourci avec Ctrl/⌘ y passe", async () => {
+    const app = renderApp();
+    const message = await app.view.findByRole("textbox", { name: "Message" });
+    await app.user.click(message);
+
+    await app.user.keyboard("{Shift>}N{/Shift}");
+    await settleReactWork();
+
+    expect(message).toHaveProperty("value", "N");
+    expect(app.router.state.location.pathname).toBe("/");
+  });
+
   test("pendant une composition (IME), il ne fait rien", async () => {
     const app = renderApp();
     const field = await app.view.findByRole("searchbox", { name: FIELD });
@@ -284,6 +319,46 @@ describe("le raccourci de la recherche, sur un grand écran (#1449)", () => {
 
     expect(document.activeElement).toBe(message);
     expect(document.activeElement).not.toBe(field);
+  });
+
+  test("depuis l'accueil de première connexion, que la garde renvoie, aucune demande ne reste en attente", async () => {
+    const accueil = { enCours: true };
+    const app = renderApp("/onboarding", accueil);
+    await app.view.findByText("Onboarding");
+    expect(document.activeElement).toBe(document.body);
+
+    app.press();
+    // Le raccourci mène vers l'accueil, et la garde renvoie à la page de première connexion.
+    await settleReactWork();
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/onboarding"),
+    );
+    await settleReactWork();
+
+    // L'accueil fini, la première barre montée ne doit pas prendre une vieille demande.
+    accueil.enCours = false;
+    await act(() => app.router.navigate({ to: "/" }));
+    const field = await app.view.findByRole("searchbox", { name: FIELD });
+    await settleReactWork();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).not.toBe(field);
+  });
+
+  test("depuis un bouton ou un interrupteur d'un formulaire des réglages, il ne quitte pas la page", async () => {
+    const app = renderApp("/settings");
+    for (const control of [
+      await app.view.findByRole("button", { name: "Save" }),
+      app.view.getByRole("switch", { name: "Notifications" }),
+    ]) {
+      act(() => control.focus());
+      expect(document.activeElement).toBe(control);
+
+      expect(app.press()).toBe(false);
+      await settleReactWork();
+
+      expect(app.router.state.location.pathname).toBe("/settings");
+      expect(document.activeElement).toBe(control);
+    }
   });
 
   test("depuis un champ des réglages, il ne quitte pas la page et laisse la touche au champ", async () => {
@@ -383,35 +458,40 @@ describe("le registre des raccourcis (#1449)", () => {
     );
   });
 
-  test("une demande depuis un champ n'attend pas la barre", () => {
+  test("une demande sans barre n'attend pas, sauf si l'appelant le dit", () => {
     let focused = 0;
-    expect(demanderLaRecherche({ seulementSiMontee: true })).toBe(false);
+    expect(demanderLaRecherche()).toBe(false);
     const retirer = recevoirLaRecherche(() => {
       focused += 1;
     });
     expect(focused).toBe(0);
-    expect(demanderLaRecherche({ seulementSiMontee: true })).toBe(true);
+    expect(demanderLaRecherche()).toBe(true);
     expect(focused).toBe(1);
     retirer();
+    expect(demanderLaRecherche()).toBe(false);
+    expect(focused).toBe(1);
   });
 
-  test("une demande faite sans barre l'attend, et ne lui arrive qu'une fois", () => {
+  test("une demande qui attend la barre ne lui arrive qu'une fois, et tombe si on l'abandonne", () => {
     let focused = 0;
-    expect(demanderLaRecherche()).toBe(false);
+    attendreLaRecherche();
     const retirer = recevoirLaRecherche(() => {
       focused += 1;
     });
     expect(focused).toBe(1);
-    expect(demanderLaRecherche()).toBe(true);
-    expect(focused).toBe(2);
     retirer();
-    expect(demanderLaRecherche()).toBe(false);
-    expect(focused).toBe(2);
-    // Une barre qui remonte prend la demande restée en attente, puis plus rien.
     const encore = recevoirLaRecherche(() => {
       focused += 1;
     });
-    expect(focused).toBe(3);
+    expect(focused).toBe(1);
     encore();
+
+    attendreLaRecherche();
+    abandonnerLaRecherche();
+    const plusTard = recevoirLaRecherche(() => {
+      focused += 1;
+    });
+    expect(focused).toBe(1);
+    plusTard();
   });
 });

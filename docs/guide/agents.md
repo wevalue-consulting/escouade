@@ -2543,13 +2543,15 @@ supprimé ou que vous ne pouvez plus utiliser, seul **Désépingler** reste, s'i
 épingler, renommer, supprimer.
 
 **Ctrl+K** (**⌘+K** sur un Mac) mène à **Rechercher** depuis toute page (#1449). Sur un petit écran,
-où la barre est un volet, il ouvre d'abord le volet. Dans les réglages ou l'administration, qui
-n'ont pas cette barre, il mène d'abord à l'accueil. Une barre repliée se déplie. Il marche aussi
+où la barre est un volet, il ouvre d'abord le volet. Une barre repliée se déplie. Il marche aussi
 depuis la zone de message, où le focus est quand un sujet s'ouvre : ce que vous y avez écrit reste.
-Depuis un champ des réglages ou de l'administration, il ne fait rien, pour ne pas quitter une page
-que vous n'avez pas enregistrée. **Paramètres → Raccourcis clavier** le liste. Les lecteurs d'écran
-trouvent la recherche parmi les repères de la page, comme zone de recherche, et lisent son nom :
-« Rechercher un collègue IA, par son nom ou son rôle, un sujet ou un groupe ».
+Les réglages et l'administration n'ont pas cette barre : il mène d'abord à l'accueil, sauf si le
+focus est dans un formulaire, sur un champ, un bouton, une liste ou un interrupteur. Il ne fait
+alors rien. Une valeur tapée sans être enregistrée, le focus parti ailleurs, n'est pas gardée :
+enregistrez avant de partir, comme avant de suivre un lien de la barre des réglages. **Paramètres →
+Raccourcis clavier** le liste. Les lecteurs d'écran trouvent la recherche parmi les repères de la
+page, comme zone de recherche, et lisent son nom : « Rechercher un collègue IA, par son nom ou son
+rôle, un sujet ou un groupe ».
 
 **Rechercher** cherche sur le serveur, dans toutes vos conversations, pas seulement celles que la
 barre a chargées : un collègue IA par son nom, et son clic ouvre son sujet en cours ; un sujet ou un

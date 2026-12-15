@@ -57,8 +57,8 @@ export const HOTKEYS = [
      * s'atteigne au clavier sans la chercher au Tab. Ctrl/⌘+K, que les navigateurs pris en charge
      * laissent à la page, et que beaucoup d'applications donnent déjà à leur recherche. Il n'écrit
      * aucun caractère : il ne vole rien à une saisie, et marche aussi depuis la zone de message,
-     * où le focus est à l'ouverture d'un sujet. Le brouillon reste. Depuis un champ d'une page
-     * sans la barre, il ne fait rien (`AppHotkeys`).
+     * où le focus est à l'ouverture d'un sujet. Le brouillon reste. Depuis un formulaire d'une
+     * page sans la barre, il ne fait rien (`AppHotkeys`).
      */
     id: "search",
     label: { fr: "Rechercher", en: "Search" },
