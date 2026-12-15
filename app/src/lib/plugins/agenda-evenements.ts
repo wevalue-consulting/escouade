@@ -87,9 +87,6 @@ function motif(phrase: string, ...noms: string[]): string {
   );
 }
 
-/** Une partie facultative de la ligne, précédée du séparateur. */
-const facultatif = (source: string) => `(?:${motif(SEPARATEUR)}${source})?`;
-
 /**
  * Ce que `markdownLine` du serveur ajoute à une ligne d'événement CalDAV, déjà faite de champs
  * échappés : la barre devant le tiret, et une seconde barre devant chaque caractère échappé. Le
@@ -162,93 +159,157 @@ const echappe = (texte: string) => texte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const UNE_DES = (valeurs: readonly string[]) =>
   `(?:${valeurs.map(echappe).join("|")})`;
 
-const INVITES_SEULS = motif(caldavInvites(TROU, 0), "invites");
-/** « and 7 more » : la suite que `caldavInvites` ajoute, son nombre en groupe. */
-const INVITES_EN_PLUS = motif(caldavInvites("", 7))
-  .slice(motif(caldavInvites("", 0)).length)
-  .replace("7", "(?<enPlus>\\d+)");
+/**
+ * Une seule lecture possible (revue de la PR 1630). Une ligne d'événement est faite de champs
+ * séparés par « · », dont certains viennent d'un tiers (objet, lieu, notes, invités). Un champ qui
+ * contient lui-même un marqueur de la ligne pourrait déplacer la lecture : une fausse heure, un
+ * faux identifiant qui cacherait l'annulation. Chaque marqueur doit donc y être une fois au plus,
+ * sinon la ligne n'est pas traduite et le texte brut reste montré.
+ */
+function uneSeuleFois(ligne: string, marqueurs: readonly string[]): boolean {
+  return marqueurs.every((m) => ligne.split(m).length <= 2);
+}
 
-const OCCURRENCE = new RegExp(
+/**
+ * Les parties facultatives d'une ligne, une par jeton, dans l'ordre où le connecteur les écrit :
+ * chaque jeton doit être reconnu à sa place, sinon undefined.
+ */
+function parties<K extends string>(
+  jetons: readonly string[],
+  ordre: readonly (readonly [K, RegExp])[],
+): Partial<Record<K, RegExpExecArray>> | undefined {
+  const lu: Partial<Record<K, RegExpExecArray>> = {};
+  let i = 0;
+  for (const jeton of jetons) {
+    let trouve: RegExpExecArray | null = null;
+    while (i < ordre.length && !trouve) {
+      const [cle, motif_] = ordre[i] as readonly [K, RegExp];
+      trouve = motif_.exec(jeton);
+      if (trouve) lu[cle] = trouve;
+      i++;
+    }
+    if (!trouve) return;
+  }
+  return lu;
+}
+
+const DANS_AGENDA = forme(caldavDansAgenda(TROU));
+const DEPLACEE = forme(caldavSerieDeplacee(TROU));
+const UID = forme(caldavUid(TROU));
+const PARTIES_CALDAV = [
+  ["statut", new RegExp(`^(${UNE_DES(Object.keys(STATUTS))})$`)],
+  ["lieu", forme(caldavLieu(TROU))],
+  ["organisateur", forme(caldavOrganisateur(TROU))],
   [
-    "^- (?<quand>.+?)",
-    motif(SEPARATEUR),
-    "(?<titre>.+?)",
-    motif(SEPARATEUR),
-    motif(caldavDansAgenda(TROU), "agenda"),
-    motif(SEPARATEUR),
-    `(?:${motif(caldavSerieDeplacee(TROU), "deplacee")}|(?<serie>${UNE_DES([CALDAV_SERIE, CALDAV_UNIQUE])}))`,
-    facultatif(`(?<statut>${UNE_DES(Object.keys(STATUTS))})`),
-    facultatif(motif(caldavLieu(TROU), "lieu")),
-    facultatif(motif(caldavOrganisateur(TROU), "organisateur")),
-    facultatif(`${INVITES_SEULS}(?:${INVITES_EN_PLUS})?`),
-    facultatif(motif(caldavNotes(TROU), "notes")),
-    motif(SEPARATEUR),
-    motif(caldavUid(TROU), "uid"),
-    "$",
-  ].join(""),
-);
+    "invites",
+    new RegExp(
+      `^${motif(caldavInvites(TROU, 0), "invites")}(?:${motif(
+        caldavInvites("", 7),
+      )
+        .slice(motif(caldavInvites("", 0)).length)
+        .replace("7", "(?<enPlus>\\d+)")})?$`,
+    ),
+  ],
+  ["notes", forme(caldavNotes(TROU))],
+] as const;
+
+/** Les marqueurs qu'une ligne CalDAV porte une fois au plus, séparateur compris. */
+const MARQUEURS_CALDAV = [
+  caldavDansAgenda(""),
+  caldavUid(""),
+  caldavLieu(""),
+  caldavOrganisateur(""),
+  caldavInvites("", 0),
+  caldavNotes(""),
+  CALDAV_SERIE,
+  CALDAV_UNIQUE,
+  CALDAV_OCCUPE_SANS_DETAIL,
+  ...Object.keys(STATUTS),
+].map((m) => `${SEPARATEUR}${m}`);
+
+/** Deux heures ou deux dates reliées par la flèche du connecteur. */
+const FLECHES = /\d → \d/g;
+
+const MINUIT_LOCAL = /^(\d{4}-\d{2}-\d{2})T00:00(?::00)?[+-]\d{2}:\d{2}$/;
+
+/** L'heure d'origine d'une occurrence déplacée ; une date si la série est en journées entières. */
+function prevue(valeur: string, journeeEntiere: boolean): string | undefined {
+  const date = journeeEntiere ? MINUIT_LOCAL.exec(valeur)?.[1] : undefined;
+  if (date) {
+    const jour = journee(date);
+    return jour ? `${jour}, toute la journée` : undefined;
+  }
+  const heure = instant(valeur);
+  return heure ? moment(heure) : undefined;
+}
 
 const GENRES: Record<string, string> = {
   [CALDAV_PROVISOIRE]: "provisoire",
   [CALDAV_INDISPONIBLE]: "indisponible",
 };
 
-const PERIODE = new RegExp(
-  [
-    "^- (?<quand>.+?)",
-    motif(SEPARATEUR),
-    echappe(CALDAV_OCCUPE_SANS_DETAIL),
-    motif(SEPARATEUR),
-    motif(caldavDansAgenda(TROU), "agenda"),
-    facultatif(`(?<genre>${UNE_DES(Object.keys(GENRES))})`),
-    "$",
-  ].join(""),
-);
-
 /** Une ligne d'événement, ou de période occupée, de l'agenda CalDAV. */
 function evenementCaldav(brute: string): string | undefined {
   const ligne = unEchappement(brute);
-  const periode = PERIODE.exec(ligne)?.groups;
-  if (periode) {
-    const moment_ = quand(periode.quand ?? "");
-    if (!moment_) return;
+  if (!ligne.startsWith("- ")) return;
+  if (
+    !uneSeuleFois(ligne, MARQUEURS_CALDAV) ||
+    (ligne.match(FLECHES)?.length ?? 0) > 1
+  )
+    return;
+  const [quandBrut = "", titreBrut = "", agendaBrut = "", ...reste] = ligne
+    .slice(2)
+    .split(SEPARATEUR);
+  const agenda = DANS_AGENDA.exec(agendaBrut)?.[1];
+  const moment_ = quand(quandBrut);
+  if (!agenda || !moment_) return;
+  if (titreBrut === CALDAV_OCCUPE_SANS_DETAIL) {
+    // Une période d'un agenda en disponibilités seules : son genre, au plus.
+    const [genre, ...trop] = reste;
+    if (trop.length || (genre !== undefined && !GENRES[genre])) return;
     return [
       `- ${moment_}`,
       "occupé (disponibilités seules, sans détail)",
-      `agenda ${periode.agenda}`,
-      ...(periode.genre ? [GENRES[periode.genre]] : []),
+      `agenda ${agenda}`,
+      ...(genre ? [GENRES[genre]] : []),
     ].join(SEPARATEUR);
   }
-  const lu = OCCURRENCE.exec(ligne)?.groups;
+  const [serieBrute = "", ...suite] = reste;
+  const uid = suite.at(-1);
+  if (!uid || !UID.test(uid)) return;
+  const lu = parties(suite.slice(0, -1), PARTIES_CALDAV);
   if (!lu) return;
-  const moment_ = quand(lu.quand ?? "");
-  if (!moment_) return;
-  let serie = lu.serie === CALDAV_UNIQUE ? "événement unique" : "";
-  if (lu.serie === CALDAV_SERIE) serie = "occurrence d'une série";
-  if (lu.deplacee !== undefined) {
-    const prevue = instant(lu.deplacee);
-    if (!prevue) return;
-    serie = `occurrence d'une série, déplacée (prévue le ${moment(prevue)})`;
+  let serie: string | undefined;
+  if (serieBrute === CALDAV_UNIQUE) serie = "événement unique";
+  else if (serieBrute === CALDAV_SERIE) serie = "occurrence d'une série";
+  else {
+    const origine = DEPLACEE.exec(serieBrute)?.[1];
+    const dite = origine
+      ? prevue(origine, JOURNEE.test(quandBrut) || JOURNEES.test(quandBrut))
+      : undefined;
+    if (!dite) return;
+    serie = `occurrence d'une série, déplacée (prévue le ${dite})`;
   }
   const titre =
-    lu.titre === CALDAV_PRIVE
+    titreBrut === CALDAV_PRIVE
       ? "occupé (événement privé, sans détail)"
-      : lu.titre === CALDAV_SANS_TITRE
+      : titreBrut === CALDAV_SANS_TITRE
         ? "(sans objet)"
-        : lu.titre;
-  const invites = lu.invites
-    ? `invités : ${lu.invites}${lu.enPlus ? ` et ${lu.enPlus} autres` : ""}`
-    : undefined;
+        : titreBrut;
+  const statut = lu.statut?.[1];
+  const invites = lu.invites?.groups;
   return [
     `- ${moment_}`,
     titre,
-    `agenda ${lu.agenda}`,
+    `agenda ${agenda}`,
     serie,
-    lu.statut ? STATUTS[lu.statut] : undefined,
-    lu.lieu ? `lieu : ${lu.lieu}` : undefined,
-    lu.organisateur ? `organisé par ${lu.organisateur}` : undefined,
-    invites,
-    lu.notes ? `notes : ${lu.notes}` : undefined,
+    statut ? STATUTS[statut] : undefined,
+    lu.lieu ? `lieu : ${lu.lieu[1]}` : undefined,
+    lu.organisateur ? `organisé par ${lu.organisateur[1]}` : undefined,
+    invites?.invites
+      ? `invités : ${invites.invites}${invites.enPlus ? ` et ${invites.enPlus} autres` : ""}`
+      : undefined,
+    lu.notes ? `notes : ${lu.notes[1]}` : undefined,
   ]
     .filter((partie): partie is string => !!partie)
     .join(SEPARATEUR);
@@ -377,20 +438,31 @@ const AFFICHAGES: Record<string, string> = {
   unknown: "affichage inconnu",
 };
 
-const LIGNE_OUTLOOK = new RegExp(
-  [
-    "^- (?<sujet>.+?)",
-    motif(SEPARATEUR),
-    motif(outlookPlage(TROU, TROU), "debut", "fin"),
-    facultatif(motif(outlookLieu(TROU), "lieu")),
-    facultatif(motif(outlookOrganisateur(TROU), "organisateur")),
-    facultatif(motif(outlookAffiche(TROU), "affiche")),
-    facultatif(`(?<annule>${echappe(OUTLOOK_ANNULE)})`),
-    facultatif(motif(outlookInvites(TROU), "invites")),
-    facultatif(motif(outlookId(TROU), "id")),
-    "$",
-  ].join(""),
-);
+/**
+ * Les parties facultatives d'une ligne d'Outlook, une par jeton, dans l'ordre où le connecteur
+ * les écrit.
+ */
+const PARTIES_OUTLOOK = [
+  ["lieu", forme(outlookLieu(TROU))],
+  ["organisateur", forme(outlookOrganisateur(TROU))],
+  ["affiche", forme(outlookAffiche(TROU))],
+  ["annule", forme(OUTLOOK_ANNULE)],
+  ["invites", forme(outlookInvites(TROU))],
+  ["id", forme(outlookId(TROU))],
+] as const;
+const PLAGE_OUTLOOK = forme(outlookPlage(TROU, TROU));
+
+/** Les marqueurs qu'une ligne d'Outlook porte une fois au plus, séparateur compris. */
+const MARQUEURS_OUTLOOK = [
+  outlookLieu(""),
+  outlookOrganisateur(""),
+  outlookAffiche(""),
+  OUTLOOK_ANNULE,
+  outlookInvites(""),
+  outlookId(""),
+].map((m) => `${SEPARATEUR}${m}`);
+/** La flèche entre deux heures d'Outlook : `…Z → …`. */
+const FLECHE_OUTLOOK = outlookPlage("", "").slice(0, -1);
 
 const MINUIT = /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?$/;
 const JOUR_MS = 86_400_000;
@@ -418,25 +490,32 @@ function journeesOutlook(debut: string, fin: string): string | undefined {
 }
 
 function evenementOutlook(ligne: string): string | undefined {
-  const lu = LIGNE_OUTLOOK.exec(ligne)?.groups;
-  if (!lu?.debut || !lu.fin) return;
+  if (!ligne.startsWith("- ")) return;
+  // Une seule lecture possible, sinon le texte brut (voir `uneSeuleFois`).
+  if (!uneSeuleFois(ligne, [...MARQUEURS_OUTLOOK, FLECHE_OUTLOOK])) return;
+  const [sujet, plageBrute = "", ...reste] = ligne.slice(2).split(SEPARATEUR);
+  const heures = PLAGE_OUTLOOK.exec(plageBrute);
+  if (!sujet || !heures?.[1] || !heures[2]) return;
+  const lu = parties(reste, PARTIES_OUTLOOK);
+  if (!lu) return;
   const moment_ =
-    journeesOutlook(lu.debut, lu.fin) ??
+    journeesOutlook(heures[1], heures[2]) ??
     plageDite(
-      auPlusTroisDecimales(`${lu.debut}Z`),
-      auPlusTroisDecimales(`${lu.fin}Z`),
+      auPlusTroisDecimales(`${heures[1]}Z`),
+      auPlusTroisDecimales(`${heures[2]}Z`),
     );
   if (!moment_) return;
-  const affiche = lu.affiche ? AFFICHAGES[lu.affiche] : undefined;
-  if (lu.affiche && !affiche) return;
+  const comme = lu.affiche?.[1];
+  const affiche = comme ? AFFICHAGES[comme] : undefined;
+  if (comme && !affiche) return;
   return [
     `- ${moment_}`,
-    lu.sujet,
-    lu.lieu ? `lieu : ${lu.lieu}` : undefined,
-    lu.organisateur ? `organisé par ${lu.organisateur}` : undefined,
+    sujet,
+    lu.lieu ? `lieu : ${lu.lieu[1]}` : undefined,
+    lu.organisateur ? `organisé par ${lu.organisateur[1]}` : undefined,
     affiche,
     lu.annule ? "annulé" : undefined,
-    lu.invites ? `invités : ${lu.invites}` : undefined,
+    lu.invites ? `invités : ${lu.invites[1]}` : undefined,
   ]
     .filter((partie): partie is string => !!partie)
     .join(SEPARATEUR);

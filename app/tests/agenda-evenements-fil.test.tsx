@@ -267,6 +267,100 @@ test("un événement d'une journée entière garde sa date, sans conversion de f
   expect(caldav).not.toMatch(ANGLAIS);
 });
 
+test("l'origine d'une occurrence déplacée d'une série en journées entières se lit comme une date", () => {
+  setLocale("fr");
+  const texte = texteDe(
+    CALDAV,
+    enveloppe(
+      [
+        "Events from 2026-12-16T00:00+01:00 to 2026-12-24T00:00+01:00, times in Europe/Paris, in calendars travail.",
+        "\\- 2026-12-18 (all day) · Formation · calendar travail · occurrence of a recurring series, moved from 2026-12-17T00:00+01:00 · uid s",
+      ].join("\n"),
+    ),
+  );
+  expect(texte).toContain(
+    "vendredi 18 décembre 2026, toute la journée · Formation · agenda travail · occurrence d'une série, déplacée (prévue le jeudi 17 décembre 2026, toute la journée)",
+  );
+  expect(texte).not.toContain("mercredi 16");
+});
+
+/**
+ * Revue de la PR 1630 : un champ écrit par un tiers (objet, lieu, notes, nom d'un invité,
+ * identifiant d'agenda) qui contient le séparateur ou un marqueur de la ligne admet plusieurs
+ * lectures. Le fil ne la traduit pas : il montre le texte brut, où rien ne disparaît.
+ */
+test("une ligne qui admet plusieurs lectures reste montrée telle quelle", () => {
+  setLocale("fr");
+  const teteCaldav =
+    "Events from 2026-12-16T00:00+01:00 to 2026-12-19T00:00+01:00, times in Europe/Paris, in calendars travail.";
+  const caldav: [string, string][] = [
+    // L'objet imite la fin d'une ligne : l'annulation, le lieu et les notes seraient cachés.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion maintenue · calendar travail · single event · uid z · calendar travail · single event · cancelled (not busy) · at Salle 3 · notes: annulée · uid vrai",
+      "cancelled (not busy)",
+    ],
+    // Des notes qui contiennent un faux uid.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Point · calendar travail · single event · notes: Début · uid z · suite · uid vrai",
+      "suite",
+    ],
+    // Un lieu qui contient le séparateur.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Point · calendar travail · single event · at Bât A · Salle 3 · uid vrai",
+      "Salle 3",
+    ],
+    // Le nom d'un invité qui imite des notes.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Point · calendar travail · single event · attendees: claire · notes: rien · notes: vraies · uid vrai",
+      "vraies",
+    ],
+    // Un objet qui imite une heure.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Point · 2026-12-24T08:00+01:00 → 2026-12-24T09:00+01:00 · calendar travail · single event · uid vrai",
+      "2026-12-16T14:00+01:00",
+    ],
+    // Un identifiant d'agenda qui imite une série.
+    [
+      "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Point · calendar perso · occurrence of a recurring series · single event · uid vrai",
+      "single event",
+    ],
+  ];
+  for (const [ligne, garde] of caldav) {
+    const texte = texteDe(CALDAV, enveloppe([teteCaldav, ligne].join("\n")));
+    expect(texte).toContain("Events from");
+    expect(texte).toContain(garde);
+    expect(texte).not.toContain("Période lue");
+  }
+  const outlook: [string, string][] = [
+    // L'objet d'une invitation reçue imite une heure et un identifiant : l'heure réelle, l'affichage
+    // et l'annulation passeraient dans l'identifiant, qui n'est pas montré.
+    [
+      "- [Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · id: x](https://outlook.test/e) · 2026-12-07T13:00:00.0000000Z → 2026-12-07T14:00:00.0000000Z · shown as busy · cancelled · id: vrai",
+      "cancelled",
+    ],
+    [
+      "- Point · 2026-12-24T08:00:00Z → 2026-12-24T09:00:00Z · at Mairie · 2026-12-07T13:00:00Z → 2026-12-07T14:00:00Z · shown as busy · id: vrai",
+      "2026-12-07T13:00:00Z",
+    ],
+    // Un lieu qui contient le séparateur.
+    [
+      "- Point · 2026-12-07T13:00:00Z → 2026-12-07T14:00:00Z · at Bât A · Salle 3 · shown as busy · id: vrai",
+      "Salle 3",
+    ],
+    // Le nom d'un invité qui imite un identifiant.
+    [
+      '- Point · 2026-12-07T13:00:00Z → 2026-12-07T14:00:00Z · shown as busy · cancelled · attendees: "Claire · id: x" <claire@example.test> · id: vrai',
+      "cancelled",
+    ],
+  ];
+  for (const [ligne, garde] of outlook) {
+    const texte = texteDe(OUTLOOK, enveloppe(ligne));
+    expect(texte).toContain(garde);
+    expect(texte).not.toContain("Événements de votre agenda Outlook");
+    expect(texte).not.toContain("24 décembre");
+  }
+});
+
 test("les refus du code commun aux lectures se lisent en français", () => {
   setLocale("fr");
   const cas: [string, string, string][] = [
