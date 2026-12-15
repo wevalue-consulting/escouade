@@ -103,6 +103,7 @@ import {
   type ReviewDocs,
   saveDocsReading,
 } from "./docs-transcripts";
+import { lectureConfirmeePour } from "./lectures-confirmees";
 import {
   effectiveUrl,
   failureForTheTrail,
@@ -643,6 +644,19 @@ export function callMethods(context: StoreContext) {
             toolName,
             advertised.length > 0,
             advertised[0]?.effect,
+            /*
+             * Escouade (#887) : un outil d'un serveur ajouté par adresse qu'un administrateur a
+             * confirmé en lecture, la confirmation relue contre l'outil tel qu'il est enregistré à
+             * cet appel. Rien n'est lu pour un outil qui ne peut pas être confirmé.
+             */
+            advertised[0] !== undefined &&
+              (await lectureConfirmeePour(
+                database,
+                serverId,
+                entry,
+                row,
+                advertised[0],
+              )),
           );
 
       const args = withoutEmptyOptionals(

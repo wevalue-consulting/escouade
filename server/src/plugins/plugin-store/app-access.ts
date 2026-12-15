@@ -536,8 +536,10 @@ export function appAccessMethods(context: StoreContext) {
   /**
    * Escouade (#597) : ce qu'un collègue IA tient d'une application, rangé en lectures et en
    * écritures, pour la ligne du registre d'une demande satisfaite. `rowIds` sont toutes les lignes
-   * de l'application. Une action se range comme la validation la range (`appTools`) ; une action
-   * dont l'outil n'est plus listé compte comme une écriture, comme pour {@link classifyTool}.
+   * de l'application. Une action se range comme l'accord en un geste la range (`appTools`) ; une
+   * action dont l'outil n'est plus listé compte comme une écriture, comme pour {@link classifyTool}.
+   * Escouade (#887) : comme `appTools`, une lecture qu'un administrateur a confirmée y reste une
+   * écriture, plus strict que l'appel.
    */
   async function heldActions(
     agentId: string,
@@ -1209,6 +1211,10 @@ export function appAccessMethods(context: StoreContext) {
      * ships it is also anything advertised that the reviewed entry does not list as a write — which
      * this used to miss, reading `effect` alone, so a one-press approval of a built-in app whose
      * listing records no effect found no reads at all and refused.
+     *
+     * Escouade (#887) : une lecture qu'un administrateur a confirmée sur un serveur ajouté par
+     * adresse reste ici une écriture, exprès : l'accord en un geste ne la donne pas avec les
+     * lectures. C'est plus strict que l'appel, jamais plus large.
      */
     async appTools(
       serverId: string,

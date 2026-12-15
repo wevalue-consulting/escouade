@@ -5,12 +5,18 @@
  * dans le faux Fichiers (`fake-lasuite-drive.ts`), lues par le vrai connecteur
  * (`lireSourceFichiers`, droits et contenu du même fichier) puis inventoriées. Le test
  * `inventaire-lot.test.ts` et le script `scripts/inventaire-lot-fictif.ts` passent par ici : l'essai
- * reproductible et le test sont le même chemin.
+ * reproductible et le test sont le même chemin. Après l'inventaire, chaque fiche est relue par le même
+ * connecteur, et le module du serveur revérifie les originaux sur le relevé de l'inventaire (#1520).
  */
 import {
   type Inventaire,
   inventaireAvantTraitement,
 } from "../../src/documents/inventaire-lot";
+import {
+  empreinteDe,
+  type VerificationOriginaux,
+  verifierOriginaux,
+} from "../../src/documents/originaux-lot";
 import { lireSourceFichiers } from "../../src/plugins/lasuite-drive";
 import { lotFictif } from "../fixtures/lot-fictif";
 import { type DriveRequest, startFakeLaSuiteDrive } from "./fake-lasuite-drive";
@@ -23,7 +29,12 @@ export type EssaiDuLot = {
   inventaire: Inventaire;
   /** Les requêtes reçues par le faux Fichiers pendant l'inventaire. */
   requetes: DriveRequest[];
-  /** Après l'inventaire, chaque fichier relu a toujours ses octets d'origine. */
+  /** Les originaux relus après l'inventaire, revérifiés sur son relevé (#1520). */
+  verification: VerificationOriginaux;
+  /**
+   * Après l'inventaire, chaque original est intact pour le serveur, et le relevé de l'inventaire est
+   * bien celui du jeu d'origine.
+   */
   originauxIntacts: boolean;
 };
 
@@ -66,23 +77,27 @@ export async function inventorierLeLotFictif(): Promise<EssaiDuLot> {
       mention: lot.mention,
     });
     const requetes = fake.requests.slice(avant);
-    // Comparés à un jeu refait à neuf, pas aux tableaux remis au faux Fichiers : un original changé
-    // en place ne passerait pas pour intact.
-    const temoin = lotFictif();
-    let originauxIntacts = true;
-    for (const [i, fichier] of temoin.fichiers.entries()) {
-      const relu = await lireSourceFichiers(
-        connection,
-        idDeFiche(i + 1),
-        environment,
+    const relus = [];
+    for (const i of lot.fichiers.keys())
+      relus.push(
+        await lireSourceFichiers(connection, idDeFiche(i + 1), environment),
       );
-      if (
-        !relu.contenu.ok ||
-        Buffer.compare(relu.contenu.octets, fichier.octets) !== 0
-      )
-        originauxIntacts = false;
-    }
-    return { inventaire, requetes, originauxIntacts };
+    const verification = verifierOriginaux(inventaire.originaux, relus);
+    // Le relevé est aussi comparé à un jeu refait à neuf, pas aux tableaux remis au faux Fichiers :
+    // un original changé en place avant le relevé ne passerait pas pour intact.
+    const temoin = lotFictif();
+    const releveDOrigine =
+      inventaire.originaux.length === temoin.fichiers.length &&
+      temoin.fichiers.every((fichier, i) => {
+        const releve = inventaire.originaux[i]?.empreinte;
+        const attendue = empreinteDe(fichier.octets);
+        return (
+          releve?.sha256 === attendue.sha256 &&
+          releve.taille === attendue.taille
+        );
+      });
+    const originauxIntacts = verification.tousIntacts && releveDOrigine;
+    return { inventaire, requetes, verification, originauxIntacts };
   } finally {
     fake.stop();
   }

@@ -1,11 +1,13 @@
 import {
   type AttachmentKind,
   classifyAttachment,
+  MARKDOWN_MIME,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  markdownUnderOldName,
   mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
@@ -221,10 +223,24 @@ export function screenPickedFiles(
       continue;
     }
 
-    accepted.push(file);
+    accepted.push(underCurrentName(file));
   }
 
   return { accepted, rejected };
+}
+
+/**
+ * Escouade (#1518) : un `.md` que le poste a typé sous l'ancien nom du Markdown (`text/x-markdown`)
+ * est joint sous `text/markdown`, le seul nom que le reste du chemin compare : la reconnaissance de
+ * l'export de Transcripts, la tuile, le serveur. Le contenu est le même `Blob`, sans copie. Le
+ * serveur traduit aussi l'annonce de son côté (`uploadClaim`), pour un envoi qui ne passe pas ici.
+ */
+function underCurrentName(file: File): File {
+  if (!markdownUnderOldName(file.type)) return file;
+  return new File([file], file.name, {
+    type: MARKDOWN_MIME,
+    lastModified: file.lastModified,
+  });
 }
 
 /**
@@ -244,6 +260,8 @@ function pickedKind(file: File): AttachmentKind {
    * renommé avec la phrase de l'ancien format, celle que cet écran aurait dite.
    */
   if (textFileUnderExcelType(file.type, file.name)) return "text";
+  // Escouade (#1518) : l'ancien nom du type Markdown, joint sous le nom actuel (`underCurrentName`).
+  if (markdownUnderOldName(file.type)) return "text";
   if (transcriptMimeType(file.type, file.name)) return "text";
   return classifyAttachment(file.type);
 }

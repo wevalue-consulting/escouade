@@ -461,7 +461,10 @@ export const listNeedsCredential = true;
  * IT IS RECORDED BESIDE THE EFFECT, as {@link ListedTool.declaredRead}, for one reader with a
  * different question: a check-in, which may call a tool only when it says it only reads, and only on
  * an app the person connected with their own account. That reader never changes what this function
- * answers for chat.
+ * answers for chat. Escouade (#887) : et pour un second, la confirmation d'un administrateur
+ * (`lecture-confirmee.ts`). Sur un serveur ajouté par adresse, un outil ne se confirme en lecture que
+ * si le serveur le déclare ainsi. C'est alors la personne qui confirme qui change la réponse de la
+ * conversation, jamais la déclaration seule.
  *
  * `destructiveHint` is taken on presence of `true` only, never inverted. The specification gives it
  * a default of true when a tool is not read-only, and applying that default would reclassify every

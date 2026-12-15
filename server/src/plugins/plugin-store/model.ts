@@ -48,6 +48,7 @@ import type {
   SaveFileToComputer,
 } from "../fichier-ordinateur";
 import type { SourceGroupReader } from "../group-source";
+import type { ConfirmationDeLecture } from "../lecture-confirmee";
 import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
@@ -127,6 +128,13 @@ export type ToolRecord = {
    * qu'un spécialiste consulté peut appeler (`agents/consultation.ts`), hors recherche sur le web.
    */
   reviewedRead: boolean;
+  /**
+   * Escouade (#887) : pour un outil d'un serveur ajouté par adresse, où en est la confirmation qu'il
+   * ne fait que lire, et l'empreinte que l'administrateur confirme. Absent pour une application du
+   * catalogue ou d'un courtier. Une confirmation qui tient fait de {@link ToolRecord.effect} une
+   * lecture.
+   */
+  confirmationDeLecture?: ConfirmationDeLecture;
   grantedTo: string[];
 };
 

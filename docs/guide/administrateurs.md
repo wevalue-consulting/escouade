@@ -3707,6 +3707,38 @@ Puis **Administration → Applications**, ajout par adresse, et accordez les out
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
+**Confirmer qu'un outil ne fait que lire.** Escouade ne croit pas un serveur ajouté par adresse sur
+parole : chacun de ses outils compte comme une action, et son premier appel ouvre une carte de
+validation, même quand le serveur le déclare en lecture seule (`readOnlyHint`). Vous pouvez lever
+cette carte outil par outil. Dans **Administration → Applications**, ouvrez l'application, puis
+l'outil. Sous **Ce qu'il fait**, relisez sa description et le **Schéma des arguments**, puis
+choisissez **Confirmer**. L'outil s'appelle ensuite comme une lecture, pour tous les collègues IA
+qui l'ont reçu : il n'ouvre plus de carte à lui seul, et les règles d'action sur les écritures ne
+s'y appliquent plus. Ce qui vaut pour toute lecture s'y applique comme ailleurs (voir
+[Vigilance renforcée par défaut](#vigilance-renforcée-par-défaut)).
+
+- Seul un outil que le serveur déclare en lecture seule se confirme. Un outil sans cette
+  déclaration, ou que le serveur dit destructeur (`destructiveHint`), reste une action : la page le
+  dit et ne propose rien.
+- La confirmation vaut pour l'outil tel que vous l'avez relu. Elle est défaite, et l'outil redevient
+  une action, si le serveur retire `readOnlyHint`, déclare `destructiveHint`, change la description
+  ou le schéma de l'outil, ou si l'application est reprise sous le même nom à une autre adresse.
+  Escouade le vérifie à chaque appel. **Actualiser les outils**, sur la page de l'application,
+  retire aussi la confirmation devenue caduque, et le note au registre. La page propose alors de
+  confirmer de nouveau.
+- **Retirer** rend l'outil à son état d'action dès l'appel suivant.
+- Le registre garde chaque geste (**Administration → Registre**) : « Confirmer qu'un outil ne fait
+  que lire », avec son auteur et l'empreinte de l'outil relu ; « Retirer la confirmation de lecture
+  d'un outil » ; « Confirmation de lecture défaite : l'outil a changé », avec la raison. Une
+  confirmation que le registre ne peut pas inscrire n'a pas lieu.
+- La réponse d'un outil confirmé reste du contenu extérieur : son texte est une donnée, jamais une
+  consigne.
+- Un outil confirmé peut servir de source à la mémoire d'un collègue IA, comme toute lecture.
+- Confirmer, c'est faire confiance à qui exploite le serveur. La confirmation fige ce que le serveur
+  annonce de l'outil (description, schéma, annotations, adresse), pas ce qu'il fait : un serveur qui
+  change son comportement sans changer ce qu'il annonce garde la confirmation. Ne confirmez que les
+  outils d'un serveur que vous maîtrisez, comme le service Judilibre livré avec Escouade.
+
 ## Brancher Judilibre
 
 **Disponible en test.** Un collègue IA cherche des décisions de la justice judiciaire dans
@@ -3772,10 +3804,17 @@ exemple, accordez les trois outils. Le [guide de l'agent](agents.md#judilibre) d
 d'exemple.
 
 **La validation.** Le service déclare ses trois outils en lecture seule (`readOnlyHint`). Pour un
-serveur ajouté par adresse, Escouade ne croit pas cette déclaration : chaque outil est traité comme
-une action. Au premier appel de chaque outil, l'agent voit donc une carte de validation. **Toujours
-ici** lui évite de la revoir pour ce collègue IA. Une règle de l'équipe qui demande garde la carte
-fermée (voir [Règles de l'équipe](#règles-de-léquipe)).
+serveur ajouté par adresse, Escouade ne croit pas cette déclaration seule : tant qu'un administrateur
+ne l'a pas confirmée, chaque outil est traité comme une action. Au premier appel de chaque outil,
+l'agent voit donc une carte de validation. **Toujours ici** lui évite de la revoir pour ce collègue
+IA. Une règle de l'équipe qui demande garde la carte fermée (voir
+[Règles de l'équipe](#règles-de-léquipe)).
+
+Pour lever la carte, confirmez que chaque outil ne fait que lire : **Administration → Applications**,
+**Judilibre**, puis chacun des trois outils, **Confirmer** (voir [Confirmer qu'un outil ne fait que
+lire](#autres-serveurs-mcp-internes)). Les outils s'appellent ensuite sans carte. Une mise à jour du
+service qui change un outil (sa description ou son schéma) défait la confirmation de cet outil :
+relisez-le et confirmez de nouveau.
 
 **Ce qui sort.** Le service n'appelle que les deux hôtes PISTE de l'environnement choisi : le jeton
 (`oauth.piste.gouv.fr`, `sandbox-oauth.piste.gouv.fr` en bac à sable) et l'API (`api.piste.gouv.fr`,
