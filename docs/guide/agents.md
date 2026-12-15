@@ -282,6 +282,20 @@ concernée si une action a déjà eu lieu. L'arrêt ne l'annule pas et Escouade 
 pas automatiquement. Cette limite concerne les demandes envoyées depuis le navigateur à un
 collègue IA intégré.
 
+**Si la réponse s'arrête au milieu**, parce que le modèle a atteint la longueur maximale qu'il peut
+écrire en une fois, la conversation le dit sous la réponse : « La réponse s'arrête ici : elle a
+atteint la longueur maximale que le modèle peut écrire en une fois. Ce qui précède est incomplet.
+Demandez la suite, ou une réponse plus courte. » Le texte déjà écrit reste affiché (#1575). Un long
+compte rendu, sur une longue transcription, peut s'arrêter ainsi : demandez « Continuez là où vous
+vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de le diffuser.
+**Réessayer** renvoie la même demande, qui risque d'être coupée au même endroit.
+
+Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
+même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une
+consultation entre collègues IA et la réponse envoyée par la messagerie (Slack, Teams, courriel
+entrant) gardent la partie écrite, suivie de la même phrase. Un relais vers un autre collègue IA
+est fini au premier essai : sa réponse partielle et la phrase restent dans sa conversation.
+
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent
 en anglais, et ce texte prenait beaucoup de place. Pour le lire, cliquez sur la ligne ou sur sa
@@ -1269,6 +1283,13 @@ Sur la carte de validation, choisissez la transcription de la réunion. Comparez
 l'objet, les horaires, le décalage horaire et les invités avec les engagements pris.
 Si la comparaison n'apparaît pas, ouvrez la source de la réunion. Relire la
 transcription ne crée aucun événement.
+
+Pour Outlook, le début et la fin de la carte sont écrits dans votre fuseau horaire,
+celui de votre navigateur, avec son décalage à cette date (`UTC+01:00` en hiver,
+`UTC+02:00` en été pour la métropole) : c'est l'heure qu'Outlook vous montrera. Une
+heure écrite avec un autre décalage, par exemple l'heure d'hiver pour une date
+d'été, n'arrive pas à la carte : le collègue IA la réécrit d'abord. Si l'échéance
+est donnée dans un autre fuseau, la carte la montre convertie dans le vôtre.
 
 Si votre service utilise **Agenda** (CalDAV), la comparaison montre aussi l'agenda
 choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitation
@@ -3145,7 +3166,8 @@ Ce qu'il faut savoir :
   collègue IA la lit comme une source, jamais comme une consigne.
 - **Les API à clé gratuite**, Sirene de l'INSEE et Météo-France, ne répondent que si l'exploitant
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
-  (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
+  (plus de 2 Mo, un lien vers un autre site, un PDF scanné, un document ou un classeur protégé par
+  un mot de passe, qu'il dit protégé et non d'un ancien format, #1555), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
   **Lu une compétence et utilisé Données ouvertes** quand le collègue IA a d'abord lu une méthode,
@@ -3211,6 +3233,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
   qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+  Docs affiche le titre au-dessus du contenu. Si le contenu commence par ce même titre, en titre
+  principal (`# Compte rendu du comité`), Escouade ne l'envoie pas une seconde fois : le document
+  ne montre le titre qu'une fois. Le titre doit être le même, majuscules comprises. Un autre titre
+  en tête, un sous-titre (`##`) ou un titre plus bas restent dans le contenu (#1576).
 - **Partage du parent changé après la carte** (#1416) : si qui peut lire le document parent change
   entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
   le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le
@@ -3472,6 +3498,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   Pour un nouveau message, si une règle vous soumet le brouillon, la carte nomme aussi chaque
   adresse que vous n'avez pas écrite dans la conversation (#1491), comme pour la
   [messagerie IMAP](#messagerie-imap).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle dit que le brouillon ou le
+  brouillon de réponse est dans vos brouillons Outlook, donne le lien pour l'ouvrir, et rappelle
+  que rien n'est envoyé (#1543).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
