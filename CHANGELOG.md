@@ -5386,6 +5386,286 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   nombre que celle qui est montrée, elle suit : `0.3 (valeur enregistrée : 0.30000000000000004)`.
   Un entier écrit sans point ni exposant, une date, un texte et un nombre de 15 chiffres ou moins
   ne changent pas (#1374).
+- **Citer une donnée publique (#875).** Veille et Documentation portent la compétence
+  `cite-open-data` : un chiffre public se cherche dans les données ouvertes de l'État, jamais de
+  mémoire, et se cite avec la ligne « Source : » de l'outil et son lien tel quel ; une donnée de plus
+  d'un an dit sa date ; la recherche porte sur des catégories, jamais sur une personne. Ces règles
+  valent quand la personne choisit `/cite-open-data` ; leurs consignes permanentes disent
+  l'essentiel, chercher un chiffre public plutôt que le donner de mémoire. Chacun a une proposition
+  de première tâche qui ne s'affiche que si l'application « Données ouvertes » est ouverte et ses
+  outils accordés. Le paquet n'accorde aucun
+  outil : l'administrateur les accorde sur la page du collègue (question 3 de la spec 29, ouverte).
+- **Données ouvertes : appeler les API ouvertes de l'État (#876).** Deux outils de plus, en lecture :
+  `call_open_api` appelle en GET une API ouverte sans clé d'un producteur « service public » ou
+  « collectivité territoriale » (la Recherche d'entreprises, le Découpage administratif…), et
+  `get_api_doc` résume sa documentation OpenAPI. L'adresse est relue dans la fiche de l'API à chaque
+  appel ; le nom est résolu et toute adresse hors de l'internet public fait refuser, la connexion se
+  fait à l'adresse vérifiée, le chemin reste sous celui de l'API, aucune redirection n'est suivie, et
+  la limite publiée de l'API est tenue. Le registre garde l'API, jamais le chemin ni les paramètres.
+  Une nouvelle sortie réseau, derrière le même interrupteur (`OPENBOT_PUBLIC_SOURCES`) : guide du
+  RSSI et flux F60 du dossier de sécurité.
+- **Lire un fichier des données ouvertes (#877).** L'application « Données ouvertes » a un huitième
+  outil en lecture, `read_file` : un fichier que data.gouv.fr héberge et que l'API tabulaire ne
+  couvre pas se lit comme une pièce jointe, par le même lecteur isolé (un PDF page par page, un
+  document ou un classeur, un texte JSON, CSV ou XML) ; d'une archive ZIP, seuls les noms sont
+  rendus, jamais le contenu. Mêmes bornes que le reste : 2 Mo, 15 s, aucune redirection. Un nouvel
+  hôte de sortie, `static.data.gouv.fr` (`demo-static.data.gouv.fr` pour les essais) : l'adresse d'un
+  fichier vient de sa fiche, et n'est prise que sur cet hôte, en https, sous `/resources/`, sans sa
+  requête. Un fichier qui n'est qu'un lien vers un autre site n'est jamais appelé.
+- **Données ouvertes : les API de l'État à clé gratuite, Sirene de l'INSEE et Météo-France (#878).**
+  `call_open_api` et `get_api_doc` les appellent quand l'exploitant a posé leur clé, une variable par
+  API (`DONNEES_OUVERTES_CLE_SIRENE`, `DONNEES_OUVERTES_CLE_METEO_FRANCE`) ; absente ou vide, l'API
+  reste fermée. La clé ne part que dans l'en-tête que l'API documente, vers `api.insee.fr` ou
+  `public-api.meteofrance.fr`, écrits dans le code, jamais vers l'adresse qu'une fiche du catalogue
+  donnerait ; elle ne revient ni dans la réponse, ni dans le registre. L'adresse d'une API de
+  Météo-France se lit dans sa description OpenAPI, sur son portail. La limite publiée « 850 req/5mins »
+  se lit aussi. Une sortie réseau de plus : guide du RSSI et flux F61 du dossier de sécurité.
+- Données ouvertes : l'entrée du serveur MCP officiel de data.gouv.fr (`datagouv-mcp`) est retirée du
+  catalogue (#879). L'application « Données ouvertes » est le seul chemin vers ces données (spec 29,
+  question 8 ; `docs/decisions.md`, D14). `OPENBOT_PUBLIC_SOURCES=donnees-ouvertes` n'ouvre plus
+  qu'elle. **Geste de l'administrateur** : sur une instance qui avait ajouté l'application
+  « data.gouv.fr (serveur MCP) », elle reste listée mais n'appelle plus rien : les collègues IA qui
+  tenaient ses outils les voient encore, mais leurs appels et la relecture de ses outils sont refusés,
+  et rien n'est envoyé ; la retirer dans Administration → Applications, en
+  désactivant son interrupteur, ce qui emporte ses outils et leurs accords, puis accorder les outils
+  de « Données ouvertes » aux collègues IA qui s'en servaient. Les conversations gardent ses appels,
+  toujours nommés « data.gouv.fr (serveur MCP) ».
+- **Les collègues IA épinglés suivent le même ordre partout (#1055).** La section Épinglés de
+  l'écran Collègues IA les rangeait dans l'ordre de la liste des collègues IA, et la barre de gauche
+  par activité la plus récente : deux ordres pour les mêmes collègues. Elle suit maintenant l'ordre
+  de la barre.
+- **Le sélecteur de modèle dit la tâche essayée (#1063).** La relecture de l'instance pilote a
+  trouvé quatre formules obscures pour qui ignore les noms techniques. GLM-5.4 dit maintenant
+  « pour ajouter un rendez-vous à l'agenda après validation », et non « un rendez-vous », qui se
+  lisait « préparer un rendez-vous ». « Peut réfléchir longtemps » devient « Peut mettre plusieurs
+  minutes à répondre ». Mistral Small 4 dit « une liste de 20 documents à compléter, collée dans le
+  message sans fichier », et que ses préparations de réunion sont à reprendre. Mistral Large 4 dit
+  qu'il a été peu essayé, et sur quoi. `docs/guide/modeles.md` remplace « jusqu'à deux minutes et
+  demie » par les mesures : de 20 s à 2 min 27 s par un banc, 3 min 59 s dans l'application sur un
+  essai du 14 décembre 2026 (#1303). Il dit ce qui a été essayé pour préparer une rencontre, et
+  explique « banc » et « jeton ».
+- `main` exige la file de fusion de GitHub (décision D13) : `bun scripts/equipe.ts fusionner` met
+  la PR vérifiée dans la file, qui rejoue toute la CI sur l'arbre exact qui entre dans `main`. Une
+  PR ne joue plus que `contrôles` et la suite de tests en cinq parts. Le navigateur réel, les images
+  et les bancs Docker tournent dans la file, sur `main`, la nuit et par `gh workflow run ci.yml
+  --ref <branche>`. Une casse de ces jobs ne se voit donc plus qu'à l'entrée dans la file, qui sort
+  alors la PR (#1371).
+- **Une tête par collègue du paquet par défaut (#1373).** Documentation avait la tête d'Accueil, par
+  le hachage de sa graine `knowledge` ; Contrôle interne celle de Subventions, et le collègue choisi
+  à l'installation celle de Courrier. Chacun nomme maintenant la sienne (`tete-05`, `tete-07`,
+  `tete-08`), et un test tient que les neuf collègues du paquet ont neuf têtes distinctes.
+- Avant toute copie modifiée, la décision lit aussi les droits de la personne sur le fichier source,
+  avant la restriction du document, par une lecture au service déjà relié, avec son propre
+  accès : le droit de modifier l'élément dans Fichiers, le droit de modifier le contenu et la
+  restriction de contenu en lecture seule dans Google Drive (un raccourci jugé sur sa cible). Un
+  fichier en consultation seule, un refus, une réponse sans ce droit suspendent la copie avec un
+  motif en français. Aucun champ de Microsoft Graph ne disant ce qu'une personne peut faire d'un
+  fichier, la copie d'un fichier de Microsoft 365 est suspendue. Aucun droit n'est demandé ni élargi ; le traitement
+  par lot (#1059) n'écrit encore aucune copie (#1381).
+- Guide, après la réunion : vérifier le motif qu'un premier compte rendu donne à une proposition
+  écartée, et confirmer ou retirer avant diffusion un motif que la réunion n'a pas dit expressément.
+  Quand une remarque précède le refus, le brouillon peut la présenter comme la raison du refus
+  (#1382).
+- La conversation nomme une application du catalogue comme l'administration, et non par sa clé
+  (#1390) : « Utilisé Données ouvertes » et « Utilisé data.gouv.fr (serveur MCP) », là où le résumé
+  disait « Utilisé Donnees Ouvertes » et « Utilisé Datagouv Mcp ». La ligne dépliée d'un appel, le
+  registre et les cartes de validation prennent le même nom : « Fichiers » au lieu de « Lasuite
+  Drive », « Collections Albert », « SearXNG ». Les noms viennent d'une copie partagée du
+  catalogue (`shared/noms-du-catalogue.ts`), qu'un test tient égale au catalogue. Une application
+  ajoutée par son adresse garde sa clé.
+- Avant une copie modifiée, les droits de la personne sur le fichier source et son contenu viennent
+  du même fichier : le connecteur de Fichiers ou de Google Drive les lit ensemble, par le même
+  identifiant (la cible pour un raccourci), et la décision ne reçoit plus des droits et un contenu à
+  part. Une source recopiée ou mêlée, les droits d'un fichier avec le contenu d'un autre, suspend la
+  copie, comme un contenu refusé ou de plus de 8 Mo (#1400).
+- L'inventaire avant un traitement par lot : pour des documents lus avec les droits de la personne,
+  une table de numéros de dossier et le libellé d'une mention, il rend une décision par document, à
+  traiter avec son numéro ou écarté avec un motif en français (doublon, copie non permise, format
+  autre que `.docx`, mention déjà présente ou non vérifiable, numéro manquant ou ambigu), et le
+  récapitulatif. Il n'écrit rien. Un essai reproductible sur vingt fiches fictives et leurs cinq
+  pièges l'accompagne (`server/scripts/inventaire-lot-fictif.ts`). Le traitement par lot (#1059)
+  n'existe pas encore (#1401).
+- **Messagerie : la copie d'un courriel envoyé dans vos envoyés** (#1402). Après un envoi accepté,
+  Escouade dépose le courriel tel qu'il est parti dans votre dossier des messages envoyés, comme
+  votre logiciel de messagerie : vous y retrouvez le compte rendu envoyé depuis Escouade, et le
+  collègue IA aussi. OX App Suite, Dovecot, BlueMind, Zimbra et Exchange sur site ne gardent pas
+  eux-mêmes ce qu'on leur soumet en SMTP. Un envoi refusé ou incertain n'a pas de copie, et un
+  dossier qui porte déjà le même Message-ID n'en reçoit pas une seconde.
+  - **À savoir** : le dossier est celui que le serveur déclare `\Sent`, sinon `Sent`, `Sent Items`,
+    `Sent Messages`, `Envoyés`, `Éléments envoyés` ou `Messages envoyés` à la racine de la boîte.
+    `MESSAGERIE_COPIE_ENVOYES=non` coupe le dépôt pour une messagerie qui garde déjà la copie.
+    Le Message-ID d'un envoi au résultat incertain reste au registre.
+- Une longue transcription jointe se lit en entier (#1403). Au-delà des 120 000 premiers
+  caractères, environ une heure et demie de réunion, le collègue IA lit la suite en plusieurs
+  fois avec le nouvel outil `read_attached_text`. Chaque lecture s'arrête à la fin d'un passage
+  entier, jamais entre un horaire et ses paroles, et reprend au passage suivant, sans rien relire
+  ni rien sauter. Il en va de même pour un texte, du Markdown, un CSV ou du JSON joints, coupés à
+  la fin d'une ligne. Avec le bouton « Préparer le compte rendu », le premier brouillon d'une
+  transcription trop longue pour être lue d'un coup reste sans appel à vos applications, mais il
+  reçoit cet outil : le collègue IA la lit jusqu'au bout avant de rédiger. L'outil ne relit que
+  les pièces de la conversation où il travaille, et seulement celles que vous pouvez ouvrir.
+- **Messagerie : un serveur injoignable dit « rien n'est parti »** (#1404). Quand la messagerie
+  refuse la connexion, ne répond pas, ne salue pas à temps ou ne parle pas IMAP ou SMTP, le
+  collègue IA dit qu'elle n'a pas pu être jointe, avec le code système, et que rien n'a été lu,
+  écrit ni envoyé. Le reçu d'un envoi dit « non envoyé » au lieu d'« incertain » : la personne
+  n'a plus à vérifier un courriel qui n'est jamais parti, et peut redemander l'envoi plus tard.
+  - **À savoir** : une coupure après le début de l'échange reste incertaine, même quand
+    nodemailer la range sous sa commande `CONN`.
+- **Guide : brancher la Messagerie de La Suite** (#1405). Le guide des administrateurs dit comment
+  brancher la messagerie de La Suite de l'État (OX App Suite) : serveurs IMAP et SMTP chiffrés dès
+  la connexion, identifiant et mot de passe d'application créé par l'API de dimail, rangé au
+  coffre, et les questions à poser à l'opérateur. Il dit aussi ce qui n'est pas pris en charge,
+  et ce que l'administrateur voit s'il essaie : `OAUTHBEARER`, et Messages de la Suite
+  territoriale, qui n'a pas d'IMAP et dont l'API ne fait qu'envoyer les messages. La limite sur la
+  copie des envois est mise à jour (#1402).
+- **Les présentations PowerPoint et OpenDocument se lisent (#1407).** Un `.pptx` ou un `.odp` (un
+  diaporama ou un modèle, une fois renommé en `.pptx`), joint à une conversation ou lu dans
+  OneDrive, SharePoint, Fichiers, Google Drive ou les données ouvertes, passe par le lecteur isolé
+  des documents (même processus,
+  mêmes limites, même enveloppe des contenus non fiables). Le collègue IA le reçoit diapositive par
+  diapositive (« Diapositive 3 sur 12 », son titre, ses listes et ses tableaux), puis ses notes de
+  l'orateur et ses commentaires, dits comme tels. Une diapositive masquée est lue et dite masquée ;
+  une forme masquée, l'en-tête, le pied de page, la date et le numéro ne sont pas lus ; images,
+  médias, graphiques, objets incorporés, masques et macros ne sont jamais ouverts, et aucune
+  relation externe n'est suivie. L'ancien `.ppt` est refusé en le disant. Guides des collègues IA,
+  du RSSI et des administrateurs à jour.
+- Lecture des documents : un `.odt` et un `.ods` fictifs enregistrés par LibreOffice 26.8 sont
+  lus dans les tests par le vrai processus enfant (#1408). Les tests vérifient chaque passage du
+  texte : titres, listes, tableau à cellules fusionnées, note, commentaire et modifications suivies.
+  Ils vérifient aussi ce qui n'est pas lu : la section masquée, l'en-tête et le pied de page.
+  Pour le classeur, ils vérifient chaque valeur avec sa feuille et sa cellule, la valeur enregistrée
+  des formules, la feuille et la ligne masquées, les fusions et le commentaire. Un test vérifie
+  qu'aucune propriété de ces fichiers ne nomme une personne, un compte, une imprimante ou un chemin
+  local. La provenance et la commande qui les refait sont dans
+  `server/tests/fixtures/office/PROVENANCE.md`.
+- Docs : un document de même titre là où le nouveau serait créé arrête la création avant la carte
+  (#1413). Sous un parent, ses enfants sont lus ; à la racine, les documents de premier niveau que la
+  personne a créés (profondeur 1). La casse ne compte pas, une barre vaut un tiret, et un titre qui
+  finit par `.md` (renommage refusé) compte aussi. La personne et le collègue IA reçoivent le lien du
+  document existant, et rien n'est créé : une reprise ou une demande répétée ne fait plus de second
+  compte rendu. Le titre n'est jamais envoyé à Docs en filtre
+  avant l'accord. Une liste lue en partie (plus de 1 000 documents, action `list` fermée, service
+  indisponible) n'arrête rien, et la carte l'annonce sous « Vérification du titre », y compris pour
+  un long compte rendu sous un parent. Une personne que Docs ne reconnaît pas (401) est arrêtée avant
+  la carte, avec la phrase de Docs. Le même appel rejoué après la création
+  retrouve son reçu, sans se prendre pour un doublon. À la racine, la connexion à Docs s'ouvre
+  désormais avant la carte, pour cette lecture.
+- Docs et Fichiers : les reçus et refus restés en anglais se lisent en français une fois la ligne
+  dépliée (#1414). Un dépôt confirmé dit le nom retenu par Fichiers, avec le lien vers la copie ; une
+  création Docs confirmée dit qu'elle est faite, avec son lien, y compris quand Docs n'a pas pris le
+  titre validé (reçu à sept lignes, désormais reconnu : le titre peut finir par `.md`). Un reçu que
+  la conversation ne confirme pas ici (validation absente, ou pas encore relue : page en cours de
+  chargement, conversation ancienne) ne montre ni son texte ni son lien, et invite à vérifier avant
+  de redemander, sans dire que la validation manque ; un dépôt non confirmé ici n'a plus de lien. Les refus de Docs avant la
+  carte (parent introuvable, illisible, ou sans droit de création) se disent à la personne, sans le
+  message de Docs. Le texte rendu au collègue IA ne change pas : ses phrases fixes sont partagées
+  par le serveur et l'app (`shared/lasuite-docs.ts`).
+- **Fichiers aide la première visite comme Docs (#1415).** Avant d'être connecté, Fichiers dit, sur la
+  carte de la conversation, la grille et la page de Connexions et sa page d'administration, d'ouvrir
+  Fichiers une fois avec son compte de travail, avec le lien **Ouvrir Fichiers** vers l'instance de la
+  configuration. Une connexion que Fichiers refuse au retour (401 sur `users/me/`) renvoie sur
+  Connexions avec son propre code (`first-visit-lasuite-drive`) : la personne y lit qu'il n'a pas
+  reconnu son compte, que rien n'est enregistré, et qu'il faut ouvrir Fichiers puis le connecter de
+  nouveau. Le registre et la révocation ne changent pas (`account_unknown`, sans révocation). Docs, un
+  autre refus ou une panne gardent l'échec ordinaire.
+- Docs : quand qui peut lire le document parent change entre la carte et l'accord, la création n'est
+  pas faite et la raison est dite (#1416). La personne lit « Document non créé » et, dépliée, que
+  qui peut lire le parent a changé, avec quoi faire : relire le partage dans Docs, puis redemander.
+  Le collègue IA reçoit la même raison, au lieu de « la cible a changé ». Les autres changements de
+  la cible gardent le refus générique, et revenir au partage d'avant ne réactive pas l'accord.
+- Docs : une création coupée entre son POST et son PATCH (redémarrage, bail expiré) n'est jamais
+  refaite par un processus neuf (#1417). Un test d'intégration coupe entre les deux et reprend par la
+  boucle de reprise : aucun second POST, la coupure est dite une fois, et le même appel rejoué
+  n'écrit rien. Sous un parent, les textes d'une réponse perdue renvoient désormais aux enfants du
+  parent (`list_child_documents`), que la liste des documents récents ne voit pas ; une écriture
+  restée sans réponse le dit aussi. Le guide dit où chercher le document, sous son titre provisoire.
+- Docs et Fichiers : un accès expiré chez le fournisseur d'identité (`invalid_grant`) est essayé de
+  bout en bout, sur une lecture et sur une écriture validée. Rien n'est lu ni écrit, la connexion est
+  révoquée dans le coffre, et la personne reçoit la carte « Reconnecter ». Une action validée que la
+  connexion perdue refuse, avant ou pendant l'envoi, garde désormais cette carte dans la conversation
+  au lieu d'un échec sans issue. Après la reconnexion, la même demande aboutit une seule fois (#1418).
+- **La recherche de la barre trouve un collègue IA sans sujet (#1421).** Elle ne cherchait les
+  collègues IA que parmi ceux avec qui la personne avait déjà un sujet, et répondait « Aucun collègue
+  IA… ne contient » pour un collègue pourtant listé dans Collègues IA. Sur un compte neuf, elle n'en
+  trouvait aucun. Elle cherche maintenant, par leur nom, tous les collègues IA que la personne peut
+  utiliser, les masqués compris, comme Collègues IA ; le clic sur un collègue sans sujet ouvre
+  l'accueil d'un nouveau sujet sans rien créer. Un collègue dont le partage est retiré n'est plus
+  trouvé, sauf par ses sujets passés, qui restent en lecture.
+- Administration > Fournisseurs nomme chaque modèle comme le sélecteur, même sur une liste fixée par
+  `MODEL_ALLOWLIST` : nom propre, nom complet et ligne d'usage. Le préfixe `openai/` y est expliqué
+  (le type de point d'accès, pas l'entreprise), « Utilisation » dit en français d'où vient le nom
+  du modèle au lieu de « configured », et la phrase des conversations ne promet un niveau de
+  réflexion que si un modèle en offre un (#1422).
+- Docs : à la reprise d'un accord, la ligne « Vérification du titre » suit celle de la carte
+  acceptée (#1430). Une liste lue en partie à la carte puis en entier à la reprise (une panne
+  passagère), ou l'inverse (un 429 à la reprise), ne fait plus refuser l'accord par « The approved
+  action or resolved target has changed » : le document est créé une fois. Un document de même
+  titre que la liste montre à la reprise, apparu depuis la carte ou que la carte n'avait pas pu
+  voir, refuse toujours, avec son lien. À la racine, la liste est lue par date de création, le plus
+  récent d'abord (`ordering=-created_at`) : un document modifié pendant la lecture ne glisse plus
+  d'une page à l'autre, et une liste trop longue couvre encore les dernières créations. Sous un
+  parent, Docs 6.1.1 ignore ce tri et garde l'ordre de création. Toute la lecture d'avant la carte
+  (le parent, puis jusqu'à cinq pages) tient dans un seul délai de 30 s ; au-delà, la vérification
+  est dite partielle. Suites de la revue de la PR 1442 : une lecture coupée ne parle plus d'une
+  création possible, et la description de `create_document` dit où chercher un document dont la
+  création a été coupée.
+- **Docs aide aussi la première visite au retour de la connexion (#1431).** Une connexion que Docs
+  refuse au retour (401 sur `users/me/`), parce que la personne ne l'a jamais ouvert, renvoie sur
+  Connexions avec son propre code (`first-visit-lasuite-docs`) : la personne y lit que Docs n'a pas
+  reconnu son compte, que rien n'est enregistré, et qu'il faut ouvrir Docs une fois puis le connecter
+  de nouveau, avec le lien **Ouvrir Docs**. Elle lisait jusqu'ici l'échec ordinaire. Le registre et
+  la révocation ne changent pas (`account_unknown`, sans révocation). Un autre refus de Docs, une
+  panne, un jeton d'accès absent ou une personne sans adresse gardent l'échec ordinaire.
+- L'inventaire avant un traitement par lot cherche aussi la mention dans les en-têtes et pieds de
+  page d'un document Word (tous, de chaque section), ses commentaires, ses notes et son texte
+  masqué, et la reconnaît ajoutée en modification suivie en plusieurs morceaux ou coupée par
+  l'ancrage d'un commentaire ou d'une note ; le bilan dit où elle a été trouvée. Le lecteur isolé
+  rend ce texte de recherche sur demande seulement, sans rien changer à ce que lit le collègue IA.
+  Un en-tête annoncé qui manque ou ne se lit pas, ou un texte trop long, écarte le document :
+  l'absence de la mention n'y est pas vérifiable (#1434).
+- Docs et Fichiers : quatre textes écrits pour le collègue IA se lisent dans la langue de la
+  personne une fois la ligne dépliée (#1439). Le refus d'avant la carte d'un contenu qu'elle ne
+  montrerait pas en entier, sous un parent dans Docs comme dans un dossier de Fichiers ; et deux
+  échecs de la création Docs : l'instance refuse un contenu à la création (« Document non créé »),
+  ou Docs répond sans l'identifiant du document (« Création à vérifier »). Les phrases sont écrites
+  dans `shared/` et le serveur les reprend mot pour mot : le collègue IA lit le même texte qu'avant.
+  Suites de la revue de la PR 1440 : « Document non créé » reconnaît aussi le motif de #1416 arrivé
+  seul, et le registre consigne en `after_approval_read` tout refus de la relecture d'une création
+  validée, à sa reprise.
+- L'inventaire avant un traitement par lot signale un document Word dont un en-tête ou un pied de
+  page porte une image ou un objet (un logo, un filigrane, une forme, un objet incorporé, un contenu
+  importé) et dont la mention n'est pas trouvée en texte. Le texte d'une image ne se lit pas : il
+  peut porter la mention. Le document reste à traiter, et le récapitulatif le répète à part, sous
+  « À vérifier avant de valider », avec le compte des documents à vérifier. Une image dans le texte,
+  un commentaire ou une note ne donne pas d'avertissement (#1444).
+- **La recherche de la barre trouve un collègue IA par son rôle (#1448).** Elle ne cherchait que son
+  nom : « réunion » ne trouvait pas le collègue dont le rôle parle de réunions, et une personne qui
+  cherche par ce qu'elle veut faire ne trouvait personne. Elle lit aussi son sous-titre et ce qu'il
+  fait, sans casse ni accents : « textes publiés » trouve Veille. Les collègues trouvés par leur nom
+  viennent d'abord. Un collègue que la personne ne peut plus utiliser ne se trouve que par son nom,
+  et le rôle ne part pas au navigateur. Ce que « Nouveau collègue IA » écrit quand on ne lui donne
+  ni sous-titre ni consignes (« Fonctionne avec … », « Vous êtes … ») n'est pas lu : ces phrases
+  viennent d'un même fichier, `shared/role-par-defaut.ts`. L'état vide dit ce qui a été lu.
+- Consultation : un collègue IA nommé par son nom affiché (« Rédaction » au lieu de `redaction`) est
+  consulté du premier coup, quand un seul de ceux que le collègue qui consulte peut solliciter porte
+  ce nom ; la carte ne montre plus un refus suivi de la réponse. Quand un collègue nommé n'est pas
+  parmi eux, le refus que lit le modèle lui dit de répondre sans lui et de le dire, sans conclure
+  qu'il n'existe pas ni proposer de le créer : il ne pousse plus la personne à créer un homonyme. Le
+  texte de la carte ne change pas (#1452).
+- **Un lecteur d'écran entend qu'un collègue IA est un collègue IA (#1456).** Sa tête, seul signe
+  qu'il n'est pas une personne, était cachée aux lecteurs d'écran : un collègue IA au prénom humain
+  s'entendait comme un membre d'un groupe. Un texte masqué suit maintenant son nom, « Jordan,
+  collègue IA », sur sa ligne de la barre de gauche et dans les résultats de la recherche, dans
+  l'en-tête de la conversation, et au-dessus de ses réponses : sur la première, puis quand celui qui
+  répond change, pas à chaque réponse du même collègue IA. Une personne et un groupe ne le
+  reçoivent pas. Rien ne change à l'écran.
+- Consultation : une consultation lancée par le nom affiché d'un collègue (« Rédaction » au lieu de
+  `redaction`) montre sa tête et son nom dès son départ, sur la ligne et sur la carte, au lieu d'une
+  tête de repli jusqu'au résultat. Le serveur et l'écran reconnaissent le collègue par la même règle :
+  son identifiant, ou son nom affiché quand un seul le porte (#1459).
+- Dans la conversation, les étapes de lecture de Fichiers (La Suite) apparaissent en français,
+  comme celles de Docs : **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu
+  d'un dossier** et **Lire un fichier** (#1461).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
