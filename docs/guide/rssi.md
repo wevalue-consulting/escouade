@@ -1988,7 +1988,8 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   jamais mêlés au texte ; le texte d'une zone de texte. Une cellule de tableau couverte par une
   fusion (`w:vMerge`, `w:gridSpan` ou `w:hMerge` ; `table:covered-table-cell`) porte la marque de sa
   fusion, « (fusionnée avec la cellule au-dessus) » ou « de gauche », jamais la valeur de la
-  première cellule, qui ne se compte qu'une fois (#1475).
+  première cellule, qui ne se compte qu'une fois (#1475). Les anciennes propriétés d'une cellule,
+  gardées par une modification suivie (`w:tcPrChange`), ne sont pas lues.
 - **Le texte masqué n'est pas lu** pour le modèle (seul le texte de recherche de #1434, plus bas, qui
   ne va jamais au modèle, le lit), et le modèle est prévenu qu'il y en a : un passage masqué est une
   façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même

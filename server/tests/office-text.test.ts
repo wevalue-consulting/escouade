@@ -207,6 +207,19 @@ describe("un document Word", () => {
     );
   });
 
+  test("#1475 : les anciennes propriétés d'une cellule, gardées par une modification suivie, ne font pas de fusion", async () => {
+    const before = (properties: string) =>
+      `<w:tcPr><w:tcW w:w="1000" w:type="dxa"/><w:tcPrChange w:id="9" w:author="Relecteur" w:date="2026-12-01T00:00:00Z"><w:tcPr>${properties}</w:tcPr></w:tcPrChange></w:tcPr>`;
+    const cell = (text: string, properties = "") =>
+      `<w:tc>${properties}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const text = await textOf(
+      docx(
+        `<w:tbl><w:tr>${cell("a")}${cell("b")}${cell("c")}</w:tr><w:tr>${cell("d", before("<w:vMerge/>"))}${cell("e", before("<w:hMerge/>"))}${cell("f", before('<w:gridSpan w:val="2"/>'))}</w:tr></w:tbl>`,
+      ),
+    );
+    expect(text).toBe("| a | b | c |\n| --- | --- | --- |\n| d | e | f |");
+  });
+
   test("#1475 : une fusion horizontale à l'ancienne (w:hMerge) est dite, comme une fusion par w:gridSpan", async () => {
     const cell = (text: string, properties = "") =>
       `<w:tc>${properties ? `<w:tcPr>${properties}</w:tcPr>` : ""}<w:p>${text ? `<w:r><w:t>${text}</w:t></w:r>` : ""}</w:p></w:tc>`;

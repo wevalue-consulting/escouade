@@ -514,6 +514,10 @@ const WORD_SKIPPED: ReadonlySet<string> = new Set([
   "w:delInstrText",
   "w:sectPr",
   "w:tblPrChange",
+  // Escouade (#1475, revue de la PR 1486) : les anciennes propriétés d'une cellule, gardées par une
+  // modification suivie. Lues comme les actuelles, un ancien `w:hMerge` ou `w:vMerge` vidait la
+  // cellule et y affirmait une fusion qui n'existe plus.
+  "w:tcPrChange",
   "w:tblGrid",
   "w:trPr",
   "w:tblPrEx",
