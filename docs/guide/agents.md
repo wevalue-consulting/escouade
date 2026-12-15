@@ -617,6 +617,13 @@ serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversatio
 relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
 nouvelle.
 
+Votre appareil peut aussi se croire en ligne alors que le serveur ne répond plus : un VPN qui tombe,
+un serveur qui redémarre. Si votre demande ne part pas, ou si la réponse s'interrompt en chemin, la
+phrase sous votre message dit que le serveur n'a pas pu être joint et que la réponse n'est pas
+arrivée. Vérifiez votre connexion, puis utilisez **Réessayer** (#1625). Le début de réponse déjà
+affiché est remplacé par la nouvelle. L'écran ne montre jamais le texte anglais du navigateur
+(« Failed to fetch », « network error »).
+
 ### Au chargement
 
 Quand le serveur tarde à répondre à l'ouverture d'Escouade, la page affiche la forme de
