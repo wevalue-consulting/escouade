@@ -3248,7 +3248,10 @@ les plus peuplées de Bretagne, avec la source. »
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
-  que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+  que tout n'a pas été lu, et pourquoi (#1602). Arrêté par les bornes (5 000 lignes, 50 secondes) :
+  demandez-lui d'ajouter un filtre, une région ou une année par exemple. Arrêté par data.gouv.fr, une
+  page suivante d'une autre forme ou une erreur avec son code (« data.gouv.fr n'a pas rendu la page 2
+  (code 503) ») : un filtre n'y change rien, réessayez plus tard.
   Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
   valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
   se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un

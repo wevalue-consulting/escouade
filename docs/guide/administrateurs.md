@@ -5180,7 +5180,11 @@ Ce qu'il faut savoir :
   (429), le collègue IA le dit, avec le délai à attendre, sans réessayer.
 - **Les calculs** de `count_table` sont faits par data.gouv.fr quand il le peut. Sinon, Escouade lit
   jusqu'à 5 000 lignes en 50 secondes, fait le calcul et dit combien de lignes il a lues. Un résultat
-  incomplet est marqué « Résultat PARTIEL ».
+  incomplet est marqué « Résultat PARTIEL », avec sa cause (#1602) : les bornes atteintes (y compris
+  une requête que le débit de 2 calculs par seconde ne laisse plus partir avant la fin des 50
+  secondes), une page suivante de plus de 2 Mo, une page suivante de data.gouv.fr d'une autre forme,
+  ou une page suivante en erreur, avec son code. Rien du corps de la réponse de data.gouv.fr n'y est
+  recopié.
 - **La référence** de chaque résultat (« Source : « Titre », Producteur, Licence, mis à jour le … —
   lien ») est écrite par l'application à partir de la fiche du jeu, jamais par le modèle. Le lien mène
   à la page du jeu sur data.gouv.fr.
