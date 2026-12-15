@@ -3105,6 +3105,14 @@ l'enregistrement. Si Docs est connecté, le collègue IA retrouve et lit ces doc
 - **Deux réunions du même nom.** S'il trouve plusieurs transcriptions de la même salle, il vous
   demande laquelle, en donnant la date et l'heure de chacune. Il n'ouvre que celle que vous
   choisissez.
+- **Deux documents du même titre.** Le titre d'une transcription de Transcripts est le nom de
+  l'enregistrement, et une transcription Visio dont l'heure manque s'appelle `Transcription` : deux
+  documents peuvent donc porter le même titre. Le collègue IA vous demande alors lequel, en donnant
+  pour chacun sa date de création, sa dernière modification et son identifiant, et n'ouvre que celui
+  que vous choisissez (#1489). La date de création est la plus proche de celle de la réunion ; la
+  dernière modification ne la date pas, car une note ajoutée après coup la change. Si Docs ne donne
+  pas la date de création, ou si deux documents ont été créés dans la même minute, il vous donne
+  leurs liens pour que vous disiez lequel.
 - **Lire.** Il lit la transcription en passages numérotés : l'intervenant et ses mots, tels que la
   source les écrit. **Une transcription Visio n'a aucun repère temporel** : le collègue IA vous le
   dit et cite le numéro du passage, jamais une heure. Transcripts écrit le temps écoulé depuis le
