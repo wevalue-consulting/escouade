@@ -44,6 +44,33 @@ CLASSEUR_BINAIRE.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
 const EXCEL = "application/vnd.ms-excel";
 
+describe("uploadClaim : un .md annoncé sous l'ancien nom du Markdown s'annonce text/markdown (#1518)", () => {
+  test("text/x-markdown devient text/markdown, quels que soient la casse, les paramètres et le nom", () => {
+    expect(uploadClaim("text/x-markdown", "comité.md")).toBe("text/markdown");
+    expect(uploadClaim("Text/X-Markdown; charset=utf-8", "comité")).toBe(
+      "text/markdown",
+    );
+  });
+
+  test("ses octets décident ensuite : du texte est accepté, des octets binaires ne le sont pas", () => {
+    const juge = (octets: Uint8Array) =>
+      sniffMimeType(octets, uploadClaim("text/x-markdown", "comité.md"));
+    expect(juge(utf8("# Comité\n\n**Léa** _00:00_ Bonjour."))).toBe(
+      "text/markdown",
+    );
+    expect(juge(enWindows1252("# Comité, décidé"))).toBe("text/markdown");
+    expect(juge(Uint8Array.from([0xc3, 0x28, 0x00, 0xff, 0x81, 0x00]))).toBe(
+      "application/octet-stream",
+    );
+  });
+
+  test("sans traduction, sniffMimeType rendrait ce nom, que la route refuse", () => {
+    expect(sniffMimeType(utf8("# Comité"), "text/x-markdown")).toBe(
+      "text/x-markdown",
+    );
+  });
+});
+
 describe("uploadClaim : un .csv typé classeur Excel ancien s'annonce comme un texte (#742)", () => {
   test("un .csv devient text/csv, un .txt text/plain, quel que soit le type d'Excel ancien et la casse", () => {
     expect(uploadClaim(EXCEL, "export.csv")).toBe("text/csv");

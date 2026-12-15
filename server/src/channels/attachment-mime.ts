@@ -3,6 +3,8 @@ import {
   ACCEPTED_OFFICE_MIME,
   ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
+  MARKDOWN_MIME,
+  markdownUnderOldName,
   mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
@@ -43,8 +45,13 @@ export function untypedOfficeUpload(
  * Bun 1.4.5 remplace aujourd'hui, en lisant un envoi multipart, le type de la partie par celui qu'il
  * déduit du nom : par la vraie route, ce fichier arrive déjà typé `text/csv`. Cette porte ne dépend
  * pas de ce comportement, qui n'est écrit nulle part et peut changer (voir `untypedOfficeUpload`).
+ *
+ * Escouade (#1518) : un envoi annoncé sous l'ancien nom du Markdown (`text/x-markdown`) s'annonce
+ * `text/markdown`, et ses octets sont jugés comme ceux de tout texte annoncé. Sans cela,
+ * `sniffMimeType` rendrait ce nom qu'il ne connaît pas, et la route le refuserait.
  */
 export function uploadClaim(claimed: string, name: string): string {
+  if (markdownUnderOldName(claimed)) return MARKDOWN_MIME;
   if (!textFileUnderExcelType(claimed, name)) return claimed;
   return /\.csv$/i.test(name) ? "text/csv" : "text/plain";
 }

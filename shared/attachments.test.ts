@@ -7,6 +7,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  markdownUnderOldName,
   mayBeTruncatedForModel,
   mediaTypeOf,
   namesNoFormat,
@@ -381,5 +382,27 @@ describe("les documents Word et OpenDocument", () => {
 
   test("un document ne dépasse pas la plus grande limite sur laquelle se règlent les portes de l'envoi", () => {
     expect(MAX_OFFICE_BYTES).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
+  });
+});
+
+describe("l'ancien nom du type Markdown (#1518)", () => {
+  test("text/x-markdown est reconnu, quels que soient la casse et les paramètres", () => {
+    expect(markdownUnderOldName("text/x-markdown")).toBe(true);
+    expect(markdownUnderOldName("Text/X-Markdown; charset=UTF-8")).toBe(true);
+  });
+
+  test("le nom actuel, un autre type ou aucun type ne le sont pas", () => {
+    for (const type of [
+      "text/markdown",
+      "text/plain",
+      "text/html",
+      "",
+      undefined,
+    ])
+      expect(markdownUnderOldName(type)).toBe(false);
+  });
+
+  test("classifyAttachment ne l'accepte pas : il ne se traduit qu'à l'annonce", () => {
+    expect(classifyAttachment("text/x-markdown")).toBe("unsupported");
   });
 });
