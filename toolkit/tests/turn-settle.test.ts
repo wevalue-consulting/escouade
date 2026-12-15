@@ -48,6 +48,20 @@ const interrupt = (metadata?: Record<string, unknown>) =>
   ({ id: "interrupt_1", ...(metadata ? { metadata } : {}) }) as never;
 
 describe("settle", () => {
+  test("#1575 une réponse coupée se termine par la phrase qui le dit, après ce qu'elle a écrit", () => {
+    expect(
+      settle(evidence({ added: [REPLY], coupee: "La réponse s'arrête ici." })),
+    ).toEqual({
+      kind: "completed",
+      replyText: "Three things happened.\n\nLa réponse s'arrête ici.",
+      components: [],
+    });
+    // Rien d'écrit : rien à rendre, le tour reste vide.
+    expect(settle(evidence({ coupee: "La réponse s'arrête ici." }))).toEqual({
+      kind: "empty",
+    });
+  });
+
   test("a run that answered completes with what it said", () => {
     expect(settle(evidence({ added: [REPLY] }))).toEqual({
       kind: "completed",

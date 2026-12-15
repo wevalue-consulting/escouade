@@ -288,6 +288,13 @@ atteint la longueur maximale que le modèle peut écrire en une fois. Ce qui pr�
 Demandez la suite, ou une réponse plus courte. » Le texte déjà écrit reste affiché (#1575). Un long
 compte rendu, sur une longue transcription, peut s'arrêter ainsi : demandez « Continuez là où vous
 vous êtes arrêté », ou un compte rendu par parties, avant de le relire ou de le diffuser.
+**Réessayer** renvoie la même demande, qui risque d'être coupée au même endroit.
+
+Hors du navigateur, une réponse coupée n'est jamais relancée : la même demande serait coupée au
+même endroit, pour un appel complet au modèle à chaque essai. Une tâche confiée, une routine, une
+consultation entre collègues IA et la réponse envoyée par la messagerie (Slack, Teams, courriel
+entrant) gardent la partie écrite, suivie de la même phrase. Un relais vers un autre collègue IA
+est fini au premier essai : sa réponse partielle et la phrase restent dans sa conversation.
 
 **Son raisonnement**, quand le modèle l'envoie, reste replié en une seule ligne, même pendant qu'il
 arrive : « Réflexion… » tant qu'il arrive, puis « Raisonnement » (#838). Le modèle raisonne souvent

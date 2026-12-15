@@ -3,9 +3,9 @@
 import { type BaseEvent, EventType } from "@ag-ui/client";
 import { personMessageText } from "@openbot/shared/person-messages";
 import { Observable } from "rxjs";
+import { REPONSE_COUPEE } from "../reponse-coupee";
 
-/** Le code du RUN_ERROR d'une réponse coupée à sa longueur maximale (#1575). */
-export const REPONSE_COUPEE = "conversation.model_output_cut";
+export { REPONSE_COUPEE };
 
 type Fin = BaseEvent & {
   metadata?: { finishReason?: unknown };
