@@ -108,10 +108,13 @@ refusée. Avec l'exigence :
   routage, apprentissage, rappel par sens des mémoires, collections Albert), `ANTHROPIC_BASE_URL`,
   `GOOGLE_GENERATIVE_AI_BASE_URL` (harnais), `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`
   (dictée), `OCR_BASE_URL` (PDF scannés), `VOICE_BASE_URL` et `VOICE_PROVIDER=xai-realtime` (voix
-  en direct), `OPENBOT_MODEL_OAUTH_FILE` (relais vers Google ou xAI, toujours refusé). Toutes sont
-  lues, quel que soit le fournisseur du paquet. Le message nomme chaque variable refusée et dit quoi
-  écrire. Une instance qui tourne déjà et pose la variable ne redémarre donc pas en silence : elle
-  s'arrête sur ce message. Une valeur autre que `exige` refuse aussi le démarrage ;
+  en direct). Toutes sont lues, quel que soit le fournisseur du paquet. Le message nomme chaque
+  variable refusée et dit quoi écrire. Une instance qui tourne déjà et pose la variable ne redémarre
+  donc pas en silence : elle s'arrête sur ce message. Une valeur autre que `exige` refuse aussi le
+  démarrage. Le relais `OPENBOT_MODEL_OAUTH_FILE` (vers Google ou xAI) n'est pas de cette liste : il
+  n'est jamais lu, puisque le démarrage retire la variable avant toute vérification (flux F15 du
+  dossier de sécurité). L'instance démarre, la variable est ignorée avec un avertissement
+  (`variables-bureau-mobile-ignorees`), et le relais n'est pas monté ;
 - **pour la liste des modèles autorisés** : `MODEL_ALLOWLIST` (en équipe) refuse le démarrage si
   elle nomme un modèle refusé ; **Administration → Fournisseurs** refuse de l'enregistrer (409,
   code `models.outside_eu`). Une entrée `openai/…` prend le lieu de `OPENAI_BASE_URL`, une entrée

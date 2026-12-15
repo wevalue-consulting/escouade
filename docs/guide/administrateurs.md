@@ -1010,8 +1010,8 @@ Le profil souverain (`.env.souverain.example`) la pose. Avec elle :
 - au démarrage, chaque adresse de modèle écrite doit être dans l'Union européenne :
   `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`,
   `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_BASE_URL`. La voix
-  de xAI (`VOICE_PROVIDER=xai-realtime`) et le relais `OPENBOT_MODEL_OAUTH_FILE`, qui appellent
-  Google ou xAI, sont refusés. **Une adresse locale ou privée n'est admise que si vous la déclarez
+  de xAI (`VOICE_PROVIDER=xai-realtime`), qui appelle xAI, est refusée. Le relais
+  `OPENBOT_MODEL_OAUTH_FILE` ne l'est pas : le démarrage le retire et l'ignore. **Une adresse locale ou privée n'est admise que si vous la déclarez
   dans `MODELES_HOTES_UE`** : vous attestez ainsi que rien n'en sort hors de l'Union européenne.
   Par exemple, pour Ollama dans la composition et une passerelle sur l'hôte :
 
@@ -5781,3 +5781,14 @@ qu'une règle ou une autorisation qui couvre les deux, comme Escouade le fait po
 autorisation qui n'en couvre qu'une est nommée, avec la catégorie qui lui manque (#811). Le
 réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compris quand une règle
 **Vous laisser la main** passe avant lui.
+
+Sur une ligne de **Administration → Registre** qu'un contrôle a jugée (un appel d'application ou
+une action sur l'ordinateur d'un collègue IA), **Pourquoi ?** pose la même question sur les faits de
+la ligne. Le dialogue dit d'abord ce que la ligne a consigné (**À l'époque**), puis ce que chaque
+contrôle en dit avec les réglages d'aujourd'hui. Une ligne refusée se lit **Refusé** : chaque code
+de refus du registre a sa phrase (`server/src/refus-consignes.ts`), et un code que la page ne
+connaît pas se lit refusé, sans contrôle nommé (#749). Seule exception, une règle d'action à l'essai
+qui aurait refusé et a laissé passer : la ligne se lit **Autorisé**, et la phrase le dit. Un refus
+qui ne vient d'aucun des contrôles listés, comme une carte qui n'aurait pas tout montré, un appel
+hors de la conversation ou le compte d'une autre personne, n'est pas rejoué : si les contrôles
+d'aujourd'hui le laissent passer, le dialogue le dit, sans prétendre qu'un réglage a changé.

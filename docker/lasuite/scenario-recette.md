@@ -241,14 +241,7 @@ montage, sont dans les commentaires de #1049.
 
 ## Limites connues
 
-Avec une issue :
-
-- « Pourquoi ? » ne connaît pas les codes de refus `not_shown_whole`, `before_approval_read` et
-  `after_approval_read` (`REFUSALS`, `server/src/what-if.ts`). Sur ces refus, l'écran dit
-  « Autorisé », suivi d'une phrase anglaise selon laquelle tous les contrôles ont laissé passer
-  l'action. Le rejeu les rencontre aux opérations 4 et 5 : #749.
-
-Sans issue, relevées par les revues des PR 1443 et 1445 et rangées aux paliers D et E (règle de
+Relevées par les revues des PR 1443 et 1445, sans issue, et rangées aux paliers D et E (règle de
 Félix du 14 décembre 2026) :
 
 - Si le parent disparaît ou si l'accès est retiré entre la carte et l'accord, deux refus de Docs
