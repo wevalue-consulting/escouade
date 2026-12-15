@@ -153,6 +153,24 @@ export type CapabilityAnswer = {
   scopeId: string;
 };
 
+/**
+ * Escouade (#909) : un interrupteur qui ne peut que retirer la permission, jamais l'ouvrir : un geste
+ * d'arrêt, fait même quand le registre est en panne (`trace-obligatoire.ts`). « Non », à tout
+ * niveau ; et retirer l'interrupteur d'un groupe, qui ne fait qu'élargir ({@link resolveCapability}) :
+ * sans lui, ses membres retombent sur leur rôle ou sur l'organisation, et c'est le seul moyen de
+ * retirer ce qu'un groupe accordait. Retirer celui d'un rôle ou de l'organisation rend la main au
+ * niveau du dessous, qui peut l'ouvrir : un changement, comme « oui ».
+ */
+export function neFaitQueFermer(change: {
+  scopeKind: "organization" | "role" | "group";
+  allowed: boolean | null;
+}): boolean {
+  return (
+    change.allowed === false ||
+    (change.scopeKind === "group" && change.allowed === null)
+  );
+}
+
 export function resolveCapability(
   rows: readonly CapabilityRow[],
   member: Member,

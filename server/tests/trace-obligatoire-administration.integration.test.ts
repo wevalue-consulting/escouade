@@ -11,12 +11,12 @@
  * soit sur la même transaction, c'est le refus de `PANNE` qui le prouve : il défait l'interrupteur.
  * Il est retiré à la fin.
  *
- * Pour chaque changement (ouvrir une permission, en retirer l'interrupteur, un lot qui ouvre, un
- * réglage, une politique réseau posée ou retirée, rendre l'authentification unique facultative) :
+ * Pour chaque changement (ouvrir une permission, retirer l'interrupteur d'un rôle, un lot qui ouvre,
+ * un réglage, une politique réseau posée ou retirée, rendre l'authentification unique facultative) :
  * 503 `audit.write_failed`, et rien n'a changé dans la base. Pour chaque geste d'arrêt (fermer une
- * permission, un lot qui ne fait que fermer, rendre l'authentification unique obligatoire, avec la
- * fin des sessions ouvertes autrement) : le geste est fait, la réponse le dit, et la ligne manquée
- * part au journal du serveur.
+ * permission, retirer l'accord d'un groupe, un lot qui ne fait que fermer, rendre l'authentification
+ * unique obligatoire, avec la fin des sessions ouvertes autrement) : le geste est fait, la réponse
+ * le dit, et la ligne manquée part au journal du serveur.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -262,8 +262,8 @@ describe("une permission, registre en panne", () => {
     expect(lignes).not.toContain("insert into");
   });
 
-  test("retirer l'interrupteur est un changement : 503, et il reste", async () => {
-    // Posé par la témoin, registre en marche ; sa ligne voit l'interrupteur avant la validation.
+  test("retirer l'accord d'un groupe est un geste d'arrêt : fait, et la ligne manquée au journal", async () => {
+    // Posé par la témoin, registre en marche ; sa ligne voit l'interrupteur qu'elle nomme.
     const pose = await appFor(temoin)("/capabilities", "PUT", {
       ...groupe,
       capability: "cloudBrowser",
@@ -282,13 +282,41 @@ describe("une permission, registre en panne", () => {
       );
     expect(ligne?.payload).toMatchObject({ scopeId: GROUPE, allowed: true });
 
+    // Un groupe ne fait qu'élargir : retirer son interrupteur ne peut que fermer.
+    const { resultat, lignes } = await journal(() =>
+      appFor(panne)("/capabilities", "PUT", {
+        ...groupe,
+        capability: "cloudBrowser",
+        allowed: null,
+      }),
+    );
+    expect(resultat.status).toBe(200);
+    expect(await interrupteur(groupe, "cloudBrowser")).toBeUndefined();
+    expect(lignes).toContain("admin-audit-write-failed");
+    expect(lignes).not.toContain("insert into");
+  });
+
+  test("retirer l'interrupteur d'un rôle est un changement : 503, et il reste", async () => {
+    // Posé à la main : le niveau du dessous (l'organisation, ou le défaut) pourrait l'ouvrir.
+    await database
+      .insert(capabilitySettings)
+      .values({ ...ROLE, capability: "cloudNetwork", allowed: false })
+      .onConflictDoUpdate({
+        target: [
+          capabilitySettings.scopeKind,
+          capabilitySettings.scopeId,
+          capabilitySettings.capability,
+        ],
+        set: { allowed: false },
+      });
+
     const reponse = await appFor(panne)("/capabilities", "PUT", {
-      ...groupe,
-      capability: "cloudBrowser",
+      ...ROLE,
+      capability: "cloudNetwork",
       allowed: null,
     });
     await refuse(reponse);
-    expect(await interrupteur(groupe, "cloudBrowser")).toBe(true);
+    expect(await interrupteur(ROLE, "cloudNetwork")).toBe(false);
   });
 
   test("un lot qui ouvre est refusé entier : rien n'est enregistré, pas même ce qui fermait", async () => {

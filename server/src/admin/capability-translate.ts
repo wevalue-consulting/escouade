@@ -45,6 +45,7 @@ import {
   type CapabilityRow,
   DEFAULT_CAPABILITIES,
   isCapability,
+  neFaitQueFermer,
 } from "./capabilities";
 import {
   applyCapabilityChanges,
@@ -704,13 +705,14 @@ export function createCapabilityChangeRoutes(options: {
       })),
     ];
     /*
-     * Escouade (#909) : des interrupteurs qui ne font tous que fermer sont un geste d'arrêt, fait même
-     * quand le registre est en panne, leurs lignes écrites après lui au mieux. Dès que l'un ouvre
-     * (« oui », ou un interrupteur retiré), le lot entier est un changement, écrit avec ses traces ou
-     * pas du tout : le lot reste d'un seul tenant (« non pour tous, oui pour ces groupes » à moitié
-     * enregistré retirerait la permission à tout le monde).
+     * Escouade (#909) : des interrupteurs qui ne font tous que fermer (`neFaitQueFermer`) sont un
+     * geste d'arrêt, fait même quand le registre est en panne, leurs lignes écrites après lui au
+     * mieux. Dès que l'un peut ouvrir (« oui », ou l'interrupteur d'un rôle ou de l'organisation
+     * retiré), le lot entier est un changement, écrit avec ses traces ou pas du tout : le lot reste
+     * d'un seul tenant (« non pour tous, oui pour ces groupes » à moitié enregistré retirerait la
+     * permission à tout le monde).
      */
-    if (parsed.changes.every((change) => change.allowed === false)) {
+    if (parsed.changes.every(neFaitQueFermer)) {
       const suspended = await controls.store.setCapabilities(
         parsed.changes,
         actor.email,

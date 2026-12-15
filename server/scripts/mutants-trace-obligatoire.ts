@@ -19,10 +19,10 @@
  * - **journal** : une ligne d'échec d'écriture au registre ne recopie ni la requête ni ses valeurs,
  *   ni par son texte, ni en recevant l'erreur brute ;
  * - **refus partiel** : un arrêt fait puis le reste refusé se dit tel quel, et l'écran le montre ;
- * - **administration** (#909) : ouvrir une permission, en retirer l'interrupteur, un lot qui ouvre,
- *   un réglage, une politique réseau posée ou retirée sont des changements, écrits avec leur trace ;
- *   fermer une permission, un lot qui ne fait que fermer, rendre l'authentification unique
- *   obligatoire sont des gestes d'arrêt ;
+ * - **administration** (#909) : ouvrir une permission, retirer l'interrupteur d'un rôle, un lot
+ *   qui ouvre, un réglage, une politique réseau posée ou retirée sont des changements, écrits avec
+ *   leur trace ; fermer une permission, retirer l'accord d'un groupe, un lot qui ne fait que
+ *   fermer, rendre l'authentification unique obligatoire sont des gestes d'arrêt ;
  * - **journal, lecture** (#909) : la lecture du code voit une erreur brute qui suit une écriture
  *   dans la transaction d'un changement (`inscrire`, `inscription(`), son refus
  *   (`journaliserLeRefus(`), et une erreur brute sous le nom que son `catch` lui donne.
@@ -76,6 +76,7 @@ const MUTATIONS_DU_COLLEGUE = "app/src/lib/agents/mutations.ts";
 const REGLAGES = "server/src/admin/settings-store.ts";
 const ROUTES_ADMIN = "server/src/admin/routes.ts";
 const LOT_DE_PERMISSIONS = "server/src/admin/capability-translate.ts";
+const CAPACITES = "server/src/admin/capabilities.ts";
 const ROUTINES_ROUTES = "server/src/routines/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
@@ -395,16 +396,32 @@ const MUTANTS: Mutant[] = [
     name: "fermer une permission attend le registre",
     group: "administration",
     file: ROUTES_ADMIN,
-    from: "    if (input.allowed === false) {",
-    to: "    if (input.allowed === (null as unknown as false)) {",
+    from: "    if (neFaitQueFermer(input)) {",
+    to: "    if (neFaitQueFermer({ ...input, allowed: true })) {",
     suites: [ADMINISTRATION],
   },
   {
-    name: "retirer l'interrupteur d'une permission passe pour un arrêt, sans sa trace",
+    name: "retirer l'interrupteur d'un rôle passe pour un arrêt, sans sa trace",
+    group: "administration",
+    file: CAPACITES,
+    from: '    change.allowed === false ||\n    (change.scopeKind === "group" && change.allowed === null)',
+    to: "    change.allowed !== true",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "retirer l'accord d'un groupe attend le registre",
+    group: "administration",
+    file: CAPACITES,
+    from: '    change.allowed === false ||\n    (change.scopeKind === "group" && change.allowed === null)',
+    to: "    change.allowed === false",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "la fin des sessions, quand l'authentification unique devient obligatoire, attend le registre",
     group: "administration",
     file: ROUTES_ADMIN,
-    from: "    if (input.allowed === false) {",
-    to: "    if (input.allowed !== true) {",
+    from: '      await auMieux(controls.deps.auditStore, "admin-audit-write-failed", {\n        eventType: "auth.sessions_revoked",',
+    to: '      await controls.deps.auditStore.insert({\n        eventType: "auth.sessions_revoked",',
     suites: [ADMINISTRATION],
   },
   {
@@ -427,16 +444,16 @@ const MUTANTS: Mutant[] = [
     name: "un lot qui ne fait que fermer attend le registre",
     group: "administration",
     file: LOT_DE_PERMISSIONS,
-    from: "    if (parsed.changes.every((change) => change.allowed === false)) {",
-    to: "    if (parsed.changes.every((change) => change.allowed === null)) {",
+    from: "    if (parsed.changes.every(neFaitQueFermer)) {",
+    to: "    if (parsed.changes.every(() => false)) {",
     suites: [ADMINISTRATION],
   },
   {
     name: "un lot qui ouvre et ferme passe pour un arrêt, sans ses traces",
     group: "administration",
     file: LOT_DE_PERMISSIONS,
-    from: "    if (parsed.changes.every((change) => change.allowed === false)) {",
-    to: "    if (parsed.changes.some((change) => change.allowed === false)) {",
+    from: "    if (parsed.changes.every(neFaitQueFermer)) {",
+    to: "    if (parsed.changes.some(neFaitQueFermer)) {",
     suites: [ADMINISTRATION],
   },
   {

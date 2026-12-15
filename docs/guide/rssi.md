@@ -3453,18 +3453,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
   - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
-  - les réglages d'administration (#909) : ouvrir une permission, ou retirer son interrupteur
-    (le niveau du dessous décide alors, et peut l'ouvrir) (`capability.changed`, avec les accords
-    de connexion qu'un changement suspend, `password.grant_suspended`) ; un lot de permissions
-    décrit en une phrase, dès que l'un de ses interrupteurs ouvre : il est alors enregistré entier
-    ou pas du tout, fermetures comprises (la règle « l'arrêt d'abord, le reste en strict » ne s'y
-    applique pas, car à moitié enregistré, « non pour tous, oui pour ces groupes » retirerait la
-    permission à tout le monde) ; un réglage (`enterprise.setting_changed`), quel que soit son
-    sens, car couper l'enregistrement des actions ou une liste autorisée relâche la sécurité, sauf
-    rendre l'authentification unique obligatoire (plus bas) ; une politique réseau posée ou
-    retirée (`network_policy.changed`, `network_policy.removed`), qu'elle resserre ou desserre la
-    sortie : les distinguer demanderait de comparer les règles, et une comparaison qui se
-    tromperait laisserait passer un élargissement sans trace.
+  - les réglages d'administration (#909) : ouvrir une permission, ou retirer l'interrupteur d'un
+    rôle ou de l'organisation (le niveau du dessous décide alors, et peut l'ouvrir)
+    (`capability.changed`, avec les accords de connexion qu'un changement suspend,
+    `password.grant_suspended`) ; un lot de permissions décrit en une phrase, dès que l'un de ses
+    interrupteurs peut ouvrir : il est alors enregistré entier ou pas du tout, fermetures comprises
+    (la règle « l'arrêt d'abord, le reste en strict » ne s'y applique pas, car à moitié enregistré,
+    « non pour tous, oui pour ces groupes » retirerait la permission à tout le monde) ; un réglage
+    (`enterprise.setting_changed`), quel que soit son sens, car couper l'enregistrement des actions
+    ou une liste autorisée relâche la sécurité, sauf rendre l'authentification unique obligatoire
+    (plus bas) ; une politique réseau posée ou retirée (`network_policy.changed`,
+    `network_policy.removed`), qu'elle resserre ou desserre la sortie : les distinguer demanderait
+    de comparer les règles, et une comparaison qui se tromperait laisserait passer un élargissement
+    sans trace.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3479,9 +3480,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
   personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
   révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur, fermer une permission (« non », #909, seule ou dans un lot qui ne fait que
-  fermer), rendre l'authentification unique obligatoire (`enterprise.setting_changed`), avec la
-  fin des sessions ouvertes autrement (`auth.sessions_revoked`) : le geste est fait et dit fait.
+  un ordinateur, fermer une permission (« non », ou retirer l'accord d'un groupe, qui ne fait
+  qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre l'authentification unique
+  obligatoire (`enterprise.setting_changed`), avec la fin des sessions ouvertes autrement
+  (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite : si une personne qui n'a
+  pas l'authentification unique tient un Recorder, il finit d'abord, et sa ligne
+  (`recorder.revoked`) s'écrit encore dans sa transaction ; registre en panne, il ne finit pas, la
+  route répond 503 et aucune session ne finit. Un lot suivant de #909 traite les Recorders.
   Il l'est aussi quand il arrive au milieu d'une modification : un collègue IA qui désactive une
   routine en la modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en
   changeant son titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit
@@ -3508,11 +3513,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - **Ce qui n'est pas encore dans la transaction** (#549, questions ouvertes de la PR). L'arrivée
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
-  (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste
-  après avoir été validés (#909, en cours) : le rôle et l'accès d'une personne, les fournisseurs
-  d'identité, l'accès d'un collègue IA à une application et son usage partagé, les
-  identifiants, les règles et réglages des validations, la politique de l'ordinateur. Un
-  registre en panne y répond par une erreur, mais le changement est fait.
+  (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
+  avoir été validés (#909, en cours), dont le rôle et l'accès d'une personne, les fournisseurs
+  d'identité et l'accès d'un collègue IA à une application : un registre en panne y répond par une
+  erreur, mais le changement est fait. Ce qui reste à classer est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de

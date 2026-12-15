@@ -44,6 +44,7 @@ import {
   CAPABILITY_LABELS,
   DEFAULT_CAPABILITIES,
   isCapability,
+  neFaitQueFermer,
 } from "./capabilities";
 import { ACTION_RECORD_RETENTION_DAYS, enterpriseControls } from "./controls";
 import { parseMetricsDays, proactiveMetrics } from "./proactive-metrics";
@@ -280,12 +281,13 @@ export function createEnterpriseAdminRoutes(
       ligne,
     ];
     /*
-     * Escouade (#909) : fermer une permission (« non ») la retire à ceux qu'elle couvrait, et ne
-     * l'ouvre à personne : un geste d'arrêt, fait même quand le registre est en panne. « Oui », ou
-     * retirer l'interrupteur (le niveau du dessous décide alors, qui peut l'ouvrir), sont des
-     * changements, écrits avec leur trace ou pas du tout.
+     * Escouade (#909) : fermer une permission (« non », ou retirer l'accord d'un groupe) la retire à
+     * ceux qu'elle couvrait, et ne l'ouvre à personne : un geste d'arrêt, fait même quand le registre
+     * est en panne. « Oui », ou retirer l'interrupteur d'un rôle ou de l'organisation (le niveau du
+     * dessous décide alors, qui peut l'ouvrir), sont des changements, écrits avec leur trace ou pas
+     * du tout.
      */
-    if (input.allowed === false) {
+    if (neFaitQueFermer(input)) {
       const suspended = await controls.store.setCapability(
         input,
         context.var.actor.email,
