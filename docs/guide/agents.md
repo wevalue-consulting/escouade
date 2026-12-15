@@ -2216,8 +2216,9 @@ de sa valeur sans deux-points ni « est » (« MDP hunter2-Secret », `PASSWORD 
 secrète d'AWS seule (quarante signes comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`) et un numéro
 de carte de paiement (seize chiffres, ou quinze pour American Express, dont la clé de contrôle est
 juste). Le collègue IA ne peut donc plus taper un numéro de carte dans une page de paiement : saisissez-le
-vous-même. « MDP oublié », un SIRET, un IBAN, un numéro de dossier et l'empreinte d'un commit passent
-comme avant. Un mot de passe fait de mots seuls (« MDP Soleil ») reste lisible : n'écrivez pas de
+vous-même. « MDP oublié », « le mot de passe M365 », « 2FA », un SIRET, un IBAN, un numéro de dossier
+et l'empreinte d'un commit passent comme avant ; la date d'expiration et le cryptogramme qui suivent
+un numéro de carte restent lisibles. Un mot de passe fait de mots seuls (« MDP Soleil ») reste lisible : n'écrivez pas de
 mot de passe dans une conversation.
 
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien

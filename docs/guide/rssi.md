@@ -3021,25 +3021,35 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     formes restaient lisibles au registre, sur la carte et dans le texte envoyé au modèle. Sont
     masqués et refusés désormais :
     - un nom de mot de passe suivi de sa valeur après un blanc (« MDP hunter2-Secret »,
-      `password 1234`, `PASSWORD 'hunter2'` en SQL), quand la valeur est entre guillemets ou a la
-      forme d'un mot de passe : une lettre et un chiffre, quatre chiffres ou plus, ou un signe comme
-      `@` ou `#` ;
+      `password 1234`, `PASSWORD 'hunter2'` en SQL), quand la valeur est entre guillemets, sans être
+      faite que de mots courants (« un mot de passe « fort » » passe), ou a la forme d'un mot de
+      passe : quatre chiffres ou plus, sans être une année, ou, sur six signes au moins, une lettre
+      et un chiffre, ou un signe comme `@` ou `#`, hors de quelques noms courants (`Office365`,
+      `SHA256`) ;
     - une clé secrète d'AWS seule : quarante signes de base64, avec capitales, minuscules et
       chiffres, et la variété d'une clé tirée au hasard ;
     - un numéro de carte de paiement : seize chiffres (quinze pour American Express), d'un bloc ou
-      groupés, qui commencent comme une carte et dont la clé de Luhn est juste.
+      groupés, qui commencent comme une carte et dont la clé de Luhn est juste, suivis ou non de
+      leur date d'expiration et de leur cryptogramme, qui restent lisibles. Après « password: » ou
+      « mon mot de passe est », le numéro est masqué en entier, et plus seulement son premier
+      groupe.
 
-    Restent lisibles : « MDP oublié », « mot de passe incorrect », `password reset`, l'empreinte
+    Restent lisibles : « MDP oublié », « mot de passe incorrect », `password reset`, « le mot de
+    passe M365 », « 2FA », « WPA2 », « mot de passe 2026 de la DSI », l'empreinte
     d'un commit, un chemin ou un nom de code de quarante signes, un SIRET (sa clé de Luhn est juste,
     mais il a quatorze chiffres), un IBAN, un numéro de dossier qui commence par une année et un
     nombre dont la clé de Luhn est fausse, même après le mot « carte ». Contreparties assumées : un
     numéro de dossier de seize chiffres qui commence par 4, 5 ou 6 et dont la clé tombe juste est
     refusé, comme une carte ; le collègue IA ne peut plus taper un numéro de carte dans une page de
-    paiement, la personne le fait elle-même ; un mot de passe fait de mots seuls (« MDP Soleil »)
-    et une clé collée à une apostrophe entre deux lettres restent lisibles. Ce que le masque
-    cachait le reste : sur près de 1 400 000 textes tirés au hasard, aucun secret que `main` masquait ne
-    devient lisible, aucun refus n'est perdu, et le masque reste idempotent et linéaire
-    (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
+    paiement, la personne le fait elle-même ; un nom de produit de six signes ou plus, lettres et
+    chiffres, après « mot de passe » (« le mot de passe Windows2022 ») est refusé. Restent lisibles
+    un mot de passe fait de mots seuls (« MDP Soleil ») ou plus court que six signes, deux numéros
+    de carte qui se suivent, un numéro précédé d'un autre nombre (« n° 1 4970 … ») et une clé d'AWS
+    sur deux cents environ. Ces trois masques passent après tous les autres, sur le texte qu'ils
+    laissent tel quel : ce que le masque cachait le reste. Sur près de 1 400 000 textes tirés au
+    hasard, qui contiennent les formes trouvées par la revue de la PR 1545, aucun secret que `main`
+    masquait ne devient lisible, aucun refus n'est perdu, et le masque reste idempotent et
+    linéaire (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
     passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte ». Vérifié par
     `server/tests/repere-secret-928.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,

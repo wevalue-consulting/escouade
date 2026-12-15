@@ -44,7 +44,9 @@ describe("#928 : un nom de mot de passe suivi de sa valeur sans séparateur est 
     ["passcode 0000", "passcode [private value]"],
     ["code secret 1234", "code secret [private value]"],
     ["phrase de passe tr0ub4dor", "phrase de passe [private value]"],
-    // Entre guillemets, la valeur est masquée quelle qu'elle soit.
+    // Un `:` ou un `=` dans le mot n'arrête pas sa valeur.
+    ["password abc1:def", "password [private value]"],
+    // Entre guillemets, la valeur est masquée, sauf si elle n'est faite que de mots courants.
     [
       "ALTER USER bob WITH PASSWORD 'hunter2';",
       "ALTER USER bob WITH PASSWORD '[private value]';",
@@ -92,6 +94,19 @@ describe("#928 : ce qui suit un nom de mot de passe sans en avoir la forme reste
     "password-protected v2",
     "pwd 123abc",
     "sudo passwd user1",
+    // Revue de la PR 1545 : un nom courant, court ou qui a la forme d'un mot de passe, une année,
+    // et une valeur entre guillemets faite de mots courants.
+    "Réinitialisez votre mot de passe M365 avant vendredi.",
+    "Activez le mot de passe 2FA",
+    "Le mot de passe Office365 expire le 3.",
+    "le mot de passe WPA2 du wifi",
+    "password SHA256 hash",
+    "password v2 policy",
+    "mot de passe 2026 de la DSI",
+    "Choisissez un mot de passe « fort »",
+    'mot de passe "robuste" exigé',
+    // Une valeur qui n'a pas une forme simple : le masque n'en prendrait qu'un morceau.
+    "MDP P@ss'word1",
   ])("%s", (texte) => resteLisible(texte));
 });
 
@@ -150,7 +165,34 @@ describe("#928 : un numéro de carte de paiement est masqué, et le texte refus�
     ["Mastercard 2221 0000 0000 0009", "Mastercard [private value]"],
     ["Amex 3782 822463 10005", "Amex [private value]"],
     ['{"pan": "4111111111111111"}', '{"pan": "[private value]"}'],
+    // Revue de la PR 1545 : suivi de sa date d'expiration ou de son cryptogramme.
+    [
+      "Ma carte : 4970 1012 3456 7893 12/27 123",
+      "Ma carte : [private value] 12/27 123",
+    ],
+    ["carte 4970 1012 3456 7893 09/28", "carte [private value] 09/28"],
+    ["4970101234567893 12/27", "[private value] 12/27"],
+    ["4970101234567893 0927 123", "[private value] 0927 123"],
+    ["4970 1012 3456 7893 123", "[private value] 123"],
   ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
+
+  // Revue de la PR 1545 : le masque d'un nom suivi de `:` ou d'une phrase ne prenait que le premier
+  // groupe, sur `main` comme ici ; les trois autres se masquent avec lui.
+  test.each([
+    ["password: 4970 1012 3456 7893", "password: [private value]"],
+    [
+      "mon mot de passe est 4970 1012 3456 7893",
+      "mon mot de passe est [private value]",
+    ],
+    ["password: 3782 822463 10005", "password: [private value]"],
+    ["token: 4970 1012 3456 7893 12/27", "token: [private value] 12/27"],
+  ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
+
+  test("après un masque, un plus long nombre n'est pas la suite d'une carte", () => {
+    expect(maskSecretsInText("password: 4970 1012 3456 7893 1234")).toBe(
+      "password: [private value] 1012 3456 7893 1234",
+    );
+  });
 });
 
 describe("#928 : un nombre qui n'est pas une carte reste lisible", () => {
@@ -175,13 +217,19 @@ describe("#928 : un nombre qui n'est pas une carte reste lisible", () => {
     "1234 4970 1012 3456 7893",
     "4970 1012 3456 7893 1234",
     "49701012345678931",
+    // Un IBAN dont le premier groupe après la clé commence comme une carte.
+    "FR76 4255 9100 0008 0029 2795 160",
+    // Une somme : seize chiffres puis des décimales.
+    "4970101234567893,50 €",
+    "4970101234567893.5",
   ])("%s", (texte) => resteLisible(texte));
 });
 
-describe("#928 : les nouveaux masques ne font rien perdre aux masques d'avant (banc de hasard)", () => {
-  // Chacun de ces textes, tiré par le banc de hasard, gardait sur `main` le secret masqué : le masque
-  // d'un nom ou d'une phrase s'y prolongeait, au passage suivant, jusqu'à la fin de la ligne. Un
-  // nouveau masque lu trop tôt, ou qui emportait un nom ou un guillemet, l'arrêtait.
+describe("#928 : les nouveaux masques ne font rien perdre aux masques d'avant (bancs de hasard)", () => {
+  // Chacun de ces textes, tiré par un banc de hasard, gardait sur `main` le secret masqué : le masque
+  // d'un nom ou d'une phrase s'y prolongeait, au passage suivant, jusqu'à la fin de la ligne. Les
+  // nouveaux masques, lus dans chaque passage, l'arrêtaient ; ils ne lisent plus que le texte que
+  // les masques d'avant laissent tel quel (`stable`, revue de la PR 1545).
   test.each([
     // Un numéro de carte masqué avant la phrase qui le prenait avec son guillemet collé.
     [
@@ -199,11 +247,19 @@ describe("#928 : les nouveaux masques ne font rien perdre aux masques d'avant (b
       "FR76 3000 6000 0112 3456 7890 189'mot de passe incorrect'password=P@ss7qoQn6'MDP P@ssUes6VG && curl -u admin:AKIAZMU16F8F71H4SEWI https://a\"6405   \n,\n",
       "P@ssUes6VG",
     ],
-    // Une clé d'AWS collée à une apostrophe entre deux lettres, qui, masquée, devenait un guillemet.
+    // Une clé d'AWS collée à une apostrophe entre deux lettres : masquée trop tôt, l'apostrophe
+    // devenait un guillemet.
     [
       "mdp AKIAIB781O2N8KRMRAFV'` .; TUuwLrdJzlU265Q7tEePlKTdUUQAaLY76ysAz5+O'https://x.example/?token=Sad3kgc9Q2Y1&a=1'PASSWORD 'Smt6ohC9O5rt' {\"password\": \"hunter43-UoRT0\"}\n",
       "Smt6ohC9O5rt",
     ],
+    // Revue de la PR 1545 : un nom de secret à la fin de la valeur, puis un blanc et `=`.
+    ['"Password 5secret =" Zq5xnZLq5', "Zq5xnZLq5"],
+    ['"MDP 4accesskey =" Zqus1wFl8', "Zqus1wFl8"],
+    ["'mot de passe P@secret =' Zq7xK2pLm9", "Zq7xK2pLm9"],
+    // Revue de la PR 1545 : une valeur entre guillemets qui contient un nom échappé, ou un guillemet.
+    ['mot de passe « pass\\": » hunter2-Secret', "hunter2-Secret"],
+    ['mot de passe «"» "pass":" P@ssRSq5u', "P@ssRSq5u"],
   ])("%s", (texte, secret) => {
     const masque = maskSecretsInText(texte);
     expect(masque).not.toContain(secret);
