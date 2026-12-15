@@ -4629,7 +4629,14 @@ demande une nouvelle validation.
   `MESSAGERIE_COPIE_ENVOYES=non`.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA lit qu'il
   a peut-être eu lieu, avec pour consigne de vérifier avant de réessayer. C'est une consigne qu'il
-  lit, pas un contrôle : rien n'empêche techniquement un nouvel envoi identique (#516). Quand la
+  lit, pas un blocage : un nouvel envoi identique reste possible (#516), mais il repasse par la carte
+  de l'agent, qui le dit depuis #1492. La carte d'un même courriel (mêmes destinataires, même objet,
+  même texte, même expéditeur, même collègue IA), dans la même conversation, dit « déjà parti » quand
+  le serveur d'envoi a accepté le premier, et « peut-être déjà envoyé » quand son résultat est
+  incertain, perdu ou pas encore connu : l'agent vérifie auprès d'un destinataire avant de
+  l'autoriser. Elle ne dit rien pour un courriel qui diffère d'un mot ou d'une adresse, ni dans une
+  autre conversation, ni quand le premier n'est pas parti (non envoyé, refusé par le serveur ou par
+  l'agent). Autoriser le second l'envoie : c'est un avertissement, pas un refus. Quand la
   connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable) ou
   n'aboutit pas (serveur qui refuse, ne répond pas ou ne salue pas en SMTP, #1404), la réponse
   qu'il lit dit que rien n'est parti.
@@ -5113,7 +5120,8 @@ réponse perdue, que l'action a peut-être eu lieu, avec pour consigne de vérif
 à l'écran : « …, peut-être fait » ou « …, non exécuté » (#454). Il n'est donc plus invité à refaire,
 sans vérifier, une invitation, un brouillon, un document, un dépôt, une écriture dans Grist ou un
 envoi de la messagerie qui a eu lieu. C'est une consigne qu'il lit, pas un contrôle : rien
-n'empêche techniquement un nouvel appel identique (#516). Détail :
+n'empêche techniquement un nouvel appel identique (#516). Pour un envoi de la messagerie, la carte
+du même courriel dit aussi à l'agent qu'il est peut-être déjà parti (#1492). Détail :
 [Ce que le collègue IA lit d'un appel resté sans réponse](#ce-que-le-collègue-ia-lit-dun-appel-resté-sans-réponse).
 Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 

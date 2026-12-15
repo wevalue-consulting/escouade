@@ -12,6 +12,7 @@ import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase, followedAddress } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
+import { avecEnvoiIdentique } from "../approvals/envoi-identique";
 import { usesMailSender } from "../approvals/mail";
 import {
   type ApprovalDecision,
@@ -663,16 +664,27 @@ function notDecidedInChat(action: {
  * ici, au moment de la carte comme à celui de la décision, et non seulement tels que la demande les a
  * reçus à son ouverture : une carte déjà dans Slack ou Teams qui devient « à avertir » ne s'y autorise
  * plus. Escouade (#524, point 4) : quel que soit le nombre de demandes ouvertes depuis l'envoi.
+ * Escouade (#1492) : de même l'envoi de la messagerie dont un même courriel est parti, ou peut-être
+ * parti (`avecEnvoiIdentique`). Il ne se décide déjà pas ici (`usesMailSender`) ; son
+ * `readReasonFirst` l'en garderait aussi.
  */
 async function decidedNow<
   T extends Awaited<ReturnType<PairedApprovals["store"]["get"]>>,
 >(deps: OpenTagAgentDeps, ownerUserId: string, id: string, record: T) {
   const store = deps.approvals?.store;
   const others = (await store?.list?.(ownerUserId)) ?? [];
-  return withUsedBeforeWarning(
-    store?.servedLike ? { servedLike: store.servedLike.bind(store) } : {},
+  const lecteur = store?.servedLike
+    ? { servedLike: store.servedLike.bind(store) }
+    : {};
+  return avecEnvoiIdentique(
+    lecteur,
     ownerUserId,
-    { ...record, id },
+    await withUsedBeforeWarning(
+      lecteur,
+      ownerUserId,
+      { ...record, id },
+      others,
+    ),
     others,
   );
 }

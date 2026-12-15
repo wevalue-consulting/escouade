@@ -8,6 +8,11 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type AddressObject, simpleParser } from "mailparser";
 import { withSourceThread } from "../src/agents/source-thread";
+import {
+  avecEnvoiIdentique,
+  COURRIEL_DEJA_PARTI,
+  COURRIEL_PEUT_ETRE_PARTI,
+} from "../src/approvals/envoi-identique";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -2608,6 +2613,225 @@ describe("la carte nomme les destinataires que la personne n'a pas écrits (#149
       process.env.MESSAGERIE_SMTP_URL = avant.smtp;
       await autre.arreter();
     }
+  });
+});
+
+/*
+ * Escouade (#1492, case 3 de #1050) : la carte d'un envoi identique, dans la même conversation, dit
+ * que le premier est déjà parti, ou peut-être parti, et porte `readReasonFirst`. La phrase se lit par
+ * la boîte des validations (`inbox`), comme la carte de la personne ; `readReasonFirst`, que la boîte
+ * ne transmet pas au navigateur, par la lecture de Slack et Teams (`decidedNow`), sur le vrai magasin,
+ * et au-delà des 100 dernières demandes par son index (`servedLike`). Rien n'est écrit dans la
+ * demande. Avec la messagerie de test : Bob accepte, `coupure@…` coupe la connexion après DATA
+ * (retour incertain), `paul-inconnu@…` est refusé à RCPT, un port fermé ne laisse rien partir.
+ */
+describe("la carte d'un envoi identique dit qu'il est déjà parti, ou peut-être parti (#1492)", () => {
+  const sujet = `messagerie-${suite}-1492-${randomUUID()}`;
+  const envoi = (to: string[], body = CORPS_ENVOI) => ({
+    to,
+    subject: `Compte rendu ${randomUUID().slice(0, 8)}`,
+    body,
+  });
+
+  /** La carte telle que la personne la lit, par la boîte des validations. */
+  const lue = async (continuation: ApprovalContinuation) => {
+    const carte = (await service.inbox(aliceId)).requests.find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!carte) throw new Error("carte attendue");
+    return carte;
+  };
+
+  /** Le reçu que la carte montre, après l'envoi. */
+  const issue = (carte: { result: unknown }) =>
+    (carte.result as { mail?: { outcome?: string } } | null)?.mail?.outcome;
+
+  const ouvrir = async (
+    args: Record<string, unknown>,
+    threadId = `${sujet}-${randomUUID()}`,
+  ) => {
+    const continuation = inConversation("send_mail", args, threadId);
+    expect((await settled(callIn(continuation))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    const [carte] = await cardsFor(continuation);
+    if (!carte) throw new Error("l'envoi n'a pas été soumis à la personne");
+    return { continuation, carte };
+  };
+
+  const autoriser = async (id: string) => {
+    expect((await service.decide(aliceId, id, "allow_once")).status).toBe(
+      "approved",
+    );
+    await resumeOnce(id);
+  };
+
+  /**
+   * La demande telle que la lit la messagerie (`decidedNow`) : parmi les demandes de la personne, et,
+   * `auDela`, parmi celles que le magasin retrouve par son index, comme après 100 autres demandes.
+   */
+  const luePourDecider = async (
+    continuation: ApprovalContinuation,
+    auDela = false,
+  ) => {
+    const [enregistree] = await cardsFor(continuation);
+    if (!enregistree) throw new Error("carte attendue");
+    return avecEnvoiIdentique(
+      approvals,
+      aliceId,
+      enregistree,
+      auDela ? [enregistree] : await approvals.list(aliceId),
+    );
+  };
+
+  const avertie = async (
+    continuation: ApprovalContinuation,
+    phrase: string,
+    autre: string,
+  ) => {
+    const policy = (await lue(continuation)).action.policy;
+    expect(policy?.reason.startsWith(MESSAGERIE_ENVOI_RAISON)).toBe(true);
+    expect(policy?.reason.endsWith(` ${phrase}`)).toBe(true);
+    expect(policy?.reason).not.toContain(autre);
+    for (const auDela of [false, true]) {
+      const decidee = (await luePourDecider(continuation, auDela)).action
+        .policy;
+      expect(decidee?.readReasonFirst).toBe(true);
+      expect(decidee?.reason).toBe(policy?.reason);
+    }
+  };
+
+  const sansAvertissement = async (continuation: ApprovalContinuation) => {
+    const policy = (await lue(continuation)).action.policy;
+    expect(policy?.reason).not.toContain(COURRIEL_DEJA_PARTI);
+    expect(policy?.reason).not.toContain(COURRIEL_PEUT_ETRE_PARTI);
+    for (const auDela of [false, true]) {
+      const decidee = (await luePourDecider(continuation, auDela)).action
+        .policy;
+      expect(decidee?.readReasonFirst).toBeUndefined();
+      expect(decidee?.reason).toBe(policy?.reason);
+    }
+  };
+
+  test("accepté, puis le même envoi dans la même conversation : « déjà parti » et `readReasonFirst` ; l'autoriser envoie un second message", async () => {
+    const args = envoi([BOB]);
+    const premier = await ouvrir(args);
+    await sansAvertissement(premier.continuation);
+    const avant = messagerie.recus.length;
+    await autoriser(premier.carte.id);
+    expect(messagerie.recus).toHaveLength(avant + 1);
+    expect(issue(await lue(premier.continuation))).toBe("accepted");
+
+    const second = await ouvrir(args, premier.continuation.threadId);
+    expect((await lue(second.continuation)).action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+    });
+    await avertie(
+      second.continuation,
+      COURRIEL_DEJA_PARTI,
+      COURRIEL_PEUT_ETRE_PARTI,
+    );
+    // Rien n'est écrit : la demande garde la raison de son ouverture.
+    const [enregistree] = await cardsFor(second.continuation);
+    expect(enregistree?.action.policy?.reason).not.toContain(
+      COURRIEL_DEJA_PARTI,
+    );
+    expect(enregistree?.action.policy?.readReasonFirst).toBeUndefined();
+
+    // Le même courriel dans une autre conversation, ou un autre texte dans la même : rien.
+    const ailleurs = await ouvrir(args);
+    await sansAvertissement(ailleurs.continuation);
+    const autreTexte = await ouvrir(
+      { ...args, body: `${CORPS_ENVOI} Bien à vous.` },
+      premier.continuation.threadId,
+    );
+    await sansAvertissement(autreTexte.continuation);
+    const autreDestinataire = await ouvrir(
+      { ...args, to: [BOB, `lea@${DOMAINE}`] },
+      premier.continuation.threadId,
+    );
+    await sansAvertissement(autreDestinataire.continuation);
+
+    // L'avertissement ne bloque rien : « Autoriser une fois » envoie le second message.
+    await autoriser(second.carte.id);
+    expect(messagerie.recus).toHaveLength(avant + 2);
+    const [un, deux] = messagerie.recus.slice(avant);
+    expect(un?.a).toEqual([BOB]);
+    expect(deux?.a).toEqual([BOB]);
+    expect((await simpleParser(deux?.brut ?? "")).subject).toBe(args.subject);
+    for (const reste of [ailleurs, autreTexte, autreDestinataire])
+      await service.decide(aliceId, reste.carte.id, "deny");
+  });
+
+  test("coupé après DATA : la carte suivante dit « peut-être déjà envoyé »", async () => {
+    const args = envoi([COUPURE]);
+    const premier = await ouvrir(args);
+    const avant = messagerie.recus.length;
+    await autoriser(premier.carte.id);
+    // Le serveur a reçu le message, puis coupé avant de répondre : l'envoi est incertain.
+    expect(messagerie.recus).toHaveLength(avant + 1);
+    expect(issue(await lue(premier.continuation))).toBe("uncertain");
+
+    const second = await ouvrir(args, premier.continuation.threadId);
+    await avertie(
+      second.continuation,
+      COURRIEL_PEUT_ETRE_PARTI,
+      COURRIEL_DEJA_PARTI,
+    );
+    await service.decide(aliceId, second.carte.id, "deny");
+  });
+
+  test("refusé par le serveur, non envoyé, ou refusé par la personne : aucun avertissement", async () => {
+    // Toutes les adresses refusées à RCPT : rien n'est parti.
+    const refusee = envoi([REFUSEE]);
+    const rejete = await ouvrir(refusee);
+    await autoriser(rejete.carte.id);
+    expect(issue(await lue(rejete.continuation))).toBe("rejected");
+    const apresRejet = await ouvrir(refusee, rejete.continuation.threadId);
+    await sansAvertissement(apresRejet.continuation);
+
+    // La messagerie injoignable (port fermé) : l'accord a été pris, rien n'est parti.
+    const ferme = net.createServer();
+    await new Promise<void>((resolve) => ferme.listen(0, "127.0.0.1", resolve));
+    const port = (ferme.address() as net.AddressInfo).port;
+    await new Promise<void>((resolve) => ferme.close(() => resolve()));
+    const injoignable = envoi([BOB]);
+    const nonEnvoye = await ouvrir(injoignable);
+    const smtp = process.env.MESSAGERIE_SMTP_URL;
+    process.env.MESSAGERIE_SMTP_URL = `smtp://127.0.0.1:${port}`;
+    try {
+      await autoriser(nonEnvoye.carte.id);
+    } finally {
+      process.env.MESSAGERIE_SMTP_URL = smtp;
+    }
+    const recu = await lue(nonEnvoye.continuation);
+    expect(recu.consumedAt).toBeTruthy();
+    expect(issue(recu)).toBe("not_sent");
+    const apresNonEnvoi = await ouvrir(
+      injoignable,
+      nonEnvoye.continuation.threadId,
+    );
+    await sansAvertissement(apresNonEnvoi.continuation);
+
+    // La personne refuse : rien n'est parti, et un envoi identique demandé ensuite dans la même
+    // conversation est refusé sans carte, donc sans avertissement à lire (le refus de la personne).
+    const refus = envoi([BOB]);
+    const refuse = await ouvrir(refus);
+    await service.decide(aliceId, refuse.carte.id, "deny");
+    const apresRefus = inConversation(
+      "send_mail",
+      refus,
+      refuse.continuation.threadId,
+    );
+    expect((await settled(callIn(apresRefus))).error).toBeInstanceOf(
+      ApprovalRefusedError,
+    );
+    expect(await cardsFor(apresRefus)).toEqual([]);
+
+    for (const reste of [apresRejet, apresNonEnvoi])
+      await service.decide(aliceId, reste.carte.id, "deny");
   });
 });
 

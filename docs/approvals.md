@@ -2235,6 +2235,60 @@ et, avec la messagerie de test, par `server/tests/messagerie.integration.test.ts
 `read_mail` qui cite `tiers@…`, la carte d'un envoi vers Bob et `tiers@…` ne nomme que `tiers@…`, et
 « Autoriser une fois » envoie comme avant).
 
+## La carte d'un même courriel, déjà parti ou peut-être parti
+
+Escouade (#1492, case 3 de #1050). Un envoi de la messagerie au retour incertain le disait au
+collègue IA, avec pour consigne de vérifier avant de recommencer : une consigne qu'il lit, pas un
+contrôle. La carte d'un nouvel envoi identique ne disait rien à la personne. Depuis #1492, sur le
+modèle du partage privé (#471, #511, #524 : `withUsedBeforeWarning`), la carte en attente d'un
+`messagerie/send_mail` dont un même courriel a servi, dans la même conversation, un « Autoriser une
+fois » ajoute une phrase à sa raison et porte `readReasonFirst` :
+
+- « Ce même courriel est déjà parti : vous l'avez autorisé dans cette conversation. L'autoriser de
+  nouveau l'enverra une seconde fois. » quand le reçu du premier envoi, lu comme sa carte le lit
+  (`reviewedMail`, `mail.ts`), dit `accepted` ou `partial` ;
+- « Ce même courriel a peut-être déjà été envoyé : vous l'avez autorisé dans cette conversation.
+  Vérifiez auprès d'un destinataire avant de l'autoriser de nouveau. » dans tous les autres cas où
+  l'accord a été pris par l'envoi (`consumedAt`) : reçu `uncertain`, réponse perdue
+  (`OUTCOME_UNKNOWN`), accord pris dont le résultat n'est pas encore enregistré, ou résultat sans
+  reçu qui tienne, que la carte de cet envoi dit elle aussi « Envoi incertain ».
+
+« Déjà parti » l'emporte quand plusieurs envois du même courriel ont eu lieu. Rien n'est dit quand
+l'accord n'a rien fait partir : une demande refusée par la personne, une demande autorisée pas encore
+reprise, un refus à la reprise avant l'envoi (`mailRefusedBeforeUse`), un reçu `not_sent` (rien n'a
+été transmis, par exemple une messagerie injoignable) ou `rejected` (le serveur a refusé toutes les
+adresses).
+
+**Même courriel, même conversation.** Même empreinte (`actionDigest` : destinataires, copie, objet,
+texte, expéditeur et collègue IA) et même `threadId`. Le même courriel demandé par un autre collègue
+IA, ou dans une autre conversation, ou un courriel qui diffère d'un mot ou d'une adresse, n'avertit
+pas : c'est la limite écrite aux guides. La porte refuse déjà, sans carte, un envoi équivalent tant
+qu'un autre attend dans la conversation (`ALREADY_WAITING`), et après un refus de la personne tant
+qu'elle n'a pas écrit depuis (`DECLINED_BY_PERSON`) : l'avertissement vise donc la carte ouverte
+après un premier envoi autorisé.
+
+**Où.** `server/src/approvals/envoi-identique.ts` (`avecEnvoiIdentique`), appliqué à chaque lecture
+d'une carte en attente : par la boîte des validations (`inbox` de `service.ts`), comme la carte de la
+personne, et par la messagerie (`decidedNow` de `delivery/opentag-agent.ts`). Rien n'est écrit dans
+la demande, ni au registre : la lecture le dit. La phrase s'ajoute à `reason`, et à `reasonMore`
+quand la raison a son identifiant, comme celle des destinataires. Le navigateur ne reçoit pas
+`readReasonFirst` (`publicApproval` ne le transmet pas) : il montre la raison, qui porte la phrase.
+Slack et Teams n'autorisent déjà aucun envoi de la messagerie (`usesMailSender`, #1286) ; un ancien
+bouton « Autoriser » d'une carte avertie renvoie à son avertissement.
+
+**Au-delà des 100 dernières demandes.** D'abord parmi les demandes que la lecture a déjà (`list`, les
+100 dernières de la personne), puis, sauf « déjà parti » trouvé, parmi les « Autoriser une fois » du
+même courriel dans la même conversation que le magasin retrouve par son index (`servedLike`, les
+`SERVED_LIKE_LIMIT` plus récentes). L'index ne garde que les demandes qui ont une réponse : un accord
+pris dont le résultat n'est pas encore enregistré n'est vu que parmi les 100 dernières. La reprise
+lui enregistre ensuite une réponse (`OUTCOME_UNKNOWN` si l'envoi s'est interrompu), que l'index voit.
+
+Vérifié par `server/tests/envoi-identique.test.ts` (chaque issue, demandes fabriquées),
+`server/tests/messagerie.integration.test.ts` (messagerie de test : accepté, coupé après DATA,
+refusé à RCPT, port fermé, refus de la personne, autre conversation, autre texte, autre destinataire,
+et « Autoriser une fois » qui envoie le second) et `server/tests/delivery-routes.test.ts` (l'ancien
+bouton de Slack).
+
 ## Ce qui ne demande pas
 
 Sans vigilance renforcée, un collègue IA lit et fait des modifications ordinaires sans demander :
