@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
@@ -20,6 +21,7 @@ import {
   schemeKind,
 } from "../broker";
 import {
+  CATALOGUE_APPS_VARIABLE,
   catalogueAppRefusal,
   catalogueEntry,
   consentAuthFor,
@@ -955,9 +957,21 @@ export function mountConnectionRoutes({
      * ne se connecte pas, même si sa ligne est encore en base : ni enregistrement du client chez le
      * fournisseur (Notion), ni page de consentement, ni cookie. Avant le client, qui irait le
      * chercher.
+     *
+     * Escouade (#996) : un code du catalogue des messages, et un texte par public. Une personne qui
+     * n'administre pas, en reconnectant son Notion, ne lit pas le nom d'une variable ; un
+     * administrateur lit la phrase de la spec, qui la nomme.
      */
-    const closed = catalogueAppRefusal(entry);
-    if (closed) return context.json({ error: closed }, 409);
+    if (catalogueAppRefusal(entry))
+      return context.json(
+        context.var.actor.role === "admin"
+          ? personError("app.closed_by_operator", {
+              title: entry.title,
+              variable: CATALOGUE_APPS_VARIABLE,
+            })
+          : personError("app.closed", { title: entry.title }),
+        409,
+      );
 
     /*
      * A dynamic entry introduces the deployment itself on first use; a manual one still waits
