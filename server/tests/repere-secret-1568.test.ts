@@ -233,10 +233,29 @@ describe("#1568 : un opérateur ne fait pas passer le masque de ligne en ligne (
       "Mot de passe : « Soleil2024 »\nfin ||",
       "Mot de passe : [private value]\nfin ||",
     ],
-    // Collé à la valeur et suivi d'un opérateur, il ne partirait qu'avec elle : rien ne change.
+    // Un signe collé au fermant : le masque d'un nom le relirait avec le masque, une parenthèse
+    // ouverte jusqu'à sa fermeture, lignes suivantes comprises. Le fermant reste.
+    [
+      "Mot de passe : « Soleil2024 »(voir la note\nligne deux\nligne trois",
+      "Mot de passe : [private value] »(voir la note\nligne deux\nligne trois",
+    ],
+    [
+      "Mot de passe : « Soleil2024 »[voir\nligne deux",
+      "Mot de passe : [private value] »[voir\nligne deux",
+    ],
+    [
+      "Mot de passe : « Soleil2024 »x suite\nligne deux",
+      "Mot de passe : [private value] »x suite\nligne deux",
+    ],
+    // Collé à la valeur et suivi d'un opérateur ou d'un signe, il ne partirait qu'avec elle : rien
+    // ne change.
     [
       "Mot de passe : « Soleil2024» ||\nsuite » ||\nfin propre",
       "Mot de passe : [private value] Soleil2024» ||\nsuite » ||\nfin propre",
+    ],
+    [
+      "Mot de passe : « Soleil2024»(voir\nligne deux",
+      "Mot de passe : [private value] Soleil2024»(voir\nligne deux",
     ],
   ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
 });

@@ -3362,6 +3362,17 @@ function finDeLigne(car: string): boolean {
 }
 
 /**
+ * Escouade (#1568, deuxième revue de la PR 1640) : vrai quand le signe à `position` est un blanc, une
+ * fin de ligne, ou la fin du texte. Un autre signe, collé à un fermant qui partirait, se relirait
+ * avec le masque comme la suite de la valeur : un mot jusqu'au blanc, une parenthèse, un crochet ou
+ * un guillemet ouverts jusqu'à leur fermeture, lignes suivantes comprises.
+ */
+function separeDeLaSuite(texte: string, position: number): boolean {
+  const car = texte.charAt(position);
+  return car === "" || finDeLigne(car) || BLANC_SUR_LA_LIGNE.test(car);
+}
+
+/**
  * Escouade (#1568, deuxième revue de la PR 1640) : pour un texte, vrai quand ce qui suit `position`
  * prolonge la valeur d'un masque qui finirait là, comme le lit {@link finDuMasque} : une affectation
  * ({@link AFFECTATION_QUI_SUIT}), un opérateur sur la ligne ({@link OPERATEUR_QUI_CONTINUE}), une
@@ -3492,13 +3503,15 @@ function masquerJusquAuFermant(
     // avec le masque par celui d'un nom, jusqu'au fermant suivant : la valeur reste comme avant.
     // Le masque qu'il laisse suit les fermants d'avant : aucun ne devient le dernier.
     // Sauf quand ce qui le suit continue la valeur d'un nom (deuxième revue de la PR 1640) : un
-    // opérateur qui finit la ligne (`password: « abc » ||`) ou commence la suivante (`|| …`). Le
-    // masque d'un nom relirait le masque et la ligne suivante comme une seule valeur, jusqu'à son
-    // dernier fermant, que ce masque prendrait à son tour : de ligne en ligne, tout le texte. Le
-    // fermant reste alors, comme un autre ; collé à la valeur, rien ne change.
+    // signe collé au fermant (`« abc »(voir`), un opérateur qui finit la ligne (`password: « abc »
+    // ||`) ou commence la suivante (`|| …`). Le masque d'un nom relirait le masque et la suite comme
+    // une seule valeur, lignes suivantes comprises, jusqu'à un dernier fermant, que ce masque
+    // prendrait à son tour : de ligne en ligne, tout le texte. Le fermant reste alors, comme un
+    // autre ; collé à la valeur, rien ne change.
     const dernier =
       fin === dernierFermant &&
       dernierMasque < fin &&
+      separeDeLaSuite(texte, fin + 1) &&
       !valeurContinuee(fin + 1);
     if (!dernier && finDeLaValeur === fin) continue;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
@@ -3520,9 +3533,11 @@ function masquerJusquAuFermant(
  * ses blancs, suivi, sur sa ligne, de la valeur et du premier guillemet, qui doit être le fermant
  * de la paire, à {@link LONGUEUR_D_UNE_VALEUR} signes au plus. La valeur devient un masque. Le fermant part avec elle s'il est le dernier de la
  * ligne (« Mot de passe : [private value] »), et reste sinon, séparé d'elle par un blanc
- * (« Mot de passe : [private value] » pour demain » ») ; collé à elle, rien ne change. Ainsi le
- * texte rendu ne se relit pas comme une valeur à masquer : le masque ne se prolonge pas d'un fermant
- * à l'autre. Pas quand ce fermant ferme une citation ouverte avant le masque, sur sa ligne, que les
+ * (« Mot de passe : [private value] » pour demain » ») ; collé à elle, rien ne change. Il reste
+ * aussi devant ce que le masque d'un nom lirait comme la suite de la valeur : un signe collé à lui,
+ * un opérateur, une ligne qui continue ({@link valeursQuiContinuent}). Ainsi le texte rendu ne se
+ * relit pas comme une valeur à masquer : le masque ne se prolonge ni d'un fermant à l'autre, ni de
+ * ligne en ligne. Pas quand ce fermant ferme une citation ouverte avant le masque, sur sa ligne, que les
  * fermants qui le suivent ne ferment pas : dans « « Le mot de passe : abc pour le wifi » dit-il »,
  * il ne suit pas une valeur. Ni après un masque qui suit un mot : un jeton, une clé ou une carte dans
  * une phrase n'ouvre pas de valeur.

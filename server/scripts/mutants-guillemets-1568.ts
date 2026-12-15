@@ -83,8 +83,16 @@ const MUTANTS: Mutant[] = [
     name: "le fermant part aussi devant un opérateur : le texte de 91 signes de la deuxième revue de la PR 1640 passe de ligne en ligne et devient « [private value] »",
     group: "masque",
     file: REPERE_SECRET,
-    from: "      dernierMasque < fin &&\n      !valeurContinuee(fin + 1);\n",
-    to: "      dernierMasque < fin;\n",
+    from: "      separeDeLaSuite(texte, fin + 1) &&\n      !valeurContinuee(fin + 1);\n",
+    to: "      separeDeLaSuite(texte, fin + 1);\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "le fermant part aussi devant un signe collé : « Mot de passe : « Soleil2024 »(voir la note » masque les lignes qui suivent",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      separeDeLaSuite(texte, fin + 1) &&\n",
+    to: "",
     suites: [SECRETS_1568_SUITE],
   },
   {

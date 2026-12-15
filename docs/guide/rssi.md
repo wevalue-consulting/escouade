@@ -3078,8 +3078,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     sa ligne : « Mot de passe : [private value] ». Quand un autre guillemet fermant ou un autre
     masque suit sur la ligne, celui de la valeur reste (« Mot de passe : [private value] » ;
     token: [private value] ») : le masque ne se prolonge pas d'un guillemet à l'autre. Il reste
-    aussi devant un opérateur, une affectation ou un commentaire (`password: [private value] » ||`),
-    ou quand la ligne suivante commence par un opérateur : le masque ne passe pas de ligne en ligne
+    aussi devant un signe collé à lui, un opérateur, une affectation ou un commentaire
+    (`password: [private value] » ||`, « Mot de passe : [private value] »(voir la note »), ou quand
+    la ligne suivante commence par un opérateur : le masque ne passe pas de ligne en ligne
     (un texte de 91 caractères ainsi relié était masqué en entier avant la deuxième revue de la PR
     1640). Le texte
     était déjà refusé avant la carte, et le reste : rien n'est refusé en plus, sauf un texte qui
@@ -3087,8 +3088,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     registre écrite avant ce changement, qui se remasque ainsi à la lecture. Restent comme avant :
     le fermant d'une citation ouverte avant la valeur (« « Le mot de passe : abc pour le wifi »
     dit-il » garde « pour le wifi » lisible), une valeur jamais fermée, fermée à la ligne d'après,
-    de plus de 200 signes, ou collée à son guillemet quand d'autres ou un opérateur le suivent sur
-    la ligne, et une valeur après une option (`--password « … »`). Contrepartie, dans un texte déjà refusé : un
+    de plus de 200 signes, ou collée à son guillemet quand d'autres, un opérateur ou un signe le
+    suivent sur la ligne, et une valeur après une option (`--password « … »`). Contrepartie, dans un texte déjà refusé : un
     guillemet fermant seul après la valeur d'un nom, sans guillemet ouvrant (`password: abc et
     puis il a dit » fin`), se lit comme la fin de la valeur, et ce qui les sépare est masqué aussi.
     Ce masque passe après tous les autres : sur plus de 2 000 000 de textes tirés au hasard, aucun
