@@ -11,6 +11,7 @@ import {
   markdownFileName,
   readBeforeApproval,
   refusDocumentHomonyme,
+  sansTitreRepete,
   VERIFICATION_TITRE_PARTIELLE,
 } from "../src/plugins/lasuite-docs";
 import {
@@ -939,6 +940,104 @@ describe("créer, au nom de la personne", () => {
     } finally {
       fake.setConversionUploadEnabled(true);
     }
+  });
+});
+
+/*
+ * Escouade (#1576) : Docs montre le titre d'un document au-dessus de son contenu, et convertit `# …`
+ * en titre de niveau 1. Un compte rendu rédigé dans la conversation commence par son titre : envoyé
+ * tel quel, il le montrait deux fois. Le reste du contenu part intact.
+ */
+describe("le titre n'est pas répété en tête du contenu (#1576)", () => {
+  const TITRE = "Compte rendu – Comité du 12/12/2026";
+  const RESTE = [
+    "## Décisions",
+    "",
+    "| Décision | Responsable | Échéance |",
+    "|---|---|---|",
+    "| Lancer le pilote 🚀 | Élodie | 15/01/2027 |",
+    "| Écarter l'option B | à confirmer | à confirmer |",
+    "",
+    "## Actions",
+    "",
+    "- Préparer la note",
+    "  - relire avec la DSI",
+    "    1. envoyer le brouillon",
+    "",
+    "Voir [la feuille de route](https://exemple.gouv.fr/feuille-de-route).",
+    "",
+    "> « On garde le calendrier » (00:12:34)",
+  ].join("\n");
+
+  test("un premier titre qui redit le titre n'est pas envoyé à Docs, le reste arrive tel quel", async () => {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: TITRE, content: `\n# ${TITRE}\n\n${RESTE}` },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)?.content).toBe(RESTE);
+  });
+
+  test("redit avec sa suite de # fermante ou une barre devenue tiret, mais pas dans une autre casse", () => {
+    expect(
+      sansTitreRepete(
+        `# Compte rendu – Comité du 12-12-2026 ##\r\n${RESTE}`,
+        TITRE,
+      ),
+    ).toBe(RESTE);
+    expect(sansTitreRepete("   #\tBilan  \n\nSuite", "Bilan")).toBe("Suite");
+    // Revue de la PR 1579 : la carte montrait cette ligne dans sa casse ; elle reste.
+    const autreCasse = `# COMPTE RENDU – COMITÉ DU 12/12/2026\n\n${RESTE}`;
+    expect(sansTitreRepete(autreCasse, TITRE)).toBe(autreCasse);
+  });
+
+  test("revue de la PR 1579 : une première ligne d'un million de blancs se lit en temps linéaire", () => {
+    for (const content of [
+      `# a${" ".repeat(1_000_000)}x`,
+      `${" ".repeat(1_000_000)}\n# a`,
+      `# a\n${" ".repeat(1_000_000)}`,
+    ]) {
+      const debut = performance.now();
+      sansTitreRepete(content, "a");
+      expect(performance.now() - debut).toBeLessThan(200);
+    }
+  });
+
+  test("un autre titre, un titre de niveau 2, un titre plus bas ou un # collé restent", async () => {
+    for (const content of [
+      `# Ordre du jour\n\n${RESTE}`,
+      `## ${TITRE}\n\n${RESTE}`,
+      `Préambule.\n\n# ${TITRE}\n\n${RESTE}`,
+      `#${TITRE}\n\n${RESTE}`,
+      `    # ${TITRE}\n\n${RESTE}`,
+    ]) {
+      expect(sansTitreRepete(content, TITRE)).toBe(content);
+    }
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Bilan du trimestre", content: `# Ordre du jour\n\n${RESTE}` },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)?.content).toBe(`# Ordre du jour\n\n${RESTE}`);
+  });
+
+  test("un contenu qui n'est que le titre crée un document vide, avec son titre", async () => {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Notes de la réunion", content: "# Notes de la réunion\n" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)).toMatchObject({
+      via: "json",
+      title: "Notes de la réunion",
+      content: "",
+    });
   });
 });
 
