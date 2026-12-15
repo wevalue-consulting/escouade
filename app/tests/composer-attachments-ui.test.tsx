@@ -19,6 +19,7 @@ import { chip, resolveChip, text } from "prompt-area/helpers";
 import { Composer } from "@/components/channels/composer/composer";
 import { agentTrigger } from "@/components/channels/composer/triggers";
 import { carryFollowUp } from "@/lib/channels/follow-up";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -589,4 +590,54 @@ test("does not warn on a small file the server read as text", async () => {
   await uploaded(view, "notes.png");
 
   expect(container.textContent).not.toContain("may be cut");
+});
+
+/**
+ * Escouade (#1608) : la transcription déposée au début d'« Après la réunion », dont l'envoi est coupé
+ * par le réseau. Le navigateur lève « Failed to fetch » ; le bandeau le disait tel quel, en anglais,
+ * alors que la pièce avait déjà quitté le champ.
+ */
+test("une pièce dont l'envoi est coupé par le réseau le dit en français, et dit de la joindre à nouveau", async () => {
+  const name = "Réunion du comité de pilotage.vtt";
+  setLocale("fr");
+  try {
+    for (const [online, phrase] of [
+      [
+        true,
+        "L'envoi a été coupé avant la fin. Vérifiez votre connexion, puis joignez ce fichier à nouveau.",
+      ],
+      [
+        false,
+        "Vous êtes hors ligne : ce fichier n'a pas été envoyé. Joignez-le à nouveau au retour du réseau.",
+      ],
+    ] as const) {
+      global.fetch = (async () => {
+        throw new TypeError("Failed to fetch");
+      }) as unknown as typeof fetch;
+      if (!online) {
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          value: false,
+        });
+      }
+      try {
+        const view = render(
+          <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+        );
+        drop(view.container.querySelector("form") as HTMLFormElement, [
+          new File(["WEBVTT"], name, { type: "text/vtt" }),
+        ]);
+
+        const alert = await view.findByRole("alert");
+        expect(alert.textContent).toBe(`${name} : ${phrase}`);
+        // La pièce a quitté le champ : rien ne laisse croire qu'elle partira avec le message.
+        expect(view.queryByLabelText(`Retirer ${name}`)).toBeNull();
+        cleanup();
+      } finally {
+        Reflect.deleteProperty(navigator, "onLine");
+      }
+    }
+  } finally {
+    setLocale("en");
+  }
 });
