@@ -654,6 +654,27 @@ dire, au lieu de la prendre pour une page blanche (#1591). Il en va de même d'u
 OneDrive, SharePoint, Fichiers ou la messagerie. Pour que la page soit lue, joignez la version
 d'origine, ou, sur une instance où l'OCR est activé, cette page seule enregistrée en PDF.
 
+**Un tableau, une page en colonnes** (un ordre du jour avec son point, son responsable et sa durée) :
+le collègue IA lit le tableau rangée par rangée, une ligne par rangée, chaque case séparée de la
+suivante par une tabulation, et non plus par une espace comme deux mots (#1592). Il reçoit ainsi
+« Budget 2027 », « Mme Durand » et « 30 min » en trois cases, et sait que « 2027 » appartient au
+point et non au responsable.
+Deux colonnes écrites côte à côte sur les mêmes lignes se séparent de même. Le texte courant, un
+paragraphe justifié compris, se lit comme avant. Ce n'est pas un vrai repérage des tableaux, qui
+reste hors de portée : le serveur ne regarde que le blanc entre deux morceaux d'une même ligne, et
+le change en tabulation quand il dépasse une fois et demie la taille du texte. D'où ses limites :
+
+- une case vide ne se voit pas : la rangée a une case de moins, et les suivantes semblent décalées ;
+- une case écrite sur plusieurs lignes se lit ligne par ligne, mêlée aux cases voisines ;
+- deux cases que moins d'une fois et demie la taille du texte sépare restent séparées d'une espace,
+  et une ligne justifiée très étirée (deux longs mots sur une ligne) peut, à l'inverse, recevoir
+  une tabulation ;
+- les traits et les couleurs du tableau ne sont pas lus, ni le texte qu'en tire l'OCR d'un PDF
+  scanné.
+
+Si la réponse du collègue IA mélange deux cases, joignez la version d'origine (un document Word,
+OpenDocument ou un tableur exporté en CSV), ou recopiez le tableau dans votre message.
+
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
 PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.

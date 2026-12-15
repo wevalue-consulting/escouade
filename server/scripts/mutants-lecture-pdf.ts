@@ -15,7 +15,9 @@
  *    d'union conditionnel, les liants et les sélecteurs de variante (que leur règle de #335 trie),
  *    et le texte d'un fichier texte joint à une conversation passe par `cleanText`, avant la coupe ;
  *  - depuis #1591, les pages lues sans texte (une page scannée dans un document tapé) sont relevées
- *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte.
+ *    par l'enfant, revérifiées par le parent, et nommées dans la note qui suit le texte ;
+ *  - depuis #1592, deux morceaux d'une ligne séparés d'un blanc de plus d'une fois et demie la
+ *    taille de la police (deux cases d'un tableau, deux colonnes) le sont d'une tabulation.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -245,6 +247,39 @@ const MUTANTS: Mutant[] = [
     file: PDF_TEXT,
     from: "  const named = runs.slice(0, MAX_PAGE_RUNS);",
     to: "  const named = runs;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  // Escouade (#1592) : deux cases d'un tableau, deux colonnes, se lisent séparées d'une tabulation.
+  {
+    name: "deux cases d'un tableau se lisent séparées d'une espace, comme deux mots",
+    group: "cases",
+    file: PDF_CHILD,
+    from: '    if (typeof str === "string") text += isCaseGap(str, item) ? "\\t" : str;',
+    to: '    if (typeof str === "string") text += str;',
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le seuil d'une case descend à une demi-taille de police : un paragraphe justifié se coupe en cases",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "const CASE_GAP = 1.5;",
+    to: "const CASE_GAP = 0.5;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le seuil d'une case monte à deux tailles de police : deux cases rapprochées se collent",
+    group: "cases",
+    file: PDF_CHILD,
+    from: "const CASE_GAP = 1.5;",
+    to: "const CASE_GAP = 2;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "un morceau de texte large, pas seulement un blanc, devient une tabulation",
+    group: "cases",
+    file: PDF_CHILD,
+    from: '  if (str.trim() !== "" || str.includes("\\n")) return false;',
+    to: '  if (str.includes("\\n")) return false;',
     suites: [PDF_TEXT_SUITE],
   },
 ];

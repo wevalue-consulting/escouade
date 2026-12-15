@@ -133,6 +133,52 @@ describe("un PDF texte", () => {
   });
 });
 
+describe("les cases d'un tableau et les colonnes (#1592)", () => {
+  /** Le texte lu d'un PDF d'une page, sans la marque de la page. */
+  async function lu(bytes: Uint8Array): Promise<string> {
+    const read = await extractPdfText(bytes);
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    return read.value.text.replace(/^\[Page 1 sur 1\]\n/, "");
+  }
+
+  test("un tableau se lit case par case : une ligne par rangée, une tabulation entre deux cases, même au plus près", async () => {
+    expect(await lu(pdfFixtures.table())).toBe(
+      [
+        "Ordre du jour",
+        "Point\tResponsable\tDurée",
+        "Budget 2027\tMme Durand\t30 min",
+        "Recrutements\tM. Petit\t15 min",
+        "Clôture\tMme Roux",
+      ].join("\n"),
+    );
+  });
+
+  test("deux colonnes posées sur les mêmes lignes se lisent séparées d'une tabulation, pas d'une espace", async () => {
+    expect(await lu(pdfFixtures.twoColumns())).toBe(
+      [
+        "Le conseil s'est réuni\tLa séance est levée",
+        "le 3 mars, à 18 heures.\tà 20 heures.",
+      ].join("\n"),
+    );
+  });
+
+  test("un paragraphe justifié reste du texte courant : ses mots, même écartés de 1,4 fois la taille de la police, sont séparés d'une espace", async () => {
+    const paragraphe = [
+      "Le prestataire livre un rapport",
+      "d'étape chaque trimestre.",
+    ].join("\n");
+    expect(await lu(pdfFixtures.justified(300))).toBe(paragraphe);
+    expect(await lu(pdfFixtures.justified(1400))).toBe(paragraphe);
+    // Au-delà du seuil, l'écart n'est plus celui de deux mots : c'est une case.
+    expect(await lu(pdfFixtures.justified(1600))).toBe(
+      [
+        "Le\tprestataire\tlivre\tun\trapport",
+        "d'étape\tchaque\ttrimestre.",
+      ].join("\n"),
+    );
+  });
+});
+
 describe("les caractères de format invisibles (#111)", () => {
   test("partent du texte, sauf le trait d'union conditionnel et les liants (ZWJ, ZWNJ)", async () => {
     // Étiquettes, forçages, isolats et marques de direction : rien n'en reste. Le trait d'union

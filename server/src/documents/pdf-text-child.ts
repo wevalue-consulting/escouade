@@ -82,13 +82,40 @@ function readLimits(): Limits {
   return { maxPages, maxCharacters };
 }
 
-/** Le texte d'une page, une ligne par fin de ligne que pdf.js a repérée. */
+/**
+ * Escouade (#1592) : le blanc, en tailles de police, au-delà duquel deux morceaux d'une même ligne
+ * ne sont plus deux mots mais deux cases d'un tableau ou deux colonnes. Une espace fait un quart à
+ * un tiers de la taille de la police ; un compositeur qui justifie l'étire rarement au-delà d'une
+ * taille entière. Entre deux cases ou deux colonnes, le blanc fait d'ordinaire plusieurs tailles.
+ */
+const CASE_GAP = 1.5;
+
+/**
+ * Escouade (#1592) : vrai si `item` est le blanc que pdf.js insère entre deux morceaux d'une ligne
+ * et qu'il est assez large pour séparer deux cases. pdf.js le rend comme un morceau fait d'une
+ * espace, sans hauteur, dont la largeur est celle du blanc sur la page ; la taille de la police est
+ * l'échelle verticale de sa matrice (`transform`), quelle que soit la rotation du texte. Un blanc
+ * dont la taille ne se lit pas reste une espace.
+ */
+function isCaseGap(str: string, item: object): boolean {
+  if (str.trim() !== "" || str.includes("\n")) return false;
+  const { width, transform } = item as { width?: unknown; transform?: unknown };
+  if (typeof width !== "number" || !Array.isArray(transform)) return false;
+  const size = Math.hypot(Number(transform[2]), Number(transform[3]));
+  return size > 0 && width > CASE_GAP * size;
+}
+
+/**
+ * Le texte d'une page, une ligne par fin de ligne que pdf.js a repérée. Escouade (#1592) : deux
+ * morceaux d'une ligne séparés d'un blanc large (une case d'un tableau et la suivante, deux
+ * colonnes) le sont d'une tabulation, plus d'une espace comme deux mots.
+ */
 function pageText(items: readonly unknown[]): string {
   let text = "";
   for (const item of items) {
     if (typeof item !== "object" || item === null || !("str" in item)) continue;
     const { str, hasEOL } = item as { str: unknown; hasEOL?: unknown };
-    if (typeof str === "string") text += str;
+    if (typeof str === "string") text += isCaseGap(str, item) ? "\t" : str;
     if (hasEOL === true) text += "\n";
   }
   return text.trim();
