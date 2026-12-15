@@ -137,3 +137,17 @@ Une question posée sans être tranchée prend le numéro A<n> et l'état « à 
 - **Pourquoi** : la CI est le goulot du projet ; chaque push de PR jouait les seize jobs. Une casse de l'image, du navigateur ou d'un banc Docker ne se voit plus qu'à l'entrée dans la file, mais toujours avant `main`.
 - **Remplace** : la fusion directe en squash par `equipe.ts fusionner`, et « tout tourne à chaque passage » de l'en-tête de `ci.yml` (#218).
 - **État** : en vigueur
+
+### 2026-12-15 · D15 · Données ouvertes : n'appeler que les API ouvertes des services publics et des collectivités
+- **Qui** : Félix, sur proposition du pilote · **Source** : [arbitrage de la session de pilotage du Mac sur #876](https://github.com/wevalue-consulting/escouade/issues/876#issuecomment-7713722815), 14 décembre 2026 ; confirmation de Félix au QCM de la session de pilotage du Mac, le 15 décembre 2026 vers 8 h 35 UTC, relayée à la session qui l'inscrit
+- **Décision** : question 4 de la spec 29 : l'application « Données ouvertes » n'appelle que les API du catalogue de data.gouv.fr dont l'accès est `open` et dont le producteur porte le badge « service public » ou « collectivité territoriale », en GET seulement, avec les bornes de la spec. Une adresse privée reste refusée (#876).
+- **Pourquoi** : le périmètre le plus étroit qui garde l'usage visé, les API de l'État et des collectivités. « Toutes les `open` » ouvrirait des hôtes privés lus dans un catalogue que personne ne relit ; une liste tenue dans le code serait à entretenir à chaque nouvelle API publique.
+- **Remplace** : rien (la question 4 était ouverte).
+- **État** : en vigueur
+
+### 2026-12-15 · D16 · Données ouvertes : les API à clé gratuite de Sirene et Météo-France, une variable par API
+- **Qui** : Félix, sur proposition du pilote · **Source** : [arbitrage de la session de pilotage du Mac sur #878](https://github.com/wevalue-consulting/escouade/issues/878#issuecomment-7714907596), 14 décembre 2026 ; confirmation de Félix au QCM de la session de pilotage du Mac, le 15 décembre 2026 vers 8 h 35 UTC, relayée à la session qui l'inscrit
+- **Décision** : question 7 de la spec 29, qui nomme Sirene de l'INSEE et Météo-France : leurs API à clé gratuite s'appellent avec la clé de l'exploitant, une variable par API (`DONNEES_OUVERTES_CLE_SIRENE`, `DONNEES_OUVERTES_CLE_METEO_FRANCE`), posée dans le coffre de l'instance ; absente ou vide, l'API reste fermée (#878). Toute autre API à clé, même gratuite, n'est pas appelée. Les hôtes vers lesquels la clé part, écrits dans le code (`api.insee.fr`, `public-api.meteofrance.fr`), et jamais l'adresse que donne une fiche du catalogue, sont la proposition de la session qui l'inscrit, pas une décision de Félix.
+- **Pourquoi** : chaque clé se pose, se fait tourner et se retire seule ; une API sans sa variable reste fermée ; une liste unique mêlerait plusieurs secrets dans une même valeur.
+- **Remplace** : rien. D16 complète D15 pour ces deux API, sans la remplacer : D15 reste en vigueur pour toutes les autres.
+- **État** : en vigueur

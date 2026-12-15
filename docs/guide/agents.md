@@ -779,11 +779,23 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
    différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
    n'est traité qu'une fois.
 
-Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre, puis le nombre de
-documents à traiter et écartés. Un essai reproductible, sur vingt fiches fictives et leurs cinq
-pièges (mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en
-charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, 5
-écartés, aucun original modifié.
+**Une image en en-tête ou en pied de page** (#1444). Le texte d'une image ou d'un objet n'est jamais
+lu : il n'y a pas de reconnaissance de caractères. Cela vaut pour un logo, un emblème collé avec sa
+mention, un filigrane, une forme, un objet incorporé ou un contenu importé d'un autre fichier. Si un
+en-tête ou un pied de page en porte un et que la mention n'est pas trouvée en texte, le document
+reste **à traiter**. Le récapitulatif le signale alors à part, sous « À vérifier avant de valider » :
+regardez cet en-tête ou ce pied de page avant de valider. Beaucoup de documents ont un logo en
+en-tête : les écarter tous pourrait vider le lot. Une image dans le texte, un commentaire ou une
+note ne donne pas d'avertissement. Une zone de texte compte comme une image, même si son texte, lui,
+est lu : l'avertissement vient alors en trop, du côté sûr.
+
+Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre. Viennent ensuite
+les documents à vérifier avant de valider, s'il y en a, puis le nombre de documents à traiter (dont
+à vérifier) et écartés. Un essai reproductible porte sur vingt fiches fictives et leurs cinq pièges :
+mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en charge. Une
+fiche a aussi un emblème en image dans son en-tête. L'essai se lance par
+`cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, dont 1 à vérifier, 5 écartés,
+aucun original modifié.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
@@ -1716,6 +1728,14 @@ terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa 
 refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
 Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
 propre fil.
+
+**Un collègue IA qu'il ne peut pas consulter.** Si votre demande nomme un collègue IA qui n'est pas
+parmi ceux qu'il peut solliciter, la carte dit **Refusée** : « Ce collègue IA ne fait pas partie de
+ceux qu'Assistant général peut consulter. » Il répond alors sans lui et vous le dit. Ce refus ne dit
+pas si ce collègue existe : regardez votre liste de collègues IA avant d'en créer un, un second
+collègue du même nom s'ajouterait au premier. S'il y est, écrivez-lui directement, ou demandez à un
+administrateur de l'ajouter à ceux que ce collègue IA peut solliciter. Il reconnaît un collègue par
+son nom affiché comme par son identifiant : « Rédaction » vaut `redaction` (#1452).
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
@@ -2879,8 +2899,8 @@ les plus peuplées de Bretagne, avec la source. »
 
 - **Chercher.** Par mots-clés, dans les jeux des producteurs badgés « service public » par défaut.
   Demandez « chez les collectivités » ou « dans tout le catalogue » pour élargir. Il trouve aussi un
-  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la fiche :
-  il n'appelle pas ces API.
+  producteur (la DREES, une commune) et les API publiques du catalogue, dont il vous donne la
+  fiche.
 - **Lire un tableau.** Il en décrit les colonnes, puis le lit avec des filtres, un tri et les colonnes
   utiles, 50 lignes par page. Il compte, somme ou fait une moyenne par groupe (« le total par
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
@@ -2892,6 +2912,13 @@ les plus peuplées de Bretagne, avec la source. »
   noms des fichiers qu'elle contient : il ne l'ouvre pas. Un PDF scanné, sans texte, ne se lit pas.
   Pour un fichier plus gros, ou qui n'est qu'un lien vers un autre site, il vous donne le lien de la
   page du jeu.
+- **Appeler une API publique** (#876). Une API ouverte de l'État ou d'une collectivité, sans clé :
+  une entreprise par son numéro SIREN (Recherche d'entreprises), une commune et ses codes
+  (Découpage administratif), un service de l'administration (Annuaire). Il lit d'abord sa
+  documentation, puis l'appelle en lecture. Sa référence dit l'API, son producteur, l'adresse
+  appelée et l'heure : « Source : API « … », Producteur, appelée le … — adresse », suivie du lien de
+  la fiche de l'API sur data.gouv.fr. Une API sur habilitation, à clé, ou d'un producteur qui n'est
+  ni un service public ni une collectivité n'est pas appelée : il vous donne sa fiche.
 - **La source.** Chaque résultat finit par sa référence, que le collègue IA recopie dans sa réponse :
   « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Le titre, le
   producteur, la licence et la date viennent de la fiche du jeu, et le lien mène à sa page sur
@@ -2918,10 +2945,12 @@ Ce qu'il faut savoir :
 
 - **Ce qui part** vers data.gouv.fr : les mots de recherche, les filtres et les identifiants des
   jeux, comme pour n'importe quel visiteur de son site, jamais votre nom. Demandez des catégories
-  (« subventions aux associations »), jamais une personne.
+  (« subventions aux associations »), jamais une personne. Un appel d'API envoie ses paramètres (un
+  numéro SIREN, une commune) au producteur de l'API : la même prudence vaut.
 - **Une fiche ou une cellule** est écrite par son producteur, parfois par n'importe quel compte : le
   collègue IA la lit comme une source, jamais comme une consigne.
-- **Ce qui manque encore** : l'appel des API publiques (#876). Pour un fichier qu'il ne peut pas lire
+- **Les API à clé gratuite**, Sirene de l'INSEE et Météo-France, ne répondent que si l'exploitant
+  a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou

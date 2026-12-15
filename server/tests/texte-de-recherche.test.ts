@@ -5,7 +5,8 @@
  * fouille avant de dire « à traiter ». Le lecteur isolé le rend sur demande, dans la même lecture :
  * le corps, tous les en-têtes et pieds de page, les commentaires et les notes, texte masqué compris,
  * sans marque, en deux vues (modifications suivies acceptées, ou refusées). Le texte rendu au modèle,
- * lui, ne change pas.
+ * lui, ne change pas. Il dit aussi, partie par partie, si une image ou un objet, dont le texte ne se
+ * lit pas, peut y porter la mention (#1444).
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -23,7 +24,13 @@ import {
   type OfficeText,
 } from "../src/documents/office-text";
 import { MENTION_FICTIVE } from "./fixtures/lot-fictif";
-import { type DocxParts, docx, ficheSettings, wp } from "./fixtures/office";
+import {
+  type DocxParts,
+  docx,
+  ficheSettings,
+  wordImage,
+  wp,
+} from "./fixtures/office";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -71,6 +78,13 @@ function document(
 }
 
 const CORPS = wp("Fiche de suivi du dossier.");
+const AUCUNE_IMAGE = {
+  body: false,
+  header: false,
+  footer: false,
+  comments: false,
+  notes: false,
+};
 
 async function lire(
   bytes: Uint8Array,
@@ -81,11 +95,11 @@ async function lire(
   return lu.value;
 }
 
-/** La décision de l'inventaire pour un seul document, lu par le vrai lecteur (ou `extract`). */
-async function decision(
+/** La décision entière de l'inventaire pour un seul document, lu par le vrai lecteur (ou `extract`). */
+async function inventaireDe(
   bytes: Uint8Array,
   extract?: OfficeExtractor,
-): Promise<string> {
+): Promise<DecisionInventaire | undefined> {
   const { decisions } = await inventaireAvantTraitement(
     {
       documents: [
@@ -104,8 +118,20 @@ async function decision(
     },
     extract === undefined ? {} : { extract },
   );
-  const d: DecisionInventaire | undefined = decisions[0];
-  if (d?.statut !== "ecarte") return d?.statut ?? "aucune";
+  return decisions[0];
+}
+
+/** La décision de l'inventaire pour un seul document, en une chaîne. */
+async function decision(
+  bytes: Uint8Array,
+  extract?: OfficeExtractor,
+): Promise<string> {
+  const d = await inventaireDe(bytes, extract);
+  if (d?.statut === "a-traiter")
+    return d.avertissement === undefined
+      ? "a-traiter"
+      : `a-traiter, à vérifier (${d.avertissement.lieux.join(", ")})`;
+  if (d?.statut !== "ecarte") return "aucune";
   if (d.lieu === undefined) return d.motif;
   return `${d.motif} (${d.lieu}${d.retiree ? ", retirée" : ""})`;
 }
@@ -146,7 +172,14 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     const lu = await lire(bytes);
     expect(lu.searchText?.complete).toBe(true);
     expect(vue(lu, "accepted", "header")).toContain("Direction fictive");
-    expect(await decision(bytes)).toBe("a-traiter");
+    // Ni image ni objet : aucun avertissement, pas même une clé vide (#1444).
+    expect(lu.searchText?.images).toEqual(AUCUNE_IMAGE);
+    expect(await inventaireDe(bytes)).toStrictEqual({
+      nom: "a.docx",
+      fichier: "fictif",
+      statut: "a-traiter",
+      numero: "DOS-1",
+    });
   });
 
   test("tous les en-têtes sont lus, pas le premier seulement : la mention dans l'en-tête de première page", async () => {
@@ -335,6 +368,122 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
   });
 });
 
+describe("une image ou un objet dont le texte ne se lit pas (#1444)", () => {
+  const VML = 'xmlns:v="urn:schemas-microsoft-com:vml"';
+  /** Un logo collé : une image DrawingML en ligne. */
+  const LOGO = wordImage("rIdLogo", "Emblème fictif");
+  /** Un filigrane VML comme Word l'écrit : son texte est un attribut, que rien ne lit. */
+  const FILIGRANE = `<w:p><w:r><w:pict><v:shape ${VML} id="Filigrane1" type="#_x0000_t136" style="position:absolute;rotation:315"><v:textpath style="font-family:Calibri" string="${M}"/></v:shape></w:pict></w:r></w:p>`;
+  /** Un objet incorporé (OLE), affiché en icône. */
+  const OBJET = `<w:p><w:r><w:object w:dxaOrig="1440" w:dyaOrig="720"><v:shape ${VML} id="Objet1" style="width:72pt;height:36pt"/></w:object></w:r></w:p>`;
+  /** Un contenu importé d'un autre fichier, au niveau des paragraphes. */
+  const IMPORTE = '<w:altChunk r:id="rIdImporte"/>';
+
+  test("un logo en image dans un en-tête, sans la mention en texte : à traiter, avec l'avertissement et son motif", async () => {
+    const bytes = document(CORPS, [
+      { kind: "header", n: 1, inner: `${LOGO}${wp("Direction fictive")}` },
+    ]);
+    const lu = await lire(bytes);
+    expect(lu.searchText?.complete).toBe(true);
+    expect(lu.searchText?.images).toEqual({ ...AUCUNE_IMAGE, header: true });
+    // Le texte de remplacement de l'image n'est pas lu non plus.
+    expect(vue(lu, "accepted")).not.toContain("Emblème");
+    expect(await inventaireDe(bytes)).toStrictEqual({
+      nom: "a.docx",
+      fichier: "fictif",
+      statut: "a-traiter",
+      numero: "DOS-1",
+      avertissement: {
+        motif: "image-en-tete-ou-pied",
+        lieux: ["en-tete"],
+        texte:
+          "Une image ou un objet, dans un en-tête de ce document, peut porter la mention, et son texte n'est pas lu.",
+      },
+    });
+  });
+
+  test("un filigrane qui porte la mention : son texte n'est pas lu, et le document est à vérifier", async () => {
+    const bytes = document(CORPS, [{ kind: "header", n: 1, inner: FILIGRANE }]);
+    const lu = await lire(bytes);
+    expect(vue(lu, "accepted")).not.toContain("FEDER-ESSAI");
+    expect(vue(lu, "original")).not.toContain("FEDER-ESSAI");
+    expect(await decision(bytes)).toBe("a-traiter, à vérifier (en-tete)");
+  });
+
+  test("une forme VML, un objet incorporé ou un contenu importé dans un pied de page : à vérifier aussi", async () => {
+    for (const inner of [FILIGRANE, OBJET, IMPORTE, LOGO]) {
+      const bytes = document(CORPS, [{ kind: "footer", n: 1, inner }]);
+      expect({
+        inner: inner.slice(0, 30),
+        images: (await lire(bytes)).searchText?.images,
+        decision: await decision(bytes),
+      }).toEqual({
+        inner: inner.slice(0, 30),
+        images: { ...AUCUNE_IMAGE, footer: true },
+        decision: "a-traiter, à vérifier (pied-de-page)",
+      });
+    }
+    // Et la phrase du bilan dit le pied de page, pas l'en-tête.
+    const d = await inventaireDe(
+      document(CORPS, [{ kind: "footer", n: 1, inner: LOGO }]),
+    );
+    expect(d?.statut === "a-traiter" && d.avertissement?.texte).toBe(
+      "Une image ou un objet, dans un pied de page de ce document, peut porter la mention, et son texte n'est pas lu.",
+    );
+  });
+
+  test("un objet incorporé dans un en-tête : à vérifier", async () => {
+    const bytes = document(CORPS, [{ kind: "header", n: 1, inner: OBJET }]);
+    expect(await decision(bytes)).toBe("a-traiter, à vérifier (en-tete)");
+  });
+
+  test("une image en en-tête et une autre en pied de page : les deux lieux sont dits", async () => {
+    const bytes = document(CORPS, [
+      { kind: "header", n: 1, inner: LOGO },
+      { kind: "footer", n: 1, inner: IMPORTE },
+    ]);
+    const d = await inventaireDe(bytes);
+    expect(d?.statut === "a-traiter" && d.avertissement).toEqual({
+      motif: "image-en-tete-ou-pied",
+      lieux: ["en-tete", "pied-de-page"],
+      texte:
+        "Une image ou un objet, dans un en-tête et dans un pied de page de ce document, peut porter la mention, et son texte n'est pas lu.",
+    });
+  });
+
+  test("une image que retire une modification suivie compte encore", async () => {
+    const retiree = `<w:p><w:del w:id="1" w:author="A" w:date="2026-12-01T10:00:00Z"><w:r><w:drawing/></w:r></w:del></w:p>`;
+    const bytes = document(CORPS, [{ kind: "footer", n: 1, inner: retiree }]);
+    expect(await decision(bytes)).toBe("a-traiter, à vérifier (pied-de-page)");
+  });
+
+  test("une image dans le corps, un commentaire ou une note : notée, sans avertissement", async () => {
+    const bytes = document(`${CORPS}${LOGO}`, [], {
+      comments: `<w:comment w:id="0" w:author="A">${LOGO}</w:comment>`,
+      endnotes: `<w:endnote w:id="1">${LOGO}</w:endnote>`,
+    });
+    expect((await lire(bytes)).searchText?.images).toEqual({
+      ...AUCUNE_IMAGE,
+      body: true,
+      comments: true,
+      notes: true,
+    });
+    expect(await decision(bytes)).toBe("a-traiter");
+  });
+
+  test("une image en en-tête et la mention en texte : la mention décide, le document est écarté", async () => {
+    const bytes = document(`${CORPS}${wp(M)}`, [
+      { kind: "header", n: 1, inner: LOGO },
+    ]);
+    expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
+  });
+
+  test("le corps n'a pas d'image parce qu'un en-tête en a une : chaque partie a la sienne", async () => {
+    const bytes = document(CORPS, [{ kind: "header", n: 1, inner: LOGO }]);
+    expect((await lire(bytes)).searchText?.images.body).toBe(false);
+  });
+});
+
 describe("ce que le serveur croit de l'enfant, pour le texte de recherche (#1434)", () => {
   const menteur = createOfficeExtractor(
     { maxCharacters: 1_000 },
@@ -350,6 +499,9 @@ describe("ce que le serveur croit de l'enfant, pour le texte de recherche (#1434
       "searchTextLongOriginal",
       "searchTextType",
       "searchTextPartMissing",
+      "searchTextImagesMissing",
+      "searchTextImagesType",
+      "searchTextImagesPartMissing",
     ])
       expect({
         lie,
@@ -370,6 +522,7 @@ describe("ce que le serveur croit de l'enfant, pour le texte de recherche (#1434
         comments: { accepted: "", original: "" },
         notes: { accepted: "", original: "" },
       },
+      images: { ...AUCUNE_IMAGE, footer: true },
     });
     const sans = await menteur(mensonge("searchTextGood"));
     expect(sans.ok).toBe(true);
