@@ -4262,6 +4262,8 @@ class SlideReader implements XmlHandler {
   private readonly sinks: Sink[];
   private readonly tables: Table[] = [];
   private readonly cells: Collector[] = [];
+  /** #1485 : pour chaque cellule ouverte, la marque de sa fusion, ou `null` si elle n'est pas couverte. */
+  private readonly cellFusions: (string | null)[] = [];
   /** Les formes masquées rencontrées, qui n'ont pas été lues. */
   hidden = 0;
 
@@ -4335,6 +4337,7 @@ class SlideReader implements XmlHandler {
         const collector = new Collector();
         this.cells.push(collector);
         this.sinks.push(collector);
+        this.cellFusions.push(pptxCellFusion(attributes));
         return;
       }
       case "a:p": {
@@ -4431,7 +4434,8 @@ class SlideReader implements XmlHandler {
       case "a:tc": {
         const cell = this.cells.pop();
         this.sinks.pop();
-        if (cell) this.tables.at(-1)?.addCell(cell.inline("<br>"));
+        const fusion = this.cellFusions.pop() ?? null;
+        if (cell) this.tables.at(-1)?.addCell(fusion ?? cell.inline("<br>"));
         return;
       }
       case "a:tr":
@@ -4448,6 +4452,19 @@ class SlideReader implements XmlHandler {
         return;
     }
   }
+}
+
+/**
+ * Escouade (#1485) : la marque d'une cellule d'un tableau PowerPoint couverte par une fusion.
+ * PowerPoint écrit chaque cellule couverte comme une `a:tc` à part : `hMerge="1"` à droite de la
+ * première cellule de sa fusion (`gridSpan`), `vMerge="1"` en dessous (`rowSpan`). Une cellule
+ * couverte des deux façons est sous la fusion, comme dans Word et dans OpenDocument (#1475). Son
+ * texte, que PowerPoint ne montre pas, n'est pas lu ; la valeur n'est pas répétée.
+ */
+function pptxCellFusion(attributes: Attributes): string | null {
+  if (ooxmlTrue(attributes.vMerge)) return FUSION_DESSUS;
+  if (ooxmlTrue(attributes.hMerge)) return FUSION_GAUCHE;
+  return null;
 }
 
 /**

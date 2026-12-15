@@ -915,8 +915,9 @@ Commentaires sur la diapositive 2 :
 ```
 
 - le titre de chaque diapositive (`###`), le texte de ses zones, ses listes à puces et numérotées et
-  ses tableaux. Dans un tableau d'Impress, une cellule couverte par une fusion le dit, comme dans un
-  document (#1475) ; dans un tableau de PowerPoint, elle arrive encore vide (#1485) ;
+  ses tableaux. Dans un tableau, une cellule couverte par une fusion le dit, comme dans un document :
+  dans Impress depuis #1475, dans PowerPoint depuis #1485. Le texte qu'une cellule couverte garde, et
+  que PowerPoint ne montre pas, n'est pas lu ;
 - **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
   diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
   « réponse » pour la réponse à un commentaire) ;

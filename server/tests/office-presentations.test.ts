@@ -19,6 +19,7 @@ import {
   ODP_MIME,
   PPTX_MIME,
 } from "@openbot/shared/attachments";
+import { FUSION_DESSUS, FUSION_GAUCHE } from "../src/documents/office-markdown";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
@@ -108,6 +109,66 @@ describe("une présentation PowerPoint", () => {
         ].join("\n\n"),
       },
     });
+  });
+
+  test("une cellule couverte par une fusion d'un tableau PowerPoint dit sa fusion, sans répéter la valeur ni lire son texte caché (#1485)", async () => {
+    // Comme PowerPoint l'écrit : la première cellule porte `gridSpan` ou `rowSpan`, et chaque cellule
+    // couverte est une `a:tc` à part, `hMerge="1"` à sa droite, `vMerge="1"` en dessous, les deux
+    // pour un bloc. Une cellule couverte peut garder un texte que PowerPoint ne montre pas.
+    const tc = (attributes: string, text: string) =>
+      `<a:tc${attributes}><a:txBody><a:bodyPr/>${ap(text)}</a:txBody></a:tc>`;
+    const deck = pptx([
+      {
+        shapes: [
+          psp(ap("Financements"), { placeholder: "title" }),
+          ptable([
+            [
+              "Poste",
+              tc(' gridSpan="2"', "Financement"),
+              tc(' hMerge="1"', "SECRET-DROITE"),
+            ],
+            [
+              "Développement",
+              "120 000,00 €",
+              tc(' rowSpan="2"', "Union européenne"),
+            ],
+            [
+              "Accompagnement",
+              "35 500,50 €",
+              tc(' vMerge="1"', "SECRET-DESSOUS"),
+            ],
+            [
+              tc(' gridSpan="2" rowSpan="2"', "Bloc"),
+              tc(' hMerge="true"', ""),
+              "x",
+            ],
+            [
+              tc(' vMerge="1"', ""),
+              tc(' vMerge="1" hMerge="1"', "SECRET-BLOC"),
+              "y",
+            ],
+            [tc(' hMerge="0" vMerge="false"', "Lue"), "z", ""],
+          ]),
+        ].join(""),
+      },
+    ]);
+    const text = await textOf(deck);
+    expect(text).not.toContain("SECRET");
+    expect(text).toBe(
+      [
+        "## Diapositive 1 sur 1",
+        "### Financements",
+        [
+          `| Poste | Financement | ${FUSION_GAUCHE} |`,
+          "| --- | --- | --- |",
+          "| Développement | 120 000,00 € | Union européenne |",
+          `| Accompagnement | 35 500,50 € | ${FUSION_DESSUS} |`,
+          `| Bloc | ${FUSION_GAUCHE} | x |`,
+          `| ${FUSION_DESSUS} | ${FUSION_DESSUS} | y |`,
+          "| Lue | z |  |",
+        ].join("\n"),
+      ].join("\n\n"),
+    );
   });
 
   test("une diapositive masquée est lue et dite masquée ; une forme masquée, un pied de page, une date ou un numéro ne sont pas lus", async () => {
