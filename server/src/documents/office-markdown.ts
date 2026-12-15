@@ -20,11 +20,14 @@
  * retirent : la marque `[modification n]` en tient la place.
  *
  * CE QUI N'EST JAMAIS LU : les images, les objets incorporés ou liés (OLE), les macros
- * (`vbaProject.bin`, `Basic/`), les modèles, les en-têtes et pieds de page, les tables des matières
- * et index (qui répètent le texte), et toute relation vers l'extérieur (`TargetMode="External"`,
- * `xlink:href`) : seules les parties nommées ici sont décompressées, et aucune adresse n'est suivie.
- * Le texte masqué n'est pas lu, et la fin du texte dit combien de passages l'étaient : ce qu'une
- * personne ne voit pas à l'écran n'arrive pas au modèle. Masqué sur le passage lui-même
+ * (`vbaProject.bin`, `Basic/`), les modèles, les tables des matières et index (qui répètent le
+ * texte), et toute relation vers l'extérieur (`TargetMode="External"`, `xlink:href`) : seules les
+ * parties nommées ici sont décompressées, et aucune adresse n'est suivie. Les en-têtes et pieds de
+ * page ne sont pas lus pour le modèle : seul le texte de recherche d'un document Word, demandé par
+ * l'inventaire d'un lot et qui ne va jamais au modèle, les lit ({@link WordSearchText}, #1434).
+ * Le texte masqué n'est pas lu pour le modèle (le texte de recherche, lui, le lit), et la fin du
+ * texte dit combien de passages l'étaient : ce qu'une personne ne voit pas à l'écran n'arrive pas
+ * au modèle. Masqué sur le passage lui-même
  * (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style :
  * côté Word, le style de caractère, de paragraphe ou de tableau, leurs styles de base, les styles
  * par défaut et `w:docDefaults` ; côté OpenDocument, `text:display="none"` dans le style d'un
@@ -102,6 +105,11 @@ export type OfficeReading =
        * un `.docx`, absente pour les autres formats (`restriction-modification.ts`).
        */
       restriction?: WordEditRestriction;
+      /**
+       * Escouade (#1434) : le texte de recherche d'un document Word ({@link WordSearchText}),
+       * seulement quand il est demandé. Il ne s'ajoute jamais au texte rendu au modèle.
+       */
+      searchText?: WordSearchText;
     }
   | { ok: false; reason: OfficeChildRefusal };
 
@@ -1334,6 +1342,193 @@ function readWord(
   fill("endnotes", "w:endnote", annexes.endnotes);
   annexes.write(writer);
   return writer.full ? 100 : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Word : le texte de recherche (#1434).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Escouade (#1434) : le texte d'un document Word où chercher une mention avant un traitement par
+ * lot (`inventaire-lot.ts`). Il est lu à part, et seulement sur demande : le texte rendu au modèle
+ * ne change pas, et celui-ci n'y va jamais. Il réunit, partie par partie pour dire où une mention a
+ * été trouvée, le corps, TOUS les en-têtes et pieds de page (par défaut, de première page, des pages
+ * paires, de chaque section), les commentaires et les notes, texte masqué compris, sans aucune
+ * marque de commentaire, de note ou de modification : une mention coupée par l'une d'elles, ou
+ * ajoutée en plusieurs morceaux, s'y lit d'un tenant. Le contenu de repli (`mc:Fallback`), qui
+ * répète celui d'une zone de texte, n'est pas lu deux fois.
+ *  - `accepted` : les modifications suivies acceptées (ajouts lus, retraits ôtés) ;
+ *  - `original` : les mêmes refusées (ajouts ôtés, retraits lus) ;
+ *  - `complete` : faux si une vue dépasse la limite de caractères (toutes parties confondues), si
+ *    une partie annoncée par une relation manque, ou si une partie ne se lit pas (la borne de
+ *    décompression atteinte, par exemple). Une absence ne se prouve alors pas. La lecture du
+ *    document, elle, reste valable : son texte et sa restriction ne dépendent pas de celle-ci.
+ */
+export const WORD_SEARCH_PARTS = [
+  "body",
+  "header",
+  "footer",
+  "comments",
+  "notes",
+] as const;
+export type WordSearchPart = (typeof WORD_SEARCH_PARTS)[number];
+export type WordSearchViews = { accepted: string; original: string };
+export type WordSearchText = {
+  complete: boolean;
+  parts: Record<WordSearchPart, WordSearchViews>;
+};
+
+/** La partie de recherche de chaque type de relation du corps que le texte de recherche lit. */
+const SEARCH_PART_OF: ReadonlyMap<string, WordSearchPart> = new Map([
+  ["header", "header"],
+  ["footer", "footer"],
+  ["comments", "comments"],
+  ["footnotes", "notes"],
+  ["endnotes", "notes"],
+]);
+
+/** Où va un morceau de texte : dans les deux vues, ou dans l'une seulement. */
+type SearchView = "both" | "accepted" | "original";
+
+/** Le texte brut des parties Word, en deux vues, sans mise en forme ni marque. */
+class WordSearchReader implements XmlHandler {
+  readonly parts = Object.fromEntries(
+    WORD_SEARCH_PARTS.map((part) => [part, { accepted: "", original: "" }]),
+  ) as Record<WordSearchPart, WordSearchViews>;
+  part: WordSearchPart = "body";
+  full = false;
+  private acceptedLength = 0;
+  private originalLength = 0;
+  private inText: "text" | "deleted" | null = null;
+  private added = 0;
+  private removed = 0;
+  private fallback = 0;
+
+  constructor(private readonly maxCharacters: number) {}
+
+  /** Ajoute à la partie en cours ; au-delà de la limite, la vue est coupée et la lecture s'arrête. */
+  add(text: string, view: SearchView): void {
+    if (this.full || this.fallback > 0) return;
+    const views = this.parts[this.part];
+    if (view !== "original") {
+      const room = this.maxCharacters - this.acceptedLength;
+      views.accepted += text.slice(0, room);
+      this.acceptedLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
+    }
+    if (view !== "accepted") {
+      const room = this.maxCharacters - this.originalLength;
+      views.original += text.slice(0, room);
+      this.originalLength += Math.min(text.length, room);
+      if (text.length > room) this.full = true;
+    }
+  }
+
+  /** Un ajout suivi n'est lu que dans la vue acceptée, un retrait que dans la vue d'origine. */
+  private view(): SearchView {
+    if (this.removed > 0) return "original";
+    return this.added > 0 ? "accepted" : "both";
+  }
+
+  open(name: string): void {
+    switch (name) {
+      case "w:t":
+        this.inText = "text";
+        return;
+      case "w:delText":
+        this.inText = "deleted";
+        return;
+      case "w:ins":
+      case "w:moveTo":
+        this.added++;
+        return;
+      case "w:del":
+      case "w:moveFrom":
+        this.removed++;
+        return;
+      case "mc:Fallback":
+        this.fallback++;
+        return;
+      case "w:tab":
+      case "w:ptab":
+        this.add(" ", this.view());
+        return;
+      case "w:br":
+      case "w:cr":
+        this.add("\n", this.view());
+        return;
+      case "w:noBreakHyphen":
+        this.add("-", this.view());
+        return;
+      default:
+        return;
+    }
+  }
+
+  close(name: string): void {
+    switch (name) {
+      case "w:t":
+      case "w:delText":
+        this.inText = null;
+        return;
+      case "w:ins":
+      case "w:moveTo":
+        this.added = Math.max(0, this.added - 1);
+        return;
+      case "w:del":
+      case "w:moveFrom":
+        this.removed = Math.max(0, this.removed - 1);
+        return;
+      case "mc:Fallback":
+        this.fallback = Math.max(0, this.fallback - 1);
+        return;
+      case "w:p":
+        this.add("\n", "both");
+        return;
+      default:
+        return;
+    }
+  }
+
+  text(text: string): void {
+    if (this.inText === null) return;
+    this.add(text, this.inText === "deleted" ? "original" : this.view());
+  }
+}
+
+/**
+ * Le texte de recherche du document Word dont `mainName` est le corps : le corps, puis chaque partie
+ * qu'annonce une relation du corps (toutes, pas la première de chaque type), dans leur ordre.
+ */
+function readWordSearchText(
+  zip: ZipArchive,
+  mainName: string,
+  maxCharacters: number,
+): WordSearchText {
+  const reader = new WordSearchReader(maxCharacters);
+  let complete = true;
+  const read = (part: WordSearchPart, name: string | null) => {
+    const bytes = name === null ? null : readXml(zip, name);
+    if (bytes === null) {
+      complete = false;
+      return;
+    }
+    reader.part = part;
+    parseXml(bytes, reader);
+    reader.add("\n", "both");
+  };
+  try {
+    read("body", mainName);
+    for (const relation of readRelations(zip, mainName)) {
+      const part = SEARCH_PART_OF.get(relation.type);
+      if (part !== undefined) read(part, entryName(zip, relation.target));
+    }
+  } catch {
+    // Une partie au-delà de la borne de décompression, ou illisible : le texte de recherche est
+    // incomplet, et la lecture du document reste valable, comme pour la restriction.
+    complete = false;
+  }
+  return { complete: complete && !reader.full, parts: reader.parts };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4558,12 +4753,15 @@ export function sheetStartOf(index: number, cell: string): SheetStart | null {
 
 /**
  * Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. `start` (#658) ne
- * vaut que pour un classeur : un document se lit toujours depuis son début.
+ * vaut que pour un classeur : un document se lit toujours depuis son début. `search` (#1434)
+ * demande en plus le texte de recherche d'un document Word ({@link WordSearchText}) ; il est sans
+ * effet sur les autres formats et sur le texte rendu.
  */
 export function readOfficeDocument(
   bytes: Uint8Array,
   limits: OfficeLimits,
   start: SheetStart | null = null,
+  search = false,
 ): OfficeReading {
   if (hasCompoundFileSignature(bytes)) return { ok: false, reason: "legacy" };
   if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
@@ -4576,6 +4774,7 @@ export function readOfficeDocument(
     let next: SheetStop | null = null;
     let count: number | null = null;
     let restriction: WordEditRestriction | null = null;
+    let searchText: WordSearchText | null = null;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
@@ -4602,6 +4801,8 @@ export function readOfficeDocument(
       if (format === "docx") {
         cut = readWord(zip, main.name, writer);
         restriction = readWordRestriction(zip, main.name);
+        if (search)
+          searchText = readWordSearchText(zip, main.name, limits.maxCharacters);
       } else if (format === "pptx") cut = readPptx(zip, main.name, writer);
       else
         ({ cut, stop, next, count } = readXlsx(zip, main.name, writer, start));
@@ -4622,6 +4823,7 @@ export function readOfficeDocument(
                 : { readPercent: Math.max(0, cut) },
       ...(start !== null && count !== null ? { sheets: count } : {}),
       ...(restriction !== null ? { restriction } : {}),
+      ...(searchText !== null ? { searchText } : {}),
     };
   } catch (error) {
     if (error instanceof ZipRefusal) {

@@ -79,6 +79,14 @@ function readStart(): Start | null {
   return { index: start.index, cell: start.cell };
 }
 
+/** Escouade (#1434) : le texte de recherche d'un document Word est-il demandé ? */
+function readSearch(): boolean {
+  const { search } = JSON.parse(process.argv[2] ?? "{}") as {
+    search?: unknown;
+  };
+  return search === true;
+}
+
 closeTheNetwork();
 silenceTheConsole();
 await volunteerForTheOomKiller();
@@ -93,7 +101,7 @@ try {
     asked === null ? null : reader.sheetStartOf(asked.index, asked.cell);
   if (asked !== null && start === null)
     throw new Error("Départ de lecture illisible.");
-  result = reader.readOfficeDocument(bytes, limits, start);
+  result = reader.readOfficeDocument(bytes, limits, start, readSearch());
 } catch {
   result = { ok: false, reason: "malformed" };
 }

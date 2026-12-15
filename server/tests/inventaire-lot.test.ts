@@ -304,6 +304,17 @@ describe("la table et la mention", () => {
             format: "docx",
             truncated: { readPercent: 50 },
             restriction: { state: "none" },
+            // Un texte de recherche complet et sans la mention : seule la coupe du texte lu décide.
+            searchText: {
+              complete: true,
+              parts: {
+                body: { accepted: "Fiche 01", original: "Fiche 01" },
+                header: { accepted: "", original: "" },
+                footer: { accepted: "", original: "" },
+                comments: { accepted: "", original: "" },
+                notes: { accepted: "", original: "" },
+              },
+            },
           },
         }),
       },

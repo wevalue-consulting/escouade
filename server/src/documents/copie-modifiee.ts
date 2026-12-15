@@ -307,10 +307,18 @@ export type VerificationCopieModifiee = {
  * de préparer chaque copie modifiée, avec une source lue juste avant, jamais une fois pour un lot
  * entier : une décision ne se garde pas d'un passage à l'autre, et les droits non plus. Les octets ne
  * sont pas modifiés. Une source qui ne vient pas de son connecteur suspend la copie, sans lecture.
+ * `texteDeRecherche` (#1434) demande au lecteur, dans la même lecture des mêmes octets, le texte de
+ * recherche d'un document Word (`OfficeText.searchText`) : l'inventaire d'un lot y cherche la
+ * mention. Il ne change pas la décision, sauf quand sa relecture fait dépasser le délai ou la mémoire
+ * de la lecture : celle-ci est alors refusée, et la copie suspendue, du côté sûr.
  */
 export async function verifierAvantCopieModifiee(
   source: SourceLue,
-  options: { extract?: OfficeExtractor; reader?: string } = {},
+  options: {
+    extract?: OfficeExtractor;
+    reader?: string;
+    texteDeRecherche?: boolean;
+  } = {},
 ): Promise<VerificationCopieModifiee> {
   const lu = SOURCES_LUES.get(source);
   if (lu === undefined)
@@ -323,7 +331,10 @@ export async function verifierAvantCopieModifiee(
   const lecture: OfficeExtraction = lu.contenu.ok
     ? await (options.extract ?? extractOfficeText)(
         new Uint8Array(lu.contenu.octets),
-        options.reader === undefined ? {} : { reader: options.reader },
+        {
+          ...(options.reader === undefined ? {} : { reader: options.reader }),
+          ...(options.texteDeRecherche === true ? { searchText: true } : {}),
+        },
       )
     : { ok: false, reason: lu.contenu.refus };
   const decision = decisionCopieModifiee(lecture, lu.droits);
