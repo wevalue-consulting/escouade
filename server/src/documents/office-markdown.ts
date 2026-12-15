@@ -1359,6 +1359,10 @@ function readWord(
  * répète celui d'une zone de texte, n'est pas lu deux fois.
  *  - `accepted` : les modifications suivies acceptées (ajouts lus, retraits ôtés) ;
  *  - `original` : les mêmes refusées (ajouts ôtés, retraits lus) ;
+ *  - `images` (#1444) : pour chaque partie, si elle porte une image ou un objet dont le texte ne se
+ *    lit pas (`WORD_UNREAD_OBJECTS`), où qu'il soit, modification suivie ou contenu de repli
+ *    compris. Seule sa présence est notée : rien de plus n'est décompressé, ni l'image ni ce
+ *    qu'elle contient, et aucun texte n'en est tiré (pas de reconnaissance de caractères) ;
  *  - `complete` : faux si une vue dépasse la limite de caractères (toutes parties confondues), si
  *    une partie annoncée par une relation manque, ou si une partie ne se lit pas (la borne de
  *    décompression atteinte, par exemple). Une absence ne se prouve alors pas. La lecture du
@@ -1376,7 +1380,21 @@ export type WordSearchViews = { accepted: string; original: string };
 export type WordSearchText = {
   complete: boolean;
   parts: Record<WordSearchPart, WordSearchViews>;
+  images: Record<WordSearchPart, boolean>;
 };
+
+/**
+ * Escouade (#1444) : les éléments dont le texte de recherche ne lit rien, alors qu'ils peuvent porter
+ * une mention : une image ou une forme DrawingML (un logo, un graphique, un SmartArt, une zone de
+ * dessin, une zone de texte aussi, dont le texte, lui, est lu), une forme VML (un filigrane, dont le
+ * texte est un attribut), un objet incorporé (OLE), un contenu importé d'un autre fichier.
+ */
+const WORD_UNREAD_OBJECTS: ReadonlySet<string> = new Set([
+  "w:drawing",
+  "w:pict",
+  "w:object",
+  "w:altChunk",
+]);
 
 /** La partie de recherche de chaque type de relation du corps que le texte de recherche lit. */
 const SEARCH_PART_OF: ReadonlyMap<string, WordSearchPart> = new Map([
@@ -1395,6 +1413,9 @@ class WordSearchReader implements XmlHandler {
   readonly parts = Object.fromEntries(
     WORD_SEARCH_PARTS.map((part) => [part, { accepted: "", original: "" }]),
   ) as Record<WordSearchPart, WordSearchViews>;
+  readonly images = Object.fromEntries(
+    WORD_SEARCH_PARTS.map((part) => [part, false]),
+  ) as Record<WordSearchPart, boolean>;
   part: WordSearchPart = "body";
   full = false;
   private acceptedLength = 0;
@@ -1431,6 +1452,8 @@ class WordSearchReader implements XmlHandler {
   }
 
   open(name: string): void {
+    // Une image ou un objet est noté où qu'il soit, même au-delà de la limite de caractères.
+    if (WORD_UNREAD_OBJECTS.has(name)) this.images[this.part] = true;
     switch (name) {
       case "w:t":
         this.inText = "text";
@@ -1528,7 +1551,11 @@ function readWordSearchText(
     // incomplet, et la lecture du document reste valable, comme pour la restriction.
     complete = false;
   }
-  return { complete: complete && !reader.full, parts: reader.parts };
+  return {
+    complete: complete && !reader.full,
+    parts: reader.parts,
+    images: reader.images,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

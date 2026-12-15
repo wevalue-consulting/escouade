@@ -17,15 +17,32 @@ function searchParts(given: Partial<Record<string, Views>>) {
     notes: given.notes ?? empty,
   };
 }
+/** Les images du texte de recherche (#1444) : aucune, sauf dans les parties données. */
+function searchImages(given: readonly string[] = []) {
+  return {
+    body: given.includes("body"),
+    header: given.includes("header"),
+    footer: given.includes("footer"),
+    comments: given.includes("comments"),
+    notes: given.includes("notes"),
+  };
+}
 /** Une lecture de document Word, avec un texte de recherche complet fait de ces parties. */
-function docxWithSearch(given: Partial<Record<string, Views>>) {
+function docxWithSearch(
+  given: Partial<Record<string, Views>>,
+  images: readonly string[] = [],
+) {
   return {
     ok: true,
     format: "docx",
     text: "x",
     truncated: false,
     restriction: { state: "none" },
-    searchText: { complete: true, parts: searchParts(given) },
+    searchText: {
+      complete: true,
+      parts: searchParts(given),
+      images: searchImages(images),
+    },
   };
 }
 const answers: Record<string, unknown> = {
@@ -168,16 +185,45 @@ const answers: Record<string, unknown> = {
   }),
   searchTextType: {
     ...docxWithSearch({}),
-    searchText: { complete: "oui", parts: searchParts({}) },
+    searchText: {
+      complete: "oui",
+      parts: searchParts({}),
+      images: searchImages(),
+    },
   },
   searchTextPartMissing: {
     ...docxWithSearch({}),
     searchText: {
       complete: true,
       parts: { body: { accepted: "a", original: "a" } },
+      images: searchImages(),
     },
   },
-  searchTextGood: docxWithSearch({ body: { accepted: "a", original: "o" } }),
+  // Escouade (#1444) : les images du texte de recherche, absentes, mal typées, ou sans l'une des
+  // parties.
+  searchTextImagesMissing: {
+    ...docxWithSearch({}),
+    searchText: { complete: true, parts: searchParts({}) },
+  },
+  searchTextImagesType: {
+    ...docxWithSearch({}),
+    searchText: {
+      complete: true,
+      parts: searchParts({}),
+      images: { ...searchImages(), header: "oui" },
+    },
+  },
+  searchTextImagesPartMissing: {
+    ...docxWithSearch({}),
+    searchText: {
+      complete: true,
+      parts: searchParts({}),
+      images: { body: false, header: true },
+    },
+  },
+  searchTextGood: docxWithSearch({ body: { accepted: "a", original: "o" } }, [
+    "footer",
+  ]),
 };
 await Bun.write(Bun.stdout, JSON.stringify(answers[lie] ?? {}));
 

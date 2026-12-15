@@ -35,6 +35,14 @@
  * du côté sûr (une mention qu'une révision retire compte comme présente). Un texte de recherche
  * absent, incomplet (trop long, une partie annoncée qui manque) ne prouve pas l'absence.
  *
+ * UNE IMAGE EN EN-TÊTE OU EN PIED DE PAGE (#1444) : le texte d'une image ou d'un objet ne se lit pas
+ * (pas de reconnaissance de caractères), et l'emblème d'un financeur y est souvent collé avec sa
+ * mention. Un document qui en porte un dans un en-tête ou un pied de page, et dont la mention n'est
+ * pas trouvée en texte, reste « à traiter » (arbitrage du 15/12 sur #1444 : beaucoup de documents
+ * administratifs ont un logo en en-tête, et les écarter pourrait vider le lot), avec un
+ * avertissement que le récapitulatif répète à part : la personne tranche à la relecture du
+ * périmètre, avant toute copie. Une image dans le corps, un commentaire ou une note n'en donne pas.
+ *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
  * des sources lues juste avant : il ne garde rien d'une fois sur l'autre.
@@ -76,8 +84,34 @@ export const MOTIFS_ECART = [
 ] as const;
 export type MotifEcart = (typeof MOTIFS_ECART)[number];
 
+/**
+ * Escouade (#1444) : les parties où une image peut porter la mention sans qu'elle se lise, et le lieu
+ * que le bilan leur donne.
+ */
+const PARTIES_IMAGE = { header: "en-tete", footer: "pied-de-page" } as const;
+export type LieuImage = (typeof PARTIES_IMAGE)[keyof typeof PARTIES_IMAGE];
+
+export const MOTIFS_AVERTISSEMENT = ["image-en-tete-ou-pied"] as const;
+export type MotifAvertissement = (typeof MOTIFS_AVERTISSEMENT)[number];
+
+/** Ce qu'un document à traiter demande de vérifier avant de valider le périmètre (#1444). */
+export type Avertissement = {
+  motif: MotifAvertissement;
+  /** Où sont les images ou objets : dans un en-tête, un pied de page, ou les deux. */
+  lieux: LieuImage[];
+  /** La phrase du bilan, en français. */
+  texte: string;
+};
+
 export type DecisionInventaire =
-  | { nom: string; fichier: string; statut: "a-traiter"; numero: string }
+  | {
+      nom: string;
+      fichier: string;
+      statut: "a-traiter";
+      numero: string;
+      /** Présent seulement quand quelque chose est à vérifier avant de valider (#1444). */
+      avertissement?: Avertissement;
+    }
   | {
       nom: string;
       fichier: string;
@@ -134,6 +168,8 @@ export type Inventaire = {
     total: number;
     aTraiter: number;
     ecartes: number;
+    /** Parmi les documents à traiter, ceux qui portent un avertissement (#1444). */
+    aVerifier: number;
     parMotif: Record<MotifEcart, number>;
   };
 };
@@ -184,6 +220,21 @@ function texteEcart(
     case "numero-ambigu":
       return "Écarté : la table ne permet pas de savoir quel numéro de dossier va à ce document (deux numéros pour ce nom, ou deux documents de ce nom).";
   }
+}
+
+/** L'avertissement d'une image ou d'un objet dans un en-tête ou un pied de page (#1444). */
+function avertissementImage(lieux: LieuImage[]): Avertissement {
+  const ou =
+    lieux.length > 1
+      ? "dans un en-tête et dans un pied de page"
+      : lieux[0] === "en-tete"
+        ? "dans un en-tête"
+        : "dans un pied de page";
+  return {
+    motif: "image-en-tete-ou-pied",
+    lieux,
+    texte: `Une image ou un objet, ${ou} de ce document, peut porter la mention, et son texte n'est pas lu.`,
+  };
 }
 
 /** Un fichier qui n'est pas un document Word lisible : la copie modifiée n'est pas prise en charge. */
@@ -385,7 +436,23 @@ export async function inventaireAvantTraitement(
     }
     // Le contenu est retenu : un autre exemplaire, plus loin, sera un doublon.
     if (empreinte !== null) retenus.set(empreinte, nom);
-    decisions.push({ nom, fichier, statut: "a-traiter", numero });
+
+    // 5. Une image ou un objet dans un en-tête ou un pied de page peut porter la mention sans qu'elle
+    // se lise (#1444) : le document reste à traiter, avec un avertissement.
+    const lieux = (Object.keys(PARTIES_IMAGE) as (keyof typeof PARTIES_IMAGE)[])
+      .filter((partie) => recherche.images[partie])
+      .map((partie) => PARTIES_IMAGE[partie]);
+    decisions.push(
+      lieux.length > 0
+        ? {
+            nom,
+            fichier,
+            statut: "a-traiter",
+            numero,
+            avertissement: avertissementImage(lieux),
+          }
+        : { nom, fichier, statut: "a-traiter", numero },
+    );
   }
 
   const parMotif = Object.fromEntries(
@@ -394,28 +461,45 @@ export async function inventaireAvantTraitement(
   for (const decision of decisions)
     if (decision.statut === "ecarte") parMotif[decision.motif] += 1;
   const aTraiter = decisions.filter((d) => d.statut === "a-traiter").length;
+  const aVerifier = decisions.filter(
+    (d) => d.statut === "a-traiter" && d.avertissement !== undefined,
+  ).length;
   return {
     decisions,
     recapitulatif: {
       total: decisions.length,
       aTraiter,
       ecartes: decisions.length - aTraiter,
+      aVerifier,
       parMotif,
     },
   };
 }
 
-/** Le récapitulatif en français, une ligne par document, puis les comptes. */
+/**
+ * Le récapitulatif en français : une ligne par document, puis, à part, ce qui est à vérifier avant de
+ * valider (#1444), puis les comptes.
+ */
 export function recapitulatifTexte(inventaire: Inventaire): string {
   const lignes = inventaire.decisions.map((decision) =>
     decision.statut === "a-traiter"
-      ? `- ${nomAffiche(decision.nom)} : à traiter, dossier ${nomAffiche(decision.numero)}.`
+      ? `- ${nomAffiche(decision.nom)} : à traiter, dossier ${nomAffiche(decision.numero)}${decision.avertissement === undefined ? "" : ", à vérifier (voir plus bas)"}.`
       : `- ${nomAffiche(decision.nom)} : ${decision.texte}`,
   );
+  const aVerifier = inventaire.decisions.flatMap((decision) =>
+    decision.statut === "a-traiter" && decision.avertissement !== undefined
+      ? [`- ${nomAffiche(decision.nom)} : ${decision.avertissement.texte}`]
+      : [],
+  );
   const { total, aTraiter, ecartes } = inventaire.recapitulatif;
+  const dont =
+    aVerifier.length > 0 ? ` (dont ${aVerifier.length} à vérifier)` : "";
   return [
     ...lignes,
+    ...(aVerifier.length > 0
+      ? ["", "À vérifier avant de valider :", ...aVerifier]
+      : []),
     "",
-    `${total} document${total > 1 ? "s" : ""} : ${aTraiter} à traiter, ${ecartes} écarté${ecartes > 1 ? "s" : ""}. Aucun document n'a été modifié.`,
+    `${total} document${total > 1 ? "s" : ""} : ${aTraiter} à traiter${dont}, ${ecartes} écarté${ecartes > 1 ? "s" : ""}. Aucun document n'a été modifié.`,
   ].join("\n");
 }

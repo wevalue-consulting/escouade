@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Escouade (#1401) : l'inventaire avant traitement d'un lot (`server/src/documents/inventaire-lot.ts`).
- * Le jeu de vingt fiches fictives et ses cinq pièges (`fixtures/lot-fictif.ts`) passe par le faux
+ * Le jeu de vingt fiches fictives, ses cinq pièges et sa fiche à vérifier (`fixtures/lot-fictif.ts`,
+ * #1444) passe par le faux
  * Fichiers et le vrai connecteur (`support/lot-fictif-fichiers.ts`) ; les cas d'ordre et de table,
  * par des sources fabriquées comme le ferait un connecteur.
  */
@@ -20,6 +21,7 @@ import {
 } from "../src/documents/inventaire-lot";
 import type { OfficeExtraction } from "../src/documents/office-text";
 import {
+  FICHE_IMAGE_EN_TETE,
   ficheDuLot,
   lotFictif,
   MENTION_FICTIVE,
@@ -65,7 +67,7 @@ describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
     expect(new Set(noms).size).toBe(NOMBRE_DE_FICHES);
   });
 
-  test("chacun des cinq pièges a son motif, les quinze autres sont à traiter avec leur numéro", () => {
+  test("chacun des cinq pièges a son motif, les quinze autres sont à traiter avec leur numéro, dont une à vérifier", () => {
     const decisions = essai.inventaire.decisions;
     const de = (n: number) => decisions[n - 1];
     expect(motifDe(de(PIEGES.mentionDejaPresente))).toBe(
@@ -91,11 +93,23 @@ describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
           fichier: expect.any(String),
           statut: "a-traiter",
           numero: numeroDeDossier(n),
+          // La fiche à l'emblème en en-tête reste à traiter, avec son avertissement (#1444).
+          ...(n === FICHE_IMAGE_EN_TETE
+            ? {
+                avertissement: {
+                  motif: "image-en-tete-ou-pied",
+                  lieux: ["en-tete"],
+                  texte:
+                    "Une image ou un objet, dans un en-tête de ce document, peut porter la mention, et son texte n'est pas lu.",
+                },
+              }
+            : {}),
         });
     expect(essai.inventaire.recapitulatif).toEqual({
       total: 20,
       aTraiter: 15,
       ecartes: 5,
+      aVerifier: 1,
       parMotif: {
         doublon: 1,
         "format-non-pris-en-charge": 1,
@@ -133,8 +147,22 @@ describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
       recapitulatifTexte(essai.inventaire),
     );
     expect(recapitulatifTexte(essai.inventaire)).toEndWith(
-      "20 documents : 15 à traiter, 5 écartés. Aucun document n'a été modifié.",
+      "20 documents : 15 à traiter (dont 1 à vérifier), 5 écartés. Aucun document n'a été modifié.",
     );
+  });
+
+  test("la fiche à l'emblème en en-tête : sa ligne renvoie à l'avertissement, que le récapitulatif répète à part (#1444)", () => {
+    const lignes = recapitulatifTexte(essai.inventaire).split("\n");
+    expect(lignes[FICHE_IMAGE_EN_TETE - 1]).toBe(
+      "- fiche-07.docx : à traiter, dossier DOS-2026-0007, à vérifier (voir plus bas).",
+    );
+    expect(lignes.slice(NOMBRE_DE_FICHES)).toEqual([
+      "",
+      "À vérifier avant de valider :",
+      "- fiche-07.docx : Une image ou un objet, dans un en-tête de ce document, peut porter la mention, et son texte n'est pas lu.",
+      "",
+      "20 documents : 15 à traiter (dont 1 à vérifier), 5 écartés. Aucun document n'a été modifié.",
+    ]);
   });
 
   test("le jeu lui-même est reproductible, octet pour octet", () => {
@@ -314,6 +342,13 @@ describe("la table et la mention", () => {
                 comments: { accepted: "", original: "" },
                 notes: { accepted: "", original: "" },
               },
+              images: {
+                body: false,
+                header: false,
+                footer: false,
+                comments: false,
+                notes: false,
+              },
             },
           },
         }),
@@ -377,6 +412,7 @@ describe("la table et la mention", () => {
     });
     expect(Object.keys(recapitulatif.parMotif)).toEqual([...MOTIFS_ECART]);
     expect(recapitulatif.total).toBe(0);
+    expect(recapitulatif.aVerifier).toBe(0);
   });
 
   test("le récapitulatif en texte : une ligne par document, puis les comptes", async () => {

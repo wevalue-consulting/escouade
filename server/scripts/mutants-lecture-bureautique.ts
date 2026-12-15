@@ -50,7 +50,11 @@
  *    seulement le premier ; un ajout suivi va à la vue acceptée, un retrait à la vue d'origine ; une
  *    partie annoncée qui manque, ou une vue trop longue, le rendent incomplet ; le serveur ne le
  *    reprend que demandé et bien formé ; l'inventaire y cherche la mention, et un texte incomplet ne
- *    prouve pas son absence.
+ *    prouve pas son absence ;
+ *  - une image ou un objet dont le texte ne se lit pas (#1444) : chacun des quatre éléments est noté,
+ *    dans sa partie ; le serveur revérifie les booléens ; une image en en-tête ou en pied de page
+ *    laisse le document à traiter, avec un avertissement que le récapitulatif compte et répète à
+ *    part ; une image dans le corps n'en donne pas.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -1475,6 +1479,102 @@ const MUTANTS: Mutant[] = [
     from: '  ["footnotes", "notes"],\n',
     to: "",
     suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un logo en image (w:drawing) n'est pas noté",
+    group: "image en en-tête",
+    file: OFFICE_MARKDOWN,
+    from: '  "w:drawing",\n  "w:pict",\n',
+    to: '  "w:pict",\n',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une forme VML (w:pict), un filigrane, n'est pas notée",
+    group: "image en en-tête",
+    file: OFFICE_MARKDOWN,
+    from: '  "w:drawing",\n  "w:pict",\n',
+    to: '  "w:drawing",\n',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un objet incorporé (w:object) n'est pas noté",
+    group: "image en en-tête",
+    file: OFFICE_MARKDOWN,
+    from: '  "w:pict",\n  "w:object",\n  "w:altChunk",\n',
+    to: '  "w:pict",\n  "w:altChunk",\n',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "un contenu importé (w:altChunk) n'est pas noté",
+    group: "image en en-tête",
+    file: OFFICE_MARKDOWN,
+    from: '  "w:object",\n  "w:altChunk",\n',
+    to: '  "w:object",\n',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une image est notée dans le corps, quelle que soit sa partie",
+    group: "image en en-tête",
+    file: OFFICE_MARKDOWN,
+    from: "    if (WORD_UNREAD_OBJECTS.has(name)) this.images[this.part] = true;",
+    to: "    if (WORD_UNREAD_OBJECTS.has(name)) this.images.body = true;",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "le serveur reprend des images qui ne sont pas des booléens",
+    group: "image en en-tête",
+    file: OFFICE_TEXT,
+    from: '    if (typeof image !== "boolean") return null;\n',
+    to: "",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une image en en-tête n'avertit pas",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: 'const PARTIES_IMAGE = { header: "en-tete", footer: "pied-de-page" } as const;',
+    to: 'const PARTIES_IMAGE = { footer: "pied-de-page" } as const;',
+    suites: [TEXTE_RECHERCHE_SUITE, INVENTAIRE_SUITE],
+  },
+  {
+    name: "une image en pied de page n'avertit pas",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: 'const PARTIES_IMAGE = { header: "en-tete", footer: "pied-de-page" } as const;',
+    to: 'const PARTIES_IMAGE = { header: "en-tete" } as const;',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une image dans le corps, un commentaire ou une note avertit aussi",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: "      .filter((partie) => recherche.images[partie])",
+    to: "      .filter(() => Object.values(recherche.images).some(Boolean))",
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
+  {
+    name: "une image en en-tête écarte le document (la voie que l'arbitrage n'a pas prise)",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: "    decisions.push(\n      lieux.length > 0\n",
+    to: '    if (lieux.length > 0) {\n      decisions.push(ecarte("mention-non-verifiable", texteEcart("mention-non-verifiable")));\n      continue;\n    }\n    decisions.push(\n      lieux.length > 0\n',
+    suites: [TEXTE_RECHERCHE_SUITE, INVENTAIRE_SUITE],
+  },
+  {
+    name: "le récapitulatif ne répète pas l'avertissement à part",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: '      ? ["", "À vérifier avant de valider :", ...aVerifier]',
+    to: "      ? []",
+    suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "le récapitulatif ne compte pas les documents à vérifier",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: '    (d) => d.statut === "a-traiter" && d.avertissement !== undefined,',
+    to: "    () => false,",
+    suites: [INVENTAIRE_SUITE],
   },
 ];
 
