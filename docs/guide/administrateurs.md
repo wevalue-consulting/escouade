@@ -2782,17 +2782,18 @@ un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une li
 conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un
 collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un collègue IA la
 désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer une permission
-(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire (une limite
-: si une seule personne qui n'a pas l'authentification unique tient un Recorder, la route répond une
-erreur et aucune session ne finit, pour personne ; voir le guide du RSSI). La ligne manquée d'un
-geste d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive
-avec d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue
-IA est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un
-lot de permissions décrit en une phrase fait exception : s'il ferme et ouvre à la fois, il est
-enregistré entier ou pas du tout, fermetures comprises, car à moitié enregistré il retirerait la
-permission à tout le monde. La connexion se fait aussi, accès de secours compris : un registre en
-panne n'enferme personne dehors. La liste complète est dans le [guide du
-RSSI](rssi.md#le-registre-daudit).
+(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire. Une limite
+pour ce dernier : dès qu'une personne qui n'a pas l'authentification unique tient un Recorder, la
+route répond une erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré,
+et l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste (le guide du RSSI
+le détaille). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses
+valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
+refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
+fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
+ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
+moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
+secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
+[guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend
