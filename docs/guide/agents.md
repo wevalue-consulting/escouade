@@ -823,10 +823,12 @@ puis les vingt originaux relus, tous intacts.
 chaque original, sur le contenu qu'il vient de lire : c'est l'état des originaux au moment où vous
 relisez le périmètre. Plus tard, les mêmes fichiers relus dans leur service sont comparés à ce
 relevé, et chaque original est dit **intact** (même contenu), **modifié** (un autre contenu), ou
-**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, ou il ne se lisait pas déjà au relevé.
-Un original non vérifié ne compte jamais comme intact. Un original se retrouve par son service et
-son identifiant, pas par son nom : deux documents de même nom restent distincts, et un document
-renommé entre-temps reste le même. Ce relevé ne garde rien du contenu, et rien n'est écrit.
+**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, il ne se lisait pas déjà au relevé, ou
+il n'a pas été lu par le connecteur de son service. Un original non vérifié ne compte jamais comme
+intact. Un original se retrouve par son service et son identifiant, pas par son nom : deux documents
+de même nom restent distincts, un document renommé entre-temps reste le même, et un même fichier reçu
+deux fois dans le lot compte un seul original. Ce relevé ne garde rien du contenu, et rien n'est
+écrit.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue

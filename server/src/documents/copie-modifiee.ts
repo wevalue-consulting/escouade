@@ -185,6 +185,19 @@ export function sourceLue(lu: {
 }
 
 /**
+ * Le contenu gardé à la lecture d'une source (#1528) : une copie neuve de ce que son connecteur a lu,
+ * celle que lit la décision, et non `source.contenu`, que l'appelant a pu réécrire en place. `null`
+ * pour une source qui n'a pas été fabriquée par {@link sourceLue} : rien ne dit ce qui a été lu.
+ */
+export function contenuGarde(source: SourceLue): ContenuSource | null {
+  const garde = SOURCES_LUES.get(source);
+  if (garde === undefined) return null;
+  return garde.contenu.ok
+    ? { ok: true, octets: new Uint8Array(garde.contenu.octets) }
+    : { ok: false, refus: garde.contenu.refus };
+}
+
+/**
  * Microsoft 365 : aucun champ de Graph ne dit ce qu'une personne peut faire d'un fichier
  * (`droits-source.ts`). Rien n'est lu, ni droits ni contenu : la copie est suspendue.
  */
