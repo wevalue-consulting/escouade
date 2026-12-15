@@ -1056,7 +1056,22 @@ sélectionnez le texte et copiez-le à la main.
 La recherche reste dans votre navigateur. À chaque recherche, Escouade vérifie à nouveau
 votre accès à la copie jointe. Si la lecture échoue, vérifiez votre accès au fil et votre
 connexion. Si un passage manque ou si la copie semble incomplète, vérifiez le fichier
-d'origine. Une coupure dans l'export peut passer inaperçue.
+d'origine.
+
+**Passages manquants** (#1488). À chaque réponse, Escouade relit tout le fichier **SRT** ou
+**VTT** joint et signale au collègue IA ce qui manque :
+
+- en SRT, des numéros de passage sautés, par exemple les passages 42 à 44, avec les horaires
+  qui encadrent le trou, ou une numérotation qui revient en arrière ;
+- un passage qui commence avant celui qui le précède : des passages remis dans le désordre ;
+- un horaire sans paroles ;
+- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul.
+
+Le collègue IA doit alors dire dans sa réponse où la transcription est incomplète, sans deviner
+ce qui manque. Escouade ne voit pas les silences, ni un passage qui chevauche le suivant,
+ce qu'un VTT permet. Il ne voit pas non plus une phrase coupée en fin de fichier, ni un
+passage absent d'un VTT dont les horaires se suivent : ce format ne numérote pas ses
+passages. Un fichier texte ou Markdown n'est pas vérifié.
 
 Comparez le brouillon au fichier. Dans un SRT de Transcript, le numéro du participant peut
 n'apparaître qu'au changement de voix. Les horaires peuvent être estimés.
@@ -1073,7 +1088,8 @@ Au passage 5, « Envoie la note à tout le service » est une demande rapportée
 que le comité ait décidé de la diffusion et cette phrase n'autorise aucun envoi.
 
 Le budget est en partie inaudible au passage 4. Escouade ne peut pas retrouver les passages
-absents de l'export ni en garantir l'exhaustivité.
+absents de l'export. Il signale ceux qu'il repère (plus haut, « Passages manquants »), sans
+garantir que rien d'autre ne manque.
 
 **Limites** — 1 Mo par fichier texte joint. La recherche parcourt toute la copie jointe.
 

@@ -601,6 +601,82 @@ describe("relire la suite d'un fichier texte joint à partir d'une ligne (#1403)
   }, 30_000);
 });
 
+/** Le comité, sans les passages `retires` : un export troué. */
+function troue(format: "srt" | "vtt", retires: readonly number[]): string {
+  return comite(format, PASSAGES)
+    .split("\n\n")
+    .filter((bloc) => !retires.includes(Number(bloc.split("\n")[0])))
+    .join("\n\n");
+}
+
+const CONSIGNE_DES_TROUS =
+  " Do not fill these gaps or guess what was said there: in your answer, say where the transcript is incomplete or out of order, and that your answer may leave out what was said there.]";
+
+describe("les passages manquants d'une transcription jointe, dits au collègue IA (#1488)", () => {
+  test("un SRT aux passages 42 à 44 retirés : la pièce que le tour reçoit porte la note, avec ces numéros et les repères qui encadrent le trou", async () => {
+    const alice = await person();
+    const sujet = await subject(alice);
+    const contenu = troue("srt", [42, 43, 44]);
+    const id = await joindre(alice, sujet.channelId, contenu, "troue.srt");
+    const vu = await tour(
+      loadActorAttachment(database, alice),
+      sujet.threadId,
+      [portant("m1", id, "troue.srt")],
+    );
+    const piece = deballer(partie(vu.messages, 0));
+    const notes = piece.note.split("\n");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toStartWith("[attachment truncated: lines 1 to ");
+    expect(notes[1]).toBe(
+      `[transcript gaps: this transcript looks incomplete. Passages 42 to 44 are missing, between 00:04:05,500 (end of passage 41) and 00:04:24,000 (start of passage 45).${CONSIGNE_DES_TROUS}`,
+    );
+    expect(piece.dedans).not.toContain("transcript gaps");
+  }, 30_000);
+
+  test("une transcription longue, trouée après la partie lue d'emblée : la note le dit à chaque tour, et l'outil lit le reste sans la perdre", async () => {
+    const alice = await person();
+    const sujet = await subject(alice);
+    const retires = [1100, 1101, 1102];
+    const contenu = troue("srt", retires);
+    const id = await joindre(alice, sujet.channelId, contenu, "long.srt");
+    const charger = loadActorAttachment(database, alice);
+    const attendue = `[transcript gaps: this transcript looks incomplete. Passages 1100 to 1102 are missing, between 01:49:53,500 (end of passage 1099) and 01:50:12,000 (start of passage 1103).${CONSIGNE_DES_TROUS}`;
+
+    // Premier tour : la pièce est le message demandé.
+    const premier = await tour(charger, sujet.threadId, [
+      portant("m1", id, "long.srt"),
+    ]);
+    const piece = deballer(partie(premier.messages, 0));
+    expect(piece.dedans).not.toContain("mesure 1099");
+    expect(piece.note.split("\n")[1]).toBe(attendue);
+    const lu = await toutLire(premier, id);
+    expect(lu.passages).toEqual(
+      UN_A(PASSAGES).filter((n) => !retires.includes(n)),
+    );
+
+    // Tour suivant : la pièce est dans l'historique, rejouée avec la même note.
+    const suivant = await tour(
+      charger,
+      sujet.threadId,
+      plusTot(id, "long.srt"),
+    );
+    expect(deballer(partie(suivant.messages, 0)).note.split("\n")[1]).toBe(
+      attendue,
+    );
+
+    // Un point de suivi, sans l'outil : la coupe au caractère, puis la même note.
+    const suivi = await tour(
+      charger,
+      sujet.threadId,
+      [portant("m1", id, "long.srt")],
+      proactiveInitiator(`run-${randomUUID()}`),
+    );
+    expect(partie(suivi.messages, 0)).toEndWith(
+      `${FIN_ENVELOPPE}\n\n[attachment truncated at ${MAX_EXTRACTED_CHARACTERS} characters]\n${attendue}`,
+    );
+  }, 30_000);
+});
+
 describe("la coupe d'une pièce texte et les tranches de lignes (#1403)", () => {
   test("une transcription dont un passage dépasse la place se coupe à la fin d'une ligne", () => {
     const long = `1\n00:00:00,000 --> 00:00:05,000\n${"mot ".repeat(10)}\n${"suite ".repeat(10)}\n`;

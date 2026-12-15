@@ -30,6 +30,7 @@ import { markUntrusted } from "../untrusted-content";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
+import { avecLesTrous } from "./trous-transcription";
 
 /**
  * What `load` hands back for an attachment id: the bytes and the metadata
@@ -713,9 +714,14 @@ async function resolvePart(
     // Escouade (#1403) : un fichier texte que ce tour peut relire est coupé à la fin d'une ligne (d'un
     // passage, pour une transcription), et sa note dit comment lire la suite.
     const relire = budget?.texteRelisible;
+    // Escouade (#1488) : une transcription SRT ou WebVTT dont des passages manquent le dit après la
+    // note de coupe, à chaque tour, que ce tour puisse relire la suite ou non.
     const { text, note } = extractDocumentText(
       attachment.bytes,
-      relire ? (full) => relire(id, attachment.mimeType, full) : undefined,
+      avecLesTrous(
+        attachment.mimeType,
+        relire ? (full) => relire(id, attachment.mimeType, full) : cutForModel,
+      ),
     );
     return {
       type: "text",
