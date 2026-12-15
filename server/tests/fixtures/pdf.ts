@@ -64,12 +64,32 @@ export type FixturePage =
    * Escouade (#1592) : des lignes faites de morceaux posés chacun à son abscisse, en points depuis le
    * bord gauche, comme un traitement de texte écrit les cases d'un tableau ou deux colonnes : chaque
    * morceau dans son propre bloc de texte (`BT … Td … Tj ET`), les morceaux d'une ligne sur la même
-   * ligne de base.
+   * ligne de base. Escouade (#1660) : `size`, la taille rendue du morceau en points (11 sinon), et
+   * `leading`, l'écart entre deux lignes de base (14 sinon).
    */
   | {
       kind: "placed";
-      lines: readonly (readonly (readonly [x: number, text: string])[])[];
+      lines: readonly (readonly (readonly [
+        x: number,
+        text: string,
+        size?: number,
+      ])[])[];
       scale?: FixtureScale;
+      leading?: number;
+    }
+  /**
+   * Escouade (#1660) : des lignes faites de morceaux de tailles différentes, écrits à la suite dans
+   * un même bloc de texte, chacun par un `TJ` qui l'écarte du précédent de `kern` millièmes de sa
+   * propre taille, comme un traitement de texte justifie une ligne qui passe des petites capitales
+   * (ou d'un renvoi en petit corps) au corps courant.
+   */
+  | {
+      kind: "runs";
+      lines: readonly (readonly (readonly [
+        size: number,
+        kern: number,
+        text: string,
+      ])[])[];
     }
   /**
    * Escouade (#1592) : un paragraphe justifié comme l'écrit un compositeur (TeX, par exemple) : les
@@ -87,22 +107,42 @@ export type FixturePage =
  * Escouade (#1592) : la même page, écrite sous une échelle `k` : dans la matrice de texte (`Tm`,
  * comme cairo, police de taille 11 / k), ou dans la matrice de la page (`cm`, comme Chrome à 0,75,
  * coordonnées et police divisées par k). Le rendu ne change pas : 11 points, aux mêmes endroits.
+ * Escouade (#1660) : ou la même page tournée de `degrees` degrés (`cm` de rotation, autour du
+ * milieu des lignes) : les lignes suivent alors une direction qui n'est plus l'horizontale.
  */
-export type FixtureScale = { in: "Tm" | "cm"; k: number };
+export type FixtureScale =
+  | { in: "Tm" | "cm"; k: number }
+  | { in: "rotation"; degrees: number };
 
-/** Un bloc de texte en Helvetica 11 rendue, posé à (`x`, `y`) points de la page, sous `scale`. */
+/** Un nombre écrit sans exposant, que le format PDF ne connaît pas (`6.1e-17`). */
+function pdfNumber(value: number): string {
+  return String(Number(value.toFixed(6)));
+}
+
+/** Un bloc de texte en Helvetica de `size` points rendue, posé à (`x`, `y`) points de la page, sous `scale`. */
 function scaledText(
   scale: FixtureScale | undefined,
   x: number,
   y: number,
   show: string,
+  size = 11,
 ): string {
-  if (scale === undefined) return `BT /F1 11 Tf ${x} ${y} Td ${show} ET`;
+  if (scale === undefined) return `BT /F1 ${size} Tf ${x} ${y} Td ${show} ET`;
+  if (scale.in === "rotation") {
+    // Tournée autour du point (258, 752), le milieu des lignes, posé au milieu de la page (297,
+    // 421) : pdf.js ne lit pas le texte qui sort de la page.
+    const angle = (scale.degrees * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const tx = 297 - (cos * 258 - sin * 752);
+    const ty = 421 - (sin * 258 + cos * 752);
+    const matrix = [cos, sin, -sin, cos, tx, ty].map(pdfNumber).join(" ");
+    return `q ${matrix} cm BT /F1 ${size} Tf ${x} ${y} Td ${show} ET Q`;
+  }
   const { k } = scale;
   if (scale.in === "Tm") {
-    return `BT /F1 ${11 / k} Tf ${k} 0 0 ${k} ${x} ${y} Tm ${show} ET`;
+    return `BT /F1 ${size / k} Tf ${k} 0 0 ${k} ${x} ${y} Tm ${show} ET`;
   }
-  return `q ${k} 0 0 ${k} 0 0 cm BT /F1 ${11 / k} Tf ${x / k} ${y / k} Td ${show} ET Q`;
+  return `q ${k} 0 0 ${k} 0 0 cm BT /F1 ${size / k} Tf ${x / k} ${y / k} Td ${show} ET Q`;
 }
 
 export type FixtureEncryption = {
@@ -296,11 +336,31 @@ export function buildPdf(options: {
         stream: Buffer.from("BT /F5 11 Tf 56 780 Td (ABC) Tj ET", "latin1"),
       };
     } else if (page.kind === "placed") {
+      const leading = page.leading ?? 14;
       const body = page.lines
         .flatMap((line, index) =>
-          line.map(([x, text]) =>
-            scaledText(page.scale, x, 780 - index * 14, `${literal(text)} Tj`),
+          line.map(([x, text, size]) =>
+            scaledText(
+              page.scale,
+              x,
+              780 - index * leading,
+              `${literal(text)} Tj`,
+              size,
+            ),
           ),
+        )
+        .join("\n");
+      content = { dictionary: "", stream: latin1(body) };
+    } else if (page.kind === "runs") {
+      const body = page.lines
+        .map(
+          (runs, index) =>
+            `BT 56 ${780 - index * 14} Td ${runs
+              .map(
+                ([size, kern, text]) =>
+                  `/F1 ${size} Tf [${kern === 0 ? "" : `${-kern} `}${literal(text)}] TJ`,
+              )
+              .join(" ")} ET`,
         )
         .join("\n");
       content = { dictionary: "", stream: latin1(body) };
@@ -796,6 +856,71 @@ export const pdfFixtures = {
           lines: [
             ["Le", "prestataire", "livre", "un", "rapport"],
             ["d'étape", "chaque", "trimestre."],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#1660) : un tableau dont l'en-tête est en 14 points et les cases en 9, chaque rangée
+   * au plus près : « Point » et « Responsable » séparés de 1,2 fois 14 points, « Clôture » et « Mme
+   * Roux » de 1,2 fois 9 points.
+   */
+  tableWithLargerHeader: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "placed",
+          leading: 20,
+          lines: [
+            // « Point » fait 31,906 points en Helvetica 14 : le blanc qui suit fait 16,8 points.
+            [
+              [56, "Point", 14],
+              [104.706, "Responsable", 14],
+              [300, "Durée", 14],
+            ],
+            [
+              [56, "Budget", 9],
+              [104.706, "Mme Durand", 9],
+              [300, "30 min", 9],
+            ],
+            // « Clôture » fait 29,007 points en Helvetica 9 : le blanc qui suit fait 10,8 points.
+            [
+              [56, "Clôture", 9],
+              [95.807, "Mme Roux", 9],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#1660) : des lignes justifiées qui passent d'une taille à l'autre, écartées comme des
+   * mots (moins d'une fois le plus grand des deux corps) : des petites capitales de Word (8,8
+   * points, 80 % du corps) suivies d'un écart de 0,85 fois 11 points, un renvoi en 7 points suivi de
+   * 0,75 fois 11 points, un mot en 11 points suivi de 0,8 fois 14 points. La dernière ligne est une
+   * vraie case : des petites capitales suivies de 1,5 fois 11 points.
+   */
+  mixedSizes: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "runs",
+          lines: [
+            [
+              [8.8, 0, "M. DURAND"],
+              [11, 850, "préside la séance."],
+            ],
+            [
+              [7, 0, "voir annexe"],
+              [11, 750, "le budget 2027."],
+            ],
+            [
+              [11, 0, "Le conseil"],
+              [14, 800, "approuve."],
+            ],
+            [
+              [8.8, 0, "M. DURAND"],
+              [11, 1500, "Président"],
+            ],
           ],
         },
       ],
