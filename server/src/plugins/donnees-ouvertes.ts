@@ -1491,6 +1491,58 @@ async function lireTableau(
   );
 }
 
+/** Escouade (#1633) : les valeurs distinctes données en exemple pour une colonne, au plus. */
+const EXEMPLES_PAR_COLONNE = 5;
+
+/**
+ * Escouade (#1633) : des valeurs de colonnes de texte, lues dans la première page du tableau.
+ *
+ * POURQUOI. Le profil de l'API tabulaire ne donne des valeurs fréquentes (`tops`) que pour les
+ * nombres, les codes et les booléens : pour une colonne de texte, il rend `tops: []`, même quand il
+ * la range dans `categorical`. Ce sont pourtant les colonnes que le collègue IA filtre (une région,
+ * un type d'établissement). Sans exemple, il écrit la valeur en bon français, « École », quand le
+ * tableau écrit « Ecole » : le filtre exact ne retient rien, et « 0 » partait cité avec sa source
+ * (constaté le 15 décembre 2026 sur l'Annuaire de l'éducation).
+ *
+ * CE QUE C'EST. Un seul appel, une page, seulement les colonnes demandées (`columns=`). Des exemples,
+ * pas la liste des valeurs : la phrase qui les suit le dit. Un échec ou une réponse d'une autre forme
+ * ne donne aucun exemple, et `describe_table` répond comme sans eux : rien n'est inventé.
+ */
+async function exemplesDesColonnes(
+  hotes: HotesDonneesOuvertes,
+  rid: string,
+  colonnes: readonly string[],
+  arret: AbortSignal | undefined,
+): Promise<Map<string, string[]>> {
+  const exemples = new Map<string, string[]>();
+  if (colonnes.length === 0) return exemples;
+  const lu = await lireJson(
+    adresseDesDonnees(hotes, rid, [
+      ["columns", colonnes.join(",")],
+      ["page_size", String(LIGNES_PAR_PAGE)],
+    ]),
+    { arret },
+  );
+  if (!lu.ok) return exemples;
+  const lues = listeAttendue(objet(lu.corps).data);
+  if (lues === null) return exemples;
+  for (const brute of lues.slice(0, LIGNES_PAR_PAGE)) {
+    const rangee = objet(brute);
+    for (const nom of colonnes) {
+      const valeur = cellule(rangee[nom]);
+      const vues = exemples.get(nom) ?? [];
+      if (
+        !valeur ||
+        vues.includes(valeur) ||
+        vues.length >= EXEMPLES_PAR_COLONNE
+      )
+        continue;
+      exemples.set(nom, [...vues, valeur]);
+    }
+  }
+  return exemples;
+}
+
 async function decrireTableau(
   hotes: HotesDonneesOuvertes,
   args: Record<string, unknown>,
@@ -1528,21 +1580,51 @@ async function decrireTableau(
   const lignes = [
     `${nombre(profil.total_lines)} ligne${profil.total_lines === 1 ? "" : "s"} ; ${noms.length} colonne${noms.length > 1 ? "s" : ""}, dans l'ordre :`,
   ];
-  for (const nom of noms.slice(0, 200)) {
+  const decrites = noms.slice(0, 200);
+  const frequentes = new Map(
+    decrites.map((nom) => [
+      nom,
+      liste(objet(details[nom]).tops)
+        .slice(0, 3)
+        .map((t) => cellule(objet(t).value))
+        .filter(Boolean),
+    ]),
+  );
+  // Escouade (#1633) : une colonne de texte que le profil range parmi les catégories, sans en donner
+  // aucune valeur : quelques valeurs lues dans les premières lignes, telles qu'écrites.
+  const categorielles = new Set(liste(profil.categorical));
+  const exemples = await exemplesDesColonnes(
+    hotes,
+    rid,
+    decrites
+      .filter(
+        (nom) =>
+          categorielles.has(nom) &&
+          frequentes.get(nom)?.length === 0 &&
+          colonne(nom) !== null,
+      )
+      .slice(0, COLONNES_MAX),
+    arret,
+  );
+  for (const nom of decrites) {
     const type = objet(colonnesTypees[nom]);
     const genre =
       ligne(type.format, 40) ??
       ligne(type.python_type, 40) ??
       "type non détecté";
-    const tops = liste(objet(details[nom]).tops)
-      .slice(0, 3)
-      .map((t) => cellule(objet(t).value))
-      .filter(Boolean)
-      .map((v) => `« ${cutAtCodeUnits(v, 60)} »`);
+    const guillemets = (valeurs: readonly string[]) =>
+      valeurs.map((v) => `« ${cutAtCodeUnits(v, 60)} »`).join(", ");
+    const tops = frequentes.get(nom) ?? [];
+    const vus = exemples.get(nom) ?? [];
     lignes.push(
-      `- ${ligne(nom, 200) ?? "?"} (${genre})${tops.length ? ` ; valeurs fréquentes : ${tops.join(", ")}` : ""}`,
+      `- ${ligne(nom, 200) ?? "?"} (${genre})${tops.length ? ` ; valeurs fréquentes : ${guillemets(tops)}` : vus.length ? ` ; exemples lus dans les premières lignes : ${guillemets(vus)}` : ""}`,
     );
   }
+  if (exemples.size > 0)
+    lignes.push(
+      "",
+      "Les exemples ne sont pas toutes les valeurs d'une colonne. Un filtre exact s'écrit comme dans le tableau, casse et accents compris (« Ecole » n'est pas « École ») ; count_table avec group_by sur la colonne donne la liste de ses valeurs.",
+    );
   return rendu(
     lignes,
     reference(f.jeu, { titre: f.titre, miseAJour: f.miseAJour }),
