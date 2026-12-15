@@ -1363,18 +1363,21 @@ export function createComputerGateway(
        * avant qu'elle rende son tour : la touche sans ref lancée avec elle ne se juge pas sur la
        * marque d'avant.
        *
-       * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur aussi, alors que
-       * rien n'a atteint la page (409 : une ref périmée pour lui, une personne aux commandes,
-       * l'instantané qu'il exige après la main rendue). Gardé, parce que l'affiner ne gagnerait rien
-       * et coûterait une garantie. Ne rien gagner : chacun de ces refus fait déjà reprendre un
-       * instantané avant la touche utile (le refus le dit, ou l'ordinateur exige un instantané après
-       * la main rendue, `resumeSnapshotRequired`), et cet instantané rend le focus connu. Coûter une
-       * garantie : la passerelle croirait sur parole un autre processus, d'une image qui peut ne pas
-       * être la sienne, que son 409 vient d'avant le `fill`. C'est vrai aujourd'hui (le tour, la main
-       * et la ref sont vérifiés avant, agent-computer/src/index.ts), mais un 409 `unfinished` vient
-       * d'après, et une erreur venue d'après l'action sous un de ces noms rouvrirait Entrée sans carte
-       * dans « Message » remplie, sans qu'aucun test d'ici le voie. Un refus de la passerelle elle-même
-       * (ref périmée pour elle, porte, personne qui refuse) vient avant `run` : il ne perd rien.
+       * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur aussi, alors
+       * que rien n'a atteint la page (409 : une ref périmée pour lui, une personne aux commandes,
+       * l'instantané qu'il exige après la main rendue). Gardé, parce que l'affiner ne gagnerait
+       * presque rien et coûterait une garantie. Presque rien : ces refus font reprendre un
+       * instantané avant la touche utile (le refus le dit, ou l'ordinateur en exige un après la
+       * main rendue, `resumeSnapshotRequired`), et cet instantané rend le focus connu. Seule
+       * exception, une demande d'aide qui expire, ou qu'on annule avant que la personne la prenne :
+       * l'ordinateur n'exige rien, et Entrée sans ref est refusée une fois de plus, par un refus
+       * qui demande l'instantané. Coûter une garantie : la passerelle croirait sur parole un autre
+       * processus, d'une image qui peut ne pas être la sienne, que son 409 vient d'avant le `fill`.
+       * C'est vrai aujourd'hui (le tour, la main et la ref sont vérifiés avant,
+       * agent-computer/src/index.ts), mais un 409 `unfinished` vient d'après, et une erreur venue
+       * d'après l'action sous un de ces noms rouvrirait Entrée sans carte dans « Message » remplie,
+       * sans qu'aucun test d'ici le voie. Un refus de la passerelle elle-même (ref périmée pour
+       * elle, porte, personne qui refuse) vient avant `run` : il ne perd rien.
        */
       if (focusOn) focusLost.set(seatText(seat), ++focusClock);
       if (error instanceof HeadlessToolSuspension) throw error;

@@ -1960,15 +1960,18 @@ tenir quand la base ne répond pas (« Ce qui n'est pas reconnu »).
 
 Un refus de l'ordinateur perd aussi le focus, alors que rien n'a atteint la page : un 409 pour une
 ref périmée chez lui, pour une personne aux commandes, ou pour l'instantané qu'il exige après la
-main rendue (#846, point 4 de la revue de la PR 843). C'est voulu. L'affiner ne gagnerait rien :
-chacun de ces refus fait déjà reprendre un instantané avant la touche utile (le refus le dit, ou
-l'ordinateur l'exige après la main rendue), et cet instantané rend le focus connu. Il coûterait une
-garantie : la passerelle croirait sur parole un autre processus, d'une image qui peut ne pas être la
-sienne, que son 409 vient d'avant le `fill`. C'est vrai aujourd'hui (le tour, la main et la ref sont
-vérifiés avant, `agent-computer/src/index.ts`), mais un 409 `unfinished` vient d'après, et une
-erreur venue d'après l'action sous l'un de ces noms rouvrirait Entrée sans carte dans « Message »
-remplie. Un refus de la passerelle elle-même (ref périmée pour elle, porte des validations, personne
-qui refuse la carte) vient avant tout appel à l'ordinateur : il ne perd pas le focus.
+main rendue (#846, point 4 de la revue de la PR 843). C'est voulu. L'affiner ne gagnerait presque
+rien : ces refus font reprendre un instantané avant la touche utile (le refus le dit, ou
+l'ordinateur l'exige après la main rendue), et cet instantané rend le focus connu. Seule exception,
+une demande d'aide qui expire, ou qu'on annule avant que la personne la prenne : l'ordinateur
+n'exige rien, et Entrée sans ref est refusée une fois de plus, par un refus qui demande
+l'instantané. Il coûterait une garantie : la passerelle croirait sur parole un autre processus,
+d'une image qui peut ne pas être la sienne, que son 409 vient d'avant le `fill`. C'est vrai
+aujourd'hui (le tour, la main et la ref sont vérifiés avant, `agent-computer/src/index.ts`), mais un
+409 `unfinished` vient d'après, et une erreur venue d'après l'action sous l'un de ces noms
+rouvrirait Entrée sans carte dans « Message » remplie. Un refus de la passerelle elle-même (ref
+périmée pour elle, porte des validations, personne qui refuse la carte) vient avant tout appel à
+l'ordinateur : il ne perd pas le focus.
 
 Une touche en échec ne laisse rien d'enfoncé (#997, relevé par le codeur de #978). Playwright
 (`Keyboard.press`, 1.62.1) coupe la touche sur « + », enfonce chaque partie l'une après l'autre,
@@ -2488,12 +2491,13 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   que l'ordinateur l'a vérifié. Après une touche par ref qui a déplacé le focus (Tab, une flèche
   dans un groupe de boutons radio), la marque reste où elle était : Entrée sans ref se juge sur
   elle, et part sans vérification si elle ne demande rien. Une frappe ou une touche par ref en
-  échec (délai dépassé, connexion coupée, Arrêter, base qui ne répond pas) perd le focus du siège
-  (#841, revue de la PR 840) : Entrée ou Espace sans ref est refusée jusqu'au prochain instantané
-  ou à une frappe notée, plutôt que jugée sur la marque d'avant. Cette perte est gardée dans le
-  processus du serveur, comme la file des tours : un redémarrage du serveur l'oublie, et un autre
-  réplica ne la verrait pas (#13) ; la touche se jugerait alors sur la marque d'avant. Un
-  instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
+  échec (délai dépassé, connexion coupée, Arrêter, refus de l'ordinateur, base qui ne répond pas)
+  perd le focus du siège (#841, revue de la PR 840, #846) : Entrée ou Espace sans ref est refusée
+  jusqu'au prochain instantané enregistré ou à une frappe notée, plutôt que jugée sur la marque
+  d'avant. Cette perte est gardée dans le processus du serveur, comme la file des tours : un
+  redémarrage du serveur l'oublie, et un autre réplica ne la verrait pas (#13) ; la touche se
+  jugerait alors sur la marque d'avant.
+  Un instantané pris sur un autre réplica ne prend pas non plus le tour du siège (#845, #13). Reste
   une action qui dépasse le plafond de l'ordinateur (#845, revue de la PR 843) : l'ordinateur fait une
   action à la fois, mais passé `BROWSER_TURN_LIMIT_MS` (50 s par défaut), il laisse passer la
   suivante pendant qu'elle court encore, et l'écrit dans son journal (`browser-turn-overrun`). Le

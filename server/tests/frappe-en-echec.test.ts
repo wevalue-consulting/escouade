@@ -384,10 +384,11 @@ describe("une frappe dans « Message » qui atteint l'ordinateur puis échoue, e
   });
 
   /*
-   * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur, alors que rien n'a
-   * atteint la page, perd le focus comme un échec. Gardé par choix (voir `computer/gateway.ts`) :
-   * chacun de ces refus fait reprendre un instantané avant la touche utile, qui rend le focus connu,
-   * et la passerelle ne croit pas sur parole que le 409 d'un autre processus vient d'avant le `fill`.
+   * Escouade (#846, point 4 de la revue de la PR 843) : un refus de l'ordinateur, alors que rien
+   * n'a atteint la page, perd le focus comme un échec. Gardé par choix (voir
+   * `computer/gateway.ts`) : ces refus font presque toujours reprendre un instantané avant la
+   * touche utile, qui rend le focus connu, et la passerelle ne croit pas sur parole que le 409
+   * d'un autre processus vient d'avant le `fill`.
    */
   test.each([
     ["périmée", StaleSnapshotError],

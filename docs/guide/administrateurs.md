@@ -1792,15 +1792,16 @@ demande donc comme un envoi, et la carte nomme la zone (#828, #834), même quand
 envoie la frappe et la touche ensemble : Escouade juge les frappes et les touches d'un collègue IA
 sur son ordinateur une à une, dans l'ordre où elles arrivent (#837). Un instantané de la page lancé
 avec elles prend aussi son tour : il ne remplace plus, pendant la frappe, l'instantané où Escouade
-note le champ tapé (#845). Si une frappe échoue (délai dépassé, connexion coupée, **Arrêter**),
-elle a pu remplir le champ quand même ; si elle est faite mais que la base ne répond pas quand
-Escouade note son champ, la note manque. Dans les deux cas, Escouade ne sait plus quel élément a le
-focus, et refuse **Entrée** ou **Espace** sans élément nommé, pour ce collègue IA seulement (sur
-l'ordinateur partagé, pour la personne pour qui il agit), jusqu'à ce qu'il reprenne un instantané
-de la page ou tape de nouveau (#841, #846). Une frappe que l'ordinateur refuse (ref périmée, une
-personne aux commandes) compte de même, par prudence, et l'instantané qu'elle fait reprendre lève
-le refus. Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page elle-même) : si
-l'élément qu'il croit au focus ne demande rien, la touche part comme avant, sans vérification.
+note le champ tapé (#845). Si une frappe échoue (délai dépassé, connexion coupée, **Arrêter**), elle
+a pu remplir le champ quand même ; si elle est faite mais que la base ne répond pas quand Escouade
+note son champ, la note manque. Dans les deux cas, Escouade ne sait plus quel élément a le focus, et
+refuse **Entrée** ou **Espace** sans élément nommé, pour ce collègue IA seulement (sur l'ordinateur
+partagé, pour la personne pour qui il agit), jusqu'à ce qu'il reprenne un instantané de la page ou
+tape de nouveau (#841, #846). Une frappe que l'ordinateur refuse (ref périmée, une personne aux
+commandes) compte de même, par prudence : le collègue IA reprend alors presque toujours un
+instantané, qui lève le refus. Escouade ne voit pas le focus bouger autrement (Tab, un clic, la page
+elle-même) : si l'élément qu'il croit au focus ne demande rien, la touche part comme avant, sans
+vérification.
 Une touche que l'ordinateur ne sait pas presser, comme `Control+NomInconnu`, est refusée sans rien
 enfoncer, et une touche dont l'appui échoue en route (page fermée, délai dépassé, **Arrêter**)
 relâche ses touches de modification (**Ctrl**, **Maj**, **Alt**, **Cmd**) : la touche suivante part
