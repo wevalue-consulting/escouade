@@ -4674,7 +4674,8 @@ Escouade s'y branche comme à toute messagerie IMAP et SMTP, par les trois étap
 - **Ce que le collègue IA y fait** : les outils et les limites décrits plus haut, sans différence.
 - **Limites connues.** Escouade n'a pas encore été essayé sur une boîte réelle de ce service. Les
   essais ont été faits sur un Dovecot local, le même logiciel que sa partie IMAP, avec un serveur
-  SMTP de laboratoire.
+  SMTP de laboratoire. L'essai rejouable ci-dessous se lance sur une boîte d'essai du service dès que
+  l'opérateur en délivre une, avec son mot de passe d'application.
 
 **Messages, de la Suite territoriale : non pris en charge.** Messages ne sert aucun client IMAP ou
 POP3, par choix ([README de Messages](https://github.com/suiteterritoriale/messages#based-on-standards)).
@@ -4693,6 +4694,73 @@ la messagerie a échoué avant toute authentification » quand le chiffrement es
 introuvable. Dans les deux cas, rien n'est lu, écrit ni envoyé. Un adaptateur limité à l'envoi
 viendra si un client de la Suite territoriale le demande (décision du pilote sur #1050,
 14 décembre 2026).
+
+### Essai rejouable sur une boîte de test
+
+Pour vérifier une messagerie avant de l'ouvrir aux agents, ou après une mise à jour de son service,
+l'exploitant joue un essai sur une **boîte d'essai**, qui ne sert qu'à cela (#1493). L'essai passe
+par le connecteur lui-même, sans modèle ni carte de validation, et dit, étape par étape :
+
+1. les méthodes d'authentification que les serveurs IMAP et SMTP annoncent. Le serveur SMTP est
+   interrogé sans s'authentifier : aucun mot de passe ne lui est présenté à cette étape ;
+2. les dossiers que le serveur déclare `\Drafts` et `\Sent` ;
+3. le dépôt, par APPEND, dans un dossier d'essai neuf (`EssaiEscouade-…`), de deux messages fictifs
+   de même objet, non lus, d'expéditeurs et de jours différents ;
+4. la recherche : sur l'objet, les deux messages ; par date et participants, un seul, le bon ;
+5. la lecture de ce message, et son état « non lu » inchangé. Un serveur qui le marque lu à la
+   lecture fait échouer l'étape ;
+6. un brouillon vers la boîte d'essai, avec un lien fictif, relu dans le dossier des brouillons ;
+7. sur demande seulement, un envoi à la boîte d'essai elle-même : son acceptation par le serveur
+   SMTP, sa copie dans les envoyés et sa réception, relue dans la boîte de réception ;
+8. un envoi vers un port fermé de la machine qui joue l'essai, qui doit dire « non envoyé ». Rien
+   ne part alors vers la messagerie ;
+9. le nettoyage : le dossier d'essai, le brouillon, la copie de l'envoi (déposée par Escouade ou
+   gardée par le serveur) et le message reçu, retrouvés par leur identifiant (Message-ID), propre à
+   chaque passage.
+
+Sur la machine du serveur, avec les variables de la messagerie du `.env` :
+
+```bash
+cd server
+read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
+  | ESSAI_MESSAGERIE_ADRESSE=essai@ministere.fr ESSAI_MESSAGERIE_ENVOI=essai@ministere.fr \
+    bun --env-file=../.env scripts/essai-messagerie.ts
+```
+
+Avec la composition Docker, le script et le scénario sont dans l'image du serveur, qui a déjà les
+variables de la messagerie : même tube, et les variables de l'essai passées par `-e`.
+
+```bash
+read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
+  | docker compose exec -T -w /app/server \
+      -e ESSAI_MESSAGERIE_ADRESSE=essai@ministere.fr -e ESSAI_MESSAGERIE_ENVOI=essai@ministere.fr \
+      server bun scripts/essai-messagerie.ts
+```
+
+- **L'accès** de la boîte d'essai se lit sur l'entrée standard, comme pour `messagerie-acces.ts` :
+  jamais en argument, et une entrée qui est un terminal est refusée. Il ne va pas au coffre : il
+  reste dans la mémoire du script le temps de l'essai.
+- **`ESSAI_MESSAGERIE_ADRESSE`**, requise, est l'adresse de la boîte d'essai, dans un domaine de
+  `MESSAGERIE_DOMAINES`. **`ESSAI_MESSAGERIE_ENVOI`**, facultative, joue l'envoi : elle doit être
+  cette même adresse, et toute autre est refusée avant toute connexion. Sans elle, rien n'est
+  envoyé. **`ESSAI_MESSAGERIE_ATTENTE`** borne l'attente de la réception (60 secondes par défaut).
+- **Sans ses variables** (`MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL`, `MESSAGERIE_DOMAINES`,
+  `ESSAI_MESSAGERIE_ADRESSE`), le script les nomme et ne se connecte à rien.
+- **Le bilan** tient en une ligne par étape, sans identifiant, mot de passe, adresse, objet ni
+  texte de message. Le script rend 0 si aucune étape n'échoue, 1 sinon, 2 s'il n'a pas commencé.
+
+**Ses limites.** L'acceptation par le serveur SMTP ne prouve pas la remise : seule la réception,
+relue dans la boîte d'essai, la constate, et seulement pour cette boîte, qui s'écrit à elle-même.
+Une remise à une autre boîte, et le filtrage du service vers l'extérieur, ne sont pas essayés.
+Avec `MESSAGERIE_COPIE_ENVOYES=non`, Escouade ne nomme aucun dossier des envoyés : la copie que le
+serveur garde n'est ni vérifiée ni retirée, et le bilan le dit ; l'exploitant la retire à la main.
+L'essai ne joue ni le collègue IA ni la carte de validation, que les tests du dépôt couvrent. Un
+message reçu après le délai d'attente reste dans la boîte de réception : le bilan le dit, et
+l'exploitant le retire à la main.
+
+Les mêmes étapes tournent à chaque passage de la CI contre la messagerie de test du dépôt
+(`tests/essai-messagerie.test.ts`), avec un cas où le serveur marque lu à la lecture, que le bilan
+signale en échec.
 
 ## Brancher l'agenda (CalDAV)
 

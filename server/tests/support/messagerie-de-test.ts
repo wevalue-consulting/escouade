@@ -497,6 +497,12 @@ export const BROUILLONS_PIEGES = {
  * `\Sent`, sauf si `marque` vaut `false` (l'envoi le cherche alors par son nom). `copieParLeServeur`
  * fait garder au serveur la copie de chaque envoi reçu en SMTP, avant de le confirmer, comme le font
  * certaines messageries : l'envoi ne doit pas en déposer une seconde.
+ *
+ * `livraison` range chaque envoi reçu en SMTP dans la boîte de réception, non lu, avant de le
+ * confirmer (#1493) : la boîte n'a qu'un compte, et l'essai rejouable s'écrit à lui-même, puis relit
+ * la réception. `marqueLuALaLecture` fait marquer lu (`\Seen`) tout message dont le contenu est lu,
+ * même par `BODY.PEEK`, même dans un dossier ouvert en lecture seule : un serveur qui ne suit pas la
+ * RFC 3501 (6.4.5), que l'essai doit signaler.
  */
 export async function demarrerMessagerieDeTest(
   options: {
@@ -510,6 +516,8 @@ export async function demarrerMessagerieDeTest(
     refusSmtp?: ReadonlySet<string>;
     coupureApresDonnees?: string;
     envoyes?: { nom?: string; marque?: boolean; copieParLeServeur?: boolean };
+    livraison?: boolean;
+    marqueLuALaLecture?: boolean;
   } = {},
 ): Promise<{
   imapPort: number;
@@ -643,6 +651,19 @@ export async function demarrerMessagerieDeTest(
     authentificationsImap += 1;
     return getUser(nom);
   };
+  if (options.marqueLuALaLecture)
+    imap.fetchFilters.push((_connexion, message, demande) => {
+      // Le contenu demandé, `BODY[…]`, `BODY.PEEK[…]`, `BINARY[…]` ou `BINARY.PEEK[…]` : jamais
+      // `BODYSTRUCTURE`, ni l'enveloppe ou les drapeaux seuls.
+      if (
+        /"value":"(BODY|BINARY)(\.PEEK)?"/i.test(
+          JSON.stringify(demande.attributes ?? null),
+        ) &&
+        !message.flags.includes("\\Seen")
+      )
+        message.flags.push("\\Seen");
+      return true;
+    });
   await new Promise<void>((resolve) => imap.listen(0, "127.0.0.1", resolve));
 
   const ouvrir = async () => {
@@ -707,6 +728,19 @@ export async function demarrerMessagerieDeTest(
             }
           } catch (erreur) {
             // Le test échoue net, au lieu d'attendre le délai de l'envoi.
+            return callback(erreur as Error);
+          }
+        }
+        // Une messagerie qui remet l'envoi à sa propre boîte, non lu (#1493).
+        if (options.livraison) {
+          try {
+            const client = await ouvrir();
+            try {
+              await client.append("INBOX", Buffer.concat(morceaux), []);
+            } finally {
+              await client.logout();
+            }
+          } catch (erreur) {
             return callback(erreur as Error);
           }
         }
