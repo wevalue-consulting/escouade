@@ -131,6 +131,8 @@ let actor: Actor = person;
 let bots: AgentProfile[] = [];
 let channels: ReturnType<typeof channel>[] = [];
 let agentsFail = false;
+/** Escouade (#1481) : le déploiement n'a pas d'ordinateur, comme `app.ts` le dit aux routes. */
+let sansOrdinateur = false;
 let edition: "team" | "personal" = "team";
 const paused = new Set<string>();
 
@@ -143,10 +145,23 @@ function agentRoutes() {
     get: async (_actor: unknown, id: string) =>
       bots.find((bot) => bot.id === id) ?? null,
   } as unknown as AgentProfileStore;
-  return createAgentRoutes(store, async (context, next) => {
-    context.set("actor", actor);
-    await next();
-  });
+  return createAgentRoutes(
+    store,
+    async (context, next) => {
+      context.set("actor", actor);
+      await next();
+    },
+    false,
+    undefined,
+    new Set(),
+    undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    // Escouade (#1481) : comme `app.ts`, le fait « sans ordinateur » passe par les routes.
+    sansOrdinateur ? { available: false, computer: false } : undefined,
+  );
 }
 
 /** OpenBot's endpoints, answering in the envelopes the browser reads them in. */
@@ -242,6 +257,7 @@ beforeEach(() => {
   requests.length = 0;
   actor = person;
   agentsFail = false;
+  sansOrdinateur = false;
   edition = "team";
   paused.clear();
   bots = [
@@ -647,6 +663,58 @@ describe("OpenDots frame", () => {
       requests.some(({ path }) => path.includes("/api/computers/reserve/")),
     ).toBe(false);
   });
+
+  /*
+   * Escouade (#1481) : sans ordinateur sur le déploiement (`sansOrdinateur`, #1469), ni la barre, ni
+   * la conversation ne proposent l'ordinateur, et aucun panneau ne s'ouvre, même avec `?watch`.
+   */
+  test("sans ordinateur sur le déploiement, la conversation ne montre ni bouton ni panneau", async () => {
+    bots = [profile("brook", "Brook")];
+    const { view } = draw("/channel/trip?watch=true", true);
+    await waitFor(() =>
+      expect(view.getByTestId("opendots-crumb").textContent).toBe("Brook"),
+    );
+    // Avec un ordinateur, le lien ouvre le volet de la conversation.
+    expect(
+      await view.findByRole("region", { name: "Computer sidebar" }),
+    ).toBeTruthy();
+
+    sansOrdinateur = true;
+    await queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    await waitFor(() =>
+      expect(
+        view.queryByRole("region", { name: "Computer sidebar" }),
+      ).toBeNull(),
+    );
+    for (const name of [
+      "Show computer",
+      "Hide computer",
+      "Computer unavailable",
+      "Open Computer",
+      "Close Computer",
+    ])
+      expect(view.queryByRole("button", { name })).toBeNull();
+    expect(view.queryByTestId("opendots-computer-pane")).toBeNull();
+  });
+
+  test.each(["/bots/cass", "/"])(
+    "sans ordinateur sur le déploiement, la barre ne le propose pas (%s)",
+    async (chemin) => {
+      sansOrdinateur = true;
+      bots = [profile("cass", "Cass"), profile("ada", "Ada")];
+      const { view } = draw(chemin);
+      // La liste des collègues IA est lue : la barre sait qu'il n'y a pas d'ordinateur.
+      await waitFor(() =>
+        expect(view.getAllByText("Cass").length).toBeGreaterThan(0),
+      );
+      await settleReactWork();
+      expect(view.queryByRole("button", { name: "Show computer" })).toBeNull();
+      expect(
+        view.queryByRole("button", { name: "Computer unavailable" }),
+      ).toBeNull();
+      expect(view.queryByTestId("opendots-computer-pane")).toBeNull();
+    },
+  );
 
   test("elsewhere, the computer toggle opens OpenBot's computer for the Bot on screen", async () => {
     const { view, user } = draw("/bots/cass");

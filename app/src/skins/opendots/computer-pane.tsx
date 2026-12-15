@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { computerDrivable } from "@/lib/copilot/computer-available";
+import { ordinateurVisible } from "@/lib/copilot/computer-available";
 import { t } from "@/lib/i18n";
 import { IconAction } from "./sidebar";
 
@@ -30,7 +30,8 @@ export function ComputerPane({
 }) {
   const agents = useQuery(agentListQueryOptions());
   const [chosen, setChosen] = useState<string | undefined>();
-  const bots = agents.data?.filter(computerDrivable) ?? [];
+  // Escouade (#1481) : sans ordinateur sur le déploiement, aucun collègue IA n'en a un à montrer.
+  const bots = agents.data?.filter(ordinateurVisible) ?? [];
   const bot =
     bots.find((agent) => agent.id === chosen) ??
     bots.find((agent) => agent.id === defaultBotId) ??
