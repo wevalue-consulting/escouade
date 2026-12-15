@@ -2591,6 +2591,13 @@ d'autres. Un collègue IA masqué se trouve aussi par son nom ou son rôle.
 **Le bouton +**, en haut de la barre, s'appelle **Nouveau message** : choisissez un collègue IA
 pour commencer un nouveau sujet, plusieurs pour un groupe.
 
+**Maj+N** (**⇧+N** sur un Mac) ouvre aussi **Nouveau message**, depuis toute page, sauf dans un
+champ où vous écrivez, où il fait une majuscule. Comme une majuscule, il compte pour un raccourci
+d'une seule touche (RGAA 12.10) : un logiciel de dictée, ou une frappe faite hors d'un champ, peut
+le déclencher sans que vous le vouliez. **Paramètres → Raccourcis clavier**, ligne **Raccourcis
+d'une seule touche**, le coupe : Maj+N ne fait plus rien. Les raccourcis avec Ctrl ou ⌘, comme
+**Ctrl+K**, marchent toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
+
 Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
 IA**.
 

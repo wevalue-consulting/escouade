@@ -13,11 +13,11 @@ import { PRODUCT } from "@/lib/product-name";
  * at the cost that they are also just how capital letters are typed — which is why `useHotkey`
  * ignores them while focus is in anything editable.
  *
- * Escouade (#1449) : un raccourci neuf prend Ctrl ou ⌘. Une majuscule seule (Maj+lettre) est un
- * raccourci à une seule touche pour le critère 12.10 du RGAA (2.1.4 des WCAG, « upper- and
- * lower-case letters ») : il faudrait pouvoir le désactiver ou le changer (#1467). Pas de
- * ponctuation ni de chiffre non plus : sur un clavier AZERTY, « / » et les chiffres demandent Maj,
- * que `matchesHotkey` compare à l'identique.
+ * Escouade (#1449, #1467) : un raccourci neuf prend Ctrl ou ⌘. Une majuscule seule (Maj+lettre)
+ * est un raccourci à une seule touche pour le critère 12.10 du RGAA (2.1.4 des WCAG, « upper- and
+ * lower-case letters ») : il porte `characterKey`, et la personne peut le couper dans les réglages.
+ * Pas de ponctuation ni de chiffre non plus : sur un clavier AZERTY, « / » et les chiffres
+ * demandent Maj, que `matchesHotkey` compare à l'identique.
  */
 
 export type HotkeyCombo = {
@@ -38,6 +38,11 @@ export type Hotkey = {
   label: HotkeyText;
   description: HotkeyText;
   combo: HotkeyCombo;
+  /**
+   * Escouade (#1467) : une seule touche au sens du critère 12.10 du RGAA (2.1.4 des WCAG), une
+   * majuscule comprise. La personne peut la couper dans les réglages (`characterKeyShortcuts`).
+   */
+  characterKey?: boolean;
 };
 
 export const HOTKEYS = [
@@ -50,6 +55,8 @@ export const HOTKEYS = [
       en: `Start a new conversation from anywhere in ${PRODUCT}.`,
     },
     combo: { key: "n", shift: true },
+    // Escouade (#1467) : Maj+N, une majuscule. Ctrl/⌘+N et Ctrl/⌘+Maj+N sont réservés.
+    characterKey: true,
   },
   {
     /*

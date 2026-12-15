@@ -1,12 +1,12 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { eq, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
 import { channelMemberships, channels, users } from "../src/db/schema";
-import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { createUserPreferencesStore } from "../src/user-preferences";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -264,3 +264,18 @@ test.each([
     }
   },
 );
+
+test("le choix des raccourcis d'une seule touche est gardé en base, absent tant qu'on n'a rien choisi (#1467)", async () => {
+  const id = await person();
+  expect((await store.read(id)).characterKeyShortcuts).toBeUndefined();
+  await store.patch(id, { characterKeyShortcuts: "off" });
+  await store.patch(id, { proactive: "off" });
+  expect(await createUserPreferencesStore(database).read(id)).toEqual({
+    messageListEmphasis: "thread",
+    approvalCardExplained: false,
+    narration: null,
+    skin: "openbot",
+    proactive: "off",
+    characterKeyShortcuts: "off",
+  });
+});

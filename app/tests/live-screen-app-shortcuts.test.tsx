@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -11,9 +12,11 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { LiveScreen } from "@/components/computer/live-screen";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { authKeys } from "@/lib/auth/queries";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import { ariaKeyshortcuts, getHotkey } from "@/lib/hotkeys/hotkeys";
 import { recevoirLaRecherche } from "@/lib/hotkeys/recherche-barre";
+import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
  * The app's own shortcuts while a person drives a Bot's browser.
@@ -101,7 +104,31 @@ async function renderDriving(driving: boolean) {
     routeTree: rootRoute.addChildren([conversation, newChat]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  const view = render(<RouterProvider router={router} />);
+  // Escouade (#1467) : les raccourcis lisent les préférences de la personne (Maj+N se coupe).
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  client.setQueryData(authKeys.currentUser(), {
+    id: "maya",
+    name: "Maya Chen",
+    email: "maya@example.com",
+    role: "user",
+    onboarding: null,
+  });
+  client.setQueryData(userPreferencesQueryOptions("maya").queryKey, {
+    messageListEmphasis: "thread",
+    approvalCardExplained: false,
+    narration: null,
+    skin: "openbot",
+    proactive: "on",
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
   await waitFor(() =>
     expect(view.container.querySelector("canvas")).not.toBeNull(),
   );

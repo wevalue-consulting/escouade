@@ -9,6 +9,7 @@ import {
 import { AiModelSection } from "@/components/settings/ai-connection";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
 import { NameRow } from "@/components/settings/profile";
+import { CharacterKeyShortcutsRow } from "@/components/settings/raccourcis-une-touche";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
 import { UsageDataSection } from "@/components/settings/usage-data";
 import { useTheme } from "@/components/theme-provider";
@@ -85,6 +86,7 @@ function RouteComponent() {
        * Drawn from the same registry the listeners match against, so this list is what the keys
        * actually do rather than what somebody remembered they did. Read-only on purpose: these
        * are not rebindable, and a row with nothing to click says so by having nothing to click.
+       * Escouade (#1467) : sauf l'interrupteur des raccourcis d'une seule touche, en dernier.
        */}
       <PageSection title={t("Raccourcis clavier", "Keyboard shortcuts")}>
         <PageRows>
@@ -113,6 +115,8 @@ function RouteComponent() {
               {index !== HOTKEYS.length - 1 && <Separator />}
             </React.Fragment>
           ))}
+          <Separator />
+          <CharacterKeyShortcutsRow />
         </PageRows>
       </PageSection>
     </PageShell>

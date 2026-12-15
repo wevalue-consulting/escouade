@@ -101,6 +101,9 @@ test.each([
   { proactive: "sometimes" },
   { proactive: true },
   { proactive: null },
+  { characterKeyShortcuts: "sometimes" },
+  { characterKeyShortcuts: false },
+  { characterKeyShortcuts: null },
   { starterTourDismissed: true },
   { starterTourDismissed: false },
   { starterTourDismissed: null },
@@ -295,5 +298,31 @@ test("check-ins start on, and a person's off is kept without touching the others
   await alice.request(path, patch({ proactive: "on" }));
   expect(
     (await (await appFor("alice").request(path)).json()).preferences.proactive,
+  ).toBe("on");
+});
+
+test("les raccourcis d'une seule touche marchent tant qu'on n'a rien choisi, et se coupent pour la seule personne qui le demande (#1467)", async () => {
+  const { appFor } = fixture();
+  const alice = appFor("alice");
+  const before = (await (await alice.request(path)).json()).preferences;
+  expect(before.characterKeyShortcuts).toBeUndefined();
+
+  const saved = await alice.request(
+    path,
+    patch({ characterKeyShortcuts: "off" }),
+  );
+  expect(saved.status).toBe(200);
+  expect(await (await appFor("alice").request(path)).json()).toEqual({
+    preferences: { ...before, characterKeyShortcuts: "off" },
+  });
+  expect(
+    (await (await appFor("bob").request(path)).json()).preferences
+      .characterKeyShortcuts,
+  ).toBeUndefined();
+
+  await alice.request(path, patch({ characterKeyShortcuts: "on" }));
+  expect(
+    (await (await appFor("alice").request(path)).json()).preferences
+      .characterKeyShortcuts,
   ).toBe("on");
 });
