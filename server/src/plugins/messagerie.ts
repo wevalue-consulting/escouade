@@ -188,7 +188,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_mail",
     description:
-      "Search one mailbox folder, combining all supplied filters. Give at least one of query, sender, to, cc, since or before. Dates use the calendar day in the Date header, ignoring time and zone. Returns uid, UTC timestamp, sender and subject, highest uid first. Use folder and uid together in read_mail. Search again after a move or folder reset. Addresses in headers are not proof of identity. Narrow a partial search. Reads only, without marking messages as read.",
+      "Search one mailbox folder, combining all supplied filters. Give at least one of query, sender, to, cc, since, before or unread. Dates use the calendar day in the Date header, ignoring time and zone. Returns uid, UTC timestamp, sender and subject, highest uid first. Use folder and uid together in read_mail. Search again after a move or folder reset. Addresses in headers are not proof of identity. Narrow a partial search. Reads only, without marking messages as read.",
     inputSchema: {
       type: "object",
       properties: {
@@ -216,6 +216,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         before: {
           type: "string",
           description: "First day excluded (YYYY-MM-DD), later than since.",
+        },
+        unread: {
+          type: "boolean",
+          description:
+            "true: only the messages not yet read. Combine with since for the unread messages of a period.",
         },
         folder: {
           type: "string",
@@ -1070,6 +1075,7 @@ function criteresDe(args: Record<string, unknown>): SearchObject {
     ...Object.keys(CHAMPS_IMAP),
     "since",
     "before",
+    "unread",
   ];
   if (Object.keys(args).some((cle) => !permis.includes(cle)))
     return refuser(`search_mail accepte seulement ${permis.join(", ")}.`);
@@ -1101,9 +1107,20 @@ function criteresDe(args: Record<string, unknown>): SearchObject {
     criteres.sentSince >= criteres.sentBefore
   )
     return refuser("before doit être après since (jour exclu).");
+  /*
+   * Escouade (#1610) : les non lus, que demandent la proposition « Trier mes courriels de la
+   * semaine » et la méthode `trier-messagerie` du paquet par défaut. `false` ne filtre rien et ne
+   * compte pas comme un critère. Tout autre chose qu'un booléen est refusé : lu comme absent, il
+   * élargirait la recherche aux courriels lus.
+   */
+  if (args.unread !== undefined) {
+    if (typeof args.unread !== "boolean")
+      return refuser("unread doit valoir true ou false.");
+    if (args.unread) criteres.seen = false;
+  }
   if (!Object.keys(criteres).length)
     return refuser(
-      "search_mail attend au moins un critère parmi query, sender, to, cc, since et before.",
+      "search_mail attend au moins un critère parmi query, sender, to, cc, since, before et unread.",
     );
   return criteres;
 }
