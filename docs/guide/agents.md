@@ -1058,7 +1058,10 @@ Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
 **Copier le passage** et **Voir le contexte** avec le numéro du passage, suivi de son repère
-s'il en a un.
+s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage retrouvé »,
+« Citation introuvable… ») sans quitter le champ. Avec **Suivant** ou **Précédent**, il annonce
+aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
+le nombre de passages est annoncé après une courte pause.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »
@@ -3545,6 +3548,13 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Une
   présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
   notes de l'orateur (#1407). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
+- **Longues listes** (#1567) : une recherche de fichiers ou de courriels, et la liste de vos
+  derniers courriels, se lisent par pages de 25. Quand Microsoft 365 en trouve davantage, le
+  collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans conclure qu'un
+  fichier ou un courriel manque. Vous pouvez demander « Lisez la page suivante de cette
+  recherche. » Pour les fichiers, Microsoft 365 donne une estimation du nombre total ; pour les
+  courriels, il dit seulement que la liste continue. Au-delà de 40 pages (1 000 résultats),
+  précisez la recherche ou cherchez directement dans Outlook, OneDrive ou SharePoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »

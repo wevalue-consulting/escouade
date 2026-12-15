@@ -325,6 +325,24 @@ export function startFakeMicrosoft(input: {
   });
   const at = (value: string) =>
     new Date(/Z$/.test(value) ? value : `${value}Z`).getTime();
+  /**
+   * Escouade (#1567) : une page de messages, comme Graph : `$top` et `$skip`, et `@odata.nextLink`
+   * quand la liste continue. L'adresse rendue mène à un chemin que le connecteur n'écrit jamais
+   * (`/me/pagesuivante`) : la suivre se verrait dans `requests`.
+   */
+  const messagePage = (url: URL, all: FakeMessage[]) => {
+    const top = Number(url.searchParams.get("$top") ?? all.length);
+    const skip = Number(url.searchParams.get("$skip") ?? 0);
+    const value = all.slice(skip, skip + top).map((m) => asMessage(m, false));
+    return {
+      value,
+      ...(skip + top < all.length
+        ? {
+            "@odata.nextLink": `${url.origin}/v1.0/me/pagesuivante?$skiptoken=piege`,
+          }
+        : {}),
+    };
+  };
 
   const graph = Bun.serve({
     port: 0,
@@ -367,21 +385,21 @@ export function startFakeMicrosoft(input: {
         request.method === "GET" &&
         path === "/me/mailFolders/inbox/messages"
       ) {
-        return json(200, {
-          value: mailbox.messages.map((m) => asMessage(m, false)),
-        });
+        return json(200, messagePage(url, mailbox.messages));
       }
       if (request.method === "GET" && path === "/me/messages") {
         const phrase = (url.searchParams.get("$search") ?? "")
           .replace(/^"|"$/g, "")
           .toLowerCase();
-        return json(200, {
-          value: mailbox.messages
-            .filter((m) =>
+        return json(
+          200,
+          messagePage(
+            url,
+            mailbox.messages.filter((m) =>
               `${m.subject} ${m.body} ${m.from}`.toLowerCase().includes(phrase),
-            )
-            .map((m) => asMessage(m, false)),
-        });
+            ),
+          ),
+        );
       }
       let match = path.match(/^\/me\/messages\/([^/]+)$/);
       if (request.method === "GET" && match) {
@@ -480,10 +498,14 @@ export function startFakeMicrosoft(input: {
       }
       if (request.method === "POST" && path === "/search/query") {
         const asked = body as {
-          requests: { query: { queryString: string } }[];
+          requests: {
+            query: { queryString: string };
+            from?: number;
+            size?: number;
+          }[];
         };
         const phrase = asked.requests[0]?.query.queryString.toLowerCase() ?? "";
-        const hits = mailbox.files
+        const found = mailbox.files
           .filter((f) =>
             `${f.name} ${typeof f.content === "string" ? f.content : ""}`
               .toLowerCase()
@@ -499,7 +521,24 @@ export function startFakeMicrosoft(input: {
               parentReference: { driveId: f.driveId },
             },
           }));
-        return json(200, { value: [{ hitsContainers: [{ hits }] }] });
+        // Escouade (#1567) : une page, comme Graph : `from` et `size`, `moreResultsAvailable` et
+        // `total`.
+        const from = asked.requests[0]?.from ?? 0;
+        const size = asked.requests[0]?.size ?? found.length;
+        const hits = found.slice(from, from + size);
+        return json(200, {
+          value: [
+            {
+              hitsContainers: [
+                {
+                  hits,
+                  total: found.length,
+                  moreResultsAvailable: from + size < found.length,
+                },
+              ],
+            },
+          ],
+        });
       }
       match = path.match(/^\/drives\/([^/]+)\/items\/([^/]+)(\/content)?$/);
       if (request.method === "GET" && match) {
