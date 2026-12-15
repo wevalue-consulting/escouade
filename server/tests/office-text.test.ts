@@ -16,6 +16,12 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import {
+  FUSION,
+  FUSION_DESSUS,
+  FUSION_GAUCHE,
+  readOfficeDocument,
+} from "../src/documents/office-markdown";
+import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
   createOfficeExtractor,
@@ -27,11 +33,6 @@ import {
   officeFileRefusal,
   officeRefusalMessage,
 } from "../src/documents/office-text";
-import {
-  FUSION,
-  FUSION_DESSUS,
-  FUSION_GAUCHE,
-} from "../src/documents/office-markdown";
 import {
   docx,
   ODT_LIST_STYLES,
@@ -45,6 +46,12 @@ import {
 
 const child = (folder: "office-children" | "pdf-children", name: string) =>
   join(import.meta.dir, "fixtures", folder, `${name}.ts`);
+
+/** Un vrai fichier de `fixtures/office/` (voir son `PROVENANCE.md`). */
+const realFile = (name: string) =>
+  new Uint8Array(
+    readFileSync(join(import.meta.dir, "fixtures", "office", name)),
+  );
 
 function refusal(extraction: OfficeExtraction): string {
   return extraction.ok ? "lu" : extraction.reason;
@@ -966,7 +973,7 @@ describe("rien ne se charge : ni macro, ni ressource externe", () => {
 });
 
 describe("les documents qu'on ne lit pas", () => {
-  test("l'ancien format binaire (et un document Office chiffré) : refusé sur sa signature, sans enfant", async () => {
+  test("l'ancien format binaire : refusé sur sa signature, sans enfant", async () => {
     // Un enfant qui ne se lance pas rendrait « failed » : le refus vient donc d'avant.
     const extract = createOfficeExtractor(
       {},
@@ -975,6 +982,41 @@ describe("les documents qu'on ne lit pas", () => {
     const cfb = new Uint8Array(512);
     cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     expect(refusal(await extract(cfb))).toBe("legacy");
+    expect(refusal(await extract(realFile("ancien-textutil.doc")))).toBe(
+      "legacy",
+    );
+  });
+
+  test("un document Office protégé par un mot de passe (#1546) : refusé comme tel, sans enfant", async () => {
+    const extract = createOfficeExtractor(
+      {},
+      join(import.meta.dir, "absent.ts"),
+    );
+    for (const name of [
+      "note-service-word-chiffree.docx",
+      "budget-excel-chiffre.xlsx",
+      "presentation-powerpoint-chiffree.pptx",
+    ])
+      expect(refusal(await extract(realFile(name)))).toBe("encrypted");
+    expect(
+      officeRefusalMessage("encrypted", "note-service-word-chiffree.docx"),
+    ).toContain("ce document est protégé par un mot de passe");
+  });
+
+  test("l'enfant aussi dit protégé un document Office chiffré, et ancien un .doc (#1546)", () => {
+    const limits = {
+      maxCharacters: 1_000,
+      maxEntries: 100,
+      maxEntryBytes: 1_000_000,
+      maxTotalBytes: 1_000_000,
+    };
+    const chiffre = readOfficeDocument(
+      realFile("note-service-word-chiffree.docx"),
+      limits,
+    );
+    expect(chiffre.ok ? "lu" : chiffre.reason).toBe("encrypted");
+    const ancien = readOfficeDocument(realFile("ancien-textutil.doc"), limits);
+    expect(ancien.ok ? "lu" : ancien.reason).toBe("legacy");
   });
 
   test("ni une archive ni un ancien format : refusé sur sa signature, sans enfant", async () => {
