@@ -34,6 +34,10 @@
  * portail, à l'adresse exacte du portail, et retenue seulement sous l'origine de la clé ; une réponse
  * qui reprendrait la clé la rend masquée.
  *
+ * Puis les exemples de `describe_table` (#1633) : pour une colonne de catégories que le profil laisse
+ * sans valeur, et pour elle seule, jusqu'à cinq valeurs distinctes lues en un appel, la phrase qui dit
+ * que ce sont des exemples, et la description sans eux si la lecture échoue.
+ *
  * Puis la mention « Lu à la source » (#874, spec 29 §4) : l'écran ne lit la partie structurée qu'en
  * dernière ligne d'un résultat, collée à la fermeture de son enveloppe, seulement pour les outils de
  * l'application intégrée, et seulement pour un lien sur un site de l'application.
@@ -599,6 +603,55 @@ const MUTANTS: Mutant[] = [
     from: "    if (admitted.includes(folded) || seen.has(folded)) continue;\n",
     to: "    if (seen.has(folded)) continue;\n",
     suites: [UNIT],
+  },
+  // #1633 : des exemples pour une colonne de texte que le profil laisse sans valeur.
+  {
+    name: "une colonne de catégories sans valeur n'a pas d'exemples",
+    group: "application",
+    file: OUTILS,
+    from: "          categorielles.has(nom) &&\n",
+    to: "          false &&\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une colonne qui a ses valeurs fréquentes est lue aussi",
+    group: "application",
+    file: OUTILS,
+    from: "          frequentes.get(nom)?.length === 0 &&\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une même valeur est donnée deux fois",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.includes(valeur) ||\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "plus de cinq exemples par colonne",
+    group: "application",
+    file: OUTILS,
+    from: "        vues.length >= EXEMPLES_PAR_COLONNE\n",
+    to: "        false\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "les exemples sans la phrase qui dit que ce n'en sont que",
+    group: "application",
+    file: OUTILS,
+    from: "  if (exemples.size > 0)\n    lignes.push(\n",
+    to: "  if (exemples.size < 0)\n    lignes.push(\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un échec de la lecture des exemples fait échouer la description",
+    group: "application",
+    file: OUTILS,
+    from: "  if (!lu.ok) return exemples;\n",
+    to: '  if (!lu.ok) throw new Error("exemples");\n',
+    suites: [APPLICATION],
   },
 ];
 

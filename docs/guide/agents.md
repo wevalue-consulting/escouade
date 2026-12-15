@@ -3209,6 +3209,10 @@ les plus peuplées de Bretagne, avec la source. »
   région ») : data.gouv.fr fait le calcul quand il le peut. Sinon, Escouade lit jusqu'à 5 000 lignes
   et l'écrit (« Calculé par Escouade sur 4 200 lignes lues sur 4 200 »). Un « Résultat PARTIEL » dit
   que tout n'a pas été lu : demandez-lui d'ajouter un filtre, une région ou une année par exemple.
+  Pour une colonne de texte (un type d'établissement, une région), la description donne quelques
+  valeurs lues dans les premières lignes, telles que le tableau les écrit (#1633) : un filtre exact
+  se lit à la lettre, et « École » ne retient aucune ligne d'un tableau qui écrit « Ecole ». Un
+  chiffre « 0 » qui vous surprend se vérifie en demandant la liste des valeurs de la colonne.
 - **Lire un fichier** (#877). Un fichier du jeu qui n'est pas un tableau, s'il est hébergé par
   data.gouv.fr et fait 2 Mo au plus : un PDF (son texte, page par page), un document ou un classeur
   Word, Excel ou OpenDocument, un fichier JSON, CSV ou XML. D'une archive ZIP, il ne donne que les
