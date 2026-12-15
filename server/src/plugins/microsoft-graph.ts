@@ -110,6 +110,19 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** Combien de messages, d'événements ou de fichiers une liste rend. */
 const PAGE_SIZE = 25;
 
+/**
+ * Escouade (#1567) : la dernière page qu'une recherche ou une liste de courriels lit, soit 1 000
+ * résultats. Au-delà, la personne cherche dans Outlook, OneDrive ou SharePoint.
+ */
+const MAX_LIST_PAGE = 40;
+
+/** Escouade (#1567) : l'argument `page` des trois listes, que le modèle reprend de la note. */
+const LIST_PAGE_SCHEMA = {
+  type: "integer",
+  description:
+    "The page of this list to read, from 1, as given by the note of the previous page. Omit for the first page.",
+} as const;
+
 /** Combien d'événements on lit pour calculer des disponibilités. */
 const BUSY_PAGE_SIZE = 100;
 
@@ -149,13 +162,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_recent_mail",
     description:
-      "List the most recent messages in the person's Outlook inbox, newest first, with sender, subject, date and id. Reads only.",
-    inputSchema: { type: "object", properties: {} },
+      "List the most recent messages in the person's Outlook inbox, newest first, with sender, subject, date and id, 25 per page: a note after the result says when the list goes on, and the page that reads on. Reads only.",
+    inputSchema: { type: "object", properties: { page: LIST_PAGE_SCHEMA } },
   },
   {
     name: "search_mail",
     description:
-      "Search the person's Outlook mailbox (subject, body, sender). Returns matching messages with sender, subject, date and id. Reads only.",
+      "Search the person's Outlook mailbox (subject, body, sender). Returns matching messages with sender, subject, date and id, 25 per page: a note after the result says when more messages match, and the page that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -164,6 +177,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           description:
             "Words to look for, for example a name, a subject or a phrase.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["query"],
     },
@@ -273,7 +287,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_files",
     description:
-      "Search the OneDrive and SharePoint files the person can already open. Returns names, links, dates and the driveId and itemId that read_file takes. Reads only.",
+      "Search the OneDrive and SharePoint files the person can already open. Returns names, links, dates and the driveId and itemId that read_file takes, 25 per page: a note after the result says when more files match, and the page that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -281,6 +295,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "Words to look for in file names and contents.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["query"],
     },
@@ -815,20 +830,99 @@ const capped = (ids: (string | undefined)[]) =>
 const MESSAGE_FIELDS =
   "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview,webLink,parentFolderId";
 
+/**
+ * Escouade (#1567) : la page demandée d'une liste, de 1 à {@link MAX_LIST_PAGE}, ou null. Absente,
+ * la première. Même règle que les listes de Docs (#1539).
+ */
+function listPageOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,3}$/.test(value.trim())
+      ? Number(value.trim())
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_LIST_PAGE
+    ? number
+    : null;
+}
+
+/** Le refus d'une page hors bornes, rendu avant toute requête. */
+const pageRefusal = () =>
+  failure(
+    `page must be a whole number from 1 to ${MAX_LIST_PAGE}, as given by the note of the previous page.`,
+  );
+
+/**
+ * Escouade (#1567) : la note d'une liste qui continue, hors de l'enveloppe des contenus extérieurs,
+ * comme celle de Docs (#1539). `total` : le nombre de résultats que Graph estime, ou null.
+ */
+function partialNote(
+  what: "Outlook list" | "OneDrive and SharePoint search",
+  item: "message" | "file",
+  tool: string,
+  page: number,
+  total: number | null,
+): string {
+  const pages = total !== null ? Math.ceil(total / PAGE_SIZE) : null;
+  const where =
+    pages !== null && pages > page
+      ? `This is page ${page} of about ${pages} (Microsoft 365 estimates ${total} ${item}s in all).`
+      : `This is page ${page}.`;
+  const next =
+    page < MAX_LIST_PAGE
+      ? ` To read on, call ${tool} with the same arguments and page ${page + 1}.`
+      : ` No further page is read here: the person checks the rest in ${item === "message" ? "Outlook" : "OneDrive or SharePoint"}.`;
+  return `Partial ${what}. Do not assume a ${item} is absent. ${where}${next}`;
+}
+
+/**
+ * Une liste de messages, une page à la fois.
+ *
+ * Escouade (#1567) : Graph rend une page (`$top`) et annonce la suite par `@odata.nextLink`. Seule
+ * la présence de cette adresse compte : elle n'est jamais suivie, ni rendue au modèle (« aucune
+ * adresse de page suivante ne vient du modèle », en tête de ce fichier). La page suivante est
+ * redemandée ici, sur le même chemin écrit dans ce fichier, avec `$skip`, calculé depuis un numéro
+ * de page vérifié avant toute requête. Avant, seule la première page était lue, sans le dire : le
+ * collègue IA pouvait conclure qu'un courriel manquait.
+ */
 async function listMessages(
   connection: Connection,
+  tool: "list_recent_mail" | "search_mail",
   path: string,
   query: Record<string, string>,
+  pageArgument: unknown,
 ): Promise<McpCallResult> {
+  const page = listPageOf(pageArgument);
+  if (page === null) return pageRefusal();
   const result = await graph(connection, "GET", path, {
-    query: { $top: String(PAGE_SIZE), $select: MESSAGE_FIELDS, ...query },
+    query: {
+      $top: String(PAGE_SIZE),
+      ...(page > 1 ? { $skip: String((page - 1) * PAGE_SIZE) } : {}),
+      $select: MESSAGE_FIELDS,
+      ...query,
+    },
   });
   if (!result.ok) return failure(result.message);
-  const body = await json<{ value?: Message[] }>(result.response);
+  const body = await json<{ value?: Message[]; "@odata.nextLink"?: unknown }>(
+    result.response,
+  );
   const messages = body?.value ?? [];
-  return {
+  const more = text(body?.["@odata.nextLink"]) !== null;
+  if (messages.length === 0 && page > 1 && !more)
+    return asResult(
+      `Page ${page} of this list has no message: it ends before. Call ${tool} again without page to read it from the start.`,
+    );
+  const answer = {
     ...asResult(messages.map(messageLine).join("\n")),
     identifiers: { messageIds: capped(messages.map((message) => message.id)) },
+  };
+  if (!more) return answer;
+  return {
+    ...answer,
+    truncated: true,
+    note: partialNote("Outlook list", "message", tool, page, null),
   };
 }
 
@@ -1085,9 +1179,13 @@ async function appeler(
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
   if (toolName === "list_recent_mail") {
-    return await listMessages(connection, "/me/mailFolders/inbox/messages", {
-      $orderby: "receivedDateTime desc",
-    });
+    return await listMessages(
+      connection,
+      toolName,
+      "/me/mailFolders/inbox/messages",
+      { $orderby: "receivedDateTime desc" },
+      args.page,
+    );
   }
 
   if (toolName === "search_mail") {
@@ -1096,9 +1194,13 @@ async function appeler(
     // Entre guillemets pour Graph ; un guillemet dans la recherche fermerait la phrase.
     const phrase = query.replace(/["\\]/g, " ").trim();
     if (!phrase) return failure("A search needs something to search for.");
-    return await listMessages(connection, "/me/messages", {
-      $search: `"${phrase}"`,
-    });
+    return await listMessages(
+      connection,
+      toolName,
+      "/me/messages",
+      { $search: `"${phrase}"` },
+      args.page,
+    );
   }
 
   if (toolName === "read_mail") {
@@ -1450,13 +1552,21 @@ async function appeler(
   if (toolName === "search_files") {
     const query = text(args.query);
     if (!query) return failure("A search needs something to search for.");
+    /*
+     * Escouade (#1567) : la recherche se lit par pages de {@link PAGE_SIZE}. Graph dit qu'elle
+     * continue par `moreResultsAvailable` et en estime le total (`total`) ; la page suivante est
+     * redemandée par `from`, calculé ici depuis un numéro de page vérifié avant toute requête.
+     * Avant, seule la première page était lue, sans le dire.
+     */
+    const page = listPageOf(args.page);
+    if (page === null) return pageRefusal();
     const result = await graph(connection, "POST", "/search/query", {
       body: {
         requests: [
           {
             entityTypes: ["driveItem"],
             query: { queryString: query.slice(0, 500) },
-            from: 0,
+            from: (page - 1) * PAGE_SIZE,
             size: PAGE_SIZE,
           },
         ],
@@ -1464,13 +1574,34 @@ async function appeler(
     });
     if (!result.ok) return failure(result.message);
     const body = await json<{
-      value?: { hitsContainers?: { hits?: DriveHit[] }[] }[];
+      value?: {
+        hitsContainers?: {
+          hits?: DriveHit[];
+          moreResultsAvailable?: unknown;
+          total?: unknown;
+        }[];
+      }[];
     }>(result.response);
-    const hits = (body?.value ?? []).flatMap((answer) =>
-      (answer.hitsContainers ?? []).flatMap(
-        (container) => container.hits ?? [],
-      ),
+    const containers = (body?.value ?? []).flatMap(
+      (answer) => answer.hitsContainers ?? [],
     );
+    const hits = containers.flatMap((container) => container.hits ?? []);
+    const more = containers.some(
+      (container) => container.moreResultsAvailable === true,
+    );
+    const total =
+      containers
+        .map((container) => container.total)
+        .find(
+          (value): value is number =>
+            typeof value === "number" &&
+            Number.isSafeInteger(value) &&
+            value > 0,
+        ) ?? null;
+    if (hits.length === 0 && page > 1 && !more)
+      return asResult(
+        `Page ${page} of this search has no file: it ends before. Call search_files again without page to read it from the start.`,
+      );
     const lines = hits.map(({ resource }) => {
       // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé. Son adresse dans
       // SharePoint le porte aussi : elle passe par `markdownLinkDestination` (#346, point 6).
@@ -1488,7 +1619,7 @@ async function appeler(
       if (resource?.id) parts.push(`itemId: ${resource.id}`);
       return `- ${parts.join(" · ")}`;
     });
-    return {
+    const answer = {
       ...asResult(lines.join("\n")),
       identifiers: {
         files: capped(
@@ -1499,6 +1630,18 @@ async function appeler(
           ),
         ),
       },
+    };
+    if (!more) return answer;
+    return {
+      ...answer,
+      truncated: true,
+      note: partialNote(
+        "OneDrive and SharePoint search",
+        "file",
+        "search_files",
+        page,
+        total,
+      ),
     };
   }
 
