@@ -43,6 +43,9 @@ Le contenu vient de la source : le texte, le commentaire, les deux modifications
 section masquée, les valeurs, les formules et la valeur enregistrée de chaque formule. Il n'a pas
 été saisi dans la fenêtre de Writer ou de Calc.
 
+Relancées avec un profil neuf, ces commandes redonnent les mêmes parties. Seuls les identifiants
+tirés au hasard (`rsid`) diffèrent. La revue de la PR 1451 l'a vérifié.
+
 **Le profil neuf compte.** Avec un profil habituel, LibreOffice inscrit le nom de son utilisateur
 (Outils > Options > LibreOffice > Données d'identité) comme auteur, et son imprimante dans
 `settings.xml`. Le test « aucune propriété ne porte de nom de personne… » de
