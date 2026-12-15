@@ -261,8 +261,6 @@ function forCall(
   return pending.length === 1 ? pending[0] : undefined;
 }
 
-// #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
-// ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
 /**
  * #1599. Une demande retirée pendant qu'elle attendait la personne : une règle
  * enregistrée l'autorise désormais, la validation est désactivée, ou le
@@ -284,6 +282,8 @@ export function demandeRetiree({
   );
 }
 
+// #1309. Le fil et le bilan s'appuient sur le même reçu privé. Ni l'accord
+// ni le résultat brut de l'outil ne prouvent l'enregistrement du brouillon.
 export function draftReceipt(request: ApprovalRequest): {
   outcome:
     | "pending"

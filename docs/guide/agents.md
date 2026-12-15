@@ -1339,8 +1339,11 @@ une règle qui l'autorise désormais, vous avez désactivé la validation avant 
 ou le collègue IA consulté s'est arrêté. Rien n'a alors été fait. Le bilan indique **Envoi
 retiré, non envoyé** pour un courriel, **Brouillon retiré, non enregistré** pour un brouillon et
 **Demande retirée, non faite** pour les autres actions. Dans le fil, la carte du courriel dit
-**Demande retirée : le courriel n'a pas été envoyé.** Si l'action reste utile, demandez-la de
-nouveau au collègue IA.
+**Demande retirée : le courriel n'a pas été envoyé.** Le collègue IA peut ensuite refaire
+l'action de lui-même. Si une règle ou la validation désactivée l'y autorise, il la refait sans
+carte, et cette nouvelle action n'apparaît pas dans le bilan. Avant de la demander de nouveau,
+lisez la suite du fil et, pour un courriel, votre dossier **Envoyés**, pour ne pas l'envoyer
+deux fois.
 
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
