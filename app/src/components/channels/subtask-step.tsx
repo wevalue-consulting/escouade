@@ -1,4 +1,5 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { collegueDesigne } from "@openbot/shared/consultation";
 import { de, elide } from "@openbot/shared/elision";
 import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
@@ -237,9 +238,9 @@ export function etatDeLaConsultation(
  * accessible, et reste inconnu (undefined) tant qu'on ne sait pas, ou si la lecture échoue.
  */
 function useCollegueConsulte(id: string, acces: boolean) {
-  const voulu = id.toLowerCase();
   const liste = useQuery(agentListQueryOptions());
-  const liste_ = liste.data?.find((bot) => bot.id.toLowerCase() === voulu);
+  // Escouade (#1459) : par son identifiant, ou par son nom affiché, comme le serveur le reconnaît.
+  const liste_ = liste.data ? collegueDesigne(liste.data, id) : undefined;
   const aPart = useQuery({
     ...agentReachableQueryOptions(id),
     enabled: acces && !liste.isPending && !liste_,

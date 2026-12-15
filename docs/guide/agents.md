@@ -1744,7 +1744,9 @@ ceux qu'Assistant général peut consulter. » Il répond alors sans lui et vous
 pas si ce collègue existe : regardez votre liste de collègues IA avant d'en créer un, un second
 collègue du même nom s'ajouterait au premier. S'il y est, écrivez-lui directement, ou demandez à un
 administrateur de l'ajouter à ceux que ce collègue IA peut solliciter. Il reconnaît un collègue par
-son nom affiché comme par son identifiant : « Rédaction » vaut `redaction` (#1452).
+son identifiant, ou par son nom affiché quand un seul de ceux qu'il peut solliciter le porte :
+« Rédaction » vaut `redaction` (#1452). La carte montre alors la tête et le nom de ce collègue dès le
+départ de la consultation (#1459).
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
