@@ -698,6 +698,14 @@ const PEUT_PORTER_UNE_ADRESSE = avecPleineChasse(OUVRE);
  * suit (`.stockage.test/x?sig=…`), ou devant le port d'un compte avec secret. Un chemin seul
  * reste lisible (`.config.local/build`), comme dans un nom coupé après la première étiquette.
  * Les lettres et chiffres pleine chasse se lisent aussi en ASCII ({@link avecPleineChasse}).
+ * Ce point initial se lit lui aussi en sosie ou encodé ({@link POINT}, #1037) :
+ * `%2Estockage%2Eministere%2Etest/x?sig=…`, `%E3%80%82stockage%E3%80%82test#jeton`,
+ * `nom:secret@。proxy。test:3128`, `nom:secret@%2Eproxy%2Etest:3128`. Hors du compte, un sosie
+ * initial n'ajoute rien : il peut finir une phrase, et le nom qui le suit commence déjà une
+ * adresse, suivie même d'un chemin seul ({@link DANS_UN_NOM}) ; `。config。local/build` est donc
+ * tu, comme `config.local/build`. Un point encodé ne finit pas de phrase : après lui, un chemin
+ * seul reste lisible (`%2Econfig%2Elocal/build`), comme après le point. Chaque point initial
+ * ouvre une lecture d'au plus 2 048 caractères de chemin, comme le point de #1040.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -749,7 +757,10 @@ const PEUT_PORTER_UNE_ADRESSE = avecPleineChasse(OUVRE);
  * nombres séparés par des sosies, suivis d'une barre (`バージョン 1。2。3。4。5/x64`) : un sosie
  * qui suit un chiffre ne l'empêche pas de commencer une adresse IPv4, comme après la fin d'une
  * phrase japonaise ou chinoise (`接続できません。10.0.0.5/x?…`), et la règle d'avant taisait
- * `1。2.3.4.5/x64`. La cause qui précède reste au registre.
+ * `1。2.3.4.5/x64`. Et le point initial d'un nom (#1040) : en sosie, suivi d'un chemin seul
+ * (`file missing 。config。local/build`, lu comme `config.local/build`) ; encodé, suivi d'une ancre
+ * (`%2Econfig%2Elocal/build#L12`, comme `.config.local/build#L12`). La cause qui précède reste au
+ * registre.
  *
  * #1038. Un fichier suivi d’une barre inverse (`module.ts\export`) ou d’un deux-points
  * puis d’un chemin (`module.ts:/tmp/x`) se lit aussi comme une adresse. Un chemin relatif
@@ -794,11 +805,11 @@ export const PORTE_UNE_ADRESSE = avecPleineChasse(
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
     String.raw`${DEBUT_D_HOTE}(?:(?<!${DANS_UN_NOM})${NOM_D_HOTE}|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})${POINT_FINAL}(?::\d{0,5})?${REQUETE}`,
-    String.raw`${DEBUT_D_HOTE}\.${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
+    String.raw`${DEBUT_D_HOTE}${POINT}${NOM_D_HOTE}${POINT_FINAL}(?::\d{0,5})?${REQUETE_OU_ANCRE}`,
     String.raw`${DEBUT_D_HOTE}${IPV4}${POINT_FINAL}(?::\d{0,5}${REQUETE}|[/\\](?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${POINT_FINAL}${PORT_A_DEUX_CHIFFRES}(?:[/\\\\](?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{0,5})?${REQUETE}`,
-    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:\.?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
+    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${POINT}?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:\d{1,5}(?!\w)`,
     String.raw`(?=${CLE_ET_VALEUR})(?!${PARAMETRE_SQL})(?<=${DEBUT_DE_MOT}(?::?\d{1,5}|${POINTS_RELATIFS})?(?:/[^\s?#]{0,2048})?)[?#]`,
     EXCEPTION_ET_OUVERTURE,
     SUITE_A_LA_LIGNE,

@@ -841,7 +841,11 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         d'origine de la cause. Un point peut aussi précéder un nom à plusieurs étiquettes
         devant une requête ou une ancre (`.stockage.ministere.test/x?sig=…`, `.stockage.test#jeton`)
         ou dans l'adresse d'un mandataire avec son compte, son secret et son port
-        (`nom:secret@.proxy.test:3128`) ;
+        (`nom:secret@.proxy.test:3128`). Ce point initial se lit aussi en sosie ou encodé
+        (#1037), que `URL` ramène de même à `.` : `%2Estockage%2Eministere%2Etest/x?sig=…`,
+        `%E3%80%82stockage%E3%80%82test#jeton`, `nom:secret@。proxy。test:3128`,
+        `nom:secret@%2Eproxy%2Etest:3128`. Avant, ces messages arrivaient entiers au modèle et
+        au registre ;
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -995,7 +999,11 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       (`バージョン 1。2。3。4。5/x64`) : un sosie après un chiffre n'empêche pas une adresse IPv4 de
       commencer, comme un sosie qui finit une phrase japonaise ou chinoise
       (`接続できません。10.0.0.5/x?…`, que `main` taisait déjà), et `1。2.3.4.5/x64` était déjà
-      tu.
+      tu ;
+    - le point initial d'un nom (#1040) écrit en sosie, puis un chemin seul
+      (`file missing 。config。local/build`) : le sosie peut finir une phrase, et le nom qui suit
+      se lit comme `config.local/build`, déjà tu ; écrit encodé, puis une ancre
+      (`%2Econfig%2Elocal/build#L12`), comme `.config.local/build#L12`.
 
     Depuis #1038, la règle retire aussi les chemins introduits par une barre inverse après
     un hôte (`stockage.exemple.fr\x`, `stockage.exemple.fr%5Cx`), les ports vides devant
@@ -1019,7 +1027,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     ces corpus ; sur 300 000 messages tirés au hasard de mots ordinaires, japonais, chinois et
     d'adresse, séparés par des blancs, des points, des sosies ou des points encodés, 29 814 de
     plus, tous dans ces familles : chacun est tu par `main` quand une partie de ses sosies ou de
-    ses points encodés est écrite `.`. Restent recopiés : `retry:1/3 #2`, `attempt #2`,
+    ses points encodés est écrite `.`. Le point initial en sosie ou encodé en tait de plus 1 665
+    et 1 572 sur deux tirages de 300 000 messages plus chargés en points encodés, chacun tu par
+    `main` quand ses sosies et ses points encodés sont écrits `.`. Restent recopiés : `retry:1/3 #2`, `attempt #2`,
     `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
     `is it config.json? (y/n)`, `SyntaxError: // TODO here`,
     `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `upload failed for rapport.pdf. Retry #2`,
@@ -1036,7 +1046,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       une ancre jusqu'à 2 048 caractères après la barre. Une suite encodée comme `%2F`
       suffit également. Elle exige au moins deux étiquettes après le point initial
       pour laisser lisibles les chemins comme `.github/workflows/ci.yml`. Ainsi,
-      `.stockage/x?sig=…` seul reste lisible ;
+      `.stockage/x?sig=…` seul reste lisible. De même avec un point initial encodé
+      (`%2Econfig%2Elocal/build`, #1037) ; en sosie, le nom est tu (plus haut) ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test`, ou séparés de leur hôte par une
       fin de ligne (`nom`, une fin de ligne, puis `:secret@proxy.exemple.fr:3128`, #1002) ;

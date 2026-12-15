@@ -35,6 +35,8 @@
  * Depuis #1040, les lettres et chiffres pleine chasse se lisent aussi en ASCII. Un nom à
  * plusieurs étiquettes précédé d'un point est lu devant une requête, une ancre ou le port
  * d'un compte avec secret.
+ * Depuis la fusion de #1037 avec #1040 : ce point initial se lit aussi en sosie ou encodé
+ * (`%2Estockage%2Eministere%2Etest/x?sig=…`, `nom:secret@。proxy。test:3128`).
  *
  * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
  * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
@@ -1054,9 +1056,9 @@ const MUTANTS: Mutant[] = [
     group: "point final (revue de la PR 1036)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "(?:\\.?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:",
+    from: "(?:${POINT}?${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT})${POINT_FINAL}:",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?:\\.?${NOM_D_HOTE}${POINT_FINAL}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):",
+    to: "(?:${POINT}?${NOM_D_HOTE}${POINT_FINAL}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):",
     suites: [PORTE_TESTS],
   },
   {
@@ -1369,7 +1371,7 @@ const MUTANTS: Mutant[] = [
     group: "noms en pleine chasse ou à point initial (#1040)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${DEBUT_D_HOTE}\\.${NOM_D_HOTE}",
+    from: "${DEBUT_D_HOTE}${POINT}${NOM_D_HOTE}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "${DEBUT_D_HOTE}${NOM_D_HOTE}",
     suites: [PORTE_TESTS],
@@ -1379,9 +1381,9 @@ const MUTANTS: Mutant[] = [
     group: "noms en pleine chasse ou à point initial (#1040)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?",
+    from: "${POINT}${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{1,5})?",
+    to: "${POINT}${NOM_D_HOTE}${POINT_FINAL}(?::\\d{1,5})?",
     suites: [PORTE_TESTS],
   },
   {
@@ -1389,9 +1391,9 @@ const MUTANTS: Mutant[] = [
     group: "noms en pleine chasse ou à point initial (#1040)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}",
+    from: "${POINT}${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE_OU_ANCRE}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "\\.${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE}",
+    to: "${POINT}${NOM_D_HOTE}${POINT_FINAL}(?::\\d{0,5})?${REQUETE}",
     suites: [PORTE_TESTS],
   },
   {
@@ -1399,9 +1401,9 @@ const MUTANTS: Mutant[] = [
     group: "noms en pleine chasse ou à point initial (#1040)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${DEBUT_D_HOTE}\\.${NOM_D_HOTE}",
+    from: "${DEBUT_D_HOTE}${POINT}${NOM_D_HOTE}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "(?<![\\w.-])\\.${NOM_D_HOTE}",
+    to: "(?<![\\w.-])${POINT}${NOM_D_HOTE}",
     suites: [PORTE_TESTS],
   },
   {
@@ -1409,9 +1411,39 @@ const MUTANTS: Mutant[] = [
     group: "noms en pleine chasse ou à point initial (#1040)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "${COMPTE_ET_SECRET}(?:\\.?",
+    from: "${COMPTE_ET_SECRET}(?:${POINT}?",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "${COMPTE_ET_SECRET}(?:",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le point initial d'un nom suivi d'une requête ou d'une ancre ne se lit plus encodé, et `%2Estockage%2Eministere%2Etest/x?sig=…` est recopié",
+    group: "point initial en sosie ou encodé (#1037, #1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${DEBUT_D_HOTE}${POINT}${NOM_D_HOTE}${POINT_FINAL}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${DEBUT_D_HOTE}${POINT_EN_CLAIR}${NOM_D_HOTE}${POINT_FINAL}",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le point initial d'un nom après un compte et son secret ne se lit plus en sosie, et `nom:secret@。proxy。test:3128` est recopié",
+    group: "point initial en sosie ou encodé (#1037, #1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${COMPTE_ET_SECRET}(?:${POINT}?${NOM_D_HOTE}|",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COMPTE_ET_SECRET}(?:(?:\\.|${POINT_ENCODE})?${NOM_D_HOTE}|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le point initial d'un nom après un compte et son secret ne se lit plus encodé, et `nom:secret@%2Eproxy%2Etest:3128` est recopié",
+    group: "point initial en sosie ou encodé (#1037, #1040)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "${COMPTE_ET_SECRET}(?:${POINT}?${NOM_D_HOTE}|",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "${COMPTE_ET_SECRET}(?:${POINT_EN_CLAIR}?${NOM_D_HOTE}|",
     suites: [PORTE_TESTS],
   },
 ];

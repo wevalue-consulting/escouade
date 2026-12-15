@@ -1573,6 +1573,58 @@ describe("un sosie du point ou un point encodé : lu comme le point (#1037)", ()
       tuCommeAvant(message, `fetch failed: ${ADRESSE_RETIREE}`);
   });
 
+  test("le point initial d'un nom (#1040) écrit en sosie ou encodé : `URL` le lit comme le point", () => {
+    for (const point of POINTS.filter((p) => !p.startsWith("%25")))
+      expect({
+        point,
+        hote: new URL(`http://${point}stockage${point}ministere${point}test/x`)
+          .hostname,
+      }).toEqual({ point, hote: `.${HOTE}` });
+  });
+
+  test("un point initial en sosie ou encodé, devant un nom à plusieurs étiquettes et sa requête ou son ancre, ou devant le port d'un compte et de son secret : le modèle n'en lit rien, le registre garde la cause", () => {
+    for (const p of POINTS)
+      for (const adresse of [
+        `${p}stockage${p}ministere${p}test/x?${SIGNATURE}`,
+        `${p}${HOTE}/x?${SIGNATURE}`,
+        `${p}stockage${p}test#jeton-nu`,
+        `${p}stockage${p}test${p}:/x#jeton-nu`,
+        `${p}stockage${p}ｔｅｓｔ:8443%2Fx%3Fsig%3Djeton-nu`,
+        `(${p}stockage${p}test#jeton-nu)`,
+        `nom:secret@${p}proxy${p}test:3128`,
+        `nom:secret@${p}proxy.test:3128`,
+        `nom:secret@${p}proxy${p}test${p}:3128`,
+      ])
+        nonRecopie("fetch failed:", adresse);
+    // Au début du message, sans cause.
+    for (const message of [
+      `%2Estockage%2Eministere%2Etest/x?${SIGNATURE}`,
+      `%E3%80%82stockage%E3%80%82ministere%E3%80%82test/x?${SIGNATURE}`,
+      "%2Estockage%2Etest#jeton-nu",
+      "nom:secret@。proxy。test:3128",
+    ])
+      tuCommeAvant(message, ADRESSE_RETIREE);
+  });
+
+  test("ce qui reste, comme avec le point initial : le nom seul ou avec son port, une seule étiquette, un compte sans port", () => {
+    for (const p of POINTS)
+      for (const message of [
+        `getaddrinfo ENOTFOUND ${p}stockage${p}ministere${p}test`,
+        `connect ECONNREFUSED ${p}stockage${p}test:8443`,
+        `fetch failed: ${p}stockage/x?sig=valeur`,
+        `login failed for nom:secret@${p}proxy${p}test`,
+      ])
+        recopie(message);
+    // Un point encodé n'est jamais la fin d'une phrase : comme `.config.local/build` (#1040),
+    // un chemin seul reste lisible, et un point initial après une barre ne se lit pas.
+    for (const p of POINTS.filter((p) => p.startsWith("%")))
+      for (const message of [
+        `file missing ${p}config${p}local/build`,
+        `file missing /tmp/${p}config${p}local/build#L12`,
+      ])
+        recopie(message);
+  });
+
   test("ce qui reste : le nom seul ou avec son port, une phrase qui finit par un nom et un sosie", () => {
     for (const message of [
       "getaddrinfo ENOTFOUND docs。exemple。fr",
@@ -1637,6 +1689,19 @@ describe("un sosie du point ou un point encodé : lu comme le point (#1037)", ()
         "invalid name report%2Epdf/x",
         `invalid name ${ADRESSE_RETIREE}`,
         "invalid name report.pdf/x",
+      ],
+      // Un point initial (#1040) en sosie, puis un chemin seul : le sosie peut finir une phrase, et
+      // le nom qui suit se lit comme `config.local/build`. Encodé, puis une ancre : comme
+      // `.config.local/build#L12`.
+      [
+        "file missing 。config。local/build",
+        `file missing ${ADRESSE_RETIREE}`,
+        "file missing config.local/build",
+      ],
+      [
+        "file missing %2Econfig%2Elocal/build#L12",
+        `file missing ${ADRESSE_RETIREE}`,
+        "file missing .config.local/build#L12",
       ],
       // Lu depuis son deuxième nombre : un sosie après un chiffre n'empêche pas une adresse IPv4
       // de commencer, et `1。2.3.4.5/x64` était déjà tu avant #1037.
@@ -1760,6 +1825,11 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `${HOTE}\u3002\n#jeton-nu ${suite("a\u3002 \u000B ")}`,
       `x ${suite("a:99 \u3002")} y`,
       `x ${suite("1\u30022\u30023\u30024/5 \u3002")} y`,
+      // #1037 et #1040 : un point initial encodé, devant un nom, un chemin, un compte et son port.
+      `a${suite("(%2Ea%2E")}b`,
+      `x ${suite(" %2Ea%2Efr ")} y`,
+      `x ${suite(" a:b@%2Ea%2Eaa")} y`,
+      `x ${suite("(%2E")} y`,
       // #1040. Longues étiquettes, points initiaux et coupures, sans requête.
       suite("ａ.Ｂ2.３."),
       suite("ａ"),
@@ -1852,6 +1922,11 @@ describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
       "a\u3002fr\u3002 \u3002".repeat(2_900),
       "1\u30022\u30023\u30024\u3002 ".repeat(2_200),
       "a\u3002:9 ".repeat(4_000),
+      // #1037 et #1040 : un point initial encodé, puis un nom, un chemin sans requête, ou un compte
+      // sans port.
+      "(%2Ea%2Ebb/".repeat(1_800),
+      " %2Ea%2Efr ".repeat(1_800),
+      " a:b@%2Ea%2Eaa:".repeat(1_300),
       // #1040. Ne pas essayer chaque lettre pleine chasse comme un nouveau début de nom.
       "aｂ.１.".repeat(4_000),
       ".ａ.test/chemin ".repeat(1_500),
