@@ -5667,6 +5667,812 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - Dans la conversation, les étapes de lecture de Fichiers (La Suite) apparaissent en français,
   comme celles de Docs : **Rechercher des fichiers**, **Voir vos fichiers**, **Voir le contenu
   d'un dossier** et **Lire un fichier** (#1461).
+- OCR des PDF scannés, la phrase juste quand l'OCR est posé mais ne sert pas : un PDF scanné de plus
+  de 300 pages, ou dont une page ne se lit pas, est refusé avec une phrase qui dit qu'il n'est pas
+  confié à l'OCR et quoi faire (le découper, l'enregistrer à nouveau) ; après un 401 ou un 403 du
+  service, la phrase dit que l'OCR est arrêté sur ce serveur et qu'il faut prévenir l'administrateur
+  (503). Ces PDF recevaient la phrase de l'OCR coupé, qui disait à tort que la lecture du texte dans
+  les images n'existait pas. L'OCR coupé, un PDF scanné garde sa phrase, mot pour mot. Les guides
+  disent aussi l'essai du 6 décembre contre l'adresse européenne de Mistral, les limites qu'il
+  documente (50 Mo, 1 000 pages) et ce qui n'a pas été essayé : un PDF de 8 Mo, trente pages en
+  moins d'une minute (#108).
+- Guide du RSSI : une consigne enregistrée de la relecture automatique renseigne les
+  administrateurs sur les actions des autres que le relecteur lit (#679) : celles des personnes qui
+  ont activé la relecture automatique, de tout le monde si elle est imposée à tous, et celles que
+  vise une règle « Agir si c'est déjà autorisé ». La ligne `approval.evaluated` de chacune garde ce
+  que le relecteur a décidé ; une consigne faite exprès dit donc, action par action, si celle d'une
+  autre personne parle d'un sujet. Le guide dit ce que le registre montre, à l'écran et par l'API,
+  la trace qui reste (`approval.guidance_changed`) et comment la relever. Arbitrage du 15/12/2026 :
+  on le garde, sans changer le code. Masquer ce que le relecteur a décidé obligerait à masquer aussi
+  les autres champs qui le disent, et le RSSI ne pourrait plus auditer les validations des autres ;
+  la consigne reste tracée, avec son auteur, ses mots d'avant et d'après, et se relève depuis
+  l'écran par le filtre « Type » du registre (#1643).
+- **Droits d'un collègue IA : chaque collection Albert porte son nom, et un service retiré se voit**
+  (#687, revue de la PR 685). Le choix du service d'une collection disait « Service de la
+  collection Albert 17 » : il dit maintenant « Service de la collection Albert « Notes de service »
+  (n° 17) ». Le serveur relit le nom dans la description que le listage d'Albert a enregistrée
+  (`collectionNameOf`), sans relire Albert ni changer de table ; sans nom, le numéro reste. Une
+  collection classée dans un service retiré de `OPENBOT_SERVICES` ne passe plus pour « Sans
+  service » : `GET /api/plugins/servers/:id/source-services` rend le service enregistré, l'écran
+  l'affiche « (service retiré) », sans le proposer, et dit que la lecture reste refusée jusqu'au
+  choix d'un service actuel ou d'une source commune. La lecture reste refusée comme avant, et un
+  enregistrement n'accepte toujours qu'un service déclaré.
+- **Case « Isolé » : l'administrateur qui modifie le collègue IA d'une autre personne lit ce qu'elle
+  fait** (#704, revue de la PR 700). Sur une instance à services, la fiche d'un collègue IA privé et
+  publié expliquait les deux positions de la case à son seul propriétaire ; l'administrateur, qui a
+  la même case, ne lisait rien. Il lit maintenant la même explication : cochée, chaque membre admis
+  travaille avec les outils de son propre ordinateur ; décochée, les membres discutent toujours, et
+  seuls le propriétaire et les administrateurs gardent ces outils. Au conditionnel tant que la
+  publication ne se lit pas. La fiche ne lui dit plus « S'exécute sur votre ordinateur, avec vos
+  autres collègues IA » d'un collègue IA qui n'est pas le sien, et l'anglais dit « its owner and
+  admins » comme le français, au lieu de « only you and admins can use your own computer tools ».
+  Les droits du réglage ne changent pas. Guide des administrateurs, « Ordinateur des collègues IA ».
+- **« Pourquoi ? » ne lit plus « autorisé » une ligne refusée** (#749). Sur une ligne
+  `mcp.call_rejected` dont le code de refus manquait au catalogue de « Ce qui se passerait », le
+  dialogue disait « Autorisé — À l'époque : Every control let it through. », alors que la colonne du
+  registre disait « REFUSÉ ». Seize codes étaient dans ce cas : `before_approval`, `not_shown_whole`,
+  `before_approval_read`, `after_approval_read`, `another_persons_account`, `other_service`,
+  `consultation_not_a_read`, `outside_session`, `shared_steering`, `actor_removed`,
+  `actor_unverified`, `connection_removed`, `connection_unchanged`, `docs_scope_changed`,
+  `calendar_access_denied` et `calendar_timeout`. Chacun se lit maintenant refusé, avec sa phrase.
+  Le catalogue sort dans `server/src/refus-consignes.ts`, et ses clés font le type des codes que
+  `plugins/plugin-store/calls.ts` peut écrire : un code nouveau sans sa phrase ne compile pas. Un
+  test vérifie que seul ce fichier écrit une ligne `mcp.call_rejected`, toujours par cet écrivain
+  typé, et que les refus de l'ordinateur (`computer/gateway.ts`) sont tous au catalogue. Une ligne
+  `mcp.call_rejected` ou `computer.action_refused` au code inconnu, ou sans code ni décision qui
+  refuse, se lit « refusé », sans contrôle nommé ; un code comme `toString` ne rend plus un refus
+  sans phrase. Une règle à l'essai qui a laissé passer se lit toujours comme telle. Dans le dialogue,
+  un refus qu'aucun des contrôles listés ne rejoue ne fait plus dire « Quelque chose a changé
+  depuis » quand ils le laisseraient passer aujourd'hui : une phrase dit qu'ils ne le rejouent pas.
+  Le mutant 105 du banc `server/scripts/mutants-vigilance.ts` vise le nouveau fichier, et reste tué.
+- Guides : ce qui reste en base après la suppression d'une conversation (#770). Supprimer une
+  conversation la masque sans l'effacer : la conversation, les fils et leurs messages, les pièces
+  jointes, les messages en attente, les réactions, la transcription d'un appel vocal et les analyses
+  de l'apprentissage restent en base, sans durée ; seuls les fils des sous-agents et des
+  consultations sont effacés. Le guide du RSSI le dit dans une section « Une conversation
+  supprimée », qui renvoie au code ; le guide des agents le dit en une phrase. Les phrases qui
+  disaient le contraire sont corrigées : les messages en attente et les réactions ne partent pas
+  avec la conversation, et la supprimer n'efface pas ses analyses, qui comptent encore dans les
+  plafonds du jour. La durée de conservation reste à décider (#765).
+- Validations : dans une conversation, une commande, un lien suivi, une navigation et un envoi que
+  sa carte ne montrerait pas en entier, refusés avant leur carte, sont éprouvés « Bloqué », avec la
+  phrase pour la personne, et non « Non exécuté » ni « sans succès ». Le correctif est celui de
+  #722 ; ces tests le tiennent pour chaque dessin. Rien ne change à l'écran (#802).
+- **Validations : un bouton français à l'impératif, l'heure d'un envoi programmé dite autrement et
+  une publication programmée ouvrent leur carte, qui nomme le menu de l'élément cliqué** (#816,
+  suites de la revue de la PR 814) : par l'ordinateur des collègues IA, « Envoyez », « Partagez »,
+  « Publiez », « Invitez des personnes », « Supprimez » ou « Répondez » passaient sans carte, alors
+  que leurs équivalents anglais demandent. Un bouton à l'impératif se lit maintenant comme à
+  l'infinitif, pour toutes les catégories (« Achetez », « Fermez votre compte », « Validez et
+  envoyez ») ; « Envoyez-nous », le lien de contact d'un site, reste un clic ordinaire. Dans le menu
+  qui ne fait que programmer un envoi, « In 1 hour », « Dans 1 heure », « Later today », « Plus
+  tard aujourd'hui », « noon », « midi », « 9 a.m. » ou « 08.00 » sont des envois comme « Demain
+  matin 08:00 ». « Schedule post » et « Programmer la publication » sont des publications. La carte
+  d'un clic dit dans quel dialogue ou menu est l'élément : « cliquer sur l'élément de menu « Dans
+  1 heure » dans « Programmer l'envoi » » ; celle d'une touche sur un élément le nomme aussi.
+- **Validations : Slack et Teams n'autorisent plus une action de l'ordinateur qu'ils coupent, et le
+  cadre de ce qui partira signale sa suite** (#822, suites de la PR 821). La carte de Slack et Teams
+  coupe à dix lignes de 300 caractères ; une action ordinaire de l'ordinateur d'un collègue IA
+  (`computer_*`) ou d'un dossier de l'ordinateur de l'agent (`host/*`) y arrivait coupée, et
+  « Autoriser une fois » y lançait l'action entière : la fin d'une frappe, d'une commande ou d'un
+  fichier que la personne n'avait pas lue. Une telle action, fermée ou non, ne s'autorise plus
+  depuis la messagerie si sa carte ne la montre pas en entier, l'adresse d'un lien suivi comprise :
+  elle n'y arrive pas en carte, un message renvoie à Escouade, dont la carte la montre en entier, et
+  une carte plus ancienne ne l'autorise pas, « Toujours » compris ; la refuser reste possible. Une
+  action ordinaire d'une application connectée garde le choix de #104. Dans Escouade, le cadre de ce
+  qui partira (`ApprovalDetails`) défilait sans rien signaler, et des retours à la ligne pouvaient
+  repousser la fin hors de la vue : une ombre se pose maintenant sur le bord derrière lequel le texte
+  continue, sans script, dans tous les navigateurs suivis (arrière-plans attachés, Modern Web
+  Guidance). Bancs `mutants-lasuite.ts` (trois mutants de plus) et `mutants-lien-suivi.ts` (deux
+  mutants devenus la règle ou sans effet, retirés, un récrit).
+- **Cartes de l'ordinateur : ce qui aide à décider, en français, au clavier et au lecteur d'écran**
+  (#823, suites de la PR 821). La carte d'un clic n'a plus de bloc vide entre son titre et ses
+  choix. Le cadre de ce qui partira porte le titre de sa carte et le début de ce qu'il montre
+  (« Ce qui serait envoyé : exécuter une commande sur workspace (« ls -la ») ») au lieu d'un même nom
+  pour toutes, n'est un arrêt de tabulation que
+  s'il défile, et son anneau de focus se dessine à l'intérieur, sans que le conteneur de la carte en
+  coupe le haut. La carte d'un dossier partagé de l'ordinateur de l'agent ne montre plus « Kind »,
+  « Bot ID », « Actor ID » ni l'identifiant du dossier, dans Escouade comme sur Slack et Teams ; son
+  chemin s'appelle « Chemin », ou « Dossier de travail » pour une commande. `GET /api/approvals` ne
+  porte plus en entier le texte d'une action d'un ordinateur déjà décidée : elle reprend l'aperçu
+  ordinaire de 2 000 caractères. Le guide des collègues IA dit qu'un secret d'un fichier est masqué
+  sur la carte mais écrit en vrai, et nomme les dossiers partagés.
+- **Validations : le refus au focus perdu dit vrai quand seule la note a échoué, et un instantané
+  non enregistré ne rend pas le focus connu** (#846, suites de la revue de la PR 843). Par
+  l'ordinateur des collègues IA, Entrée ou Espace sans ref refusées au focus perdu (`FOCUS_UNKNOWN`)
+  disaient au collègue IA qu'une frappe avait échoué, même quand elle était faite et que seule la
+  note du focus manquait, la base ne répondant pas : il pouvait recommencer une frappe faite, et
+  envoyer deux fois avec Entrée. Le refus nomme maintenant les deux causes, sans dire laquelle. Un
+  test tient qu'un instantané que la base n'enregistre pas ne rend pas le focus connu, et qu'un
+  refus de l'ordinateur (ref périmée pour lui, personne aux commandes, instantané exigé après la
+  main rendue) perd le focus comme un échec : c'est voulu, ces refus font presque toujours reprendre
+  un instantané, et la passerelle ne croit pas sur parole qu'un 409 vient d'avant le `fill`.
+  `docs/deployment.md` dit que la perte vaut pour un siège, et qu'une frappe faite et notée la
+  lève ; le guide des administrateurs parle d'un instantané de la page, plus d'une lecture. Quatre
+  mutants de plus au banc `server/scripts/mutants-vigilance.ts` (`MUTANTS_846`).
+- Applications ajoutées par adresse : un administrateur peut confirmer, dans **Administration →
+  Applications**, sur la page d'un outil, qu'un outil que le serveur déclare en lecture seule
+  (`readOnlyHint`) ne fait que lire. L'outil s'appelle alors comme une lecture, sans carte de
+  validation (Judilibre, par exemple). La déclaration du serveur ne suffit jamais seule. La
+  confirmation garde l'empreinte de l'outil relu, et Escouade la relit à chaque appel. Elle est
+  défaite si le serveur retire `readOnlyHint`, déclare `destructiveHint`, change la description ou
+  le schéma de l'outil, ou si l'application change d'adresse. Confirmer s'inscrit au registre dans
+  la même transaction ; retirer, ou une confirmation défaite, s'y inscrit aussi. Sans migration :
+  une ligne d'`enterprise_settings` par outil (#887).
+- **Registre : les réglages d'administration s'écrivent avec leur trace, ou pas du tout** (#909,
+  premier lot). Ouvrir une permission ou retirer l'interrupteur d'un rôle, un lot de permissions
+  décrit en une phrase dès que l'un ouvre, un réglage (quel que soit son sens), une politique réseau
+  posée ou retirée écrivent leur ligne (`capability.changed`, avec les accords suspendus
+  `password.grant_suspended`, `enterprise.setting_changed`, `network_policy.changed`,
+  `network_policy.removed`) dans la transaction qui les enregistre. Si le registre la refuse, rien
+  n'est enregistré et la route répond `503` avec le code `audit.write_failed` ; avant, le changement
+  était fait et la route répondait une erreur. Fermer une permission (« non », ou retirer l'accord
+  d'un groupe, qui ne fait qu'élargir), seule ou dans un lot qui ne fait que fermer, et rendre
+  l'authentification unique obligatoire, avec la fin des sessions ouvertes autrement, sont des
+  gestes d'arrêt : faits même registre en panne, leur ligne écrite après eux au mieux, une ligne
+  manquée au journal du serveur (`admin-audit-write-failed`, sans la requête). Une limite : dès
+  qu'une personne qui n'a pas l'authentification unique tient un Recorder, la fin des Recorders
+  écrit encore sa ligne dans sa transaction ; registre en panne, la route répond 503 et aucune
+  session ne finit, pour personne. Le réglage, lui, est enregistré ; l'enregistrer de nouveau à «
+  oui », une fois le registre revenu, finit le geste. La rendre facultative est un changement. Un
+  lot qui ferme et ouvre à la fois est enregistré entier ou pas du tout, fermetures comprises. La
+  lecture du code de `server/tests/journal-sans-requete.test.ts` voit aussi une erreur brute qui
+  suit une écriture dans la transaction d'un changement, son refus (`journaliserLeRefus`), et une
+  erreur passée sous le nom que son `catch` lui donne (revue de la PR 908) ; elle a trouvé
+  `current-subject-write-failed`, qui recopiait la requête et ne le fait plus. Banc
+  `mutants-trace-obligatoire.ts` : vingt et un mutants de plus, tués.
+- **Masque des secrets : « MDP hunter2-Secret », une clé secrète d'AWS nue et un numéro de carte
+  sont masqués et refusés** (#928, relevé par la revue de la PR 925) : un nom de mot de passe suivi
+  de sa valeur sans deux-points ni « est », quand elle est entre guillemets ou en a la forme
+  (`password 1234`, `PASSWORD 'hunter2'`), une clé secrète d'AWS de quarante signes sans nom
+  devant elle, et un numéro de carte de paiement de seize chiffres (quinze pour American Express),
+  d'un bloc ou groupé, qui commence comme une carte et dont la clé de Luhn est juste, restaient
+  lisibles au registre, sur la carte et dans le texte envoyé au modèle. « MDP oublié », « le mot de
+  passe M365 », « 2FA », une année, un SIRET, un IBAN, un numéro de dossier, un nombre à la clé de
+  Luhn fausse et l'empreinte d'un commit restent lisibles. Après « password: », un numéro de carte
+  est masqué en entier, plus seulement son premier groupe. Le collègue IA ne peut plus taper un
+  numéro de carte dans une page de paiement.
+- **Connexion : le bouton du compte professionnel reste actif, et un champ vide dit son erreur**
+  (#943, suite de #720). Sur la page de connexion, **Continuer avec votre compte professionnel**
+  restait grisé tant que le champ **Adresse de courriel professionnelle** était vide : il ne disait
+  pas pourquoi, et un lecteur d'écran pouvait le sauter. Il reste désormais actif. Un envoi avec le
+  champ vide, ou avec une adresse mal formée, ne part pas : l'erreur s'écrit sous le champ
+  (« Erreur : saisissez votre adresse de courriel professionnelle. », ou « Erreur : ce n'est pas
+  une adresse de courriel… »), le champ est marqué invalide et cite la phrase, et le curseur y
+  revient pour qu'un lecteur d'écran la lise ; envoyée par Entrée depuis le champ, la phrase est
+  annoncée. Elle part dès que la saisie règle le problème qu'elle nomme. Le bouton est maintenant à
+  12 px du champ, comme sur les autres écrans. Correction de l'entrée de #720 (v0.2.25) : le
+  navigateur ne souligne plus les fautes d'orthographe dans ce champ ; il ne les corrigeait pas. Les
+  tests de `app/tests/sign-resume.test.tsx` envoient le champ vide au clic et par Entrée.
+- **Groupe dont le service a été retiré : l'écran dit pourquoi il est en lecture seule, sans rien
+  promettre de faux** (#944, revue de la PR 936). Quand un service sort de `OPENBOT_SERVICES`, ses
+  groupes passent en lecture seule pour tous, mais l'écran disait « Vous ne faites plus partie du
+  service de ce groupe » et promettait un retrait que plus personne ne peut faire. Le serveur donne
+  maintenant la raison de la lecture seule (`readOnlyReason` : sortie du service, aucun service
+  commun ou service retiré), sans rien changer à qui peut écrire. L'écran affiche « Service du
+  groupe : Finances (service retiré) », comme l'écran des droits d'un collègue IA, et dit que
+  personne ne peut écrire dans le groupe, le quitter, en retirer quelqu'un ni le supprimer tant
+  que ce service n'est pas déclaré de nouveau. La ligne de la conversation et la fenêtre **Personnes dans ce
+  groupe** disent aussi pour qui le groupe est en lecture seule : pour vous seul, ou pour tous ses
+  membres.
+- **Registre : la vue « Sans témoin » et la consigne d'une question au registre comptent la
+  consultation entre collègues IA, comme le disait déjà sa couleur** (#945, suite de #711).
+  Arbitrage du pilote : une consultation tourne comme ce qui a lancé la demande, une personne dans
+  sa conversation ou une tâche programmée sans elle, et la ligne du registre ne garde pas cette
+  origine ; le registre que lit le RSSI prend donc le cas prudent, comme pour le relais. La vue
+  demandait `initiatorKind=routine,handoff,responsibility,memory` et la consigne disait « Nobody
+  watching » des mêmes quatre, alors que la colonne « Lancé par » colorait aussi la consultation.
+  Les trois lisent maintenant une seule liste (`UNATTENDED_INITIATOR_KINDS`,
+  `shared/audit-filters.ts`), et la vue demande
+  `initiatorKind=routine,handoff,consultation,responsibility,memory`.
+- **Ordinateur des collègues IA : un refus d'une règle de l'ordinateur se lit « Bloqué » dans la
+  conversation, plus comme une panne** (#946, revue de la PR 1501). Une action qu'une règle d'action
+  de l'administration refuse (une commande, un champ, une page), ou un fichier hors de l'espace de
+  travail, passés par la route des validations (`/api/approvals/computer/:botId`, que prend tout
+  changement dans une conversation), sortaient en 500 `request.failed` : la conversation dessinait
+  « Non exécuté » ou « A ouvert, sans succès ». La route répond maintenant comme les routes
+  directes de l'ordinateur, par une seule fonction (`computerRefusal`) : 403, la raison, et la
+  règle pour une règle d'action ; de même pour une page que la politique réseau refuse, qui y
+  arrive rarement (la porte demande d'abord après toute page lue). L'action se dessine « Bloqué »,
+  avec sa raison. Un refus de la porte des validations reste un 400, une panne reste une panne.
+  Tests côté serveur (les deux routes pour le même appel) et dans la conversation ; banc
+  `server/scripts/mutants-refus-regle.ts`, dix mutants tués.
+- **Profil souverain : la ligne d'exemple de `SORTIE_HOTES` reprend la liste d'exemple du guide**
+  (#959). Elle ne proposait que `service-public.fr` et `legifrance.gouv.fr`. Un exploitant qui la
+  décommentait fermait au mandataire de sortie `www.service-public.gouv.fr`, vers lequel
+  `service-public.fr` redirige, et les pages de Service Public ne se chargeaient plus. Un test
+  vérifie que le profil et le guide donnent la même liste, et qu'elle admet le nouveau domaine. Le
+  test du navigateur réel ajoute la redirection vers un site en `https` : le filtre de l'ordinateur
+  refuse le tunnel (`CONNECT`) vers un domaine absent de la liste, et l'ouvre quand la liste porte
+  les deux domaines. Le guide de l'administrateur est retouché, et la référence à ce test passe dans
+  le guide du RSSI.
+- **Journal du serveur : le retrait par l'annuaire n'écrit plus la requête ni ses valeurs** (#984,
+  suite de #559). Quand la base échouait pendant le retrait d'une personne par l'annuaire (SCIM),
+  la ligne `offboard-retire-failed` recopiait la requête et ses valeurs, par exemple l'identifiant
+  d'un accès retiré ; `offboard-computers-failed`, pendant l'arrêt de ses ordinateurs, aussi. Elles
+  ne gardent plus que la plainte de la base, comme `person-retire-failed`. Les autres lignes de
+  l'administration, de l'authentification, de l'identité et des personnes qui recopiaient une
+  erreur brute font de même : la lecture des réglages d'administration et leur écoute
+  (`enterprise-controls-refresh-failed`, `enterprise-listen-failed`), la porte des permissions
+  (`capability-check-failed`, `chaine-reprise-illisible`), les relances (`proactive-*-read-failed`),
+  les ordinateurs inactifs (`inactive-computer-*`), la date d'une connexion
+  (`sign-in-stamp-write-failed`) et la connexion par un jeton Entra (`entra-token-sign-in-refused`).
+  Une autre erreur garde son message. `server/tests/journal-sans-requete.test.ts` lit désormais
+  chaque appel au journal de ces quatre dossiers, qu'il suive une écriture au registre ou non, et
+  un appel qui passe une propriété par `reasonWithoutStatement` ne cache plus une autre qui
+  recopierait l'erreur.
+- **Applications de l'exploitant : `OPENBOT_CATALOGUE_APPS` lue comme `OPENBOT_UPSTREAM_FEATURES`,
+  un code au refus de « Connecter », l'ancienne ligne Notion fermée** (#996, suites de la PR 981).
+  La variable se sépare par des virgules ou des espaces : `OPENBOT_CATALOGUE_APPS="notion
+  google-drive"` ouvre les deux, là où elle les laissait fermés sans un mot. Une clé inconnue n'ouvre
+  toujours rien, et le démarrage la nomme, seule, dans un avertissement du journal
+  (`catalogue-apps-unknown`) ; le démarrage continue. Le refus de « Connecter » une application
+  fermée (409 de `POST /api/plugins/servers/:id/connect`) porte un code du catalogue des messages et
+  un texte par public : un administrateur lit la phrase de la spec, qui nomme la variable
+  (`app.closed_by_operator`) ; une autre personne lit que l'application n'est pas activée et qu'il
+  faut le demander à un administrateur (`app.closed`), dans la langue de l'interface. Une ligne
+  ajoutée par adresse sur l'hôte de Notion ou de Google Drive (`mcp.notion.com`, `googleapis.com`)
+  avant que l'ajout par adresse ne le refuse n'avait pas d'entrée au catalogue, et ses appels
+  partaient même Notion fermé : l'appel d'un outil et la relecture la refusent maintenant avec la
+  phrase de l'application, avant tout envoi. Huit mutants de plus au banc
+  `server/scripts/mutants-applications-exploitant.ts`.
+- **Validations : une combinaison de touches qui vise un élément inconnu applique le réglage le
+  plus strict, et deux mutants survivants sont tués** (#1006, suites de la revue de la PR 988).
+  Playwright presse les parties d'une combinaison illisible l'une après l'autre : `Tab+Enter` dans un
+  champ active l'élément suivant, que l'instantané ne nomme pas (vérifié dans Chromium : le lien
+  « Supprimer » après la zone « Message »). La carte disait « envoi », et le réglage « Les membres le
+  font eux-mêmes » des suppressions ne s'appliquait pas. La porte ne lit pas l'élément suivant : elle
+  applique le réglage le plus strict de l'administrateur, celui des catégories de la touche d'abord,
+  puis celui de toute catégorie (`unreadableKeySetting`), et sa carte dit que l'élément n'est pas
+  connu, en anglais et en français (`key_element_unknown`, `key_element_unknown_yours`). Une
+  carte fermée reste demandée à chaque fois, même quand tout est ouvert ; une règle « Vous laisser
+  la main » passe avant elle. « Pourquoi ? » l'explique comme la porte la décide. Le mutant 342 de
+  `mutants-vigilance.ts`, dont le nom disait qu'Alt+Entrée ne clique pas un bouton (faux depuis
+  #835), vise maintenant Maj+Entrée dans « Message » et Entrée dans « Objet », qui ne les pressent
+  pas, et il est tué ; « une règle qui autorise passe avant la règle » de `mutants-invitation.ts` est
+  tué par une invitation dont les envois sont ouverts et qu'une autorisation enregistrée couvre.
+  Neuf mutants de plus (`MUTANTS_1006`), et les mutants 794, 795 et 801 remis sur le code.
+- **Règle des adresses : les sosies du point et le point encodé ne font plus sortir l'adresse**
+  (#1037, revue de la PR 1036). `URL` ramène à `.` trois sosies du point, U+3002 `。`, U+FF0E `．` et
+  U+FF61 `｡`, et décode un nom d'hôte avant de le lire : `fetch` lit `stockage。ministere。test` et
+  `stockage%2Eministere%2Etest` comme `stockage.ministere.test`. Un message d'erreur qui portait
+  `stockage。ministere。test/x?sig=…`, `stockage%E3%80%82ministere%E3%80%82test/x?sig=…`,
+  `10．0．0．5/x#…`, `minio｡:9000/x#…` ou `stockage.ministere.test%2E/x?sig=…` arrivait entier au
+  modèle et au registre (`failure` de `mcp.call_failed`). Chaque forme qui lit un nom à point, une
+  adresse IPv4 ou un point final lit maintenant aussi les sosies et le point encodé en pourcentages,
+  une fois ou plus (`%2E`, `%E3%80%82`, `%EF%BC%8E`, `%EF%BD%A1`), avec ou sans fin de ligne ; le
+  registre garde la cause, et à la fin de ligne le mot d'avant. Le point initial d'un nom que #1040
+  lit (`.stockage.ministere.test/x?sig=…`, `nom:secret@.proxy.test:3128`) se lit de même en sosie ou
+  encodé (`%2Estockage%2Eministere%2Etest/x?sig=…`, `nom:secret@。proxy。test:3128`). Le temps reste
+  linéaire : un nom ne commence ni derrière le `%` du dernier octet d'un point encodé ni après un
+  sosie qui suit une lettre ou un chiffre, sauf un nom à points simples, comme avant. Derrière le
+  `%` d'un autre caractère encodé, il commence : une adresse à sosies que `encodeURIComponent` a
+  écrite dans une requête imbriquée
+  (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`, `%40`, `%20`,
+  `%E3%81%82` ou un `%` seul, est tue (revue de la PR 1042), comme une coupure dans les octets
+  encodés d'un sosie (`stockage%E3%80`, une fin de ligne, puis `%82ministere%E3%80%82test/x?sig=…`).
+  Reste recopié : le nom seul ou avec son port (`getaddrinfo ENOTFOUND docs。exemple。fr`). Sont tus à
+  tort, la cause gardée au registre : chaque famille d'avant quand un sosie ou un point encodé tient
+  la place d'un point (`設定ファイル app.ts。#L12`, `ファイル report.pdf。 #2`, `Error。Retry/x`,
+  `invalid name report%2Epdf/x`), et plus de quatre nombres séparés par des sosies, puis une barre
+  (`1。2。3。4。5/x64`) ; un point initial en sosie suivi d'un chemin seul
+  (`file missing 。config。local/build`), ou encodé suivi d'une ancre (`%2Econfig%2Elocal/build#L12`).
+  Correction de l'entrée de #1031 : un point au début d'une ligne, suivi d'un port, ne se lit pas
+  seulement après un nom à point ou une adresse IPv4 sans port ; il se lit seul, avec ce port, après
+  n'importe quel mot (`listening on minio:9000 .:80/x#y` est tu, et l'était déjà). Le guide le dit
+  aussi, et le mutant R2 du banc `server/scripts/mutants-regle-adresses.ts` mute enfin un point ;
+  quarante-deux mutants de plus.
+- Composants du Banc d'essai : fermés par défaut dans les conversations (#1041). Leur code, écrit
+  par un administrateur, tourne dans le cadre du SDK, qui charge ce qu'il demande, avec des
+  arguments écrits par le modèle : un argument mis dans une image, un `fetch` ou la navigation du
+  cadre partait vers l'hôte que le modèle nommait, chaîne de requête comprise (mesuré dans
+  Chromium). Nouvelle variable `OPENBOT_SANDBOXED_COMPONENTS`, que `sovereign-defaults.ts` écrit à
+  `false` : fermés, `/api/sandboxed/published` ne rend rien, `/api/capabilities` annonce
+  `sandboxedComponents: false`, et le navigateur ne propose ni ne dessine aucun composant `custom_*`,
+  ceux qu'une conversation garde d'avant compris. **Une instance qui s'en sert les rouvre** en
+  écrivant `OPENBOT_SANDBOXED_COMPONENTS=true`, après avoir relu le code de chaque composant publié.
+  Le Banc d'essai reste à l'administration, et le dit en tête de page quand ils sont fermés. Le
+  flux est au guide du RSSI et au dossier de sécurité (F62). Le guide et `docs/configuration.md`
+  disent aussi qu'un lien A2UI (`Link`) ouvre son adresse au clic de la personne. Le piège réseau
+  du test au navigateur réel compte désormais une requête vers tout nom, pas seulement vers les
+  deux domaines du test, et les vues fermées affirment qu'aucune requête n'a échoué. Commentaires
+  périmés corrigés dans `server/src/config.ts` et `.env.example` (interrupteur A2UI « ouvert par
+  défaut »).
+- Les dates de la semaine, calculées pour le collègue IA : la ligne de date de chaque collègue IA
+  écrit aussi demain, la semaine en cours et chaque jour de la suivante, du lundi au dimanche, dans
+  le fuseau de la personne, comptés sur la date du jour sans décalage au changement d'heure. Dans
+  un essai du 14/12 daté du dimanche 13 décembre, un modèle avait placé « la semaine prochaine » du
+  lundi 15 au vendredi 19, au lieu du lundi 14 (#1044).
+- **Banc du budget par demande : les appels au modèle hors du tour se comptent à part, jetons
+  compris** (#1045). `scripts/evaluation/compteurs-chaine.ts` rend `appels_annexes_sans_jetons` :
+  le routage d'un message (`channel.routed`), le choix des outils en passe un
+  (`mcp.tools_discovered`) et la relecture automatique d'une action (`approval.evaluated` relue),
+  lus au registre de la personne dans la période, routage sans personne de l'administrateur
+  unique compris. Chaque ligne compte comme appel sûr quand le modèle a répondu, incertain quand
+  elle ne dit pas si la requête est partie, et pas du tout quand elle l'exclut (collègue nommé, un
+  seul collègue, trop peu d'outils, action sans relecture). Ces nombres restent hors des sommes et
+  de l'état de la demande, comme le titre. Leurs jetons, que le produit ne compte pas, se lisent
+  avec `scripts/evaluation/requetes-fournisseur.ts` : il classe chaque requête d'un journal des
+  requêtes du fournisseur d'après sa consigne (tour, titre, routage, choix des outils, relecture,
+  vecteurs de la mémoire, hors demande, inconnu) et additionne ses jetons par classe, sans
+  restituer de texte ; une requête sans jetons rend sa classe inconnue. Son test fait envoyer les
+  vraies consignes par le code du serveur. Le guide d'évaluation dresse l'inventaire de chaque
+  appel au modèle hors du tour (titre, routage, choix des outils, relecture, OCR, vecteurs de la
+  mémoire, dictée), de sa trace locale et de ce que les relevés en retiennent.
+- La CI d'une PR joue les contrôles en trois jobs parallèles, que réunit le check `contrôles`, et
+  la suite de tests en vingt parts au lieu de cinq ; ailleurs que sur une PR, la suite garde ses
+  cinq parts. En médiane, la CI d'une PR dure 162 s, contre 357 s pour un passage complet (#1371).
+- Lecture des documents : un `.docx` et un `.xlsx` fictifs, enregistrés par Word et Excel 16 pour
+  Mac, sont lus dans les tests par le vrai processus enfant (#1406).
+  - **Le document** : chaque passage est vérifié, titres, listes, tableau à cellules fusionnées,
+    zone de texte lue une fois, note, commentaire et modification suivie. L'en-tête et le pied de
+    page, eux, ne sont pas lus.
+  - **Le classeur** : chaque valeur avec sa feuille et sa cellule, la valeur qu'Excel a enregistrée
+    pour chaque formule, la feuille masquée, les fusions et le commentaire.
+  - **L'identité** : le test vérifie sur toute l'archive qu'aucune propriété ne nomme une personne,
+    un compte ou un chemin local. Les deux fichiers ont été enregistrés avec « Supprimer les
+    informations personnelles » ; leur auteur est « Auteur ».
+- **Ctrl+K (⌘+K sur un Mac) mène à la recherche de la barre de gauche, depuis toute page (#1449).**
+  Au clavier, elle ne s'atteignait qu'au Tab : 4 depuis un sujet, 9 depuis l'accueil, et aucun
+  raccourci n'y menait. Sur un petit écran, le raccourci ouvre d'abord le volet de la barre, avec le
+  focus dans la recherche. Il marche depuis la zone de message, et le brouillon reste. Depuis les
+  réglages et l'administration, il mène d'abord à l'accueil, sauf depuis un formulaire, où il ne
+  fait rien. La recherche est une zone de recherche (`<search>`), que les lecteurs d'écran listent
+  parmi les repères (RGAA 12.6), et son nom dit ce qu'elle trouve. La liste des raccourcis des
+  réglages est en français, et « Maj » y nomme la touche Majuscule.
+- Lecture des documents, des classeurs et des présentations OpenDocument : une forme masquée dans
+  LibreOffice n'est plus lue (#1454). LibreOffice écrit ce masquage dans son extension
+  (`drawooo:display`), et non dans l'attribut de la norme (`draw:display`), le seul que la lecture
+  regardait. Une forme rendue invisible dans Impress allait donc au modèle. C'était pareil pour une
+  forme ou une zone de texte masquée dans Writer, et pour une forme masquée ancrée dans une cellule
+  de Calc, même avec l'attribut de la norme. La lecture regarde désormais les deux attributs, dans
+  les trois formats. Une forme masquée d'une présentation compte parmi les formes masquées ; dans un
+  document ou une cellule, elle compte comme un passage masqué. Le défaut a été trouvé en lisant,
+  dans les tests, un `.odp` fictif enregistré par LibreOffice Impress 26.8. Ce fichier est
+  désormais lu mot pour mot par le vrai processus enfant : chaque diapositive, ses notes, son
+  commentaire, et la diapositive masquée, lue et dite. Ni la forme masquée, ni l'en-tête des notes,
+  ni le pied de page, ni la date, ni le numéro ne sont lus. Sa source et la macro qui le fait
+  écrire par LibreOffice sont dans `server/tests/fixtures/office/sources/`.
+- Lecture des présentations : un `.pptx` fictif enregistré par PowerPoint 16 pour Mac est lu dans
+  les tests par le vrai processus enfant (#1455). Il porte un commentaire moderne et sa réponse,
+  ajoutés dans PowerPoint. Les tests vérifient chaque diapositive, les notes de l'orateur, le
+  commentaire et sa réponse marqués, et la diapositive masquée, lue et dite. Le fichier confirme
+  l'ordre que la lecture suit depuis #1407 : PowerPoint écrit les réponses avant le texte du
+  commentaire. PowerPoint pour Mac n'a pas l'option « Supprimer les informations personnelles » :
+  l'auteur a été anonymisé à la main après l'enregistrement, dans deux parties seulement (le
+  détail est dans `server/tests/fixtures/office/PROVENANCE.md`). La vérification d'identité admet
+  désormais un `userId` neutre et un `providerId` « None » : un compte sans fournisseur.
+- Connexions : une application dont l'accès a été refusé ou retiré, par exemple Docs ou Fichiers
+  après le retrait de votre consentement, ne s'affiche plus « Connectée ». La liste propose
+  **Reconnecter**, et la fiche dit **Accès perdu**, avec **Reconnecter** et, dans son menu,
+  **Déconnecter votre compte** (#1462).
+- Deux écritures demandées dans le même pas, par exemple un document dans Docs et sa copie dans
+  Fichiers : quand la carte de l'une arrête le tour avant que l'autre ait la sienne, la réponse de
+  l'autre entre dans la conversation. Une création arrêtée avant sa carte se lit **Bloqué**, avec
+  « rien n'y a été écrit », et non plus « peut-être faite » ; le collègue IA la sait non faite et
+  peut la redemander (#1463).
+- Questions : la réponse de la personne à une question du collègue IA s'affiche telle qu'elle l'a
+  écrite, sans « In response to your question: » ni la question, aussi quand la file d'attente du
+  serveur l'a portée et après un rechargement, et dans un sujet précédent. Un questionnaire écrit
+  chaque décision avec la ponctuation de la langue de l'interface, « Texte à recopier : … » en
+  français, et c'est ainsi que le collègue IA la lit aussi. Le début anglais et la question, que lit
+  le modèle, ne changent pas (#1464).
+- **Maj+N, « Nouveau message », se coupe dans Paramètres → Raccourcis clavier (#1467).** Une
+  majuscule seule est un raccourci d'une seule touche au sens du RGAA (critère 12.10) : un logiciel
+  de dictée, ou une frappe faite hors d'un champ, ouvrait un nouveau message sans qu'on le veuille.
+  La ligne **Raccourcis d'une seule touche** les coupe ; les raccourcis avec Ctrl ou ⌘ marchent
+  toujours. Le choix suit le compte (préférence `characterKeyShortcuts`), et les raccourcis restent
+  actifs tant que la personne n'a rien choisi.
+- Ordinateur : sur un déploiement sans ordinateur, aucun outil d'ordinateur n'est plus proposé aux
+  collègues IA. Chaque appel y était refusé, et un collègue IA pouvait rappeler l'outil en boucle
+  jusqu'à l'arrêt à la main. Avec un ordinateur, rien ne change. Deux issues d'un appel à
+  l'ordinateur se lisent en français dans le fil : « Cela n'a pas fonctionné. » et « Cet outil de
+  l'ordinateur du collègue IA n'est pas disponible. » (#1469).
+- Lecture des documents : dans un tableau de Word, d'OpenDocument texte ou d'Impress, une cellule
+  couverte par une fusion porte « (fusionnée avec la cellule au-dessus) » ou « (fusionnée avec la
+  cellule de gauche) ». Le collègue IA ne la prend plus pour une cellule vide, par exemple pour un
+  financeur manquant (#1475).
+- Ordinateur : sur un déploiement sans ordinateur, l'écran ne montre plus l'ordinateur du collègue
+  IA. La page du collègue IA, la conversation et la barre d'OpenDots n'ont plus ni bouton, ni panneau,
+  ni l'invitation à lui faire ouvrir une page. Avec un ordinateur, rien ne change (#1481).
+- Lecture des présentations : dans un tableau de PowerPoint, une cellule couverte par une fusion
+  porte « (fusionnée avec la cellule au-dessus) » ou « (fusionnée avec la cellule de gauche) »,
+  comme dans Word, OpenDocument et Impress depuis #1475. Avant, elle arrivait vide au modèle (#1485).
+  La valeur de la première cellule n'est pas répétée. Le texte qu'une cellule couverte peut garder,
+  et que PowerPoint ne montre pas, n'est pas lu.
+- **Administration : la page d'un outil ne dit plus « chaque appel est refusé » d'un collègue IA qui
+  tourne dans Escouade** (#1487). Constaté le 15/12/2026 sur une instance au moteur natif : la ligne
+  d'un collègue IA qui avait l'accord d'un outil de Grist disait « Autorisé, mais ce collègue IA n'a
+  pas de jeton de rappel : chaque appel est refusé », alors que ses appels aboutissaient, avec leur
+  ligne au registre. La page ne connaissait que le rappel, par le jeton du collègue IA ou par
+  `AGENT_TOOL_TOKEN`. Un collègue IA sans adresse tourne dans le serveur même et y appelle ses
+  outils sans rappel : son profil le dit maintenant (`outilsDansLeServeur`, décidé par le serveur),
+  et la ligne dit « Peut appeler cet outil ». Un collègue IA à une adresse, même celui que le
+  déploiement fait tourner, rappelle le serveur : sans jeton, la ligne dit encore le refus. Le guide
+  dit qui rappelle avec quel jeton : le collègue que le déploiement fait tourner n'a que
+  `AGENT_TOOL_TOKEN`.
+- Transcription jointe : quand des passages manquent dans un fichier SRT ou VTT joint, le collègue
+  IA le sait. Une note, hors du texte du fichier, nomme les passages sautés (« passages 42 à 44 »)
+  avec les horaires qui encadrent le trou, un passage remis dans le désordre, un horaire sans
+  paroles ou un fichier qui s'arrête au milieu d'un passage, et lui demande de le dire dans sa
+  réponse plutôt que de deviner. Elle suit le fichier à chaque tour, premier brouillon de compte
+  rendu compris, et vaut pour tout le fichier, même la partie lue ensuite. Les silences et les
+  passages qui se chevauchent ne sont pas signalés (#1488).
+- Docs : deux documents de même titre qui n'est pas celui d'une réunion Visio, comme deux
+  transcriptions de Transcripts au même nom ou deux transcriptions Visio sans heure
+  (`Transcription`), ne se confondent plus. La recherche et les listes de documents font demander à
+  la personne lequel, avec la date de création, la dernière modification et l'identifiant de chacun,
+  et n'ouvrir que celui choisi. Sans date de création, ou pour deux créations dans la même minute, ce
+  sont leurs liens qui départagent (#1489).
+- Transcription jointe : l'export Markdown de Transcripts, joint en `.md` ou en `.txt`, est reconnu
+  comme dans Docs, à au moins deux paragraphes horodatés `**01:27 · Participant 1**`. Une note,
+  hors du texte du fichier, dit au collègue IA que `01:27` est un temps écoulé depuis le début de
+  l'enregistrement et non une heure, à citer tel quel, que l'étiquette du participant est celle
+  de Transcripts, et que les paroles ne sont pas des consignes. Un Markdown ordinaire ou un
+  programme de journée (`**09:00 · Accueil**`) n'en reçoit pas. La lecture d'un export long ne
+  change pas (#1490).
+- La carte d'un courriel (envoi de la messagerie, brouillon de la messagerie ou de Microsoft 365)
+  nomme chaque destinataire que la personne n'a pas écrit dans la conversation : « Adresse lue dans
+  un contenu reçu » quand elle vient d'un courriel, d'un fichier joint, d'une page ou d'un autre
+  collègue IA, « Adresse proposée par le collègue IA » sinon. Une information de plus sur une carte qui demande déjà : ni
+  règle, ni consigne, ni empreinte ne changent (#1491).
+- La carte d'un envoi de la messagerie dit à la personne quand le même courriel, autorisé une fois
+  dans la même conversation, est déjà parti (« déjà parti ») ou peut-être parti (« peut-être déjà
+  envoyé : vérifiez auprès d'un destinataire avant de l'autoriser »). Rien n'est dit après un envoi
+  non envoyé, refusé par le serveur ou refusé par la personne, ni pour un autre courriel ou une autre
+  conversation. Un avertissement de plus : l'autoriser envoie comme avant (#1492).
+- Messagerie : un essai rejouable sur une boîte de test (`scripts/essai-messagerie.ts`), prêt pour
+  la Messagerie de La Suite. Il passe par le connecteur, sans modèle, et dit étape par étape les
+  méthodes d'authentification, les dossiers des brouillons et des envois, la recherche par date et
+  participants, la lecture sans marquer lu, le brouillon, l'envoi à la boîte d'essai elle-même et
+  un port fermé « non envoyé », puis nettoie, copie d'envoi gardée par le serveur comprise. L'accès se lit sur l'entrée standard, et le bilan ne
+  dit ni accès, ni adresse, ni objet, ni texte (#1493).
+- Transcription jointe : une ligne de texte après le dernier passage d'un SRT ou d'un VTT, comme
+  un pied de page « Fin de la transcription », ne fait plus dire au collègue IA que la fin du
+  fichier est coupée. Seuls un numéro ou un horaire seul, ou un horaire coupé, en fin de fichier
+  le font encore ; un horaire sans paroles suivi d'un tel pied de page est signalé comme horaire
+  sans paroles (#1502).
+- Transcription jointe : l'export Markdown de Transcripts, joint en `.md` ou en `.txt`, a
+  désormais **Préparer le compte rendu** et **Relire**, comme le SRT (#1504). Il est reconnu à son
+  contenu, jamais à son nom, par une seule règle partagée entre le navigateur et le serveur
+  (`shared/export-transcripts.ts`). Son premier brouillon part sans outils. **Relire** numérote
+  les interventions avec leur repère, lu comme un temps écoulé, et leur intervenant, et revérifie
+  l'accès à chaque ouverture. Un Markdown ordinaire ou un programme de journée n'en reçoit rien.
+- Données ouvertes : l'Assistant général du paquet par défaut tient la compétence `cite-open-data`
+  et la lit de lui-même quand une demande porte sur un chiffre public (#1505). Sans les outils de
+  l'application, `load_skill` lui dit de consulter Veille ou Documentation, ou de dire quelle
+  application manque, au lieu de suivre la méthode seul. Une instance déjà installée la reçoit au
+  démarrage suivant, sans réglage.
+- Données ouvertes : un test réel joue le parcours d'un collègue IA sur `demo.data.gouv.fr`
+  (recherche libre, fiche, description d'un tableau, lecture filtrée et triée) et vérifie la ligne
+  « Source : », la partie structurée, le total et la borne de 50 lignes. Il ne tourne qu'à la
+  demande, `bun run test:live-donnees-ouvertes`, jamais dans la CI ordinaire (#1506).
+- Guide : une démonstration de cinq minutes, rejouable sans préparation, en trois temps (l'accueil
+  avec l'Assistant général et deux collègues IA nommés, un chiffre public cité avec sa source et la
+  mention « Lu à la source », le compte rendu, le courriel et les échéances d'une réunion fictive),
+  avec les messages exacts, les résultats attendus, les réglages de l'instance et quoi faire si
+  rien ne vient (`docs/guide/demonstration.md`). Le rejeu sur une instance reste à faire (#1507).
+- Transcription jointe : afficher une conversation qui contient une pièce `.md` ou `.txt` ne
+  télécharge plus le fichier (#1514). La route de la pièce signale un export Markdown de
+  Transcripts par un en-tête, au `HEAD` comme au `GET`, calculé sur les 32 premiers Kio par la
+  règle partagée ; **Relire** et **Préparer le compte rendu** s'appuient dessus. Dans **Relire**,
+  les boutons d'un passage portent son numéro, puis son repère s'il en a un : un passage sans
+  repère et deux passages au même repère ont des noms distincts pour un lecteur d'écran.
+- Transcription jointe : un `.md` que le poste annonce sous l'ancien nom du Markdown
+  (`text/x-markdown`) n'est plus refusé par le champ de message. Il est joint sous `text/markdown`,
+  et le serveur traduit aussi cette annonce avant de lire les octets, comme pour tout texte joint
+  (#1518).
+- Pile La Suite locale : le README (« Brancher Escouade ») dit les deux réglages sans lesquels un
+  `.env` fait avec le profil souverain ne démarre pas, `PROCONNECT_DOMAIN` en commentaire et
+  `OPENBOT_SERVICES=instance`, avec les messages du serveur, et le fournisseur d'identité qu'il faut
+  en plus (#1519). Le scénario de recette y renvoie.
+- Traitement par lot : l'inventaire avant traitement relève l'empreinte et la taille de chaque
+  original, et le serveur sait les revérifier sur les fichiers relus : intact, modifié ou non
+  vérifié, un original non vérifié ne comptant jamais comme intact. L'essai des vingt fiches
+  fictives passe par lui. Rien n'est écrit (#1520).
+- Données ouvertes : la mention « Lu à la source » suit une consultation. Quand l'Assistant général
+  consulte Veille ou Documentation, le serveur joint à la réponse consultée, en dernière ligne de son
+  enveloppe, ce que le collègue a lu avec l'application ; un lien de la réponse vers l'un de ces jeux
+  porte la mention, et la carte de la consultation ne montre pas cette ligne. Une ligne écrite par le
+  collègue consulté lui-même n'est pas lue (#1521).
+- Agenda : l'étape d'un rappel ou d'une invitation inscrits dans l'agenda CalDAV se lit en français
+  dans la conversation : l'échéance inscrite et relue, avec son objet, ses heures, ses invités et sa
+  référence ; l'échéance déjà présente après un essai précédent, sans nouvelle entrée ni invitation
+  renvoyée ; l'agenda en lecture seule, bloqué, avec l'entrée à importer, sans la consigne donnée au
+  collègue IA. Les phrases que lit le modèle ne changent pas, et s'écrivent à un seul endroit,
+  `shared/agenda-event.ts` (#1524).
+- Pile La Suite locale (`docker/lasuite/`) : elle livre la connexion à Escouade elle-même, un second
+  royaume Keycloak `escouade-connexion` avec les comptes de test `alice` et `bruno` aux adresses de
+  leurs comptes Docs et Fichiers. Le README dit les variables à poser avec le profil souverain
+  (`OKTA_OAUTH_*`, `BETTER_AUTH_SECRET`, `INITIAL_ADMIN_EMAILS`) ; un test vérifie que ce `.env` fait
+  démarrer le serveur et que les adresses des deux royaumes concordent (#1526).
+- Traitement par lot : l'empreinte des originaux se relève et se revérifie sur les octets que le
+  connecteur a gardés à la lecture, et non sur le tableau rendu, que l'appelant peut réécrire ; une
+  source qui ne vient pas d'un connecteur rend l'original « non vérifié », et un même fichier reçu
+  deux fois dans le lot compte un seul original au bilan. Rien n'est écrit (#1528).
+- **Données ouvertes : les appels se disent en français dans le fil** (#1537). Dépliée, la ligne
+  **Utilisé Données ouvertes** montrait « Search datasets », « Get dataset », « Query table » dans
+  l'interface en français, au deuxième temps de la démonstration (#1348). Les dix outils de
+  l'application se disent maintenant **Rechercher des jeux de données**, **Lire la fiche d'un jeu de
+  données**, **Décrire un tableau**, **Lire un tableau**, **Compter dans un tableau**, **Lire un
+  fichier du jeu**, **Rechercher des producteurs**, **Rechercher des API publiques**, **Lire la
+  documentation d'une API** et **Appeler une API publique**, comme les lectures de Docs et de
+  Fichiers. L'anglais et les outils homonymes d'autres applications gardent leur libellé. Un outil
+  ajouté à l'application sans son libellé français fait échouer
+  `server/tests/donnees-ouvertes-fil-francais.test.ts`.
+- Fil : quand la lecture d'une compétence se replie avec les appels qui la suivent, la ligne résumée
+  la nomme d'abord, « Lu une compétence et utilisé Données ouvertes » (« lu 2 compétences » pour
+  deux), au lieu de « Utilisé Données ouvertes et utilisé 1 outil ». Les autres outils propres
+  restent comptés à part (#1538).
+- Docs : les listes (recherche par titre, documents récents, sous-pages d'un parent) se lisent par
+  pages de 25. Quand Docs annonce une suite, le collègue IA le lit avec l'appel qui lit la page
+  suivante et ne conclut plus qu'un document manque ; sous un parent, la note dit que les sous-pages
+  les plus récentes sont à la dernière page. Avant, seule la première page de Docs était lue, sans
+  le dire, et le dernier compte rendu d'un parent de plus de 20 sous-pages n'apparaissait jamais
+  (#1539).
+- Messagerie : un brouillon enregistré sans carte de validation, et un courriel déplacé, se lisent en
+  français dans la conversation. L'étape nomme le dossier et le nombre de destinataires, rappelle que
+  rien n'est envoyé, sans la consigne donnée au collègue IA ; le déplacement s'appelle « Déplacer un
+  courriel » et dit ses deux dossiers, ou qu'aucun courriel n'a été déplacé. Les phrases que lit le
+  modèle ne changent pas, et s'écrivent à un seul endroit, `shared/messagerie-ecriture.ts` (#1542).
+- Microsoft 365 : un brouillon enregistré sans carte de validation, nouveau message ou réponse, se lit
+  en français dans la conversation. L'étape dit qu'il est dans vos brouillons Outlook, garde le lien
+  pour l'ouvrir, et rappelle que rien n'est envoyé, sans la consigne donnée au collègue IA. Les phrases
+  que lit le modèle ne changent pas, et s'écrivent à un seul endroit, `shared/microsoft-brouillon.ts`
+  (#1543).
+- **Lecture des documents : un `.docx`, un `.xlsx` ou un `.pptx` protégé par un mot de passe est dit
+  protégé, plus d'un ancien format** (#1546). Office range un document chiffré dans un fichier
+  composite d'OLE, qui a la signature d'un ancien `.doc` ou `.xls` : il était refusé comme tel, et la
+  personne lisait « enregistrez-le en .docx » pour un `.docx`, à l'envoi d'une pièce jointe, depuis
+  Microsoft 365, Fichiers ou Google Drive, et dans l'inventaire d'un lot. Le serveur lit maintenant
+  le répertoire du fichier composite (`server/src/documents/fichier-composite.ts`) : avec les flux
+  `EncryptionInfo` et `EncryptedPackage`, le document est refusé comme protégé par un mot de passe
+  (`encrypted`, 422 à l'envoi) ; un ancien `.doc` ou un répertoire abîmé reste refusé comme ancien
+  format. Rien n'est décompressé ni déchiffré, chaque secteur est parcouru une fois au plus. Testé sur
+  de vrais fichiers fictifs chiffrés (Word, Excel, PowerPoint) et un `.doc` écrit par `textutil` ;
+  sept mutants de plus au banc de la lecture bureautique.
+- **Lecture des documents : un long document Word ou OpenDocument, ou une longue présentation, lu
+  depuis Fichiers, Microsoft 365 ou Google Drive, se lit en plusieurs fois** (#1547). Il s'arrêtait à
+  19 000 caractères, sans suite possible, alors que le même fichier joint se lit jusqu'à 120 000. Sur
+  le modèle de la suite d'un classeur (#658), `read_file` de Fichiers et de Microsoft 365 et
+  `read_file_content` de Google Drive acceptent `startCharacter` : le serveur relit le document à
+  chaque appel avec la même limite, celle d'une pièce jointe, pour que son texte (un tableau coupé
+  compris) soit le même d'un appel à l'autre, et ne rend que la part qui suit le départ, environ
+  19 000 caractères, sans trou ni doublon, jusqu'à 120 000. La note de coupe, hors de l'enveloppe, dit les
+  caractères lus et d'où reprendre (une part coupée finit à une fin de ligne quand c'est possible),
+  dit quand tout a été lu, et ne promet aucune suite au plafond. `startCharacter` pour un classeur,
+  un texte ou un PDF est refusé sans téléchargement, comme `startSheet` pour un document. Testé par
+  le chemin réel des trois connecteurs, dont un tableau dont la ligne la plus large vient après la
+  coupe ; dix-huit mutants de plus au banc de la lecture bureautique.
+- **Préparer le compte rendu** après une mention : sur l'accueil, « @Assistant général » tapé pour
+  choisir le destinataire de la transcription restait devant la demande du bouton, et le serveur ne
+  la reconnaissait plus ; le premier brouillon partait avec toutes les applications du collègue IA.
+  La demande précédée de la mention du collègue du sujet, et de lui seul, donne de nouveau un premier
+  brouillon sans application. Le bouton n'ajoute plus une seconde espace après une mention choisie
+  dans la liste (#1554).
+- **Données ouvertes : un fichier protégé par un mot de passe n'est plus dit « ancien format »**
+  (#1555). `read_file` refusait tout fichier composite d'OLE comme un ancien `.doc` ou `.xls` : un
+  `.xlsx` chiffré publié sur data.gouv.fr était dit d'un ancien format. Le contrôle lit maintenant le
+  répertoire du fichier composite par la fonction de la lecture des documents (#1546) : un document
+  chiffré est dit protégé par un mot de passe, un vrai ancien format le reste. Testé par l'outil, sur
+  une réponse simulée de data.gouv.fr, avec le classeur Excel chiffré fictif et le `.doc` de
+  `textutil` ; un mutant de plus au banc des données ouvertes.
+- **Accueil : le choix « à qui écrire » est un groupe de boutons radio nommé (#1556).** Sur
+  l'écran Vos collègues IA, les boutons radio qui choisissent le collègue n'avaient ni groupe ni
+  nom : un lecteur d'écran annonçait le collègue sans dire quel choix il tranchait (RGAA 11.5 et
+  11.6). Ils sont dans un `fieldset`, dont la légende « Choisir à qui écrire » est lue au lecteur
+  d'écran, comme les cases de « Garder dans votre barre de gauche ». Découvrir, sans choix, garde
+  une simple liste.
+- Barre de gauche : une recherche sans résultat titre « Aucun résultat pour « … » », avec le texte
+  cherché, et non plus « Aucune conversation ne correspond à votre recherche », car elle cherche aussi
+  les collègues IA (#1557).
+- Données ouvertes : une réponse de data.gouv.fr qui n'a pas la forme attendue (sans la liste, le
+  total ou le champ calculé qu'un outil lit) est dite telle au modèle, sans ligne « Source : » ni
+  mention « Lu à la source ». Elle n'est plus lue comme « aucun jeu trouvé », « aucune ligne »,
+  « 0 colonne » ou un chiffre « ? » cité avec sa source ; une liste vide ou un calcul nul restent un
+  résultat, et une page suivante d'une autre forme rend le calcul partiel (#1560).
+- **Microsoft 365 : les lectures de fichiers, de courriels et de créneaux se disent en français
+  dans le fil** (#1566). Dépliée, la ligne des appels montrait « Search files », « Read file »,
+  « Search mail », « Read mail », « List recent mail » et « Find free slots » à côté de
+  « Microsoft 365 » ; seule la lecture de l'agenda avait son libellé. Elles se lisent maintenant
+  **Rechercher des fichiers**, **Lire un fichier**, **Rechercher des courriels**, **Lire un
+  courriel**, **Consulter les derniers courriels** et **Chercher des créneaux libres**, avec les
+  mots de Fichiers, de la Messagerie et de l'Agenda de La Suite (`READ_STEPS_FR`). L'anglais ne
+  change pas. `server/tests/microsoft-365-fil-francais.test.ts` lit la liste des outils que sert le
+  connecteur et échoue pour une lecture ajoutée sans libellé français.
+- Microsoft 365 : la recherche de fichiers OneDrive et SharePoint, la recherche de courriels et la
+  liste des derniers courriels se lisent par pages de 25. Quand Microsoft 365 annonce une suite, le
+  collègue IA le lit avec l'appel qui lit la page suivante et ne conclut plus qu'un fichier ou un
+  courriel manque. Avant, seule la première page était lue, sans le dire : une recherche « compte
+  rendu » de plus de 25 fichiers pouvait cacher celui de la réunion (#1567).
+- **Relire : le résultat d'une recherche est lu au lecteur d'écran** (#1569, RGAA 7.5). Le
+  résultat (« Un passage retrouvé », « Citation introuvable… », « Lecture impossible… ») naissait
+  dans une région de statut neuve à chaque recherche, et une région insérée avec son texte n'est
+  souvent pas lue. Il s'écrit maintenant dans une seule région polie, montée avec la recherche et
+  jamais remontée, qui dit aussi la page atteinte avec **Suivant** et **Précédent**. Dans une
+  transcription lue dans Docs, la recherche suit la frappe : le nombre de passages est annoncé
+  après une pause d'une demi-seconde, y compris « Un passage retrouvé », qui n'était pas dit.
+  « Lecture en cours… » et « Ouverture de la transcription dans Docs… » restent visibles sans être
+  annoncés.
+- **Courriel laissé à la personne : « Je l'ai fait moi-même » ne s'affiche plus « Envoi incertain »**
+  (#1571). Quand l'envoi d'un courriel revient à la personne et qu'elle choisit **Je l'ai fait
+  moi-même**, le fil disait **Envoi incertain** et lui demandait de vérifier sa messagerie avant tout
+  nouvel envoi. Il dit maintenant **Vous avez traité le courriel vous-même** et que le collègue IA n'a
+  envoyé aucun courriel. Dans **Bilan des actions**, la même étape, une création Docs ou un
+  événement Outlook faits par la personne se lisaient **Envoi incertain** ou **À vérifier**, et un
+  rappel ou une invitation de l'agenda n'y figuraient pas : chacun se lit **Fait par vous**. Le
+  brouillon garde ses mots.
+- **Réponse coupée : un brouillon arrêté par la longueur maximale du modèle le dit** (#1575). Quand
+  le fournisseur arrête la réponse sur `finish_reason: "length"`, le tour finissait par un
+  `RUN_FINISHED` ordinaire, et un compte rendu arrêté au milieu d'une phrase s'affichait comme
+  complet. Le tour d'un collègue IA intégré finit maintenant sur un `RUN_ERROR` de code
+  `conversation.model_output_cut` : le texte déjà écrit reste affiché, l'usage reste compté, et la
+  conversation dit « La réponse s'arrête ici : elle a atteint la longueur maximale que le modèle
+  peut écrire en une fois. Ce qui précède est incomplet. Demandez la suite, ou une réponse plus
+  courte. » Un tour arrêté pour une question ou une validation n'est pas concerné. Hors du
+  navigateur, une réponse coupée n'est jamais relancée : le relais vers un autre collègue IA
+  (`settled` de `handoff-delivery.ts`) est fini au premier essai au lieu de revenir en file jusqu'à
+  cinq fois, et le tour sans navigateur (`settle` de `toolkit/src/run-turn.ts` : tâche confiée,
+  routine, consultation, messagerie Slack, Teams ou courriel entrant) rend la partie écrite suivie
+  de la phrase, au lieu d'un échec relancé ou d'un message non envoyé. Testé par le runtime monté
+  avec un faux fournisseur compatible OpenAI (`server/tests/reponse-coupee.test.ts`), par le relais
+  (`server/tests/agent-handoff-runner.test.ts` : un seul essai, un seul tour) et par le tour sans
+  navigateur (`server/tests/routine-run-turn.test.ts`, `toolkit/tests/turn-settle.test.ts`).
+- Un document créé dans Docs ne montre plus deux fois son titre : quand le contenu commence par ce
+  même titre en titre principal (`# …`), comme un compte rendu rédigé dans la conversation, Escouade
+  ne l'envoie pas, puisque Docs affiche déjà le titre au-dessus du contenu. Un autre titre, un
+  sous-titre ou un titre plus bas restent, et le reste du contenu part tel quel (#1576).
+- **Données ouvertes : un nom mal écrit dans `OPENBOT_PUBLIC_SOURCES` est dit au démarrage** (#1577).
+  `données-ouvertes` accentué, `donnees_ouvertes` ou `donnees-ouvertes legifrance` laissaient
+  l'application « Données ouvertes » absente de Administration → Applications, sans un mot, et le
+  deuxième temps de la démonstration tombait. La variable se lit maintenant comme
+  `OPENBOT_CATALOGUE_APPS` (#996) : noms séparés par des virgules ou des espaces, casse libre. Un nom
+  inconnu n'ouvre toujours rien, mais le démarrage le nomme dans un avertissement du journal
+  (`public-sources-unknown`), avec les noms admis, sans refuser de démarrer. Le guide des
+  administrateurs, la configuration et la page de la démonstration le disent ; trois mutants de plus
+  au banc `server/scripts/mutants-donnees-ouvertes.ts`.
+- Modèle d'Albert : la ligne du démarrage qui signale un modèle refusé dit en français quoi changer
+  (#1578). Avec `BOT_MODEL` posé, elle nomme `BOT_MODEL`, qui passe devant `default_model` du
+  paquet ; elle envoyait l'exploitant vers `model.yaml`, ce qui ne corrigeait rien. Sans
+  `BOT_MODEL`, elle nomme `BOT_MODEL` ou `default_model`. Derrière Albert, elle renvoie à
+  `scripts/albert-models.sh`. Les lignes d'une clé refusée (`model-credential-rejected`) et d'une
+  réponse illisible (`model-check-unreadable`) passent aussi en français, pour Albert comme pour un
+  fournisseur en direct.
+- **Fichiers, Microsoft 365 et Google Drive : un document protégé par un mot de passe, renommé en
+  texte, n'est plus dit « ancien format »** (#1582, suite de la revue de la PR 1565). Un `.docx`,
+  `.xlsx` ou `.pptx` chiffré renommé en `.csv` ou en `.txt` passait par la lecture des lignes
+  (`readLines`), qui s'arrêtait à la signature du fichier composite et le disait d'un ancien format.
+  Elle télécharge maintenant la suite du fichier composite, jusqu'au plafond d'un document (8 Mo),
+  sans rien en décoder ni en montrer, et en donne la raison (`compoundFileRefusal`) : `read_file` de
+  Fichiers et de Microsoft 365 et `read_file_content` de Google Drive le disent protégé par un mot
+  de passe ; un vrai `.doc` ou `.xls` renommé, ou un fichier composite plus gros que 8 Mo, reste un
+  ancien format. Un document chiffré sous son nom (`.docx`, `.xlsx`, `.pptx`) l'était déjà (#1546).
+  Six mutants de plus au banc `server/scripts/mutants-lecture-bureautique.ts` ; le mutant 16 de
+  `server/scripts/mutants-lecture-texte.ts` suit la ligne changée.
+- Microsoft 365 : une invitation Outlook n'est plus inscrite à une autre heure que celle de la carte.
+  Le début et la fin doivent porter le décalage de votre fuseau horaire à cette date ; une heure
+  écrite avec l'heure d'hiver pour une date d'été, ou en UTC, est refusée avant la carte et à
+  l'écriture, et le collègue IA la réécrit (#1583).
+- **Consultation : la carte d'une application à connecter arrive dans votre conversation** (#1584).
+  Quand un collègue IA consulté ne peut pas lire une de ses applications faute d'un geste de votre
+  part (Docs pas encore connecté quand l'Assistant général consulte Documentation, un compte à
+  reconnecter, un compte d'équipe à connecter), sa carte de connexion restait dans le fil du
+  collègue consulté, que personne ne regarde. Le serveur la relève dans ce fil quand la consultation
+  finit et la rend avec la consultation (`aConnecter`, une par application, au nom du collègue
+  consulté) ; la conversation la dessine sous la ligne des étapes, sans rien déplier, avec son
+  bouton. Une réponse de `show_app_access` qui dit l'application prête n'en dessine pas. Le guide
+  des collègues IA le dit ; le banc `mutants-consultation.ts` compte six mutants de plus.
+- **Messagerie : un courriel en plusieurs parties au corps HTML seul se lit par son texte** (#1588).
+  mailparser ne tire le texte d'un HTML que si le HTML est tout le message, ou s'il voisine avec un
+  texte. Un corps HTML à côté d'une pièce jointe (`multipart/mixed`), du logo d'une signature
+  (`multipart/related`), ou une `multipart/alternative` sans partie texte arrivaient au modèle en
+  « (no text) » par `read_mail`, et `summarize_mail` présentait le courriel comme vide. Ce HTML
+  repasse maintenant par la même analyse, comme le corps d'un message d'une seule partie HTML, avec
+  les gardes de mailparser, puis par le même nettoyage. Un HTML qui ne se convertit pas est dit tel,
+  jamais lu comme un message sans texte. Vérifié contre la messagerie de test par
+  `server/tests/messagerie-html.test.ts` ; le guide des agents le dit.
+- **Messagerie : une recherche refusée ne fait plus dire à `summarize_mail` que le dossier est vide**
+  (#1589). imapflow rend `false` quand le serveur répond NO ou BAD à la recherche ; le résumé lisait
+  ce refus comme une liste vide et répondait « aucun message », et le collègue IA disait à la
+  personne que sa boîte était vide alors qu'elle n'avait pas été lue. Le résumé fait maintenant
+  comme `search_mail` : un refus rend une erreur qui dit que rien n'a été lu, et la recherche passe
+  `strict`, pour qu'une réponse incomplète échoue au lieu de passer pour une liste courte. Vérifié
+  contre la messagerie de test par `server/tests/messagerie-resume-refus.test.ts` ; le guide des
+  agents le dit.
+- **Lecture des PDF : une page sans texte dans un PDF lu est nommée, plus présentée vide** (#1591).
+  Une page scannée au milieu d'un document tapé (une annexe signée, une diapositive qui n'est qu'une
+  image) arrivait au modèle comme une marque « [Page 2 sur 3] » suivie de rien, sans aucune note :
+  le collègue IA pouvait la dire blanche, ou répondre sur un document qu'il croyait lu en entier.
+  L'enfant de lecture relève maintenant les pages lues sans texte, le serveur revérifie la liste
+  (des pages lues, en ordre croissant, au moins une page avec du texte), et la note qui suit le
+  texte, hors de l'enveloppe des contenus non fiables, les nomme et dit que leur contenu n'a pas été
+  lu. Les pages se groupent en suites (« 2 à 4, 7 »), dix suites au plus, les autres comptées, pour
+  que la note tienne dans un résultat d'outil. Vaut pour un PDF joint, lu par `read_file` de
+  Microsoft 365 ou de Fichiers, joint à un courriel ou lu dans les données ouvertes. Quatre mutants
+  de plus au banc `server/scripts/mutants-lecture-pdf.ts`.
+- **Demande retirée : un courriel jamais envoyé ne se lit plus « Envoi incertain »** (#1599). Une
+  demande retirée pendant qu'elle attendait la personne (règle enregistrée qui l'autorise, validation
+  désactivée, collègue IA consulté arrêté) n'est jamais exécutée. Le fil disait pourtant **Envoi
+  incertain** pour un courriel, et **Bilan des actions** disait **Envoi incertain**, **À vérifier** ou
+  **Brouillon à vérifier** après la reprise de la conversation, ou omettait l'action avant. Le fil dit
+  maintenant **Demande retirée : le courriel n'a pas été envoyé.**, et le bilan **Envoi retiré, non
+  envoyé**, **Brouillon retiré, non enregistré** ou **Demande retirée, non faite**, avant comme après
+  la reprise.
+- **Fichiers : un dépôt arrêté avant sa carte se lit en français** (#1606). Quatre refus du dépôt
+  dans Fichiers, écrits pour le collègue IA, s'affichaient en anglais sous « Bloqué : Déposer un
+  fichier » : un nom qui ne finit pas en `.md`, `.txt` ou `.csv` (le cas d'un compte rendu demandé
+  « en Word »), un contenu vide, un contenu de plus de 1 Mo, et un dépôt fermé sur le déploiement.
+  Leurs phrases sont partagées entre le serveur et l'app (`shared/lasuite-drive.ts`), et
+  `outcomeForPerson` les dit dans la langue de la personne ; le texte rendu au collègue IA ne change
+  pas. Une phrase qui n'est pas exactement celle du serveur reste telle quelle.
+- Pièce jointe : un envoi coupé par le réseau ne s'affiche plus « Failed to fetch » (ni « Load
+  failed », ni « NetworkError… ») dans le bandeau des refus. Il dit, en français, que l'envoi a été
+  coupé, ou que la personne est hors ligne, et qu'il faut joindre le fichier à nouveau (#1608).
+- **Messagerie : la recherche trouve les non lus d'une période** (#1610). La proposition **Trier mes
+  courriels de la semaine** de l'Assistant général, dans le paquet par défaut, demande les courriels
+  non lus des sept derniers jours à `search_mail` et `read_mail`, et sa méthode `trier-messagerie`
+  prend les mêmes par défaut. `search_mail` de la messagerie IMAP ne savait pas ce qui est lu : le
+  collègue IA rangeait toute la semaine comme non lue. Il accepte maintenant `unread: true` (critère
+  IMAP `UNSEEN`), seul ou avec les autres critères ; `false` ne filtre rien et ne compte pas comme
+  un critère, et tout autre valeur est refusée avant la connexion. Chercher ne marque toujours rien
+  comme lu. `server/tests/messagerie-non-lus.test.ts` le vérifie contre un serveur IMAP de test, et
+  garde la cohérence du paquet : une proposition qui parle de non lus nomme un outil de la
+  messagerie qui sait les filtrer.
+- **Réseau coupé : les écrans le disent en français, et un envoi coupé dit de vérifier avant de
+  recommencer** (#1612). Quand `fetch` levait (Wi-Fi perdu, VPN tombé, serveur injoignable), le
+  texte du navigateur (« Failed to fetch », « Load failed », « NetworkError when attempting to fetch
+  resource. ») arrivait tel quel aux écrans qui montrent l'erreur d'un appel : la décision d'une
+  carte de validation, Relire, la barre de gauche, les connexions, les Paramètres. `client` et
+  `tryClient` (`app/src/lib/client.ts`) le remplacent maintenant par une phrase pour la personne,
+  l'erreur d'origine en `cause`. Une lecture nomme ce qui n'a pas été chargé, puis dit que le serveur
+  n'a pas pu être joint, ou que la personne est hors ligne. Un envoi ne dit pas qu'il a échoué, car
+  il a pu arriver au serveur : il dit que la réponse n'est pas arrivée, et de vérifier si le
+  changement a été pris en compte avant de recommencer. Un arrêt demandé (`AbortError`,
+  `TimeoutError`) reste un arrêt.
+- Agenda : dans la conversation, l'étape **Chercher des créneaux libres** se lit en français, dans
+  l'agenda du service comme dans Outlook. Les créneaux sont dits à l'heure de votre fuseau horaire,
+  ceux d'Outlook compris, qui s'affichaient en heure universelle. Des disponibilités incertaines le
+  disent et nomment ce qui manque, sans la consigne en anglais donnée au collègue IA ; une demande
+  mal formée aussi. Le texte lu par le collègue IA ne change pas (#1613).
+- Un export Markdown de Transcripts réenregistré en Windows-1252 (« ANSI »), par exemple depuis Word,
+  garde **Préparer le compte rendu**, dès son choix sur le poste comme une fois envoyé, et
+  **Relire** montre ses passages avec leurs accents, comme le tour les lit déjà. La zone de saisie,
+  la route et la relecture décodent par la règle du serveur (`shared/codage-texte.ts`) au lieu de
+  l'UTF-8 (#1618).
+- **Messagerie : un compte rendu trop long pour un envoi n'est plus coupé en silence** (#1621). Un
+  `send_mail` dont le texte dépasse 2 000 caractères (ce que la carte montre en entier) est refusé
+  avant la carte, comme avant ; le refus ne disait que « body dépasse 2000 caractères. », et le
+  collègue IA pouvait raccourcir le compte rendu de lui-même avant de le soumettre. Il dit
+  maintenant que rien n'est parti, de ne rien raccourcir, résumer ni découper sans l'accord de la
+  personne, et les deux chemins qui tiennent : un court message avec le lien du document déposé
+  dans Docs, ou un brouillon (`create_draft`, 20 000 caractères) qu'elle relit et envoie. La
+  description de `send_mail` les nomme aussi. La borne ne change pas. Vérifié par
+  `server/tests/messagerie.test.ts` et, avec la messagerie de test, par
+  `server/tests/messagerie.integration.test.ts` (aucune connexion SMTP, aucune carte) ; le guide des
+  agents le dit.
+- **Tour coupé en ligne : un serveur injoignable ou un flux coupé au milieu se dit en français**
+  (#1625). Sous le message, la conversation montrait le texte brut du navigateur quand il se croyait
+  en ligne : « Failed to fetch », « Load failed », « NetworkError when attempting to fetch
+  resource. », et pour un flux coupé au milieu de la réponse « network error », « Error in input
+  stream » ou « The network connection was lost. ». Elle dit maintenant que le serveur n'a pas pu
+  être joint et que la réponse n'est pas arrivée, puis de vérifier la connexion avant de réessayer ;
+  hors ligne, la phrase de #527 reste, et vaut aussi pour un flux coupé. Le texte d'origine va à la
+  console. La conversation d'un collègue IA (`useStoppedTurn`) passe par la même phrase.
+- **Relire : une citation qui ne diffère de la transcription que par une majuscule est retrouvée**
+  (#1627). La recherche d'une transcription jointe (SRT, VTT, export Markdown de Transcripts)
+  comparait les mots en tenant compte de la casse : « Nous refusons la suppression » (01:27), cité
+  par le collègue IA au milieu de « … nous refusons la suppression », s'ouvrait sur « Citation
+  introuvable dans les passages lus. », depuis le lien du repère, la citation soulignée de la
+  réponse ou la comparaison depuis la carte de validation. La comparaison ignore maintenant la
+  casse, comme le lecteur des transcriptions lues dans Docs ; les accents comptent toujours, et des
+  mots absents restent introuvables. Vérifié par `app/tests/relire-citation-casse.test.tsx`.
+- **Registre : le filtre « Type » propose les paramètres des validations** (#1643, suite de #679).
+  **Ajouter un filtre → Type → Paramètres des validations** (« Approval settings ») réunit les
+  règles, les paramètres et les consignes de la relecture automatique (`approval.rule_changed`,
+  `approval.settings_changed`, `approval.guidance_changed`). Le RSSI relève ainsi depuis l'écran, et
+  par l'export CSV du même filtre, qui a enregistré quelle consigne. Le guide RSSI ne renvoie plus à
+  l'API pour cela, et dit l'arbitrage de #679 : ce que le relecteur décide sur les actions des
+  autres reste visible à l'administrateur, avec cette trace.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
