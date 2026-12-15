@@ -61,6 +61,7 @@ import {
   usesMailSender,
 } from "./mail";
 import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
+import { avecEnvoiIdentique } from "./envoi-identique";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
@@ -981,17 +982,24 @@ export function createApprovalService(
          * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les
          * demandes que cette page lit déjà. Escouade (#524, point 4) : et, pour une demande de
          * partage en attente qu'elles n'avertissent pas, sur celles du même contenu que le magasin
-         * retrouve au-delà (`servedLike`).
+         * retrouve au-delà (`servedLike`). Escouade (#1492) : de même, la carte d'un envoi de la
+         * messagerie dont un même courriel est parti, ou peut-être parti, dans sa conversation
+         * (`avecEnvoiIdentique`, ./envoi-identique.ts).
          */
         requests: (
           await Promise.all(
             requests.map(async (request) => {
               if (!(await canRead(request.action, request.status))) return null;
               return publicApproval(
-                await withUsedBeforeWarning(
+                await avecEnvoiIdentique(
                   store,
                   ownerUserId,
-                  request,
+                  await withUsedBeforeWarning(
+                    store,
+                    ownerUserId,
+                    request,
+                    requests,
+                  ),
                   requests,
                 ),
                 options,

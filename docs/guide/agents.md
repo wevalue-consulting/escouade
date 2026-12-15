@@ -3586,6 +3586,15 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   Écrite avec une autre casse avant `@`, elle est nommée. Celle de la consigne d'une routine ou d'un
   objectif est nommée à chaque déclenchement, même si vous l'avez écrite : le collègue IA peut aussi
   écrire une routine.
+- **Un même courriel, de nouveau** (#1492) : si le collègue IA vous soumet, dans la même
+  conversation, un courriel que vous avez déjà autorisé (mêmes destinataires, même objet, même
+  texte), la raison de la carte le dit. « Ce même courriel est déjà parti » : la messagerie a accepté
+  le premier, et l'autoriser l'enverra une seconde fois. « Ce même courriel a peut-être déjà été
+  envoyé » : le résultat du premier est incertain ; vérifiez auprès d'un destinataire avant de
+  l'autoriser. La carte ne dit rien pour un courriel qui diffère d'un mot ou d'une adresse, ni pour
+  le même courriel demandé par un autre collègue IA ou dans une autre conversation, ni quand le
+  premier n'est pas parti (non envoyé, refusé par la messagerie ou par vous). Vous pouvez toujours
+  l'autoriser : c'est un avertissement.
 - **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
   qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
   messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA

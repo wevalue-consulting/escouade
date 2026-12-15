@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import type {
-  ApprovalAction,
-  ApprovalPolicyOutcome,
+import { smtpReceipt } from "../src/approvals/mail";
+import {
+  type ApprovalAction,
+  type ApprovalPolicyOutcome,
+  approvalAction,
 } from "../src/approvals/types";
 import {
   createOpenTagTransport,
@@ -1065,6 +1067,89 @@ test.each(["send_mail", "create_draft"])(
     }
   },
 );
+
+/*
+ * Escouade (#1492) : un envoi de la messagerie ne s'autorise pas depuis Slack ou Teams (#1286). Sa carte
+ * en attente, dont un même courriel autorisé une fois dans la même conversation est parti, porte en plus
+ * l'avertissement et `readReasonFirst` à la lecture de la messagerie (`decidedNow`), comme celle d'un
+ * partage privé : un ancien bouton « Autoriser » le dit, et rien n'est décidé.
+ */
+test("Escouade : la carte d'un envoi identique déjà parti, depuis un ancien bouton, renvoie à son avertissement (#1492)", async () => {
+  const args = {
+    to: ["destinataire@ministere.test"],
+    subject: "Objet",
+    body: "Texte",
+  };
+  const parti = approvalAction({
+    actorId: "owner",
+    botId: "bot",
+    toolRef: "messagerie/send_mail",
+    effect: "write",
+    scope: "messagerie",
+    args,
+    continuation: {
+      runId: "run-1",
+      threadId: "canonical",
+      toolCallId: "appel-1",
+      toolName: "mcp__messagerie__send_mail",
+      args,
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps: {},
+    },
+  });
+  const servi = {
+    id: "accord-servi",
+    ownerUserId: "owner",
+    status: "completed",
+    decision: "allow_once",
+    consumedAt: new Date(),
+    result: {
+      content: "The mail server accepted 1 address(es).",
+      mail: smtpReceipt(args.to, args.to, []),
+    },
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    action: parti,
+  };
+  const carte = (others: unknown[], servedLike?: unknown[]) =>
+    waitingOn({
+      action: {
+        toolRef: "messagerie/send_mail",
+        scope: "messagerie",
+        args,
+        actionDigest: parti.actionDigest,
+      },
+      others,
+      ...(servedLike ? { servedLike } : {}),
+    });
+  // Témoin : sans envoi identique, la carte renvoie à Escouade parce qu'elle ne s'y décide pas.
+  const temoin = carte([]);
+  const sansAvertissement = said(
+    (await answer(temoin, { confirmed: true, by: "slack:T1:U1" })).events,
+  );
+  expect(sansAvertissement).toContain("ne peut pas montrer en entier");
+  expect(sansAvertissement).not.toContain("avertissement");
+  // Une autre conversation ne compte pas.
+  const ailleurs = carte([
+    { ...servi, action: { ...parti, threadId: "autre-fil" } },
+  ]);
+  expect(
+    said(
+      (await answer(ailleurs, { confirmed: true, by: "slack:T1:U1" })).events,
+    ),
+  ).not.toContain("avertissement");
+  // Parmi les demandes de la personne, ou retrouvé par le magasin au-delà des 100 dernières.
+  for (const f of [carte([servi]), carte([], [servi])]) {
+    const reponse = said(
+      (await answer(f, { confirmed: true, by: "slack:T1:U1" })).events,
+    );
+    expect(reponse).toContain("avertissement");
+    expect(reponse).toContain("décidez dans Escouade");
+    expect(f.decisions).toEqual([]);
+  }
+});
 
 test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas en carte (#104)", async () => {
   const action = (content: string) => ({
