@@ -17,8 +17,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * #1542 : l'étape « courriel validé » de « Après la réunion » (#1052). Sans carte de validation
- * (« Toujours autoriser », « Ne pas demander avant les modifications », ou la carte d'un déplacement
- * déjà décidée), le fil ouvrait le brouillon enregistré et le courriel déplacé sur la réponse écrite
+ * (« Toujours ici » ou « Pour cette conversation », une règle « Agir sans demander », ou la carte
+ * d'un déplacement déjà décidée), le fil ouvrait le brouillon enregistré et le courriel déplacé sur la réponse écrite
  * pour le collègue IA, en anglais, consigne comprise. La personne la lit maintenant en français.
  */
 

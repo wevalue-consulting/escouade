@@ -3642,10 +3642,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
-  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours autoriser**, ou vous ne
-  validez plus les modifications), ouvrez l'étape **Enregistrer un brouillon** dans la
-  conversation : elle nomme le dossier et le nombre de destinataires, et rappelle que rien n'est
-  envoyé (#1542).
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle nomme le dossier et le nombre de
+  destinataires, et rappelle que rien n'est envoyé (#1542).
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
   l'envoi immédiatement. Vérifiez **Expéditeur** et les personnes en copie avant de décider.
