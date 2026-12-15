@@ -109,6 +109,13 @@ const FILTRES = "app/src/components/audit/audit-filters.tsx";
 const REGISTRE_SERVEUR = "server/src/audit.ts";
 const QUESTION_AU_REGISTRE = "server/src/audit-ask.ts";
 const PAGE_DU_REGISTRE = "app/src/components/manage/audit-page.tsx";
+/*
+ * Escouade (#945) : la liste des tours sans témoin, que lisent la couleur de « Lancé par », la vue
+ * « Sans témoin » et la consigne d'une question au registre, et leurs deux tests.
+ */
+const SANS_TEMOIN = "shared/audit-filters.ts";
+const SANS_TEMOIN_ECRAN = "app/tests/audit-sans-temoin.test.tsx";
+const SANS_TEMOIN_CONSIGNE = "server/tests/audit-ask.test.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -807,12 +814,13 @@ const MUTANTS: Mutant[] = [
     suites: [REGISTRE],
   },
   {
-    name: "le registre ne marque pas une consultation comme sans personne qui regarde",
+    // Escouade (#945) : la couleur, la vue « Sans témoin » et la consigne lisent une seule liste.
+    name: "le registre ne compte pas une consultation parmi les tours sans témoin",
     group: "carte",
-    file: CELLULES,
-    from: '    event.initiatorKind === "consultation";',
-    to: "    false;",
-    suites: [REGISTRE],
+    file: SANS_TEMOIN,
+    from: '  "consultation",\n',
+    to: "",
+    suites: [REGISTRE, SANS_TEMOIN_ECRAN, SANS_TEMOIN_CONSIGNE],
   },
   // #127 : la carte d'une consultation, le message d'attente, et « Demander à ».
   {
