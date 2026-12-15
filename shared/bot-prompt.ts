@@ -630,7 +630,7 @@ export function frameworkGuidance(name: string): string {
  *
  * Only the day, so the prompt changes once a day and not on every run, which keeps a provider's
  * prompt cache warm. Last in the prompt for the same reason: everything before it stays a stable
- * prefix.
+ * prefix. The days around it ({@link weekGuidance}) follow from the day alone, so they keep both.
  */
 export function todayGuidance(now: Date, timeZone?: string): string {
   const local = timeZone ? dayIn(now, timeZone) : undefined;
@@ -640,6 +640,7 @@ export function todayGuidance(now: Date, timeZone?: string): string {
       `anything relative to now, such as "tomorrow", "this quarter", "last week" or "recent", and this`,
       `time zone for any time of day the person gives, such as "9am", unless they name another. Do`,
       "not run a command or start a subagent to find either out.",
+      weekGuidance(local.date),
     ].join(" ");
   }
   const day = WEEKDAYS[now.getUTCDay()];
@@ -647,6 +648,41 @@ export function todayGuidance(now: Date, timeZone?: string): string {
   return [
     `Today is ${day}, ${date} (UTC). Use this date for anything relative to now, such as "this quarter",`,
     `"last week" or "recent", and do not run a command or start a subagent to find it out.`,
+    weekGuidance(date),
+  ].join(" ");
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Escouade (#1044) : les jours autour d'aujourd'hui, comptés ici et pas par le modèle.
+ *
+ * MESURÉ LE 14/12/2026. Un dimanche 13 décembre à Paris, le prompt disant bien « Today is Sunday,
+ * 2026-12-13 », Mistral Small 2603 a proposé une trame pour « ma semaine prochaine » du lundi 15 au
+ * vendredi 19 : toute la semaine décalée d'un jour, le lundi étant le 14. Une date fausse fait échouer
+ * la proposition entière, et la demande « organiser ma semaine » est la première du pilote. Le modèle
+ * n'a plus à compter : demain, la semaine en cours et chaque jour de la suivante sont écrits, jour de
+ * la semaine compris.
+ *
+ * La semaine va du lundi au dimanche (ISO 8601), et le dit. Le calcul part de la date du jour, dans le
+ * fuseau de la personne quand le tour le porte, et compte en jours entiers sur des minuits UTC : un
+ * changement d'heure ne décale aucun jour.
+ */
+function weekGuidance(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const today = Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1);
+  const named = (offset: number) => {
+    const date = new Date(today + offset * DAY_MS);
+    return `${WEEKDAYS[date.getUTCDay()]} ${date.toISOString().slice(0, 10)}`;
+  };
+  const monday = -((new Date(today).getUTCDay() + 6) % 7);
+  const nextWeek = Array.from({ length: 7 }, (_, index) =>
+    named(monday + 7 + index),
+  );
+  return [
+    `Weeks run Monday to Sunday: tomorrow is ${named(1)}, this week runs from ${named(monday)} to`,
+    `${named(monday + 6)}, and next week is ${nextWeek.join(", ")}. Use these dates as they`,
+    "are instead of counting days yourself.",
   ].join(" ");
 }
 

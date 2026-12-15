@@ -1686,6 +1686,11 @@ il fait le compte rendu de ce que vous lui collez, et vous dit ce qui lui manque
 Aucune n'envoie, ne partage ni n'invite sans votre bouton : la seule écriture qu'elles nomment,
 l'invitation, passe toujours par sa carte.
 
+Pour organiser votre semaine, le collègue IA reçoit les dates toutes calculées (#1044) : la date du
+jour, celle de demain, la semaine en cours et chaque jour de la semaine suivante, du lundi au
+dimanche, dans le fuseau horaire de votre navigateur (en temps universel s'il ne le donne pas). Un
+dimanche, « la semaine prochaine » commence donc le lendemain.
+
 Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
 d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
 

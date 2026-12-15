@@ -2500,6 +2500,95 @@ describe("what day it is", () => {
       }
     },
   );
+
+  /*
+   * Escouade (#1044). Le 14/12/2026, un dimanche 13 décembre à Paris, le prompt disait bien « Today is
+   * Sunday, 2026-12-13 », et Mistral Small 2603 a placé « ma semaine prochaine » du lundi 15 au
+   * vendredi 19. Les jours autour d'aujourd'hui sont maintenant écrits : le modèle n'a plus à compter.
+   */
+  describe("the days around it are written out, so the model does not count them (#1044)", () => {
+    const PARIS = "Europe/Paris";
+
+    test("a Sunday in Paris: next week starts tomorrow, Monday the 14th", () => {
+      const guidance = todayGuidance(new Date("2026-12-13T10:00:00Z"), PARIS);
+      expect(guidance).toStartWith(
+        "Today is Sunday, 2026-12-13 in the person's time zone, Europe/Paris.",
+      );
+      expect(guidance).toContain("Weeks run Monday to Sunday");
+      expect(guidance).toContain("tomorrow is Monday 2026-12-14");
+      expect(guidance).toContain(
+        "this week runs from Monday 2026-12-07 to Sunday 2026-12-13",
+      );
+      expect(guidance).toContain(
+        "next week is Monday 2026-12-14, Tuesday 2026-12-15, Wednesday 2026-12-16, Thursday 2026-12-17, Friday 2026-12-18, Saturday 2026-12-19, Sunday 2026-12-20.",
+      );
+      // The shift the model made on its own.
+      expect(guidance).not.toContain("Monday 2026-12-15");
+    });
+
+    test("in the person's zone: one instant is still Sunday in Paris and already Monday in Tokyo", () => {
+      const lateSundayInParis = new Date("2026-12-13T22:30:00Z");
+      const paris = todayGuidance(lateSundayInParis, PARIS);
+      expect(paris).toContain("tomorrow is Monday 2026-12-14");
+      expect(paris).toContain("next week is Monday 2026-12-14,");
+
+      const tokyo = todayGuidance(lateSundayInParis, "Asia/Tokyo");
+      expect(tokyo).toStartWith(
+        "Today is Monday, 2026-12-14 in the person's time zone, Asia/Tokyo.",
+      );
+      expect(tokyo).toContain("tomorrow is Tuesday 2026-12-15");
+      expect(tokyo).toContain(
+        "this week runs from Monday 2026-12-14 to Sunday 2026-12-20",
+      );
+      expect(tokyo).toContain("next week is Monday 2026-12-21,");
+    });
+
+    test("across the new year, in UTC when the run carries no zone", () => {
+      const guidance = todayGuidance(new Date("2026-12-31T12:00:00Z"));
+      expect(guidance).toStartWith("Today is Thursday, 2026-12-31 (UTC).");
+      expect(guidance).toContain("tomorrow is Friday 2027-01-01");
+      expect(guidance).toContain(
+        "this week runs from Monday 2026-12-28 to Sunday 2027-01-03",
+      );
+      expect(guidance).toContain(
+        "next week is Monday 2027-01-04, Tuesday 2027-01-05, Wednesday 2027-01-06, Thursday 2027-01-07, Friday 2027-01-08, Saturday 2027-01-09, Sunday 2027-01-10.",
+      );
+    });
+
+    test("the night the clocks change in Paris shifts no day", () => {
+      // Saturday 27 March 2027 at 23:30 in Paris. The clocks go forward that night, so the same
+      // instant twenty-four hours later is already 00:30 on Monday: counting in hours from now would
+      // call Monday "tomorrow".
+      const guidance = todayGuidance(new Date("2027-03-27T22:30:00Z"), PARIS);
+      expect(guidance).toStartWith(
+        "Today is Saturday, 2027-03-27 in the person's time zone, Europe/Paris.",
+      );
+      expect(guidance).toContain("tomorrow is Sunday 2027-03-28");
+      expect(guidance).toContain(
+        "this week runs from Monday 2027-03-22 to Sunday 2027-03-28",
+      );
+      expect(guidance).toContain(
+        "next week is Monday 2027-03-29, Tuesday 2027-03-30, Wednesday 2027-03-31, Thursday 2027-04-01, Friday 2027-04-02, Saturday 2027-04-03, Sunday 2027-04-04.",
+      );
+    });
+
+    test("a zone this runtime does not know falls back to the UTC day, and its week", () => {
+      const guidance = todayGuidance(
+        new Date("2026-12-13T23:30:00Z"),
+        "Mars/Olympus_Mons",
+      );
+      expect(guidance).toStartWith("Today is Sunday, 2026-12-13 (UTC).");
+      expect(guidance).toContain("tomorrow is Monday 2026-12-14");
+      expect(guidance).toContain("next week is Monday 2026-12-14,");
+    });
+
+    test("the same all day long, so a provider's prompt cache stays warm", () => {
+      // Five past midnight and five to eleven at night, Monday 14 December in Paris.
+      expect(todayGuidance(new Date("2026-12-13T23:05:00Z"), PARIS)).toBe(
+        todayGuidance(new Date("2026-12-14T21:55:00Z"), PARIS),
+      );
+    });
+  });
 });
 
 /**
