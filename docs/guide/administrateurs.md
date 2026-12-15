@@ -5502,27 +5502,26 @@ boamp.fr
 ```
 
 Le site Service Public est passé de `service-public.fr` à `service-public.gouv.fr` (relevé le
-10 décembre 2026). La liste garde l'ancien domaine, pour deux raisons : les liens qui le nomment
-encore (un document, un résultat de recherche, une autre page) passent par lui avant d'être redirigés,
-et `https://service-public.gouv.fr/`, sans `www`, redirige vers `www.service-public.fr`, qui redirige
-à son tour vers `www.service-public.gouv.fr`. Sans l'ancien domaine, ces adresses sont refusées en
-chemin. Les autres domaines redirigent au plus vers un nom en dessous (`www.`), sans quitter la liste.
+10 décembre 2026). La liste garde l'ancien domaine, pour deux raisons. D'abord, les liens qui le
+nomment encore (un document, un résultat de recherche, une autre page) passent par lui avant d'être
+redirigés. Ensuite, `https://service-public.gouv.fr/`, sans `www`, redirige vers
+`www.service-public.fr`, qui redirige à son tour vers `www.service-public.gouv.fr`. Sans l'ancien
+domaine, ces adresses sont refusées. Les autres domaines redirigent au plus vers un nom en dessous
+(`www.`), sans quitter la liste.
 
 **Une redirection est jugée comme une adresse tapée.** Le serveur ne juge que l'adresse demandée
 (`enterpriseChecks`, `server/src/admin/controls.ts`). Le navigateur de l'ordinateur suit ensuite la
 redirection en passant par le filtre de l'ordinateur, qui juge le site d'arrivée par la même politique
 (`decide` puis `egressDecision`, `agent-computer/src/egress.ts`). Un site d'arrivée absent de la liste
 est refusé, et la page ne s'ouvre pas. Ce refus vient de l'ordinateur, pas du serveur : il ne renvoie
-pas à cet écran, et pour un site en `https`, le collègue IA voit seulement que la page n'a pas chargé.
-Si une page admise ne s'ouvre pas, regardez où elle mène (`curl -sI -L https://<site>/`) et ajoutez le
-site d'arrivée. Les tests de `agent-computer/tests/egress-private-browser.test.ts` le vérifient dans
-un vrai Chromium : une redirection vers un domaine absent de la liste est refusée, et elle arrive quand
-la liste porte les deux domaines.
+pas à l'écran Réseau, et pour un site en `https`, le collègue IA voit seulement que la page n'a pas
+chargé. Si une page admise ne s'ouvre pas, regardez où elle mène (`curl -sI -L https://<site>/`) et
+ajoutez le site d'arrivée.
 
 Une page charge aussi ses images ou ses scripts depuis d'autres sites, jugés de même. L'aperçu « Sur
-les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque page ouverte :
-il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la barre d'adresse du
-navigateur d'un collègue IA doit pouvoir chercher.
+les pages récemment visitées », sous la liste, ne rejoue que l'adresse demandée de chaque visite de
+page enregistrée : il ne voit ni les redirections ni les requêtes des pages. Ajoutez `qwant.com` si la
+barre d'adresse du navigateur d'un collègue IA doit pouvoir chercher.
 
 L'aperçu lit les adresses telles que le registre les garde, un secret masqué (#827). Une page dont
 l'adresse portait un identifiant avant le nom du site (`https://x-access-token:…@git.example.org/`)
@@ -5551,8 +5550,9 @@ d'action `deny: intent == "run_command"`).
 sortent que vers les hôtes que l'exploitant nomme dans `SORTIE_HOTES` (`.env`). Ce plafond ne se règle
 pas ici : un site admis sur cet écran mais absent de `SORTIE_HOTES` ne charge pas, et le journal du
 service `sortie` le dit (`docker compose logs sortie`). Si une page admise ne charge pas, demandez à
-l'exploitant d'ajouter son hôte. Voir [la configuration](../configuration.md), « Sortie réseau des
-ordinateurs, fermée par le réseau ».
+l'exploitant d'ajouter son hôte. Le profil souverain (`.env.souverain.example`) propose, en
+commentaire, la liste d'exemple plus haut. Voir [la configuration](../configuration.md), « Sortie
+réseau des ordinateurs, fermée par le réseau ».
 
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
