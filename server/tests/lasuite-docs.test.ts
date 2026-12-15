@@ -980,14 +980,29 @@ describe("le titre n'est pas répété en tête du contenu (#1576)", () => {
     expect(fake.created.at(-1)?.content).toBe(RESTE);
   });
 
-  test("redit à la casse près, avec sa suite de # fermante ou une barre devenue tiret", () => {
+  test("redit avec sa suite de # fermante ou une barre devenue tiret, mais pas dans une autre casse", () => {
     expect(
       sansTitreRepete(
-        `# compte rendu – comité du 12-12-2026 ##\r\n${RESTE}`,
+        `# Compte rendu – Comité du 12-12-2026 ##\r\n${RESTE}`,
         TITRE,
       ),
     ).toBe(RESTE);
     expect(sansTitreRepete("   #\tBilan  \n\nSuite", "Bilan")).toBe("Suite");
+    // Revue de la PR 1579 : la carte montrait cette ligne dans sa casse ; elle reste.
+    const autreCasse = `# COMPTE RENDU – COMITÉ DU 12/12/2026\n\n${RESTE}`;
+    expect(sansTitreRepete(autreCasse, TITRE)).toBe(autreCasse);
+  });
+
+  test("revue de la PR 1579 : une première ligne d'un million de blancs se lit en temps linéaire", () => {
+    for (const content of [
+      `# a${" ".repeat(1_000_000)}x`,
+      `${" ".repeat(1_000_000)}\n# a`,
+      `# a\n${" ".repeat(1_000_000)}`,
+    ]) {
+      const debut = performance.now();
+      sansTitreRepete(content, "a");
+      expect(performance.now() - debut).toBeLessThan(200);
+    }
   });
 
   test("un autre titre, un titre de niveau 2, un titre plus bas ou un # collé restent", async () => {

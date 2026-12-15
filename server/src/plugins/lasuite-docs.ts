@@ -1042,25 +1042,62 @@ function titreCompare(value: string): string {
   return (documentTitle(ligne) ?? ligne.trim()).toLocaleLowerCase("fr");
 }
 
+/** Un espace ou une tabulation, les seuls blancs d'un titre Markdown. */
+const blanc = (signe: string | undefined) => signe === " " || signe === "\t";
+
 /**
- * Un titre de niveau 1 en tête du contenu (`# …`, jusqu'à trois espaces devant, sa suite de `#`
- * fermante facultative), précédé seulement de lignes vides.
+ * La position qui suit les lignes vides (blancs et `\r` seulement) à partir de `debut`. Un seul
+ * passage sur le texte, sans expression rationnelle : le contenu va jusqu'à un million de signes.
  */
-const TITRE_EN_TETE =
-  /^(?:[ \t]*\r?\n)*[ ]{0,3}#(?:[ \t]+([^\r\n]*?))?(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/;
+function apresLignesVides(content: string, debut: number): number {
+  let ligne = debut;
+  for (let i = debut; i < content.length; i += 1) {
+    const signe = content[i];
+    if (signe === "\n") ligne = i + 1;
+    else if (!blanc(signe) && signe !== "\r") return ligne;
+  }
+  return ligne;
+}
+
+/**
+ * Le texte d'un titre de niveau 1 (`# …`, jusqu'à trois espaces devant, sa suite de `#` fermante
+ * facultative), ou null. La ligne est déjà bornée en longueur.
+ */
+function texteDuTitre(ligne: string): string | null {
+  let i = 0;
+  while (i < 3 && ligne[i] === " ") i += 1;
+  if (ligne[i] !== "#") return null;
+  i += 1;
+  if (i < ligne.length && !blanc(ligne[i])) return null;
+  let fin = ligne.length;
+  while (fin > i && (blanc(ligne[fin - 1]) || ligne[fin - 1] === "\r"))
+    fin -= 1;
+  let diese = fin;
+  while (diese > i && ligne[diese - 1] === "#") diese -= 1;
+  if (diese < fin && (diese === i || blanc(ligne[diese - 1]))) fin = diese;
+  return ligne.slice(i, fin).trim();
+}
 
 /**
  * Escouade (#1576) : le contenu à envoyer à Docs, sans son premier titre quand celui-ci redit le
  * titre du document. Docs montre le titre au-dessus du contenu et convertit `# …` en titre de
  * niveau 1 : un compte rendu rédigé dans la conversation, qui commence par son titre, le montrait
- * deux fois. Les titres sont comparés comme pour un homonyme (`titreCompare`). Un titre de niveau 1
- * différent, un titre de niveau 2 ou un titre plus bas dans le texte restent.
+ * deux fois. Seule la première ligne non vide est lue, et seulement si elle tient dans la longueur
+ * d'un titre (revue de la PR 1579 : une expression sur le contenu entier prenait un temps
+ * quadratique). Le titre doit être le même, majuscules comprises, une fois écrit comme Docs
+ * l'écrira (`documentTitle`). Un titre de niveau 1 différent, un titre de niveau 2 ou un titre plus
+ * bas dans le texte restent.
  */
 export function sansTitreRepete(content: string, title: string): string {
-  const tete = TITRE_EN_TETE.exec(content);
-  if (!tete || titreCompare(tete[1] ?? "") !== titreCompare(title))
-    return content;
-  return content.slice(tete[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+  const debut = apresLignesVides(content, 0);
+  const saut = content.indexOf("\n", debut);
+  const fin = saut === -1 ? content.length : saut;
+  if (fin - debut > MAX_TITLE_LENGTH + 16) return content;
+  const texte = texteDuTitre(content.slice(debut, fin));
+  if (texte === null) return content;
+  const attendu = documentTitle(title);
+  if (attendu === null || documentTitle(texte) !== attendu) return content;
+  return content.slice(apresLignesVides(content, saut === -1 ? fin : saut + 1));
 }
 
 /**
