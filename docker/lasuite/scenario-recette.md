@@ -234,7 +234,7 @@ Une ligne par rejeu. Un écart renvoie à son issue, existante ou créée pour l
 
 | Date | Commit | Pile | Rejoué par | Écarts |
 |---|---|---|---|---|
-| Pas encore rejoué | | | | |
+| 15/12/2026 | `3335503` | Docs v6.1.1, Fichiers v1.2.0, Keycloak 26.1.3 ; Escouade sur la machine, modèle `mistral-large-4-0` | Un agent (Claude), dans le navigateur intégré : un seul profil, Alice puis Bruno, déconnectés entre les deux ; connexion à Escouade par un second realm Keycloak ([montage et résultats](https://github.com/wevalue-consulting/escouade/issues/1419#issuecomment-7730623073)) | Lectures de Fichiers en anglais dans le fil : #1461. Connexion retirée chez le fournisseur encore « Connectée » sur Connexions : #1462. Deux écritures dans le même pas, la création Docs sans carte et « peut-être faite » : #1463. « Pourquoi ? » sur `before_approval_read` : #749. Le reste passe, dont #1413 et #1431. |
 
 Les recettes du 11 au 14 décembre 2026, faites avant ce scénario et chacune avec son propre
 montage, sont dans les commentaires de #1049.
