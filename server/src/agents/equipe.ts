@@ -335,17 +335,13 @@ export type DeuxTextes = { modele: string; personne: string };
  * le créer, donc un homonyme.
  */
 const SANS_LUI =
-  "réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le créer.";
-const SANS_LUI_EN_TETE = SANS_LUI.charAt(0).toUpperCase() + SANS_LUI.slice(1);
+  "Réponds sans lui et dis-le, sans conclure qu'il n'existe pas ni proposer de le créer.";
 
-/**
- * Ceux qu'il peut consulter, en noms et identifiants, puis quoi faire sans lui ; la phrase vide
- * sinon. Escouade (#1452) : relancer avec l'identifiant, pour celui qui visait l'un d'eux.
- */
+/** Ceux qu'il peut consulter, en noms et identifiants, pour un refus ; la phrase vide sinon. */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
-    ? `Tu peux consulter : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}. Si tu visais l'un d'eux, relance avec son identifiant. Sinon, ${SANS_LUI}`
-    : [PERSONNE_N_EST_CONSULTABLE, SANS_LUI_EN_TETE].join(" ");
+    ? `Tu peux consulter : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
+    : PERSONNE_N_EST_CONSULTABLE;
 }
 
 /**
@@ -370,7 +366,7 @@ export const refus = {
     equipe: readonly Coequipier[],
     chef: string,
   ): DeuxTextes => ({
-    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)}`,
+    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)} ${SANS_LUI}`,
     personne: `Ce collègue IA ne fait pas partie de ceux ${elide("que", chef)} peut consulter.`,
   }),
   enPause: (nom: string): DeuxTextes => ({

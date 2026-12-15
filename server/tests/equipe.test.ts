@@ -261,21 +261,14 @@ describe("les refus et les échecs", () => {
   };
   /*
    * Spec 16 : le refus hors de l'équipe prend le texte de la spec 16 ; sans collègue consultable, la
-   * liste et la relance sont remplacées par la phrase vide, et la suite commence par « Réponds sans
-   * lui » (#1452).
+   * liste est remplacée par la phrase vide. Ce qui la suit reste (#1452).
    */
   const LISTE = "<Nom> (<identifiant>), … .";
-  const SANS_LUI = "réponds sans lui";
   const horsEquipe = () => {
     const { modele, personne } = horsEquipeDeLaSpec();
     const [tete, suite, ...reste] = modele.split(LISTE);
     if (tete === undefined || suite === undefined || reste.length > 0)
       throw new Error("Le refus hors de l'équipe a perdu sa liste.");
-    const sansLui = suite.indexOf(SANS_LUI);
-    if (sansLui < 0)
-      throw new Error(
-        "Le refus hors de l'équipe ne dit plus de répondre sans lui.",
-      );
     const debut = remplir(tete, { identifiant: "inconnu" });
     const pour = remplir(personne, { Nom: CHEF.name });
     return {
@@ -284,7 +277,7 @@ describe("les refus et les échecs", () => {
         personne: pour,
       },
       sansEquipe: {
-        modele: `${debut.replace(/Tu peux consulter : $/, "")}${phraseVideDeLaSpec()} R${suite.slice(sansLui + 1)}`,
+        modele: `${debut.replace(/Tu peux consulter : $/, "")}${phraseVideDeLaSpec()}${suite}`,
         personne: pour,
       },
     };
@@ -446,20 +439,19 @@ describe("ce que le refus hors de l'équipe dit de faire sans ce collègue", () 
   test("répondre sans lui, sans conclure qu'il n'existe pas ni proposer de le créer", () => {
     for (const equipeLue of [[SUBVENTIONS, VEILLE], []]) {
       const { modele } = refus.horsEquipe("veille", equipeLue, CHEF.name);
-      expect(modele).toMatch(/[Rr]éponds sans lui et dis-le/);
+      expect(modele).toContain("Réponds sans lui et dis-le");
       expect(modele).toContain("sans conclure qu'il n'existe pas");
       expect(modele).toContain("ni proposer de le créer");
       expect(modele).not.toContain("écris-lui");
     }
   });
 
-  test("ne relance vers un identifiant que s'il y a une liste", () => {
-    expect(
-      refus.horsEquipe("redac", [SUBVENTIONS], CHEF.name).modele,
-    ).toContain("Si tu visais l'un d'eux, relance avec son identifiant.");
-    expect(refus.horsEquipe("redac", [], CHEF.name).modele).not.toContain(
-      "relance",
-    );
+  // L'affichage du nom le reconnaît déjà : le refus n'invite pas à consulter un autre collègue.
+  test("n'invite pas à relancer la consultation vers un autre collègue", () => {
+    for (const equipeLue of [[SUBVENTIONS, VEILLE], []])
+      expect(
+        refus.horsEquipe("veille", equipeLue, CHEF.name).modele,
+      ).not.toMatch(/relance|consulte plutôt|à la place/);
   });
 
   test("le texte ne change qu'avec le nom écrit par le modèle, pas avec le collègue", () => {
