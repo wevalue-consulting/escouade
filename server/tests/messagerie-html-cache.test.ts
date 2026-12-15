@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { callTool, lireSource } from "../src/plugins/messagerie";
+import type { MailParser } from "mailparser";
+import {
+  callTool,
+  lireSource,
+  sansCacheAvantConversion,
+} from "../src/plugins/messagerie";
 import * as coffre from "../src/plugins/messagerie-coffre";
 import {
   lireStyle,
@@ -136,6 +141,17 @@ const MESSAGES = [
     entetes("Visibilité", "text/html; charset=utf-8", 8),
     `<div style="visibility:hidden">${SECRET} <a href="https://exemple.invalid/${SECRET}">lien</a><span style="visibility:visible">Texte montré.</span></div><p>Fin.</p>`,
   ),
+  // 9. Une page HTML en pièce jointe : mailparser la rend en flux, sans `textContent`, et ne la
+  // convertit pas. Le durcissement (revue de la PR 1604) ne la prend pas pour un arbre changé.
+  brut(entetes("Page jointe", enParties("multipart/mixed"), 9), [
+    partieTexte("Voir la page jointe."),
+    [
+      "Content-Type: text/html; charset=utf-8; name=page.html",
+      "Content-Disposition: attachment; filename=page.html",
+      "",
+      `<div style="display:none">${SECRET}</div><p>Page.</p>`,
+    ].join("\r\n"),
+  ]),
 ];
 
 const acces = spyOn(coffre, "accesMessagerieDe").mockResolvedValue({
@@ -226,12 +242,21 @@ describe("read_mail : le texte caché d'un HTML n'arrive pas au modèle", () => 
     expect(corps).toBe("Texte montré.\n\nFin.");
     expect(note).toContain("Escouade removed text");
   });
+
+  test("une page HTML en pièce jointe : listée, jamais lue, la lecture ne casse pas", async () => {
+    const lu = await appel("read_mail", { folder: DOSSIER, uid: 9 });
+    expect(lu.isError).toBe(false);
+    expect(lu.text).toContain("1. page.html (text/html");
+    expect(lu.text).not.toContain(SECRET);
+    expect(lu.text.endsWith("\n\nVoir la page jointe.")).toBe(true);
+    expect(lu.note).toBeUndefined();
+  });
 });
 
 test("summarize_mail : aucun texte caché, et une note qui nomme les messages", async () => {
   const resume = await appel("summarize_mail", { folder: DOSSIER, limit: 10 });
   expect(resume.isError).toBe(false);
-  expect(resume.text.split("\n### ")).toHaveLength(9);
+  expect(resume.text.split("\n### ")).toHaveLength(10);
   expect(resume.text).not.toContain(SECRET);
   expect(resume.text).toContain("La réunion est confirmée jeudi à 10 h.");
   expect(resume.note).toBe(
@@ -239,7 +264,7 @@ test("summarize_mail : aucun texte caché, et une note qui nomme les messages", 
   );
 });
 
-describe("retirerLeCache : le style lu comme le lit un navigateur", () => {
+describe("retirerLeCache : le style lu selon les règles de CSS", () => {
   const reste = (html: string) => retirerLeCache(html).html;
 
   test("casse, espaces, commentaires, échappements, !important", () => {
@@ -285,6 +310,34 @@ describe("retirerLeCache : le style lu comme le lit un navigateur", () => {
     expect(reste('<b><i style="display:none">x</b>vu')).toBe("<b></b>vu");
   });
 
+  /*
+   * Revue de la PR 1604 : htmlparser2 signale une balise fermante à la fin de son NOM, puis saute
+   * jusqu'au premier `>`. Arrêtée au nom, la plage retirée laissait le reste de la balise en texte :
+   * un `alt` piégé dans un « attribut » de la fermeture arrivait au modèle, ce que ni la personne ni
+   * la conversion d'avant ne voyaient, et `</span >` ajoutait un `>` au texte visible.
+   */
+  test("une balise fermante retirée l'est jusqu'à son `>`", async () => {
+    const texteDe = async (html: string) =>
+      (
+        await lireSource(
+          Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`),
+        )
+      ).texte;
+    const piegee = `<div style="display:none">a</div x="<img alt='${SECRET}'>">vu`;
+    expect(reste(piegee)).toBe('">vu');
+    expect(await texteDe(piegee)).toBe('">vu');
+    const sansGuillemets = `<div style="display:none">a</div <img alt=${SECRET}>>vu`;
+    expect(reste(sansGuillemets)).toBe(">vu");
+    expect(await texteDe(sansGuillemets)).toBe(">vu");
+    const espace = '<span style="visibility:hidden">a</span ><span>vu</span>';
+    expect(reste(espace)).toBe("<span>vu</span>");
+    expect(await texteDe(espace)).toBe("vu");
+    const tabulations = '<div style="display:none">a</div\t\t>vu';
+    expect(reste(tabulations)).toBe("vu");
+    expect(await texteDe(tabulations)).toBe("vu");
+    expect(reste('<div hidden>a</div x="y"')).toBe("");
+  });
+
   test("au-delà de la profondeur de mailparser : rendu tel quel, et mailparser refuse", async () => {
     const profond = `<div hidden>${SECRET}${"<b>".repeat(PROFONDEUR_MAX)}x</div>`;
     expect(retirerLeCache(profond)).toEqual({ html: profond, retire: false });
@@ -319,4 +372,76 @@ describe("le temps, sur quelques Mo de HTML", () => {
       expect(performance.now() - debut).toBeLessThan(5_000);
     });
   }
+});
+
+/*
+ * Revue de la PR 1604 : le branchement lit des internes de mailparser (`getTextContent`, l'arbre des
+ * parties). Si une autre version les change, l'analyse échoue au lieu de laisser passer le texte
+ * caché sans rien dire. Des arbres faits à la main, de la forme que rend mailparser 3.15.2.
+ */
+describe("un arbre de mailparser d'une autre forme fait échouer l'analyse", () => {
+  /** Un analyseur réduit à ce que le branchement lit ; `getTextContent` rend ce qu'il a vu. */
+  function brancher(arbre: unknown) {
+    const faux = {
+      tree: arbre,
+      getTextContent: () => JSON.stringify(faux.tree),
+    };
+    const cache = sansCacheAvantConversion(faux as unknown as MailParser);
+    return { cache, convertir: () => faux.getTextContent() };
+  }
+  const html = (champs: Record<string, unknown>) => ({
+    contentType: "text/html",
+    children: [],
+    ...champs,
+  });
+  const racine = (...enfants: unknown[]) => ({
+    contentType: "multipart/mixed",
+    children: enfants,
+  });
+
+  test("la forme attendue : le HTML nettoyé, puis converti par mailparser", () => {
+    const { cache, convertir } = brancher(
+      racine(
+        html({ isAttachment: false, textContent: `<p hidden>${SECRET}</p>vu` }),
+        html({ isAttachment: true }),
+      ),
+    );
+    const vu = convertir();
+    expect(vu).not.toContain(SECRET);
+    expect(vu).toContain('"textContent":"vu"');
+    expect(cache).toEqual({ horsAlternative: true, dansAlternative: false });
+  });
+
+  test("une partie HTML sans textContent en chaîne", () => {
+    expect(brancher(racine(html({ isAttachment: false }))).convertir).toThrow(
+      "sans textContent",
+    );
+    expect(
+      brancher(html({ isAttachment: false, textContent: Buffer.from("x") }))
+        .convertir,
+    ).toThrow("sans textContent");
+  });
+
+  test("une partie HTML sans isAttachment", () => {
+    expect(brancher(html({ textContent: "x" })).convertir).toThrow(
+      "sans isAttachment",
+    );
+  });
+
+  test("une partie sans contentType ou sans liste children", () => {
+    expect(
+      brancher(racine({ type: "text/html", children: [] })).convertir,
+    ).toThrow("autre forme");
+    expect(
+      brancher({ contentType: "multipart/mixed", childNodes: [] }).convertir,
+    ).toThrow("autre forme");
+    expect(brancher(racine(null)).convertir).toThrow("autre forme");
+  });
+
+  test("sans arbre, ou sans getTextContent", () => {
+    expect(brancher(undefined).convertir).toThrow("arbre des parties");
+    expect(() =>
+      sansCacheAvantConversion({ tree: {} } as unknown as MailParser),
+    ).toThrow("getTextContent");
+  });
 });

@@ -19,15 +19,25 @@ import { Parser } from "htmlparser2";
  *   visibilité s'hérite, et un descendant en `visibility: visible` reste lu, comme il reste vu ;
  * - `<style>`, `<script>` et `<template>`, jamais affichés. `html-to-text` ignore déjà les deux
  *   premiers ; leur retrait ne se signale pas, puisque presque tout courriel HTML a son `<style>`.
- * Le `style` est lu comme le lit un navigateur sur ces deux propriétés : casse, espaces et
- * commentaires ignorés, échappements CSS décodés, la dernière déclaration valable l'emporte, sauf
- * une précédente en `!important`. Une valeur inconnue ne compte pas, comme dans un navigateur : un
- * `display: none` suivi de `display: n'importe-quoi` reste caché.
+ * Pour ces deux propriétés, le `style` est lu selon les règles de CSS : casse, espaces et
+ * commentaires ignorés, échappements décodés, la dernière déclaration valable l'emporte, sauf une
+ * précédente en `!important`. Une valeur inconnue ne compte pas : un `display: none` suivi de
+ * `display: n'importe-quoi` reste caché.
  *
  * CE QUI NE L'EST PAS : ce qui ne se voit qu'au rendu (une règle d'un `<style>` visant une classe,
  * une police de taille nulle, un texte de la couleur du fond, un élément hors de l'écran). Une
  * police de taille nulle sert aussi aux mises en page (un parent à zéro, des enfants à leur taille) :
  * la retirer ferait perdre du texte visible.
+ *
+ * LES ÉLÉMENTS SONT CEUX DE HTMLPARSER2, PAS CEUX D'UN NAVIGATEUR. Le filtre suit l'analyseur de
+ * `html-to-text` (plus bas), qui décide de ce qui est lu ; mais « caché » se juge dans le navigateur
+ * de la personne, dont l'analyseur HTML diffère sur du HTML mal formé. Ainsi, un texte caché à
+ * l'écran peut encore être lu : `<p><font style="display:none">x</p><p>texte</p>` (le navigateur
+ * rouvre le `<font>` caché dans le second `<p>`), `<div style="display:none">a</ div>texte` (`</ div>`
+ * est un commentaire pour le navigateur, le `<div>` reste ouvert). Et l'inverse, plus rare, retire
+ * un texte visible : `</div/>` laisse le `<div>` ouvert pour htmlparser2 jusqu'à la fin. Une règle
+ * d'un `<style>` contourne de toute façon le filtre plus simplement : il retire le cas courant, il
+ * n'est pas un rendu.
  *
  * COMMENT. Le HTML d'origine est gardé octet pour octet, sauf les plages retirées : aucune
  * réécriture, donc le texte visible arrive à `html-to-text` tel que l'expéditeur l'a écrit. Les
@@ -178,6 +188,12 @@ export function lireStyle(style: string | undefined): Style {
   return lu;
 }
 
+/** La fin (exclue) d'une balise fermante dont htmlparser2 a lu le nom jusqu'à `finDuNom`. */
+function finDeFermeture(html: string, finDuNom: number): number {
+  const chevron = html.indexOf(">", finDuNom);
+  return chevron < 0 ? html.length : chevron + 1;
+}
+
 type Cadre = {
   /** Fin (exclue) de la balise ouvrante. */
   finOuverture: number;
@@ -265,9 +281,13 @@ export function retirerLeCache(html: string): SansCache {
       if (cadre === undefined) return;
       // Une fermeture implicite tombe au début de ce qui la provoque (la balise suivante, la fin du
       // HTML), ou sur la balise ouvrante elle-même pour un élément vide (`<img>`, `<br>`).
+      // Une fermeture explicite : htmlparser2 la signale à la fin de son NOM (`</div` de
+      // `</div x="…">`), puis saute jusqu'au premier `>`, sans lire de guillemets. Ce qui suit le nom
+      // n'est jamais affiché : la plage va jusqu'à ce `>`, ou jusqu'à la fin du HTML s'il manque.
+      // Revue de la PR 1604 : arrêtée au nom, elle laissait `x="<img alt='…'>">` en texte.
       const fin = implicite
         ? Math.max(analyseur.startIndex, cadre.finOuverture)
-        : analyseur.endIndex + 1;
+        : finDeFermeture(html, analyseur.endIndex);
       if (racine === pile.length) {
         retirer(cadre.debut, fin);
         racine = -1;
@@ -276,7 +296,7 @@ export function retirerLeCache(html: string): SansCache {
       }
       if (racine >= 0) return;
       if (cadre.ouvertureRetiree && !implicite)
-        retirer(analyseur.startIndex, analyseur.endIndex + 1);
+        retirer(analyseur.startIndex, fin);
     },
     ontext(texte) {
       if (racine >= 0) {

@@ -1552,11 +1552,15 @@ function analyser(
  * texte et ne convertit pas le HTML, que seul {@link corpsDe} convertit, quand le texte manque. La
  * note au modèle ne parle ainsi que d'un texte qu'il aurait lu.
  *
- * `getTextContent` et l'arbre des parties sont internes à mailparser : s'ils manquent (une autre
- * version), l'analyse échoue, plutôt que de laisser passer le texte caché.
- * `messagerie-html-cache.test.ts` le vérifie par `callTool`.
+ * `getTextContent` et l'arbre des parties sont internes à mailparser : à revoir à chaque montée de
+ * sa version. S'ils ne sont plus ce qu'on attend, l'analyse échoue, plutôt que de laisser passer le
+ * texte caché sans rien dire (revue de la PR 1604) : `getTextContent` ou l'arbre absents, une partie
+ * sans `contentType` ni liste `children`, une partie `text/html` sans `isAttachment` booléen, ou, si
+ * elle n'est pas une pièce jointe, sans `textContent` en chaîne. Une pièce jointe HTML n'a pas de
+ * `textContent` : mailparser la rend en flux, sans la convertir. `messagerie-html-cache.test.ts` le
+ * vérifie, par `callTool` et sur des arbres faits à la main.
  */
-function sansCacheAvantConversion(analyseur: MailParser): CacheRetire {
+export function sansCacheAvantConversion(analyseur: MailParser): CacheRetire {
   const interne = analyseur as unknown as {
     getTextContent?: unknown;
     tree?: unknown;
@@ -1572,16 +1576,33 @@ function sansCacheAvantConversion(analyseur: MailParser): CacheRetire {
     const aVoir: [unknown, boolean][] = [[interne.tree, false]];
     for (let suivant = aVoir.pop(); suivant; suivant = aVoir.pop()) {
       const [noeud, sousAlternative] = suivant;
-      if (typeof noeud !== "object" || noeud === null) continue;
+      if (
+        typeof noeud !== "object" ||
+        noeud === null ||
+        !("contentType" in noeud) ||
+        !("children" in noeud) ||
+        !Array.isArray(noeud.children)
+      )
+        throw new Error("mailparser rend une partie d'une autre forme (#1597)");
       const partie = noeud as {
-        contentType?: unknown;
+        contentType: unknown;
         textContent?: unknown;
-        children?: unknown;
+        isAttachment?: unknown;
+        children: unknown[];
       };
       if (
         partie.contentType === "text/html" &&
-        typeof partie.textContent === "string"
-      ) {
+        typeof partie.isAttachment !== "boolean"
+      )
+        throw new Error(
+          "mailparser rend une partie HTML sans isAttachment (#1597)",
+        );
+      // Une pièce jointe HTML passe en flux, sans `textContent` : mailparser ne la convertit pas.
+      if (partie.contentType === "text/html" && !partie.isAttachment) {
+        if (typeof partie.textContent !== "string")
+          throw new Error(
+            "mailparser rend une partie HTML sans textContent (#1597)",
+          );
         const net = retirerLeCache(partie.textContent);
         partie.textContent = net.html;
         if (net.retire && sousAlternative) etat.dansAlternative = true;
@@ -1589,8 +1610,7 @@ function sansCacheAvantConversion(analyseur: MailParser): CacheRetire {
       }
       const alternative =
         sousAlternative || partie.contentType === "multipart/alternative";
-      if (Array.isArray(partie.children))
-        for (const enfant of partie.children) aVoir.push([enfant, alternative]);
+      for (const enfant of partie.children) aVoir.push([enfant, alternative]);
     }
     return convertir.call(analyseur);
   };
