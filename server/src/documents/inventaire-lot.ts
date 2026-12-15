@@ -45,6 +45,10 @@
  * avertissement que le récapitulatif répète à part : la personne tranche à la relecture du
  * périmètre, avant toute copie. Une image dans le corps, un commentaire ou une note n'en donne pas.
  *
+ * L'ÉTAT DES ORIGINAUX (#1520) : l'inventaire rend aussi le relevé de l'empreinte et de la taille de
+ * chaque original (`originaux-lot.ts`), pris sur les mêmes octets que ses décisions. Revérifié plus
+ * tard sur les mêmes fichiers relus, il dit si chaque original est resté intact.
+ *
  * Rien du contenu des documents ne passe dans les motifs : ils sont faits de codes, et le nom du
  * document, qui vient de la personne, s'écrit à côté. L'inventaire se recalcule à chaque passage, sur
  * des sources lues juste avant : il ne garde rien d'une fois sur l'autre.
@@ -61,6 +65,7 @@ import {
   type OfficeExtractor,
   type OfficeSearchPart,
 } from "./office-text";
+import { type OriginalReleve, releverOriginaux } from "./originaux-lot";
 
 /** Un document du lot : le nom que la table et le bilan lui donnent, et sa source lue. */
 export type DocumentDuLot = { nom: string; source: SourceLue };
@@ -174,6 +179,11 @@ export type Inventaire = {
     aVerifier: number;
     parMotif: Record<MotifEcart, number>;
   };
+  /**
+   * L'empreinte et la taille de chaque original, dans l'ordre reçu, prises sur les octets que
+   * l'inventaire a examinés (#1520) : à revérifier par `verifierOriginaux` sur les fichiers relus.
+   */
+  originaux: OriginalReleve[];
 };
 
 /**
@@ -475,6 +485,7 @@ export async function inventaireAvantTraitement(
       aVerifier,
       parMotif,
     },
+    originaux: releverOriginaux(demande.documents),
   };
 }
 

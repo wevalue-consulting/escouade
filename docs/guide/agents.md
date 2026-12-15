@@ -817,7 +817,16 @@ les documents à vérifier avant de valider, s'il y en a, puis le nombre de docu
 mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en charge. Une
 fiche a aussi un emblème en image dans son en-tête. L'essai se lance par
 `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, dont 1 à vérifier, 5 écartés,
-aucun original modifié.
+puis les vingt originaux relus, tous intacts.
+
+**L'état des originaux** (#1520). L'inventaire relève aussi l'empreinte (SHA-256) et la taille de
+chaque original, sur le contenu qu'il vient de lire : c'est l'état des originaux au moment où vous
+relisez le périmètre. Plus tard, les mêmes fichiers relus dans leur service sont comparés à ce
+relevé, et chaque original est dit **intact** (même contenu), **modifié** (un autre contenu), ou
+**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, ou il ne se lisait pas déjà au relevé.
+Un original non vérifié ne compte jamais comme intact. Un original se retrouve par son service et
+son identifiant, pas par son nom : deux documents de même nom restent distincts, et un document
+renommé entre-temps reste le même. Ce relevé ne garde rien du contenu, et rien n'est écrit.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
