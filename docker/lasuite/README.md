@@ -115,7 +115,7 @@ INITIAL_ADMIN_EMAILS=alice@escouade.test
   BETTER_AUTH_SECRET »).
 - **`BETTER_AUTH_URL`** reste celui du profil, `http://localhost:3001`. Le client
   `escouade-connexion` accepte les retours vers `http://localhost:3001` et `http://localhost:3010`,
-  au chemin `/api/auth/oauth2/callback/okta`.
+  au chemin `/api/auth/callback/okta`.
 
 Démarrez Escouade (`bash scripts/start.sh`, voir le [README](../../README.md) d'Escouade) et ouvrez
 http://localhost:3010 : **S'identifier avec Okta** mène à la page de connexion du royaume

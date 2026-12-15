@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { getOAuthCallbackPath } from "better-auth/oauth2";
 import { loadServerConfig } from "../src/config";
 
 /**
@@ -43,6 +44,20 @@ const connexion = realm("realm-escouade-connexion.json");
 const lasuite = realm("realm-lasuite.json");
 const compose = readFileSync(join(STACK, "compose.yaml"), "utf8");
 const readme = readFileSync(join(STACK, "README.md"), "utf8");
+
+/**
+ * Le chemin de retour du fournisseur Okta, lu hors de cette pile : la ligne « Okta. Redirect URI »
+ * de `.env.example`, ce que l'exploitant déclare chez son Okta. Un test le confronte au chemin que
+ * Better Auth calcule lui-même (`getOAuthCallbackPath`), pour casser au prochain changement de
+ * Better Auth plutôt qu'au premier clic sur « S'identifier avec Okta ».
+ */
+const OKTA_REDIRECT = /^# Okta\. Redirect URI: (\S+)$/m.exec(
+  readFileSync(join(ROOT, ".env.example"), "utf8"),
+)?.[1];
+if (!OKTA_REDIRECT) {
+  throw new Error(".env.example ne dit plus le retour d'Okta");
+}
+const OKTA_CALLBACK_PATH = new URL(OKTA_REDIRECT).pathname;
 
 type Environment = Record<string, string | undefined>;
 
@@ -119,18 +134,24 @@ describe("pile La Suite : la connexion à Escouade (#1526)", () => {
     expect(compose).toMatch(/command: \["start-dev", "--import-realm"\]/);
   });
 
+  test("le chemin de retour de .env.example est celui que Better Auth envoie", () => {
+    // Better Auth sert ses routes sous /api/auth (aucun `basePath` posé dans server/src/auth) ;
+    // l'adresse de retour qu'il envoie est baseURL + getOAuthCallbackPath(fournisseur).
+    expect(OKTA_CALLBACK_PATH).toBe(
+      `/api/auth${getOAuthCallbackPath({ id: "okta" })}`,
+    );
+  });
+
   test("le client est confidentiel et accepte le retour du fournisseur Okta de Better Auth", () => {
     expect(client).toBeDefined();
     expect(client?.publicClient).toBe(false);
     expect(client?.standardFlowEnabled).toBe(true);
     expect(client?.secret).toBeTruthy();
-    // Better Auth sert ses routes sous /api/auth ; le greffon genericOAuth revient à
-    // /oauth2/callback/<fournisseur>, `okta` ici.
     for (const origin of ["http://localhost:3001", "http://localhost:3010"]) {
-      expect(client?.redirectUris).toContain(
-        `${origin}/api/auth/oauth2/callback/okta`,
-      );
+      expect(client?.redirectUris).toContain(`${origin}${OKTA_CALLBACK_PATH}`);
     }
+    // Le README dit le même chemin.
+    expect(readme).toContain(`\`${OKTA_CALLBACK_PATH}\``);
   });
 
   test("chaque personne a l'adresse de son compte du royaume lasuite", () => {
@@ -158,7 +179,7 @@ describe("pile La Suite : la connexion à Escouade (#1526)", () => {
     });
     // Le retour que Better Auth annonce est l'un de ceux du client.
     expect(client?.redirectUris).toContain(
-      `${config.auth?.baseUrl}/api/auth/oauth2/callback/okta`,
+      `${config.auth?.baseUrl}${OKTA_CALLBACK_PATH}`,
     );
     // L'administratrice est une personne du royaume.
     const emails = connexion.users.map(({ email }) => email);

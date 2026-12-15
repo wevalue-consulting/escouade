@@ -24,13 +24,10 @@
       "serviceAccountsEnabled": false,
       "consentRequired": false,
       "redirectUris": [
-        "http://localhost:3001/api/auth/oauth2/callback/okta",
-        "http://localhost:3010/api/auth/oauth2/callback/okta"
+        "http://localhost:3001/api/auth/callback/okta",
+        "http://localhost:3010/api/auth/callback/okta"
       ],
-      "webOrigins": [],
-      "attributes": {
-        "post.logout.redirect.uris": "http://localhost:3001/*##http://localhost:3010/*"
-      }
+      "webOrigins": []
     }
   ],
   "users": [
@@ -42,7 +39,11 @@
       "lastName": "Martin",
       "enabled": true,
       "credentials": [
-        { "type": "password", "value": "escouade", "temporary": false }
+        {
+          "type": "password",
+          "value": "escouade",
+          "temporary": false
+        }
       ]
     },
     {
@@ -53,7 +54,11 @@
       "lastName": "Petit",
       "enabled": true,
       "credentials": [
-        { "type": "password", "value": "escouade", "temporary": false }
+        {
+          "type": "password",
+          "value": "escouade",
+          "temporary": false
+        }
       ]
     }
   ]
