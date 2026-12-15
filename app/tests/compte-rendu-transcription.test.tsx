@@ -138,6 +138,56 @@ for (const [nom, type] of [
   });
 }
 
+// #1618. Le même export, réenregistré en Windows-1252 (« Texte brut » depuis Word) : un octet par
+// caractère, « · » compris. Le serveur le range et le tour le lit : le bouton est proposé dès le choix
+// du fichier sur le poste, avant tout envoi.
+test("#1618, un export de Transcripts en Windows-1252 choisi sur le poste propose la demande des SRT", async () => {
+  const ansi = Uint8Array.from(
+    Array.from(exportTranscripts, (c) => c.charCodeAt(0)),
+  );
+  expect(ansi).toHaveLength(exportTranscripts.length);
+  for (const [nom, type] of [
+    ["conseil.txt", "text/plain"],
+    ["conseil.md", "text/markdown"],
+  ] as const) {
+    const submit = mock((_draft: ComposerDraft) => {});
+    const view = render(
+      <Composer
+        compact
+        firstFile={{
+          destination: "nora",
+          file: new File([ansi], nom, { type }),
+          change: mock(() => {}),
+        }}
+        onSubmit={submit}
+      />,
+    );
+    const user = userEvent.setup({ document });
+    await user.click(await view.findByRole("button", suggestion));
+    await user.keyboard("{Enter}");
+    expect(submit.mock.calls[0]?.[0].text).toBe(MINUTES_REQUEST_FR);
+    view.unmount();
+  }
+});
+
+test("#1618, un fichier qui commence en UTF-8 et ne l'est plus plus loin n'a pas de bouton", async () => {
+  const abime = Uint8Array.from([
+    ...new TextEncoder().encode(exportTranscripts),
+    0xff,
+  ]);
+  const view = render(
+    <Composer
+      firstFile={{
+        destination: "nora",
+        file: new File([abime], "conseil.md", { type: "text/markdown" }),
+        change: mock(() => {}),
+      }}
+    />,
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(view.queryByRole("button", suggestion)).toBeNull();
+});
+
 test("#1504, un Markdown ordinaire ou un programme de journée n'a pas de bouton, quel que soit son nom", async () => {
   for (const [nom, contenu] of [
     ["notes.md", "# Notes\n\nLe vote est reporté.\n\nÀ suivre."],
