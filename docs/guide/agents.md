@@ -1267,6 +1267,13 @@ l'objet, les horaires, le décalage horaire et les invités avec les engagements
 Si la comparaison n'apparaît pas, ouvrez la source de la réunion. Relire la
 transcription ne crée aucun événement.
 
+Pour Outlook, le début et la fin de la carte sont écrits dans votre fuseau horaire,
+celui de votre navigateur, avec son décalage à cette date (`UTC+01:00` en hiver,
+`UTC+02:00` en été pour la métropole) : c'est l'heure qu'Outlook vous montrera. Une
+heure écrite avec un autre décalage, par exemple l'heure d'hiver pour une date
+d'été, n'arrive pas à la carte : le collègue IA la réécrit d'abord. Si l'échéance
+est donnée dans un autre fuseau, la carte la montre convertie dans le vôtre.
+
 Si votre service utilise **Agenda** (CalDAV), la comparaison montre aussi l'agenda
 choisi et le lieu. Un rappel personnel indique **Invités : Aucun**. Une invitation
 peut partir chez les personnes indiquées dès que vous autorisez sa création. Si
