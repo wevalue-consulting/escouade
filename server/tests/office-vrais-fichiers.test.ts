@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#571, #1408) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
+ * Escouade (#571, #1408, #1406) : des fichiers fictifs enregistrés par un vrai logiciel de bureautique,
  * lus par le vrai processus enfant. Les fixtures écrites par programme (`fixtures/office.ts`)
  * suivent les normes ; ceux-ci ont la forme qu'un logiciel leur donne (styles automatiques,
  * répétitions, extensions `loext:` et `calcext:`, vignette, réglages), celle des fichiers que les
@@ -11,8 +11,6 @@
  * vérifié deux fois : ce que le lecteur en rend, mot pour mot, et ce qu'il porte d'une personne ou
  * d'un poste (rien : aucun nom, aucun compte, aucun chemin local), car le dépôt est public et une
  * poussée ne se reprend pas.
- *
- * Les fichiers de Word et d'Excel (#1406) prendront place ici, sous les mêmes vérifications.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -362,6 +360,216 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
         (field) => field === "content.xml dc:creator",
       ),
     ).toHaveLength(3);
+  });
+});
+
+/*
+ * Microsoft Word 16 et Excel 16 pour Mac (#1406). Le contenu de départ a été enregistré en `.docx` et
+ * `.xlsx` par LibreOffice 26.8.3.1, depuis une source en OpenDocument plat, gardée hors du dépôt. La
+ * session de pilotage a ensuite ouvert chaque fichier dans Word ou dans Excel, avec l'accord de
+ * Félix. Elle a ajouté, par le dictionnaire AppleScript de l'application, un commentaire et une
+ * modification suivie dans Word, et une note dans Excel. Puis elle a enregistré en local, avec
+ * « Supprimer les informations personnelles de ce fichier à l'enregistrement ». Word et Excel ont
+ * réécrit tout le paquet : les parties, les propriétés, les espaces de noms et les identifiants
+ * sont les leurs. Voir `fixtures/office/PROVENANCE.md`.
+ */
+describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16 pour Mac (#1406)", () => {
+  const DOCX = "note-service-word.docx";
+  const XLSX = "budget-excel.xlsx";
+
+  test("leur docProps/app.xml nomme Word et Excel 16, et leur paquet porte des marques qu'un fichier écrit par programme n'a pas", () => {
+    const word = real(DOCX);
+    const excel = real(XLSX);
+    const wordApp = entryText(word, "docProps/app.xml");
+    expect(wordApp).toContain(
+      "<Application>Microsoft Office Word</Application>",
+    );
+    expect(wordApp).toContain("<AppVersion>16.0000</AppVersion>");
+    const excelApp = entryText(excel, "docProps/app.xml");
+    expect(excelApp).toContain(
+      "<Application>Microsoft Macintosh Excel</Application>",
+    );
+    expect(excelApp).toMatch(/<AppVersion>16\.\d{4}<\/AppVersion>/);
+    // Le modèle de python-docx (`docs/guide/exemples/deliberation/*.docx`) se dit lui aussi
+    // « Microsoft Macintosh Word », en 14.0000, et ne déclare que w14 et wp14. Word 16 déclare les
+    // espaces de noms de ses versions récentes, jusqu'à w16du.
+    expect(entryText(word, "word/document.xml")).toMatch(
+      /mc:Ignorable="w14 w15 w16se w16cid w16 w16cex w16sdtdh w16sdtfl w16du wp14"/,
+    );
+    expect(entryText(excel, "xl/workbook.xml")).toContain(
+      '<fileVersion appName="xl"',
+    );
+    // La case « Supprimer les informations personnelles… » était cochée à l'enregistrement.
+    expect(entryText(word, "word/settings.xml")).toContain(
+      "<w:removePersonalInformation/>",
+    );
+    expect(entryText(excel, "xl/workbook.xml")).toContain(
+      '<workbookPr filterPrivacy="1"/>',
+    );
+    expect([...entries(word).keys()].sort()).toEqual(
+      [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "docProps/app.xml",
+        "docProps/core.xml",
+        "word/_rels/document.xml.rels",
+        "word/comments.xml",
+        "word/commentsExtended.xml",
+        "word/commentsExtensible.xml",
+        "word/commentsIds.xml",
+        "word/document.xml",
+        "word/endnotes.xml",
+        "word/fontTable.xml",
+        "word/footer1.xml",
+        "word/footnotes.xml",
+        "word/header1.xml",
+        "word/numbering.xml",
+        "word/settings.xml",
+        "word/styles.xml",
+        "word/theme/theme1.xml",
+        "word/webSettings.xml",
+      ].sort(),
+    );
+    expect([...entries(excel).keys()].sort()).toEqual(
+      [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "docProps/app.xml",
+        "docProps/core.xml",
+        "xl/_rels/workbook.xml.rels",
+        "xl/calcChain.xml",
+        "xl/comments1.xml",
+        "xl/drawings/vmlDrawing1.vml",
+        "xl/sharedStrings.xml",
+        "xl/styles.xml",
+        "xl/theme/theme1.xml",
+        "xl/workbook.xml",
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        "xl/worksheets/sheet1.xml",
+        "xl/worksheets/sheet2.xml",
+      ].sort(),
+    );
+  });
+
+  test("le .docx : titres, listes, tableau à cellules fusionnées, zone de texte ; note, commentaire et modification suivie marqués ; en-tête et pied de page jamais lus", async () => {
+    const text = await textOf(real(DOCX));
+    expect(text).toBe(
+      [
+        "# Note de service : lancement du projet Passerelle",
+        "Le projet fictif Passerelle reçoit un cofinancement fictif de l'Union européenne[note 1]. Cette note en fixe le calendrier et les responsabilités.",
+        "## Objectifs du projet",
+        [
+          "- Ouvrir un guichet numérique unique pour les demandes de subvention.",
+          "- Réduire le délai moyen d'instruction de trente à [modification 1][modification 2] jours.",
+          "- Publier chaque décision en données ouvertes.",
+        ].join("\n"),
+        "## Étapes",
+        [
+          "1. Cadrage avec les services instructeurs, avant le 31 janvier 2027.",
+          "1. [commentaire 1]Marché de développement, notifié au printemps 2027.",
+          "1. Mise en service du guichet, à l'automne 2027.",
+        ].join("\n"),
+        "## Budget prévisionnel",
+        [
+          "| Budget prévisionnel du projet Passerelle (montants fictifs) |  |  |",
+          "| --- | --- | --- |",
+          "| Poste | Montant | Financeur |",
+          "| Développement | 120 000,00 € | Union européenne (60 %) et agence (40 %) |",
+          "| Accompagnement | 35 500,50 € |  |",
+        ].join("\n"),
+        "La direction des projets fictive suit l'avancement et rend compte au comité.",
+        "À retenir : le comité de pilotage fictif se réunit chaque premier mardi du mois.",
+        "Commentaires du document :",
+        "[commentaire 1] (Auteur, 2026-12-15) : Date à confirmer avec le service des marchés (fictif).",
+        "Modifications suivies, ni acceptées ni refusées (le texte plus haut ne contient ni ce qu'elles ajoutent ni ce qu'elles retirent : chaque marque en tient la place) :",
+        "[modification 1] suppression (Auteur, 2026-12-15) : « quinze »\n[modification 2] ajout (Auteur, 2026-12-15) : « dix »",
+        "Notes de bas de page :",
+        "[note 1] Programme fictif « Europe numérique des territoires », appel à projets n° 2027-FICT-042.",
+      ].join("\n\n"),
+    );
+    // La zone de texte est écrite deux fois (DrawingML et son repli VML) : elle n'est lue qu'une
+    // fois. L'en-tête et le pied de page (avec son champ PAGE) sont dans le fichier, et ne vont pas
+    // au modèle.
+    const document = entryText(real(DOCX), "word/document.xml");
+    expect(document.match(/<w:txbxContent/g)).toHaveLength(2);
+    expect(text.match(/À retenir/g)).toHaveLength(1);
+    expect(entryText(real(DOCX), "word/header1.xml")).toContain(
+      "Agence fictive des services numériques",
+    );
+    expect(entryText(real(DOCX), "word/footer1.xml")).toContain("PAGE");
+    expect(text).not.toContain("Agence fictive");
+    expect(text).not.toContain("Document fictif, sans donnée réelle");
+  });
+
+  test("le .xlsx : chaque valeur avec sa feuille et sa cellule, la valeur enregistrée de chaque formule, la feuille masquée dite, les fusions et le commentaire", async () => {
+    const text = await textOf(real(XLSX));
+    expect(text).toBe(
+      [
+        "Feuilles masquées, lues : « Paramètres ». Chacune de leurs valeurs est dite « (feuille masquée) ».",
+        "## Feuille 1 sur 2 : « Budget »",
+        [
+          "Budget!A1 = « Projet fictif Passerelle : budget 2027 »",
+          "Budget!A2 = « Poste »",
+          "Budget!B2 = « Date d'engagement »",
+          "Budget!C2 = « Montant (€) »",
+          "Budget!D2 = « Part UE (€) »",
+          "Budget!A3 = « Développement »",
+          "Budget!B3 = 2027-01-15",
+          "Budget!C3 = 120000",
+          "Budget!D3 = 72000 (formule : =C3*Paramètres!$B$2)",
+          "Budget!A4 = « Accompagnement »",
+          "Budget!B4 = 2027-03-01",
+          "Budget!C4 = 35500.5",
+          "Budget!D4 = 21300.3 (formule : =C4*Paramètres!$B$2)",
+          "Budget!A5 = « Communication »",
+          "Budget!B5 = 2027-06-30",
+          "Budget!C5 = 4250.75",
+          "Budget!D5 = 2550.45 (formule : =C5*Paramètres!$B$2)",
+          "Budget!A6 = « Total »",
+          "Budget!C6 = 159751.25 (formule : =SUM(C3:C5))",
+          "Budget!D6 = 95850.75 (formule : =SUM(D3:D5))",
+        ].join("\n"),
+        "Cellules fusionnées (la valeur est dans la première) : A1:D1, A6:B6.",
+        "## Feuille 2 sur 2 : « Paramètres » (feuille masquée)",
+        [
+          "Paramètres!A1 (feuille masquée) = « Paramètre »",
+          "Paramètres!B1 (feuille masquée) = « Valeur »",
+          "Paramètres!A2 (feuille masquée) = « Taux de cofinancement UE »",
+          "Paramètres!B2 (feuille masquée) = 0.6 (60 %)",
+          "Paramètres!A3 (feuille masquée) = « Plafond fictif par poste »",
+          "Paramètres!B3 (feuille masquée) = 100000",
+        ].join("\n"),
+        "Commentaires du classeur :",
+        "[commentaire 1] Budget!C4 (Auteur) : Montant à confirmer par le service financier (fictif).",
+      ].join("\n\n"),
+    );
+    // La valeur rendue d'une formule est celle qu'Excel a enregistrée.
+    expect(entryText(real(XLSX), "xl/worksheets/sheet1.xml")).toMatch(
+      /<c r="C6"[^>]*><f>SUM\(C3:C5\)<\/f><v>159751\.25<\/v><\/c>/,
+    );
+    expect(entryText(real(XLSX), "xl/workbook.xml")).toMatch(
+      /<sheet name="Paramètres" sheetId="2" state="hidden"/,
+    );
+  });
+
+  test("aucune propriété ne porte de nom de personne, de compte ni de chemin local", () => {
+    for (const name of [DOCX, XLSX]) {
+      const report = identityOf(real(name));
+      expect({ name, refused: report.refused }).toEqual({ name, refused: [] });
+    }
+    // Le test n'est pas vide : chaque champ qui nommerait une personne a été lu, et ne la nomme pas.
+    const word = identityOf(real(DOCX)).checked;
+    expect(word).toContain("docProps/core.xml dc:creator");
+    expect(word).toContain("docProps/core.xml cp:lastModifiedBy");
+    expect(word).toContain("docProps/app.xml Company");
+    expect(
+      word.filter((field) => field === "word/document.xml @author"),
+    ).toHaveLength(2);
+    expect(word).toContain("word/comments.xml @author");
+    expect(word).toContain("word/comments.xml @initials");
+    const excel = identityOf(real(XLSX)).checked;
+    expect(excel).toContain("docProps/core.xml dc:creator");
+    expect(excel).toContain("xl/comments1.xml author");
   });
 });
 

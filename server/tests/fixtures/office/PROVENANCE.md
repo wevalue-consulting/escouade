@@ -12,8 +12,8 @@ ceux-ci montrent que la lecture tient sur la forme qu'un logiciel donne à ces f
 | `rapport-textutil.docx`, `rapport-textutil.odt` | `textutil` de macOS (le moteur de texte Cocoa) | `office-text.test.ts` |
 | `compte-rendu-libreoffice.odt` | LibreOffice 26.8.3.1, Writer (macOS, arm64) | `office-vrais-fichiers.test.ts` |
 | `budget-libreoffice.ods` | LibreOffice 26.8.3.1, Calc (macOS, arm64) | `office-vrais-fichiers.test.ts` |
-
-Les fichiers de Word et d'Excel viennent avec #1406.
+| `note-service-word.docx` | Microsoft Word 16 pour Mac (16.115.3) | `office-vrais-fichiers.test.ts` |
+| `budget-excel.xlsx` | Microsoft Excel 16 pour Mac (16.115.2) | `office-vrais-fichiers.test.ts` |
 
 ## textutil
 
@@ -43,8 +43,9 @@ Le contenu vient de la source : le texte, le commentaire, les deux modifications
 section masquée, les valeurs, les formules et la valeur enregistrée de chaque formule. Il n'a pas
 été saisi dans la fenêtre de Writer ou de Calc.
 
-Relancées avec un profil neuf, ces commandes redonnent les mêmes parties. Seuls les identifiants
-tirés au hasard (`rsid`) diffèrent. La revue de la PR 1451 l'a vérifié.
+Relancées avec un profil neuf, ces commandes redonnent les mêmes parties. Seuls diffèrent les
+identifiants tirés au hasard : les `rsid` et ceux des modifications suivies (`ct…`). La revue de
+la PR 1451 l'a vérifié.
 
 **Le profil neuf compte.** Avec un profil habituel, LibreOffice inscrit le nom de son utilisateur
 (Outils > Options > LibreOffice > Données d'identité) comme auteur, et son imprimante dans
@@ -61,3 +62,44 @@ Ce que contiennent les deux fichiers :
   trouve des dates, des montants à deux décimales, et des formules qui renvoient à la feuille
   masquée, plus deux sommes. Deux plages sont fusionnées (A1:D1 et A7:B7), une ligne est masquée
   (la 6), et la cellule C3 porte un commentaire.
+
+## Word et Excel (#1406)
+
+Le 15 décembre 2026, avec l'accord de Félix (#1406).
+
+1. **Le fichier de départ.** LibreOffice 26.8.3.1 l'a enregistré en `.docx` et `.xlsx`, à partir
+   d'une source en OpenDocument plat écrite à la main. La méthode est celle de la section précédente
+   (`--convert-to 'docx:MS Word 2007 XML'` et `'xlsx:Calc MS Excel 2007 XML'`). Ce fichier et sa
+   source sont gardés hors du dépôt.
+2. **Word et Excel.** La session de pilotage du Mac a ouvert chaque fichier dans Word 16 et Excel 16
+   pour Mac (Word 16.115.3 et Excel 16.115.2 étaient installés ce jour-là). Elle a ajouté, par le
+   dictionnaire AppleScript de chaque application, un commentaire et une modification suivie dans
+   Word, et une note dans Excel. Ce sont donc Word et Excel qui les ont écrits.
+3. **L'enregistrement.** La case « Supprimer les informations personnelles de ce fichier à
+   l'enregistrement » était cochée sur chaque document. Les fichiers ont été enregistrés dans un
+   dossier local, hors de OneDrive.
+
+Word et Excel ont réécrit tout le paquet : les parties, les propriétés, les espaces de noms et les
+identifiants. La case cochée se voit dans les fichiers : `<w:removePersonalInformation/>` dans
+`word/settings.xml`, et `filterPrivacy="1"` dans `xl/workbook.xml`. À la place du nom, Word et
+Excel ont écrit « Auteur » (Word est en français), avec l'initiale « A ». Les fichiers n'ont ni
+`word/people.xml`, ni `xl/persons/`, ni étiquette de confidentialité.
+
+Ce que contiennent les deux fichiers :
+
+- **le `.docx`** :
+  - un titre et trois sous-titres, une liste à puces et une liste numérotée ;
+  - un tableau, avec une fusion de trois colonnes et une fusion de deux lignes ;
+  - une note de bas de page et une zone de texte (DrawingML, avec son repli VML) ;
+  - un en-tête, et un pied de page avec le champ PAGE ;
+  - un commentaire, et une modification suivie (une suppression et un ajout) ;
+- **le `.xlsx`** :
+  - la feuille « Budget », visible, et la feuille « Paramètres », masquée ;
+  - des dates, des montants à deux décimales, des formules qui renvoient à la feuille masquée, et
+    deux sommes ;
+  - deux plages fusionnées (A1:D1 et A6:B6), et une note (un commentaire) en C4.
+
+Avant d'ajouter un tel fichier, refaire la vérification sur toute l'archive. C'est ce que fait le
+test « aucune propriété ne porte de nom de personne… » : il ne regarde pas seulement `docProps/`.
+Un vrai fichier de Word ou d'Excel garde l'identité du compte Office dans ses commentaires, ses
+modifications suivies, `word/people.xml` et `xl/persons/`.

@@ -2262,12 +2262,12 @@ l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, mod
 Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`, selon
 les normes (ECMA-376, OASIS ODF 1.3). D'autres, fictifs, ont été enregistrés par un vrai logiciel et
 sont rangés dans `server/tests/fixtures/office/`, avec leur provenance (`PROVENANCE.md`) : deux par
-`textutil` de macOS, un `.odt` et un `.ods` par LibreOffice 26.8 (#1408).
-`office-vrais-fichiers.test.ts` lit ces deux derniers mot pour mot, et vérifie qu'aucune de leurs
-propriétés ne porte de nom de personne, de compte, d'imprimante ni de chemin local. Les mutants des
-gardes (taille, temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur,
-restriction de modification, droits sur la source, inventaire d'un lot, texte de recherche, image
-en en-tête) :
+`textutil` de macOS, un `.odt` et un `.ods` par LibreOffice 26.8 (#1408), un `.docx` et un `.xlsx`
+par Word et Excel 16 pour Mac (#1406). `office-vrais-fichiers.test.ts` lit ces quatre derniers mot
+pour mot, et vérifie qu'aucune de leurs propriétés ne porte de nom de personne, de compte,
+d'imprimante ni de chemin local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau,
+macro, enveloppe, voie, texte masqué, tableur, restriction de modification, droits sur la source,
+inventaire d'un lot, texte de recherche, image en en-tête) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations
@@ -2321,9 +2321,9 @@ propre :
   ouverte.
 - **Limites** : les réponses des anciens commentaires en fil (PowerPoint 2013 à 2019, `p:cm` avec
   `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ». Les
-  présentations des tests sont écrites par programme ; celles de PowerPoint et de LibreOffice
-  Impress restent à venir. Pour les documents et les classeurs, LibreOffice est venu avec #1408 ;
-  Word et Excel viennent avec #1406.
+  présentations des tests sont écrites par programme ; celles de LibreOffice Impress (#1454) et
+  de PowerPoint (#1455) restent à venir. Pour les documents et les classeurs, LibreOffice est venu avec #1408,
+  Word et Excel avec #1406.
 
 Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
 `office-attachments.test.ts`, `office-attachments-routes.test.ts` et
