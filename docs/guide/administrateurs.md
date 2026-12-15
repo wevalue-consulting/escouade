@@ -5062,6 +5062,15 @@ Sans `donnees-ouvertes` dans `OPENBOT_PUBLIC_SOURCES`, elle n'est pas proposée,
 connecteur déjà ajouté est refusé à l'appel : « Données ouvertes est fermé sur ce déploiement :
 l'exploitant n'a pas nommé « donnees-ouvertes » dans OPENBOT_PUBLIC_SOURCES. Rien n'a été envoyé. »
 
+Le nom s'écrit sans accent et avec un tiret, en minuscules ou en majuscules ; plusieurs noms se
+séparent par des virgules ou des espaces. Un nom que le serveur ne connaît pas (`données-ouvertes`
+accentué, `donnees_ouvertes`) n'ouvre rien : au démarrage, le journal du serveur le dit, sans refuser
+de démarrer (#1577) :
+
+```json
+{"type":"public-sources-unknown","variable":"OPENBOT_PUBLIC_SOURCES","names":["données-ouvertes"],"message":"OPENBOT_PUBLIC_SOURCES nomme des sources inconnues, ignorées : données-ouvertes. Noms admis : donnees-ouvertes."}
+```
+
 Elle sert en conversation et dans une routine, pas dans un check-in, qui ne lit que les
 applications branchées par la personne elle-même. Ce que voit l'agent : le guide des agents,
 « Données ouvertes de l'État ».
