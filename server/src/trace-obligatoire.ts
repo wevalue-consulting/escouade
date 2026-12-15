@@ -14,7 +14,9 @@
  *   d'arrêter un collègue IA. Ces écritures ne passent pas par ici.
  *
  * L'inventaire, et le classement de chaque écriture, sont dans la PR de cette décision et dans
- * `docs/guide/rssi.md` (« Le registre d'audit »).
+ * `docs/guide/rssi.md` (« Le registre d'audit »). Depuis #909, les réglages d'administration
+ * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission est un
+ * geste d'arrêt ({@link auMieux}), tout le reste un changement.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
@@ -98,6 +100,48 @@ export function inscription<T = void>(
       throw new TraceRefuseeError(event.eventType, error);
     }
   };
+}
+
+/**
+ * Escouade (#909) : plusieurs lignes pour un même changement, sur sa transaction, dans l'ordre. Un
+ * refus de l'une défait le changement et toutes les autres. Pour un changement qui en entraîne
+ * d'autres dans la même transaction : des interrupteurs enregistrés ensemble, et les accords qu'ils
+ * suspendent.
+ */
+export function inscriptions<T = void>(
+  auditStore: AuditStore | undefined,
+  evenements: (resultat: T) => readonly AuditEventInput[],
+): Inscription<T> {
+  return async (transaction, resultat) => {
+    if (!auditStore) return;
+    for (const event of evenements(resultat))
+      await inscription(auditStore, () => event)(transaction, undefined);
+  };
+}
+
+/**
+ * Escouade (#909) : la ligne d'un geste d'arrêt, écrite après lui, au mieux. Le geste est déjà fait :
+ * un refus du registre ne le défait pas et ne fait pas échouer la réponse. La ligne manquée part au
+ * journal du serveur sous `type`, avec la raison de la base, sans la requête ni ses valeurs.
+ */
+export async function auMieux(
+  auditStore: AuditStore | undefined,
+  type: string,
+  event: AuditEventInput,
+): Promise<void> {
+  if (!auditStore) return;
+  try {
+    await recordAuditEvent(auditStore, event);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type,
+        eventType: event.eventType,
+        ...(event.targetId ? { targetId: event.targetId } : {}),
+        error: reasonWithoutStatement(error),
+      }),
+    );
+  }
 }
 
 /** Si `error` est un refus du registre : la raison au journal, sans la requête. */

@@ -18,7 +18,13 @@
  *   6 tranchée par Yacine) est mis en file avec sa trace, ou pas du tout ;
  * - **journal** : une ligne d'échec d'écriture au registre ne recopie ni la requête ni ses valeurs,
  *   ni par son texte, ni en recevant l'erreur brute ;
- * - **refus partiel** : un arrêt fait puis le reste refusé se dit tel quel, et l'écran le montre.
+ * - **refus partiel** : un arrêt fait puis le reste refusé se dit tel quel, et l'écran le montre ;
+ * - **administration** (#909) : ouvrir une permission, en retirer l'interrupteur, un lot qui ouvre,
+ *   un réglage, une politique réseau posée ou retirée sont des changements, écrits avec leur trace ;
+ *   fermer une permission, ou un lot qui ne fait que fermer, est un geste d'arrêt ;
+ * - **journal, lecture** (#909) : la lecture du code voit une erreur brute qui suit une écriture
+ *   dans la transaction d'un changement (`inscrire`, `inscription(`), son refus
+ *   (`journaliserLeRefus(`), et une erreur brute sous le nom que son `catch` lui donne.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -39,9 +45,11 @@ const DECLENCHEURS = "server/tests/responsibility-triggers.test.ts";
 const JOURNAL = "server/tests/journal-sans-requete.test.ts";
 const GROUPES = "server/tests/group-conversations.integration.test.ts";
 const ECRAN_DU_COLLEGUE = "app/tests/bot-rename-conversations.test.ts";
+const ADMINISTRATION =
+  "server/tests/trace-obligatoire-administration.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([INTEGRATION, GROUPES]);
+const NEEDS_DATABASE = new Set([INTEGRATION, GROUPES, ADMINISTRATION]);
 
 // Les fichiers mutés.
 const TRACE = "server/src/trace-obligatoire.ts";
@@ -64,6 +72,10 @@ const OPENTAG = "server/src/delivery/opentag-agent.ts";
 const DEMARRAGE = "server/src/index.ts";
 const COLLEGUES_EXTERNES = "server/src/agents/runtime-agents.ts";
 const MUTATIONS_DU_COLLEGUE = "app/src/lib/agents/mutations.ts";
+const REGLAGES = "server/src/admin/settings-store.ts";
+const ROUTES_ADMIN = "server/src/admin/routes.ts";
+const LOT_DE_PERMISSIONS = "server/src/admin/capability-translate.ts";
+const ROUTINES_ROUTES = "server/src/routines/routes.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -336,6 +348,136 @@ const MUTANTS: Mutant[] = [
     from: "        if (threadId)\n          await deps.store",
     to: "        if (threadId && !threadId)\n          await deps.store",
     suites: [GROUPES],
+  },
+  // Administration (#909) : chaque réglage écrit sa trace dans sa transaction.
+  {
+    name: "ouvrir une permission n'écrit pas sa trace",
+    group: "administration",
+    file: REGLAGES,
+    from: "        const suspended = await suspendGrantsIfClosed(tx, [row]);\n        await announce(tx);\n        await inscrire?.(tx, suspended);\n",
+    to: "        const suspended = await suspendGrantsIfClosed(tx, [row]);\n        await announce(tx);\n",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "un lot de permissions n'écrit pas ses traces",
+    group: "administration",
+    file: REGLAGES,
+    from: "        const suspended = await suspendGrantsIfClosed(tx, rows);\n        await announce(tx);\n        await inscrire?.(tx, suspended);\n",
+    to: "        const suspended = await suspendGrantsIfClosed(tx, rows);\n        await announce(tx);\n",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "un réglage n'écrit pas sa trace",
+    group: "administration",
+    file: REGLAGES,
+    from: "            set: { value: { value }, updatedBy: by, updatedAt: new Date() },\n          });\n        await announce(tx);\n        await inscrire?.(tx, undefined);\n",
+    to: "            set: { value: { value }, updatedBy: by, updatedAt: new Date() },\n          });\n        await announce(tx);\n",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "une politique réseau posée n'écrit pas sa trace",
+    group: "administration",
+    file: REGLAGES,
+    from: "            set: values,\n          });\n        await announce(tx);\n        await inscrire?.(tx, undefined);\n",
+    to: "            set: values,\n          });\n        await announce(tx);\n",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "une politique réseau retirée n'écrit pas sa trace",
+    group: "administration",
+    file: REGLAGES,
+    from: "        await inscrire?.(tx, removed.length > 0);\n",
+    to: "",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "fermer une permission attend le registre",
+    group: "administration",
+    file: ROUTES_ADMIN,
+    from: "    if (input.allowed === false) {",
+    to: "    if (input.allowed === (null as unknown as false)) {",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "retirer l'interrupteur d'une permission passe pour un arrêt, sans sa trace",
+    group: "administration",
+    file: ROUTES_ADMIN,
+    from: "    if (input.allowed === false) {",
+    to: "    if (input.allowed !== true) {",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "un lot qui ne fait que fermer attend le registre",
+    group: "administration",
+    file: LOT_DE_PERMISSIONS,
+    from: "    if (parsed.changes.every((change) => change.allowed === false)) {",
+    to: "    if (parsed.changes.every((change) => change.allowed === null)) {",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "un lot qui ouvre et ferme passe pour un arrêt, sans ses traces",
+    group: "administration",
+    file: LOT_DE_PERMISSIONS,
+    from: "    if (parsed.changes.every((change) => change.allowed === false)) {",
+    to: "    if (parsed.changes.some((change) => change.allowed === false)) {",
+    suites: [ADMINISTRATION],
+  },
+  {
+    name: "plusieurs lignes d'un changement : seule la première s'écrit",
+    group: "administration",
+    file: TRACE,
+    from: "    for (const event of evenements(resultat))",
+    to: "    for (const event of evenements(resultat).slice(0, 1))",
+    suites: [UNITAIRE],
+  },
+  {
+    name: "la ligne d'un geste d'arrêt au mieux attend le registre",
+    group: "administration",
+    file: TRACE,
+    from: "    await recordAuditEvent(auditStore, event);\n  } catch (error) {\n    console.error(",
+    to: "    await recordAuditEvent(auditStore, event);\n  } catch (error) {\n    if (error) throw error;\n    console.error(",
+    suites: [UNITAIRE, ADMINISTRATION],
+  },
+  {
+    name: "la ligne manquée d'un geste d'arrêt recopie la requête au journal",
+    group: "journal",
+    file: TRACE,
+    from: "        ...(event.targetId ? { targetId: event.targetId } : {}),\n        error: reasonWithoutStatement(error),",
+    to: "        ...(event.targetId ? { targetId: event.targetId } : {}),\n        error: String(error),",
+    suites: [UNITAIRE, JOURNAL],
+  },
+  // Journal, lecture du code (#909, revue de la PR 908).
+  {
+    name: "une erreur brute qui suit une écriture dans la transaction d'un changement (inscription) n'est pas lue",
+    group: "journal, lecture",
+    file: ROUTINES_ROUTES,
+    from: "        return context.json({ accepted: true, runId }, 202);\n      } catch (error) {\n        return mapStoreError(context, error);",
+    to: '        return context.json({ accepted: true, runId }, 202);\n      } catch (error) {\n        console.error("Could not start the run.", error);\n        return mapStoreError(context, error);',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une erreur brute qui suit une inscription (inscrire) n'est pas lue",
+    group: "journal, lecture",
+    file: ROUTES_CYCLE,
+    from: "      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      throw error;",
+    to: '      const refus = refusSansTrace(context, error);\n      if (refus) return refus;\n      console.error("Could not change the Bot.", error);\n      throw error;',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une erreur brute qui suit le refus d'une trace (journaliserLeRefus) n'est pas lue",
+    group: "journal, lecture",
+    file: OPENTAG,
+    from: "        journaliserLeRefus(error);\n        return {\n          text: `Nothing was linked, because the audit trail couldn't record it. Send the same code again in a moment.`,",
+    to: '        journaliserLeRefus(error);\n        console.error("Slack link refused.", error);\n        return {\n          text: `Nothing was linked, because the audit trail couldn\'t record it. Send the same code again in a moment.`,',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une erreur brute sous un autre nom n'est pas lue",
+    group: "journal, lecture",
+    file: CONTROLES,
+    from: '    recordAuditEvent(deps.auditStore, input).catch((error) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n          error: reasonWithoutStatement(error),\n        }),\n      ),\n    );',
+    to: '    recordAuditEvent(deps.auditStore, input).catch((raison) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n        }),\n        raison,\n      ),\n    );',
+    suites: [JOURNAL],
   },
 ];
 

@@ -4,11 +4,18 @@
  * Every write is administrator-only, validated, saved with a NOTIFY (see settings-store.ts) and put
  * on the audit trail with who made it. `GET /me` is the one read any signed-in person may make: the
  * capabilities that apply to them, so the app can hide what they may not use.
+ *
+ * Escouade (#909) : un changement et sa trace s'écrivent dans la même transaction
+ * (`trace-obligatoire.ts`). Ouvrir une permission, changer un réglage, poser ou retirer une politique
+ * réseau : si le registre refuse la ligne, rien n'est enregistré, et la route répond 503
+ * `audit.write_failed`. Fermer une permission, et finir les sessions quand l'authentification unique
+ * devient obligatoire, sont des gestes d'arrêt : faits même quand le registre est en panne, leur
+ * ligne écrite après eux au mieux (`admin-audit-write-failed` au journal du serveur).
  */
 import { personError } from "@openbot/shared/person-messages";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { recordAuditEvent } from "../audit";
+import type { AuditEventInput } from "../audit";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import { scimStatus } from "../auth/scim";
 import {
@@ -24,17 +31,27 @@ import { computerToolsRefusedOutright } from "../computer/policy-withheld";
 import { mcpServers } from "../db/schema";
 import { entreesHorsUe } from "../lieu-des-modeles";
 import { parsePageLimit } from "../paging";
+import { grantSuspensionEvents } from "../passwords/grants";
 import { otelConfigured } from "../telemetry/otel";
+import {
+  auMieux,
+  inscription,
+  inscriptions,
+  refusSansTrace,
+} from "../trace-obligatoire";
 import {
   CAPABILITIES,
   CAPABILITY_LABELS,
   DEFAULT_CAPABILITIES,
   isCapability,
 } from "./capabilities";
-import { recordGrantSuspensions } from "../passwords/grants";
 import { ACTION_RECORD_RETENTION_DAYS, enterpriseControls } from "./controls";
 import { parseMetricsDays, proactiveMetrics } from "./proactive-metrics";
-import { type EnterpriseSettings, fixedSettingKeys } from "./settings-store";
+import {
+  type EnterpriseSettings,
+  fixedSettingKeys,
+  type SuspendedGrants,
+} from "./settings-store";
 
 /**
  * Strict readers for the two paged enterprise GETs, matching the shared `parsePageLimit`
@@ -243,18 +260,7 @@ export function createEnterpriseAdminRoutes(
     if (input.scopeKind === "group" && !input.scopeId) {
       return context.json({ error: "Name the group." }, 400);
     }
-    const suspended = await controls.store.setCapability(
-      input,
-      context.var.actor.email,
-    );
-    await controls.refresh();
-    // Escouade (#225) : les accords de connexion suspendus par cette fermeture, chacun au registre.
-    await recordGrantSuspensions(
-      controls.deps.auditStore,
-      suspended,
-      context.var.actor.id,
-    );
-    await recordAuditEvent(controls.deps.auditStore, {
+    const ligne: AuditEventInput = {
       eventType: "capability.changed",
       targetType: "capability",
       targetId: input.capability,
@@ -267,7 +273,44 @@ export function createEnterpriseAdminRoutes(
           : input.capability,
         by: context.var.actor.email,
       },
-    });
+    };
+    // Escouade (#225) : les accords de connexion suspendus par cette fermeture, chacun au registre.
+    const lignes = (suspended: SuspendedGrants) => [
+      ...grantSuspensionEvents(suspended, context.var.actor.id),
+      ligne,
+    ];
+    /*
+     * Escouade (#909) : fermer une permission (« non ») la retire à ceux qu'elle couvrait, et ne
+     * l'ouvre à personne : un geste d'arrêt, fait même quand le registre est en panne. « Oui », ou
+     * retirer l'interrupteur (le niveau du dessous décide alors, qui peut l'ouvrir), sont des
+     * changements, écrits avec leur trace ou pas du tout.
+     */
+    if (input.allowed === false) {
+      const suspended = await controls.store.setCapability(
+        input,
+        context.var.actor.email,
+      );
+      await controls.refresh();
+      for (const event of lignes(suspended))
+        await auMieux(
+          controls.deps.auditStore,
+          "admin-audit-write-failed",
+          event,
+        );
+      return context.json({ saved: input });
+    }
+    try {
+      await controls.store.setCapability(
+        input,
+        context.var.actor.email,
+        inscriptions(controls.deps.auditStore, lignes),
+      );
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
+    await controls.refresh();
     return context.json({ saved: input });
   });
 
@@ -333,24 +376,35 @@ export function createEnterpriseAdminRoutes(
         409,
       );
     const before = (await controls.store.settings())[key];
-    await controls.store.setSetting(
-      key,
-      parsed.data as never,
-      context.var.actor.email,
-    );
+    /*
+     * Escouade (#909) : un réglage est un changement, quel que soit son sens. Couper l'enregistrement
+     * des actions ou une liste autorisée relâche la sécurité autant qu'en ajouter la resserre : aucun
+     * ne passe sans sa trace.
+     */
+    try {
+      await controls.store.setSetting(
+        key,
+        parsed.data as never,
+        context.var.actor.email,
+        inscription(controls.deps.auditStore, () => ({
+          eventType: "enterprise.setting_changed",
+          targetType: "enterprise_setting",
+          targetId: key,
+          actorUserId: context.var.actor.id,
+          payload: {
+            setting: key,
+            before,
+            after: parsed.data,
+            by: context.var.actor.email,
+          },
+        })),
+      );
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
     await controls.refresh();
-    await recordAuditEvent(controls.deps.auditStore, {
-      eventType: "enterprise.setting_changed",
-      targetType: "enterprise_setting",
-      targetId: key,
-      actorUserId: context.var.actor.id,
-      payload: {
-        setting: key,
-        before,
-        after: parsed.data,
-        by: context.var.actor.email,
-      },
-    });
     // Sign-in is checked only when a session is made, so turning SSO-required on must end the
     // sessions made before it, or everyone already signed in another way stays in. Every time it is
     // saved on, not only on the change: a failed attempt is then put right by saving again.
@@ -387,7 +441,8 @@ export function createEnterpriseAdminRoutes(
         controls.deps.initialAdminEmails ?? [],
         context.var.actor.id,
       );
-      await recordAuditEvent(controls.deps.auditStore, {
+      // Escouade (#909) : finir des sessions est un geste d'arrêt, sa ligne écrite après lui au mieux.
+      await auMieux(controls.deps.auditStore, "admin-audit-write-failed", {
         eventType: "auth.sessions_revoked",
         targetType: "enterprise_setting",
         targetId: key,
@@ -426,26 +481,43 @@ export function createEnterpriseAdminRoutes(
     if (input.scopeKind === "group" && !input.scopeId) {
       return context.json({ error: "Name the group." }, 400);
     }
-    await controls.store.setNetworkPolicy(input, context.var.actor.email);
+    /*
+     * Escouade (#909) : une politique réseau est un changement, qu'elle resserre ou desserre la
+     * sortie. Les distinguer demanderait de comparer les règles, et une comparaison qui se trompe
+     * laisserait passer un élargissement sans trace. Arrêter un ordinateur, lui, reste un geste
+     * d'arrêt (`computer.terminated`).
+     */
+    try {
+      await controls.store.setNetworkPolicy(
+        input,
+        context.var.actor.email,
+        inscription(controls.deps.auditStore, () => ({
+          eventType: "network_policy.changed",
+          targetType: "network_policy",
+          targetId:
+            input.scopeKind === "group"
+              ? `group:${input.scopeId}`
+              : "organization",
+          actorUserId: context.var.actor.id,
+          payload: {
+            scopeKind: input.scopeKind,
+            scopeId: input.scopeId,
+            mode: input.mode,
+            locked: input.locked,
+            ruleCount: input.rules.length,
+            rules: input.rules,
+            by: context.var.actor.email,
+            ...(authoring ? { authoring } : {}),
+          },
+        })),
+      );
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
     await controls.refresh();
     void controls.pushNetworkPolicies();
-    await recordAuditEvent(controls.deps.auditStore, {
-      eventType: "network_policy.changed",
-      targetType: "network_policy",
-      targetId:
-        input.scopeKind === "group" ? `group:${input.scopeId}` : "organization",
-      actorUserId: context.var.actor.id,
-      payload: {
-        scopeKind: input.scopeKind,
-        scopeId: input.scopeId,
-        mode: input.mode,
-        locked: input.locked,
-        ruleCount: input.rules.length,
-        rules: input.rules,
-        by: context.var.actor.email,
-        ...(authoring ? { authoring } : {}),
-      },
-    });
     return context.json({ saved: input });
   });
 
@@ -458,19 +530,33 @@ export function createEnterpriseAdminRoutes(
     }
     const scopeId =
       scopeKind === "group" ? (context.req.query("group") ?? "") : "";
-    const removed = await controls.store.removeNetworkPolicy(
-      scopeKind,
-      scopeId,
-    );
+    // Escouade (#909) : retirer une politique rend la main au niveau du dessous, qui peut ouvrir plus
+    // large ; un changement, comme la poser.
+    let removed: boolean;
+    try {
+      removed = await controls.store.removeNetworkPolicy(
+        scopeKind,
+        scopeId,
+        inscription<boolean>(controls.deps.auditStore, (retiree) => ({
+          eventType: "network_policy.removed",
+          targetType: "network_policy",
+          targetId: scopeKind === "group" ? `group:${scopeId}` : "organization",
+          actorUserId: context.var.actor.id,
+          payload: {
+            scopeKind,
+            scopeId,
+            removed: retiree,
+            by: context.var.actor.email,
+          },
+        })),
+      );
+    } catch (error) {
+      const refus = refusSansTrace(context, error);
+      if (refus) return refus;
+      throw error;
+    }
     await controls.refresh();
     void controls.pushNetworkPolicies();
-    await recordAuditEvent(controls.deps.auditStore, {
-      eventType: "network_policy.removed",
-      targetType: "network_policy",
-      targetId: scopeKind === "group" ? `group:${scopeId}` : "organization",
-      actorUserId: context.var.actor.id,
-      payload: { scopeKind, scopeId, removed, by: context.var.actor.email },
-    });
     return context.json({ removed });
   });
 

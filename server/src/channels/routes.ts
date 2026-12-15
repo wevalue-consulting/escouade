@@ -27,6 +27,7 @@ import type { AgentActor, AgentProfile } from "../agents/profile-types";
 import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
+import { reasonWithoutStatement } from "../db/query-failure";
 import {
   agentPreferences,
   agentProfiles,
@@ -2122,7 +2123,8 @@ export function createChannelRoutes(
           type: "current-subject-write-failed",
           after,
           channelId,
-          error: String(error),
+          // Escouade (#909) : la plainte de la base, sans la requête ni ses valeurs.
+          error: reasonWithoutStatement(error),
         }),
       );
     }

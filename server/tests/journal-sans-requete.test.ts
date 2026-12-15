@@ -63,9 +63,14 @@ const ATTENDUES = [
   "action-record-purge-failed",
 ];
 
-/** Une écriture au registre, ou au journal des actions. */
+/**
+ * Une écriture au registre, ou au journal des actions. Escouade (#909) : aussi une écriture dans la
+ * transaction d'un changement (`inscrire`, `inscription(`, `inscriptions(`), et le refus qui la suit
+ * (`journaliserLeRefus(`) : Bun imprime la `cause` d'un `TraceRefuseeError`, requête et valeurs
+ * comprises, à qui la reçoit brute.
+ */
 const ECRITURE =
-  /recordAuditEvent\(|recordWithoutStopping\(|auMieux\(|\.insert\(auditEvents\)|\.recordAction\(|\.purgeActions\(|recordModelUsage\(/;
+  /recordAuditEvent\(|recordWithoutStopping\(|auMieux\(|\.insert\(auditEvents\)|\.recordAction\(|\.purgeActions\(|recordModelUsage\(|inscrire|inscriptions?(?:<[^>]*>)?\(|journaliserLeRefus\(/;
 /** Les lignes qui suivent une écriture, où se trouve ce qui la rattrape quand elle échoue. */
 const FENETRE = 45;
 
@@ -77,9 +82,26 @@ const APPELS_ATTENDUS = [
   "turn-stopped-audit-error",
 ];
 
-/** Chaque `console.error`, `console.warn` ou `console.log` qui suit une écriture, l'appel entier. */
-function appelsAuJournal(): { ou: string; appel: string }[] {
-  const trouves: { ou: string; appel: string }[] = [];
+/**
+ * Escouade (#909) : le nom qu'un `catch` donne à l'erreur (`catch (raison)`, `.catch((raison) =>`,
+ * `.catch(async (raison) =>`), quel qu'il soit : une erreur brute ne change pas de nature en
+ * changeant de nom.
+ */
+const PRISE = /\bcatch\s*\(\s*(?:async\s*)?\(?\s*([A-Za-z_$][\w$]*)/g;
+
+/** Les noms d'erreur pris par un `catch` dans ces lignes. */
+export function nomsPris(texte: string): string[] {
+  return [...texte.matchAll(PRISE)].flatMap((prise) =>
+    prise[1] ? [prise[1]] : [],
+  );
+}
+
+/**
+ * Chaque `console.error`, `console.warn` ou `console.log` qui suit une écriture, l'appel entier, et
+ * les noms d'erreur que les `catch` ont pris entre l'écriture et lui.
+ */
+function appelsAuJournal(): { ou: string; appel: string; noms: string[] }[] {
+  const trouves: { ou: string; appel: string; noms: string[] }[] = [];
   for (const chemin of fichiers(SOURCES)) {
     const lignes = readFileSync(chemin, "utf8").split("\n");
     const vus = new Set<number>();
@@ -109,6 +131,7 @@ function appelsAuJournal(): { ou: string; appel: string }[] {
             .slice(0, fin)
             .replace(/\/\*[\s\S]*?\*\//g, "")
             .replace(/\/\/.*$/gm, ""),
+          noms: nomsPris(lignes.slice(index, n + 1).join("\n")),
         });
       }
     });
@@ -121,9 +144,12 @@ function appelsAuJournal(): { ou: string; appel: string }[] {
  * propriété d'un objet (`JSON.stringify` en garde `query` et `params`), ou recopiée par
  * `String(…)`, `.message` ou `.stack`.
  */
-const ERREUR = "(?:error|err|e|failure|cause)";
-function brute(appel: string): boolean {
+const NOMS_D_ERREUR = ["error", "err", "e", "failure", "cause"];
+function brute(appel: string, pris: readonly string[] = []): boolean {
   if (/reasonWithoutStatement\(|withoutStatement\(/.test(appel)) return false;
+  const ERREUR = `(?:${[...new Set([...NOMS_D_ERREUR, ...pris])]
+    .map((nom) => nom.replace(/\$/g, "\\$"))
+    .join("|")})`;
   return (
     new RegExp(`[(,{]\\s*${ERREUR}\\s*[,)}]`).test(appel) ||
     new RegExp(`String\\(${ERREUR}\\)`).test(appel) ||
@@ -182,8 +208,28 @@ describe("les appels au journal qui suivent une écriture au registre", () => {
 
   test("ne reçoivent aucune erreur brute", () => {
     expect(
-      appels.filter(({ appel }) => brute(appel)).map(({ ou }) => ou),
+      appels
+        .filter(({ appel, noms }) => brute(appel, noms))
+        .map(({ ou }) => ou),
     ).toEqual([]);
+  });
+
+  // Escouade (#909) : sans quoi un refus dans la transaction d'un changement passerait inaperçu.
+  test("lisent aussi ce qui suit une écriture dans la transaction d'un changement, et son refus", () => {
+    for (const ecriture of [
+      "inscrire(context",
+      "inscription(auditStore",
+      "inscription<{ runId: string }>(options.auditStore",
+      "inscriptions(controls.deps.auditStore",
+      "journaliserLeRefus(error)",
+    ])
+      expect(ECRITURE.test(ecriture)).toBe(true);
+    // Un appel que seule une écriture dans la transaction d'un changement fait lire.
+    expect(
+      appels.some(({ appel }) =>
+        appel.includes("current-subject-write-failed"),
+      ),
+    ).toBe(true);
   });
 
   test("la lecture reconnaît une erreur brute, sous chacune de ses formes", () => {
@@ -204,6 +250,17 @@ describe("les appels au journal qui suivent une écriture au registre", () => {
     expect(brute("console.error(JSON.stringify({ error: error.name }))")).toBe(
       false,
     );
+    // Escouade (#909) : sous un autre nom, celui que son `catch` lui a donné.
+    expect(nomsPris(".catch((raison) =>\n  console.error(")).toEqual([
+      "raison",
+    ]);
+    expect(nomsPris("} catch (panne) {")).toEqual(["panne"]);
+    expect(nomsPris(".catch(async (motif) => {")).toEqual(["motif"]);
+    expect(brute('console.error("x", raison)', ["raison"])).toBe(true);
+    expect(brute('console.error("x", raison)')).toBe(false);
+    expect(
+      brute('console.error("x", reasonWithoutStatement(raison))', ["raison"]),
+    ).toBe(false);
   });
 });
 
