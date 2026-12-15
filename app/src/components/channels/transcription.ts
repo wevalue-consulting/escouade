@@ -301,9 +301,13 @@ export function citationsDuBrouillon(texte: string): CitationDuBrouillon[] {
   return resultats;
 }
 
+// #1627. Sans la casse, comme le lecteur de Docs : le collègue IA met souvent
+// une majuscule au début de l'extrait qu'il cite, au milieu d'une phrase.
+// Les accents, eux, restent : « a » et « à » ne disent pas la même chose.
 function mots(texte: string) {
   return texte
     .normalize("NFC")
+    .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/\s+/gu, " ")
     .trim();
