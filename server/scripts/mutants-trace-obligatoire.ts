@@ -26,6 +26,10 @@
  * - **journal, lecture** (#909) : la lecture du code voit une erreur brute qui suit une écriture
  *   dans la transaction d'un changement (`inscrire`, `inscription(`), son refus
  *   (`journaliserLeRefus(`), et une erreur brute sous le nom que son `catch` lui donne.
+ * - **journal, en entier** (#984) : dans l'administration, l'authentification, l'identité et les
+ *   personnes, aucune ligne du journal ne recopie la requête ni ses valeurs, qu'elle suive une
+ *   écriture au registre ou non : le retrait par l'annuaire (`offboard-retire-failed`), l'arrêt de
+ *   ses ordinateurs, la lecture des réglages, la porte des permissions, la date d'une connexion.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -78,6 +82,8 @@ const ROUTES_ADMIN = "server/src/admin/routes.ts";
 const LOT_DE_PERMISSIONS = "server/src/admin/capability-translate.ts";
 const CAPACITES = "server/src/admin/capabilities.ts";
 const ROUTINES_ROUTES = "server/src/routines/routes.ts";
+const PORTE = "server/src/admin/gate.ts";
+const ENTRA = "server/src/auth/entra.ts";
 
 /** Le passage qui écrit au journal une ligne manquée, dans les deux fichiers de routes. */
 const AU_MIEUX =
@@ -519,6 +525,103 @@ const MUTANTS: Mutant[] = [
     file: CONTROLES,
     from: '    recordAuditEvent(deps.auditStore, input).catch((error) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n          error: reasonWithoutStatement(error),\n        }),\n      ),\n    );',
     to: '    recordAuditEvent(deps.auditStore, input).catch((raison) =>\n      console.error(\n        JSON.stringify({\n          type: "enterprise-audit-failed",\n          eventType: input.eventType,\n        }),\n        raison,\n      ),\n    );',
+    suites: [JOURNAL],
+  },
+  // Journal, en entier (#984) : chaque ligne de ces dossiers, qu'elle suive une écriture ou non.
+  {
+    name: "le retrait par l'annuaire recopie la requête au journal (offboard-retire-failed)",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '        type: "offboard-retire-failed",\n        userId,\n        error: reasonWithoutStatement(error),',
+    to: '        type: "offboard-retire-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "l'arrêt des ordinateurs d'une personne retirée recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '        type: "offboard-computers-failed",\n        userId,\n        error: reasonWithoutStatement(error),',
+    to: '        type: "offboard-computers-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture des réglages d'administration recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: "          // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n          error: reasonWithoutStatement(error),\n          cause:",
+    to: "          error: String(error),\n          cause:",
+    suites: [JOURNAL],
+  },
+  {
+    name: "un ordinateur inactif qui ne s'arrête pas recopie l'erreur au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '              type: "inactive-computer-stop-failed",\n              computer: computer.computer,\n              error: reasonWithoutStatement(error),',
+    to: '              type: "inactive-computer-stop-failed",\n              computer: computer.computer,\n              error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "l'écoute des changements d'administration recopie l'erreur au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '          note: "Changes made on another server reach this one within a minute instead of at once.",\n          error: reasonWithoutStatement(error),',
+    to: '          note: "Changes made on another server reach this one within a minute instead of at once.",\n          error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la recherche des ordinateurs inactifs recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "inactive-computer-sweep-failed",\n            error: reasonWithoutStatement(error),',
+    to: '            type: "inactive-computer-sweep-failed",\n            error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture de l'interrupteur des relances recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "proactive-capability-read-failed",\n            userId: ownerUserId,\n            error: reasonWithoutStatement(error),',
+    to: '            type: "proactive-capability-read-failed",\n            userId: ownerUserId,\n            error: error instanceof Error ? error.message : String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la lecture du nombre de relances recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: CONTROLES,
+    from: '            type: "proactive-daily-runs-read-failed",\n            error: reasonWithoutStatement(error),',
+    to: '            type: "proactive-daily-runs-read-failed",\n            error: error instanceof Error ? error.message : String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une reprise illisible recopie la requête au journal",
+    group: "journal, en entier",
+    file: PORTE,
+    from: '          type: "chaine-reprise-illisible",\n          // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n          error: reasonWithoutStatement(error),',
+    to: '          type: "chaine-reprise-illisible",\n          error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la porte des permissions recopie la requête au journal",
+    group: "journal, en entier",
+    file: PORTE,
+    from: '            type: "capability-check-failed",\n            path,\n            // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n            error: reasonWithoutStatement(error),',
+    to: '            type: "capability-check-failed",\n            path,\n            error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "la date d'une connexion recopie la requête au journal",
+    group: "journal, en entier",
+    file: CONNEXION,
+    from: '        type: "sign-in-stamp-write-failed",\n        userId,\n        // Escouade (#984) : la raison, sans la requête ni ses valeurs.\n        error: reasonWithoutStatement(error),',
+    to: '        type: "sign-in-stamp-write-failed",\n        userId,\n        error: String(error),',
+    suites: [JOURNAL],
+  },
+  {
+    name: "une connexion par un jeton Entra refusée recopie le message de la requête au journal",
+    group: "journal, en entier",
+    file: ENTRA,
+    from: "            // Escouade (#984) : le refus garde ses mots, un échec de la base perd sa requête et ses valeurs.\n            error: reasonWithoutStatement(error),",
+    to: "            error: error instanceof Error ? error.message : String(error),",
     suites: [JOURNAL],
   },
 ];

@@ -481,8 +481,9 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       dire : seul le journal du serveur l'écrit. Depuis #559, quand une autre partie du retrait
       d'une personne échoue (ses comptes reliés, ses Recorders), ce nombre n'est plus perdu : la
       réponse de Personnes › Retirer dit l'échec (500) avec `notRecorded` à côté, et la ligne
-      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran, sans requête
-      ni valeurs ; `offboard-retire-failed` pour l'annuaire). **Une réserve, pour le retrait
+      d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran,
+      `offboard-retire-failed` pour l'annuaire, l'une et l'autre sans requête ni valeurs ; celle
+      de l'annuaire la recopiait jusqu'à #984). **Une réserve, pour le retrait
       d'un connecteur seulement** : les applications sœurs qu'un courtier ferme avec lui, quand
       elles partagent une connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin,
       que #522 n'a pas changé. Un registre qui y échoue arrête encore le retrait, avant que le
@@ -3611,7 +3612,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `admin-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
   `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses valeurs :
   toutes les lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la
-  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne
+  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Depuis #984, il lit
+  aussi toutes les lignes de l'administration, de l'authentification, de l'identité et des
+  personnes, qu'elles suivent une écriture au registre ou non : le retrait par l'annuaire et l'arrêt
+  des ordinateurs de la personne retirée (`offboard-retire-failed`, `offboard-computers-failed`), la
+  lecture des réglages, la porte des permissions, la date d'une connexion recopiaient la requête
+  d'un échec de la base et ses valeurs. Un registre en panne
   n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur
   ligne au mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique
   chargée, le travail d'une remise en cours) : un refus reste un refus quand le registre est en
