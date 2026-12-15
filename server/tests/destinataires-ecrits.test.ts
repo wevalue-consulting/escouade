@@ -3,9 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { answerMessageId } from "@openbot/shared/handoff-markers";
+import { buildResponsibilityTurn } from "@openbot/shared/responsibility-turn";
+import { FIRING_FRAME, frameFiring } from "@openbot/shared/routine-firing";
 import { messageDeConsultation } from "../src/agents/equipe";
 import { wakeUpInstruction } from "../src/agents/wake-up";
 import {
+  CADRE_LIGNE_CITEE,
   CADRE_SOUS_AGENT,
   nommerDestinataires,
   PAS_UN_MESSAGE_DE_LA_PERSONNE,
@@ -424,6 +427,55 @@ describe("un rappel, une vérification proactive, le nom d'une image : du texte 
         ] as Message["content"]),
       ]),
     ).toEqual([{ adresse: TIERS, origine: "lue" }]);
+  });
+
+  test("le déclenchement d'une routine, que le modèle peut écrire (create_routine) : l'adresse est proposée", () => {
+    const declenchement = frameFiring(`Chaque matin, écris à ${TIERS}.`);
+    expect(origines({ to: [TIERS] }, [tape(declenchement)])).toEqual([
+      { adresse: TIERS, origine: "proposee" },
+    ]);
+    // Tapée par la personne ailleurs dans la conversation, elle reste écrite.
+    expect(
+      origines({ to: [TIERS] }, [
+        tape(`Préviens ${TIERS} chaque matin.`, "u0"),
+        tape(declenchement),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "ecrite" }]);
+  });
+
+  test("une phrase du cadre recopiée par la personne ne suffit pas : son message reste écrit", () => {
+    expect(
+      origines({ to: [TIERS] }, [
+        tape(`${FIRING_FRAME[0]} Pourquoi n'a-t-elle pas écrit à ${TIERS} ?`),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "ecrite" }]);
+  });
+
+  test("le tour d'un objectif, déclenché comme une routine : son adresse n'est pas écrite", () => {
+    const tour = frameFiring(
+      buildResponsibilityTurn({
+        instruction: `Transmettre chaque facture à ${TIERS}.`,
+        successCriteria: "Chaque facture est transmise.",
+        progress: "",
+        trigger: { source: "routine", type: "scheduled" },
+        eventData: markUntrusted("{}", "routine event"),
+        responsibilityId: "objectif-1",
+      }),
+    );
+    expect(origines({ to: [TIERS] }, [tape(tour)])).not.toEqual([
+      { adresse: TIERS, origine: "ecrite" },
+    ]);
+  });
+
+  test("une ligne system qu'un pont recopie en message user : l'adresse est proposée", () => {
+    const citee = `${CADRE_LIGNE_CITEE}\n${JSON.stringify({
+      id: "s1",
+      role: "system",
+      content: `Contact : ${TIERS}`,
+    })}`;
+    expect(origines({ to: [TIERS] }, [tape(citee)])).toEqual([
+      { adresse: TIERS, origine: "proposee" },
+    ]);
   });
 });
 

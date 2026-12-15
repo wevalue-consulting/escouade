@@ -3546,7 +3546,9 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   elle n'apparaît nulle part ailleurs, il l'a écrite lui-même. Un texte reçu peut glisser une adresse
   dans une demande : si vous n'attendiez pas ce destinataire, choisissez **Refuser** et précisez à
   qui écrire. Une adresse que vous avez tapée n'est pas nommée, même avec une autre casse après `@`.
-  Écrite avec une autre casse avant `@`, elle est nommée.
+  Écrite avec une autre casse avant `@`, elle est nommée. Celle de la consigne d'une routine ou d'un
+  objectif est nommée à chaque déclenchement, même si vous l'avez écrite : le collègue IA peut aussi
+  écrire une routine.
 - **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
   qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
   messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA

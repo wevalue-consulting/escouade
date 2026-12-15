@@ -2182,10 +2182,15 @@ d'un courriel demande, sa raison nomme aussi les adresses que la personne n'a pa
 - « Adresse proposée par le collègue IA, que vous n'avez pas écrite : … » : elle n'est ni dans le
   texte tapé par la personne, ni dans un contenu reçu. Une adresse que le collègue IA a écrite
   lui-même dans sa réponse compte ici, comme celle de la tâche qu'un modèle confie à un sous-agent ou
-  à un collègue consulté, et celle d'un rappel que le collègue IA s'est fixé (`schedule_follow_up`,
-  `wakeUpInstruction`) : le serveur les écrit dans un cadre qu'il reconnaît (`CADRE_SOUS_AGENT`,
-  `CADRE_CONSULTATION`, `CADRE_RAPPEL`), et ce ne sont pas les mots de la personne. Une adresse du
-  rappel qu'un contenu reçu cite aussi est dite lue. Quand la conversation qui l'a
+  à un collègue consulté, celle d'un rappel que le collègue IA s'est fixé (`schedule_follow_up`,
+  `wakeUpInstruction`), celle du déclenchement d'une routine ou d'un objectif (`frameFiring`,
+  `shared/routine-firing.ts`, que `run-turn.ts` met autour de la consigne de tout tour sans message
+  de la personne ; le modèle peut écrire une routine par `create_routine` ou `update_routine`), et
+  celle d'une ligne `system` que le pont d'un collègue IA Mastra recopie en message de la personne
+  (`quotedConversationRow`, `copilot.ts`) : le serveur les écrit dans un cadre qu'il reconnaît
+  (`CADRE_SOUS_AGENT`, `CADRE_CONSULTATION`, `CADRE_RAPPEL`, `readFiring`, `CADRE_LIGNE_CITEE`), et
+  ce ne sont pas les mots de la personne. Une adresse du rappel qu'un contenu reçu cite aussi est
+  dite lue, comme celle d'un objectif, dont le tour porte l'enveloppe de son événement. Quand la conversation qui l'a
   lancé avait lu un contenu tiers, le cadre porte l'héritage (`OUTSIDE_CONTENT_INHERITED`) et
   l'adresse est dite lue.
 
@@ -2213,7 +2218,10 @@ déjà, dans la ligne de l'envoi (`identifiers.recipients`).
 **Ce qui est nommé de trop.** Une adresse tapée dans un message qui porte aussi une enveloppe, ou
 dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu reçu », comme
 celle que la personne a écrite dans le sujet ou la consigne d'une vérification proactive, que le
-message `check-in:` recopie. Une adresse tapée avec une autre casse avant `@` est nommée.
+message `check-in:` recopie. Une routine ou un objectif que la personne a écrits elle-même nomment
+leurs adresses à chaque déclenchement, « proposées » (ou « lues » pour un objectif) : rien dans le
+message ne dit qui a écrit la consigne, et le modèle peut en écrire une ; le sens prudent est de la
+nommer. Une adresse tapée avec une autre casse avant `@` est nommée.
 
 **Ce qui n'est pas nommé.** Sans conversation connue (un appel qui arrive sans elle), rien n'est
 nommé : rien ne dit alors d'où vient l'adresse. Deux messages de la personne reprennent un texte
