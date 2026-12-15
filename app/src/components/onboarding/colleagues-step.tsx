@@ -270,7 +270,7 @@ function ColleagueList({
       </p>
     );
   const Row = onSelect ? "label" : "div";
-  return (
+  const list = (
     <ul
       aria-label={t("Vos collègues IA", "Your Bots")}
       className="flex flex-col gap-2"
@@ -314,5 +314,21 @@ function ColleagueList({
         </li>
       ))}
     </ul>
+  );
+  if (!onSelect) return list;
+  /*
+   * Escouade (#1556) : les boutons radio forment un groupe nommé, comme les cases de
+   * `KeepInSidebar` (RGAA 11.5 et 11.6 ; Modern Web Guidance, « forms » : `fieldset` et `legend`
+   * en premier enfant). Arrivé sur le premier radio, un lecteur d'écran dit quel choix il tranche.
+   * La légende n'est lue qu'au lecteur d'écran : l'introduction de l'étape, à côté, dit déjà
+   * « Choisissez à qui écrire ». Dans **Découvrir**, sans radio, la liste reste seule.
+   */
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0" data-onboarding-choice="">
+      <legend className="sr-only">
+        {t("Choisir à qui écrire", "Choose who to message")}
+      </legend>
+      {list}
+    </fieldset>
   );
 }
