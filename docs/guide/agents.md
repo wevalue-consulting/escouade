@@ -2216,15 +2216,23 @@ qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il
 lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle
 demande.
 
-Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
-de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
-et le contenu du fichier qu'il écrit (#804) : dans la conversation, même quand elle offre **Pour
-cette conversation** et **Toujours ici**, comme dans **Vous attendent**. Le cadre défile ; au
-clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Une ombre sur son bord
-du bas dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ;
-elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est
-au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser :
-**Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
+Dans Escouade, la carte d'une action de l'ordinateur du collègue IA, ou d'un dossier que vous lui
+avez partagé depuis votre ordinateur, montre en entier, même au-delà de 2 000 caractères, la
+commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape et le contenu du fichier
+qu'il écrit (#804) ; dans un dossier partagé, aussi le chemin du fichier, ou le dossier de travail de
+la commande. Elle le montre dans la conversation, même quand elle offre **Pour cette conversation**
+et **Toujours ici**, comme dans **Vous attendent**. Elle ne montre ni l'identifiant du collègue IA,
+ni le vôtre, ni celui du dossier : son titre nomme le dossier par le nom que montrent les
+Paramètres (#823). Le cadre défile ; au clavier, placez-y le focus avec Tab, puis faites-le défiler
+avec les flèches. Tab ne s'y arrête que s'il défile, et un lecteur d'écran l'annonce avec le titre de
+sa carte, par exemple « Ce qui serait envoyé : exécuter une commande dans Rapports » (#823). Une
+ombre sur son bord du bas dit que le texte continue plus bas, même quand la barre de défilement est
+cachée (macOS) ; elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un
+début est au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser : **Autoriser une fois** lance
+ce qu'il montre, à une exception près. Dans un fichier, une valeur qui ressemble à un mot de passe ou
+à une clé (`DB_PASSWORD=…`) est remplacée sur la carte par `[private value]`, mais le fichier est
+écrit avec la vraie valeur (#823). Une commande, une adresse ou une frappe qui cache un secret, elle,
+est refusée avant la carte (plus haut). Avant, la carte de la
 conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
 s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
 sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse

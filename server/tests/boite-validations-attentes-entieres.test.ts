@@ -142,7 +142,7 @@ const DEMANDES = [
 function memoryStore(): ApprovalStore {
   return {
     enabled: async () => true,
-    list: async (owner) =>
+    list: async (owner: string) =>
       DEMANDES.filter((row) => row.ownerUserId === owner).map((row) =>
         structuredClone(row),
       ),

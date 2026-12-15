@@ -13,8 +13,8 @@
  * du dossier : l'appel a exactement la forme que le serveur lui donne.
  */
 import { describe, expect, test } from "bun:test";
-import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { approvalDetails, approvalPhrase } from "@openbot/shared/tool-name";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createApprovalService } from "../src/approvals/service";
 import {
   type ApprovalAction,
