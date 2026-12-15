@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connectionRows } from "@/lib/connections/rows";
+import { connectionRows, personalConnectionRows } from "@/lib/connections/rows";
 import type { LinkedAccount } from "@/lib/identity/queries";
 import type { CatalogueItem, PluginServer } from "@/lib/plugins/queries";
 
@@ -84,6 +84,43 @@ test("a link the provider stopped accepting asks to be reconnected", () => {
     links: [link("github", "needs_reconnect")],
   });
   expect(rows[0]?.state).toBe("needs_reconnect");
+});
+
+test("#1462 : une connexion au jeton révoqué demande à être refaite, jamais « Connectée »", () => {
+  const docs = {
+    key: "lasuite-docs",
+    title: "Docs",
+    summary: "",
+    auth: "user-oauth",
+  } as CatalogueItem;
+  const fichiers = { ...docs, key: "lasuite-drive", title: "Fichiers" };
+  const both = {
+    ...none,
+    connected: new Set(["lasuite-docs", "lasuite-drive"]),
+    revoked: new Set(["lasuite-drive"]),
+  };
+  const team = connectionRows({ ...both, catalogue: [docs, fichiers] });
+  expect(team.map((row) => [row.key, row.state, row.notConnected])).toEqual([
+    ["lasuite-docs", "connected", false],
+    ["lasuite-drive", "needs_reconnect", false],
+  ]);
+  const personal = personalConnectionRows({
+    ...both,
+    catalogue: [docs, fichiers],
+    added: new Set(["lasuite-docs", "lasuite-drive"]),
+  });
+  expect(personal.map((row) => [row.key, row.state])).toEqual([
+    ["lasuite-docs", "connected"],
+    ["lasuite-drive", "needs_reconnect"],
+  ]);
+  // Sans la liste des révocations, rien ne change.
+  expect(
+    connectionRows({
+      ...none,
+      connected: both.connected,
+      catalogue: [fichiers],
+    })[0]?.state,
+  ).toBe("connected");
 });
 
 test("GitHub is listed once: the Composio GitHub app goes behind GitHub's own page", () => {
