@@ -358,10 +358,20 @@ Trois règles valent pour la carte d'un envoi reconnu :
     - **la carte d'un clic nomme le dialogue ou le menu de l'élément** (`within`, relevé par
       l'ordinateur depuis #801) : « cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer
       l'envoi » sur mail.google.com », dans l'application comme dans Slack et Teams (`browserAction`,
-      `shared/tool-name.ts`). Elle disait l'heure sans dire qu'elle programmait un envoi. Le nom y est
-      masqué comme le reste de la cible et coupé à 60 caractères comme le nom de l'élément ; un
-      élément hors de tout dialogue ou menu nommé garde la carte d'avant. Le collègue IA, lui, ne le
-      lit toujours pas. La carte d'une touche sur un élément nommé le nomme de même, avec son
+      `shared/tool-name.ts`). Elle disait l'heure sans dire qu'elle programmait un envoi. Le nom est
+      coupé à 60 caractères partout, comme le nom de l'élément ; un élément hors de tout dialogue ou
+      menu nommé garde la carte d'avant. Il n'est masqué, comme le reste de la cible
+      (`approvalPreview`), que là où la phrase se fait sur une cible déjà masquée : la carte de
+      l'application (`publicApproval`, `service.ts`) et la ligne d'Activité telle que l'application
+      l'affiche (`activity.tsx` refait la phrase sur la cible que `activity.ts` lui passe masquée).
+      Ailleurs, il se lit sur la cible telle que l'ordinateur l'a relevée, sans masque : le titre de
+      la carte Slack et Teams (`approvalCard`, `delivery/opentag-agent.ts` ; ses champs, eux,
+      passent par l'aperçu) et sa réponse « Denied. … » après un refus, le message qui annonce la
+      demande dans la conversation Slack ou Teams d'où vient le travail (`approvals/wiring.ts`), la
+      ligne d'une tâche en attente (`waitingLine`, `tasks/state.ts`), et le champ `title` de la
+      ligne d'Activité que rend l'API (`activity.ts`), que l'application n'affiche pas. Il en allait
+      déjà de même du nom de l'élément, avant #816. Le collègue IA, lui, ne lit toujours pas le nom
+      du dialogue ou du menu. La carte d'une touche sur un élément nommé le nomme de même, avec son
       dialogue ou son menu (revue de la PR 1509) : Entrée ou Espace sur l'heure la choisit comme un
       clic (#815), et la carte disait seulement « appuyer sur une touche sur mail.google.com ». Elle
       dit maintenant « appuyer sur une touche sur l'élément de menu « Dans 1 heure » dans
