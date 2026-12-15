@@ -34,12 +34,15 @@ type Step = {
   name?: string;
   run?: string;
   uses?: string;
+  if?: string;
+  "continue-on-error"?: unknown;
   env?: Record<string, string>;
   "working-directory"?: string;
 };
 type Job = {
   name?: string;
   if?: string;
+  "continue-on-error"?: unknown;
   needs?: string | string[];
   steps?: Step[];
   strategy?: { matrix?: Record<string, unknown> };
@@ -138,6 +141,31 @@ describe("ci.yml produit les checks qu'exige le ruleset de main", () => {
     }
     expect(ci.jobs.suite).toBeDefined();
     expect(ci.jobs.suite?.if).toBeUndefined();
+  });
+
+  test("aucun job des contrôles, ni les parts, ni leurs agrégats ne passent un échec sous silence", () => {
+    const controles = [ci.jobs.checks?.needs].flat() as string[];
+    for (const id of [...controles, "checks", "suite", "tests"]) {
+      // Un job qui continue sur erreur rendrait son échec invisible au job qui l'attend.
+      expect({ id, continue: ci.jobs[id]?.["continue-on-error"] }).toEqual({
+        id,
+        continue: undefined,
+      });
+    }
+    // Dans les jobs des contrôles, aucune étape n'est sautée ni n'échoue sans faire échouer le job.
+    for (const id of controles)
+      for (const etape of ci.jobs[id]?.steps ?? [])
+        expect({
+          id,
+          etape: etape.name ?? etape.run ?? etape.uses,
+          si: etape.if,
+          continue: etape["continue-on-error"],
+        }).toEqual({
+          id,
+          etape: etape.name ?? etape.run ?? etape.uses,
+          si: undefined,
+          continue: undefined,
+        });
   });
 
   test("`contrôles` réunit ses jobs, tourne toujours, et échoue sur tout résultat autre que `success` (#1371)", () => {
