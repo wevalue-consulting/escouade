@@ -59,7 +59,8 @@ spécialistes. La liste complète présente aussi Dr Éclosion, Courrier, Subven
 tous vos collègues.
 Si deux portent le même nom, la mention **(catalogue)** distingue celui qui vient du catalogue.
 
-Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Vérifiez son nom
+Sélectionnez un collègue en cliquant sur sa ligne ou avec les flèches du clavier. Un lecteur d'écran
+annonce ce choix comme le groupe **Choisir à qui écrire** (#1556). Vérifiez son nom
 sur le bouton **Écrire à…**. Ce bouton ouvre votre sujet en cours avec lui ou un nouveau sujet,
 sans envoyer de message.
 Voir [Un collègue IA, des sujets](#un-collègue-ia-des-sujets).
@@ -691,7 +692,9 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
 - il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`), même renommé en `.csv` ou en
   `.txt` : ouvrez-le et enregistrez-le en `.docx` ou en `.odt` (un classeur en `.xlsx` ou en
   `.ods`) ;
-- il est protégé par un mot de passe ;
+- il est protégé par un mot de passe (Word, Excel, PowerPoint ou OpenDocument) : la phrase le dit,
+  sans le confondre avec l'ancien format ; enregistrez-en une copie sans mot de passe. Il en va de
+  même pour un document lu depuis Fichiers, Microsoft 365 ou Google Drive ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
   plus de 20 secondes.
@@ -1054,7 +1057,10 @@ Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
 **Copier le passage** et **Voir le contexte** avec le numéro du passage, suivi de son repère
-s'il en a un.
+s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage retrouvé »,
+« Citation introuvable… ») sans quitter le champ. Avec **Suivant** ou **Précédent**, il annonce
+aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
+le nombre de passages est annoncé après une courte pause.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »
@@ -1148,7 +1154,9 @@ pour remplir le message sans l'envoyer. Si vous avez déjà saisi du texte, mett
 de côté et videz le champ pour retrouver le bouton.
 
 Relisez la demande et envoyez-la telle quelle pour obtenir un premier brouillon
-sans appel à vos applications. La demande lui fait rapporter ce que la réunion
+sans appel à vos applications. Si vous avez choisi le collègue IA en tapant
+`@Assistant général` avant de joindre le fichier, la mention peut rester devant la
+demande : le brouillon reste sans application (#1554). La demande lui fait rapporter ce que la réunion
 décide, y compris qui reçoit le texte intégral ou un extrait et qui le valide. Elle
 lui fait séparer les décisions, les propositions écartées, les actions, la diffusion
 et les points à confirmer, et écrire « à confirmer » quand la transcription ne donne
@@ -1320,6 +1328,11 @@ invitation. Après un accord, ouvrez
 l'agenda indiqué sur la carte et cherchez l'objet à la date prévue avant toute
 nouvelle demande. La même demande, autorisée une seconde fois, ne crée pas de
 deuxième entrée.
+
+Quand une action vous revient et que vous avez choisi **Je l'ai fait moi-même**, le bilan
+indique **Fait par vous** : le collègue IA ne l'a pas faite, et rien n'est à vérifier de son côté.
+Pour un courriel, le fil dit aussi **Vous avez traité le courriel vous-même** : le collègue IA
+n'a envoyé aucun courriel.
 
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
@@ -2228,25 +2241,34 @@ qui n'est pas refusé, puis lancer la commande qui le lit ; demandez-le-lui s'il
 lui-même. Une adresse ou une commande sans secret passe comme avant, sur sa carte si une règle
 demande.
 
-Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en entier, même au-delà
-de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
-et le contenu du fichier qu'il écrit (#804) : dans la conversation, même quand elle offre **Pour
-cette conversation** et **Toujours ici**, comme dans **Vous attendent**. Le cadre défile ; au
-clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Une ombre sur son bord
-du bas dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ;
-elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est
-au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser :
-**Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
-conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
-s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
-sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
-qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
-nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
-contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
-carte garde sa limite de dix lignes de 300 caractères. Une action de l'ordinateur qu'elle ne
-montrerait pas en entier, une longue frappe, une longue commande ou une adresse longue, n'y arrive
-pas en carte : un message vous dit de décider dans Escouade, où la carte la montre en entier. Une
-carte reçue avant ce changement ne l'autorise pas non plus ; **Refuser** y reste possible (#822).
+Dans Escouade, la carte d'une action de l'ordinateur du collègue IA, ou d'un dossier que vous lui
+avez partagé depuis votre ordinateur, montre en entier, même au-delà de 2 000 caractères, la
+commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape et le contenu du fichier
+qu'il écrit (#804) ; dans un dossier partagé, aussi le chemin du fichier, ou le dossier de travail
+de la commande. Elle le montre dans la conversation, même quand elle offre **Pour cette
+conversation** et **Toujours ici**, comme dans **Vous attendent**. Elle ne montre ni l'identifiant
+du collègue IA, ni le vôtre, ni celui du dossier : son titre nomme le dossier par le nom que
+montrent les Paramètres (#823). Le cadre défile ; au clavier, placez-y le focus avec Tab, puis
+faites-le défiler avec les flèches. Tab ne s'y arrête que s'il défile, et un lecteur d'écran
+l'annonce avec le titre de sa carte et le début de ce qu'il montre, par exemple « Ce qui serait
+envoyé : exécuter une commande sur workspace (« ls -la ») » (#823). Une ombre sur son bord du bas
+dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ; elle
+disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est au-dessus
+(#822). Lisez-le jusqu'au bout avant d'autoriser : **Autoriser une fois** lance ce qu'il montre, à
+une exception près. Dans un fichier, une valeur qui ressemble à un mot de passe ou à une clé
+(`DB_PASSWORD=…`) est remplacée sur la carte par `[private value]`, mais le fichier est écrit avec
+la vraie valeur (#823). Une commande, une adresse ou une frappe qui cache un secret, elle, est
+refusée avant la carte (plus haut). Avant, la carte de la conversation ne montrait que son titre
+(« Exécuter une commande sur workspace »), les autres s'arrêtaient à 2 000 caractères, et la suite
+partait sans que vous l'ayez lue. Rien n'est refusé pour sa longueur. Un lien que le collègue IA
+suit sur une page montre aussi, sous **URL**, l'adresse qu'il ouvrira, en entier, même quand c'est
+la page qui l'a écrite (#819). Le titre de la carte ne nomme que le site : lisez l'adresse avant
+d'autoriser, surtout quand la carte vous dit qu'il a lu un contenu tiers, car une adresse peut
+emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la carte garde sa limite de dix lignes
+de 300 caractères. Une action de l'ordinateur qu'elle ne montrerait pas en entier, une longue
+frappe, une longue commande ou une adresse longue, n'y arrive pas en carte : un message vous dit de
+décider dans Escouade, où la carte la montre en entier. Une carte reçue avant ce changement ne
+l'autorise pas non plus ; **Refuser** y reste possible (#822).
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
@@ -2683,6 +2705,8 @@ Un collègue IA se trouve aussi par son rôle (#1448) : son sous-titre, que mont
 « réglementaire » aussi. Les collègues IA trouvés par leur nom viennent d'abord, puis ceux trouvés par
 leur rôle. Un collègue IA que vous ne pouvez plus utiliser se trouve encore par son nom, s'il a des
 sujets avec vous, jamais par son rôle.
+Quand rien ne correspond, la barre titre « Aucun résultat pour « … » », avec le texte cherché, et
+dit qu'aucun collègue IA, aucun sujet ni aucun groupe ne le contient (#1557).
 Pour un collègue IA créé ici par **Nouveau collègue IA**, **Ce qu'il fait** est aussi sa consigne :
 la recherche la lit, comme sa page la montre à qui peut l'utiliser. Ne sont pas cherchés :
 
@@ -3522,9 +3546,21 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   présentation PowerPoint ou OpenDocument se lit de même, diapositive par diapositive, avec ses
   notes de l'orateur (#1407). Un long document ou une longue présentation se lit en plusieurs fois,
   jusqu'à 120 000 caractères, sans répéter ni sauter de texte (#1547). L'ancien format (`.doc`, `.xls`, `.ppt`) est refusé en le disant.
+- **Longues listes** (#1567) : une recherche de fichiers ou de courriels, et la liste de vos
+  derniers courriels, se lisent par pages de 25. Quand Microsoft 365 en trouve davantage, le
+  collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans conclure qu'un
+  fichier ou un courriel manque. Vous pouvez demander « Lisez la page suivante de cette
+  recherche. » Pour les fichiers, Microsoft 365 donne une estimation du nombre total ; pour les
+  courriels, il dit seulement que la liste continue. Au-delà de 40 pages (1 000 résultats),
+  précisez la recherche ou cherchez directement dans Outlook, OneDrive ou SharePoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
+
+Dans la conversation, les lectures de Microsoft 365 se lisent en français, avec **Microsoft 365** à
+côté : **Consulter les derniers courriels**, **Rechercher des courriels**, **Lire un courriel**,
+**Lecture de votre agenda**, **Chercher des créneaux libres**, **Rechercher des fichiers** et **Lire
+un fichier** (#1566).
 
 ## Notion
 
@@ -3642,7 +3678,9 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
-  vers une boîte d'envoi, et ne déplace pas vos brouillons.
+  vers une boîte d'envoi, et ne déplace pas vos brouillons. Dans la conversation, l'étape
+  **Déplacer un courriel** dit le dossier de départ et celui d'arrivée, ou qu'aucun courriel ne
+  porte l'identifiant demandé et que rien n'a été déplacé.
 - **Dossiers au nom piégé** : un dossier dont le nom porte un caractère invisible, une tabulation
   ou une fin de ligne (souvent un dossier partagé, ou créé par la règle d'un autre), ou dont le nom
   passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
@@ -3660,6 +3698,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle nomme le dossier et le nombre de
+  destinataires, et rappelle que rien n'est envoyé (#1542).
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
   l'envoi immédiatement. Vérifiez **Expéditeur** et les personnes en copie avant de décider.

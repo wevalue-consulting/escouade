@@ -2126,7 +2126,7 @@ async function buildAgent(
         return withTools([], input, signal, undefined, runModel, timeZone);
       // Ni sélection ni délégation. Une panne de la vérification interrompt le tour.
       if (checkDraft) {
-        const id = minutesAttachment(input);
+        const id = minutesAttachment(input, agent.name);
         const draft = id
           ? await checkDraft(input.threadId, agent.id, id)
           : null;

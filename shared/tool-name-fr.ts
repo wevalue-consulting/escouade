@@ -274,6 +274,17 @@ export const READ_STEPS_FR: ReadonlyMap<string, string> = new Map([
   ["mcp__lasuite-drive__list_folder", "Voir le contenu d'un dossier"],
   ["mcp__lasuite-drive__read_file", "Lire un fichier"],
   ["mcp__microsoft-365__list_events", "Lecture de votre agenda"],
+  /*
+   * #1566 : les autres lectures de Microsoft 365, avec les mots de la Messagerie, de l'Agenda et de
+   * Fichiers. `server/tests/microsoft-365-fil-francais.test.ts` vérifie que chaque lecture servie
+   * (`listTools` de `server/src/plugins/microsoft-graph.ts`) est ici.
+   */
+  ["mcp__microsoft-365__list_recent_mail", "Consulter les derniers courriels"],
+  ["mcp__microsoft-365__search_mail", "Rechercher des courriels"],
+  ["mcp__microsoft-365__read_mail", "Lire un courriel"],
+  ["mcp__microsoft-365__find_free_slots", "Chercher des créneaux libres"],
+  ["mcp__microsoft-365__search_files", "Rechercher des fichiers"],
+  ["mcp__microsoft-365__read_file", "Lire un fichier"],
   ["mcp__messagerie__list_folders", "Voir les dossiers"],
   ["mcp__messagerie__search_mail", "Rechercher des courriels"],
   ["mcp__messagerie__read_mail", "Lire un courriel"],

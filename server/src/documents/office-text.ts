@@ -64,6 +64,7 @@ import {
 } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import PQueue from "p-queue";
+import { compoundFileRefusal } from "./fichier-composite";
 import { cleanText, logUnconfinedReader, residentBytes } from "./pdf-text";
 import {
   checkedRestriction,
@@ -619,11 +620,12 @@ export function createOfficeExtractor(
       if (start === null) return { ok: false, reason: "failed" };
     }
     // Avant tout processus, et dans cet ordre : la taille, puis la signature. L'ancien format
-    // binaire (et l'enveloppe d'un document Office chiffré) se reconnaît à ses premiers octets : il
-    // est refusé ici, avec sa raison, sans rien lancer.
+    // binaire et l'enveloppe d'un document Office chiffré se reconnaissent à leurs premiers octets :
+    // ils sont refusés ici, chacun avec sa raison (#1546), sans rien lancer.
     if (bytes.byteLength > limits.maxBytes)
       return { ok: false, reason: "too-large" };
-    if (hasCompoundFileSignature(bytes)) return { ok: false, reason: "legacy" };
+    if (hasCompoundFileSignature(bytes))
+      return { ok: false, reason: compoundFileRefusal(bytes) };
     if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
 
     const reader = options.reader;

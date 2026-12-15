@@ -7,6 +7,8 @@
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
@@ -426,6 +428,12 @@ describe("joindre un document Word ou OpenDocument", () => {
   });
 });
 
+/** Un vrai fichier de `tests/fixtures/office` (voir son `PROVENANCE.md`). */
+const officeFixture = (name: string): Uint8Array =>
+  new Uint8Array(
+    readFileSync(join(import.meta.dir, "fixtures", "office", name)),
+  );
+
 describe("les documents refusés à l'envoi, chacun avec sa phrase, et rien d'écrit en base", () => {
   const cfb = () => {
     const bytes = new Uint8Array(1024);
@@ -456,12 +464,29 @@ describe("les documents refusés à l'envoi, chacun avec sa phrase, et rien d'é
       says: "ancien format de Word ou d'Excel",
     },
     {
-      // Un document Office protégé par un mot de passe a l'enveloppe binaire de l'ancien format.
-      name: "chiffre.docx",
+      // Un fichier composite sans paquet chiffré, même nommé `.docx`, reste l'ancien format.
+      name: "composite.docx",
       bytes: cfb,
       status: 415,
       code: "attachment.office_legacy",
-      says: "protégé par un mot de passe",
+      says: "ancien format de Word ou d'Excel",
+    },
+    {
+      // Escouade (#1546) : un vrai document Word chiffré, dont le répertoire porte le paquet
+      // chiffré, est dit protégé par un mot de passe, pas d'un ancien format.
+      name: "chiffre.docx",
+      bytes: () => officeFixture("note-service-word-chiffree.docx"),
+      status: 422,
+      code: "attachment.office_encrypted",
+      says: "ce document est protégé par un mot de passe",
+    },
+    {
+      // Un ancien `.doc` réel (textutil) : la règle du paquet chiffré ne l'emporte pas.
+      name: "ancien-reel.doc",
+      bytes: () => officeFixture("ancien-textutil.doc"),
+      status: 415,
+      code: "attachment.office_legacy",
+      says: "ancien format de Word ou d'Excel",
     },
     {
       name: "faux.docx",

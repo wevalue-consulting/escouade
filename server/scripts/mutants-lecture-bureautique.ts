@@ -13,7 +13,9 @@
  *  - macro : seules les parties XML d'un document sont décompressées, jamais `vbaProject.bin` ;
  *  - contenu non fiable : le texte d'un document joint arrive dans l'enveloppe ; le texte masqué
  *    n'est pas lu, qu'il le soit directement ou par un style, et aux bornes de la résolution des
- *    styles le passage est tenu pour masqué ; un document chiffré est refusé ;
+ *    styles le passage est tenu pour masqué ; un document chiffré est refusé, et un document Office
+ *    chiffré l'est comme protégé, pas comme un ancien format, sans qu'un répertoire qui boucle
+ *    fasse tourner la lecture (#1546) ;
  *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
  *    connecteur ;
  *  - le tableur : une feuille masquée lue et dite masquée, une feuille de macros ou un graphique
@@ -84,6 +86,7 @@ const OFFICE_MARKDOWN = "server/src/documents/office-markdown.ts";
 const OFFICE_XML = "server/src/documents/office-xml.ts";
 const OFFICE_RESULT = "server/src/documents/office-result.ts";
 const ZIP = "server/src/documents/zip-archive.ts";
+const COMPOSITE = "server/src/documents/fichier-composite.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
 const ROUTE = "server/src/channels/attachments.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
@@ -100,6 +103,7 @@ const ORIGINAUX = "server/src/documents/originaux-lot.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
+const COMPOSITE_SUITE = "server/tests/fichier-composite.test.ts";
 const ATTACHMENTS_SUITE = "server/tests/office-attachments.test.ts";
 const ROUTES_SUITE = "server/tests/office-attachments-routes.test.ts";
 const TURN_SUITE = "server/tests/office-turn-reader.test.ts";
@@ -303,6 +307,62 @@ const MUTANTS: Mutant[] = [
     from: '      if (name === "manifest:encryption-data") encrypted = true;\n',
     to: "",
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un document Office chiffré est refusé comme un ancien format, avant l'enfant (#1546)",
+    group: "non-fiable",
+    file: OFFICE_TEXT,
+    from: "      return { ok: false, reason: compoundFileRefusal(bytes) };",
+    to: '      return { ok: false, reason: "legacy" };',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un document Office chiffré est refusé comme un ancien format, dans l'enfant (#1546)",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "    return { ok: false, reason: compoundFileRefusal(bytes) };",
+    to: '    return { ok: false, reason: "legacy" };',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un document Office chiffré joint est refusé comme un ancien format (#1546)",
+    group: "non-fiable",
+    file: ROUTE,
+    from: "        ? compoundFileRefusal(bytes)",
+    to: '        ? "legacy"',
+    suites: [ROUTES_SUITE],
+  },
+  {
+    name: "un stockage nommé comme le paquet chiffré compte pour un flux (#1546)",
+    group: "non-fiable",
+    file: COMPOSITE,
+    from: "      if (view.getUint8(entry + 0x42) !== STREAM) continue;\n",
+    to: "",
+    suites: [COMPOSITE_SUITE],
+  },
+  {
+    name: "un seul des deux flux d'un document chiffré suffit à le dire chiffré (#1546)",
+    group: "non-fiable",
+    file: COMPOSITE,
+    from: "    if (found === 3) return true;",
+    to: "    if (found !== 0) return true;",
+    suites: [COMPOSITE_SUITE],
+  },
+  {
+    name: "un répertoire qui boucle se relit sans fin (#1546)",
+    group: "taille",
+    file: COMPOSITE,
+    from: "    if (!inFile(sector) || seen[sector]) return false;",
+    to: "    if (!inFile(sector)) return false;",
+    suites: [COMPOSITE_SUITE],
+  },
+  {
+    name: "une chaîne DIFAT qui boucle se relit sans fin (#1546)",
+    group: "taille",
+    file: COMPOSITE,
+    from: "    if (!inFile(difat) || seen[difat]) return false;",
+    to: "    if (!inFile(difat)) return false;",
+    suites: [COMPOSITE_SUITE],
   },
   {
     name: "l'envoi d'un document ne le lit pas dans la voie de la personne",

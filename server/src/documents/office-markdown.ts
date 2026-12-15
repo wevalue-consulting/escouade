@@ -42,6 +42,7 @@
  * sa présence compte. Un document OpenDocument ou un classeur n'a pas cet état.
  */
 
+import { compoundFileRefusal } from "./fichier-composite";
 import { type Attributes, parseXml, type XmlHandler } from "./office-xml";
 import {
   RESTRICTION_KINDS,
@@ -69,11 +70,14 @@ export type OfficeChildRefusal =
   /** Ni un document, ni un classeur, ni une présentation de Word, d'Excel, de PowerPoint ou OpenDocument. */
   | "not-office"
   /**
-   * Un fichier composite d'OLE : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), ou un
-   * document Office protégé par un mot de passe, qui prend la même enveloppe.
+   * Un fichier composite d'OLE qui n'est pas un document Office chiffré : l'ancien format binaire
+   * de Word, d'Excel ou de PowerPoint (`.doc`, `.xls`, `.ppt`).
    */
   | "legacy"
-  /** Un document OpenDocument protégé par un mot de passe, ou une entrée chiffrée. */
+  /**
+   * Un document protégé par un mot de passe : OpenDocument, Word, Excel ou PowerPoint (un fichier
+   * composite qui porte un paquet chiffré, #1546), ou une entrée chiffrée.
+   */
   | "encrypted"
   | "malformed"
   /** Trop gros une fois décompressé (bombe ZIP), ou trop d'entrées dans l'archive. */
@@ -4950,7 +4954,8 @@ export function readOfficeDocument(
   start: SheetStart | null = null,
   search = false,
 ): OfficeReading {
-  if (hasCompoundFileSignature(bytes)) return { ok: false, reason: "legacy" };
+  if (hasCompoundFileSignature(bytes))
+    return { ok: false, reason: compoundFileRefusal(bytes) };
   if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
   try {
     const zip = openZip(bytes, limits);

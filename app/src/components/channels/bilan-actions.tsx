@@ -42,6 +42,11 @@ function etat(
   step: Step,
 ): { label: string; detail?: string } | undefined {
   const { action, decision, status, consumedAt, result } = request;
+  // #1571. L'action laissée à la personne, qu'elle dit avoir faite : ni
+  // « Envoi incertain » ni « À vérifier », le mot du bouton une fois choisi.
+  // Le brouillon garde les siens (`draftReceipt`).
+  if (decision === "handled" && !isMailDraft(action.toolRef))
+    return { label: t("Fait par vous", "Done by you") };
   if (isAgendaEvent(action.toolRef)) {
     const label = agendaDecision(request);
     return label ? { label } : undefined;

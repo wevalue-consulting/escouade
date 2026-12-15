@@ -37,6 +37,7 @@ import { GristReview } from "@/components/approvals/grist-review";
 import {
   AccesDocsDestinataires,
   ApprovalDetails,
+  approvalDetailLines,
   DecisionPaused,
   docsAccessWarning,
   GristSuspended,
@@ -384,6 +385,25 @@ function MailReview({ request }: { request: ApprovalRequest }) {
         )}
       </p>
     );
+  // #1571. « Je l'ai fait moi-même » : aucun reçu d'envoi n'existe, et il
+  // n'y a rien d'incertain. Le collègue IA n'a rien envoyé.
+  if (request.decision === "handled")
+    return (
+      <div className="my-1.5 space-y-1 text-sm">
+        <p className="font-medium">
+          {t(
+            "Vous avez traité le courriel vous-même",
+            "You handled the email yourself",
+          )}
+        </p>
+        <p>
+          {t(
+            "Le collègue IA n'a envoyé aucun courriel.",
+            "The AI colleague sent no email.",
+          )}
+        </p>
+      </div>
+    );
   if (
     request.decision === "allow_once" &&
     !request.result &&
@@ -624,6 +644,7 @@ function EventReview({ request }: { request: ApprovalRequest }) {
         </summary>
         <ApprovalDetails
           args={request.action.args}
+          subject={approvalPhrase(request.action)}
           toolRef={request.action.toolRef}
           className="mt-1"
         />
@@ -1186,7 +1207,14 @@ export function InlineApproval({
               placesNotionPage(request.action.toolRef) ||
               ownApprovalTool(request.action.toolRef)
                 ? {
-                    children: (
+                    // Escouade (#823) : rien à montrer (un clic), pas de cadre ni de bloc vide.
+                    children: approvalDetailLines({
+                      args: request.action.args,
+                      toolRef: request.action.toolRef,
+                      destination: request.action.notionDestination,
+                      target: request.action.target,
+                      mailSender: request.action.mailSender,
+                    }).length ? (
                       <ApprovalDetails
                         mailSender={request.action.mailSender}
                         suiteDestinationUrl={request.action.suiteDestinationUrl}
@@ -1194,10 +1222,11 @@ export function InlineApproval({
                         linksToDocs={request.action.linksToDocs}
                         destination={request.action.notionDestination}
                         args={request.action.args}
+                        subject={title}
                         target={request.action.target}
                         toolRef={request.action.toolRef}
                       />
-                    ),
+                    ) : undefined,
                   }
                 : {})}
               options={options}

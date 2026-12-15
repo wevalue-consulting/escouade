@@ -51,6 +51,7 @@ import {
   channelThreads,
   localThreadRuns,
 } from "../db/schema";
+import { compoundFileRefusal } from "../documents/fichier-composite";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
@@ -1077,18 +1078,25 @@ export function createChannelAttachmentRoutes(
         return context.json(pdfRefusalError("not-pdf", name), 415);
       }
       // Escouade (#571) : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), reconnu à son
-      // type, à son nom ou à ses octets (un document Office chiffré a les mêmes), et un fichier qui se
-      // dit Word ou OpenDocument sans être une archive ZIP : refusés avec une phrase qui dit pourquoi.
+      // type, à son nom ou à ses octets, et un fichier qui se dit Word ou OpenDocument sans être une
+      // archive ZIP : refusés avec une phrase qui dit pourquoi.
       // Escouade (#742) : un `.csv` typé classeur Excel ancien qui n'est pas du texte ne se dit pas
       // `.xls` pour autant. Seuls ses octets le font refuser comme l'ancien format.
-      const legacy =
-        hasCompoundFileSignature(bytes) ||
-        (!textFileUnderExcelType(file.type, name) &&
-          claimsToBeLegacyOffice(file.type, name));
-      if (legacy || claimsToBeOffice(file.type, name)) {
+      // Escouade (#1546) : un document Office chiffré a la signature de l'ancien format ; son
+      // répertoire le dit protégé par un mot de passe, et il est refusé comme tel, quel que soit
+      // son nom.
+      const refused = hasCompoundFileSignature(bytes)
+        ? compoundFileRefusal(bytes)
+        : !textFileUnderExcelType(file.type, name) &&
+            claimsToBeLegacyOffice(file.type, name)
+          ? "legacy"
+          : claimsToBeOffice(file.type, name)
+            ? "not-office"
+            : null;
+      if (refused !== null) {
         return context.json(
-          officeRefusalError(legacy ? "legacy" : "not-office", name),
-          OFFICE_REFUSAL_STATUS[legacy ? "legacy" : "not-office"],
+          officeRefusalError(refused, name),
+          OFFICE_REFUSAL_STATUS[refused],
         );
       }
       return context.json(

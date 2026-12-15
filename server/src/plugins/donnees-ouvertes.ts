@@ -469,6 +469,29 @@ function echecDeLecture(
   };
 }
 
+/**
+ * Escouade (#1560) : la phrase d'une réponse de data.gouv.fr qui n'a pas la forme attendue (un champ
+ * manque, ou n'a pas son type). L'API tabulaire est en bêta et change (spec 29, « Risques et
+ * mesures ») : lue comme une liste vide, une telle réponse deviendrait « aucun jeu trouvé » ou un
+ * chiffre « ? » cité avec sa source. `quoi` est écrit ici, jamais repris de la réponse.
+ */
+function phraseDeForme(quoi: string): string {
+  return `La réponse de data.gouv.fr n'a pas la forme attendue (${quoi}) : rien n'en est tiré. Ce n'est pas une absence de résultat : ne pas en conclure qu'aucune donnée n'existe et ne citer aucun chiffre ; le dire tel quel.`;
+}
+
+/** Un échec de forme : sans ligne « Source : » ni partie structurée, donc sans « Lu à la source ». */
+function formeInattendue(
+  quoi: string,
+  identifiers?: McpCallResult["identifiers"],
+): McpCallResult {
+  return echec(phraseDeForme(quoi), identifiers);
+}
+
+/** Une liste attendue dans une réponse : `null` quand le champ n'en est pas une (#1560). */
+function listeAttendue(valeur: unknown): unknown[] | null {
+  return Array.isArray(valeur) ? valeur : null;
+}
+
 /** Une ligne lisible : sans caractères de contrôle ni invisibles, espaces resserrés, bornée. */
 export function ligne(valeur: unknown, max: number): string | undefined {
   if (typeof valeur !== "string") return undefined;
@@ -794,6 +817,8 @@ async function fichier(
       : lu;
   const corps = objet(lu.corps);
   const ressource = objet(corps.resource);
+  if (typeof ressource.id !== "string")
+    return { ok: false, raison: phraseDeForme("pas de fiche « resource »") };
   const idDuJeu = idSur(corps.dataset_id, ID_JEU);
   if (!idDuJeu)
     return { ok: false, raison: "Le jeu de ce fichier ne se lit pas." };
@@ -929,10 +954,13 @@ async function chercherJeux(
   if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
   const total = corps.total;
+  const trouves = listeAttendue(corps.data);
+  if (trouves === null)
+    return formeInattendue("pas de liste « data » des jeux");
   const jeux: string[] = [];
   const sources: SourceLue[] = [];
   const lignes: string[] = [];
-  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+  for (const brut of trouves.slice(0, PAR_PAGE)) {
     const fiche = ficheDuJeu(brut, hotes);
     if (!fiche) continue;
     jeux.push(fiche.id);
@@ -942,6 +970,8 @@ async function chercherJeux(
       `${jeux.length}. « ${fiche.titre} » — ${fiche.producteur} ; ${fiche.licence} ; ${fiche.miseAJour ? `mis à jour le ${fiche.miseAJour}` : "date non précisée"} ; ${typeof nbFichiers === "number" ? `${nbFichiers} fichier${nbFichiers > 1 ? "s" : ""}` : "fichiers non comptés"} ; identifiant ${fiche.id} ; ${fiche.lien}`,
     );
   }
+  if (lignes.length === 0 && trouves.length > 0)
+    return formeInattendue("aucun jeu de la liste n'a d'identifiant lisible");
   const quels =
     producteurs === "all"
       ? "dans tout le catalogue"
@@ -1018,7 +1048,11 @@ async function lireJeu(
     lignes.push("", "Description (écrite par le producteur) :", description);
 
   const totalFichiers = ressources.total;
-  const fichiers = liste(ressources.data);
+  const fichiers = listeAttendue(ressources.data);
+  if (fichiers === null)
+    return formeInattendue("pas de liste « data » des fichiers du jeu", {
+      dataset: jeu.id,
+    });
   lignes.push(
     "",
     fichiers.length === 0
@@ -1083,9 +1117,12 @@ async function chercherProducteurs(
   const lu = await lireJson(adresse, { arret });
   if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
+  const trouves = listeAttendue(corps.data);
+  if (trouves === null)
+    return formeInattendue("pas de liste « data » des producteurs");
   const ids: string[] = [];
   const lignes: string[] = [];
-  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+  for (const brut of trouves.slice(0, PAR_PAGE)) {
     const o = objet(brut);
     const id = idSur(o.id, ID_JEU);
     if (!id) continue;
@@ -1100,6 +1137,10 @@ async function chercherProducteurs(
       `${ids.length}. ${ligne(o.name, 200) ?? "sans nom"}${sigle ? ` (${sigle})` : ""}${badges.length ? ` — ${badges.join(", ")}` : ""} ; identifiant ${id} ; ${lien}`,
     );
   }
+  if (lignes.length === 0 && trouves.length > 0)
+    return formeInattendue(
+      "aucun producteur de la liste n'a d'identifiant lisible",
+    );
   const tete =
     lignes.length === 0
       ? "Aucun producteur trouvé. Essayer un autre nom, ou son sigle."
@@ -1154,10 +1195,12 @@ async function chercherApi(
   const lu = await lireJson(adresse, { arret });
   if (!lu.ok) return echecDeLecture(lu);
   const corps = objet(lu.corps);
+  const trouves = listeAttendue(corps.data);
+  if (trouves === null) return formeInattendue("pas de liste « data » des API");
   const ids: string[] = [];
   const sources: SourceLue[] = [];
   const lignes: string[] = [];
-  for (const brut of liste(corps.data).slice(0, PAR_PAGE)) {
+  for (const brut of trouves.slice(0, PAR_PAGE)) {
     const a = objet(brut);
     const id = idSur(a.id, ID_JEU);
     if (!id) continue;
@@ -1200,6 +1243,8 @@ async function chercherApi(
     }
     lignes.push(ligneApi);
   }
+  if (lignes.length === 0 && trouves.length > 0)
+    return formeInattendue("aucune API de la liste n'a d'identifiant lisible");
   const tete =
     lignes.length === 0
       ? "Aucune API trouvée. Essayer d'autres mots."
@@ -1409,7 +1454,13 @@ async function lireTableau(
   const lu = await lireJson(adresse, { arret });
   if (!lu.ok) return refusTabulaire(lu, f);
   const corps = objet(lu.corps);
-  const lignes = liste(corps.data).slice(0, LIGNES_PAR_PAGE).map(objet);
+  const lues = listeAttendue(corps.data);
+  if (lues === null)
+    return formeInattendue("pas de liste « data » des lignes", {
+      dataset: f.jeu.id,
+      resource: rid,
+    });
+  const lignes = lues.slice(0, LIGNES_PAR_PAGE).map(objet);
   const total = objet(corps.meta).total;
   const colonnes = choisies?.length
     ? choisies
@@ -1468,6 +1519,11 @@ async function decrireTableau(
     (c): c is string => typeof c === "string",
   );
   const noms = entete.length ? entete : Object.keys(colonnesTypees);
+  if (noms.length === 0)
+    return formeInattendue("ni « header » ni « columns » dans le profil", {
+      dataset: f.jeu.id,
+      resource: rid,
+    });
   const lignes = [
     `${nombre(profil.total_lines)} ligne${profil.total_lines === 1 ? "" : "s"} ; ${noms.length} colonne${noms.length > 1 ? "s" : ""}, dans l'ordre :`,
   ];
@@ -1607,6 +1663,11 @@ async function compterTableau(
     const lu = await lireJson(adresse, { arret });
     if (!lu.ok) return refusTabulaire(lu, f);
     const total = objet(objet(lu.corps).meta).total;
+    if (typeof total !== "number" || !Number.isFinite(total))
+      return formeInattendue("pas de nombre « meta.total »", {
+        dataset: f.jeu.id,
+        resource: rid,
+      });
     return rendu(
       [`${quoi[0]?.toUpperCase()}${quoi.slice(1)} : ${nombre(total)}.`],
       source,
@@ -1647,7 +1708,23 @@ async function compterTableau(
       break;
     }
     const corps = objet(lu.corps);
-    for (const brut of liste(corps.data)) {
+    // #1560 : sans liste, ou sans le champ calculé sur aucune ligne, la réponse a changé de forme.
+    // Un champ présent mais nul (une somme sur des cellules vides) reste « aucune valeur ».
+    const calculees = listeAttendue(corps.data);
+    if (
+      calculees === null ||
+      (calculees.length > 0 &&
+        !calculees.some((brut) => Object.hasOwn(objet(brut), nomCalcule)))
+    ) {
+      if (numero === 1)
+        return formeInattendue(`pas de champ « ${nomCalcule} » calculé`, {
+          dataset: f.jeu.id,
+          resource: rid,
+        });
+      complet = false;
+      break;
+    }
+    for (const brut of calculees) {
       const l = objet(brut);
       const cle = groupe ? cleDuGroupe(l[groupe]) : "";
       const v = enNombre(l[nomCalcule]);
@@ -1686,7 +1763,16 @@ async function compterTableau(
       }
       const corps = objet(lu.corps);
       totalDesLignes ??= objet(corps.meta).total;
-      const lignes = liste(corps.data);
+      const lignes = listeAttendue(corps.data);
+      if (lignes === null) {
+        if (numero === 1)
+          return formeInattendue("pas de liste « data » des lignes", {
+            dataset: f.jeu.id,
+            resource: rid,
+          });
+        complet = false;
+        break;
+      }
       for (const brut of lignes) {
         const l = objet(brut);
         lignesLues++;

@@ -349,16 +349,44 @@ export async function listTools(
   return tools;
 }
 
+/** Ce qui entoure le nom d'une collection dans la description de son outil, écrit et relu ici seulement. */
+const NAME_OPENING = 'Search the documents of the Albert collection "';
+const nameClosing = (id: number) => `" (collection ${id})`;
+const unnamed = (id: number) => `collection ${id}`;
+
+/**
+ * Escouade (#687) : le nom d'une collection, relu dans la description de son outil telle que
+ * `collectionTool` l'a écrite et que `mcp_tools` la garde. L'écran des droits d'un collègue IA
+ * nomme ainsi chaque collection sans relire Albert ni changer de table.
+ *
+ * Le numéro vient du nom de l'outil, jamais de la description. Le nom s'arrête à la première
+ * fermeture qui cite ce numéro : un nom qui contient lui-même « " (collection <n>) » est coupé,
+ * jamais rallongé de la description de la collection. Null quand la description n'a pas cette
+ * forme, ou quand la collection n'avait pas de nom (le listage écrit alors « collection <n> ») :
+ * l'écran retombe sur le numéro.
+ */
+export function collectionNameOf(
+  toolName: string,
+  description: string,
+): string | null {
+  const id = collectionIdOf(toolName);
+  if (id === null || !description.startsWith(NAME_OPENING)) return null;
+  const end = description.indexOf(nameClosing(id), NAME_OPENING.length);
+  if (end < 0) return null;
+  const name = description.slice(NAME_OPENING.length, end);
+  return name && name !== unnamed(id) ? name : null;
+}
+
 function collectionTool(
   id: number,
   rawName: unknown,
   rawDescription: unknown,
 ): ListedTool {
-  const name = oneLine(rawName, MAX_NAME_CHARS) ?? `collection ${id}`;
+  const name = oneLine(rawName, MAX_NAME_CHARS) ?? unnamed(id);
   const description = oneLine(rawDescription, MAX_DESCRIPTION_CHARS);
   return {
     name: toolNameFor(id),
-    description: `Search the documents of the Albert collection "${name}" (collection ${id})${description ? `, described as: ${description}` : ""}. Returns the passages that best answer a question, each with the name of the document it comes from: cite that document name in your answer. Reads only.`,
+    description: `${NAME_OPENING}${name}${nameClosing(id)}${description ? `, described as: ${description}` : ""}. Returns the passages that best answer a question, each with the name of the document it comes from: cite that document name in your answer. Reads only.`,
     inputSchema: {
       type: "object",
       properties: {

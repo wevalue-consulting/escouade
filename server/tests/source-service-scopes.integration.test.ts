@@ -25,6 +25,8 @@ import {
 import { createMemoryIngestion } from "../src/memory/ingestion";
 import { createMemoryRoutes } from "../src/memory/routes";
 import { createMemoryStore } from "../src/memory/store";
+import { collectionIdOf } from "../src/plugins/albert-collections";
+import { SourceServiceScopeError } from "../src/plugins/plugin-store/source-scopes";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -72,13 +74,22 @@ const retires = paire(10);
 const declares = paire(12);
 const ecartes = paire(14);
 const annexes = [retires, declares, ecartes];
+// Deux collections nommées comme le listage d'Albert les décrit (#687).
+const nommees = [
+  { outil: `search_collection_${debut + 16}`, titre: "Registres gris" },
+  { outil: `search_collection_${debut + 17}`, titre: "Registres mauves" },
+].map((fiche) => ({
+  ...fiche,
+  description: `Search the documents of the Albert collection "${fiche.titre}" (collection ${collectionIdOf(fiche.outil)}), described as: Classement fictif. Returns the passages that best answer a question, each with the name of the document it comes from: cite that document name in your answer. Reads only.`,
+}));
 const competence = `competence-catalogue-${randomUUID()}`;
 const outilsDuTest = [
   ...collections,
   ...fiches.map((fiche) => fiche.outil),
   ...annexes.flatMap(({ rh, finances }) => [rh, finances]),
+  ...nommees.map((fiche) => fiche.outil),
 ];
-const store = createPluginStore({
+const reglages: Parameters<typeof createPluginStore>[0] = {
   database,
   declaredSourceServices: services,
   sourceGroupOfThread: async (thread, actor) =>
@@ -98,7 +109,8 @@ const store = createPluginStore({
   brokerProvider: "composio",
   encryptionKey: "x".repeat(44),
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
-});
+};
+const store = createPluginStore(reglages);
 function application(role: "admin" | "user") {
   const requireUser = createRequireUser(
     {
@@ -161,6 +173,15 @@ beforeAll(async () => {
   await database
     .insert(mcpTools)
     .values(collections.map((name) => ({ serverId: "albert", name })));
+  await database.insert(mcpTools).values(
+    nommees.map(({ outil, description }) => ({
+      serverId: "albert",
+      name: outil,
+      vendorName: outil,
+      description,
+      effect: "read" as const,
+    })),
+  );
   await database.insert(agents).values({
     id: collegue,
     name: "Collègue de test",
@@ -265,7 +286,7 @@ afterAll(async () => {
 test("l'administrateur classe une application dans un service déclaré, commune ou sans périmètre", async () => {
   const etat = (scope: unknown) => ({
     services,
-    sources: [{ toolName: null, scope }],
+    sources: [{ toolName: null, title: null, scope }],
   });
   const finances = { kind: "service", name: "Finances" } as const;
   const commun = { kind: "common" } as const;
@@ -307,8 +328,16 @@ test("une collection garde son périmètre après redécouverte, indépendamment
   const reponse = await requete("albert", "admin", { toolName: une, scope });
   expect(reponse.status).toBe(200);
   const classement = await reponse.json();
-  expect(classement.sources).toContainEqual({ toolName: une, scope });
-  expect(classement.sources).toContainEqual({ toolName: deux, scope: null });
+  expect(classement.sources).toContainEqual({
+    toolName: une,
+    title: null,
+    scope,
+  });
+  expect(classement.sources).toContainEqual({
+    toolName: deux,
+    title: null,
+    scope: null,
+  });
   expect(
     (
       await requete("albert", "admin", {
@@ -327,8 +356,78 @@ test("une collection garde son périmètre après redécouverte, indépendamment
   await database.insert(mcpTools).values({ serverId: "albert", name: une });
   const apres = await (await requete("albert", "admin")).json();
   expect(await store.getSourceServiceScope("albert", une)).toEqual(scope);
-  expect(apres.sources).toContainEqual({ toolName: une, scope });
-  expect(apres.sources).toContainEqual({ toolName: deux, scope: null });
+  expect(apres.sources).toContainEqual({ toolName: une, title: null, scope });
+  expect(apres.sources).toContainEqual({
+    toolName: deux,
+    title: null,
+    scope: null,
+  });
+});
+
+test("l'écran des droits nomme chaque collection et garde le service retiré, dont la lecture reste refusée (#687)", async () => {
+  const [gris, mauve] = nommees;
+  if (!gris || !mauve)
+    throw new Error("Deux collections nommées sont requises.");
+  const finances = { kind: "service", name: "Finances" } as const;
+  const classee = await requete("albert", "admin", {
+    toolName: gris.outil,
+    scope: finances,
+  });
+  expect(classee.status).toBe(200);
+  const sources = (await classee.json()).sources;
+  expect(sources).toContainEqual({
+    toolName: gris.outil,
+    title: "Registres gris",
+    scope: finances,
+  });
+  expect(sources).toContainEqual({
+    toolName: mauve.outil,
+    title: "Registres mauves",
+    scope: null,
+  });
+
+  // Finances quitte OPENBOT_SERVICES. L'annuaire compte encore la personne dans ce service.
+  const apres = createPluginStore({
+    ...reglages,
+    declaredSourceServices: ["Ressources humaines"],
+  });
+  const lecture = {
+    serverId: "albert",
+    toolName: gris.outil,
+    actorId: "double",
+  };
+  expect((await store.decideSourceService(lecture)).allowed).toBe(true);
+  const liste = await apres.listSourceServiceScopes("albert");
+  expect(liste.services).toEqual(["Ressources humaines"]);
+  expect(liste.sources).toContainEqual({
+    toolName: gris.outil,
+    title: "Registres gris",
+    scope: finances,
+  });
+  expect(liste.sources).toContainEqual({
+    toolName: mauve.outil,
+    title: "Registres mauves",
+    scope: null,
+  });
+  expect((await apres.decideSourceService(lecture)).allowed).toBe(false);
+  expect(
+    (await apres.decideSourceService({ ...lecture, toolName: mauve.outil }))
+      .allowed,
+  ).toBe(false);
+  // L'ancien classement ne se réenregistre pas : un service actuel ou une source commune.
+  await expect(
+    apres.setSourceServiceScope("albert", gris.outil, finances),
+  ).rejects.toThrow(SourceServiceScopeError);
+  expect((await apres.decideSourceService(lecture)).allowed).toBe(false);
+  await apres.setSourceServiceScope("albert", gris.outil, { kind: "common" });
+  expect((await apres.decideSourceService(lecture)).allowed).toBe(true);
+  expect(
+    (await apres.listSourceServiceScopes("albert")).sources,
+  ).toContainEqual({
+    toolName: gris.outil,
+    title: "Registres gris",
+    scope: { kind: "common" },
+  });
 });
 
 /** Le titre et la description figurent dans la présentation de l'outil au modèle. */
