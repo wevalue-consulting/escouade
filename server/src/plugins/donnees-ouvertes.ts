@@ -51,6 +51,7 @@ import {
 } from "@openbot/shared/sources-lues";
 import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
+import { compoundFileRefusal } from "../documents/fichier-composite";
 import {
   claimsToBeOffice,
   extractOfficeText,
@@ -1849,8 +1850,13 @@ async function texteDuFichier(
       ],
     };
   }
+  // Un fichier composite : un ancien format binaire, ou un document Office protégé par un mot de
+  // passe (#1555), que son répertoire distingue.
   if (hasCompoundFileSignature(octets))
-    return { ok: false, raison: officeFileRefusal("legacy", nom) };
+    return {
+      ok: false,
+      raison: officeFileRefusal(compoundFileRefusal(octets), nom),
+    };
   if (hasZipSignature(octets)) {
     if (claimsToBeOffice(f.mime, `fichier.${format ?? ""}`)) {
       const lu = await extractOfficeText(octets, {
