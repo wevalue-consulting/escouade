@@ -2993,10 +2993,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   documents au même endroit, un service indisponible ou trop lent), la carte l'annonce en tête, sous
   **Vérification du titre** : vérifiez dans Docs avant d'autoriser. Votre accord vaut pour la carte
   que vous avez lue (#1430) : si Docs répond autrement quand la création reprend (la liste revenue,
-  ou devenue indisponible), elle se fait quand même. Seul l'arrête un document de ce titre apparu
-  entre la carte et la création, et que Docs montre quand la création reprend : rien n'est créé, et
-  le collègue IA vous en donne le lien. Si Docs ne laisse pas lire la liste à ce moment-là, un tel
-  document peut passer inaperçu.
+  ou devenue indisponible), elle se fait quand même. Seul l'arrête un document de ce titre que Docs
+  montre quand la création reprend, qu'il soit apparu depuis la carte ou que la carte n'ait pas pu
+  le voir : rien n'est créé, et le collègue IA vous en donne le lien. Si Docs ne laisse pas lire la
+  liste à ce moment-là, un tel document peut passer inaperçu.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
   titre du document qu'il vient de créer, au moment de le créer.
 

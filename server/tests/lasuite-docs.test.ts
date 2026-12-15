@@ -1798,7 +1798,7 @@ describe("#1430 · la liste lue avant la carte", () => {
           { title: "Inventaire", content: "- a" },
           async () => elle(),
           env,
-          300,
+          1_000,
         ),
       ).toEqual({
         args: {
@@ -1840,7 +1840,7 @@ describe("#1430 · la liste lue avant la carte", () => {
         { title: "Comité 4", content: "- a", parentId: PARENT },
         async () => elle(),
         env,
-        300,
+        1_000,
       );
     } finally {
       globalThis.fetch = real;
