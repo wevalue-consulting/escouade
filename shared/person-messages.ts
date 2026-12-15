@@ -941,6 +941,22 @@ const CATALOGUE = {
       `${file} contains only images, and OCR found no text in them. Check that it is the right file, or attach the original version, exported to PDF from its application.`,
     NAME,
   ),
+  // Escouade (#108) : l'OCR est posé, mais ce PDF ne lui est pas confié, ou l'OCR est arrêté. Ce
+  // n'est pas la phrase de l'OCR coupé (`pdf_scanned`), qui dirait à tort qu'il n'existe pas ici.
+  "attachment.pdf_ocr_not_sent": pdf<{ name: string; limitPages: number }>(
+    (file, p) =>
+      `${file} : les pages lues de ce PDF ne contiennent que des images, mais il n'est pas confié à la lecture du texte dans les images (OCR) : il dépasse ${milliers(p.limitPages)} pages, ou l'une de ses pages n'a pas pu être lue. Découpez-le en fichiers de ${milliers(p.limitPages)} pages au plus, ou enregistrez-le à nouveau en PDF, puis joignez-le.`,
+    (file, p) =>
+      `The pages read in ${file} contain only images, but it isn't sent to text reading in images (OCR): it has more than ${p.limitPages} pages, or one of its pages couldn't be read. Split it into files of at most ${p.limitPages} pages, or save it again as a PDF, then attach it.`,
+    { name: "string", limitPages: "number" },
+  ),
+  "attachment.pdf_ocr_stopped": pdf(
+    (file) =>
+      `${file} : ce PDF ne contient que des images, et la lecture du texte dans les images (OCR) est arrêtée sur ce serveur : le service d'OCR a refusé sa clé. Prévenez votre administrateur. En attendant, joignez la version d'origine, exportée en PDF depuis son logiciel.`,
+    (file) =>
+      `${file} contains only images, and reading text in images (OCR) is stopped on this server: the OCR service refused its key. Tell your administrator. In the meantime, attach the original version, exported to PDF from its application.`,
+    NAME,
+  ),
 
   // Escouade (#571) : les refus d'un document Word ou OpenDocument joint, une raison de
   // `OfficeRefusal` chacun (`server/src/documents/office-text.ts`). Un classeur et une présentation

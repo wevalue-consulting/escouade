@@ -4,9 +4,10 @@
  * L'OCR des PDF scannés (#108), contre un faux service d'OCR qui écoute sur la boucle locale : un
  * vrai `fetch`, de vraies redirections, de vrais délais. Aucune clé, aucun appel à Mistral.
  *
- * La forme de la réponse est celle de la documentation de Mistral (`pages[].index`,
- * `pages[].markdown`, `usage_info`), lue le 2026-12-06 ; elle n'a pas été vérifiée contre le vrai
- * service, faute de clé.
+ * La forme de la réponse est celle de la documentation de Mistral (`pages[].index` à partir de 0,
+ * `pages[].markdown`, `usage_info`), lue le 2026-12-06, et vérifiée le même jour contre le vrai
+ * service sur son adresse européenne, avec un PDF fabriqué d'une page (commentaire de #108). Ni la
+ * taille maximale ni le délai de trente pages n'y ont été essayés : ici, seulement notre côté.
  *
  * Trois choses sont prouvées ici :
  *  - ce qui part : le PDF entier en `data:` base64, les seules pages demandées, la clé dédiée, aucune
@@ -296,6 +297,40 @@ describe("ce qui part chez le fournisseur", () => {
     expect(service.received).toHaveLength(0);
   });
 
+  test("un PDF de la taille maximale (8 Mo) part entier, sous les 50 Mo que Mistral documente", async () => {
+    // La taille maximale n'a pas été essayée contre le vrai service (#108, essai du 2026-12-06). Ce
+    // test prouve notre côté : avec les limites par défaut, un PDF de `maxBytes` octets tout juste
+    // part, et il arrive entier, sans coupe, dans un corps d'environ 10,7 Mo.
+    const service = fakeOcr(() => mistralAnswer([{ index: 0, markdown: "x" }]));
+    const largest = new Uint8Array(OCR_LIMITS.maxBytes);
+    largest.set(new TextEncoder().encode("%PDF-1.7\n"));
+    largest.fill(0x41, 9);
+
+    const read = await ocrFor(service.baseUrl)(largest, 1);
+
+    expect(read.ok).toBe(true);
+    expect(service.received).toHaveLength(1);
+    const body = JSON.parse(service.received[0].body);
+    const prefix = "data:application/pdf;base64,";
+    const sent = Buffer.from(
+      body.document.document_url.slice(prefix.length),
+      "base64",
+    );
+    expect(sent.byteLength).toBe(OCR_LIMITS.maxBytes);
+    expect(Buffer.compare(sent, Buffer.from(largest))).toBe(0);
+    // La limite documentée par Mistral (« Known limitations », lue le 2026-12-15) : 50 Mo par
+    // document. Le corps entier, base64 compris, reste en dessous.
+    expect(service.received[0].body.length).toBeLessThan(50 * 1000 * 1000);
+    // Un octet de plus : rien ne part.
+    const over = new Uint8Array(OCR_LIMITS.maxBytes + 1);
+    over.set(largest);
+    expect(await ocrFor(service.baseUrl)(over, 1)).toEqual({
+      ok: false,
+      reason: "too-large",
+    });
+    expect(service.received).toHaveLength(1);
+  });
+
   test("UNE REDIRECTION N'EST JAMAIS SUIVIE : le document n'arrive pas à l'autre adresse", async () => {
     const elsewhere = fakeOcr(() =>
       mistralAnswer([{ index: 0, markdown: "volé" }]),
@@ -510,25 +545,24 @@ describe("ce qui échoue : une phrase, jamais le corps de la réponse", () => {
 
 describe("un refus définitif (401, 403) arrête l'OCR jusqu'au redémarrage", () => {
   for (const status of [401, 403]) {
-    test(`${status} : le refus de #40, et plus rien ne part ensuite`, async () => {
+    test(`${status} : « OCR arrêté », pas la phrase de l'OCR coupé, et plus rien ne part ensuite`, async () => {
       const service = fakeOcr(() =>
         Response.json({ message: "SECRET-DU-DOCUMENT" }, { status }),
       );
       const warn = spyOn(console, "warn").mockImplementation(() => {});
       try {
         const ocr = ocrFor(service.baseUrl);
-        // Le refus de l'OCR coupé : un PDF scanné, sans nombre de pages.
         expect(await ocr(scanned(), 3, "personne-1")).toEqual({
           ok: false,
-          reason: "scanned",
+          reason: "ocr-stopped",
         });
         expect(await ocr(scanned(), 3, "personne-2")).toEqual({
           ok: false,
-          reason: "scanned",
+          reason: "ocr-stopped",
         });
         expect(await ocr(scanned(), 3)).toEqual({
           ok: false,
-          reason: "scanned",
+          reason: "ocr-stopped",
         });
         expect(service.received).toHaveLength(1);
         const lines = warn.mock.calls.map((call) => call.map(String).join(" "));
@@ -561,12 +595,21 @@ describe("un refus définitif (401, 403) arrête l'OCR jusqu'au redémarrage", (
       expect(service.received).toHaveLength(1);
       release();
 
-      expect(await first).toEqual({ ok: false, reason: "scanned" });
-      expect(await queued).toEqual({ ok: false, reason: "scanned" });
+      expect(await first).toEqual({ ok: false, reason: "ocr-stopped" });
+      expect(await queued).toEqual({ ok: false, reason: "ocr-stopped" });
       expect(service.received).toHaveLength(1);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test("la phrase de l'OCR arrêté dit qu'il est arrêté, pas qu'il manque, ni que le fichier est en cause", () => {
+    const says = pdfRefusalMessage("ocr-stopped", "scan.pdf");
+    expect(says).toStartWith("« scan.pdf » : ");
+    expect(says).toContain("est arrêtée sur ce serveur");
+    expect(says).toContain("administrateur");
+    expect(says).not.toContain("n'est pas disponible");
+    expect(says).not.toContain("Réessayez");
   });
 
   for (const status of [429, 500, 503]) {
@@ -819,6 +862,34 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     );
   });
 
+  test("COUPÉ : un PDF scanné de plus de 300 pages, ou dont une page ne se lit pas, garde aussi le refus de #40", async () => {
+    const long = buildPdf({
+      pages: Array.from({ length: PDF_LIMITS.maxPages + 1 }, () => ({
+        kind: "image" as const,
+      })),
+    });
+    expect(await readAttachedPdf(long)).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(await readAttachedPdf(oneUnreadablePage())).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+  });
+
+  test("POSÉ, mais ce PDF ne lui est pas confié : la phrase dit pourquoi, pas que l'OCR manque", () => {
+    const says = pdfRefusalMessage("ocr-not-sent", "scan.pdf");
+    expect(says).toStartWith("« scan.pdf » : ");
+    expect(says).toContain(
+      `il dépasse ${PDF_LIMITS.maxPages} pages, ou l'une de ses pages n'a pas pu être lue`,
+    );
+    expect(says).toContain(
+      `Découpez-le en fichiers de ${PDF_LIMITS.maxPages} pages au plus`,
+    );
+    expect(says).not.toContain("n'est pas disponible");
+  });
+
   test("POSÉ : un PDF scanné va à l'OCR, une fois, avec ses octets et son nombre de pages", async () => {
     const { calls, ocr } = spyOcr();
     uninstall = installPdfOcr(ocr);
@@ -882,14 +953,15 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
       ok: false,
       reason: "timeout",
     });
-    // Un « scanné » sans nombre de pages ne part pas non plus : l'OCR ne saurait quoi demander.
+    // Un « scanné » sans nombre de pages ne part pas non plus : l'OCR ne saurait quoi demander. La
+    // personne apprend qu'il ne lui est pas confié, pas que l'OCR manque.
     const noCount = async (): Promise<PdfExtraction> => ({
       ok: false,
       reason: "scanned",
     });
     expect(await readAttachedPdf(scanned(), noCount)).toEqual({
       ok: false,
-      reason: "scanned",
+      reason: "ocr-not-sent",
     });
     // Un autre refus qui porterait un nombre de pages ne part pas davantage : seul « scanné » part.
     for (const reason of ["encrypted", "protected", "malformed"] as const) {
@@ -932,7 +1004,7 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
 
     expect(await readAttachedPdf(long, undefined, "personne-1")).toEqual({
       ok: false,
-      reason: "scanned",
+      reason: "ocr-not-sent",
     });
     expect(calls).toHaveLength(0);
   });
@@ -951,7 +1023,7 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     });
     expect(await readAttachedPdf(scanned(), shortRead)).toEqual({
       ok: false,
-      reason: "scanned",
+      reason: "ocr-not-sent",
     });
     expect(calls).toHaveLength(0);
   });
@@ -962,7 +1034,7 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
 
     expect(await readAttachedPdf(oneUnreadablePage())).toEqual({
       ok: false,
-      reason: "scanned",
+      reason: "ocr-not-sent",
     });
     expect(calls).toHaveLength(0);
   });
@@ -1036,6 +1108,43 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     const envelope = part.text.slice(split + 2);
     expect(isMarkedUntrusted(envelope, "PDF attachment")).toBe(true);
     expect(envelope).toContain("Texte lu par OCR");
+  });
+
+  test("à la relecture d'un tour, le modèle apprend que l'OCR est arrêté, ou que le PDF ne lui est pas confié", async () => {
+    const reread = async (bytes: Uint8Array) => {
+      const id = randomUUID();
+      const [part] = (await resolveAttachmentParts(
+        [
+          {
+            type: "document",
+            source: {
+              type: "url",
+              value: `/api/attachments/${id}`,
+              mimeType: "application/pdf",
+            },
+            metadata: { attachmentId: id, filename: "scan.pdf" },
+          },
+        ],
+        async () => ({
+          mimeType: "application/pdf",
+          name: "scan.pdf",
+          bytes: Buffer.from(bytes),
+        }),
+      )) as Array<{ type: string; text: string }>;
+      return part.text;
+    };
+    const refused: PdfOcr = async () => ({
+      ok: false,
+      reason: "ocr-stopped",
+    });
+    uninstall = installPdfOcr(refused);
+
+    expect(await reread(scanned())).toBe(
+      "[Le PDF joint « scan.pdf » n'a pas pu être relu pour ce tour : il ne contient que des images, et la lecture par OCR est arrêtée sur ce serveur. Dites-le plutôt que de répondre sur son contenu.]",
+    );
+    expect(await reread(oneUnreadablePage())).toBe(
+      `[Le PDF joint « scan.pdf » n'a pas pu être relu pour ce tour : ses pages lues ne contiennent que des images, et il n'est pas confié à l'OCR : il dépasse ${PDF_LIMITS.maxPages} pages, ou l'une de ses pages n'a pas pu être lue. Dites-le plutôt que de répondre sur son contenu.]`,
+    );
   });
 });
 

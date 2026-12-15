@@ -1404,7 +1404,9 @@ OCR_API_KEY=<une clé dédiée>
 ici), pour chaque PDF joint de 300 pages au plus dont aucune page n'a de texte. Un PDF qui a du texte,
 même sur une seule page, est toujours lu sur le serveur et ne part pas. Un PDF de plus de 300 pages
 ne part pas non plus : le serveur n'en lit que les 300 premières, et ne peut pas savoir si la suite a
-du texte. Décidez-le avec votre RSSI : ce qui part, quand
+du texte. De même pour un PDF scanné dont une page ne se lit pas. La personne qui le joint lit
+pourquoi il n'est pas confié à l'OCR, et quoi faire : le découper, ou l'enregistrer à nouveau en
+PDF. Décidez-le avec votre RSSI : ce qui part, quand
 il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide du RSSI](rssi.md#les-pdf-joints).
 
 - Une clé à part : `OPENAI_API_KEY` n'est jamais reprise.
@@ -1413,12 +1415,19 @@ il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide 
   après l'envoi du document. Le serveur s'arrête alors de lui-même jusqu'à son redémarrage (journal :
   `pdf-ocr-stopped`), mais il a déjà envoyé un document, ou deux s'ils partaient ensemble, et en
   enverra un de plus à chaque redémarrage.
+- **Une personne vous dit que « la lecture du texte dans les images (OCR) est arrêtée sur ce
+  serveur »** : le service a refusé la clé (401 ou 403), et le journal porte `pdf-ocr-stopped`.
+  Remplacez `OCR_API_KEY` et redémarrez, ou retirez les quatre variables. Jusque-là, chaque PDF
+  scanné joint est refusé avec cette phrase, et rien ne part.
 - Un échec de l'OCR (erreur du service, délai, file pleine) n'est pas gardé : chaque tour suivant
   qui relit ce PDF le renvoie à l'OCR, huit PDF au plus par tour.
 - Les quatre ensemble, ou aucune : une partie seulement empêche le démarrage, en nommant ce qui
   manque. L'adresse doit être en HTTPS.
 - L'envoi d'un PDF dure alors un peu plus : la tuile du fichier dit « Envoi et lecture… ». L'OCR
-  traite les 30 premières pages et rend 120 000 caractères au plus, en une minute au plus.
+  traite les 30 premières pages et rend 120 000 caractères au plus, en une minute au plus. Une
+  page a été lue en 0,6 seconde contre le vrai service (le 6 décembre 2026) ; trente pages, et un PDF
+  de 8 Mo, n'ont pas été essayés. Mistral documente 50 Mo et 1 000 pages au plus par document. Un
+  appel qui dépasse la minute est coupé, et le journal le dit (`pdf-ocr-failed`, cause `timeout`).
 - Le texte lu n'est pas écrit en base. Après un redémarrage du serveur, le premier tour qui relit un
   PDF scanné le renvoie à l'OCR.
 - Le connecteur Microsoft 365 ne passe pas par l'OCR.

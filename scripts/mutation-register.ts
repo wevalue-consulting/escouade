@@ -572,6 +572,25 @@ export const REGISTER: MutationEntry[] = [
     why: "#108 : un appel déjà en file derrière un 401 enverrait encore son document.",
   },
   {
+    id: "pdf-ocr-stopped-said-missing",
+    kind: "identity",
+    path: "server/src/documents/pdf-ocr.ts",
+    find: 'const stopped = (): PdfExtraction => ({ ok: false, reason: "ocr-stopped" });',
+    replace:
+      'const stopped = (): PdfExtraction => ({ ok: false, reason: "scanned" });',
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108 : après un 401 ou un 403, la personne lirait que l'OCR n'existe pas sur l'instance, au lieu de savoir qu'il est arrêté et qu'il faut prévenir l'administrateur.",
+  },
+  {
+    id: "pdf-ocr-not-sent-said-missing",
+    kind: "identity",
+    path: "server/src/channels/pdf-attachments.ts",
+    find: 'if (read.pages === undefined) return { ok: false, reason: "ocr-not-sent" };',
+    replace: "if (read.pages === undefined) return read;",
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108 : l'OCR posé, un PDF scanné de plus de 300 pages, ou dont une page ne se lit pas, recevrait la phrase de l'OCR coupé, qui dit à tort que l'OCR n'existe pas ici.",
+  },
+  {
     id: "pdf-turn-budget-without-reader",
     kind: "query-scope",
     path: "server/src/copilot.ts",

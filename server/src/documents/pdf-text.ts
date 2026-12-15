@@ -181,7 +181,18 @@ export type PdfRefusal =
   /** Escouade (#108) : un PDF scanné que l'OCR n'a pas pu lire (refus, délai, réponse illisible). */
   | "ocr-failed"
   /** Escouade (#108) : un PDF scanné où l'OCR n'a trouvé aucun texte. */
-  | "ocr-empty";
+  | "ocr-empty"
+  /**
+   * Escouade (#108) : un PDF scanné que l'OCR, posé, ne reçoit pas : la lecture sur place n'a pas lu
+   * chaque page (plus de `maxPages` pages, ou une page illisible), et ne peut donc pas dire qu'il n'a
+   * aucun texte. Rien ne part. Sans OCR posé, le même PDF reste `scanned`, la phrase de #40.
+   */
+  | "ocr-not-sent"
+  /**
+   * Escouade (#108) : un PDF scanné, l'OCR posé mais arrêté par un refus définitif du service (401,
+   * 403) jusqu'au redémarrage du serveur. Rien ne part. Ni le fichier ni la personne n'y peuvent rien.
+   */
+  | "ocr-stopped";
 
 export type PdfExtraction =
   | { ok: true; value: PdfText }
@@ -763,9 +774,11 @@ export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
     failed: `${unread} : sa lecture a échoué.`,
     // Escouade (#609) : ni le fichier ni son contenu ne sont en cause.
     unconfined: `${unread} : ce déploiement ne peut lire aucun document pour l'instant, faute d'isoler la lecture. Le fichier n'y est pour rien, et un nouvel essai ne changera rien tant qu'un administrateur ne l'a pas réglé.`,
-    // Escouade (#108) : le connecteur ne passe pas par l'OCR ; ces deux-là ne lui arrivent pas.
+    // Escouade (#108) : le connecteur ne passe pas par l'OCR ; ces quatre-là ne lui arrivent pas.
     "ocr-failed": `${unread} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti.`,
     "ocr-empty": `${unread} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte.`,
+    "ocr-not-sent": `${unread} : les pages lues de ce PDF ne contiennent que des images, mais il n'est pas confié à l'OCR : il dépasse ${PDF_LIMITS.maxPages} pages, ou l'une de ses pages n'a pas pu être lue.`,
+    "ocr-stopped": `${unread} : ce PDF ne contient que des images, et la lecture par OCR est arrêtée sur ce serveur.`,
   };
   return cause[reason];
 }
@@ -788,6 +801,8 @@ const PDF_REFUSAL_CODE = {
   unconfined: "attachment.reader_unconfined",
   "ocr-failed": "attachment.pdf_ocr_failed",
   "ocr-empty": "attachment.pdf_ocr_empty",
+  "ocr-not-sent": "attachment.pdf_ocr_not_sent",
+  "ocr-stopped": "attachment.pdf_ocr_stopped",
 } as const satisfies Record<PdfRefusal, PersonMessageCode>;
 
 /**
@@ -811,6 +826,11 @@ export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
       return personError(PDF_REFUSAL_CODE[reason], {
         name,
         product: productName(),
+      });
+    case "ocr-not-sent":
+      return personError(PDF_REFUSAL_CODE[reason], {
+        name,
+        limitPages: PDF_LIMITS.maxPages,
       });
     default:
       return personError(PDF_REFUSAL_CODE[reason], { name });

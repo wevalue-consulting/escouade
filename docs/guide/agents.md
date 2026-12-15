@@ -640,7 +640,10 @@ minute. Seules les 30 premières pages sont lues, et 120 000 caractères au plus
 n'aboutit pas, ou ne trouve aucun texte, le PDF est refusé avec une phrase qui le dit. Un PDF qui a
 du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR. Un PDF de plus de
 300 pages n'est pas confié à l'OCR : s'il ne contient que des images sur ses 300 premières pages, il
-est refusé comme un PDF scanné.
+est refusé, avec une phrase qui le dit ; découpez-le en fichiers de 300 pages au plus. De même pour
+un PDF scanné dont une page ne se lit pas : enregistrez-le à nouveau en PDF. Si la phrase dit que la
+lecture du texte dans les images est arrêtée sur le serveur, prévenez votre administrateur : en
+attendant, joignez la version d'origine.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
