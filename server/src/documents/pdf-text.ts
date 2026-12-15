@@ -52,6 +52,7 @@ import { domainToASCII, domainToUnicode } from "node:url";
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
+  MAX_OCR_PAGES,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
 import {
@@ -831,6 +832,7 @@ export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
       return personError(PDF_REFUSAL_CODE[reason], {
         name,
         limitPages: PDF_LIMITS.maxPages,
+        ocrPages: MAX_OCR_PAGES,
       });
     default:
       return personError(PDF_REFUSAL_CODE[reason], { name });

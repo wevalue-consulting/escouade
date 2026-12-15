@@ -943,12 +943,18 @@ const CATALOGUE = {
   ),
   // Escouade (#108) : l'OCR est posé, mais ce PDF ne lui est pas confié, ou l'OCR est arrêté. Ce
   // n'est pas la phrase de l'OCR coupé (`pdf_scanned`), qui dirait à tort qu'il n'existe pas ici.
-  "attachment.pdf_ocr_not_sent": pdf<{ name: string; limitPages: number }>(
+  // L'OCR ne lit que les `ocrPages` premières pages d'un fichier : c'est la longueur à conseiller,
+  // pas les `limitPages` de la lecture sur place.
+  "attachment.pdf_ocr_not_sent": pdf<{
+    name: string;
+    limitPages: number;
+    ocrPages: number;
+  }>(
     (file, p) =>
-      `${file} : les pages lues de ce PDF ne contiennent que des images, mais il n'est pas confié à la lecture du texte dans les images (OCR) : il dépasse ${milliers(p.limitPages)} pages, ou l'une de ses pages n'a pas pu être lue. Découpez-le en fichiers de ${milliers(p.limitPages)} pages au plus, ou enregistrez-le à nouveau en PDF, puis joignez-le.`,
+      `${file} : les pages lues de ce PDF ne contiennent que des images, mais il n'est pas confié à la lecture du texte dans les images (OCR) : il dépasse ${milliers(p.limitPages)} pages, ou l'une de ses pages n'a pas pu être lue. L'OCR ne lit que les ${p.ocrPages} premières pages d'un fichier : découpez-le en fichiers de ${p.ocrPages} pages au plus, ou enregistrez-le à nouveau en PDF, puis joignez-le.`,
     (file, p) =>
-      `The pages read in ${file} contain only images, but it isn't sent to text reading in images (OCR): it has more than ${p.limitPages} pages, or one of its pages couldn't be read. Split it into files of at most ${p.limitPages} pages, or save it again as a PDF, then attach it.`,
-    { name: "string", limitPages: "number" },
+      `The pages read in ${file} contain only images, but it isn't sent to OCR (reading text in images): it has more than ${p.limitPages} pages, or one of its pages couldn't be read. OCR reads only the first ${p.ocrPages} pages of a file: split it into files of at most ${p.ocrPages} pages, or save it again as a PDF, then attach it.`,
+    { name: "string", limitPages: "number", ocrPages: "number" },
   ),
   "attachment.pdf_ocr_stopped": pdf(
     (file) =>

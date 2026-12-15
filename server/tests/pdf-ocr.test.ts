@@ -884,8 +884,13 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     expect(says).toContain(
       `il dépasse ${PDF_LIMITS.maxPages} pages, ou l'une de ses pages n'a pas pu être lue`,
     );
+    // Le conseil suit ce que l'OCR lit d'un fichier (30 pages), pas le seuil de la lecture sur
+    // place (300) : des fichiers de 300 pages ne seraient lus qu'aux 30 premières.
     expect(says).toContain(
-      `Découpez-le en fichiers de ${PDF_LIMITS.maxPages} pages au plus`,
+      `L'OCR ne lit que les ${OCR_LIMITS.maxPages} premières pages d'un fichier : découpez-le en fichiers de ${OCR_LIMITS.maxPages} pages au plus`,
+    );
+    expect(says).not.toContain(
+      `fichiers de ${PDF_LIMITS.maxPages} pages au plus`,
     );
     expect(says).not.toContain("n'est pas disponible");
   });

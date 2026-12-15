@@ -52,6 +52,7 @@
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
+  MAX_OCR_PAGES,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
 import PQueue from "p-queue";
@@ -127,7 +128,7 @@ export type OcrLimits = {
  */
 export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
-  maxPages: 30,
+  maxPages: MAX_OCR_PAGES,
   maxCharacters: MAX_EXTRACTED_CHARACTERS,
   timeoutMs: 60_000,
   maxResponseBytes: 8 * 1024 * 1024,
