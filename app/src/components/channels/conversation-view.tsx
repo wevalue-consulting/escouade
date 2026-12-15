@@ -93,6 +93,7 @@ export function ConversationView({
   onSendHeld,
   onDraftChange,
   restoreQuestionnaire,
+  clearRetriedDraft,
   watchAnswer,
   preparingMessage,
   preparingAnswer,
@@ -141,6 +142,8 @@ export function ConversationView({
   onSendHeld?: () => void;
   onDraftChange?: ComposerProps["onDraftChange"];
   restoreQuestionnaire?: ComposerProps["restoreQuestionnaire"];
+  /** #1626 : vider le champ que « Réessayer » relance. Voir `Composer`. */
+  clearRetriedDraft?: ComposerProps["clearRetriedDraft"];
   /** Dès le clic, avant même que le serveur ne rende la prise. */
   watchAnswer?: () => { check: () => void; unsubscribe: () => void };
   preparingMessage?: boolean;
@@ -1039,6 +1042,7 @@ export function ConversationView({
           {...(onSendHeld ? { onSendHeld } : {})}
           {...(onDraftChange ? { onDraftChange } : {})}
           restoreQuestionnaire={restoreQuestionnaire}
+          clearRetriedDraft={clearRetriedDraft}
           preparingMessage={preparingMessage}
           preparingAnswer={preparingAnswer}
           droppedAttachments={droppedAttachments}

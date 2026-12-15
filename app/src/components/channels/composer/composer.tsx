@@ -255,6 +255,12 @@ export type ComposerProps = {
   /** Réponse d’un questionnaire déjà fermé dont le tour n’a pas pu partir. */
   restoreQuestionnaire?: Ref<(words: string, id: string) => void>;
   /**
+   * #1626 : « Réessayer » relance la demande dont l'échec a remis les mots dans le champ. Le champ
+   * qui les contient encore tels quels, pièces jointes comprises, est vidé : sinon Envoyer ferait
+   * partir la même demande une seconde fois. Des mots modifiés ou ajoutés depuis restent.
+   */
+  clearRetriedDraft?: Ref<() => void>;
+  /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
    */
@@ -455,6 +461,7 @@ export function Composer({
   preparingMessage = false,
   preparingAnswer = false,
   restoreQuestionnaire,
+  clearRetriedDraft,
   pending = false,
   autoFocus = false,
   channelId,
@@ -497,6 +504,14 @@ export function Composer({
   }, [topicPath]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
+  /**
+   * #1626 : ce qu'un envoi échoué a remis dans le champ, mots et pièces jointes, tant que
+   * « Réessayer » ne l'a pas relancé (`clearRetriedDraft`). Oublié au prochain envoi.
+   */
+  const retriedDraft = useRef<{
+    segments: Segment[];
+    attachments: readonly Attachment[];
+  } | null>(null);
   const promptAreaRef = useRef<PromptAreaHandle>(null);
   // #1125 : PromptArea garde son historique Annuler/Rétablir même quand
   // value change. Remonter son cadre à chaque changement de question, en
@@ -1504,6 +1519,7 @@ export function Composer({
 
       submitInFlight.current = true;
       setIsSubmitting(true);
+      retriedDraft.current = null;
       // Clear optimistically; restore if the send fails before becoming a message.
       markSent();
       setValue([]);
@@ -1542,6 +1558,7 @@ export function Composer({
          * nothing said about either. Both are somebody's words, so neither may be dropped; the
          * restored ones go ahead of the newer ones and the person edits the join.
          */
+        retriedDraft.current = { segments, attachments: submitted.attachments };
         setValue((current) => {
           // An attachment-only message has no words to restore, and putting an empty segment list
           // back would clear a box somebody has since typed into.
@@ -1605,6 +1622,33 @@ export function Composer({
       setValue,
       staged,
     ],
+  );
+
+  /*
+   * #1626 : « Réessayer » relance la demande que l'échec a remise ici. Le champ n'est vidé que s'il
+   * la contient encore telle quelle : les mêmes mots, et les mêmes pièces jointes, ni plus ni moins.
+   * Ces pièces sont celles de la demande restée dans le fil : rendues avant d'ôter leurs puces, comme
+   * après un envoi réussi, pour que le rapprochement ne les supprime pas sous la demande relancée.
+   * Des mots modifiés, ajoutés, ou une pièce de plus : rien n'est retiré, la personne décide.
+   */
+  useImperativeHandle(
+    clearRetriedDraft,
+    () => () => {
+      const restored = retriedDraft.current;
+      retriedDraft.current = null;
+      if (!restored) return;
+      const ids = restored.attachments.map((attachment) => attachment.id);
+      if (
+        JSON.stringify(value) !== JSON.stringify(restored.segments) ||
+        staged.length !== ids.length ||
+        staged.some((attachment) => !ids.includes(attachment.id))
+      )
+        return;
+      releaseStagedRows(restored.attachments);
+      for (const id of ids) removeAttachment(id);
+      setValue([]);
+    },
+    [value, staged, releaseStagedRows, removeAttachment, setValue],
   );
 
   // Submit after the transcript has been committed to the latest draft. The ref is consumed

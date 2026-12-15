@@ -1059,6 +1059,11 @@ export function ChannelChat({
    * handle that `copilotkit.runAgent` does not hand back.
    */
   const turnFailure = useRef<string | null>(null);
+  /**
+   * #1626 : vide le champ quand « Réessayer » relance la demande que l'échec y avait remise, et
+   * qu'il la contient encore telle quelle (`Composer`). Sans cela, Envoyer la ferait partir deux fois.
+   */
+  const clearRetriedDraft = useRef<() => void>(null);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
   /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
@@ -1380,6 +1385,9 @@ export function ChannelChat({
     setRunError(null);
     setStoppedByPerson(false);
     turnFailure.current = null;
+    // #1626 : la relance part, avec la demande restée dans le fil. Pas avant : refusée plus haut,
+    // elle laisse les mots dans le champ, seul moyen alors de la renvoyer.
+    if (again) clearRetriedDraft.current?.();
     reportedReply.current = null;
     assistantMessagesBeforeRun.current = new Set(
       target.messages
@@ -2243,6 +2251,7 @@ export function ChannelChat({
               }
               disabled={!writable}
               restoreQuestionnaire={restoreQuestionnaire}
+              clearRetriedDraft={clearRetriedDraft}
               watchAnswer={watchAnswer}
               preparingMessage={preparingMessage}
               preparingAnswer={preparingAnswers > 0}
