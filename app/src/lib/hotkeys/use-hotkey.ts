@@ -42,7 +42,10 @@ export function useHotkey(
   handlerRef.current = handler;
   /*
    * Escouade (#1467) : un raccourci d'une seule touche (`characterKey`) se coupe dans les réglages
-   * (RGAA 12.10). Coupé, il n'est plus qu'une majuscule : la touche suit son cours.
+   * (RGAA 12.10). Coupé, il n'est plus qu'une majuscule : la touche suit son cours. Lu à chaque
+   * touche (`coupeRef`), car l'écoute est posée avant que les préférences arrivent, et reste posée
+   * quand la personne bascule l'interrupteur. Tant qu'elles ne sont pas lues (chargement, erreur),
+   * le raccourci marche, comme par défaut.
    */
   const coupe =
     useUserPreferences().data?.characterKeyShortcuts === "off" &&
