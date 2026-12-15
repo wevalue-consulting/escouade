@@ -34,6 +34,16 @@ declare module "hoodiecrow-imap" {
     listen(port: number, host: string, callback: () => void): void;
     close(callback?: () => void): void;
     address(): AddressInfo;
+    /**
+     * Appelés pour chaque message d'un FETCH, avant sa réponse (`lib/commands/fetch.js`) : faux
+     * l'écarte. `attributes` est la commande lue, les éléments demandés compris.
+     */
+    fetchFilters: ((
+      connection: unknown,
+      message: { flags: string[] },
+      parsed: { attributes?: unknown },
+      index: number,
+    ) => boolean)[];
   };
 
   export default function hoodiecrow(

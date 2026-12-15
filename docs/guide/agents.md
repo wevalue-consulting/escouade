@@ -3482,8 +3482,8 @@ reconnecter, appuyez sur **Connecter** sur la même page.
 
 ## Messagerie IMAP
 
-**Disponible en test**, quand votre administration l'a branchée (Zimbra, BlueMind, Exchange sur
-site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le collègue IA ne voit jamais
+**Disponible en test**, quand votre administration l'a branchée (la Messagerie de La Suite, Zimbra,
+BlueMind, Exchange sur site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le collègue IA ne voit jamais
 votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous lui parlez : une
 tâche programmée lancée sans vous ne l'ouvre pas.
 
