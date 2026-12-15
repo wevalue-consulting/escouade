@@ -310,12 +310,28 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   catégories, jamais une personne, une adresse ou un dossier, car les mots de la recherche sortent
   du déploiement ; recopier la ligne « Source : » de l'outil et son lien tel quel, ce qui donne la
   mention « Lu à la source » ; dire la date d'une donnée de plus d'un an ; dire un résultat partiel.
-  Ses consignes sont en français. Comme toute compétence, elles ne partent au modèle que quand la
-  personne la choisit avec `/` : les consignes permanentes des deux collègues ne portent que
-  l'essentiel (chercher un chiffre public plutôt que le donner de mémoire), faute de place sous les
-  1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie que les deux la tiennent,
-  que chacun de ses outils est une lecture relue de l'application, et que ses consignes gardent les
-  règles de la spec 29 (§4).
+  Ses consignes sont en français. Chez Veille et Documentation, comme toute compétence, elles ne
+  partent au modèle que quand la personne la choisit avec `/` : les consignes permanentes des deux
+  collègues ne portent que l'essentiel (chercher un chiffre public plutôt que le donner de mémoire),
+  faute de place sous les 1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie
+  que les deux la tiennent, que chacun de ses outils est une lecture relue de l'application, et que
+  ses consignes gardent les règles de la spec 29 (§4).
+- **L'Assistant général la tient aussi (#1505)**, et la lit de lui-même (`load_skills`, plus bas
+  dans [Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)) quand une demande
+  porte sur un chiffre ou un jeu public : sur une instance où l'application lui est accordée, à lui
+  seul, il cite selon ces règles sans que la personne tape `/`. Sans aucun outil de l'application
+  dans son tour (une instance neuve, où le paquet n'accorde rien), `load_skill` ne lui dit pas de
+  suivre la méthode seul : il lui dit de consulter le collègue qui tient ces outils, s'il peut en
+  consulter un (Veille, Documentation), et sinon de dire quelle application manque. La compétence le
+  dit aussi (« Si tu n'as pas ces outils, consulte le collègue qui les tient si tu peux en consulter
+  un ») : Veille et Documentation ne consultent personne, leurs règles ne changent pas.
+  `server/tests/citation-assistant-general.test.ts` le vérifie, jusqu'au texte que reçoit le modèle.
+- **Sur une instance déjà installée**, la compétence lui arrive au premier démarrage de la version
+  qui la livre, comme tout droit de compétence du paquet : il n'y a rien à faire, ni migration, ni
+  réglage. Le paquet réécrit la compétence et ajoute le droit (marqué `tenant-package`), sans toucher
+  aux outils que l'administrateur a accordés sur la page du collègue. Un administrateur qui la lui
+  retire à la main la retrouve au démarrage suivant ; pour qu'il ne la lise pas, il faut un paquet
+  à soi qui ne la lui donne pas.
 - **Leurs propositions de première tâche.** « Trouver un chiffre public » pour Veille, « Trouver une
   donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
   (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
@@ -417,7 +433,10 @@ rapporte :
   1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
 - `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
   lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
-  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Il n'ouvre aucune
+  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Exception (#1505) : une
+  méthode qui déclare des outils dont il ne tient aucun dans ce tour lui dit au contraire de
+  consulter le collègue qui les tient, s'il peut en consulter un, et sinon de dire quelle
+  application manque. Il n'ouvre aucune
   application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
   validations.
 - La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
@@ -427,9 +446,11 @@ rapporte :
   fait refuser le paquet au démarrage. Absente, rien ne change.
 
 Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
-courant. Elles ne déclarent aucun outil (`tools: []`) : une compétence qui en déclare fait entrer son
-collègue dans la sélection des outils au-delà de 12 outils accordés, et la méthode choisie retirerait
-de son tour les lectures qu'elle ne nomme pas. Ce qu'il peut appeler reste ses droits, et ce qui
+courant et la citation d'une donnée publique (`cite-open-data`, #1505). Les cinq ne déclarent aucun
+outil (`tools: []`) : une compétence qui en déclare fait entrer son collègue dans la sélection des
+outils au-delà de 12 outils accordés, et la méthode choisie retirerait de son tour les lectures
+qu'elle ne nomme pas. `cite-open-data` ne déclare que les outils des données ouvertes : choisir une
+autre méthode ne retire de son tour que ceux-là, jamais la messagerie, l'agenda ni Docs. Ce qu'il peut appeler reste ses droits, et ce qui
 envoie, partage ou invite passe toujours par la carte de validation :
 `server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
 travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
@@ -5074,8 +5095,9 @@ Ce qu'il faut savoir :
   à partir de ce que le fil contient déjà.
 - **Veille et Documentation** portent la compétence `cite-open-data` et une proposition de départ
   qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
-  [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
-  accordez-les sur leur page.
+  [Installer pour un essai](#installer-pour-un-essai)). L'**Assistant général** la porte aussi et la
+  lit de lui-même (#1505). Le paquet n'accorde les outils à aucun des trois : accordez-les sur leur
+  page.
 - **Les API à clé gratuite** sont Sirene de l'INSEE et Météo-France (#878, plus haut) ; les autres,
   et celles sur habilitation, ne sont pas appelées.
 

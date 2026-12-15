@@ -315,10 +315,12 @@ skills:
 
   # Escouade (#875, spec 29 §4) : citer une donnée publique de l'État, lue par l'application
   # « Données ouvertes » (#874). Écrite pour Escouade, ses consignes sont en français, comme celles
-  # des collègues IA. Accordée à Veille et à Documentation, elle n'accorde aucun outil : le paquet
-  # n'accorde pas une source publique (question 3 de la spec 29, ouverte), et l'administrateur
-  # accorde ceux de l'application sur la page du collègue, comme pour Grist. Le lien recopié tel que
-  # l'outil l'écrit est ce qui donne la mention « Lu à la source » à l'écran.
+  # des collègues IA. Accordée à Veille, à Documentation et à l'Assistant général (#1505), qui la lit
+  # lui-même et consulte les deux autres quand il n'a pas les outils ; Veille et Documentation ne
+  # consultent personne, la phrase sur la consultation ne change rien pour eux. Elle n'accorde
+  # aucun outil : le paquet n'accorde pas une source publique (question 3 de la spec 29), et
+  # l'administrateur accorde ceux de l'application sur la page du collègue, comme pour Grist. Le
+  # lien recopié tel que l'outil l'écrit est ce qui donne la mention « Lu à la source » à l'écran.
   - slug: cite-open-data
     title: Citer une donnée publique
     summary: Cherche un chiffre ou un jeu de données publics de l'État et les cite avec leur source.
@@ -330,8 +332,9 @@ skills:
       pour un fichier qui n'est pas un tableau (un PDF, un document, un JSON). Pour ce qu'une API
       publique donne (une entreprise par son numéro SIREN, une commune, un découpage), search_apis
       trouve l'API, get_api_doc dit ses chemins et ses paramètres, puis call_open_api l'appelle.
-      Ne donne jamais un tel chiffre de mémoire. Si tu n'as pas ces outils, ou si la recherche ne
-      trouve rien, dis-le et dis ce que tu as cherché.
+      Ne donne jamais un tel chiffre de mémoire. Si tu n'as pas ces outils, consulte le collègue
+      qui les tient si tu peux en consulter un. Sinon, ou si la recherche ne trouve rien, dis-le et
+      dis ce que tu as cherché.
 
       Cherche des catégories et des sujets, jamais une personne nommée, une adresse ou un dossier :
       les mots de la recherche sortent du déploiement et data.gouv.fr les garde. Le chemin et les

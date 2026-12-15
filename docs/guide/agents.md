@@ -1695,6 +1695,14 @@ l'invitation, passe toujours par sa carte.
 Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
 d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
 
+**Un chiffre public** (#1505). Il tient aussi **Citer une donnée publique**, comme Veille et
+Documentation. Quand votre demande porte sur un chiffre ou un jeu de données publics de l'État (une
+population, un budget, un nombre d'établissements), il lit ces règles de lui-même : chercher le
+chiffre dans les données ouvertes plutôt que le donner de mémoire, recopier la référence et son lien,
+ce qui pose la mention **Lu à la source**, dire la date d'une donnée de plus d'un an. Si votre
+administrateur ne lui a pas accordé l'application **Données ouvertes**, il consulte Veille ou
+Documentation à sa place ; si aucun ne l'a, il vous dit quelle application manque.
+
 ## Créer un collègue IA
 
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
@@ -3036,9 +3044,12 @@ les plus peuplées de Bretagne, avec la source. »
   l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez
   `/cite-open-data` (**Citer une donnée publique**) au début de votre message : le collègue IA cite
   alors chaque chiffre avec sa référence et son lien recopié tel quel, dit la date d'une donnée de
-  plus d'un an, et cherche des catégories, jamais une personne. Ces règles ne valent que pour un
-  message qui commence ainsi, et pour un collègue IA qui a cette compétence : Veille et
-  Documentation l'ont. Leurs propositions **Trouver un chiffre public** (Veille) et **Trouver une
+  plus d'un an, et cherche des catégories, jamais une personne. Chez Veille et Documentation, ces
+  règles ne valent que pour un message qui commence ainsi.
+- **L'Assistant général** (#1505) tient la même compétence et la lit de lui-même quand votre demande
+  porte sur un chiffre public : vous n'avez pas à taper `/`. Sans l'application, il consulte Veille
+  ou Documentation, ou vous dit ce qui manque
+  ([Le travail courant avec l'Assistant général](#le-travail-courant-avec-lassistant-général)). Leurs propositions **Trouver un chiffre public** (Veille) et **Trouver une
   donnée publique** (Documentation) n'apparaissent que si l'application leur est accordée.
 
 Ce qu'il faut savoir :

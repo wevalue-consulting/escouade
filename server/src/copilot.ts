@@ -867,7 +867,10 @@ export function builtInAgentConfiguration(
      * le déclare (`load_skills`). Présentes, le prompt porte la section `methodes` et le tour l'outil
      * `load_skill` (`agents/methodes.ts`).
      */
-    methodes?: readonly (PickableSkill & { summary?: string })[];
+    methodes?: readonly (PickableSkill & {
+      summary?: string;
+      tools?: readonly string[];
+    })[];
   } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
@@ -938,7 +941,10 @@ export function builtInAgentConfiguration(
       ? [searchToolsTool(tools.filter((tool) => waiting.has(tool.name)))]
       : []),
     // Escouade (#1347) : la méthode d'une compétence, que le collègue lit lui-même.
-    ...(run.methodes?.length ? [loadSkillTool(run.methodes)] : []),
+    // Escouade (#1505) : les outils du tour, pour une méthode qui en nomme qu'il ne tient pas.
+    ...(run.methodes?.length
+      ? [loadSkillTool(run.methodes, new Set(tools.map((tool) => tool.ref)))]
+      : []),
   ];
 
   return {

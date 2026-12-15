@@ -21,6 +21,13 @@
  * Subventions au milieu d'un tri de messagerie (essai TC-1347). Hors d'une méthode, il consulte comme
  * avant.
  *
+ * SANS LES OUTILS QU'ELLE NOMME, ON CONSULTE (#1505). Une méthode qui déclare des outils (`cite-open-data`
+ * nomme ceux des données ouvertes) et dont le collègue n'en tient aucun dans ce tour ne lui dit pas de
+ * la suivre seul : il ne pourrait que répondre qu'il n'a pas ces outils. L'en-tête lui dit alors de
+ * consulter le collègue qui les tient, s'il peut en consulter un, et sinon de dire quelle application
+ * manque. Ce cas est celui d'une instance neuve, où le paquet n'accorde aucun outil (spec 29,
+ * question 3) : l'Assistant général consulte Veille ou Documentation, comme hors d'une méthode.
+ *
  * L'OUTIL N'ACCORDE RIEN. Il rend le texte d'une compétence que ce collègue tient déjà, le même que
  * `/` lui donnerait (`picked-skill.ts`). Un nom qu'il ne tient pas est refusé, avec la liste de ceux
  * qu'il tient. Ce qu'il peut appeler reste ses autorisations, et chaque appel passe par la porte.
@@ -34,9 +41,9 @@ import type { PickableSkill } from "../plugins/picked-skill";
 export { LOAD_SKILL };
 
 /** Les compétences qu'un collègue peut lire lui-même : celles qui ont une méthode. */
-export function methodesLisibles(
-  held: readonly PickableSkill[],
-): PickableSkill[] {
+export function methodesLisibles<Skill extends PickableSkill>(
+  held: readonly Skill[],
+): Skill[] {
   return held.filter((skill) => skill.instructions?.trim());
 }
 
@@ -62,8 +69,31 @@ export function consignesDesMethodes(
   ].join("\n");
 }
 
-/** L'outil `load_skill` d'un tour : rend la méthode d'une compétence que ce collègue tient. */
-export function loadSkillTool(held: readonly PickableSkill[]): GrantedTool {
+/**
+ * L'en-tête de la méthode rendue. `tenus` : les outils du tour (`serveur/outil`). Absent, le
+ * collègue est réputé tenir ce que la méthode nomme.
+ */
+function enTete(
+  skill: PickableSkill & { tools?: readonly string[] },
+  tenus?: ReadonlySet<string>,
+): string {
+  const nom = `Méthode « ${skill.title || skill.slug} » (${skill.slug}).`;
+  const nommes = skill.tools ?? [];
+  if (tenus && nommes.length > 0 && !nommes.some((ref) => tenus.has(ref))) {
+    const applications = [...new Set(nommes.map((ref) => ref.split("/")[0]))];
+    return `${nom} Tu ne tiens aucun des outils qu'elle nomme (application ${applications.join(", ")}) : pour cette demande, consulte le collègue qui les tient si tu peux en consulter un, et cite sa réponse selon ces règles ; sinon, dis quelle application manque, qu'un administrateur peut accorder. Ne réponds pas seulement que tu n'as pas ces outils :`;
+  }
+  return `${nom} Suis-la toi-même pour cette demande, avec tes propres outils, sans consulter d'autre collègue :`;
+}
+
+/**
+ * L'outil `load_skill` d'un tour : rend la méthode d'une compétence que ce collègue tient.
+ * `tenus` : les outils de ce tour, pour l'en-tête d'une méthode qui en nomme (#1505).
+ */
+export function loadSkillTool(
+  held: readonly (PickableSkill & { tools?: readonly string[] })[],
+  tenus?: ReadonlySet<string>,
+): GrantedTool {
   const parSlug = new Map(held.map((skill) => [skill.slug, skill]));
   return {
     name: LOAD_SKILL,
@@ -86,10 +116,7 @@ export function loadSkillTool(held: readonly PickableSkill[]): GrantedTool {
       const instructions = skill?.instructions?.trim();
       if (!skill || !instructions)
         return `Aucune compétence « ${slug} » parmi les tiennes. Tes compétences : ${[...parSlug.keys()].join(", ")}.`;
-      return [
-        `Méthode « ${skill.title || skill.slug} » (${skill.slug}). Suis-la toi-même pour cette demande, avec tes propres outils, sans consulter d'autre collègue :`,
-        instructions,
-      ].join("\n\n");
+      return [enTete(skill, tenus), instructions].join("\n\n");
     },
   };
 }
