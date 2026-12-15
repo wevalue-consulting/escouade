@@ -2263,11 +2263,12 @@ Drive. Les documents de test sont construits en clair par `server/tests/fixtures
 les normes (ECMA-376, OASIS ODF 1.3). D'autres, fictifs, ont été enregistrés par un vrai logiciel et
 sont rangés dans `server/tests/fixtures/office/`, avec leur provenance (`PROVENANCE.md`) : deux par
 `textutil` de macOS, un `.odt` et un `.ods` par LibreOffice 26.8 (#1408), un `.docx` et un `.xlsx`
-par Word et Excel 16 pour Mac (#1406). `office-vrais-fichiers.test.ts` lit ces quatre derniers mot
-pour mot, et vérifie qu'aucune de leurs propriétés ne porte de nom de personne, de compte,
-d'imprimante ni de chemin local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau,
-macro, enveloppe, voie, texte masqué, tableur, restriction de modification, droits sur la source,
-inventaire d'un lot, texte de recherche, image en en-tête) :
+par Word et Excel 16 pour Mac (#1406), un `.pptx` par PowerPoint 16 pour Mac, son auteur anonymisé
+à la main (#1455). `office-vrais-fichiers.test.ts` lit ces cinq derniers mot pour mot, et vérifie
+qu'aucune de leurs propriétés ne porte de nom de personne, de compte, d'imprimante ni de chemin
+local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau, macro, enveloppe, voie,
+texte masqué, tableur, restriction de modification, droits sur la source, inventaire d'un lot,
+texte de recherche, image en en-tête) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations
@@ -2320,10 +2321,12 @@ propre :
   connecteurs) ; renommés en `.pptx`, ils sont reconnus au contenu de l'archive et lus, macro jamais
   ouverte.
 - **Limites** : les réponses des anciens commentaires en fil (PowerPoint 2013 à 2019, `p:cm` avec
-  `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ». Les
-  présentations des tests sont écrites par programme ; celles de LibreOffice Impress (#1454) et
-  de PowerPoint (#1455) restent à venir. Pour les documents et les classeurs, LibreOffice est venu avec #1408,
-  Word et Excel avec #1406.
+  `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ».
+  Depuis #1455, les tests lisent une présentation enregistrée par PowerPoint 16 pour Mac, avec un
+  commentaire moderne et sa réponse. Son auteur a été anonymisé à la main : PowerPoint pour Mac
+  n'a pas l'option « Supprimer les informations personnelles ». Les autres présentations des
+  tests sont écrites par programme, et celle de LibreOffice Impress reste à venir (#1454). Pour
+  les documents et les classeurs, LibreOffice est venu avec #1408, Word et Excel avec #1406.
 
 Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
 `office-attachments.test.ts`, `office-attachments-routes.test.ts` et

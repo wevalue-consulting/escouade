@@ -14,6 +14,7 @@ ceux-ci montrent que la lecture tient sur la forme qu'un logiciel donne à ces f
 | `budget-libreoffice.ods` | LibreOffice 26.8.3.1, Calc (macOS, arm64) | `office-vrais-fichiers.test.ts` |
 | `note-service-word.docx` | Microsoft Word 16 pour Mac (16.115.3) | `office-vrais-fichiers.test.ts` |
 | `budget-excel.xlsx` | Microsoft Excel 16 pour Mac (16.115.2) | `office-vrais-fichiers.test.ts` |
+| `presentation-powerpoint.pptx` | Microsoft PowerPoint 16 pour Mac, auteur anonymisé à la main | `office-vrais-fichiers.test.ts` |
 
 ## textutil
 
@@ -103,3 +104,41 @@ Avant d'ajouter un tel fichier, refaire la vérification sur toute l'archive. C'
 test « aucune propriété ne porte de nom de personne… » : il ne regarde pas seulement `docProps/`.
 Un vrai fichier de Word ou d'Excel garde l'identité du compte Office dans ses commentaires, ses
 modifications suivies, `word/people.xml` et `xl/persons/`.
+
+## PowerPoint (#1455)
+
+Le 15 décembre 2026, avec l'accord de Félix (#1455).
+
+1. **Le fichier de départ.** LibreOffice Impress 26.8.3.1 l'a enregistré en `.pptx`
+   (`--convert-to 'pptx:Impress MS PowerPoint 2007 XML'`, profil neuf), à partir d'une source en
+   OpenDocument plat écrite à la main et gardée hors du dépôt. Il contient quatre diapositives
+   (un titre, des objectifs à puces, un tableau, un brouillon masqué) et des notes de l'orateur
+   sur les trois premières.
+2. **PowerPoint.** La session de pilotage du Mac a ouvert ce fichier dans PowerPoint 16 pour Mac.
+   Sur la diapositive 2, elle a ajouté un commentaire moderne et une réponse : PowerPoint les a
+   écrits dans `ppt/comments/modernComment_101_0.xml` et `ppt/authors.xml`. Puis elle a enregistré
+   dans un dossier local, hors de OneDrive. PowerPoint a réécrit tout le paquet.
+3. **L'anonymisation, à la main.** Ce jour-là, PowerPoint pour Mac n'avait pas l'option
+   « Supprimer les informations personnelles de ce fichier à l'enregistrement ». La session de
+   pilotage l'a cherchée dans les préférences Sécurité, Confidentialité et la recherche. Le
+   fichier enregistré portait donc le nom de la personne et l'identifiant de son compte Office,
+   à deux endroits seulement :
+   - `cp:lastModifiedBy`, dans `docProps/core.xml` ;
+   - l'auteur unique de `ppt/authors.xml` : `name`, `initials`, `userId` et `providerId`.
+
+   Ces deux parties ont été réécrites à la main, après l'enregistrement :
+   - `cp:lastModifiedBy` est vide ;
+   - l'auteur devient `name="Auteur"`, `initials="A"`, `userId="Auteur"` et `providerId="None"`,
+     sans fournisseur de compte. Les deux attributs sont gardés, avec une valeur neutre, plutôt que
+     retirés, pour que la partie garde la forme qu'écrit PowerPoint.
+
+   Les autres entrées sont recopiées octet pour octet, dans le même ordre (`[Content_Types].xml`
+   en premier) et avec la même méthode de compression. Le commentaire et sa réponse renvoient
+   toujours à leur auteur par son identifiant (`authorId`), qui n'a pas changé.
+
+Avant l'anonymisation, aucune autre partie ne portait le nom ni le compte. Le fichier n'a pas de
+vignette.
+
+Ce que le fichier montre, et que nos fixtures écrites par programme ne montraient pas :
+PowerPoint place la liste des réponses (`p188:replyLst`) avant le texte du commentaire
+(`p188:txBody`). C'est l'ordre du schéma [MS-PPTX] que la revue de #1407 avait imposé.
