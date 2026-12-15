@@ -22,6 +22,14 @@ import {
   entreeAgendaRefusee,
   installerLecteurAgenda,
 } from "../src/plugins/agenda-coffre";
+import {
+  CALDAV_DUREE_INVALIDE,
+  CALDAV_NON_LISIBLE,
+  caldavAucunLisible,
+  caldavCreneauxTete,
+  caldavNoteEcartes,
+  creneauLigne,
+} from "@openbot/shared/agenda-creneaux";
 import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
@@ -730,6 +738,86 @@ describe("les agendas que ce connecteur ne lit pas, et les adresses sans « / »
       expect(r.text).toContain(
         "calendar collegue (not readable) was not read: availability there is unknown.",
       );
+    } finally {
+      serveur.arreter();
+    }
+  });
+
+  test("#1613 : les créneaux sont écrits pour le modèle par les phrases que relit le fil", async () => {
+    const serveur = demarrerCalDavDeTest({
+      agendas: [
+        ...agendasFictifs(),
+        {
+          id: "collegue",
+          nom: "Collègue",
+          ecriture: false,
+          sansDroit: true,
+          objets: new Map(),
+        },
+      ],
+    });
+    try {
+      const r = await appelDans(serveur)("find_free_slots", {
+        start: "2026-12-21T08:00:00+01:00",
+        end: "2026-12-21T12:00:00+01:00",
+        durationMinutes: 30,
+      });
+      const [tete, ...reste] = r.text.split("\n");
+      expect(tete).toMatch(
+        /^Free slots of 30 minutes in calendars .+, times in Europe\/Paris:$/,
+      );
+      expect(reste.at(-1)).toBe(caldavNoteEcartes(["collegue"]));
+      const creneaux = reste.slice(0, -1);
+      expect(creneaux.length).toBeGreaterThan(0);
+      for (const ligne of creneaux) {
+        const [debut = "", fin = ""] = ligne.slice(2).split(" → ");
+        expect(ligne).toBe(creneauLigne(debut, fin));
+        expect(debut).toMatch(/^2026-12-21T\d\d:\d\d\+01:00$/);
+      }
+      expect(r.text).toBe(
+        [
+          caldavCreneauxTete(
+            30,
+            tete?.split(" in calendars ")[1]?.split(", times in")[0] ?? "",
+            "Europe/Paris",
+          ),
+          ...creneaux,
+          caldavNoteEcartes(["collegue"]),
+        ].join("\n"),
+      );
+      // Aucun agenda lisible : la phrase partagée, mot pour mot.
+      const seul = demarrerCalDavDeTest({
+        agendas: [
+          {
+            id: "collegue",
+            nom: "Collègue",
+            ecriture: false,
+            sansDroit: true,
+            objets: new Map(),
+          },
+        ],
+      });
+      try {
+        const aucun = await appelDans(seul)("find_free_slots", {
+          start: "2026-12-21T08:00:00+01:00",
+          end: "2026-12-21T12:00:00+01:00",
+          durationMinutes: 30,
+        });
+        expect(aucun.text).toBe(
+          caldavAucunLisible(`collegue: ${CALDAV_NON_LISIBLE}`),
+        );
+        expect(
+          (
+            await appelDans(seul)("find_free_slots", {
+              start: "2026-12-21T08:00:00+01:00",
+              end: "2026-12-21T12:00:00+01:00",
+              durationMinutes: 4,
+            })
+          ).text,
+        ).toBe(CALDAV_DUREE_INVALIDE);
+      } finally {
+        seul.arreter();
+      }
     } finally {
       serveur.arreter();
     }

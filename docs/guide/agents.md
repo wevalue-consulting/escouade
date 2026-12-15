@@ -1331,6 +1331,15 @@ l'étape le dit : aucune nouvelle entrée n'a été créée, et une invitation n
 renvoyée. Pour un agenda en lecture seule, l'étape est bloquée et montre l'entrée à
 importer vous-même.
 
+Avant de proposer une heure, le collègue IA cherche souvent des créneaux libres. Ouvrez l'étape
+**Chercher des créneaux libres** pour les lire, dans l'agenda du service comme dans Outlook :
+« mercredi 16 décembre 2026, de 09:00 à 09:30 ». Les heures sont celles de votre fuseau horaire,
+celui de votre navigateur, que l'étape nomme. Outlook les rend en heure universelle : l'étape les
+convertit, et un créneau de 08:00 en heure universelle se lit 09:00 à Paris en hiver. Si vos
+disponibilités ne sont pas certaines, par exemple quand un agenda ne peut pas être lu ou qu'un
+invité n'a pas de disponibilités connues, l'étape le dit et nomme ce qui manque : aucun créneau
+n'est proposé. Un agenda qui n'a pas pu être lu est nommé sous les créneaux (#1613).
+
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.
 Pour qu'il évite aussi ces heures avant d'inscrire une échéance, nommez cet agenda :
