@@ -3486,17 +3486,17 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce dernier : dès qu'une
   personne qui n'a pas l'authentification unique (hors des adresses de l'accès de secours et de
   l'administrateur qui enregistre) tient un Recorder, les Recorders finissent d'abord, et leur ligne
-  (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en panne, ils ne finissent pas
-  : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est enregistré,
-  et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer de nouveau à
-  « oui », une fois le registre revenu, finit le geste. Un lot suivant de #909 traite les Recorders.
-  Un geste d'arrêt est fait aussi quand il arrive au milieu d'une modification : un collègue IA qui
-  désactive une routine en la modifiant (`update_routine`), ou une personne qui rend privé un
-  collègue IA en changeant son titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la
-  modification suit en strict, et un refus du registre ne défait que ce reste. La réponse dit les
-  deux : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-  fait » (code `audit.private_rest_refused`), et l'écran le montre privé ; le collègue IA lit que la
-  routine est désactivée et que le reste ne l'est pas.
+  (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en panne, ils ne finissent
+  pas : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
+  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
+  de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot suivant de #909 traite
+  les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu d'une modification : un
+  collègue IA qui désactive une routine en la modifiant (`update_routine`), ou une personne qui rend
+  privé un collègue IA en changeant son titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste
+  de la modification suit en strict, et un refus du registre ne défait que ce reste. La réponse dit
+  les deux : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas
+  été fait » (code `audit.private_rest_refused`), et l'écran le montre privé ; le collègue IA lit
+  que la routine est désactivée et que le reste ne l'est pas.
   Sa ligne s'écrit après lui, au mieux ; une ligne
   manquée part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
   `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
