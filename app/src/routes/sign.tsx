@@ -3,7 +3,7 @@ import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ProviderLogo } from "@/components/auth/provider-logo";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,30 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const ENTRANCE_SECONDS = 0.4;
 const ENTRANCE_STAGGER_SECONDS = 0.08;
 const ENTRANCE_OFFSET = "translateY(12px)";
+
+/**
+ * Escouade (#943) : ce qui empêche d'envoyer l'adresse du compte professionnel, lu dans la validité
+ * que le navigateur tient du champ (`required`, `type="email"`) : vide, ou pas une adresse.
+ */
+type EmailProblem = "missing" | "format";
+
+function emailProblemOf(validity: ValidityState): EmailProblem | null {
+  if (validity.valueMissing) return "missing";
+  if (validity.typeMismatch) return "format";
+  return null;
+}
+
+function emailProblemText(problem: EmailProblem): string {
+  return problem === "missing"
+    ? t(
+        "Erreur : saisissez votre adresse de courriel professionnelle.",
+        "Error: enter your work email.",
+      )
+    : t(
+        "Erreur : ce n'est pas une adresse de courriel. Écrivez-la en entier, par exemple vous@administration.exemple.fr.",
+        "Error: this isn't an email address. Write it in full, for example you@company.com.",
+      );
+}
 
 export const Route = createFileRoute("/sign")({
   /*
@@ -116,6 +140,57 @@ function SignScreen() {
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
   const emailId = useId();
+  /*
+   * Escouade (#943) : le bouton du compte professionnel reste actif, champ vide compris (Modern Web
+   * Guidance, `forms` et `required-field-feedback`). Un bouton grisé ne disait pas pourquoi, un
+   * lecteur d'écran pouvait le sauter, et la personne ne lisait aucune erreur. L'envoi d'un champ vide
+   * ou d'une adresse mal formée est refusé ici, et l'erreur se dit sous le champ : `aria-invalid`, et
+   * le lien `aria-describedby` vers la phrase tant qu'elle est affichée. `noValidate` sur le
+   * formulaire : la phrase est celle de l'interface, dans sa langue, et pas la bulle du navigateur.
+   * L'erreur reste tant que le problème qu'elle nomme demeure : elle part à la frappe qui le règle
+   * (`forms` : on efface à la saisie, on n'accuse pas pendant la frappe).
+   */
+  const emailRef = useRef<HTMLInputElement>(null);
+  const emailErrorId = useId();
+  const [emailProblem, setEmailProblem] = useState<EmailProblem | null>(null);
+  /*
+   * L'erreur se fait entendre par le focus : renvoyé au champ après un envoi refusé, il lit son nom,
+   * « invalide » et la phrase. Envoyé par Entrée depuis le champ, le focus y est déjà et ne relit rien :
+   * la phrase passe alors par cette région polie, vidée puis remplie un instant après, pour qu'un
+   * deuxième essai se fasse entendre lui aussi.
+   */
+  const [emailAnnounced, setEmailAnnounced] = useState("");
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(announceTimer.current), []);
+
+  function showEmailProblem(field: HTMLInputElement, problem: EmailProblem) {
+    setEmailProblem(problem);
+    clearTimeout(announceTimer.current);
+    setEmailAnnounced("");
+    if (field.ownerDocument.activeElement !== field) {
+      field.focus();
+      return;
+    }
+    announceTimer.current = setTimeout(
+      () => setEmailAnnounced(emailProblemText(problem)),
+      500,
+    );
+  }
+
+  function clearEmailProblem() {
+    setEmailProblem(null);
+    clearTimeout(announceTimer.current);
+    setEmailAnnounced("");
+  }
+
+  function changeEmail(field: HTMLInputElement) {
+    setEmail(field.value);
+    if (emailProblem === null) return;
+    if (emailProblemOf(field.validity) === emailProblem) return;
+    clearEmailProblem();
+  }
 
   /*
    * Escouade (#510) : la phrase lue, le refus quitte l'adresse, sans recharger la page. Recharger la
@@ -156,6 +231,13 @@ function SignScreen() {
    */
   async function handleDomainSignIn(submission: React.FormEvent) {
     submission.preventDefault();
+    const field = emailRef.current;
+    const problem = field ? emailProblemOf(field.validity) : null;
+    if (field && problem) {
+      showEmailProblem(field, problem);
+      return;
+    }
+    clearEmailProblem();
     startAttempt();
     setOpening("sso");
 
@@ -318,7 +400,7 @@ function SignScreen() {
            * buttons: the registered providers are for the companies whose IdP was added by hand.
            */}
           {options?.sso ? (
-            <form className="mt-3" onSubmit={handleDomainSignIn}>
+            <form className="mt-3" noValidate onSubmit={handleDomainSignIn}>
               {providers.length > 0 ? (
                 <div className="mb-3 flex items-center gap-3">
                   <Separator className="flex-1" />
@@ -333,28 +415,46 @@ function SignScreen() {
                * d'exemple seul ne nommait pas le champ pour un lecteur d'écran, et il s'efface dès
                * la première lettre tapée.
                */}
-              <Field>
+              <Field data-invalid={emailProblem ? true : undefined}>
                 <FieldLabel htmlFor={emailId}>
                   {t("Adresse de courriel professionnelle", "Work email")}
                 </FieldLabel>
                 <Input
+                  aria-describedby={emailProblem ? emailErrorId : undefined}
+                  // `false` écrit, et non absent : Firefox et Safari disent invalide un champ requis
+                  // vide dès l'ouverture de la page (Modern Web Guidance, `accessible-error-announcement`).
+                  aria-invalid={emailProblem !== null}
                   autoComplete="email"
                   id={emailId}
                   name="email"
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => changeEmail(event.currentTarget)}
                   placeholder={t(
                     "vous@administration.exemple.fr",
                     "you@company.com",
                   )}
+                  ref={emailRef}
                   required
                   spellCheck={false}
                   type="email"
                   value={email}
                 />
+                {emailProblem ? (
+                  <p className="text-sm text-destructive" id={emailErrorId}>
+                    {emailProblemText(emailProblem)}
+                  </p>
+                ) : null}
               </Field>
+              <p aria-live="polite" className="sr-only">
+                {emailAnnounced}
+              </p>
+              {/*
+               * 12 px au-dessus du bouton, plus que les 8 px entre l'étiquette, le champ et son
+               * erreur : le rythme de `openbot-screen-layout` (« Controls stacked inside a section »).
+               * Grisé seulement pendant l'ouverture, contre un double envoi.
+               */}
               <Button
-                className="mt-2 h-10 w-full tracking-tight"
-                disabled={opening !== null || email.trim().length === 0}
+                className="mt-3 h-10 w-full tracking-tight"
+                disabled={opening !== null}
                 size="lg"
                 type="submit"
                 variant="outline"
