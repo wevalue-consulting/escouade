@@ -2321,8 +2321,8 @@ propre :
   ouverte.
 - **Limites** : les réponses des anciens commentaires en fil (PowerPoint 2013 à 2019, `p:cm` avec
   `p15:threadingInfo`) sont lues comme des commentaires à part, sans la marque « réponse ». Les
-  présentations des tests sont écrites par programme ; celles de PowerPoint et de LibreOffice
-  Impress restent à venir. Pour les documents et les classeurs, LibreOffice est venu avec #1408,
+  présentations des tests sont écrites par programme ; celles de LibreOffice Impress (#1454) et
+  de PowerPoint (#1455) restent à venir. Pour les documents et les classeurs, LibreOffice est venu avec #1408,
   Word et Excel avec #1406.
 
 Les tests : `server/tests/office-presentations.test.ts`, plus les présentations de
