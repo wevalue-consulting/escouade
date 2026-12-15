@@ -1185,6 +1185,27 @@ const CATALOGUE = {
     en: () =>
       "Albert's list of collections couldn't be read. Let an admin know, then try again once they have refreshed it.",
   } satisfies Entry<Record<never, never>>,
+
+  /*
+   * Escouade (#996) : « Connecter » une application que l'exploitant n'a pas ouverte
+   * (`OPENBOT_CATALOGUE_APPS`, #205), dans `server/src/plugins/route-groups/connections.ts`. Un texte
+   * par public : la personne ne lit pas le nom d'une variable ; l'administrateur lit la phrase de la
+   * spec 08, celle que lisent aussi le modèle et la page des applications.
+   */
+  "app.closed": {
+    params: { title: "string" },
+    fr: (p: { title: string }) =>
+      `${p.title} n'est pas activé sur ce déploiement. Demandez à un administrateur de l'activer.`,
+    en: (p: { title: string }) =>
+      `${p.title} isn't turned on for this deployment. Ask an admin to turn it on.`,
+  } satisfies Entry<{ title: string }>,
+  "app.closed_by_operator": {
+    params: { title: "string", variable: "string" },
+    fr: (p: { title: string; variable: string }) =>
+      `${p.title} est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans ${p.variable}. Rien n'a été envoyé.`,
+    en: (p: { title: string; variable: string }) =>
+      `${p.title} is closed on this deployment: the operator hasn't named it in ${p.variable}. Nothing was sent.`,
+  } satisfies Entry<{ title: string; variable: string }>,
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

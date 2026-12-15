@@ -274,6 +274,7 @@ import { useArcadeClient } from "./plugins/arcade";
 import { createArcadeClient } from "./plugins/arcade-adapter";
 import { assertActivatable, providerDecision } from "./plugins/broker";
 import { useRoutineTools } from "./plugins/builtin-routines";
+import { catalogueAppsWarning } from "./plugins/catalogue";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
@@ -414,6 +415,12 @@ const servicesEnabled = Boolean(config.services?.length);
         message: `Ces variables de CopilotKit Intelligence ne sont plus lues : ${DEFAULT_PRODUCT_NAME} garde les conversations dans Postgres, où celles d'Intelligence ne sont pas. Retirez-les de la configuration.`,
       }),
     );
+}
+// Escouade (#996) : une clé inconnue dans OPENBOT_CATALOGUE_APPS n'ouvre rien. Le dire au démarrage,
+// par la clé seule, plutôt que laisser fermée sans un mot l'application que l'exploitant voulait ouvrir.
+{
+  const catalogueApps = catalogueAppsWarning(process.env);
+  if (catalogueApps) console.warn(JSON.stringify(catalogueApps));
 }
 /*
  * Escouade (#198) : un seul serveur par base. Le verrou d'instance est pris avant toute autre

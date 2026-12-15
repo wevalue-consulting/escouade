@@ -1530,7 +1530,7 @@ export const SEARXNG_VENDOR = "searxng";
 
 /**
  * Escouade (#205, spec 08 §4) : la variable où l'exploitant nomme, par leur clé, les applications du
- * catalogue qu'il ouvre (`notion`, `google-drive`, séparées par des virgules).
+ * catalogue qu'il ouvre (`notion`, `google-drive`, séparées par des virgules ou des espaces, #996).
  */
 export const CATALOGUE_APPS_VARIABLE = "OPENBOT_CATALOGUE_APPS";
 
@@ -1570,6 +1570,64 @@ function namedIn(list: string | undefined, name: string): boolean {
     .includes(name);
 }
 
+/**
+ * Escouade (#996) : les clés écrites dans `OPENBOT_CATALOGUE_APPS`, telles qu'écrites, séparées par
+ * des virgules ou des espaces comme celles de `OPENBOT_UPSTREAM_FEATURES` (#987). Absente ou vide :
+ * aucune. `OPENBOT_CATALOGUE_APPS="notion google-drive"` ouvre donc les deux.
+ */
+function catalogueAppsWritten(
+  environment: Record<string, string | undefined>,
+): string[] {
+  return (environment[CATALOGUE_APPS_VARIABLE] ?? "")
+    .split(/[\s,]+/)
+    .filter((key) => key !== "");
+}
+
+/** Si l'exploitant a nommé cette application dans `OPENBOT_CATALOGUE_APPS` (casse libre). */
+function catalogueAppNamed(
+  environment: Record<string, string | undefined>,
+  key: string,
+): boolean {
+  return catalogueAppsWritten(environment).some(
+    (written) => written.toLowerCase() === key,
+  );
+}
+
+/**
+ * Escouade (#996) : l'avertissement du démarrage quand `OPENBOT_CATALOGUE_APPS` nomme une clé que le
+ * catalogue ne connaît pas, ou null. Une telle clé n'ouvre rien : c'est une faute de frappe le plus
+ * souvent, et sans un mot l'application que l'exploitant voulait ouvrir resterait fermée. Les clés
+ * inconnues seules, telles qu'écrites, et les clés admises : rien d'autre de l'environnement.
+ *
+ * Un avertissement, pas un refus du démarrage comme pour `OPENBOT_UPSTREAM_FEATURES` : refuser
+ * attend une décision (#996).
+ */
+export function catalogueAppsWarning(
+  environment: Record<string, string | undefined> = process.env,
+): {
+  type: "catalogue-apps-unknown";
+  variable: typeof CATALOGUE_APPS_VARIABLE;
+  keys: string[];
+  message: string;
+} | null {
+  // Une fois chacune, sans égard à la casse comme la lecture, sous sa première orthographe.
+  const seen = new Set<string>();
+  const unknown: string[] = [];
+  for (const key of catalogueAppsWritten(environment)) {
+    const folded = key.toLowerCase();
+    if (OPERATOR_OPENED_APPS.includes(folded) || seen.has(folded)) continue;
+    seen.add(folded);
+    unknown.push(key);
+  }
+  if (unknown.length === 0) return null;
+  return {
+    type: "catalogue-apps-unknown",
+    variable: CATALOGUE_APPS_VARIABLE,
+    keys: unknown,
+    message: `${CATALOGUE_APPS_VARIABLE} nomme des applications inconnues, ignorées : ${unknown.join(", ")}. Clés admises : ${OPERATOR_OPENED_APPS.join(", ")}.`,
+  };
+}
+
 /** Si cette entrée est offerte par ce déploiement. Lu à chaque appel, jamais mis en cache. */
 export function catalogueOffered(
   entry: CatalogueEntry,
@@ -1581,7 +1639,7 @@ export function catalogueOffered(
   if (entry.auth.kind === "builtin") return true;
   // Escouade (#205) : Google Drive et Notion, fermés tant que l'exploitant ne les nomme pas.
   if (OPERATOR_OPENED_APPS.includes(entry.key))
-    return namedIn(environment[CATALOGUE_APPS_VARIABLE], entry.key);
+    return catalogueAppNamed(environment, entry.key);
   // Escouade (#873) : une source publique de l'État, fermée tant que l'exploitant ne nomme pas sa
   // source dans OPENBOT_PUBLIC_SOURCES. Avant le défaut ouvert de la fin.
   const publicSource = PUBLIC_SOURCES.get(entry.key);
@@ -1712,6 +1770,33 @@ export function closedEntryRefusal(
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
+}
+
+/**
+ * Escouade (#996) : la raison de ne pas appeler une ligne sans entrée au catalogue (ajoutée par
+ * adresse) posée sur l'hôte de Notion ou de Google Drive (`askerAccountOnlyEntryAt`, tout
+ * `googleapis.com` compris), tant que l'exploitant ne les a pas nommés dans `OPENBOT_CATALOGUE_APPS` ;
+ * null sinon. La même phrase que leur entrée ({@link catalogueAppRefusal}).
+ *
+ * L'ajout par adresse refuse ces hôtes (`customUrlRefusal`), mais seulement à l'ajout : une ligne
+ * posée avant la règle n'a pas d'entrée au catalogue, et {@link closedEntryRefusal} la laissait
+ * passer. L'appel d'un outil et la relecture la demandent après `closedEntryRefusal`. Une ligne du
+ * catalogue garde sa porte à elle : celle-ci ne regarde que les lignes sans entrée.
+ */
+export function closedAddressRefusal(
+  row: { url: string },
+  entry: CatalogueEntry | null,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  if (entry) return null;
+  let host: string;
+  try {
+    host = new URL(row.url).hostname.toLowerCase().replace(/\.+$/, "");
+  } catch {
+    return null;
+  }
+  const app = askerAccountOnlyEntryAt(host, environment);
+  return app ? catalogueAppRefusal(app, environment) : null;
 }
 
 /**

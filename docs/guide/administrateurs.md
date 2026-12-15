@@ -4235,14 +4235,18 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 [la configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne).
 
 Pour Notion, l'exploitant pose une variable dans `.env`, puis redémarre Escouade :
-`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` s'il ouvre aussi Google Drive). Sans elle,
-Notion est fermé : il n'apparaît pas dans **Administration → Applications**, et ne peut pas être
-ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` ou `google-drive notion` s'il ouvre aussi
+Google Drive). Une clé mal écrite n'ouvre rien, et le journal du démarrage la nomme
+(`catalogue-apps-unknown`). Sans la variable, Notion est fermé : il n'apparaît pas dans
+**Administration → Applications**, et ne peut pas être ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 Une instance qui se sert déjà de Notion pose la variable avant la version qui le ferme. Sinon, sa
 ligne reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont
 refusés avant tout envoi, et vous lisez : « Notion est fermé sur ce déploiement : l'exploitant ne
-l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » La déconnexion d'une personne et
-le retrait du connecteur révoquent encore son jeton chez Notion.
+l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » Une autre personne qui appuie sur
+« Connecter » lit seulement que Notion n'est pas activé, et qu'il faut le demander à un
+administrateur (#996). Une ligne ajoutée par adresse sur `mcp.notion.com` avant que l'ajout ne le
+refuse est fermée de la même façon. La déconnexion d'une personne et le retrait du connecteur
+révoquent encore son jeton chez Notion.
 
 **Une personne qui se déconnecte, retirer une personne ou le connecteur (#75, #341).** Escouade
 révoque d'abord chez Notion le jeton de chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
