@@ -5228,10 +5228,11 @@ superviseur est configuré par défaut.
 
 **Sans ordinateur** (ni `AGENT_COMPUTER_URL` ni `COMPUTER_SUPERVISOR_URL`), aucun outil d'ordinateur
 n'est proposé aux collègues IA : ni navigateur, ni fichiers, ni terminal. Un collègue IA ne peut donc
-pas rappeler en boucle un outil qui serait refusé à chaque fois. Un onglet ouvert avant la mise à jour
-garde l'ancien comportement jusqu'à ce qu'il soit rechargé. Quand un appel à l'ordinateur est refusé
-faute d'ordinateur, la personne lit « Cet outil de l'ordinateur du collègue IA n'est pas disponible. »
-(#1469).
+pas rappeler en boucle un outil qui serait refusé à chaque fois (#1469). L'écran ne montre pas non
+plus l'ordinateur : ni son bouton, ni son panneau, ni l'invitation à faire ouvrir une page au
+collègue IA (#1481). Un onglet ouvert avant la mise à jour garde l'ancien comportement jusqu'à ce
+qu'il soit rechargé. Un appel à l'ordinateur refusé faute d'ordinateur se lit alors « Cet outil de
+l'ordinateur du collègue IA n'est pas disponible. » ou « Cela n'a pas fonctionné. ».
 
 **Mode historique à plusieurs personnes** (`OPENBOT_SERVICES=instance`, #180). Quand plusieurs
 personnes peuvent se connecter (un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`

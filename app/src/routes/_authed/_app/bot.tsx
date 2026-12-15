@@ -23,7 +23,10 @@ import { observeApprovalAgent } from "@/lib/copilot/approval-context";
 import { useBotActivity } from "@/lib/copilot/bot-activity";
 import { useBotThread } from "@/lib/copilot/bot-thread";
 import { chatLabels } from "@/lib/copilot/chat-labels";
-import { computerDrivable } from "@/lib/copilot/computer-available";
+import {
+  ordinateurIci,
+  ordinateurVisible,
+} from "@/lib/copilot/computer-available";
 import { useStoppedTurn } from "@/lib/copilot/stopped-turn";
 import { t } from "@/lib/i18n";
 import { searchTextEntry } from "@/lib/search-text";
@@ -165,7 +168,8 @@ function RouteComponent() {
 
 function BotChat({ agentId, bot }: { agentId: string; bot: AgentProfile }) {
   const name = bot.name;
-  const canUseComputer = computerDrivable(bot);
+  // Escouade (#1481) : sans ordinateur sur le déploiement, ni bouton, ni invitation, ni panneau.
+  const canUseComputer = ordinateurVisible(bot);
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
   /*
@@ -233,12 +237,14 @@ function BotChat({ agentId, bot }: { agentId: string; bot: AgentProfile }) {
              * deserves a word, not just a glyph.
              */}
             <div className="flex flex-wrap items-start gap-2">
-              <ComputerChatControls
-                accessDenied={bot.canUseComputer === false}
-                computerId={computerId}
-                open={canUseComputer && watch === true}
-                onOpenChange={showComputer}
-              />
+              {ordinateurIci(bot) ? (
+                <ComputerChatControls
+                  accessDenied={bot.canUseComputer === false}
+                  computerId={computerId}
+                  open={canUseComputer && watch === true}
+                  onOpenChange={showComputer}
+                />
+              ) : null}
               <Button onClick={startNew} size="sm" variant="ghost">
                 <IconPlus />
                 {t("Nouvelle conversation", "New chat")}

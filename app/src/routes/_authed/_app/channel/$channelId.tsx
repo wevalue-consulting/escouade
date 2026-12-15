@@ -30,7 +30,10 @@ import {
   SujetContext,
 } from "@/lib/channels/sujet";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
-import { computerDrivable } from "@/lib/copilot/computer-available";
+import {
+  ordinateurIci,
+  ordinateurVisible,
+} from "@/lib/copilot/computer-available";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_RISE_PX, ENTRANCE_SECONDS } from "@/lib/motion";
 
@@ -75,7 +78,8 @@ function RouteComponent() {
       : undefined,
     channel?.name ?? t("Conversation", "Channel"),
   );
-  const computerId = computerDrivable(profile.data) ? agentId : undefined;
+  // Escouade (#1481) : sans ordinateur sur le déploiement, ni bouton ni panneau.
+  const computerId = ordinateurVisible(profile.data) ? agentId : undefined;
   const isWatching = computerId !== undefined && watch === true;
   /** Escouade (#86) : ce que la conversation dit de son tour, pour la tête de l'en-tête. */
   const [turn, setTurn] = useState<ConversationTurn | null>(null);
@@ -247,12 +251,14 @@ function RouteComponent() {
                   newSubject={newSubject}
                 />
               ) : null}
-              <ComputerChatControls
-                accessDenied={profile.data?.canUseComputer === false}
-                computerId={computerId}
-                open={isWatching}
-                onOpenChange={(open) => show(open ? "watch" : null)}
-              />
+              {ordinateurIci(profile.data) ? (
+                <ComputerChatControls
+                  accessDenied={profile.data?.canUseComputer === false}
+                  computerId={computerId}
+                  open={isWatching}
+                  onOpenChange={(open) => show(open ? "watch" : null)}
+                />
+              ) : null}
               <Button
                 aria-label={t(
                   "Le collègue IA de cette conversation",

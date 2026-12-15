@@ -45,7 +45,10 @@ import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
-import { computerDrivable } from "@/lib/copilot/computer-available";
+import {
+  computerDrivable,
+  ordinateurIci,
+} from "@/lib/copilot/computer-available";
 import { appConfig } from "@/lib/generated/application-config";
 import { type NavigationItem, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -275,6 +278,11 @@ function Topbar({
   const name = bot?.name;
   const computerRefused =
     place.ownsWatch && bot !== undefined && !computerDrivable(bot);
+  /*
+   * Escouade (#1481) : sans ordinateur sur le déploiement, la barre ne le propose pas, même sur une
+   * page sans collègue IA. Chaque profil le dit (`sansOrdinateur`).
+   */
+  const ordinateur = !agents.data?.some((agent) => !ordinateurIci(agent));
   return (
     <header
       data-opendots-chrome
@@ -319,7 +327,8 @@ function Topbar({
         {place.botId && name ? (
           <PauseControl botId={place.botId} name={name} />
         ) : null}
-        {place.ownsWatch && bot?.canUseComputer === false ? (
+        {!ordinateur ? null : place.ownsWatch &&
+          bot?.canUseComputer === false ? (
           <ComputerUnavailable />
         ) : (
           <IconAction

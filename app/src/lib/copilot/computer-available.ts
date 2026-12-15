@@ -38,11 +38,8 @@ export function computerToolsOffered({
   profile: BotFacts["profile"];
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;
 }): ComputerToolsOffered {
-  /*
-   * Escouade (#1469) : sur un déploiement sans ordinateur, rien. Chaque appel y était refusé, et le
-   * collègue IA rappelait l'outil en boucle jusqu'à l'arrêt à la main.
-   */
-  const mine = computerDrivable(profile) && profile?.sansOrdinateur !== true;
+  // Escouade (#1469) : sur un déploiement sans ordinateur, rien (`ordinateurVisible`).
+  const mine = ordinateurVisible(profile);
   // An unresolved switch reads as allowed: the switches are the deployment's, and the computer
   // boundary refuses on every call anyway.
   const allows = (capability: CapabilityKey) =>
@@ -74,6 +71,29 @@ export function computerDrivable(profile: BotFacts["profile"]): boolean {
     profile.canUseComputer ??
     (profile.visibility === "public" || profile.canManage)
   );
+}
+
+/**
+ * Escouade (#1469, #1481) : si ce déploiement a un ordinateur, d'après le profil d'un de ses collègues
+ * IA. Le serveur pose `sansOrdinateur` sur chacun quand il n'en a pas (`agents/routes.ts`). Un profil
+ * absent ou illisible ne dit rien : l'écran fait comme avant.
+ */
+export function ordinateurIci(
+  profile: { sansOrdinateur?: boolean } | undefined,
+): boolean {
+  return profile?.sansOrdinateur !== true;
+}
+
+/**
+ * Escouade (#1469, #1481) : si l'ordinateur de ce collègue IA est proposé et montré : la personne
+ * peut s'en servir (`computerDrivable`), et le déploiement en a un (`ordinateurIci`). Sans
+ * ordinateur, chaque appel était refusé, et le collègue IA rappelait l'outil en boucle ; l'écran
+ * invitait encore à lui faire ouvrir une page.
+ *
+ * `computerDrivable` reste seul pour `report_refusal`, qui ne passe pas par l'ordinateur.
+ */
+export function ordinateurVisible(profile: BotFacts["profile"]): boolean {
+  return computerDrivable(profile) && ordinateurIci(profile);
 }
 
 /**

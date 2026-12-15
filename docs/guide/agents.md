@@ -1823,6 +1823,10 @@ permet d'atteindre ce bouton. Un lecteur d'écran annonce aussi le motif. Si une
 un passage de relais, le bouton **Reprendre la tâche** apparaît une fois que le profil du collègue
 IA a confirmé votre accès au poste. Si le profil ne se charge pas, rechargez la conversation.
 
+Si votre instance n'a pas d'ordinateur, ni le bouton, ni l'écran, ni l'invitation à lui faire ouvrir
+une page n'apparaissent : votre collègue IA travaille sans navigateur, sans fichiers et sans
+terminal (#1481).
+
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
 
 Ce poste est fourni par Escouade. Votre collègue IA ne peut pas ouvrir d'application sur votre

@@ -454,6 +454,49 @@ test("un refus explicite laisse la conversation accessible et garde son écran f
   expect(appelsPoste).toEqual([]);
 });
 
+/*
+ * Escouade (#1481) : sans ordinateur sur le déploiement (`sansOrdinateur`, #1469), la page du
+ * collègue IA ne propose ni le bouton de l'ordinateur, ni de lui faire ouvrir une page, ni le
+ * panneau, même avec `?watch`. Le droit de la personne (`canUseComputer`) n'y change rien.
+ */
+test("sans ordinateur sur le déploiement, la page n'invite ni à ouvrir une page ni à regarder l'ordinateur", async () => {
+  const appelsPoste: string[] = [];
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes("/computers/")) appelsPoste.push(path);
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const bot = {
+    ...GENERAL_ASSISTANT,
+    visibility: "private" as const,
+    canManage: true,
+    canUseComputer: true,
+    sansOrdinateur: true,
+  };
+  const view = renderBot(
+    queryClientWithAgents([bot]),
+    "/bot?agent=general-assistant&watch=true",
+  );
+  expect(
+    await view.findByRole("heading", { name: "General Assistant" }),
+  ).toBeTruthy();
+  expect(view.getByRole("button", { name: "New chat" })).toBeTruthy();
+  for (const name of [
+    "Open Computer",
+    "Close Computer",
+    "Computer unavailable",
+  ])
+    expect(view.queryByRole("button", { name })).toBeNull();
+  expect(
+    view.queryByText("Ask it to open a page and watch it work."),
+  ).toBeNull();
+  expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
+  expect(appelsPoste).toEqual([]);
+});
+
 test("/bot?watch=true restores the live Computer panel on reload", async () => {
   HTMLElement.prototype.getBoundingClientRect = () =>
     new DOMRect(0, 0, 1200, 800);
