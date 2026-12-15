@@ -59,7 +59,51 @@ export type FixturePage =
    * Du texte compressé (FlateDecode) : `repeat` fois la même ligne, qui se décompresse en bien plus
    * de caractères que le PDF ne pèse d'octets. Le PDF qui sert à éprouver le budget du tour.
    */
-  | { kind: "amplifying-text"; repeat: number };
+  | { kind: "amplifying-text"; repeat: number }
+  /**
+   * Escouade (#1592) : des lignes faites de morceaux posés chacun à son abscisse, en points depuis le
+   * bord gauche, comme un traitement de texte écrit les cases d'un tableau ou deux colonnes : chaque
+   * morceau dans son propre bloc de texte (`BT … Td … Tj ET`), les morceaux d'une ligne sur la même
+   * ligne de base.
+   */
+  | {
+      kind: "placed";
+      lines: readonly (readonly (readonly [x: number, text: string])[])[];
+      scale?: FixtureScale;
+    }
+  /**
+   * Escouade (#1592) : un paragraphe justifié comme l'écrit un compositeur (TeX, par exemple) : les
+   * mots d'une ligne dans un seul `TJ`, sans espace, chacun écarté du suivant de `gap` millièmes de
+   * la taille de la police.
+   */
+  | {
+      kind: "justified";
+      lines: readonly (readonly string[])[];
+      gap: number;
+      scale?: FixtureScale;
+    };
+
+/**
+ * Escouade (#1592) : la même page, écrite sous une échelle `k` : dans la matrice de texte (`Tm`,
+ * comme cairo, police de taille 11 / k), ou dans la matrice de la page (`cm`, comme Chrome à 0,75,
+ * coordonnées et police divisées par k). Le rendu ne change pas : 11 points, aux mêmes endroits.
+ */
+export type FixtureScale = { in: "Tm" | "cm"; k: number };
+
+/** Un bloc de texte en Helvetica 11 rendue, posé à (`x`, `y`) points de la page, sous `scale`. */
+function scaledText(
+  scale: FixtureScale | undefined,
+  x: number,
+  y: number,
+  show: string,
+): string {
+  if (scale === undefined) return `BT /F1 11 Tf ${x} ${y} Td ${show} ET`;
+  const { k } = scale;
+  if (scale.in === "Tm") {
+    return `BT /F1 ${11 / k} Tf ${k} 0 0 ${k} ${x} ${y} Tm ${show} ET`;
+  }
+  return `q ${k} 0 0 ${k} 0 0 cm BT /F1 ${11 / k} Tf ${x / k} ${y / k} Td ${show} ET Q`;
+}
 
 export type FixtureEncryption = {
   userPassword: string;
@@ -251,6 +295,28 @@ export function buildPdf(options: {
         dictionary: "",
         stream: Buffer.from("BT /F5 11 Tf 56 780 Td (ABC) Tj ET", "latin1"),
       };
+    } else if (page.kind === "placed") {
+      const body = page.lines
+        .flatMap((line, index) =>
+          line.map(([x, text]) =>
+            scaledText(page.scale, x, 780 - index * 14, `${literal(text)} Tj`),
+          ),
+        )
+        .join("\n");
+      content = { dictionary: "", stream: latin1(body) };
+    } else if (page.kind === "justified") {
+      const gap = page.gap;
+      const body = page.lines
+        .map((words, index) =>
+          scaledText(
+            page.scale,
+            56,
+            780 - index * 14,
+            `[${words.map(literal).join(` -${gap} `)}] TJ`,
+          ),
+        )
+        .join("\n");
+      content = { dictionary: "", stream: latin1(body) };
     } else if (page.kind === "amplifying-text") {
       const line =
         "BT /F1 11 Tf 56 780 Td (Texte qui se répète, compressé.) Tj ET\n";
@@ -658,6 +724,82 @@ export const pdfFixtures = {
           : { kind: "image" as const },
       ),
     }),
+  /**
+   * Escouade (#1592) : un ordre du jour en tableau, trois cases par rangée, posées à 56, 200 et 400
+   * points du bord, comme les écrit un traitement de texte. La dernière rangée a ses cases au plus
+   * près : « Clôture » et « Mme Roux » séparés d'un blanc de 1,2 fois la taille de la police. Sous
+   * `scale`, la même page écrite sous une autre échelle.
+   */
+  table: (scale?: FixtureScale) =>
+    buildPdf({
+      pages: [
+        {
+          kind: "placed",
+          scale,
+          lines: [
+            [[56, "Ordre du jour"]],
+            [
+              [56, "Point"],
+              [200, "Responsable"],
+              [400, "Durée"],
+            ],
+            [
+              [56, "Budget 2027"],
+              [200, "Mme Durand"],
+              [400, "30 min"],
+            ],
+            [
+              [56, "Recrutements"],
+              [200, "M. Petit"],
+              [400, "15 min"],
+            ],
+            // « Clôture » fait 35,453 points en Helvetica 11 : le blanc qui suit fait 13,2 points.
+            [
+              [56, "Clôture"],
+              [104.653, "Mme Roux"],
+            ],
+          ],
+        },
+      ],
+    }),
+  /** Escouade (#1592) : une page en deux colonnes, la gauche à 56 points du bord, la droite à 310. */
+  twoColumns: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "placed",
+          lines: [
+            [
+              [56, "Le conseil s'est réuni"],
+              [310, "La séance est levée"],
+            ],
+            [
+              [56, "le 3 mars, à 18 heures."],
+              [310, "à 20 heures."],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#1592) : un paragraphe justifié dont les mots sont écartés de `gap` millièmes de la
+   * taille de la police, sans espace entre eux. Sous `scale`, le même paragraphe écrit sous une
+   * autre échelle.
+   */
+  justified: (gap: number, scale?: FixtureScale) =>
+    buildPdf({
+      pages: [
+        {
+          kind: "justified",
+          gap,
+          scale,
+          lines: [
+            ["Le", "prestataire", "livre", "un", "rapport"],
+            ["d'étape", "chaque", "trimestre."],
+          ],
+        },
+      ],
+    }),
   /** Un PDF qui essaie de sortir de l'enveloppe des contenus non fiables et de donner des ordres. */
   injection: () =>
     buildPdf({
@@ -695,6 +837,8 @@ if (import.meta.main) {
     "amplifiant.pdf": pdfFixtures.amplifying(),
     "rapport-fictif.pdf": pdfFixtures.rapportFictif(),
     "page-scannee.pdf": pdfFixtures.mixed(),
+    "tableau.pdf": pdfFixtures.table(),
+    "deux-colonnes.pdf": pdfFixtures.twoColumns(),
   };
   for (const [name, bytes] of Object.entries(cases)) {
     await writeFile(`${directory}/${name}`, bytes);
