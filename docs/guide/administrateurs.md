@@ -5059,6 +5059,14 @@ Ce qu'il faut savoir :
 - **Pour un essai**, `DONNEES_OUVERTES_ENVIRONNEMENT=demo` fait appeler les hôtes d'essai de l'équipe
   de data.gouv.fr (`demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr` et
   `demo-static.data.gouv.fr`), qui n'ont pas les mêmes données. Toute autre valeur, ou rien : la production.
+  Pour vérifier que data.gouv.fr rend toujours ce que l'application sait lire, un test réel joue le
+  parcours d'un collègue IA sur ces hôtes d'essai (#1506) : une recherche libre, la fiche d'un jeu
+  trouvé, la description d'un de ses tableaux, puis une lecture filtrée et triée. Il vérifie la forme
+  de ce que lit le modèle (la ligne « Source : », la partie structurée, le total, au plus 50 lignes),
+  pas les valeurs. Il ne tourne qu'à la demande, jamais dans la CI : depuis la racine du dépôt,
+  `bun run test:live-donnees-ouvertes`, ou, depuis `server/`,
+  `OPENBOT_LIVE_DONNEES_OUVERTES=1 bun test tests/donnees-ouvertes-live.test.ts`. Sans cette
+  variable, il ne fait aucun appel.
 - **La mention « Lu à la source »**, sur la page d'une conversation, marque chaque lien de la réponse
   vers un jeu ou une API que l'application a rendu dans ce fil (#874). Escouade la pose en comparant
   l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
