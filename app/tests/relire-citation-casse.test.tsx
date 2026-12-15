@@ -16,9 +16,11 @@ import { RelireTranscription } from "@/components/channels/relire-transcription"
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
+// Le passage 3 garde l'apostrophe courbe (\u2019) que les transcriptions écrivent souvent :
+// le brouillon la cite avec une apostrophe droite, et la comparaison doit les confondre.
 const srt = `1
 00:00:39,000 --> 00:00:45,000
-Participant 1: Je propose qu’on supprime
+Participant 1: Je propose qu'on supprime
 la permanence du jeudi.
 
 2
@@ -28,7 +30,7 @@ la suppression de la permanence.
 
 3
 00:01:34,000 --> 00:01:40,000
-Participant 2: C’est l’avis du comité, à l’unanimité.
+Participant 2: C\u2019est l\u2019avis du comité, à l\u2019unanimité.
 `;
 const id = "5f0c3a8e-6b1d-4c57-9a2e-0d4b7e1f9c63";
 let realFetch: typeof fetch;
