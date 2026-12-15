@@ -411,7 +411,7 @@ test("#1276 : une panne puis la lecture seule conservent le brouillon et les mem
   expect(field.isConnected).toBe(true);
   expect(field.textContent).toBe("Brouillon");
   await refresh(200);
-  await view.findByText(/Read-only group/);
+  await view.findByText(/You can still read the conversation/);
   expect(field.textContent).toBe("Brouillon");
   expect(view.getByText("Décision du comité")).toBeTruthy();
   expect(view.getByText("Groupe du guide")).toBeTruthy();

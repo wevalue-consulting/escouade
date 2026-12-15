@@ -2206,6 +2206,13 @@ Dans **Administration → Personnes**, choisissez les services de la personne et
 
 Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Avant l'ouverture à plusieurs services, suivez [l'essai à deux comptes](rssi.md#lessai-à-deux-comptes-avant-louverture) du guide du RSSI : il vérifie, chemin par chemin, ce que la configuration de l'instance tient.
 
+Si vous retirez un service de `OPENBOT_SERVICES`, ses conversations de groupe passent en lecture
+seule pour tous leurs membres, y compris la personne qui les a créées. Chacun peut encore les
+relire, et l'écran dit que le service n'est plus déclaré. Si vous déclarez de nouveau ce service,
+elles repassent en écriture pour leurs membres qui en font partie. Voir
+[Groupe en lecture seule](agents.md#groupe-en-lecture-seule). Ses sources, elles, restent fermées
+(voir [Affecter une source à un service](#affecter-une-source-à-un-service)).
+
 ### Affecter une source à un service
 
 Dans **Administration → Applications**, ouvrez l'application qui utilise une clé du déploiement.

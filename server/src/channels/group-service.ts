@@ -11,7 +11,26 @@ import {
 } from "../db/schema/core";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-export type GroupScope = { service: string | null; readOnly: boolean };
+/**
+ * Escouade (#944) : pourquoi un groupe est en lecture seule, pour que l'écran le dise sans rien
+ * promettre de faux.
+ * - `service_retired` : son service n'est plus déclaré dans `OPENBOT_SERVICES`. Lecture seule pour
+ *   tous, même pour qui en fait encore partie dans l'annuaire, tant qu'il n'est pas déclaré de nouveau ;
+ * - `no_common_service` : ses membres n'avaient aucun service en commun au passage à plusieurs
+ *   services. Lecture seule pour tous, pour toujours ;
+ * - `left_service` : la personne qui lit ne fait plus partie du service du groupe (ou n'est pas
+ *   membre du groupe, ce que `list()` refuse avant). Lecture seule pour elle seule.
+ */
+export type GroupReadOnlyReason =
+  | "service_retired"
+  | "no_common_service"
+  | "left_service";
+export type GroupScope = {
+  service: string | null;
+  readOnly: boolean;
+  /** Seulement en lecture seule, et seulement quand la raison se dit à une personne. */
+  readOnlyReason?: GroupReadOnlyReason;
+};
 
 export class GroupRefusedError extends Error {
   constructor(readonly body: PersonError) {
@@ -78,13 +97,28 @@ export async function groupServiceScope(
       .update(channels)
       .set({ service })
       .where(eq(channels.id, channelId));
-    return {
-      service: service || null,
-      readOnly: !service || !people.some((person) => person.id === actorId),
-    };
+    if (!service)
+      return {
+        service: null,
+        readOnly: true,
+        readOnlyReason: "no_common_service",
+      };
+    // Le service trouvé est déclaré, et tous les membres en font partie.
+    return people.some((person) => person.id === actorId)
+      ? { service, readOnly: false }
+      : { service, readOnly: true };
   }
-  if (!actorId || !service || !declared.includes(service))
-    return { service: service || null, readOnly: true };
+  // Escouade (#944) : la raison suit le même ordre que la règle. Un service retiré l'emporte sur la
+  // sortie du service : le groupe est alors en lecture seule pour tous, pas pour la seule personne.
+  if (!service)
+    return {
+      service: null,
+      readOnly: true,
+      readOnlyReason: "no_common_service",
+    };
+  if (!declared.includes(service))
+    return { service, readOnly: true, readOnlyReason: "service_retired" };
+  if (!actorId) return { service, readOnly: true };
   const [actor] = await tx
     .select({ groups: users.groups })
     .from(channelMemberships)
@@ -96,7 +130,9 @@ export async function groupServiceScope(
       ),
     )
     .for("share");
-  return { service, readOnly: !actor?.groups.includes(service) };
+  return actor?.groups.includes(service)
+    ? { service, readOnly: false }
+    : { service, readOnly: true, readOnlyReason: "left_service" };
 }
 
 /**
