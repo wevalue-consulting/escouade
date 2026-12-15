@@ -112,3 +112,33 @@ test("la réponse écrite sous person-response: le reste, même sans la question
   ]);
   expect(montres[0]?.content).toBe("Nov 5\n\nand ship it");
 });
+
+test("de deux questions posées dans un même pas, la réponse retire la dernière", () => {
+  const premiere = "Quel titre ?";
+  const derniere = "Quel dossier ?\n\nCulture ou Sport ?";
+  const pas: Message = {
+    id: "assistant-2",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: "appel-a",
+        type: "function",
+        function: {
+          name: "ask_person",
+          arguments: JSON.stringify({ question: premiere }),
+        },
+      },
+      {
+        id: "appel-b",
+        type: "function",
+        function: {
+          name: "ask_person",
+          arguments: JSON.stringify({ question: derniere }),
+        },
+      },
+    ],
+  };
+  const montres = shownAnswers([pas, portee("file-3", derniere, "Culture")]);
+  expect(montres.at(-1)?.content).toBe("Culture");
+});

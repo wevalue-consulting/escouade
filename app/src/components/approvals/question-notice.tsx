@@ -149,23 +149,26 @@ export function shownAnswer(message: Message): Message {
   return written === null ? message : { ...message, content: written };
 }
 
-/** The question an `ask_person` call asked: "" when its words cannot be read, undefined for none. */
+/**
+ * The question an `ask_person` call asked: "" when its words cannot be read, undefined for none. Of
+ * several in one step, the last: the server answers the most recent question.
+ */
 function askedIn(message: Message): string | undefined {
   if (message.role !== "assistant") return undefined;
-  for (const call of message.toolCalls ?? []) {
-    if (call.function.name !== "ask_person") continue;
-    try {
-      const args: unknown = JSON.parse(call.function.arguments || "{}");
-      const question =
-        args && typeof args === "object"
-          ? (args as { question?: unknown }).question
-          : undefined;
-      return typeof question === "string" ? question : "";
-    } catch {
-      return "";
-    }
+  const call = (message.toolCalls ?? []).findLast(
+    (candidate) => candidate.function.name === "ask_person",
+  );
+  if (!call) return undefined;
+  try {
+    const args: unknown = JSON.parse(call.function.arguments || "{}");
+    const question =
+      args && typeof args === "object"
+        ? (args as { question?: unknown }).question
+        : undefined;
+    return typeof question === "string" ? question : "";
+  } catch {
+    return "";
   }
-  return undefined;
 }
 
 /**
