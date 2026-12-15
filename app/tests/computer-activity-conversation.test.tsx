@@ -90,6 +90,12 @@ let direct: string[] = [];
  * from a check-in: then a look, a navigation among them, goes through the gate too.
  */
 let everyStep = false;
+/**
+ * How the computer answers a page opened straight from the browser. Unset, it opens the page. A case
+ * sets it to turn the navigation back to the gate, as the computer does after the Bot read
+ * third-party content (`directNavigationNeedsConversation`, server/src/computer/routes.ts).
+ */
+let navigateDirect: (() => Response) | null = null;
 /** The approval inbox, as the server answers it. */
 let inbox: { id: string; status: string; action: Record<string, unknown> }[] =
   [];
@@ -349,6 +355,7 @@ beforeAll(() => {
           });
         if (route === "/status")
           return NativeResponse.json({ botId: bot, state: "ready" });
+        if (route === "/navigate" && navigateDirect) return navigateDirect();
         // Opening a page, as `agent-computer` answers it: where it landed, its title and its text.
         if (route === "/navigate")
           return NativeResponse.json({
@@ -401,6 +408,7 @@ beforeEach(() => {
   gated = [];
   direct = [];
   everyStep = false;
+  navigateDirect = null;
   inbox = [];
   onDecision = () => {};
   gate = () =>
@@ -1912,9 +1920,21 @@ test("Escouade (#946) : a command an action rule refuses, through the approval r
   expect(entries(view)[0]).toContain(reason);
 });
 
-test("Escouade (#946) : a page the network policy refuses, through the approval route, shows as blocked with why, not as a page that didn't open", async () => {
-  // A task started from a check-in asks before every step: a navigation then goes through the gate.
-  everyStep = true;
+test("Escouade (#946) : a page the network policy refuses, sent to the approval route after third-party content, shows as blocked with why, not as a page that didn't open", async () => {
+  /*
+   * After the Bot read third-party content, the computer turns a navigation sent straight to it back
+   * to the gate, without opening anything (`needsConversation`). The browser sends it again through
+   * the approval route, which runs it when nothing asks: there the network policy refuses it.
+   */
+  navigateDirect = () =>
+    NativeResponse.json(
+      {
+        error: "This action needs your approval in a chat with this Bot.",
+        needsConversation: true,
+        notPerformed: true,
+      },
+      { status: 409 },
+    );
   const reason =
     "That address is inside Escouade's own network, so the Bot can't open it.";
   const reply = "I can't open internal addresses.";
@@ -1932,8 +1952,11 @@ test("Escouade (#946) : a page the network policy refuses, through the approval 
   const view = render(app());
   await ask(view, "Open the admin page.");
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  // Tried straight at the computer once, turned back, then sent to the gate.
+  expect(direct.filter((route) => route === "/navigate")).toEqual([
+    "/navigate",
+  ]);
   expect(gated.map((step) => step.toolName)).toEqual(["computer_navigate"]);
-  expect(direct.filter((route) => route === "/navigate")).toEqual([]);
 
   const line = await lineSaying(view, reason);
   expect(line).toContain("Opened page");
