@@ -63,7 +63,12 @@
  *    modifié, un original se retrouve par son service et son identifiant, un relevé vide ne dit pas
  *    les originaux intacts, et l'inventaire rend bien son relevé ; le relevé et la relecture lisent
  *    les octets gardés par le connecteur, une source hors connecteur n'est jamais vérifiée, et un
- *    même fichier reçu deux fois compte un original (#1528).
+ *    même fichier reçu deux fois compte un original (#1528) ;
+ *  - la suite d'un document ou d'une présentation (#1547) : la relecture va jusqu'au départ plus la
+ *    limite d'un appel, et rend la part qui suit le départ, sans trou ni doublon ; la note dit d'où
+ *    reprendre, hors de l'enveloppe, et ne promet pas de reprise au plafond d'une pièce jointe ; une
+ *    part coupée finit sur une fin de ligne ; le départ est borné, passé au lecteur par les trois
+ *    connecteurs, et refusé sans téléchargement pour un classeur, un texte ou un PDF.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -110,6 +115,7 @@ const PRESENTATIONS_SUITE = "server/tests/office-presentations.test.ts";
 const INVENTAIRE_SUITE = "server/tests/inventaire-lot.test.ts";
 const TEXTE_RECHERCHE_SUITE = "server/tests/texte-de-recherche.test.ts";
 const ORIGINAUX_SUITE = "server/tests/originaux-lot.test.ts";
+const SUITE_DOCUMENT_SUITE = "server/tests/suite-document-connecteurs.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -669,15 +675,15 @@ const MUTANTS: Mutant[] = [
     name: "un document lu malgré un départ ne dit pas qu'il l'a été depuis son début",
     group: "suite",
     file: OFFICE_RESULT,
-    from: '      ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"',
-    to: '      ? ""',
+    from: '    ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"',
+    to: '    ? ""',
     suites: [GRAPH_SUITE],
   },
   {
     name: "un classeur sans valeur après le départ est dit sans texte, et la note est perdue",
     group: "suite",
     file: OFFICE_RESULT,
-    from: '      : note === "" || !isSpreadsheet(read.value.format)\n        ? "Ce document ne contient aucun texte."\n        : "";',
+    from: '      : note === ""\n        ? "Ce document ne contient aucun texte."\n        : "";',
     to: '      : "Ce document ne contient aucun texte.";',
     suites: [GRAPH_SUITE],
   },
@@ -730,6 +736,138 @@ const MUTANTS: Mutant[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: '    text: [`${head}\\n(${label})`, body, note]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,',
     suites: [GRAPH_SUITE],
+  },
+  {
+    name: "un document se relit toujours à la limite d'un appel : rien après le départ (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    MAX_EXTRACTED_CHARACTERS,\n    from - 1 + OFFICE_RESULT_CHARACTERS,\n  );",
+    to: "    MAX_EXTRACTED_CHARACTERS,\n    OFFICE_RESULT_CHARACTERS,\n  );",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la part d'un document part un caractère trop loin : un trou entre deux appels (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  let part = text.slice(from - 1);",
+    to: "  let part = text.slice(from);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la note d'un document donne pour reprise le dernier caractère lu : un doublon (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    sentences.push(`Pour lire la suite : startCharacter ${part.to + 1}.`);",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    sentences.push(`Pour lire la suite : startCharacter ${part.to}.`);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "une part de document coupée finit au milieu d'une ligne (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    if (line >= part.length / 2) part = part.slice(0, line + 1);",
+    to: "    if (line >= part.length / 2) part = part.slice(0, line);",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "au plafond d'une pièce jointe, la note promet une suite qui ne se lira pas (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    input.maxCharacters >= MAX_EXTRACTED_CHARACTERS,",
+    to: "    false,",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la dernière part d'un document ne dit pas que tout a été lu (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: '    if (part.from === 1) return "";',
+    to: '    return "";',
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "la note d'un document lu par un connecteur retombe dans l'enveloppe (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    text: [`${input.head}\\n(${input.label})`, body]",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "    text: [`${input.head}\\n(${input.label})`, body, note]",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "startCharacter au-delà du plafond d'une pièce jointe est admis (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    at < 1 ||\n    at > MAX_EXTRACTED_CHARACTERS\n",
+    to: "    at < 1\n",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un classeur qui se disait document est rendu malgré startCharacter (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  if (input.startCharacter !== undefined) return textStartRefusal(name);\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Microsoft 365 ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: GRAPH,
+    from: "          startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Fichiers ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: LASUITE_DRIVE,
+    from: "          startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Google Drive ne passe pas startCharacter au lecteur (#1547)",
+    group: "suite",
+    file: GOOGLE_DRIVE,
+    from: "        startCharacter: askedText.start,\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Microsoft 365 télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: GRAPH,
+    from: "    if (\n      askedText.start !== undefined &&\n      !(office && claimsToBeOfficeText(file.file.mimeType, name))\n    )\n      return { ...textStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Fichiers télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: LASUITE_DRIVE,
+    from: "      if (\n        askedText.start !== undefined &&\n        !(office && claimsToBeOfficeText(mimeType, name))\n      )\n        return { ...textStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "Google Drive télécharge un fichier qui n'est pas un document malgré startCharacter (#1547)",
+    group: "suite",
+    file: GOOGLE_DRIVE,
+    from: '    if (\n      askedText.start !== undefined &&\n      !(office && claimsToBeOfficeText(file.mimeType, file.name ?? ""))\n    )\n      return textStartRefusal(shownName);\n',
+    to: "",
+    suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "un classeur passe pour un document : startCharacter le fait télécharger (#1547)",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    !claimsToBeSpreadsheet(claimedType, name)\n",
+    to: "    true\n",
+    suites: [SUITE_DOCUMENT_SUITE],
   },
   {
     name: "l'en-tête dit « lues » les feuilles masquées d'avant le départ, et sa liste mange la place d'un départ explicite (revue de la PR 674)",

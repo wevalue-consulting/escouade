@@ -11,12 +11,16 @@ import {
   droitsIllisibles,
 } from "../documents/droits-source";
 import {
+  claimsToBeOfficeText,
   officeToolResult,
   officeWithoutReader,
   readBytesAtMost,
   SHEET_START_PROPERTIES,
   sheetStartArgument,
   sheetStartRefusal,
+  TEXT_START_PROPERTIES,
+  textStartArgument,
+  textStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -172,13 +176,14 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille, les présentations PowerPoint et OpenDocument diapositive par diapositive avec leurs notes. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe.",
+      "Lit un fichier de Google Drive. Google Docs, Sheets et Slides sont exportés en texte. Pour lire la suite d'un texte ou d'un export, indiquez la ligne de départ. Les documents Word et OpenDocument sont lus en Markdown, les classeurs Excel et OpenDocument cellule par cellule avec leur feuille, les présentations PowerPoint et OpenDocument diapositive par diapositive avec leurs notes. Pour lire la suite d'un grand classeur, indiquez la feuille et la cellule de départ (startSheet, startCell) que donne la note de coupe ; celle d'un long document ou d'une longue présentation, le caractère de départ (startCharacter) qu'elle donne.",
     inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "string", description: "Identifiant du fichier." },
         startLine: START_LINE_SCHEMA,
         ...SHEET_START_PROPERTIES,
+        ...TEXT_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -709,6 +714,11 @@ async function appeler(
       ? ({ ok: true, start: undefined } as const)
       : sheetStartArgument(args);
     if (!asked.ok) return failure(asked.message);
+    // Escouade (#1547) : le caractère de départ d'un document, revérifié avant toute requête.
+    const askedText = copier
+      ? ({ ok: true, start: undefined } as const)
+      : textStartArgument(args);
+    if (!askedText.ok) return failure(askedText.message);
 
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
@@ -825,6 +835,13 @@ async function appeler(
       !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))
     )
       return sheetStartRefusal(shownName);
+    // Escouade (#1547) : de même, un caractère de départ sur un fichier qui ne se dit pas document ni
+    // présentation. Un Google Docs s'exporte en texte, et se relit par sa ligne (startLine).
+    if (
+      askedText.start !== undefined &&
+      !(office && claimsToBeOfficeText(file.mimeType, file.name ?? ""))
+    )
+      return textStartRefusal(shownName);
     if (
       !exportAs &&
       !office &&
@@ -875,6 +892,7 @@ async function appeler(
         reader: connection.actorId ?? "",
         source: "Google Drive",
         start: asked.start,
+        startCharacter: askedText.start,
       });
     }
 
