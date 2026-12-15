@@ -277,8 +277,9 @@ n'est suivie. Pendant l'envoi d'une pièce jointe, le serveur garde la requête 
 lieu de 10, pour laisser à l'OCR le temps de répondre.
 
 Un refus 401 ou 403 du service arrête l'OCR jusqu'au redémarrage du serveur (journal :
-`pdf-ocr-stopped`). Seul le retrait des variables arrête le flux avant tout envoi : avec une clé
-révoquée, le document part avant que le refus revienne.
+`pdf-ocr-stopped`), et la personne qui joint un PDF scanné lit que l'OCR est arrêté sur ce serveur.
+Seul le retrait des variables arrête le flux avant tout envoi : avec une clé révoquée, le document
+part avant que le refus revienne.
 
 Ce qui part, et ce que la documentation de Mistral ne dit pas : [guide du RSSI](guide/rssi.md#les-pdf-joints).
 

@@ -26,8 +26,8 @@ import {
   users,
 } from "../src/db/schema";
 import type { PdfOcr } from "../src/documents/pdf-ocr";
-import type { PdfExtraction } from "../src/documents/pdf-text";
-import { pdfFixtures } from "./fixtures/pdf";
+import { PDF_LIMITS, type PdfExtraction } from "../src/documents/pdf-text";
+import { buildPdf, pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -196,11 +196,11 @@ describe("un PDF scanné joint, l'OCR posé", () => {
       status: 503,
       says: "Trop de PDF sont en cours de lecture",
     },
-    // L'OCR arrêté par un 401 ou un 403 : le refus de #40, comme l'OCR coupé.
+    // L'OCR arrêté par un 401 ou un 403 : la phrase le dit, pas celle de l'OCR coupé (#40).
     {
-      outcome: { ok: false, reason: "scanned" },
-      status: 422,
-      says: "la lecture du texte dans les images n'est pas disponible",
+      outcome: { ok: false, reason: "ocr-stopped" },
+      status: 503,
+      says: "la lecture du texte dans les images (OCR) est arrêtée sur ce serveur",
     },
   ];
 
@@ -231,6 +231,30 @@ describe("un PDF scanné joint, l'OCR posé", () => {
       expect(await rowsIn(channelId)).toEqual([]);
     });
   }
+
+  test("un PDF scanné de plus de 300 pages : 422, « il n'est pas confié à l'OCR », l'OCR pas appelé, rien en base", async () => {
+    const { calls, ocr } = fakeOcr({ ok: false, reason: "ocr-failed" });
+    uninstall = installPdfOcr(ocr);
+    const { userId, channelId } = await memberChannel();
+    const long = buildPdf({
+      pages: Array.from({ length: PDF_LIMITS.maxPages + 1 }, () => ({
+        kind: "image" as const,
+      })),
+    });
+
+    const response = await upload(userId, channelId, long, "long-scan.pdf");
+
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as { code: string; params: unknown };
+    const french = readPersonMessage(body.code, body.params, "fr") ?? "";
+    expect(french).toContain("« long-scan.pdf »");
+    expect(french).toContain(
+      "il n'est pas confié à la lecture du texte dans les images (OCR)",
+    );
+    expect(french).not.toContain("n'est pas disponible");
+    expect(calls).toEqual([]);
+    expect(await rowsIn(channelId)).toEqual([]);
+  });
 
   test("un PDF qui a du texte est lu sur place : l'OCR n'est pas appelé", async () => {
     const { calls, ocr } = fakeOcr({ ok: false, reason: "ocr-failed" });
