@@ -1359,6 +1359,8 @@ quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et
 est nommé sous la liste. L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA
 peut y faire : lecture et écriture, lecture seule, ou disponibilités seules. Une demande mal formée
 du collègue IA, par exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
+L'objet, le lieu et les notes d'un événement se lisent tels que leur auteur les a écrits, crochets,
+barres obliques et astérisques compris, dans l'étape comme dans ce que lit le collègue IA (#1632).
 
 Si vous voyez seulement les disponibilités de l'agenda d'un collègue ou d'une salle,
 le collègue IA n'en lit que les heures occupées, jamais l'objet ni les participants.

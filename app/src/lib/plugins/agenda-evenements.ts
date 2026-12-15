@@ -91,12 +91,16 @@ function motif(phrase: string, ...noms: string[]): string {
 const facultatif = (source: string) => `(?:${motif(SEPARATEUR)}${source})?`;
 
 /**
- * Ce que `markdownLine` du serveur ajoute à une ligne d'événement CalDAV, déjà faite de champs
- * échappés : la barre devant le tiret, et une seconde barre devant chaque caractère échappé. Le
- * texte rendu garde un seul échappement, que le rendu Markdown retire à l'écran.
+ * Une ligne d'événement CalDAV écrite avant #1632 : le serveur passait la ligne entière, déjà faite
+ * de champs échappés, par `markdownLine`, qui ajoutait une barre devant le tiret, et une seconde
+ * barre devant chaque caractère échappé. Une conversation enregistrée avant garde ces lignes : on
+ * les ramène à un seul échappement, que le rendu Markdown retire à l'écran. Une ligne écrite depuis
+ * commence par `- `, chaque champ échappé une fois : elle se lit telle quelle.
  */
 const unEchappement = (ligne: string) =>
-  ligne.replace(/^\\-/, "-").replace(/\\([\\[\]`<&])/g, "$1");
+  ligne.startsWith("\\- ")
+    ? ligne.replace(/^\\-/, "-").replace(/\\([\\[\]`<&])/g, "$1")
+    : ligne;
 
 const majuscule = (texte: string) =>
   `${texte[0]?.toUpperCase() ?? ""}${texte.slice(1)}`;

@@ -74,11 +74,11 @@ const ANGLAIS =
 
 const EVENEMENTS_CALDAV = [
   "Events from 2026-12-16T00:00+01:00 to 2026-12-19T00:00+01:00, times in Europe/Paris, in calendars travail, service.",
-  "\\- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion de cadrage (annulée) · calendar travail · single event · cancelled (not busy) · uid essai-annule",
-  "\\- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy (private event: no details) · calendar service · single event · uid essai-prive-tiers",
-  "\\- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité \\\\\\[budget\\\\\\] · calendar service · single event · tentative · at Salle 3 · organiser bruno@essai.example · attendees: claire@essai.example, dan@essai.example and 2 more · notes: Ordre du jour · uid essai-comite",
-  "\\- 2026-12-18 (all day) · Formation hors site · calendar travail · single event · shown as free · uid essai-journee",
-  "\\- 2026-12-21T09:00+01:00 → 2026-12-21T10:30+01:00 · busy (free/busy only: no details) · calendar collegue · tentative",
+  "- 2026-12-16T14:00+01:00 → 2026-12-16T15:00+01:00 · Réunion de cadrage (annulée) · calendar travail · single event · cancelled (not busy) · uid essai-annule",
+  "- 2026-12-17T09:00+01:00 → 2026-12-17T10:00+01:00 · busy (private event: no details) · calendar service · single event · uid essai-prive-tiers",
+  "- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité \\[budget\\] · calendar service · single event · tentative · at Salle 3 · organiser bruno@essai.example · attendees: claire@essai.example, dan@essai.example and 2 more · notes: Ordre du jour · uid essai-comite",
+  "- 2026-12-18 (all day) · Formation hors site · calendar travail · single event · shown as free · uid essai-journee",
+  "- 2026-12-21T09:00+01:00 → 2026-12-21T10:30+01:00 · busy (free/busy only: no details) · calendar collegue · tentative",
   "Note: calendar collegue (not readable) was not read: availability there is unknown.",
 ].join("\n");
 
@@ -121,9 +121,9 @@ test("une série, une occurrence déplacée, une liste coupée et une période v
   setLocale("fr");
   const serie = [
     "Events from 2026-10-19T00:00+02:00 to 2026-10-27T00:00+01:00, times in Europe/Paris, in calendars travail.",
-    "\\- 2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00 · Point d'équipe · calendar travail · occurrence of a recurring series · uid s",
-    "\\- 2026-10-26T14:00+01:00 → 2026-10-26T15:00+01:00 · (no title) · calendar travail · occurrence of a recurring series, moved from 2026-10-26T10:00+01:00 · uid s",
-    "\\- time unreadable (its time zone is not recognised) · Atelier · calendar travail · single event · uid t",
+    "- 2026-10-19T10:00+02:00 → 2026-10-19T11:00+02:00 · Point d'équipe · calendar travail · occurrence of a recurring series · uid s",
+    "- 2026-10-26T14:00+01:00 → 2026-10-26T15:00+01:00 · (no title) · calendar travail · occurrence of a recurring series, moved from 2026-10-26T10:00+01:00 · uid s",
+    "- time unreadable (its time zone is not recognised) · Atelier · calendar travail · single event · uid t",
     caldavEvenementsCoupes(200, 312),
     "Note: an event of calendar travail could not be read.",
   ].join("\n");
@@ -253,8 +253,8 @@ test("un événement d'une journée entière garde sa date, sans conversion de f
     enveloppe(
       [
         "Events from 2026-12-16T00:00+01:00 to 2026-12-24T00:00+01:00, times in Europe/Paris, in calendars travail.",
-        "\\- 2026-12-16 (all day) · Congés · calendar travail · single event · uid a",
-        "\\- 2026-12-21 → 2026-12-23 (all day) · Séminaire · calendar travail · single event · uid b",
+        "- 2026-12-16 (all day) · Congés · calendar travail · single event · uid a",
+        "- 2026-12-21 → 2026-12-23 (all day) · Séminaire · calendar travail · single event · uid b",
       ].join("\n"),
     ),
   );
@@ -318,6 +318,44 @@ test("les refus du code commun aux lectures se lisent en français", () => {
     expect(texte).toContain(phrase);
     expect(texte).not.toMatch(ANGLAIS);
   }
+});
+
+/**
+ * #1632 : la ligne que le connecteur écrit depuis, chaque champ d'un tiers échappé une seule fois
+ * (`server/tests/caldav.test.ts`, test #1632, au caractère près).
+ */
+const EVENEMENT_SPECIAL = [
+  "Events from 2026-12-17T00:00+01:00 to 2026-12-18T00:00+01:00, times in Europe/Paris, in calendars service.",
+  "- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · # Comité \\[budget\\] - *urgent* _à voir_ · suite \\`x\\` \\<b> \\&amp; C:\\\\dossier · calendar service · single event · at Salle 3 - bâtiment B · notes: - \\[lien\\](https://piege.example) ## Ordre du jour · uid essai-\\[special\\]",
+].join("\n");
+
+test("#1632 : un objet et des notes pleins de caractères spéciaux se lisent tels que le tiers les a écrits, en français comme en anglais", () => {
+  setLocale("fr");
+  const francais = texteDe(CALDAV, enveloppe(EVENEMENT_SPECIAL));
+  expect(francais).toContain(
+    "jeudi 17 décembre 2026, de 09:00 à 10:30 · # Comité [budget] - urgent à voir · suite `x` <b> &amp; C:\\dossier · agenda service · événement unique · lieu : Salle 3 - bâtiment B · notes : - [lien](https://piege.example) ## Ordre du jour",
+  );
+  expect(francais).not.toContain("\\[");
+  expect(francais).not.toMatch(ANGLAIS);
+  setLocale("en");
+  const anglais = texteDe(CALDAV, enveloppe(EVENEMENT_SPECIAL));
+  expect(anglais).toContain(
+    "2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · # Comité [budget] - urgent à voir · suite `x` <b> &amp; C:\\dossier · calendar service",
+  );
+  expect(anglais).toContain("notes: - [lien](https://piege.example)");
+  expect(anglais).toContain("uid essai-[special]");
+  expect(anglais).not.toContain("\\[");
+});
+
+test("#1632 : une ligne écrite avant, échappée deux fois, se lit encore", () => {
+  setLocale("fr");
+  const avant = [
+    "Events from 2026-12-16T00:00+01:00 to 2026-12-19T00:00+01:00, times in Europe/Paris, in calendars service.",
+    "\\- 2026-12-17T14:00+01:00 → 2026-12-17T15:30+01:00 · Comité \\\\\\[budget\\\\\\] · calendar service · single event · uid essai-comite",
+  ].join("\n");
+  expect(texteDe(CALDAV, enveloppe(avant))).toContain(
+    "jeudi 17 décembre 2026, de 09:00 à 10:30 · Comité [budget] · agenda service · événement unique",
+  );
 });
 
 test("un autre texte reste montré tel quel, et l'anglais ne change pas", () => {
