@@ -487,7 +487,10 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       réponse de Personnes › Retirer dit l'échec (500) avec `notRecorded` à côté, et la ligne
       d'échec du journal du serveur le nomme (`person-retire-failed` pour l'écran,
       `offboard-retire-failed` pour l'annuaire, l'une et l'autre sans requête ni valeurs ; celle
-      de l'annuaire la recopiait jusqu'à #984). **Une réserve, pour le retrait
+      de l'annuaire la recopiait jusqu'à #984). Depuis #909, ce nombre compte aussi, que le retrait
+      réussisse ou non, la ligne du retrait lui-même (`person.access_revoked`,
+      `admin-audit-write-failed`) et celles de ses comptes reliés (`identity.link_retired`,
+      `identity-audit-write-failed`), écrites après eux au mieux. **Une réserve, pour le retrait
       d'un connecteur seulement** : les applications sœurs qu'un courtier ferme avec lui, quand
       elles partagent une connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin,
       que #522 n'a pas changé. Un registre qui y échoue arrête encore le retrait, avant que le
@@ -3580,7 +3583,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (plus bas) ; une politique réseau posée ou retirée (`network_policy.changed`,
     `network_policy.removed`), qu'elle resserre ou desserre la sortie : les distinguer demanderait
     de comparer les règles, et une comparaison qui se tromperait laisserait passer un élargissement
-    sans trace.
+    sans trace ;
+  - une personne (#909) : la nommer administratrice ou lui retirer ce rôle (`person.role_changed`),
+    lui rendre l'accès (`person.access_restored`). La ligne s'écrit après le rôle posé ou le retrait
+    levé, dans la même transaction. Retirer le rôle d'administrateur n'est pas un geste d'arrêt :
+    les permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
+    s'ouvre à la personne qui redevient membre.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3599,36 +3607,47 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
   qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
   l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
-  ouvertes autrement (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce
-  dernier : dès qu'une personne qui n'a pas l'authentification unique (hors des adresses de l'accès
-  de secours et de l'administrateur qui enregistre) tient un Recorder, les Recorders finissent
-  d'abord, et leur ligne (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en
-  panne, ils ne finissent pas : la route répond 503 et aucune session ne finit, pour personne. Le
-  réglage, lui, est enregistré, et toute nouvelle connexion passe déjà par l'authentification
-  unique ; l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot
-  suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu
-  d'une modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`),
-  ou une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
-  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne défait
-  que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant privé. Le
-  reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran le montre
-  privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas. Sa ligne
-  s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
-  (`bot-audit-write-failed`, `follow-up-audit-write-failed`, `routine-audit-write-failed`,
-  `delivery-audit-write-failed`, `credential-revoke-not-recorded`, `enterprise-audit-failed`,
-  `admin-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
-  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses valeurs :
-  toutes les lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la
-  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Depuis #984, il lit
-  aussi toutes les lignes de l'administration, de l'authentification, de l'identité et des
-  personnes, qu'elles suivent une écriture au registre ou non : le retrait par l'annuaire et l'arrêt
-  des ordinateurs de la personne retirée (`offboard-retire-failed`, `offboard-computers-failed`), la
-  lecture des réglages, la porte des permissions, la date d'une connexion recopiaient la requête
-  d'un échec de la base et ses valeurs. Un registre en panne
-  n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur
-  ligne au mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique
-  chargée, le travail d'une remise en cours) : un refus reste un refus quand le registre est en
-  panne.
+  ouvertes autrement (`auth.sessions_revoked`), retirer une personne (`person.access_revoked`,
+  #909), avec ses comptes reliés (`identity.link_retired`), retirer un fournisseur d'identité,
+  depuis l'écran comme par Better Auth (`identity_provider.removed` : l'obligation
+  d'authentification unique ne dépend pas du nombre de fournisseurs, le retrait ne fait que fermer
+  une voie d'entrée), délier son propre compte relié (`identity.unlinked`) : le geste est fait et
+  dit fait. Une limite, les Recorders : leur fin écrit encore sa ligne (`recorder.revoked`) dans sa
+  transaction, et registre en panne ils ne finissent pas. Dès qu'une personne qui n'a pas
+  l'authentification unique (hors des adresses de l'accès de secours et de l'administrateur qui
+  enregistre) tient un Recorder, rendre l'authentification unique obligatoire finit d'abord les
+  Recorders : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
+  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
+  de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient
+  un Recorder retire son accès, ses sessions, ses connecteurs et ses comptes reliés, pas ses
+  Recorders : la route répond 500 (`people.retire_failed`), avec les lignes manquées dans
+  `notRecorded`. Quand l'instance connecte elle-même ses personnes (Better Auth), le serveur refuse
+  déjà chaque requête de ces Recorders (`401`, raison `removed`), puisque la personne est retirée.
+  Retirer de nouveau, une fois le registre revenu, finit le geste : l'écran le propose jusqu'au
+  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
+  tout le retrait. Un lot suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi
+  quand il arrive au milieu d'une modification : un collègue IA qui désactive une routine en la
+  modifiant (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son
+  titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et
+  un refus du registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le
+  collègue IA est maintenant privé. Le reste du changement n'a pas été fait » (code
+  `audit.private_rest_refused`), et l'écran le montre privé ; le collègue IA lit que la routine est
+  désactivée et que le reste ne l'est pas. Sa ligne s'écrit après lui, au mieux ; une ligne manquée
+  part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
+  `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
+  `enterprise-audit-failed`, `admin-audit-write-failed`, `identity-audit-write-failed`,
+  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
+  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
+  registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
+  l'erreur brute. Un test le vérifie. Depuis #984, il lit aussi toutes les lignes de
+  l'administration, de l'authentification, de l'identité et des personnes, qu'elles suivent une
+  écriture au registre ou non : le retrait par l'annuaire et l'arrêt des ordinateurs de la personne
+  retirée (`offboard-retire-failed`, `offboard-computers-failed`), la lecture des réglages, la porte
+  des permissions, la date d'une connexion recopiaient la requête d'un échec de la base et ses
+  valeurs. Un registre en panne n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne
+  changent rien, gardent aussi leur ligne au mieux, comme les évènements que le serveur constate
+  seul (un flux bloqué, une politique chargée, le travail d'une remise en cours) : un refus reste un
+  refus quand le registre est en panne.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
@@ -3639,9 +3658,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
   (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
-  avoir été validés (#909, en cours), dont le rôle et l'accès d'une personne, les fournisseurs
-  d'identité et l'accès d'un collègue IA à une application : un registre en panne y répond par une
-  erreur, mais le changement est fait. Ce qui reste à classer est tenu à jour sur #909.
+  avoir été validés (#909, en cours), dont l'enregistrement et la mise à jour d'un fournisseur
+  d'identité (que Better Auth valide lui-même) et l'accès d'un collègue IA à une application : un
+  registre en panne y répond par une erreur, mais le changement est fait. Ce qui reste à classer est
+  tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de

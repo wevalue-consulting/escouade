@@ -5799,8 +5799,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   le schéma de l'outil, ou si l'application change d'adresse. Confirmer s'inscrit au registre dans
   la même transaction ; retirer, ou une confirmation défaite, s'y inscrit aussi. Sans migration :
   une ligne d'`enterprise_settings` par outil (#887).
-- **Registre : les réglages d'administration s'écrivent avec leur trace, ou pas du tout** (#909,
-  premier lot). Ouvrir une permission ou retirer l'interrupteur d'un rôle, un lot de permissions
+- **Registre : les réglages d'administration, le rôle et l'accès d'une personne, ses comptes reliés
+  et les fournisseurs d'identité s'écrivent avec leur trace, ou pas du tout** (#909). Premier lot,
+  les réglages : ouvrir une permission ou retirer l'interrupteur d'un rôle, un lot de permissions
   décrit en une phrase dès que l'un ouvre, un réglage (quel que soit son sens), une politique réseau
   posée ou retirée écrivent leur ligne (`capability.changed`, avec les accords suspendus
   `password.grant_suspended`, `enterprise.setting_changed`, `network_policy.changed`,
@@ -5820,7 +5821,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   suit une écriture dans la transaction d'un changement, son refus (`journaliserLeRefus`), et une
   erreur passée sous le nom que son `catch` lui donne (revue de la PR 908) ; elle a trouvé
   `current-subject-write-failed`, qui recopiait la requête et ne le fait plus. Banc
-  `mutants-trace-obligatoire.ts` : vingt et un mutants de plus, tués.
+  `mutants-trace-obligatoire.ts` : vingt et un mutants de plus, tués. Deuxième lot, les personnes et
+  l'identité : nommer une personne administratrice ou lui retirer ce rôle (`person.role_changed` ;
+  les permissions se règlent par rôle, et retirer ce rôle peut en ouvrir une) et lui rendre l'accès
+  (`person.access_restored`) s'écrivent avec leur ligne, ou pas du tout (`503`,
+  `audit.write_failed`) ; avant, le changement était fait et la route répondait une erreur. La
+  retirer (`person.access_revoked`), avec ses comptes reliés (`identity.link_retired`), retirer un
+  fournisseur d'identité, depuis l'écran comme par Better Auth (`identity_provider.removed`), et
+  délier son propre compte relié (`identity.unlinked`) sont des gestes d'arrêt, faits même registre
+  en panne, leur ligne au mieux (`admin-audit-write-failed`, `identity-audit-write-failed`, sans la
+  requête) ; les lignes manquées d'un retrait de personne sont comptées dans l'alerte de la page
+  (`notRecorded`). Avant, registre en panne, le retrait d'une personne répondait une erreur sans
+  retirer ses connecteurs ni ses comptes reliés, et une ligne refusée défaisait le retrait de ses
+  comptes reliés, laissant leurs jetons vivants. Même limite pour les Recorders : retirer une
+  personne qui en tient un retire tout le reste, répond l'alerte d'un retrait qui échoue en partie,
+  et **Retirer** de nouveau, le registre revenu, finit le geste ; l'écran le propose jusqu'au
+  rechargement de la page, puis propose **Rétablir**, et rétablir puis retirer la personne refait
+  tout le retrait. L'enregistrement et la mise à jour d'un fournisseur restent écrits après Better
+  Auth. Quinze mutants de plus, tués.
 - **Masque des secrets : « MDP hunter2-Secret », une clé secrète d'AWS nue et un numéro de carte
   sont masqués et refusés** (#928, relevé par la revue de la PR 925) : un nom de mot de passe suivi
   de sa valeur sans deux-points ni « est », quand elle est entre guillemets ou en a la forme

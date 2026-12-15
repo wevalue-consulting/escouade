@@ -50,6 +50,7 @@ import type { RuleVocabulary } from "./approvals/rule-vocabulary";
 import type { ApprovalService } from "./approvals/service";
 import {
   type AuditEvent,
+  type AuditEventInput,
   type AuditEventType,
   type AuditInitiator,
   AuditQueryError,
@@ -208,6 +209,7 @@ import type { TeamBots } from "./team-bots/team-bots";
 import type { ProductTelemetry } from "./telemetry/product";
 import { createProductTelemetryRoutes } from "./telemetry/product-routes";
 import type { PackageStatusReader } from "./tenant-package";
+import { auMieux, inscription, refusSansTrace } from "./trace-obligatoire";
 import {
   INSTRUCTIONS_LIMIT,
   InstructionsTooLongError,
@@ -277,8 +279,14 @@ export type DeploymentToolCaller = (
   input: DeploymentToolCallInput,
 ) => Promise<{ text: string; isError: boolean } | null>;
 
-async function recordPersonEvent(
-  auditStore: AuditStore | undefined,
+/**
+ * La ligne du registre d'un changement de rôle ou d'accès.
+ *
+ * Escouade (#909) : elle ne s'écrit plus ici. Un changement (nommer administrateur, retirer ce rôle,
+ * rendre l'accès) la passe à son magasin, qui l'écrit dans sa transaction (`inscription`) ; le geste
+ * d'arrêt, retirer une personne, l'écrit après lui, au mieux (`auMieux`).
+ */
+function personEvent(
   context: { var: AppVariables },
   eventType:
     | "person.role_changed"
@@ -286,15 +294,14 @@ async function recordPersonEvent(
     | "person.access_restored",
   person: { id: string; email: string },
   payload: Record<string, unknown>,
-) {
-  if (!auditStore) return;
-  await recordAuditEvent(auditStore, {
+): AuditEventInput {
+  return {
     eventType,
     targetType: "person",
     targetId: person.id,
     actorUserId: context.var.actor.id,
     payload: { email: person.email, ...payload },
-  });
+  };
 }
 
 /**
@@ -881,7 +888,7 @@ export function createApp(
         headers: context.req.raw.headers,
         query: { disableCookieCache: true },
       });
-      await recordAuditEvent(auditStore, {
+      const ligne: AuditEventInput = {
         eventType,
         targetType: "identity_provider",
         ...(typeof named?.providerId === "string"
@@ -897,7 +904,17 @@ export function createApp(
             ? { changed: changedProviderFields(named) }
             : {}),
         },
-      });
+      };
+      /*
+       * Escouade (#909) : le retrait est un geste d'arrêt, sa ligne au mieux, comme par la route
+       * des administrateurs. L'enregistrement et la mise à jour sont des changements, mais Better
+       * Auth les valide lui-même, hors de toute transaction d'Escouade : leur ligne s'écrit encore
+       * après eux, et un registre en panne y répond par une erreur, le changement fait (reste de
+       * #909).
+       */
+      if (eventType === "identity_provider.removed")
+        await auMieux(auditStore, "admin-audit-write-failed", ligne);
+      else await recordAuditEvent(auditStore, ligne);
     }
 
     return answer;
@@ -1456,17 +1473,29 @@ export function createApp(
     }
 
     if (person.role !== role) {
-      await peopleStore.setRole(userId, role);
-      await recordPersonEvent(
-        auditStore,
-        context,
-        "person.role_changed",
-        person,
-        {
-          from: person.role,
-          to: role,
-        },
-      );
+      const ligne = personEvent(context, "person.role_changed", person, {
+        from: person.role,
+        to: role,
+      });
+      /*
+       * Escouade (#909) : un changement de rôle, dans un sens comme dans l'autre, est un
+       * changement : le rôle et sa ligne dans la même transaction, ou rien, et la route répond 503
+       * `audit.write_failed`. Nommer administrateur ouvre. Retirer ce rôle peut ouvrir aussi : les
+       * permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
+       * s'ouvre à la personne qui redevient membre (revue de la PR 1645). Le geste d'arrêt, c'est
+       * retirer la personne (route suivante).
+       */
+      try {
+        await peopleStore.setRole(
+          userId,
+          role,
+          inscription(auditStore, () => ligne),
+        );
+      } catch (error) {
+        const refus = refusSansTrace(context, error);
+        if (refus) return refus;
+        throw error;
+      }
     }
 
     return context.json({ person: await peopleStore.find(userId) });
@@ -1511,25 +1540,47 @@ export function createApp(
       return context.json({ error: "You cannot remove your own access." }, 409);
     }
 
+    /*
+     * Escouade (#909) : la ligne `person.access_revoked` que le registre a refusée, comptée avec
+     * celles du retrait de ses accès dans `notRecorded` (#522 : un registre en échec se dit à part,
+     * jamais en silence).
+     */
+    let ligneManquee = 0;
     if (person.revoked !== revoked) {
       /*
        * Escouade (#645) : le retrait met en pause les tâches programmées de la personne, et la
        * ligne du registre les nomme (`routinesPaused`, leurs identifiants). Rendre l'accès ne les
        * remet pas en marche : la personne le fait elle-même.
        */
-      let payload: Record<string, unknown> = {};
+      /*
+       * Escouade (#909) : retirer une personne est un geste d'arrêt. Il se fait même registre en
+       * panne, sa ligne écrite après lui au mieux, et le retrait va au bout (ses accès, plus bas).
+       * Avant, un registre en panne faisait échouer la route après le retrait de l'accès, et rien de
+       * ce que la personne avait connecté n'était retiré. Rendre l'accès est un changement : la levée
+       * et sa ligne dans la même transaction, ou rien, et la route répond 503 `audit.write_failed`.
+       */
       if (revoked) {
-        payload = await peopleStore.revoke(userId, context.var.actor.id);
+        const payload = await peopleStore.revoke(userId, context.var.actor.id);
+        const ecrite = await auMieux(
+          auditStore,
+          "admin-audit-write-failed",
+          personEvent(context, "person.access_revoked", person, payload),
+        );
+        if (!ecrite) ligneManquee = 1;
       } else {
-        await peopleStore.restore(userId);
+        try {
+          await peopleStore.restore(
+            userId,
+            inscription(auditStore, () =>
+              personEvent(context, "person.access_restored", person, {}),
+            ),
+          );
+        } catch (error) {
+          const refus = refusSansTrace(context, error);
+          if (refus) return refus;
+          throw error;
+        }
       }
-      await recordPersonEvent(
-        auditStore,
-        context,
-        revoked ? "person.access_revoked" : "person.access_restored",
-        person,
-        payload,
-      );
     }
 
     /*
@@ -1554,7 +1605,9 @@ export function createApp(
          * l'échec, sans la requête ni ses valeurs.
          */
         const missed =
-          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;
+          (error instanceof RetirementNotRecordedError
+            ? error.notRecorded
+            : 0) + ligneManquee;
         console.error(
           JSON.stringify({
             type: "person-retire-failed",
@@ -1572,7 +1625,7 @@ export function createApp(
         );
       }
     }
-    const notRecorded = retirement?.notRecorded;
+    const notRecorded = (retirement?.notRecorded ?? 0) + ligneManquee;
 
     return context.json({
       person: await peopleStore.find(userId),
@@ -1644,15 +1697,18 @@ export function createApp(
         return context.json({ error: "There is no such provider." }, 404);
       }
 
-      if (auditStore) {
-        await recordAuditEvent(auditStore, {
-          eventType: "identity_provider.removed",
-          targetType: "identity_provider",
-          targetId: providerId,
-          actorUserId: context.var.actor.id,
-          payload: { removedBy: context.var.actor.email, linkedAccountsKept },
-        });
-      }
+      /*
+       * Escouade (#909) : retirer un fournisseur ne fait que fermer une voie d'entrée (l'obligation
+       * d'authentification unique ne dépend pas du nombre de fournisseurs) : c'est un geste d'arrêt,
+       * fait même registre en panne, sa ligne écrite après lui au mieux.
+       */
+      await auMieux(auditStore, "admin-audit-write-failed", {
+        eventType: "identity_provider.removed",
+        targetType: "identity_provider",
+        targetId: providerId,
+        actorUserId: context.var.actor.id,
+        payload: { removedBy: context.var.actor.email, linkedAccountsKept },
+      });
 
       return context.json({ removed: true, linkedAccountsKept });
     },

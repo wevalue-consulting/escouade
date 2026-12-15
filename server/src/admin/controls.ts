@@ -141,7 +141,8 @@ export type EnterpriseDeps = {
     revoke: (userId: string, by: string) => Promise<unknown>;
     /*
      * Escouade (#522) : `notRecorded` n'est pas lu ici. L'annuaire n'a pas d'administrateur à qui le
-     * dire : chaque inscription manquée est au journal du serveur (`connector-retire-not-recorded`).
+     * dire : chaque inscription manquée est au journal du serveur (`connector-retire-not-recorded`,
+     * et depuis #909 `identity-audit-write-failed` pour ses comptes reliés).
      */
     retireOwned: (userId: string, by: string) => Promise<unknown>;
     restore: (userId: string) => Promise<void>;

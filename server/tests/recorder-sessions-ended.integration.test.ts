@@ -89,7 +89,7 @@ let recorder = working;
 const peopleStore = createPeopleStore(database, [], (userId) =>
   retireOwnedAccounts({
     plugins: async () => ({ retired: 0 }),
-    identities: async () => 0,
+    identities: async () => ({ retired: 0 }),
     recorders: () => recorder.signOut(userId, "person_removed"),
   }),
 );
