@@ -1377,6 +1377,12 @@ Si le lien manque, cherchez le titre dans Docs, y compris avec la terminaison
 `.md`. Le document peut exister même si Docs n'a pas pu le renommer.
 **Ne relancez pas le dépôt** pour obtenir le lien ou corriger le titre.
 
+Si vous avez aussi demandé une copie dans Fichiers, le bilan lui donne sa propre ligne :
+**Fichiers · Fichier déposé**, **Dépôt refusé**, **En attente de validation** ou **À vérifier**.
+Lisez-la séparément de celle de Docs : un refus de la copie ne retire pas le document créé
+(voir « Le compte rendu est dans Docs, la copie manque dans Fichiers »). Sélectionnez la ligne
+pour revenir à la carte de Fichiers et, une fois le fichier déposé, à son lien.
+
 Le refus concerne ici uniquement la création dans l'agenda. Si le serveur a
 accepté le courriel, vérifiez sa réception dans la boîte prévue. En cas de doute
 sur une opération, consultez directement l'application concernée.
@@ -1413,7 +1419,7 @@ et, dans Docs, les droits de lecture des destinataires avant tout envoi. Si vous
 **Brouillon à vérifier**, consultez ce dossier avant de renouveler la demande.
 
 Après la lecture d’une transcription dans Docs ou l’envoi d’un fichier SRT ou VTT,
-le bilan regroupe les créations dans Docs,
+le bilan regroupe les créations dans Docs, les copies déposées dans Fichiers (#1653),
 les brouillons de courriel, les envois directs par Messagerie et les créations
 dans Outlook ou dans l'agenda du service. Il couvre les opérations visibles rattachées à vos
 validations disponibles. Plusieurs réunions
