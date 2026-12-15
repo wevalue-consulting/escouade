@@ -193,9 +193,25 @@ const MAX_COLUMNS = 256;
 /** Lignes d'un tableau au plus, répétitions comprises. */
 const MAX_ROWS = 100_000;
 
+/*
+ * Escouade (#1475) : une cellule couverte par une fusion se dit, au lieu de rester vide. Le modèle
+ * lisait « | Accompagnement | 35 500,50 € |  | » comme un financeur manquant, alors que la cellule
+ * était fusionnée avec celle du dessus. Sa valeur n'est pas répétée : un montant répété se compterait
+ * deux fois. La marque dit où est la valeur, comme la ligne des fusions d'un classeur.
+ */
+export const FUSION_DESSUS = "(fusionnée avec la cellule au-dessus)";
+export const FUSION_GAUCHE = "(fusionnée avec la cellule de gauche)";
+/** Une cellule couverte dont la fusion n'a pas été trouvée (un fichier mal formé). */
+export const FUSION = "(cellule fusionnée)";
+
+/** Une fusion d'OpenDocument : sa première cellule, et combien de lignes et de colonnes elle couvre. */
+type Fusion = { row: number; column: number; rows: number; columns: number };
+
 class Table {
   readonly rows: string[][] = [];
   row: string[] | null = null;
+  /** #1475 : les fusions d'OpenDocument qui couvrent encore la ligne en cours ou les suivantes. */
+  private fusions: Fusion[] = [];
   /** Caractères retenus : un tableau qui ne tiendra plus dans le texte cesse de grossir. */
   private size = 0;
   private overflow = false;
@@ -206,6 +222,43 @@ class Table {
     if (!this.row) return;
     for (let i = 0; i < repeat && this.row.length < MAX_COLUMNS; i++)
       this.row.push(text);
+  }
+
+  /**
+   * #1475 (OpenDocument) : la cellule qui vient s'étend sur `columns` colonnes et `rows` lignes. À
+   * appeler avant son `addCell`, qui la place.
+   */
+  addFusion(columns: number, rows: number): void {
+    if (!this.row || (columns <= 1 && rows <= 1)) return;
+    this.fusions.push({
+      row: this.rows.length,
+      column: this.row.length,
+      rows: Math.max(1, Math.min(rows, MAX_ROWS)),
+      columns: Math.max(1, Math.min(columns, MAX_COLUMNS)),
+    });
+  }
+
+  /**
+   * #1475 (OpenDocument) : des cellules couvertes, chacune avec la marque de sa fusion. Une cellule
+   * couverte sur la ligne de la fusion est à droite de sa première cellule ; plus bas, sous elle.
+   */
+  addCovered(repeat = 1): void {
+    if (!this.row) return;
+    const row = this.rows.length;
+    this.fusions = this.fusions.filter(
+      (fusion) => fusion.row + fusion.rows > row,
+    );
+    for (let i = 0; i < repeat && this.row.length < MAX_COLUMNS; i++) {
+      const column = this.row.length;
+      const fusion = this.fusions.find(
+        (candidate) =>
+          column >= candidate.column &&
+          column < candidate.column + candidate.columns,
+      );
+      this.row.push(
+        !fusion ? FUSION : fusion.row === row ? FUSION_GAUCHE : FUSION_DESSUS,
+      );
+    }
   }
 
   endRow(repeat = 1): void {
@@ -728,6 +781,8 @@ class WordReader implements XmlHandler {
     collector: Collector;
     span: number;
     continued: boolean;
+    /** #1475 : la suite d'une fusion horizontale à l'ancienne (`w:hMerge`), sans `w:gridSpan`. */
+    joined: boolean;
   }[] = [];
   /** Les modifications suivies ouvertes : leur texte va à la modification, pas au corps. */
   private readonly changes: Change[] = [];
@@ -868,6 +923,8 @@ class WordReader implements XmlHandler {
         );
       else if (name === "w:vMerge")
         cell.continued = (attributes["w:val"] ?? "continue") === "continue";
+      else if (name === "w:hMerge")
+        cell.joined = (attributes["w:val"] ?? "continue") === "continue";
       return;
     }
     if (this.inTblPr > 0) {
@@ -992,7 +1049,12 @@ class WordReader implements XmlHandler {
       }
       case "w:tc": {
         const collector = new Collector();
-        this.cells.push({ collector, span: 1, continued: false });
+        this.cells.push({
+          collector,
+          span: 1,
+          continued: false,
+          joined: false,
+        });
         this.sinks.push(collector);
         return;
       }
@@ -1075,9 +1137,23 @@ class WordReader implements XmlHandler {
         this.sinks.pop();
         const table = this.tables.at(-1);
         if (!cell || !table) return;
-        // Une cellule fusionnée verticalement avec celle du dessus est laissée vide.
-        table.addCell(cell.continued ? "" : cell.collector.inline("<br>"));
-        table.addCell("", cell.span - 1);
+        /*
+         * Escouade (#1475) : une cellule fusionnée verticalement avec celle du dessus, et les colonnes
+         * qu'une cellule couvre à sa droite (`w:gridSpan`, ou `w:hMerge`, que Word lit encore), portent
+         * la marque de leur fusion. Sur une ligne qui continue une fusion verticale, toutes ses colonnes
+         * sont sous la fusion.
+         */
+        table.addCell(
+          cell.continued
+            ? FUSION_DESSUS
+            : cell.joined
+              ? FUSION_GAUCHE
+              : cell.collector.inline("<br>"),
+        );
+        table.addCell(
+          cell.continued ? FUSION_DESSUS : FUSION_GAUCHE,
+          cell.span - 1,
+        );
         return;
       }
       case "w:tr":
@@ -1912,7 +1988,15 @@ class OdtReader implements XmlHandler {
   private readonly paragraphs: Paragraph[] = [];
   private readonly sinks: Sink[];
   private readonly tables: Table[] = [];
-  private readonly cells: { collector: Collector; repeat: number }[] = [];
+  private readonly cells: {
+    collector: Collector;
+    repeat: number;
+    /** #1475 : couverte par une fusion (`table:covered-table-cell`). */
+    covered: boolean;
+    /** #1475 : ce qu'elle couvre, pour une cellule qui commence une fusion. */
+    columns: number;
+    rows: number;
+  }[] = [];
   private readonly rowRepeats: number[] = [];
   private readonly lists: { style: string; level: number; started: boolean }[] =
     [];
@@ -2196,6 +2280,10 @@ class OdtReader implements XmlHandler {
         this.cells.push({
           collector,
           repeat: repeatOf(attributes["table:number-columns-repeated"]),
+          covered: name === "table:covered-table-cell",
+          columns:
+            intAttribute(attributes["table:number-columns-spanned"]) ?? 1,
+          rows: intAttribute(attributes["table:number-rows-spanned"]) ?? 1,
         });
         this.sinks.push(collector);
         return;
@@ -2327,8 +2415,19 @@ class OdtReader implements XmlHandler {
         const cell = this.cells.pop();
         this.sinks.pop();
         const table = this.tables.at(-1);
-        if (cell && table)
-          table.addCell(cell.collector.inline("<br>"), cell.repeat);
+        if (!cell || !table) return;
+        const text = cell.collector.inline("<br>");
+        /*
+         * Escouade (#1475) : une cellule couverte par une fusion porte la marque de sa fusion. Une
+         * cellule couverte qui garde un texte (LibreOffice peut le garder, sans le montrer) le garde,
+         * comme avant.
+         */
+        if (cell.covered && text === "") {
+          table.addCovered(cell.repeat);
+          return;
+        }
+        if (!cell.covered) table.addFusion(cell.columns, cell.rows);
+        table.addCell(text, cell.repeat);
         return;
       }
       case "table:table-row":
