@@ -71,6 +71,41 @@ OPENBOT_PUBLIC_URL=http://localhost:3001
 Le client `escouade` du royaume accepte les retours vers `http://localhost:3001` et
 `http://localhost:3010`, au chemin `/api/plugins/oauth/callback`.
 
+### Le `.env` avec le profil souverain
+
+Un `.env` fait de `.env.example` et des lignes de `.env.souverain.example` (voir le
+[README](../../README.md) d'Escouade), plus les variables ci-dessus, ne démarre pas tel quel sur
+cette pile. Deux réglages manquent :
+
+```bash
+# Le profil remplit PROCONNECT_DOMAIN (intégration) et laisse vides l'identifiant et le secret.
+# PROCONNECT_DOMAIN=fca.integ01.dev-agentconnect.fr
+# Toute l'instance forme un seul service.
+OPENBOT_SERVICES=instance
+```
+
+- **`PROCONNECT_DOMAIN` en commentaire.** La pile ne passe pas par ProConnect. Avec le domaine seul,
+  ProConnect est à moitié réglé, et le serveur refuse de démarrer : « PROCONNECT_DOMAIN is set but
+  PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET are not » (`server/src/config.ts`).
+- **`OPENBOT_SERVICES=instance`.** Dès qu'un fournisseur d'identité est réglé, plusieurs personnes
+  peuvent se connecter, et le serveur refuse de démarrer tant que leurs services ne sont pas
+  déclarés : « Plusieurs personnes peuvent se connecter. Déclarez leurs services dans
+  OPENBOT_SERVICES… » (`server/src/identity/service-declaration.ts`, appelé par `loadServerConfig`
+  dans `server/src/config.ts`). `instance` dit que toute l'instance forme un seul service.
+
+Il faut aussi un fournisseur d'identité pour se connecter à Escouade, et il doit donner l'adresse
+du compte Keycloak de la personne : Escouade refuse de relier un compte Docs ou Fichiers dont
+l'adresse n'est pas celle de la personne (`server/src/plugins/account-check.ts`). Ce fournisseur
+n'est pas dans cette pile. Le rejeu de la recette du 15/12/2026 a pris un second royaume Keycloak,
+avec le fournisseur Okta de Better Auth (`OKTA_OAUTH_CLIENT_ID`, `OKTA_OAUTH_CLIENT_SECRET`,
+`OKTA_OAUTH_ISSUER`), plus `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS` du profil remplis. Le
+[scénario de recette](scenario-recette.md) en dit les conditions. Sans aucun fournisseur, retirer
+`PROCONNECT_DOMAIN` ne suffit pas : le `BETTER_AUTH_URL` du profil fait refuser le démarrage
+(« BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity provider is »). Le mode à une
+personne (`OPENBOT_SINGLE_USER=true`, sans `BETTER_AUTH_URL`) démarre, mais sa personne,
+`dev@openbot.local`, n'est pas celle d'un compte Keycloak : la connexion à Docs et à Fichiers est
+refusée.
+
 1. **Administration → Applications → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
    identifiant `escouade`, secret `escouade-test-secret`.
 2. **Votre compte → Connecter** : Keycloak demande la connexion (si besoin) puis le consentement.
