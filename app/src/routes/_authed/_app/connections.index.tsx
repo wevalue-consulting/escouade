@@ -455,10 +455,18 @@ function RouteComponent() {
    * ONLY THE PERSON'S OWN. A Shared app's row is the deployment's, not this person's, and the
    * "Connected" badge this set feeds would otherwise tell them they hold an account they don't.
    */
-  const connected = new Set(
-    personalConnections(connections.data?.connections ?? []).map(
-      (row) => row.serverId,
-    ),
+  const own = personalConnections(connections.data?.connections ?? []);
+  const connected = new Set(own.map((row) => row.serverId));
+  /*
+   * Escouade (#1462) : UNE LIGNE N'EST PAS UN ACCÈS. Un jeton que le fournisseur a refusé, ou qui a
+   * été retiré, laisse sa ligne en place : l'application se lit « Reconnecter », jamais
+   * « Connectée », sauf si une autre ligne de la personne pour elle garde un jeton valable.
+   */
+  const usable = new Set(
+    own.filter((row) => row.revoked !== true).map((row) => row.serverId),
+  );
+  const revoked = new Set(
+    [...connected].filter((serverId) => !usable.has(serverId)),
   );
   const added = new Set((plugins.data?.servers ?? []).map((s) => s.id));
 
@@ -540,6 +548,7 @@ function RouteComponent() {
         added,
         brokered: brokeredAccountsListedOn(listed),
         connected,
+        revoked,
         links: links.data ?? [],
         providers: providers.data,
       })
@@ -548,6 +557,7 @@ function RouteComponent() {
         brokered: brokeredAccountsListedOn(listed),
         shared: sharedAccountsListedOn(listed),
         connected,
+        revoked,
         links: links.data ?? [],
         providers: providers.data,
       });

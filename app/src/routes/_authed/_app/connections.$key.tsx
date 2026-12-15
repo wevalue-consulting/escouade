@@ -2,6 +2,7 @@ import {
   IconAppsOff,
   IconArrowUpRight,
   IconChevronDown,
+  IconDots,
   IconPlugOff,
   IconUsers,
 } from "@tabler/icons-react";
@@ -676,6 +677,21 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
 
   // #1211, #1415 : Docs et Fichiers ne connaissent une personne qu'après sa première visite.
   const firstSuiteVisit = enabled && !connection ? suiteFirstVisit(key) : null;
+  /*
+   * #1462 : une ligne n'est pas un accès. Un jeton que le fournisseur a refusé, ou qui a été retiré,
+   * laisse la ligne en place ; la page dit alors que l'accès est à refaire, et propose Reconnecter.
+   */
+  const lapsed = connection?.revoked === true;
+  const connectAgain = () => {
+    setNotice(null);
+    setDisconnected(null);
+    connect.mutate(key);
+  };
+  /* Escouade (#75) : demandée d'abord, dans le dialogue plus bas. */
+  const askToDisconnect = () => {
+    setNotice(null);
+    setAsking(true);
+  };
   return (
     <PageShell
       backButton={back}
@@ -732,20 +748,77 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                         "Pas encore disponible. L'administrateur doit d'abord l'activer.",
                         "Not available yet. An admin has to turn this on first.",
                       )
-                    : connection
+                    : lapsed
                       ? t(
-                          "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
-                          "Bots you allow use this as you, and see only what you can see.",
+                          `L'accès à votre compte ${entry.title} n'est plus valable : ${entry.vendor} l'a refusé, ou il a été retiré. Aucun collègue IA ne peut l'utiliser en votre nom tant que vous ne le reconnectez pas. La reconnexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
+                          `Access to your ${entry.title} account no longer works: ${entry.vendor} refused it, or it was withdrawn. No Bot can use this as you until you reconnect. Reconnecting takes you to ${entry.vendor} to approve access.`,
                         )
-                      : t(
-                          `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
-                          `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
-                        )}
+                      : connection
+                        ? t(
+                            "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+                            "Bots you allow use this as you, and see only what you can see.",
+                          )
+                        : t(
+                            `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
+                            `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
+                          )}
                 </ItemDescription>
               )}
             </ItemContent>
             <ItemActions className={firstSuiteVisit ? "ml-auto" : undefined}>
-              {connection ? (
+              {connection && lapsed ? (
+                /*
+                 * #1462 : l'état en mots, la reconnexion en un clic, et la déconnexion gardée dans
+                 * un menu, comme sur un compte connecté.
+                 */
+                <>
+                  <span
+                    className="text-muted-foreground text-xs"
+                    data-testid="account-needs-reconnect"
+                  >
+                    {t("Accès perdu", "Access lost")}
+                  </span>
+                  <Button
+                    disabled={connect.isPending}
+                    onClick={connectAgain}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("Reconnecter", "Reconnect")}
+                    <IconArrowUpRight />
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          aria-label={t(
+                            `Plus d'options pour votre compte ${entry.title}`,
+                            `More for your ${entry.title} account`,
+                          )}
+                          size="icon-sm"
+                          type="button"
+                          variant="ghost"
+                        />
+                      }
+                    >
+                      <IconDots />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-auto">
+                      <DropdownMenuItem
+                        className="whitespace-nowrap"
+                        onClick={askToDisconnect}
+                        variant="destructive"
+                      >
+                        {t(
+                          `Déconnecter votre compte ${entry.title}`,
+                          `Disconnect your ${entry.title} account`,
+                        )}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              ) : connection ? (
                 /*
                  * A state and a menu, not a switch. Connected is a fact about a grant that lives at
                  * the vendor, and withdrawing it is a deliberate act rather than the other half of a
@@ -780,8 +853,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                          * Withdrawing is the server's three acts — revoke at the vendor, revoke the
                          * vault credential, delete the row — in that order.
                          */
-                        setNotice(null);
-                        setAsking(true);
+                        askToDisconnect();
                       }}
                       className="whitespace-nowrap"
                       variant="destructive"
@@ -802,11 +874,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                    */}
                   <Button
                     disabled={!enabled || connect.isPending}
-                    onClick={() => {
-                      setNotice(null);
-                      setDisconnected(null);
-                      connect.mutate(key);
-                    }}
+                    onClick={connectAgain}
                     size="sm"
                     type="button"
                     variant="outline"
@@ -837,7 +905,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
         open={asking}
       />
 
-      {connection ? (
+      {/* #1462 : un accès perdu n'a plus d'autorisations ni de date de connexion à montrer. */}
+      {connection && !lapsed ? (
         <PageSection
           description={t(
             `Consultez les autorisations enregistrées par ${entry.vendor}. Elles peuvent être moins nombreuses que celles demandées par ${PRODUCT}.`,

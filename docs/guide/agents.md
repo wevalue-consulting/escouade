@@ -3370,7 +3370,11 @@ la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
 - **Connectée** : votre compte est connecté, et vos collègues IA utilisent l'application en votre
   nom ;
 - **Non connectée**, avec **Connecter** : appuyez pour connecter votre compte. Vous passez par
-  l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers.
+  l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers ;
+- **Reconnecter** : l'application a refusé votre accès, ou il a été retiré (#1462). Aucun collègue
+  IA ne peut plus l'utiliser en votre nom. Ouvrez la ligne : sa fiche indique **Accès perdu** et
+  propose **Reconnecter**, qui vous fait repasser par l'écran de connexion. Le menu à côté garde
+  **Déconnecter votre compte**, si vous ne voulez plus de l'application.
 
 Un collègue IA qui a besoin d'une application non connectée vous propose aussi de la connecter, sur
 une carte dans la conversation. Par exemple, si vous demandez de préparer votre semaine sans

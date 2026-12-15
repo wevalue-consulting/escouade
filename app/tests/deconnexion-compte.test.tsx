@@ -135,6 +135,8 @@ function page(): PluginsPage {
 }
 
 let connected: string[] = [];
+/** #1462 : celles dont le jeton est révoqué. */
+let revoked: string[] = [];
 const writes: string[] = [];
 /** Ce que le serveur répond à la déconnexion. */
 let answer: { status: number; body: unknown } = {
@@ -145,6 +147,7 @@ let answer: { status: number; body: unknown } = {
 const originalFetch = global.fetch;
 beforeEach(() => {
   connected = ["notion"];
+  revoked = [];
   writes.length = 0;
   answer = {
     status: 200,
@@ -166,7 +169,7 @@ beforeEach(() => {
             serverId,
             scope: "",
             connectedAt: "2026-12-01T10:00:00.000Z",
-            revoked: false,
+            revoked: revoked.includes(serverId),
             holder: "person",
           })),
         });
@@ -467,6 +470,77 @@ describe("Déconnecter un compte OAuth personnel", () => {
     );
     expect(drawn.view.getByRole("dialog")).toBeTruthy();
     expect(drawn.view.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("#1462 : la fiche d'une connexion au jeton révoqué", () => {
+  test("dit que l'accès est perdu, propose Reconnecter, et ne dit plus « Connecté »", async () => {
+    connected = ["lasuite-drive"];
+    revoked = ["lasuite-drive"];
+    const { view, user } = draw("lasuite-drive");
+    expect(
+      (await view.findByTestId("account-needs-reconnect")).textContent,
+    ).toBe("Access lost");
+    expect(
+      view.getByText(/Access to your Fichiers account no longer works/),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Connected/ })).toBeNull();
+    // Ni autorisations ni date de connexion : elles ne disent plus un accès.
+    expect(view.queryByText("Allowed")).toBeNull();
+    expect(view.queryByText("Connected", { selector: "div" })).toBeNull();
+    expect(writes).toEqual([]);
+    await user.click(view.getByRole("button", { name: "Reconnect" }));
+    await waitFor(() =>
+      expect(writes).toEqual([
+        "POST /api/plugins/servers/lasuite-drive/connect",
+      ]),
+    );
+  });
+
+  test("la déconnexion reste possible, par le menu et après confirmation", async () => {
+    connected = ["lasuite-drive"];
+    revoked = ["lasuite-drive"];
+    const { view, user } = draw("lasuite-drive");
+    await user.click(
+      await view.findByRole("button", {
+        name: "More for your Fichiers account",
+      }),
+    );
+    await user.click(
+      await view.findByRole("menuitem", {
+        name: "Disconnect your Fichiers account",
+      }),
+    );
+    expect(await view.findByRole("dialog")).toBeTruthy();
+    expect(writes).toEqual([]);
+  });
+
+  test("en français", async () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      connected = ["lasuite-docs"];
+      revoked = ["lasuite-docs"];
+      const { view } = draw("lasuite-docs");
+      expect(
+        (await view.findByTestId("account-needs-reconnect")).textContent,
+      ).toBe("Accès perdu");
+      expect(
+        view.getByText(/L'accès à votre compte Docs n'est plus valable/),
+      ).toBeTruthy();
+      expect(view.getByRole("button", { name: "Reconnecter" })).toBeTruthy();
+      expect(view.queryByRole("button", { name: /^Connecté/ })).toBeNull();
+    } finally {
+      setLocale(before);
+    }
+  });
+
+  test("un jeton valable garde « Connecté », ses autorisations et sa date", async () => {
+    connected = ["lasuite-drive"];
+    const { view } = draw("lasuite-drive");
+    expect(await view.findByRole("button", { name: /Connected/ })).toBeTruthy();
+    expect(view.getByText("Allowed")).toBeTruthy();
+    expect(view.queryByTestId("account-needs-reconnect")).toBeNull();
   });
 });
 
