@@ -364,7 +364,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
       navigation, une frappe ou un lien suivi est une étape du navigateur, dans la ligne « Utilisé
       le navigateur » (`browserStepDetails`, `app/src/components/channels/browser-activity.tsx`) ;
       une commande, son bloc (`TerminalBlock`, `commandStatus`). L'activité de l'ordinateur dit la
-      même phrase.
+      même phrase. Chaque dessin est éprouvé de bout en bout par la route des validations, en 400
+      (#802, `app/tests/computer-activity-conversation.test.tsx`) : une frappe (#722), une
+      commande, un lien suivi, une navigation dans une conversation qui demande avant chaque étape,
+      et un envoi que sa carte ne montrerait pas en entier (`CUT_ON_CARD`, sa propre phrase).
     - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
       comme une erreur (`{ ok: false, error }`). La ligne dit « Sans succès », le bloc « Non
       exécuté », sans la phrase.
