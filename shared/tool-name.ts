@@ -154,6 +154,9 @@ export function appToolName(
     return { label: "Créer une invitation", detail: connectorName(server) };
   const mail = language === "fr" && MAIL_WRITES_FR.get(`${server}/${tool}`);
   if (mail) return { label: mail, detail: connectorName(server) };
+  // #1542 : le déplacement d'un courriel de la messagerie, nommé comme ses autres écritures.
+  if (language === "fr" && `${server}/${tool}` === "messagerie/move_mail")
+    return { label: "Déplacer un courriel", detail: connectorName(server) };
   const suite = language === "fr" && SUITE_WRITES_FR.get(`${server}/${tool}`);
   if (suite)
     return {

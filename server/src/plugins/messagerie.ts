@@ -4,6 +4,12 @@ import { pipeline, type Readable } from "node:stream";
 import { domainToUnicode } from "node:url";
 import { APPROVAL_CARD_ENTRIES } from "@openbot/shared/approval-card-limits";
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
+import {
+  brouillonEnregistre,
+  courrielAbsent,
+  courrielDeplace,
+  NOM_NETTOYE,
+} from "@openbot/shared/messagerie-ecriture";
 import { productName } from "@openbot/shared/product-name";
 import {
   ImapFlow,
@@ -973,15 +979,8 @@ function dossierOuvrable(chemin: string): boolean {
   );
 }
 
-/**
- * Ce que `list_folders` et `create_draft` ajoutent au nom d'un dossier qui ne s'ouvre pas (revue
- * de la PR 325, #335). Le modèle sait avant d'essayer qu'il ne l'ouvrira pas (un argument qui
- * porterait le vrai nom est refusé, le nom montré peut ne pas être le vrai), il peut le dire à la
- * personne, et il distingue ce dossier d'un homonyme au nom propre (un « Archives » suivi
- * d'étiquettes, venu d'un tiers, à côté du vrai). Une phrase fixe, qui ne recopie rien du nom brut.
- */
-export const NOM_NETTOYE =
-  "you cannot open this folder: its name holds invisible or control characters or line breaks, or runs past 200 characters, and may be shown cleaned or cut; the person opens it in their own mail client";
+/** La phrase d'un dossier qui ne s'ouvre pas, écrite dans `shared/` (#1542) : le fil la relit. */
+export { NOM_NETTOYE };
 
 /** La mention {@link NOM_NETTOYE}, entre crochets, pour un dossier qui ne s'ouvre pas ; rien sinon. */
 function mentionDuNom(chemin: string): string {
@@ -2009,7 +2008,13 @@ async function createDraft(
   const dossierPose = nomDeDossier(pose.dossier);
   return {
     ...asResult(
-      `Draft saved in ${dossierPose}${mentionDuNom(pose.dossier)}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${verifiee.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
+      // #1542 : la phrase est écrite dans `shared/`, et le fil la relit pour la personne.
+      brouillonEnregistre(
+        dossierPose,
+        !dossierOuvrable(pose.dossier),
+        pose.uid || undefined,
+        verifiee.destinataires.length,
+      ),
     ),
     identifiers: {
       folder: dossierPose,
@@ -2068,15 +2073,13 @@ async function moveMail(
   });
   if (!deplace)
     return {
-      text: `There is no message with uid ${uid} in ${dossier}, so nothing was moved.`,
+      text: courrielAbsent(uid, dossier),
       isError: true,
       truncated: false,
       identifiers,
     };
   return {
-    ...asResult(
-      `Moved the message with uid ${uid} from ${dossier} to ${destination}.`,
-    ),
+    ...asResult(courrielDeplace(uid, dossier, destination)),
     identifiers,
   };
 }

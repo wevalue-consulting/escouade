@@ -3646,7 +3646,9 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
-  vers une boîte d'envoi, et ne déplace pas vos brouillons.
+  vers une boîte d'envoi, et ne déplace pas vos brouillons. Dans la conversation, l'étape
+  **Déplacer un courriel** dit le dossier de départ et celui d'arrivée, ou qu'aucun courriel ne
+  porte l'identifiant demandé et que rien n'a été déplacé.
 - **Dossiers au nom piégé** : un dossier dont le nom porte un caractère invisible, une tabulation
   ou une fin de ligne (souvent un dossier partagé, ou créé par la règle d'un autre), ou dont le nom
   passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
@@ -3664,6 +3666,10 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
+  Si le brouillon s'enregistre sans carte (vous avez choisi **Toujours ici** ou **Pour cette
+  conversation** sur une carte précédente, ou une règle **Agir sans demander** s'applique), ouvrez
+  l'étape **Enregistrer un brouillon** dans la conversation : elle nomme le dossier et le nombre de
+  destinataires, et rappelle que rien n'est envoyé (#1542).
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. Sur la carte **Envoyer un courriel**, **Autoriser une fois** lance
   l'envoi immédiatement. Vérifiez **Expéditeur** et les personnes en copie avant de décider.
