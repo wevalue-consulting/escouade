@@ -117,6 +117,11 @@ function serving() {
             "intranet.example.org",
           ),
           request("commande", "computer_run_command", { command: "ls -la" }),
+          // Une autre commande du même ordinateur : le même titre, « exécuter une commande sur
+          // workspace » (la portée d'une commande, `approvalScopeOf`, computer/gateway.ts).
+          request("autre-commande", "computer_run_command", {
+            command: `cat rapport.txt\n${"# ligne\n".repeat(40)}echo fin`,
+          }),
           request(
             "fichier",
             "computer_write_file",
@@ -181,31 +186,29 @@ test("un clic n'envoie rien que le titre ne dise : sa carte n'a pas de bloc vide
   expect(section.textContent).not.toContain("e3");
 });
 
-test("chaque cadre porte le nom de sa carte, et deux cartes ne se confondent plus", async () => {
+test("chaque cadre porte le nom de sa carte et le début de ce qu'il montre : deux commandes du même ordinateur ne se confondent plus", async () => {
   serving();
   setLocale("fr");
-  const view = draw("commande", "fichier");
+  const view = draw("commande", "autre-commande", "fichier");
   await view.findAllByRole("region", { name: /^Ce qui serait envoyé/ });
-  const noms = view
-    .getAllByRole("region", { name: /^Ce qui serait envoyé/ })
-    .map((cadre) => cadre.getAttribute("aria-label"));
-  expect(noms).toHaveLength(2);
-  expect(new Set(noms).size).toBe(2);
-  // Le nom dit la carte, par son titre.
-  for (const [nom, titre] of noms.map(
-    (nom, index) =>
-      [
-        nom,
-        view
-          .getAllByRole("region", { name: "En attente de votre validation" })
-          [index]?.querySelector("figcaption p")?.textContent,
-      ] as const,
-  )) {
-    expect(titre).toBeTruthy();
-    expect(nom?.toLowerCase()).toBe(
-      `ce qui serait envoyé : ${titre?.toLowerCase()}`,
-    );
-  }
+  const cartes = view.getAllByRole("region", {
+    name: "En attente de votre validation",
+  });
+  const titres = cartes.map(
+    (carte) => carte.querySelector("figcaption p")?.textContent ?? "",
+  );
+  const noms = cartes.map((carte) =>
+    carte.querySelector(".cadre-suite")?.getAttribute("aria-label"),
+  );
+  // Les deux commandes ont le même titre : seul le début de leur commande les distingue.
+  expect(titres[0]).toBe("Exécuter une commande sur workspace");
+  expect(titres[1]).toBe(titres[0]);
+  expect(noms).toEqual([
+    "Ce qui serait envoyé : exécuter une commande sur workspace (« ls -la »)",
+    "Ce qui serait envoyé : exécuter une commande sur workspace (« cat rapport.txt # ligne # ligne # ligne # ligne # ligne # l… »)",
+    `Ce qui serait envoyé : ${titres[2]?.toLowerCase()} (« notes.md · # Notes »)`,
+  ]);
+  expect(new Set(noms).size).toBe(3);
 });
 
 test("un cadre qui ne défile pas n'ajoute pas d'arrêt de tabulation", async () => {

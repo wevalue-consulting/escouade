@@ -358,6 +358,41 @@ function useScrolls() {
   return { frame, scrolls };
 }
 
+/** Escouade (#823) : ce que le nom d'un cadre reprend de son contenu, au plus. */
+const EXTRAIT_DU_NOM = 60;
+
+/**
+ * Escouade (#823) : le nom d'un cadre de ce qui partira, propre à sa carte. Le titre dit l'action et
+ * l'endroit, mais deux commandes ou deux frappes au même endroit ont le même titre : le début de ce
+ * que montre le cadre (ses valeurs à la suite, espaces réduits, {@link EXTRAIT_DU_NOM} caractères au
+ * plus) les distingue. Deux actions identiques gardent le même nom, comme leur carte.
+ */
+function nomDuCadre(
+  base: { fr: string; en: string },
+  subject: string,
+  details: { value: string }[],
+) {
+  const texte = details
+    .map(({ value }) => value)
+    .join(" · ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const lettres = Array.from(texte);
+  const extrait =
+    lettres.length > EXTRAIT_DU_NOM
+      ? `${lettres
+          .slice(0, EXTRAIT_DU_NOM - 1)
+          .join("")
+          .trimEnd()}…`
+      : texte;
+  return extrait
+    ? t(
+        `${base.fr} : ${subject} (« ${extrait} »)`,
+        `${base.en}: ${subject} (“${extrait}”)`,
+      )
+    : t(`${base.fr} : ${subject}`, `${base.en}: ${subject}`);
+}
+
 /**
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
@@ -371,9 +406,10 @@ function useScrolls() {
  * entier et secret masqué comme le serveur l'envoie. Une adresse sans espace se coupe où il faut
  * (`break-words`, `overflow-wrap: break-word`, Modern Web Guidance, `typography`).
  *
- * Escouade (#823, suite de la PR 821) : la zone porte le nom de sa carte (« Ce qui serait envoyé :
- * exécuter une commande dans Rapports ») : une conversation qui en montre plusieurs n'offre plus au
- * lecteur d'écran dix zones du même nom. Elle n'entre dans l'ordre de tabulation que si elle défile
+ * Escouade (#823, suite de la PR 821) : la zone porte le nom de sa carte et le début de ce qu'elle
+ * montre (« Ce qui serait envoyé : exécuter une commande sur workspace (« ls -la ») ») : une
+ * conversation qui en montre plusieurs n'offre plus au lecteur d'écran dix zones du même nom. Le
+ * titre seul ne suffit pas : deux commandes du même ordinateur ont le même (`nomDuCadre`). Elle n'entre dans l'ordre de tabulation que si elle défile
  * (`useScrolls`) : un clic ou une commande courte n'ajoute plus d'arrêt où il n'y a rien à faire
  * défiler (Modern Web Guidance, `accessibility`, « Use `tabindex` only when necessary »). Son anneau
  * de focus se dessine à l'intérieur du cadre (`outline-offset` négatif) : dans la carte de la
@@ -489,22 +525,15 @@ export function ApprovalDetails({
       ) : null}
       <section
         aria-describedby={warning ? notice : undefined}
-        aria-label={
+        aria-label={nomDuCadre(
           isMailDraft(toolRef)
-            ? t(
-                `Détails du brouillon : ${subject}`,
-                `Draft details: ${subject}`,
-              )
+            ? { fr: "Détails du brouillon", en: "Draft details" }
             : toolRef === MICROSOFT_EVENT || isAgendaEvent(toolRef)
-              ? t(
-                  `Détails de l'événement : ${subject}`,
-                  `What it would send: ${subject}`,
-                )
-              : t(
-                  `Ce qui serait envoyé : ${subject}`,
-                  `What it would send: ${subject}`,
-                )
-        }
+              ? { fr: "Détails de l'événement", en: "What it would send" }
+              : { fr: "Ce qui serait envoyé", en: "What it would send" },
+          subject,
+          details,
+        )}
         // Escouade (#822) : `cadre-suite` (styles.css) pose une ombre sur le bord derrière lequel le
         // texte continue, pour qu'aucune fin ne se cache hors de la vue sans que rien ne le dise.
         className={cn(

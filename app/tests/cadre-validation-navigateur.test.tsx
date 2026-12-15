@@ -62,6 +62,9 @@ const request = (
 /** Une commande dont la fin, après des retours à la ligne, tombe hors du cadre. */
 const LONGUE = `echo debut-823\n${"echo ligne\n".repeat(60)}echo fin-823`;
 
+/** Le début de la commande longue, tel que le nom de son cadre le reprend (60 caractères au plus). */
+const COURT_LONGUE = `${LONGUE.replace(/\s+/g, " ").slice(0, 59).trimEnd()}…`;
+
 const BOITE = {
   enabled: true,
   rules: [],
@@ -80,7 +83,8 @@ const BOITE = {
       { command: "ls -la" },
       "workspace",
     ),
-    request("longue", "computer_run_command", { command: LONGUE }, "reports"),
+    // Deux commandes du même ordinateur ont le même titre : `workspace` (`approvalScopeOf`).
+    request("longue", "computer_run_command", { command: LONGUE }, "workspace"),
   ],
 };
 
@@ -158,8 +162,8 @@ describe.skipIf(!navigateur)(
           elements.map((element) => element.getAttribute("aria-label")),
         ),
       ).toEqual([
-        "What it would send: run a command on workspace",
-        "What it would send: run a command on reports",
+        "What it would send: run a command on workspace (“ls -la”)",
+        `What it would send: run a command on workspace (“${COURT_LONGUE}”)`,
       ]);
     });
 
@@ -206,7 +210,7 @@ describe.skipIf(!navigateur)(
         if (nom) visites.push(nom);
       }
       expect([...new Set(visites)]).toEqual([
-        "What it would send: run a command on reports",
+        `What it would send: run a command on workspace (“${COURT_LONGUE}”)`,
       ]);
     });
 

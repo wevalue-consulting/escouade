@@ -1497,9 +1497,10 @@ l'action entière :
   attendent » et la liste des validations en attente. Le même prédicat, `ownApprovalTool`
   (`shared/tool-name.ts`), décide côté serveur et dans la carte. Le cadre défile au-delà de sa
   hauteur, et se fait défiler au clavier, Safari compris (une zone nommée dans l'ordre de
-  tabulation, Modern Web Guidance ; depuis #823, seulement quand elle défile). De la cible, qui arrive entière, la carte ne dessine que
-  l'adresse d'un lien suivi (`target.pageUrl`, depuis #819, voir « L'adresse d'un lien suivi »
-  plus bas) ; la ligne d'Activité ne dessine que la phrase de l'action.
+  tabulation, Modern Web Guidance ; depuis #823, seulement quand elle défile). De la cible, qui
+  arrive entière, la carte ne dessine que l'adresse d'un lien suivi (`target.pageUrl`, depuis
+  #819, voir « L'adresse d'un lien suivi » plus bas) ; la ligne d'Activité ne dessine que la phrase
+  de l'action.
 - **Ce qui reste borné.** Vingt éléments par liste ou champs par objet, et quatre niveaux
   d'imbrication, comme ailleurs. Les appels de ces outils ont des champs fixes (`z.strictObject`,
   `computer/headless-tools.ts`), sans liste ni imbrication : rien n'y est coupé. Seule la
@@ -1570,26 +1571,29 @@ feuille compilée, pas l'ombre à l'écran. Banc de mutants : `server/scripts/mu
   `DecisionCard`), que rien ne sépare du cadre en haut. Il se dessine maintenant à l'intérieur
   (`-outline-offset-2`), quel que soit le conteneur. Modern Web Guidance (`accessibility`) conseille
   un décalage qui écarte l'anneau de l'élément ; vers l'intérieur, il l'écarte du texte (`p-3`).
-- **Un nom à chaque cadre, un arrêt seulement s'il défile.** Chaque carte ajoutait une zone
-  « Ce qui serait envoyé », toujours du même nom, et un arrêt de tabulation même quand rien ne
-  dépasse. La zone porte maintenant le titre de sa carte (« Ce qui serait envoyé : exécuter une
-  commande dans Rapports ») ; deux actions identiques au même endroit gardent le même titre, donc le
-  même nom. Elle n'entre dans l'ordre de tabulation que si elle défile, mesurée à son dessin puis par
-  un `ResizeObserver` (Modern Web Guidance, `accessibility` : `tabindex` seulement quand il le faut ;
-  `responsive-table` : un conteneur qui défile prend `tabindex="0"`, `role="region"` et un nom).
-  Sans mise en page à mesurer (hauteur nulle), elle garde son arrêt : un texte que le clavier ne
-  peut pas faire défiler (Safari) serait pire qu'un arrêt de trop.
+- **Un nom à chaque cadre, un arrêt seulement s'il défile.** Chaque carte ajoutait une zone « Ce qui
+  serait envoyé », toujours du même nom, et un arrêt de tabulation même quand rien ne dépasse. La
+  zone porte maintenant le titre de sa carte, puis le début de ce qu'elle montre, soixante
+  caractères au plus (« Ce qui serait envoyé : exécuter une commande sur workspace (« ls -la ») ») :
+  le titre seul ne suffisait pas, car toute commande de l'ordinateur d'un collègue IA a la même
+  portée, `workspace` (`approvalScopeOf`, `computer/gateway.ts`), et deux frappes dans le même champ
+  le même titre (`nomDuCadre`, `waiting.tsx`). Deux actions identiques gardent le même nom, comme
+  leur carte. Elle n'entre dans l'ordre de tabulation que si elle défile, mesurée à son dessin puis
+  par un `ResizeObserver` (Modern Web Guidance, `accessibility` : `tabindex` seulement quand il le
+  faut ; `responsive-table` : un conteneur qui défile prend `tabindex="0"`, `role="region"` et un
+  nom). Sans mise en page à mesurer (hauteur nulle), elle garde son arrêt : un texte que le clavier
+  ne peut pas faire défiler (Safari) serait pire qu'un arrêt de trop.
 - **Le poids de `GET /api/approvals`.** La route rend les cent dernières demandes, et l'écran la
   relit toutes les dix secondes : depuis #804, chaque action d'un ordinateur déjà décidée y
-  renvoyait sa commande, sa frappe ou son fichier en entier. Une action d'un ordinateur qui n'attend
-  plus (`pending` sans décision, le prédicat de #1284) reprend l'aperçu ordinaire, appel et cible
-  (`seulesLesAttentesEntieres`, `approvals/routes.ts`) ; sa carte s'est repliée sur sa réponse, et
-  rien ne la redessine. Une demande en attente ne change pas, ni une autre action : le reçu d'un
-  envoi reconnu relit ses arguments après la décision.
+  renvoyait sa commande, sa frappe ou son fichier en entier. Une demande attend tant qu'elle est
+  `pending` sans décision (le prédicat de #1284). Une action d'un ordinateur qui n'attend plus
+  reprend l'aperçu ordinaire, appel et cible (`seulesLesAttentesEntieres`, `approvals/routes.ts`) ;
+  sa carte s'est repliée sur sa réponse, et rien ne la redessine. Une demande en attente ne change
+  pas, ni une autre action : le reçu d'un envoi reconnu relit ses arguments après la décision.
 - **Sans identifiants internes.** La porte reçoit l'appel entier que le serveur envoie au bureau
-  pour un dossier partagé (`callHost`) : la sorte d'opération, l'identifiant du collègue IA, celui de
-  la personne et celui du dossier. La carte les montrait sous « Kind », « Bot ID », « Actor ID » et
-  « Dossier partagé : host-grant-… », dans Escouade comme sur Slack et Teams. `approvalDetails`
+  pour un dossier partagé (`callHost`) : la sorte d'opération, l'identifiant du collègue IA, celui
+  de la personne et celui du dossier. La carte les montrait sous « Kind », « Bot ID », « Actor ID »
+  et « Dossier partagé : host-grant-… », dans Escouade comme sur Slack et Teams. `approvalDetails`
   (`shared/tool-name.ts`) les tait pour `host/*` seulement (`FOLDER_INTERNAL_ARGS`) : le titre nomme
   déjà l'opération et le dossier, par le nom que montrent les Paramètres. L'appel, que la porte
   compare et rejoue, ne change pas. Le chemin s'appelle « Chemin », ou « Dossier de travail » pour

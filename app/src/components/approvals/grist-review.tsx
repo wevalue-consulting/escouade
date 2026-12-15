@@ -8,6 +8,7 @@ import {
   gristAddDetails,
   unavailableGristAddition,
 } from "@/lib/i18n/grist-add";
+import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { ApprovalDetails } from "./waiting";
 
 type Request = ApprovalInboxData["requests"][number];
@@ -179,7 +180,7 @@ export function GristReview({ request }: { request?: Request }) {
           </p>
           <ApprovalDetails
             args={request.action.args}
-            subject={label}
+            subject={approvalPhrase(request.action)}
             toolRef={request.action.toolRef}
             className="mt-1"
           />

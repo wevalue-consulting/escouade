@@ -2219,30 +2219,31 @@ demande.
 Dans Escouade, la carte d'une action de l'ordinateur du collègue IA, ou d'un dossier que vous lui
 avez partagé depuis votre ordinateur, montre en entier, même au-delà de 2 000 caractères, la
 commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape et le contenu du fichier
-qu'il écrit (#804) ; dans un dossier partagé, aussi le chemin du fichier, ou le dossier de travail de
-la commande. Elle le montre dans la conversation, même quand elle offre **Pour cette conversation**
-et **Toujours ici**, comme dans **Vous attendent**. Elle ne montre ni l'identifiant du collègue IA,
-ni le vôtre, ni celui du dossier : son titre nomme le dossier par le nom que montrent les
-Paramètres (#823). Le cadre défile ; au clavier, placez-y le focus avec Tab, puis faites-le défiler
-avec les flèches. Tab ne s'y arrête que s'il défile, et un lecteur d'écran l'annonce avec le titre de
-sa carte, par exemple « Ce qui serait envoyé : exécuter une commande dans Rapports » (#823). Une
-ombre sur son bord du bas dit que le texte continue plus bas, même quand la barre de défilement est
-cachée (macOS) ; elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un
-début est au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser : **Autoriser une fois** lance
-ce qu'il montre, à une exception près. Dans un fichier, une valeur qui ressemble à un mot de passe ou
-à une clé (`DB_PASSWORD=…`) est remplacée sur la carte par `[private value]`, mais le fichier est
-écrit avec la vraie valeur (#823). Une commande, une adresse ou une frappe qui cache un secret, elle,
-est refusée avant la carte (plus haut). Avant, la carte de la
-conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
-s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
-sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
-qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
-nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
-contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
-carte garde sa limite de dix lignes de 300 caractères. Une action de l'ordinateur qu'elle ne
-montrerait pas en entier, une longue frappe, une longue commande ou une adresse longue, n'y arrive
-pas en carte : un message vous dit de décider dans Escouade, où la carte la montre en entier. Une
-carte reçue avant ce changement ne l'autorise pas non plus ; **Refuser** y reste possible (#822).
+qu'il écrit (#804) ; dans un dossier partagé, aussi le chemin du fichier, ou le dossier de travail
+de la commande. Elle le montre dans la conversation, même quand elle offre **Pour cette
+conversation** et **Toujours ici**, comme dans **Vous attendent**. Elle ne montre ni l'identifiant
+du collègue IA, ni le vôtre, ni celui du dossier : son titre nomme le dossier par le nom que
+montrent les Paramètres (#823). Le cadre défile ; au clavier, placez-y le focus avec Tab, puis
+faites-le défiler avec les flèches. Tab ne s'y arrête que s'il défile, et un lecteur d'écran
+l'annonce avec le titre de sa carte et le début de ce qu'il montre, par exemple « Ce qui serait
+envoyé : exécuter une commande sur workspace (« ls -la ») » (#823). Une ombre sur son bord du bas
+dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ; elle
+disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est au-dessus
+(#822). Lisez-le jusqu'au bout avant d'autoriser : **Autoriser une fois** lance ce qu'il montre, à
+une exception près. Dans un fichier, une valeur qui ressemble à un mot de passe ou à une clé
+(`DB_PASSWORD=…`) est remplacée sur la carte par `[private value]`, mais le fichier est écrit avec
+la vraie valeur (#823). Une commande, une adresse ou une frappe qui cache un secret, elle, est
+refusée avant la carte (plus haut). Avant, la carte de la conversation ne montrait que son titre
+(« Exécuter une commande sur workspace »), les autres s'arrêtaient à 2 000 caractères, et la suite
+partait sans que vous l'ayez lue. Rien n'est refusé pour sa longueur. Un lien que le collègue IA
+suit sur une page montre aussi, sous **URL**, l'adresse qu'il ouvrira, en entier, même quand c'est
+la page qui l'a écrite (#819). Le titre de la carte ne nomme que le site : lisez l'adresse avant
+d'autoriser, surtout quand la carte vous dit qu'il a lu un contenu tiers, car une adresse peut
+emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la carte garde sa limite de dix lignes
+de 300 caractères. Une action de l'ordinateur qu'elle ne montrerait pas en entier, une longue
+frappe, une longue commande ou une adresse longue, n'y arrive pas en carte : un message vous dit de
+décider dans Escouade, où la carte la montre en entier. Une carte reçue avant ce changement ne
+l'autorise pas non plus ; **Refuser** y reste possible (#822).
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
