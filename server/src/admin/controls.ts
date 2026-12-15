@@ -154,7 +154,8 @@ export type EnterpriseDeps = {
    */
   recorders?: {
     holders: () => Promise<string[]>;
-    signOut: (userId: string, ending: string) => Promise<void>;
+    /** What it resolves to (the rows the trail missed, #909) is not read: each is in the server's log. */
+    signOut: (userId: string, ending: string) => Promise<unknown>;
   };
   env?: Record<string, string | undefined>;
 };

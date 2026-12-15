@@ -2855,35 +2855,27 @@ conversation, créer ou réactiver une routine, relier un compte ou une messager
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
 ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
-qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909). La personne lit « Ce
-changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant,
-ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
-`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
-lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
-se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
-supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
-messagerie, révoquer un accès, fermer une permission (« non », ou retirer l'accord d'un groupe),
-rendre l'authentification unique obligatoire, retirer une personne avec ses comptes reliés (les
-lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la page, comme pour ses
-connecteurs), retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite,
-les Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
-l'authentification unique tient un Recorder, rendre l'authentification unique obligatoire répond une
-erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
-de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un
-Recorder répond l'alerte d'un retrait qui échoue en partie : son accès, ses sessions, ses
-connecteurs et ses comptes reliés sont retirés, pas ses Recorders. Quand l'instance connecte
-elle-même ses personnes, le serveur refuse déjà chacune de leurs requêtes, puisqu'elle est retirée.
-**Retirer**, que sa ligne propose encore jusqu'au rechargement de la page, finit le geste une fois
-le registre revenu ; après un rechargement, la ligne propose **Rétablir**, et rétablir puis retirer
-la personne refait tout le retrait (le guide du RSSI le détaille). La ligne manquée d'un geste
-d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive avec
-d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue IA
-est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un lot
-de permissions décrit en une phrase fait exception : s'il ferme et ouvre à la fois, il est
-enregistré entier ou pas du tout, fermetures comprises, car à moitié enregistré il retirerait la
-permission à tout le monde. La connexion se fait aussi, accès de secours compris : un registre en
-panne n'enferme personne dehors. La liste complète est dans le
-[guide du RSSI](rssi.md#le-registre-daudit).
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909), et connecter un Recorder
+(#909 : l'extension dit qu'OpenBot n'a pas pu connecter le navigateur, et son code reste valable).
+La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire.
+Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. », et le journal du
+serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le
+passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les
+gestes d'arrêt se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé,
+désactiver ou supprimer une routine (aussi quand un collègue IA la désactive en la modifiant),
+retirer un lien de messagerie, révoquer un accès, fermer une permission (« non », ou retirer
+l'accord d'un groupe), rendre l'authentification unique obligatoire, retirer une personne avec ses
+comptes reliés (les lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la
+page, comme pour ses connecteurs et ses Recorders), retirer un fournisseur d'identité, délier son
+propre compte relié, déconnecter un Recorder, ou le voir finir avec la connexion de la personne à
+OpenBot (#909). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni
+ses valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
+refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
+fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
+ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
+moitié enregistré il retirerait la permission à tout le monde. La connexion d'une personne à
+OpenBot se fait aussi, accès de secours compris : un registre en panne n'enferme personne dehors.
+La liste complète est dans le [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
 même entre deux collègues IA de la même personne, quelle que soit la date de la ligne. Il ne rend

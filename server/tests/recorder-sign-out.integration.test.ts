@@ -3,12 +3,13 @@ import { createHmac, randomUUID } from "node:crypto";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { eq, inArray } from "drizzle-orm";
 import { createApp } from "../src/app";
-import type { AuditEventInput, AuditStore } from "../src/audit";
+import type { AuditEventInput } from "../src/audit";
 import { createAuth, sessionLifetimeMs } from "../src/auth";
 import { SIGN_OUT_UNFINISHED } from "../src/auth/organization";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { sessions, users } from "../src/db/schema/core";
+import { createRecorderSignOut } from "../src/recorder/sign-out";
 import { createRecorderExtension } from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
@@ -33,34 +34,39 @@ const auditStore = {
 };
 const roleRepository = { rolesForUser: async () => ["user" as const] };
 
-/** The Recorder's wiring, as index.ts builds it, with the trail its connections' rows go to. */
-function recorderWith(auditFor?: () => AuditStore) {
-  return createRecorderExtension({
-    config,
-    database,
-    organizationAuth: undefined,
-    roleRepository,
-    peopleStore: { isRevoked: async () => false },
-    auditStore,
-    sessionLifetimeMs: SESSION_LIFETIME_MS,
-    ...(auditFor ? { auditFor } : {}),
-  });
-}
-/** A trail that refuses every row a connection's change writes, `times` times, then takes them. */
-function refusing(times = Number.POSITIVE_INFINITY): () => AuditStore {
+/** The Recorder's wiring, as index.ts builds it. */
+const working = createRecorderExtension({
+  config,
+  database,
+  organizationAuth: undefined,
+  roleRepository,
+  peopleStore: { isRevoked: async () => false },
+  auditStore,
+  sessionLifetimeMs: SESSION_LIFETIME_MS,
+});
+/**
+ * The same wiring, with a database that refuses to end the Recorders `times` times, then ends them. Escouade (#909) : a
+ * trail that is down no longer stands for it, their rows written after, au mieux.
+ */
+function refusing(times = Number.POSITIVE_INFINITY): typeof working {
   let refused = 0;
-  return () => ({
-    insert: async (event) => {
-      if (refused < times) {
-        refused += 1;
-        throw new Error("the audit trail is unavailable");
-      }
-      audits.push(event);
-    },
-  });
+  return {
+    ...working,
+    signOut: createRecorderSignOut({
+      connections: {
+        revokeAll: async (...args) => {
+          if (refused < times) {
+            refused += 1;
+            throw new Error("the database is unavailable");
+          }
+          return working.connections.revokeAll(...args);
+        },
+      },
+      auditStore,
+    }),
+  };
 }
 
-const working = recorderWith();
 // As index.ts: the auth is built before the Recorder's wiring, and reaches it only once something ends.
 let recorder = working;
 const auth = createAuth(config, database, undefined, undefined, {
@@ -190,7 +196,7 @@ test("signing out of OpenBot signs every Recorder connected as that person out, 
 });
 
 test("a sign-out whose Recorders cannot be ended does not happen: the person is told, still signed in, and the trail says so", async () => {
-  recorder = recorderWith(refusing());
+  recorder = refusing();
   const chrome = await connect(person, "1".repeat(32));
   const { cookie, token } = await signIn(person);
 
@@ -217,12 +223,12 @@ test("a sign-out whose Recorders cannot be ended does not happen: the person is 
       payload: {
         ending: "/sign-out",
         attempts: 3,
-        error: "the audit trail is unavailable",
+        error: "the database is unavailable",
       },
     },
   ]);
 
-  // Once the trail is back, signing out again does it all.
+  // Once the database is back, signing out again does it all.
   recorder = working;
   expect((await post("/sign-out", cookie)).status).toBe(200);
   expect(await sessionsOf(person)).toEqual([]);
@@ -230,7 +236,7 @@ test("a sign-out whose Recorders cannot be ended does not happen: the person is 
 });
 
 test("a failure that clears on a retry still signs out, with no security row", async () => {
-  recorder = recorderWith(refusing(1));
+  recorder = refusing(1);
   const chrome = await connect(person, "2".repeat(32));
   const { cookie } = await signIn(person);
   expect((await post("/sign-out", cookie)).status).toBe(200);
@@ -277,7 +283,7 @@ test("Better Auth ending a person's sessions any other way ends their Recorders:
 });
 
 test("ending every session when the Recorders cannot be ended ends none, and says so", async () => {
-  recorder = recorderWith(refusing());
+  recorder = refusing();
   const chrome = await connect(person, "6".repeat(32));
   const here = await signIn(person);
   const elsewhere = await signIn(person);

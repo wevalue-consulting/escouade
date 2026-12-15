@@ -666,7 +666,10 @@ const peopleStore = createPeopleStore(
           userId,
           by,
         ),
-      // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
+      /*
+       * Removing somebody ends their sessions, so it ends their browsers' Recorders too. Escouade
+       * (#909) : the rows the trail refused are counted with the rest (`notRecorded`).
+       */
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
   serviceDirectory,
@@ -1946,7 +1949,10 @@ const recorderExtension = createRecorderExtension({
   ...(betterAuth
     ? { sessionLifetimeMs: await sessionLifetimeMs(betterAuth) }
     : {}),
-  // A connection is made or ended exactly when its row is written: both in one transaction.
+  /*
+   * A connection is made exactly when its row is written: both in one transaction. Escouade (#909) :
+   * one ends even when the trail is down, its row written after, au mieux (recorder/connections.ts).
+   */
   auditFor: (executor) => createAuditStore(executor),
 });
 /*
