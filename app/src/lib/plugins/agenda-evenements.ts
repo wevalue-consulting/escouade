@@ -392,13 +392,40 @@ const LIGNE_OUTLOOK = new RegExp(
   ].join(""),
 );
 
+const MINUIT = /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?$/;
+const JOUR_MS = 86_400_000;
+
+/**
+ * Un événement d'une journée entière, qu'Outlook rend de minuit à minuit dans le fuseau demandé
+ * (UTC) sans le dire dans la ligne du modèle : ses dates, lues sans conversion de fuseau, ou
+ * undefined. Converti, il se lirait « de 01:00 à 01:00 » à Paris, et la veille aux Antilles.
+ */
+function journeesOutlook(debut: string, fin: string): string | undefined {
+  const [premier, apres] = [MINUIT.exec(debut)?.[1], MINUIT.exec(fin)?.[1]];
+  if (!premier || !apres) return;
+  const duree =
+    new Date(`${apres}T00:00:00Z`).getTime() -
+    new Date(`${premier}T00:00:00Z`).getTime();
+  if (!(duree > 0) || duree % JOUR_MS !== 0) return;
+  const dernier = new Date(new Date(`${apres}T00:00:00Z`).getTime() - JOUR_MS)
+    .toISOString()
+    .slice(0, 10);
+  const [du, au] = [journee(premier), journee(dernier)];
+  if (!du || !au) return;
+  return premier === dernier
+    ? `${du}, toute la journée`
+    : `du ${du} au ${au}, toute la journée`;
+}
+
 function evenementOutlook(ligne: string): string | undefined {
   const lu = LIGNE_OUTLOOK.exec(ligne)?.groups;
   if (!lu?.debut || !lu.fin) return;
-  const moment_ = plageDite(
-    auPlusTroisDecimales(`${lu.debut}Z`),
-    auPlusTroisDecimales(`${lu.fin}Z`),
-  );
+  const moment_ =
+    journeesOutlook(lu.debut, lu.fin) ??
+    plageDite(
+      auPlusTroisDecimales(`${lu.debut}Z`),
+      auPlusTroisDecimales(`${lu.fin}Z`),
+    );
   if (!moment_) return;
   const affiche = lu.affiche ? AFFICHAGES[lu.affiche] : undefined;
   if (lu.affiche && !affiche) return;

@@ -219,6 +219,54 @@ test("les événements d'Outlook, rendus en UTC, se lisent à l'heure de la pers
   expect(texte).not.toMatch(ANGLAIS);
 });
 
+test("un événement d'une journée entière garde sa date, sans conversion de fuseau", () => {
+  setLocale("fr");
+  // Outlook rend la journée entière de minuit à minuit UTC, sans le dire : convertie, elle se
+  // lirait « de 20:00 à 20:00 » la veille en Martinique.
+  const outlook = texteDe(
+    OUTLOOK,
+    enveloppe(
+      [
+        "- Congés · 2026-12-16T00:00:00.0000000Z → 2026-12-17T00:00:00.0000000Z · shown as oof · id: a",
+        "- Séminaire · 2026-12-21T00:00:00Z → 2026-12-24T00:00:00Z · shown as busy · id: b",
+        // Minuit à midi : pas une journée entière, convertie comme les autres.
+        "- Astreinte · 2026-12-28T00:00:00Z → 2026-12-28T12:00:00Z · shown as busy · id: c",
+      ].join("\n"),
+    ),
+  );
+  expect(outlook).toContain(
+    "mercredi 16 décembre 2026, toute la journée · Congés · affiché comme absent",
+  );
+  expect(outlook).toContain(
+    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée · Séminaire",
+  );
+  expect(outlook).toContain(
+    "du dimanche 27 décembre 2026 à 20:00 au lundi 28 décembre 2026 à 08:00 · Astreinte",
+  );
+  expect(outlook).not.toContain("mardi 15 décembre");
+  expect(outlook).not.toContain("de 20:00 à 20:00");
+  expect(outlook).not.toMatch(ANGLAIS);
+
+  // CalDAV (`VALUE=DATE`) : la date de l'agenda, telle quelle.
+  const caldav = texteDe(
+    CALDAV,
+    enveloppe(
+      [
+        "Events from 2026-12-16T00:00+01:00 to 2026-12-24T00:00+01:00, times in Europe/Paris, in calendars travail.",
+        "\\- 2026-12-16 (all day) · Congés · calendar travail · single event · uid a",
+        "\\- 2026-12-21 → 2026-12-23 (all day) · Séminaire · calendar travail · single event · uid b",
+      ].join("\n"),
+    ),
+  );
+  expect(caldav).toContain(
+    "mercredi 16 décembre 2026, toute la journée · Congés",
+  );
+  expect(caldav).toContain(
+    "du lundi 21 décembre 2026 au mercredi 23 décembre 2026, toute la journée · Séminaire",
+  );
+  expect(caldav).not.toMatch(ANGLAIS);
+});
+
 test("les refus du code commun aux lectures se lisent en français", () => {
   setLocale("fr");
   const cas: [string, string, string][] = [

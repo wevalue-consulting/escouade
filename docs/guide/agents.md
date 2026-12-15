@@ -1323,7 +1323,8 @@ lus, dans l'agenda du service comme dans Outlook, aux heures de votre fuseau hor
 la période lue, puis chaque événement : son moment, son objet, son agenda, son lieu, son
 organisateur et ses invités. Elle signale aussi un événement privé, dont elle ne montre aucun
 détail, une occurrence d'une série et son heure d'origine si elle a été déplacée, un événement
-annulé ou provisoire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a pas pu être lu
+annulé ou provisoire. Un événement d'une journée entière se lit « toute la journée », à sa date,
+quel que soit votre fuseau horaire. Si la liste est coupée, l'étape le dit, et un agenda qui n'a pas pu être lu
 est nommé sous la liste. L'étape **Voir vos agendas** liste vos agendas avec ce que le collègue IA
 peut y faire : lecture et écriture, lecture seule, ou disponibilités seules. Une demande mal formée
 du collègue IA, par exemple un agenda que vous n'avez pas, se lit aussi en français (#1614).
