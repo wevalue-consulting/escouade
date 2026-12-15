@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 /**
  * Every app-wide keyboard shortcut, in one place.
@@ -11,6 +12,12 @@ import { PRODUCT } from "@/lib/product-name";
  * reserved shortcuts, so no entry here can use one. Plain Shift+letter combos work everywhere,
  * at the cost that they are also just how capital letters are typed — which is why `useHotkey`
  * ignores them while focus is in anything editable.
+ *
+ * Escouade (#1449) : un raccourci neuf prend Ctrl ou ⌘. Une majuscule seule (Maj+lettre) est un
+ * raccourci à une seule touche pour le critère 12.10 du RGAA (2.1.4 des WCAG, « upper- and
+ * lower-case letters ») : il faudrait pouvoir le désactiver ou le changer (#1467). Pas de
+ * ponctuation ni de chiffre non plus : sur un clavier AZERTY, « / » et les chiffres demandent Maj,
+ * que `matchesHotkey` compare à l'identique.
  */
 
 export type HotkeyCombo = {
@@ -22,20 +29,44 @@ export type HotkeyCombo = {
   alt?: boolean;
 };
 
+/** Escouade (#1449) : un texte des réglages, en français et en anglais, choisi au rendu (`t`). */
+export type HotkeyText = { fr: string; en: string };
+
 export type Hotkey = {
   id: string;
   /** What the shortcut does, as the settings page says it. */
-  label: string;
-  description: string;
+  label: HotkeyText;
+  description: HotkeyText;
   combo: HotkeyCombo;
 };
 
 export const HOTKEYS = [
   {
     id: "new-chat",
-    label: "New conversation",
-    description: `Start a new conversation from anywhere in ${PRODUCT}.`,
+    // Escouade (#1449) : le nom du bouton + de la barre, qui mène au même endroit (glossaire).
+    label: { fr: "Nouveau message", en: "New conversation" },
+    description: {
+      fr: `Écrire un nouveau message depuis n'importe où dans ${PRODUCT}.`,
+      en: `Start a new conversation from anywhere in ${PRODUCT}.`,
+    },
     combo: { key: "n", shift: true },
+  },
+  {
+    /*
+     * Escouade (#1449) : la recherche de la barre de gauche, depuis toute page, pour qu'elle
+     * s'atteigne au clavier sans la chercher au Tab. Ctrl/⌘+K, que les navigateurs pris en charge
+     * laissent à la page, et que beaucoup d'applications donnent déjà à leur recherche. Il n'écrit
+     * aucun caractère : il ne vole rien à une saisie, et marche aussi depuis la zone de message,
+     * où le focus est à l'ouverture d'un sujet. Le brouillon reste. Depuis un formulaire d'une
+     * page sans la barre, il ne fait rien (`AppHotkeys`).
+     */
+    id: "search",
+    label: { fr: "Rechercher", en: "Search" },
+    description: {
+      fr: "Aller à la recherche de la barre de gauche : collègues IA, sujets et groupes.",
+      en: "Go to the sidebar search: Bots, topics and groups.",
+    },
+    combo: { key: "k", mod: true },
   },
 ] as const satisfies readonly Hotkey[];
 
@@ -100,7 +131,22 @@ export function formatHotkey(combo: HotkeyCombo): string[] {
   const parts: string[] = [];
   if (combo.mod) parts.push(isMac ? "⌘" : "Ctrl");
   if (combo.alt) parts.push(isMac ? "⌥" : "Alt");
-  if (combo.shift) parts.push(isMac ? "⇧" : "Shift");
+  // Escouade (#1449) : la touche que les claviers français marquent « Maj ».
+  if (combo.shift) parts.push(isMac ? "⇧" : t("Maj", "Shift"));
   parts.push(combo.key.toUpperCase());
   return parts;
+}
+
+/**
+ * Escouade (#1449) : la combinaison telle que `aria-keyshortcuts` l'écrit, pour qu'un lecteur d'écran
+ * l'annonce sur le contrôle qu'elle atteint : les noms de `KeyboardEvent.key`, joints par « + »
+ * (« Control+K », « Meta+K » sur un Mac).
+ */
+export function ariaKeyshortcuts(combo: HotkeyCombo): string {
+  const parts: string[] = [];
+  if (combo.mod) parts.push(isMac ? "Meta" : "Control");
+  if (combo.alt) parts.push("Alt");
+  if (combo.shift) parts.push("Shift");
+  parts.push(combo.key.toUpperCase());
+  return parts.join("+");
 }
