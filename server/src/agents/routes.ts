@@ -496,7 +496,16 @@ export function createAgentRoutes(
    *
    * Absent is no: a deployment that never said it can make a second computer is not trusted to.
    */
-  isolation?: { available: boolean; servicesEnabled?: boolean },
+  isolation?: {
+    available: boolean;
+    servicesEnabled?: boolean;
+    /**
+     * Escouade (#1469) : si ce déploiement a un ordinateur (`config.computer`). Faux : le profil le
+     * dit (`sansOrdinateur`), et l'écran ne propose aucun outil d'ordinateur au collègue IA. Absent :
+     * comme avant, rien n'est dit.
+     */
+    computer?: boolean;
+  },
   /**
    * The name this server's container reaches the person's machine by (`OPENBOT_THIS_MACHINE_HOST`),
    * so a connection test dials an agent on their loopback where a run will. See onThisMachine.
@@ -508,6 +517,12 @@ export function createAgentRoutes(
   const dto = (actor: AgentActor, agent: AgentProfile) => ({
     ...agentDto(actor, agent),
     canUseComputer: canUseComputer(agent, actor, isolation?.servicesEnabled),
+    /*
+     * Escouade (#1469) : sans ordinateur sur ce déploiement, chaque appel d'un outil d'ordinateur est
+     * refusé (« That computer tool is not available. »). Proposé quand même, l'outil était rappelé
+     * en boucle jusqu'à l'arrêt à la main. Le droit de la personne (`canUseComputer`) ne change pas.
+     */
+    ...(isolation?.computer === false ? { sansOrdinateur: true as const } : {}),
     // A string comparison on purpose: two absent values must not read as "runs on our Bot".
     builtIn:
       typeof agent.endpoint === "string" && agent.endpoint === managedEndpoint,

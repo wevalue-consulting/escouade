@@ -93,3 +93,27 @@ describe("what the deployment allows", () => {
     ).toEqual({ browser: true, navigate: true, computer: true });
   });
 });
+
+/*
+ * Escouade (#1469) : sur un déploiement sans ordinateur, chaque appel d'un outil d'ordinateur est
+ * refusé. Proposé quand même, il était rappelé en boucle jusqu'à l'arrêt à la main.
+ */
+describe("un déploiement sans ordinateur", () => {
+  test("n'offre aucun outil d'ordinateur, même au collègue IA de la personne", () => {
+    expect(
+      computerToolsOffered({
+        profile: { ...mine, canUseComputer: true, sansOrdinateur: true },
+        capabilities: everything,
+      }),
+    ).toEqual({ browser: false, navigate: false, computer: false });
+  });
+
+  test("avec un ordinateur, l'offre est celle d'avant", () => {
+    expect(
+      computerToolsOffered({
+        profile: { ...mine, canUseComputer: true, sansOrdinateur: false },
+        capabilities: everything,
+      }),
+    ).toEqual({ browser: true, navigate: true, computer: true });
+  });
+});
