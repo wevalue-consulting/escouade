@@ -310,12 +310,28 @@ l'État](#ouvrir-les-données-ouvertes-de-létat)) :
   catégories, jamais une personne, une adresse ou un dossier, car les mots de la recherche sortent
   du déploiement ; recopier la ligne « Source : » de l'outil et son lien tel quel, ce qui donne la
   mention « Lu à la source » ; dire la date d'une donnée de plus d'un an ; dire un résultat partiel.
-  Ses consignes sont en français. Comme toute compétence, elles ne partent au modèle que quand la
-  personne la choisit avec `/` : les consignes permanentes des deux collègues ne portent que
-  l'essentiel (chercher un chiffre public plutôt que le donner de mémoire), faute de place sous les
-  1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie que les deux la tiennent,
-  que chacun de ses outils est une lecture relue de l'application, et que ses consignes gardent les
-  règles de la spec 29 (§4).
+  Ses consignes sont en français. Chez Veille et Documentation, comme toute compétence, elles ne
+  partent au modèle que quand la personne la choisit avec `/` : les consignes permanentes des deux
+  collègues ne portent que l'essentiel (chercher un chiffre public plutôt que le donner de mémoire),
+  faute de place sous les 1 000 caractères. `server/tests/accueil-propositions.test.ts` vérifie
+  que les deux la tiennent, que chacun de ses outils est une lecture relue de l'application, et que
+  ses consignes gardent les règles de la spec 29 (§4).
+- **L'Assistant général la tient aussi (#1505)**, et la lit de lui-même (`load_skills`, plus bas
+  dans [Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)) quand une demande
+  porte sur un chiffre ou un jeu public : sur une instance où l'application lui est accordée, à lui
+  seul, il cite selon ces règles sans que la personne tape `/`. Sans aucun outil de l'application
+  dans son tour (une instance neuve, où le paquet n'accorde rien), `load_skill` ne lui dit pas de
+  suivre la méthode seul : il lui dit de consulter le collègue qui tient ces outils, s'il peut en
+  consulter un (Veille, Documentation), et sinon de dire quelle application manque. La compétence le
+  dit aussi (« Si tu n'as pas ces outils, consulte le collègue qui les tient si tu peux en consulter
+  un ») : Veille et Documentation ne consultent personne, leurs règles ne changent pas.
+  `server/tests/citation-assistant-general.test.ts` le vérifie, jusqu'au texte que reçoit le modèle.
+- **Sur une instance déjà installée**, la compétence lui arrive au premier démarrage de la version
+  qui la livre, comme tout droit de compétence du paquet : il n'y a rien à faire, ni migration, ni
+  réglage. Le paquet réécrit la compétence et ajoute le droit (marqué `tenant-package`), sans toucher
+  aux outils que l'administrateur a accordés sur la page du collègue. Un administrateur qui la lui
+  retire à la main la retrouve au démarrage suivant ; pour qu'il ne la lise pas, il faut un paquet
+  à soi qui ne la lui donne pas.
 - **Leurs propositions de première tâche.** « Trouver un chiffre public » pour Veille, « Trouver une
   donnée publique » pour Documentation. Elles ne s'affichent que si l'application est ouverte
   (`OPENBOT_PUBLIC_SOURCES=donnees-ouvertes`) et ses outils accordés au collègue :
@@ -417,7 +433,10 @@ rapporte :
   1 000 caractères des consignes du collègue, et ne partent au modèle qu'à la lecture.
 - `load_skill` ne rend que le texte d'une compétence que ce collègue tient, précédé d'une ligne qui
   lui dit de la suivre lui-même, avec ses propres outils, sans consulter d'autre collègue : un
-  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Il n'ouvre aucune
+  collègue qui a des droits `bot` consulte comme avant hors d'une méthode. Exception (#1505) : une
+  méthode qui déclare des outils dont il ne tient aucun dans ce tour lui dit au contraire de
+  consulter le collègue qui les tient, s'il peut en consulter un, et sinon de dire quelle
+  application manque. Il n'ouvre aucune
   application et n'accorde aucun outil : chaque appel passe ensuite par la porte, avec ses
   validations.
 - La liste et l'outil ne sont donnés ni au premier brouillon d'un compte rendu (**Préparer le compte
@@ -427,9 +446,11 @@ rapporte :
   fait refuser le paquet au démarrage. Absente, rien ne change.
 
 Le paquet par défaut le déclare pour l'Assistant général seul, avec cinq méthodes du travail
-courant. Elles ne déclarent aucun outil (`tools: []`) : une compétence qui en déclare fait entrer son
-collègue dans la sélection des outils au-delà de 12 outils accordés, et la méthode choisie retirerait
-de son tour les lectures qu'elle ne nomme pas. Ce qu'il peut appeler reste ses droits, et ce qui
+courant et la citation d'une donnée publique (`cite-open-data`, #1505). Les cinq ne déclarent aucun
+outil (`tools: []`) : une compétence qui en déclare fait entrer son collègue dans la sélection des
+outils au-delà de 12 outils accordés, et la méthode choisie retirerait de son tour les lectures
+qu'elle ne nomme pas. `cite-open-data` ne déclare que les outils des données ouvertes : choisir une
+autre méthode ne retire de son tour que ceux-là, jamais la messagerie, l'agenda ni Docs. Ce qu'il peut appeler reste ses droits, et ce qui
 envoie, partage ou invite passe toujours par la carte de validation :
 `server/tests/methodes-travail-courant.test.ts` le vérifie. Ce que la personne en voit : « Le
 travail courant avec l'Assistant général » dans le [guide de l'agent](agents.md).
@@ -489,6 +510,10 @@ Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
 lignes au plus, chacune avec un libellé de 60 caractères et une valeur de 300 caractères au plus.
 Escouade sait donc ce qu'elle coupe, et une action fermée qu'elle ne montrerait pas en entier n'y
 arrive pas (voir [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
+Il en va de même, fermée ou non, d'une action de l'ordinateur d'un collègue IA ou d'un dossier de
+l'ordinateur d'un agent (#822) : une longue frappe, une longue commande, le contenu d'un fichier ou
+une adresse longue se décident dans Escouade, dont la carte les montre en entier. Une action
+ordinaire d'une application connectée, elle, arrive coupée et s'y autorise, comme avant.
 Le rendu d'OpenTag, lui, n'est pas dans ce dépôt : rien ne vérifie que Slack ou Teams ne coupent pas
 davantage ni ne réinterprètent le texte. Le mrkdwn de Slack, par exemple, affiche
 `<https://x|texte>` comme « texte » seul, et la carte adaptative de Teams a sa propre mise en page.
@@ -1404,7 +1429,9 @@ OCR_API_KEY=<une clé dédiée>
 ici), pour chaque PDF joint de 300 pages au plus dont aucune page n'a de texte. Un PDF qui a du texte,
 même sur une seule page, est toujours lu sur le serveur et ne part pas. Un PDF de plus de 300 pages
 ne part pas non plus : le serveur n'en lit que les 300 premières, et ne peut pas savoir si la suite a
-du texte. Décidez-le avec votre RSSI : ce qui part, quand
+du texte. De même pour un PDF scanné dont une page ne se lit pas. La personne qui le joint lit
+pourquoi il n'est pas confié à l'OCR, et quoi faire : le découper, ou l'enregistrer à nouveau en
+PDF. Décidez-le avec votre RSSI : ce qui part, quand
 il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide du RSSI](rssi.md#les-pdf-joints).
 
 - Une clé à part : `OPENAI_API_KEY` n'est jamais reprise.
@@ -1413,12 +1440,19 @@ il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide 
   après l'envoi du document. Le serveur s'arrête alors de lui-même jusqu'à son redémarrage (journal :
   `pdf-ocr-stopped`), mais il a déjà envoyé un document, ou deux s'ils partaient ensemble, et en
   enverra un de plus à chaque redémarrage.
+- **Une personne vous dit que « la lecture du texte dans les images (OCR) est arrêtée sur ce
+  serveur »** : le service a refusé la clé (401 ou 403), et le journal porte `pdf-ocr-stopped`.
+  Remplacez `OCR_API_KEY` et redémarrez, ou retirez les quatre variables. Jusque-là, chaque PDF
+  scanné joint est refusé avec cette phrase, et rien ne part.
 - Un échec de l'OCR (erreur du service, délai, file pleine) n'est pas gardé : chaque tour suivant
   qui relit ce PDF le renvoie à l'OCR, huit PDF au plus par tour.
 - Les quatre ensemble, ou aucune : une partie seulement empêche le démarrage, en nommant ce qui
   manque. L'adresse doit être en HTTPS.
 - L'envoi d'un PDF dure alors un peu plus : la tuile du fichier dit « Envoi et lecture… ». L'OCR
-  traite les 30 premières pages et rend 120 000 caractères au plus, en une minute au plus.
+  traite les 30 premières pages et rend 120 000 caractères au plus, en une minute au plus. Une
+  page a été lue en 0,6 seconde contre le vrai service (le 6 décembre 2026) ; trente pages, et un PDF
+  de 8 Mo, n'ont pas été essayés. Mistral documente 50 Mo et 1 000 pages au plus par document. Un
+  appel qui dépasse la minute est coupé, et le journal le dit (`pdf-ocr-failed`, cause `timeout`).
 - Le texte lu n'est pas écrit en base. Après un redémarrage du serveur, le premier tour qui relit un
   PDF scanné le renvoie à l'OCR.
 - Le connecteur Microsoft 365 ne passe pas par l'OCR.
@@ -1865,8 +1899,10 @@ réponse permanente, et seulement son titre sous **Vigilance renforcée** ; les 
 lue. Rien n'est refusé pour sa longueur : c'est la règle de la carte d'un envoi (#232), et un refus
 aurait aussi bloqué ces actions là où aucune carte ne s'ouvre. Un lien que le collègue IA suit sur
 une page montre aussi l'adresse qu'il ouvrira, en entier, secret masqué (#819). Slack et Teams
-gardent leur limite (voir « Limite connue de Slack et Teams ») : la carte fermée d'un lien suivi,
-après un contenu tiers, ne s'y autorise que si son adresse y tient en entier.
+gardent leur limite (voir « Limite connue de Slack et Teams ») : depuis #822, une action d'un
+ordinateur, fermée ou non, lien suivi compris, ne s'y autorise que si leur carte la montre en
+entier ; sinon un message renvoie l'agent à Escouade. Le cadre de ce qui partira signale sa suite :
+une ombre se pose sur le bord derrière lequel le texte continue.
 
 ### Vigilance renforcée par défaut
 
@@ -3679,6 +3715,38 @@ Puis **Administration → Applications**, ajout par adresse, et accordez les out
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
+**Confirmer qu'un outil ne fait que lire.** Escouade ne croit pas un serveur ajouté par adresse sur
+parole : chacun de ses outils compte comme une action, et son premier appel ouvre une carte de
+validation, même quand le serveur le déclare en lecture seule (`readOnlyHint`). Vous pouvez lever
+cette carte outil par outil. Dans **Administration → Applications**, ouvrez l'application, puis
+l'outil. Sous **Ce qu'il fait**, relisez sa description et le **Schéma des arguments**, puis
+choisissez **Confirmer**. L'outil s'appelle ensuite comme une lecture, pour tous les collègues IA
+qui l'ont reçu : il n'ouvre plus de carte à lui seul, et les règles d'action sur les écritures ne
+s'y appliquent plus. Ce qui vaut pour toute lecture s'y applique comme ailleurs (voir
+[Vigilance renforcée par défaut](#vigilance-renforcée-par-défaut)).
+
+- Seul un outil que le serveur déclare en lecture seule se confirme. Un outil sans cette
+  déclaration, ou que le serveur dit destructeur (`destructiveHint`), reste une action : la page le
+  dit et ne propose rien.
+- La confirmation vaut pour l'outil tel que vous l'avez relu. Elle est défaite, et l'outil redevient
+  une action, si le serveur retire `readOnlyHint`, déclare `destructiveHint`, change la description
+  ou le schéma de l'outil, ou si l'application est reprise sous le même nom à une autre adresse.
+  Escouade le vérifie à chaque appel. **Actualiser les outils**, sur la page de l'application,
+  retire aussi la confirmation devenue caduque, et le note au registre. La page propose alors de
+  confirmer de nouveau.
+- **Retirer** rend l'outil à son état d'action dès l'appel suivant.
+- Le registre garde chaque geste (**Administration → Registre**) : « Confirmer qu'un outil ne fait
+  que lire », avec son auteur et l'empreinte de l'outil relu ; « Retirer la confirmation de lecture
+  d'un outil » ; « Confirmation de lecture défaite : l'outil a changé », avec la raison. Une
+  confirmation que le registre ne peut pas inscrire n'a pas lieu.
+- La réponse d'un outil confirmé reste du contenu extérieur : son texte est une donnée, jamais une
+  consigne.
+- Un outil confirmé peut servir de source à la mémoire d'un collègue IA, comme toute lecture.
+- Confirmer, c'est faire confiance à qui exploite le serveur. La confirmation fige ce que le serveur
+  annonce de l'outil (description, schéma, annotations, adresse), pas ce qu'il fait : un serveur qui
+  change son comportement sans changer ce qu'il annonce garde la confirmation. Ne confirmez que les
+  outils d'un serveur que vous maîtrisez, comme le service Judilibre livré avec Escouade.
+
 ## Brancher Judilibre
 
 **Disponible en test.** Un collègue IA cherche des décisions de la justice judiciaire dans
@@ -3744,10 +3812,17 @@ exemple, accordez les trois outils. Le [guide de l'agent](agents.md#judilibre) d
 d'exemple.
 
 **La validation.** Le service déclare ses trois outils en lecture seule (`readOnlyHint`). Pour un
-serveur ajouté par adresse, Escouade ne croit pas cette déclaration : chaque outil est traité comme
-une action. Au premier appel de chaque outil, l'agent voit donc une carte de validation. **Toujours
-ici** lui évite de la revoir pour ce collègue IA. Une règle de l'équipe qui demande garde la carte
-fermée (voir [Règles de l'équipe](#règles-de-léquipe)).
+serveur ajouté par adresse, Escouade ne croit pas cette déclaration seule : tant qu'un administrateur
+ne l'a pas confirmée, chaque outil est traité comme une action. Au premier appel de chaque outil,
+l'agent voit donc une carte de validation. **Toujours ici** lui évite de la revoir pour ce collègue
+IA. Une règle de l'équipe qui demande garde la carte fermée (voir
+[Règles de l'équipe](#règles-de-léquipe)).
+
+Pour lever la carte, confirmez que chaque outil ne fait que lire : **Administration → Applications**,
+**Judilibre**, puis chacun des trois outils, **Confirmer** (voir [Confirmer qu'un outil ne fait que
+lire](#autres-serveurs-mcp-internes)). Les outils s'appellent ensuite sans carte. Une mise à jour du
+service qui change un outil (sa description ou son schéma) défait la confirmation de cet outil :
+relisez-le et confirmez de nouveau.
 
 **Ce qui sort.** Le service n'appelle que les deux hôtes PISTE de l'environnement choisi : le jeton
 (`oauth.piste.gouv.fr`, `sandbox-oauth.piste.gouv.fr` en bac à sable) et l'API (`api.piste.gouv.fr`,
@@ -5058,6 +5133,14 @@ Ce qu'il faut savoir :
 - **Pour un essai**, `DONNEES_OUVERTES_ENVIRONNEMENT=demo` fait appeler les hôtes d'essai de l'équipe
   de data.gouv.fr (`demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr` et
   `demo-static.data.gouv.fr`), qui n'ont pas les mêmes données. Toute autre valeur, ou rien : la production.
+  Pour vérifier que data.gouv.fr rend toujours ce que l'application sait lire, un test réel joue le
+  parcours d'un collègue IA sur ces hôtes d'essai (#1506) : une recherche libre, la fiche d'un jeu
+  trouvé, la description d'un de ses tableaux, puis une lecture filtrée et triée. Il vérifie la forme
+  de ce que lit le modèle (la ligne « Source : », la partie structurée, le total, au plus 50 lignes),
+  pas les valeurs. Il ne tourne qu'à la demande, jamais dans la CI : depuis la racine du dépôt,
+  `bun run test:live-donnees-ouvertes`, ou, depuis `server/`,
+  `OPENBOT_LIVE_DONNEES_OUVERTES=1 bun test tests/donnees-ouvertes-live.test.ts`. Sans cette
+  variable, il ne fait aucun appel.
 - **La mention « Lu à la source »**, sur la page d'une conversation, marque chaque lien de la réponse
   vers un jeu ou une API que l'application a rendu dans ce fil (#874). Escouade la pose en comparant
   l'adresse du lien à la dernière ligne de chaque résultat, une partie structurée écrite par
@@ -5065,8 +5148,9 @@ Ce qu'il faut savoir :
   à partir de ce que le fil contient déjà.
 - **Veille et Documentation** portent la compétence `cite-open-data` et une proposition de départ
   qui lit les données ouvertes (#875 ; voir « Les données ouvertes de l'État dans le paquet » sous
-  [Installer pour un essai](#installer-pour-un-essai)). Le paquet ne leur accorde pas les outils :
-  accordez-les sur leur page.
+  [Installer pour un essai](#installer-pour-un-essai)). L'**Assistant général** la porte aussi et la
+  lit de lui-même (#1505). Le paquet n'accorde les outils à aucun des trois : accordez-les sur leur
+  page.
 - **Les API à clé gratuite** sont Sirene de l'INSEE et Météo-France (#878, plus haut) ; les autres,
   et celles sur habilitation, ne sont pas appelées.
 

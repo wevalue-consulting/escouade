@@ -44,7 +44,29 @@ export type PluginTool = {
    * claim rather than a claim of safety.
    */
   destructive: boolean;
+  /**
+   * Escouade (#887) : pour un outil d'une application ajoutée par adresse, où en est la
+   * confirmation qu'il ne fait que lire, et l'empreinte de l'outil tel qu'il est montré, que
+   * l'administrateur confirme. Absent pour une application du catalogue ou d'un courtier, et
+   * d'un serveur plus ancien que ce champ.
+   */
+  confirmationDeLecture?: ConfirmationDeLecture;
   grantedTo: string[];
+};
+
+/** Escouade (#887) : voir `ConfirmationDeLecture` dans `server/src/plugins/lecture-confirmee.ts`. */
+export type ConfirmationDeLecture = {
+  /**
+   * `confirmee` : un administrateur l'a confirmée et elle tient ; `possible` : le serveur déclare
+   * l'outil en lecture seule et personne ne l'a confirmé (ou l'outil a changé depuis) ;
+   * `non_declaree` : le serveur ne le déclare pas en lecture seule ; `destructive` : il déclare
+   * qu'il détruit ou modifie quelque chose.
+   */
+  etat: "confirmee" | "possible" | "non_declaree" | "destructive";
+  empreinte: string;
+  /** Qui a confirmé (son adresse), et quand (ISO 8601), pour une confirmation qui tient. */
+  par?: string;
+  le?: string;
 };
 
 /**

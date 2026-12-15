@@ -309,6 +309,65 @@ Trois règles valent pour la carte d'un envoi reconnu :
       porte retire, se lisaient comme le bouton anglais « Invite » et demandaient comme un partage :
       ce participe se lit maintenant sur le libellé tel que la page le donne, et reste un clic
       ordinaire, comme « Invited ».
+  - **Un bouton à l'impératif, l'heure d'un envoi programmé dite autrement et une publication
+    programmée, de même** (#816, relevé par la revue de la PR 814). Trois clics passaient sans carte,
+    et la carte d'un quatrième ne disait pas ce qu'elle autorisait :
+    - **un bouton français à l'impératif** (« Envoyez », « Partagez », « Publiez », « Invitez des
+      personnes », « Supprimez », « Répondez ») passait comme un clic ordinaire, alors que son
+      équivalent anglais, dont l'impératif est l'infinitif, demande. L'impératif de politesse des
+      verbes que la porte lit se lit maintenant comme leur infinitif (`IMPERATIVES` et `asInfinitive`,
+      `policy.ts`), au libellé du bouton et au nom de l'élément dans les mots de l'action, pour toutes
+      les catégories : un envoi, un partage, une publication, une suppression, une confirmation devant
+      le verbe (« Confirmez et envoyez »), un envoi programmé (« Programmez l'envoi »), un paiement
+      (« Achetez », « Commandez », « Réglez la facture », « Passez à la caisse ») et un réglage de
+      sécurité (« Supprimez votre compte », « Fermez votre compte », « Rendez public »). « Supprimez
+      votre compte » reste donc un réglage de sécurité, comme « Delete your account », et non une
+      simple suppression. Les mêmes règles qu'à l'infinitif s'appliquent : « Répondez » ou
+      « Transférez » seulement en entier (« Répondez plus tard » reste ordinaire), « Envoyez » en tête
+      (« N'envoyez pas », « Ne supprimez pas » restent ordinaires), un mot entier (« Renvoyez le
+      code » reste ordinaire). Ne changent pas : les arguments d'un outil, où l'impératif est la prose
+      d'un message (un courriel qui dit « Passez à la caisse avant vendredi » n'est pas un paiement),
+      « Payez », que les mots d'un paiement lisaient déjà, et un verbe suivi de « -nous » ou de
+      « -vous » : « Envoyez-nous vos remarques », le lien de contact d'un site vers lui-même, reste un
+      clic ordinaire, comme depuis #793, et « Rendez-vous » aussi. Cet écart penche du côté de la
+      carte : « Send us your feedback » demande toujours en anglais, et l'anglais n'est pas rétréci
+      pour suivre le français. « Envoyez-moi le code » demande, comme « Send me the code ». Le nom
+      d'une zone de message se lit de même (revue de la PR 1509) : Entrée dans « Répondez à
+      Camille », « Écrivez à ~équipe », « Rédigez » ou « Commentez ici » envoie, comme dans « Reply
+      to Camille », et « Cherchez une discussion » est un champ de recherche, comme « Search for a
+      chat » ;
+    - **le choix de l'heure** dans le menu d'un envoi programmé (#801) ne se lisait qu'à une heure à
+      deux-points ou en « h » et à un moment de la journée : « In 1 hour », « Later today », « Dans 1
+      heure », « noon », « 9 a.m. » ou « 08.00 » programmaient l'envoi sans seconde carte. Ils se
+      lisent maintenant (`SAYS_WHEN`), avec leurs équivalents : un délai en minutes ou en heures (« In
+      an hour », « In 30 min », « In half an hour », « Dans une heure », « Dans 30 minutes », « Dans
+      30 mn », « Dans une demi-heure »), plus tard dans la journée
+      (« Plus tard aujourd'hui », « Plus tard dans la journée »), midi et minuit (« midnight »,
+      « midi », « minuit »), « a.m. » et « p.m. » à points, et une heure à point (« 08.00 »,
+      « 8.30 »), mais pas une date à points (« 10.12.2026 », « Jeudi 10.12.26 », « Jeudi 10.12. »)
+      ni un nombre collé à un mot (« v1.20 »). Le menu nommé à l'impératif (« Programmez l'envoi »)
+      se lit comme « Programmer l'envoi ». Un libellé qui change l'heure à l'impératif (« Modifiez
+      l'heure (demain 08:00) », « Annulez l'envoi programmé (demain 08:00) ») devient un clic
+      ordinaire, comme à l'infinitif : l'heure qui le suivait le faisait passer pour un choix, une
+      carte de trop. Un jour sans heure n'est pas un choix (voir « Ce qui n'est pas reconnu ») ;
+    - **une publication programmée par un clic** (« Schedule post », « Programmer la publication »,
+      « Planifier la publication », « Programmer le post » ou « le tweet », `SCHEDULES_POST`) est une
+      publication, comme par un outil. « Scheduled posts », « Publications programmées », « Annuler
+      la publication programmée », « Reprogrammer la publication », et « Schedule » ou « Programmer »
+      seuls restent des clics ordinaires ;
+    - **la carte d'un clic nomme le dialogue ou le menu de l'élément** (`within`, relevé par
+      l'ordinateur depuis #801) : « cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer
+      l'envoi » sur mail.google.com », dans l'application comme dans Slack et Teams (`browserAction`,
+      `shared/tool-name.ts`). Elle disait l'heure sans dire qu'elle programmait un envoi. Le nom y est
+      masqué comme le reste de la cible et coupé à 60 caractères comme le nom de l'élément ; un
+      élément hors de tout dialogue ou menu nommé garde la carte d'avant. Le collègue IA, lui, ne le
+      lit toujours pas. La carte d'une touche sur un élément nommé le nomme de même, avec son
+      dialogue ou son menu (revue de la PR 1509) : Entrée ou Espace sur l'heure la choisit comme un
+      clic (#815), et la carte disait seulement « appuyer sur une touche sur mail.google.com ». Elle
+      dit maintenant « appuyer sur une touche sur l'élément de menu « Dans 1 heure » dans
+      « Programmer l'envoi » », et « appuyer sur une touche sur le bouton « Envoyer » » pour Entrée
+      sur « Envoyer ». Une touche sans élément (sans ref, et pas jugée au focus) reste « appuyer sur
+      une touche ».
   - **Entrée ou Espace sur un bouton d'envoi, de même** (#815, relevé par la revue de la PR 814). La
     porte ne lisait le libellé d'un bouton que pour un clic. Quand le collègue IA appuyait sur Entrée
     ou sur Espace alors que « Envoyer », « Programmer l'envoi » ou l'heure de son menu avait le
@@ -364,7 +423,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
       navigation, une frappe ou un lien suivi est une étape du navigateur, dans la ligne « Utilisé
       le navigateur » (`browserStepDetails`, `app/src/components/channels/browser-activity.tsx`) ;
       une commande, son bloc (`TerminalBlock`, `commandStatus`). L'activité de l'ordinateur dit la
-      même phrase.
+      même phrase. Chaque dessin est éprouvé de bout en bout par la route des validations, en 400
+      (#802, `app/tests/computer-activity-conversation.test.tsx`) : une frappe (#722), une
+      commande, un lien suivi, une navigation dans une conversation qui demande avant chaque étape,
+      et un envoi que sa carte ne montrerait pas en entier (`CUT_ON_CARD`, sa propre phrase).
     - **Une tâche sans navigateur ouvert** (outils de l'ordinateur côté serveur) : le refus revient
       comme une erreur (`{ ok: false, error }`). La ligne dit « Sans succès », le bloc « Non
       exécuté », sans la phrase.
@@ -1459,14 +1521,35 @@ l'action entière :
 Contrepartie : une carte peut être longue. Ses détails défilent dans leur cadre (`ApprovalDetails`,
 `app/src/components/approvals/waiting.tsx`), comme ceux d'un long courriel (#232).
 
+**Slack, Teams et la suite du cadre (#822).** Deux surfaces restaient en dehors :
+- **Slack et Teams** coupent leur carte à dix lignes de 300 caractères (`shownWholeInChat`,
+  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrivait coupée, et « Autoriser une
+  fois » y lançait l'action entière. Depuis #822, `notDecidedInChat`
+  (`delivery/opentag-agent.ts`) vaut pour toute action d'un ordinateur, fermée ou non, avec le même
+  prédicat `ownApprovalTool` : si leur carte ne la montre pas en entier (l'adresse d'un lien suivi
+  comprise, lue dans la cible), elle n'y arrive pas en carte, et un message renvoie à Escouade, dont
+  la carte la montre en entier. Une carte plus ancienne ne l'autorise pas, « Toujours » compris ;
+  la refuser reste possible. Ce n'est pas un refus avant la carte, comme #485 : pour les raisons
+  plus haut, l'action reste décidable dans Escouade. Une action ordinaire d'une application
+  connectée garde le choix de #104 : même coupée, elle arrive en carte et s'y autorise (#750, plus
+  étroit, vise les envois d'une catégorie rouverte). Une adresse que l'aperçu masquerait n'y arrive
+  pas non plus, mais une telle navigation est de toute façon refusée avant la carte (#794).
+- **Le cadre de ce qui partira** (`ApprovalDetails`) défilait sans rien signaler, et des retours à
+  la ligne pouvaient repousser la fin hors de la vue ; une barre de défilement superposée (macOS) ne
+  se voit qu'au défilement. Il porte maintenant `cadre-suite` (`app/src/styles.css`) : une ombre se
+  pose sur le bord derrière lequel le texte continue, et disparaît quand on atteint ce bord. Modern
+  Web Guidance (`scrollability-affordance-hints`) préfère des requêtes d'état de défilement ou une
+  animation liée au défilement ; Firefox 121 et Safari 17.4 n'ont ni l'une ni l'autre, et le guide
+  donne pour eux des arrière-plans attachés (`local` pour les caches, `scroll` pour les ombres), qui
+  valent sans script sur le fond plein du cadre. Toutes les cartes qui montrent ce cadre l'ont : la
+  conversation, la page du collègue IA, « Vous attendent », la relecture d'un ajout Grist.
+
+Tests : `server/tests/delivery-routes.test.ts` (#822) et `app/tests/cadre-suite.test.tsx`. happy-dom
+ne fait pas de mise en page : le test de l'app tient la classe de chaque cadre et la règle de la
+feuille compilée, pas l'ombre à l'écran. Banc de mutants : `server/scripts/mutants-lasuite.ts`
+(la garde de la messagerie) et `server/scripts/mutants-lien-suivi.ts` (l'adresse d'un lien suivi).
+
 **Reste ouvert.**
-- Slack et Teams gardent leur limite (dix lignes de 300 caractères, `shownWholeInChat`,
-  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrive coupée et s'y autorise
-  (choix de #104, `server/tests/delivery-routes.test.ts`) ; une action fermée qu'ils ne montrent pas
-  en entier se décide dans Escouade. Voir « Limite connue de Slack et Teams » dans le guide des
-  administrateurs.
-- Rien ne signale, dans le cadre de ce qui partira, qu'il reste une suite plus bas : une barre de
-  défilement superposée (macOS) ne se voit qu'au défilement.
 - Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
   `approvals/policy.ts`, #820).
 
@@ -1501,11 +1584,11 @@ adresse peut emporter vers ce site ce qu'il a lu ». Avant, cette carte ne montr
   (`publicApproval`). Une navigation dont l'adresse cache un secret, lien suivi compris, est de toute
   façon refusée avant la carte (#794, `SECRET_HIDDEN_ON_CARD`).
 - **Slack et Teams.** Leur carte montre la même ligne (`approvalFields`, `delivery/opentag.ts`), la
-  cible passée par l'aperçu qui masque. La carte fermée d'un lien suivi (celle d'un contenu tiers)
-  ne s'y autorise que si l'adresse y tient en entier : 300 caractères au plus, rien de masqué
-  (`shownWholeInChat`, `notDecidedInChat` dans `delivery/opentag-agent.ts`). Sinon, la messagerie
-  dit de décider dans Escouade, comme pour toute action fermée qu'elle couperait (#104). Une carte
-  ordinaire y garde sa limite, coupée et marquée « … ».
+  cible passée par l'aperçu qui masque. La carte d'un lien suivi, fermée (celle d'un contenu tiers)
+  ou, depuis #822, ordinaire, ne s'y autorise que si l'adresse y tient en entier : 300 caractères au
+  plus, rien de masqué (`shownWholeInChat`, `notDecidedInChat` dans `delivery/opentag-agent.ts`).
+  Sinon, la messagerie dit de décider dans Escouade, comme pour toute action fermée qu'elle
+  couperait (#104).
 - **Pas de carte par courriel.** Escouade n'envoie aucune validation par courriel. Hors d'un échange
   en cours, une notification (Slack, Teams, SMS, appareil) ne porte que la phrase de l'action et
   renvoie à la page du collègue IA (`approvals/wiring.ts`), sans détails : rien n'y change.
@@ -1564,9 +1647,9 @@ avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut
 | Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action, son champ et sa page, en français comme en anglais (« paiement », « remboursement », « virement », « achat », « carte bancaire », « Numéro de carte », « cryptogramme », « facturation », une page `/paiement` ou `/checkout` ; « purchase », « purchasing » et « buyback », comme « achat » et « rachat », #811). Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil, en anglais (et « order » en verbe en tête du nom, `order_product`, comme `commander_produit`, #811) ; en français, payer ou régler une facture, une commande ou un solde, acheter, commander, créer ou valider une commande, virer, retirer ou transférer des fonds ou de l'argent (`payer_facture`, `acheter_article`, `virer_fonds`). Bouton intitulé « Payer », « Régler la facture », « Régler maintenant », « Virer », « Retirer de l'argent », « Acheter », « Commander », « Passer la commande », « Valider ma commande », « Finaliser l'achat », « Mettre à niveau », « Rétrograder » ou « Changer d'offre » (« Pay », « Pay invoice », « Pay now », « Transfer », « Withdraw », « Buy », « Order » en verbe (« Order », « Order a copy », pas « Order details », #811), « Order now », « Place order », « Confirm order », « Complete purchase », « Upgrade », « Downgrade », « Change plan »), ou « Envoyer », « Transférer » ou « Donner » accompagné d'un montant (« Envoyer 20 € », « Send $20 »). « S'abonner » à un prix, à une formule ou sur une page de tarifs, comme « Subscribe ». |
 | Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action, son champ et sa page, en français comme en anglais (« mot de passe », « double authentification », « code de vérification », « codes de récupération », « clé d'API », « jeton d'accès », « paramètres de sécurité », « réglages de partage », « Rendre public », « Supprimer (définitivement) mon compte », « Fermer le compte »). La page est lue par son adresse jusqu'au chemin, décodé : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ « Nouveau mot de passe », un bouton « Changer le mot de passe » ou une page `/security/2fa` ou `/sécurité/mot-de-passe` suffisent. |
 | Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton dont le libellé commence par « Supprimer », « Tout supprimer », « Mettre à la corbeille », « Vider la corbeille », « Effacer définitivement », « Détruire », « Ignorer les modifications » ou « Confirmer la suppression » (« Delete », « Delete all », « Move to trash », « Empty trash », « Erase », « Destroy », « Discard changes », « Confirm deletion »), ou exactement « Retirer » (« Remove »). |
-| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… ») ; `\n` et `\r` comptent comme Entrée (#828). Sur un lien, Cmd+Entrée ou Ctrl+Entrée l'activent aussi : sa catégorie s'ajoute en seconde (#828). |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton dont le libellé commence par « Envoyer », « Valider l'envoi » ou « Confirmer l'envoi » (« Send », « Confirm send »), ou exactement « Commenter », « Répondre », « Répondre à tous » ou « Transférer » (« Comment », « Reply », « Reply all », « Forward »). Bouton ou entrée de menu qui programme un envoi (« Programmer l'envoi », « Planifier l'envoi », « Programmer le message », « Schedule send », « Schedule message »), et le choix de l'heure dans le dialogue ou le menu qui ne fait que programmer l'envoi (« Demain matin 10 déc., 08:00 » dans « Programmer l'envoi » ; depuis #816, « Dans 1 heure », « Plus tard aujourd'hui », « midi », « 9 a.m. » ou « 08.00 »). Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message, de réponse ou de commentaire, nommée en français ou en anglais, sauf un champ de recherche dont le nom s'ouvre sur son verbe (« Rechercher… », « Search… ») ; `\n` et `\r` comptent comme Entrée (#828). Sur un lien, Cmd+Entrée ou Ctrl+Entrée l'activent aussi : sa catégorie s'ajoute en seconde (#828). |
 | Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton « Partager », « Inviter » ou « Ajouter des personnes » (« Share », « Invite », « Add people »). |
-| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »). |
+| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton « Publier », « Republier », « Poster », « Reposter », « Tweeter », « Retweeter », « Mettre en ligne » ou « Passer en direct » (« Publish », « Post », « Repost », « Tweet », « Retweet », « Go live »), ou qui programme une publication (« Programmer la publication », « Programmer le post », « Schedule post », #816). |
 
 Les boutons se lisent en français comme en anglais : l'envoi, le partage et la publication depuis
 #793, le paiement, les identifiants, les réglages de sécurité et la suppression depuis #798. Une
@@ -1574,7 +1657,12 @@ confirmation devant le verbe compte (« Oui, supprimer », « Confirmer et envoy
 envoyer », « Enregistrer et publier », « Yes, send », « Confirm and send », « Save and send », #801) ;
 la casse, les accents, les espaces insécables, l'apostrophe typographique et les caractères
 invisibles n'y changent rien, et un bouton fait d'une icône seule se lit à son nom accessible
-(`aria-label`).
+(`aria-label`). Un bouton à l'impératif se lit comme à l'infinitif (#816) :
+« Envoyez », « Répondez », « Partagez », « Publiez », « Supprimez », « Achetez », « Validez et
+envoyez » ou « Fermez votre compte » demandent comme « Envoyer », « Répondre », « Partager »,
+« Publier », « Supprimer », « Acheter », « Valider et envoyer » et « Fermer votre compte », donc
+comme « Send », « Reply », « Share », « Publish », « Delete », « Buy », « Confirm and send » et
+« Close your account », dont l'impératif est l'infinitif.
 
 **Une touche sur un bouton, comme un clic** (#815, relevé par la revue de la PR 814). Entrée,
 seule ou avec Maj (`NumpadEnter` compris), et Espace, avec ou sans touche tenue, activent un bouton,
@@ -2379,9 +2467,22 @@ relecture automatique, règle, ou commande qui joint le réseau après un conten
   (« ➤ Envoyer », « 🗑 Supprimer »). Le nom du dialogue où il se trouve ne se lit que pour le choix
   de l'heure d'un envoi programmé (#801) : « Confirmer » dans un dialogue « Supprimer le compte »
   reste un clic ordinaire.
-- **Une publication programmée par un clic**, comme « Schedule post » ou « Programmer la
-  publication », ou le bouton « Schedule » seul qui la confirme : seul un envoi programmé l'est
-  (#801). Par un outil d'application, une publication programmée est reconnue.
+- **Le bouton « Schedule » ou « Programmer » seul qui confirme une publication programmée**, comme
+  celui de X ou de WordPress une fois la date choisie : il programme aussi une réunion (« Schedule »
+  d'un agenda), et une carte sur chacun en ajouterait une à chaque réunion. « Schedule post » et
+  « Programmer la publication » sont reconnus (#816) : l'icône qui ouvre le choix de la date sur X
+  ou LinkedIn demande donc. L'heure choisie dans le dialogue d'une publication programmée n'est pas
+  un choix d'envoi : seul le menu d'un envoi programmé se lit (`choosesSendTime`).
+- **Un jour sans heure dans le menu d'un envoi programmé** (#816) : « Tomorrow », « Demain »,
+  « Next week », « La semaine prochaine », « Dans 3 jours » ne sont pas des choix d'heure. Ils se
+  lisent comme une date du calendrier, que confirme ensuite le bouton qui programme : dans Slack,
+  le bouton de la date du dialogue « Schedule message » dit « Tomorrow ». Le bouton ou l'entrée de
+  menu qui a ouvert ce menu (« Send later », « Envoyer plus tard ») a déjà demandé. Une date à points
+  sans année ni point final (« Jeu. 10.12 ») se lit, elle, comme une heure (10 h 12) : une carte de
+  plus.
+- **Un bouton au tutoiement** (#816), comme « Envoie », « Partage », « Supprime » ou « Réponds » :
+  seul l'impératif de politesse se lit comme l'infinitif. « Partage » est aussi le nom d'un onglet
+  ou d'un réglage. « Invite » se lit déjà, comme le bouton anglais.
 - **Un outil d'application nommé en français qui supprime, envoie, partage ou publie**, comme
   `supprimer_document` : ces catégories lisent le nom d'un outil en anglais seulement. Un outil nommé
   en français qui touche à un identifiant ou à un réglage de sécurité est reconnu aux mêmes mots que

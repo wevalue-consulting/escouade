@@ -1850,10 +1850,11 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     trouver de texte. Un PDF qui a du texte, même sur une page, ne part jamais. Un PDF de plus de
     300 pages ne part pas non plus : la lecture sur place n'en lit que les 300 premières, et ne peut
     pas dire que la suite n'a pas de texte. Si ces 300 pages ont du texte, il est lu sur place ; si
-    elles n'ont que des images, il est refusé avec la phrase d'un PDF scanné sans OCR. De même pour
-    un PDF scanné dont une page ne se lit pas. Un PDF chiffré, protégé, endommagé, trop gros ou trop
-    long à lire garde son refus. La lecture sur place passe toujours d'abord, et c'est elle qui
-    décide.
+    elles n'ont que des images, il est refusé, et rien ne part. De même pour un PDF scanné dont une
+    page ne se lit pas. La phrase de ce refus dit que le PDF n'est pas confié à l'OCR, et pourquoi
+    (plus de 300 pages, ou une page illisible) ; celle d'un PDF scanné sans OCR dirait à tort que
+    l'OCR n'existe pas sur l'instance. Un PDF chiffré, protégé, endommagé, trop gros ou trop long à
+    lire garde son refus. La lecture sur place passe toujours d'abord, et c'est elle qui décide.
   - **Ce qui part.** Le PDF **entier** (8 Mo au plus, environ 10,7 Mo une fois en base64), dans le
     corps d'un `POST` vers `OCR_BASE_URL` suivie de `/ocr`, avec la clé `OCR_API_KEY`, dédiée :
     `OPENAI_API_KEY` n'est jamais reprise. Rien n'est téléversé avant : l'API Files de Mistral
@@ -1874,8 +1875,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     entier, dans la limite de huit PDF relus par tour (`MAX_PDF_REREADS_PER_RUN`).
 
     Un 401 ou un 403 du service (clé révoquée ou refusée) arrête l'OCR sur ce serveur jusqu'à son
-    redémarrage. Plus rien ne part, pas même un appel déjà en file, et un PDF scanné reçoit la phrase
-    de l'OCR coupé ; le journal le dit une fois (`pdf-ocr-stopped`, avec l'état). Mais ce refus
+    redémarrage. Plus rien ne part, pas même un appel déjà en file, et un PDF scanné est refusé avec
+    une phrase qui dit que l'OCR est arrêté sur ce serveur et qu'il faut prévenir l'administrateur ;
+    le journal le dit une fois (`pdf-ocr-stopped`, avec l'état). Mais ce refus
     arrive après l'envoi. Une clé révoquée laisse donc partir encore un document par serveur, ou
     deux s'ils partaient ensemble, puis un de plus à chaque redémarrage. `/api/capabilities`
     continue d'annoncer `pdfOcr`. **Seul le retrait des variables `OCR_*`**, au redémarrage, arrête
@@ -1897,6 +1899,12 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     en base64, environ 10,7 Mo, et ses copies. Le délai de 60 secondes bornait le temps de
     l'attente, pas le nombre de PDF tenus. Au-delà de ces bornes : « réessayez ».
 
+    La taille et le délai n'ont pas été essayés contre le vrai service : un PDF de 8 Mo (10,7 Mo
+    de corps) n'a pas été envoyé, et une page a été lue en 0,6 seconde, mais trente pages n'ont pas
+    été mesurées. Mistral documente 50 Mo et 1 000 pages au plus par document, sans délai (plus bas).
+    Un dépassement des 60 secondes coupe l'appel, refuse le PDF (« la lecture par OCR n'a pas
+    abouti ») et se lit au journal (`pdf-ocr-failed`, cause `timeout`).
+
     Limite connue : la requête d'envoi reste ouverte 90 secondes, mais ce délai ne compte pas
     l'attente dans la file de la lecture sur place. Sous charge, un document peut donc partir chez
     le fournisseur, et lui être facturé, alors que la personne a déjà reçu une erreur. Si elle
@@ -1907,15 +1915,25 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   - **Journal.** Un échec ne journalise que l'état HTTP ou sa cause (`request`, `timeout`, `size`,
     `shape`…), jamais le corps de la réponse, qui pourrait citer le document. L'arrêt après un 401
     ou un 403 est journalisé à part, une fois (`pdf-ocr-stopped`).
-  - **Chez Mistral (documentation lue le 2026-12-06).** `/v1/ocr` figure parmi les points d'accès
-    couverts par la « rétention zéro » (*Zero Data Retention*). Elle est accordée **sur demande**, en
-    paiement à l'usage, et Mistral peut la refuser. La page ne dit pas si elle vaut sur l'adresse
-    régionale européenne. **Non documenté dans les pages lues** : la durée de conservation sans
-    rétention zéro (la politique de confidentialité n'a pas pu être lue ; un moteur de recherche en
-    cite 30 jours glissants pour surveiller les abus, ce qui reste à vérifier dans le contrat), le
-    prix par page, la taille maximale d'un document, et que `/v1/ocr` soit bien servi sur
-    `api.eu.mistral.ai`. Rien de cela n'a été vérifié contre le vrai service : à confirmer avant
-    d'activer.
+  - **Chez Mistral.**
+    - *Essai contre le vrai service, le 2026-12-06*, avec un PDF fabriqué d'une page (aucune donnée
+      réelle) et le corps de requête exact du serveur : `POST https://api.eu.mistral.ai/v1/ocr`
+      répond 200 en 0,6 seconde. Le point d'accès est donc servi sur l'adresse européenne, le modèle
+      `mistral-ocr-4-1` existe, et la réponse a la forme attendue (`pages[].index` à partir de 0,
+      `pages[].markdown`).
+    - *Limites documentées (« Known limitations », lue le 2026-12-15)* : 50 Mo et 1 000 pages au
+      plus par document, même quand `pages` en demande moins, sans limite à part pour un document
+      envoyé en `data:` base64 ; deux plafonds de débit (pages par minute, requêtes par minute), dont
+      le dépassement rend un 429, qui n'arrête pas l'OCR ici. Les 8 Mo et 300 pages du serveur
+      restent en dessous. Aucun délai n'est documenté.
+    - *Rétention (documentation lue le 2026-12-06).* `/v1/ocr` figure parmi les points d'accès
+      couverts par la « rétention zéro » (*Zero Data Retention*). Elle est accordée **sur demande**,
+      en paiement à l'usage, et Mistral peut la refuser. La page ne dit pas si elle vaut sur
+      l'adresse régionale européenne.
+    - **Non documenté dans les pages lues** : la durée de conservation sans rétention zéro (la
+      politique de confidentialité n'a pas pu être lue ; un moteur de recherche en cite 30 jours
+      glissants pour surveiller les abus, ce qui reste à vérifier dans le contrat) et le prix par
+      page. À confirmer dans le contrat avant d'activer.
   - **Sous-traitant.** Une instance qui parle déjà à Mistral en direct (`OPENAI_BASE_URL`) n'en
     ajoute pas, mais lui confie une donnée de plus : le document entier, images comprises, et non
     plus seulement le texte de la conversation.
@@ -2317,7 +2335,8 @@ joint relu, #1403), `restriction-modification.test.ts` (la
 restriction de modification d'un document Word et la décision avant une copie modifiée, #1077),
 `droits-source.test.ts` (les droits sur le fichier source, contre le faux Fichiers et un Google
 Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
-fiches fictives rangées dans le faux Fichiers, #1401), `texte-de-recherche.test.ts` (le texte où
+fiches fictives rangées dans le faux Fichiers, #1401), `originaux-lot.test.ts` (le relevé des
+originaux d'un lot et leur revérification, #1520), `texte-de-recherche.test.ts` (le texte où
 l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, modifications suivies,
 #1434 ; une image en en-tête ou en pied de page, #1444), et les suites de Fichiers et de Google
 Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`, selon
@@ -2330,7 +2349,7 @@ par Word et Excel 16 pour Mac (#1406), un `.pptx` par PowerPoint 16 pour Mac, so
 qu'aucune de leurs propriétés ne porte de nom de personne, de compte, d'imprimante ni de chemin
 local. Les mutants des gardes (taille, temps, mémoire, sortie, réseau, macro, enveloppe, voie,
 texte masqué, tableur, restriction de modification, droits sur la source, inventaire d'un lot,
-texte de recherche, image en en-tête) :
+texte de recherche, image en en-tête, état des originaux d'un lot) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations
@@ -3453,6 +3472,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - un évènement extérieur (webhook, courriel, Slack) qui lance le travail d'un collègue IA
     (`responsibility.triggered`) ;
   - l'accès rendu par l'annuaire (SCIM, `person.reprovisioned`) ;
+  - confirmer qu'un outil d'une application ajoutée par adresse ne fait que lire
+    (`configuration.changed`, `mcp_tool_read_confirmed`, #887) : l'outil s'appelle ensuite sans
+    carte de validation, et la confirmation n'existe pas sans sa ligne. La ligne porte l'empreinte
+    de l'outil relu. La confirmation fige ce que le serveur annonce, pas ce qu'il fait : confirmer,
+    c'est faire confiance à qui exploite le serveur ;
   - les réglages d'administration (#909) : ouvrir une permission, ou retirer l'interrupteur d'un
     rôle ou de l'organisation (le niveau du dessous décide alors, et peut l'ouvrir)
     (`capability.changed`, avec les accords de connexion qu'un changement suspend,
@@ -3478,35 +3502,37 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - **Un geste d'arrêt se fait même quand le registre est en panne** (#549). Mettre en pause un
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
-  personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
-  révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur, fermer une permission (« non », ou retirer l'accord d'un groupe, qui ne fait
-  qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre l'authentification unique
-  obligatoire (`enterprise.setting_changed`), avec la fin des sessions ouvertes autrement
-  (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce dernier : dès qu'une
-  personne qui n'a pas l'authentification unique (hors des adresses de l'accès de secours et de
-  l'administrateur qui enregistre) tient un Recorder, les Recorders finissent d'abord, et leur ligne
-  (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en panne, ils ne finissent
-  pas : la route répond 503 et aucune session ne finit, pour personne. Le réglage, lui, est
-  enregistré, et toute nouvelle connexion passe déjà par l'authentification unique ; l'enregistrer
-  de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot suivant de #909 traite
-  les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu d'une modification : un
-  collègue IA qui désactive une routine en la modifiant (`update_routine`), ou une personne qui rend
-  privé un collègue IA en changeant son titre. Le geste d'arrêt se fait d'abord, au mieux ; le reste
-  de la modification suit en strict, et un refus du registre ne défait que ce reste. La réponse dit
-  les deux : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas
-  été fait » (code `audit.private_rest_refused`), et l'écran le montre privé ; le collègue IA lit
-  que la routine est désactivée et que le reste ne l'est pas.
-  Sa ligne s'écrit après lui, au mieux ; une ligne
-  manquée part au journal du serveur (`bot-audit-write-failed`, `follow-up-audit-write-failed`,
-  `routine-audit-write-failed`, `delivery-audit-write-failed`, `credential-revoke-not-recorded`,
-  `enterprise-audit-failed`, `admin-audit-write-failed`, entre autres), sans la requête ni aucune
-  de ses valeurs : toutes les
-  lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la plainte de
-  la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne n'empêche
-  jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur ligne au
-  mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique chargée,
-  le travail d'une remise en cours) : un refus reste un refus quand le registre est en panne.
+  personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou révoquer
+  un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter un
+  ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
+  serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
+  qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
+  l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
+  ouvertes autrement (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce
+  dernier : dès qu'une personne qui n'a pas l'authentification unique (hors des adresses de l'accès
+  de secours et de l'administrateur qui enregistre) tient un Recorder, les Recorders finissent
+  d'abord, et leur ligne (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en
+  panne, ils ne finissent pas : la route répond 503 et aucune session ne finit, pour personne. Le
+  réglage, lui, est enregistré, et toute nouvelle connexion passe déjà par l'authentification
+  unique ; l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot
+  suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu
+  d'une modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`),
+  ou une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
+  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne défait
+  que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant privé. Le
+  reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran le montre
+  privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas. Sa ligne
+  s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
+  (`bot-audit-write-failed`, `follow-up-audit-write-failed`, `routine-audit-write-failed`,
+  `delivery-audit-write-failed`, `credential-revoke-not-recorded`, `enterprise-audit-failed`,
+  `admin-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses valeurs :
+  toutes les lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la
+  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne
+  n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur
+  ligne au mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique
+  chargée, le travail d'une remise en cours) : un refus reste un refus quand le registre est en
+  panne.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni

@@ -640,7 +640,11 @@ minute. Seules les 30 premières pages sont lues, et 120 000 caractères au plus
 n'aboutit pas, ou ne trouve aucun texte, le PDF est refusé avec une phrase qui le dit. Un PDF qui a
 du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR. Un PDF de plus de
 300 pages n'est pas confié à l'OCR : s'il ne contient que des images sur ses 300 premières pages, il
-est refusé comme un PDF scanné.
+est refusé, avec une phrase qui le dit ; découpez-le en fichiers de 30 pages au plus, puisque seules
+les 30 premières pages d'un fichier sont lues. De même pour
+un PDF scanné dont une page ne se lit pas : enregistrez-le à nouveau en PDF. Si la phrase dit que la
+lecture du texte dans les images est arrêtée sur le serveur, prévenez votre administrateur : en
+attendant, joignez la version d'origine.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
@@ -813,7 +817,16 @@ les documents à vérifier avant de valider, s'il y en a, puis le nombre de docu
 mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en charge. Une
 fiche a aussi un emblème en image dans son en-tête. L'essai se lance par
 `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, dont 1 à vérifier, 5 écartés,
-aucun original modifié.
+puis les vingt originaux relus, tous intacts.
+
+**L'état des originaux** (#1520). L'inventaire relève aussi l'empreinte (SHA-256) et la taille de
+chaque original, sur le contenu qu'il vient de lire : c'est l'état des originaux au moment où vous
+relisez le périmètre. Plus tard, les mêmes fichiers relus dans leur service sont comparés à ce
+relevé, et chaque original est dit **intact** (même contenu), **modifié** (un autre contenu), ou
+**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, ou il ne se lisait pas déjà au relevé.
+Un original non vérifié ne compte jamais comme intact. Un original se retrouve par son service et
+son identifiant, pas par son nom : deux documents de même nom restent distincts, et un document
+renommé entre-temps reste le même. Ce relevé ne garde rien du contenu, et rien n'est écrit.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
@@ -970,15 +983,19 @@ différer de ceux de la réunion.
   garde autre chose :
   - **Sous-titres (srt)** garde le début et la fin de chaque passage, et son numéro. Les paroles
     y sont coupées en lignes courtes, et l'étiquette « Participant 1 » n'apparaît qu'au changement
-    de voix. Choisissez ce format pour **Préparer le compte rendu**, **Relire** et le signalement
-    des [passages manquants](#vérifier-trois-citations).
+    de voix. Il a **Préparer le compte rendu**, **Relire** et le signalement des
+    [passages manquants](#vérifier-trois-citations).
   - **Markdown (`.md`)** garde un paragraphe par intervention : le temps écoulé depuis le début de
     l'enregistrement (`01:27`, puis `01:02:03` après la première heure), l'étiquette du participant
     à chaque intervention (« Participant 1 », « Speaker 1 » en anglais), puis ses paroles. Joint en
-    `.md` ou en `.txt`, il est reconnu : Escouade précise au collègue IA que `01:27` est un temps
-    écoulé et non une heure, à citer tel quel, et que l'étiquette n'identifie pas la personne. Ce
-    format n'a ni **Préparer le compte rendu**, ni **Relire**, ni le signalement des passages
-    manquants.
+    `.md` ou en `.txt`, il est reconnu à son contenu, jamais à son nom : Escouade précise au
+    collègue IA que `01:27` est un temps écoulé et non une heure, à citer tel quel, et que
+    l'étiquette n'identifie pas la personne. Il a **Préparer le compte rendu** et **Relire**, comme
+    le SRT : **Relire** numérote les interventions et montre pour chacune son repère et son
+    intervenant. C'est le format à choisir quand qui parle compte. Il n'a pas encore le
+    signalement des passages manquants, ni la comparaison depuis une carte de validation ou le
+    **Bilan des actions**, qui restent réservés au SRT et au VTT. Un fichier Markdown ordinaire,
+    ou un programme de journée aux heures en gras (`**09:00 · Accueil**`), n'est pas un export.
   - **JSON (`.json`)** est lu comme un texte, sans rien de plus.
 
 Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
@@ -1077,7 +1094,9 @@ d'origine.
   qui encadrent le trou, ou une numérotation qui revient en arrière ;
 - un passage qui commence avant celui qui le précède : des passages remis dans le désordre ;
 - un horaire sans paroles ;
-- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul.
+- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul, ou un
+  horaire coupé. Une ligne de texte après le dernier passage, comme « Fin de la transcription »,
+  ne compte pas comme une fin coupée.
 
 Le collègue IA doit alors dire dans sa réponse où la transcription est incomplète, sans deviner
 ce qui manque. Escouade ne voit pas les silences, ni un passage qui chevauche le suivant,
@@ -1116,7 +1135,9 @@ fichier crée une autre copie.
 ## Après la réunion, du compte rendu aux échéances
 
 Depuis l'accueil, ouvrez un nouveau sujet privé avec l'Assistant général. Joignez
-une seule transcription **SRT** ou **VTT**. Choisissez **Préparer le compte rendu**
+une seule transcription **SRT** ou **VTT**, ou l'export **Markdown** de Transcripts
+(`.md` ou `.txt`), qui vaut le SRT et garde l'intervenant à chaque intervention.
+Le bouton n'apparaît qu'une fois le contenu du fichier reconnu. Choisissez **Préparer le compte rendu**
 pour remplir le message sans l'envoyer. Si vous avez déjà saisi du texte, mettez-le
 de côté et videz le champ pour retrouver le bouton.
 
@@ -1680,8 +1701,21 @@ il fait le compte rendu de ce que vous lui collez, et vous dit ce qui lui manque
 Aucune n'envoie, ne partage ni n'invite sans votre bouton : la seule écriture qu'elles nomment,
 l'invitation, passe toujours par sa carte.
 
+Pour organiser votre semaine, le collègue IA reçoit les dates toutes calculées (#1044) : la date du
+jour, celle de demain, la semaine en cours et chaque jour de la semaine suivante, du lundi au
+dimanche, dans le fuseau horaire de votre navigateur (en temps universel s'il ne le donne pas). Un
+dimanche, « la semaine prochaine » commence donc le lendemain.
+
 Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
 d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
+
+**Un chiffre public** (#1505). Il tient aussi **Citer une donnée publique**, comme Veille et
+Documentation. Quand votre demande porte sur un chiffre ou un jeu de données publics de l'État (une
+population, un budget, un nombre d'établissements), il lit ces règles de lui-même : chercher le
+chiffre dans les données ouvertes plutôt que le donner de mémoire, recopier la référence et son lien,
+ce qui pose la mention **Lu à la source**, dire la date d'une donnée de plus d'un an. Si votre
+administrateur ne lui a pas accordé l'application **Données ouvertes**, il consulte Veille ou
+Documentation à sa place ; si aucun ne l'a, il vous dit quelle application manque.
 
 ## Créer un collègue IA
 
@@ -1940,19 +1974,27 @@ en français comme en anglais : **Envoyer**, **Répondre**, **Répondre à tous*
 **Commenter** ou **Valider l'envoi** pour un envoi, **Publier** ou **Poster** pour une publication,
 **Partager** ou **Inviter** pour un partage. Majuscules, accents et espaces n'y changent rien, et une
 icône seule compte par le nom que la page lui donne pour les lecteurs d'écran (« Envoyer
-(Ctrl+Entrée) »). Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
+(Ctrl+Entrée) »). Un bouton à l'impératif compte comme à l'infinitif : **Envoyez**, **Répondez**,
+**Partagez**, **Publiez** ou **Supprimez** demandent comme **Envoyer**, **Répondre**, **Partager**,
+**Publier** ou **Supprimer**. Un verbe suivi de « -nous » ou de « -vous », comme **Envoyez-nous**
+(le lien de contact d'un site) ou **Rendez-vous**, reste un clic ordinaire. Entrée dans une zone de message, de réponse ou de commentaire compte aussi, sauf
 dans un champ de recherche dont le nom commence par **Rechercher** ou **Search**. Un mot
 qui contient seulement « envoyer », comme **Renvoyer le code** ou **Messages envoyés**, reste un
 clic ordinaire.
 
 Un envoi programmé est un envoi (#801) : **Programmer l'envoi**, **Planifier l'envoi** ou
 **Schedule send** demande comme **Envoyer**, et, dans le menu qui ne fait que programmer l'envoi,
-le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail), car le message part à
-cette heure sans autre clic. Dans Gmail ou Outlook, vous voyez donc deux cartes : l'une pour
-ouvrir ce menu, l'autre pour l'heure choisie. **Annuler l'envoi programmé**, **Modifier l'heure**
-ou la même heure dans le menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une
-confirmation devant le verbe compte aussi : **Valider et envoyer** ou **Enregistrer et publier**
-demandent comme **Envoyer** ou **Publier**.
+le choix d'une heure aussi (« Demain matin 10 déc., 08:00 » dans Gmail, « Dans 1 heure »,
+« Plus tard aujourd'hui », « midi »), car le message part à cette heure sans autre clic. Dans Gmail
+ou Outlook, vous voyez donc deux cartes : l'une pour ouvrir ce menu, l'autre pour l'heure choisie,
+qui nomme le menu (« cliquer sur l'élément de menu « Dans 1 heure » dans « Programmer l'envoi » »,
+ou « appuyer sur une touche sur l'élément de menu… » si le collègue IA la choisit avec Entrée).
+Un jour sans heure (« Demain », « La semaine prochaine ») ne demande pas : il se lit comme une
+date du calendrier. **Annuler l'envoi programmé**, **Modifier l'heure** ou la même heure dans le
+menu **Mettre en attente jusqu'à…** restent des clics ordinaires. Une confirmation devant le verbe
+compte aussi : **Valider et envoyer** ou **Enregistrer et publier** demandent comme **Envoyer** ou
+**Publier**. Une publication programmée est une publication (#816) : **Programmer la publication**
+ou **Schedule post** demande comme **Publier**.
 
 De même, en français comme en anglais : **Supprimer**, **Mettre à la corbeille**, **Vider la
 corbeille** ou **Effacer définitivement** pour une suppression ; **Payer**, **Régler la facture**,
@@ -2165,15 +2207,21 @@ Dans Escouade, la carte d'une action de l'ordinateur du collègue IA montre en e
 de 2 000 caractères, la commande qu'il lance, l'adresse qu'il demande à ouvrir, le texte qu'il tape
 et le contenu du fichier qu'il écrit (#804) : dans la conversation, même quand elle offre **Pour
 cette conversation** et **Toujours ici**, comme dans **Vous attendent**. Le cadre défile ; au
-clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Lisez-le jusqu'au bout
-avant d'autoriser : **Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
+clavier, placez-y le focus avec Tab, puis faites-le défiler avec les flèches. Une ombre sur son bord
+du bas dit que le texte continue plus bas, même quand la barre de défilement est cachée (macOS) ;
+elle disparaît quand vous en atteignez la fin, et une ombre en haut dit alors qu'un début est
+au-dessus (#822). Lisez-le jusqu'au bout avant d'autoriser :
+**Autoriser une fois** lance exactement ce qu'il montre. Avant, la carte de la
 conversation ne montrait que son titre (« Exécuter une commande sur workspace »), les autres
 s'arrêtaient à 2 000 caractères, et la suite partait sans que vous l'ayez lue. Rien n'est refusé pour
 sa longueur. Un lien que le collègue IA suit sur une page montre aussi, sous **URL**, l'adresse
 qu'il ouvrira, en entier, même quand c'est la page qui l'a écrite (#819). Le titre de la carte ne
 nomme que le site : lisez l'adresse avant d'autoriser, surtout quand la carte vous dit qu'il a lu un
 contenu tiers, car une adresse peut emporter vers ce site ce qu'il a lu. Depuis Slack ou Teams, la
-carte garde sa limite de 300 caractères : pour une action qui compte, relisez-la dans Escouade.
+carte garde sa limite de dix lignes de 300 caractères. Une action de l'ordinateur qu'elle ne
+montrerait pas en entier, une longue frappe, une longue commande ou une adresse longue, n'y arrive
+pas en carte : un message vous dit de décider dans Escouade, où la carte la montre en entier. Une
+carte reçue avant ce changement ne l'autorise pas non plus ; **Refuser** y reste possible (#822).
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
@@ -3024,9 +3072,12 @@ les plus peuplées de Bretagne, avec la source. »
   l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez
   `/cite-open-data` (**Citer une donnée publique**) au début de votre message : le collègue IA cite
   alors chaque chiffre avec sa référence et son lien recopié tel quel, dit la date d'une donnée de
-  plus d'un an, et cherche des catégories, jamais une personne. Ces règles ne valent que pour un
-  message qui commence ainsi, et pour un collègue IA qui a cette compétence : Veille et
-  Documentation l'ont. Leurs propositions **Trouver un chiffre public** (Veille) et **Trouver une
+  plus d'un an, et cherche des catégories, jamais une personne. Chez Veille et Documentation, ces
+  règles ne valent que pour un message qui commence ainsi.
+- **L'Assistant général** (#1505) tient la même compétence et la lit de lui-même quand votre demande
+  porte sur un chiffre public : vous n'avez pas à taper `/`. Sans l'application, il consulte Veille
+  ou Documentation, ou vous dit ce qui manque
+  ([Le travail courant avec l'Assistant général](#le-travail-courant-avec-lassistant-général)). Leurs propositions **Trouver un chiffre public** (Veille) et **Trouver une
   donnée publique** (Documentation) n'apparaissent que si l'application leur est accordée.
 
 Ce qu'il faut savoir :

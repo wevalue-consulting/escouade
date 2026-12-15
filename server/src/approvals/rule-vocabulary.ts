@@ -26,6 +26,7 @@ import { agents } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
 import { mcpServers, mcpTools } from "../db/schema/plugins";
 import { catalogueEntry, classifyTool } from "../plugins/catalogue";
+import { lecturesQuiTiennent } from "../plugins/plugin-store/lectures-confirmees";
 
 export type RuleVocabulary = {
   /** The apps set up in OpenBot, with every tool they list and the effect the gate sees for it. */
@@ -208,7 +209,7 @@ export function vocabularyText(vocabulary: RuleVocabulary): string {
 export async function loadRuleVocabulary(
   database: Database,
 ): Promise<RuleVocabulary> {
-  const [servers, tools, bots] = await Promise.all([
+  const [servers, tools, bots, confirmees] = await Promise.all([
     database
       .select({ id: mcpServers.id, title: mcpServers.title })
       .from(mcpServers)
@@ -232,6 +233,8 @@ export async function loadRuleVocabulary(
         ),
       )
       .orderBy(asc(agents.name)),
+    // Escouade (#887) : les lectures qu'un administrateur a confirmées, que la porte voit en lecture.
+    lecturesQuiTiennent(database),
   ]);
   return {
     apps: servers.map((server) => {
@@ -243,7 +246,13 @@ export async function loadRuleVocabulary(
           .filter((tool) => tool.serverId === server.id)
           .map((tool) => ({
             name: tool.name,
-            effect: classifyTool(entry, tool.name, true, tool.effect),
+            effect: classifyTool(
+              entry,
+              tool.name,
+              true,
+              tool.effect,
+              confirmees.has(`${tool.serverId}/${tool.name}`),
+            ),
           })),
       };
     }),

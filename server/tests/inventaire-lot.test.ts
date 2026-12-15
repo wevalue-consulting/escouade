@@ -141,6 +141,20 @@ describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
     expect(essai.originauxIntacts).toBe(true);
   });
 
+  test("les vingt originaux, relus après l'inventaire, sont intacts pour le serveur (#1520)", () => {
+    expect(essai.inventaire.originaux).toHaveLength(NOMBRE_DE_FICHES);
+    expect(
+      essai.inventaire.originaux.every((original) => original.empreinte),
+    ).toBe(true);
+    expect(essai.verification.recapitulatif).toEqual({
+      total: NOMBRE_DE_FICHES,
+      intacts: NOMBRE_DE_FICHES,
+      modifies: 0,
+      nonVerifies: 0,
+    });
+    expect(essai.verification.tousIntacts).toBe(true);
+  });
+
   test("relancé, l'essai rend le même récapitulatif, mot pour mot", async () => {
     const encore = await inventorierLeLotFictif();
     expect(recapitulatifTexte(encore.inventaire)).toBe(

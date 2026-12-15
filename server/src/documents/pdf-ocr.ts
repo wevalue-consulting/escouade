@@ -8,8 +8,9 @@
  * dont elle a lu chaque page, sans erreur, sans trouver de texte (`pdf-attachments.ts`,
  * `readAttachedPdf`). Jamais pour un PDF qui a du texte, même peu, ni pour un PDF de plus de 300 pages
  * (la lecture sur place n'en lit pas plus, et ne peut donc pas dire qu'il n'a aucun texte), ni pour un
- * PDF chiffré, protégé, endommagé ou trop gros : ceux-là sont refusés comme avant. Le PDF a passé les
- * contrôles de #40 (taille, signature, analyse isolée) avant d'arriver ici.
+ * PDF chiffré, protégé, endommagé ou trop gros : ceux-là sont refusés comme avant, sauf le PDF scanné
+ * qui ne part pas, refusé par `ocr-not-sent`. Le PDF a passé les contrôles de #40 (taille, signature,
+ * analyse isolée) avant d'arriver ici.
  *
  * LE DOCUMENT ENTIER PART CHEZ LE FOURNISSEUR, en un appel : `POST <OCR_BASE_URL>/ocr`, le PDF dans le
  * corps en `data:application/pdf;base64,…` (`document_url`). Pas de téléversement préalable : l'API
@@ -44,12 +45,14 @@
  * ARRÊTÉ APRÈS UN REFUS DÉFINITIF. Un 401 ou un 403 dit que la clé est révoquée ou refusée : réessayer
  * renverrait le document entier pour rien, à chaque tour qui le relit. Dès le premier, l'OCR s'arrête
  * jusqu'au redémarrage du serveur : rien ne part plus, pas même un appel déjà en file, et un PDF
- * scanné reçoit le refus de #40, comme si l'OCR était coupé (`pdf-ocr-stopped` au journal, une fois).
- * Les autres échecs (429, 5xx, délai, réseau) n'arrêtent rien : ils peuvent passer.
+ * scanné reçoit le refus `ocr-stopped` (`pdf-ocr-stopped` au journal, une fois). Sa phrase dit que
+ * l'OCR est arrêté sur ce serveur, et non qu'il n'existe pas : c'était celle de #40, donnée avant à
+ * tort. Les autres échecs (429, 5xx, délai, réseau) n'arrêtent rien : ils peuvent passer.
  */
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
+  MAX_OCR_PAGES,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
 import PQueue from "p-queue";
@@ -88,11 +91,17 @@ export type OcrLimits = {
  * LES LIMITES CHOISIES.
  *
  * - 8 Mo : celle d'un PDF joint (`MAX_PDF_BYTES`) ; le corps envoyé fait environ 10,7 Mo en base64.
- *   La documentation de Mistral lue ne donne pas de taille maximale.
+ *   Mistral documente 50 Mo et 1 000 pages au plus par document (« Known limitations », lue le
+ *   2026-12-15), sans limite à part pour un document en `data:` base64 ; un envoi de 8 Mo n'a pas été
+ *   essayé contre le vrai service. Le refus d'un PDF de plus de 300 pages, avant l'OCR, le tient
+ *   aussi sous les 1 000 pages, que le paramètre `pages` ne lève pas.
  * - 30 pages : une page scannée de texte donne 2 000 à 4 000 caractères ; 30 pages remplissent déjà
  *   l'essentiel des 120 000 caractères. Au-delà, on paierait des pages qu'on couperait.
  * - 120 000 caractères : la limite de #40 (`MAX_EXTRACTED_CHARACTERS`).
- * - 60 s : un appel d'OCR de quelques pages répond en secondes ; la personne attend la fin de l'envoi.
+ * - 60 s : un appel d'OCR de quelques pages répond en secondes (une page en 0,6 s contre l'adresse
+ *   européenne de Mistral, essai du 2026-12-06) ; la personne attend la fin de l'envoi. Trente pages
+ *   n'ont pas été mesurées, et Mistral ne documente aucun délai : un dépassement donne `ocr-failed`
+ *   (`timeout` au journal).
  * - 8 Mo de réponse : 120 000 caractères de Markdown en font moins d'un ; le reste laisse place aux
  *   métadonnées par page (dimensions, tableaux, blocs).
  * - 2 appels à la fois, 8 en attente : les huit pièces jointes d'un message.
@@ -119,7 +128,7 @@ export type OcrLimits = {
  */
 export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
-  maxPages: 30,
+  maxPages: MAX_OCR_PAGES,
   maxCharacters: MAX_EXTRACTED_CHARACTERS,
   timeoutMs: 60_000,
   maxResponseBytes: 8 * 1024 * 1024,
@@ -155,8 +164,8 @@ type Transport = (url: string, init: RequestInit) => Promise<Response>;
 /** Les états qui arrêtent l'OCR jusqu'au redémarrage : clé révoquée, ou refusée. */
 const DEFINITIVE_REFUSALS: ReadonlySet<number> = new Set([401, 403]);
 
-/** Ce que rend l'OCR arrêté : le refus de #40 d'un PDF scanné, comme l'OCR coupé. */
-const stopped = (): PdfExtraction => ({ ok: false, reason: "scanned" });
+/** Ce que rend l'OCR arrêté : un PDF scanné, qui ne part pas tant que l'OCR est arrêté. */
+const stopped = (): PdfExtraction => ({ ok: false, reason: "ocr-stopped" });
 
 /** Une page telle que la renvoie le service : seul son texte compte ici. */
 type OcrPage = { index: number; markdown: string };
@@ -210,7 +219,8 @@ function pagesOf(answer: unknown): OcrPage[] | null {
 /**
  * Le texte des pages, au format de #40 : chaque page précédée de « [Page N sur M] ». Les pages sont
  * rangées par leur `index` et numérotées par leur rang : on a demandé les premières pages, dans
- * l'ordre, et la documentation de Mistral ne dit pas clairement si `index` commence à 0 ou à 1.
+ * l'ordre. `index` commence à 0 (essai contre le vrai service le 2026-12-06, et documentation de
+ * Mistral) ; le rang ne dépend pas de cette base.
  */
 function textOf(
   pages: readonly OcrPage[],

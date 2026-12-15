@@ -18,15 +18,23 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
-import { t } from "@/lib/i18n";
+import { intlLocale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { useManagePaths } from "@/lib/manage-paths";
-import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
-import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
+import {
+  setPluginGrantMutationOptions,
+  setReadConfirmationMutationOptions,
+} from "@/lib/plugins/mutations";
+import {
+  type ConfirmationDeLecture,
+  pluginsPageQueryOptions,
+} from "@/lib/plugins/queries";
 
 /**
  * One tool, and which Bots hold it.
@@ -76,9 +84,25 @@ export function PluginToolPage({
     ...setPluginGrantMutationOptions(queryClient),
     onError: (thrown: Error) => setError(thrown.message),
   });
+  // Escouade (#887) : confirmer en lecture un outil d'une application ajoutée par adresse.
+  const setReadConfirmation = useMutation({
+    ...setReadConfirmationMutationOptions(queryClient),
+    onError: (thrown: Error) => setError(thrown.message),
+    // Un retrait fait même registre en panne le dit, comme les autres gestes d'arrêt.
+    onSuccess: (answer) => {
+      if (answer?.nonInscrite)
+        setError(
+          t(
+            "La confirmation est retirée : l'outil redevient une écriture. Le registre d'audit n'a pas pu l'inscrire.",
+            "The confirmation is withdrawn: the tool is a write again. The audit log couldn't record it.",
+          ),
+        );
+    },
+  });
 
   const server = plugins.data?.servers.find((row) => row.id === key);
   const tool = server?.tools.find((row) => row.name === toolName);
+  const confirmation = tool?.confirmationDeLecture;
 
   const back = {
     label: server?.title ?? t("Application", "Plugin"),
@@ -204,10 +228,15 @@ export function PluginToolPage({
             <ItemContent>
               <ItemTitle>{t("Effet", "Effect")}</ItemTitle>
               <ItemDescription>
-                {t(
-                  "Défini par l'application, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
-                  "Set by the connector, not the tool's name. Anything unknown counts as a write.",
-                )}
+                {confirmation?.etat === "confirmee"
+                  ? t(
+                      "Confirmé en lecture par un administrateur, sur la déclaration du serveur (ligne suivante).",
+                      "Confirmed as a read by an admin, on the server's own declaration (next row).",
+                    )
+                  : t(
+                      "Défini par l'application, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
+                      "Set by the connector, not the tool's name. Anything unknown counts as a write.",
+                    )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -224,7 +253,48 @@ export function PluginToolPage({
               </span>
             </ItemActions>
           </Item>
+          {confirmation ? (
+            <>
+              <Separator />
+              <ReadConfirmationRow
+                busy={setReadConfirmation.isPending}
+                confirmation={confirmation}
+                onConfirm={() => {
+                  setError(null);
+                  setReadConfirmation.mutate({
+                    serverId: key,
+                    toolName,
+                    empreinte: confirmation.empreinte,
+                  });
+                }}
+                onWithdraw={() => {
+                  setError(null);
+                  setReadConfirmation.mutate({
+                    serverId: key,
+                    toolName,
+                    empreinte: null,
+                  });
+                }}
+                toolName={toolName}
+              />
+            </>
+          ) : null}
         </PageRows>
+        {confirmation ? (
+          /*
+           * Escouade (#887) : ce que l'administrateur relit avant de confirmer, en plus de la
+           * description : les arguments que l'outil accepte, tels que le serveur les a donnés.
+           * Une divulgation native (`<details>`, Modern Web Guidance « html », § 5).
+           */
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">
+              {t("Schéma des arguments", "Argument schema")}
+            </summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">
+              {JSON.stringify(tool.inputSchema, null, 2)}
+            </pre>
+          </details>
+        ) : null}
       </PageSection>
 
       <PageSection
@@ -320,5 +390,125 @@ export function PluginToolPage({
         )}
       </PageSection>
     </PageShell>
+  );
+}
+
+/**
+ * Escouade (#887) : la confirmation, par un administrateur, qu'un outil d'une application ajoutée
+ * par adresse ne fait que lire.
+ *
+ * Le serveur le déclare en lecture seule (`readOnlyHint`), mais Escouade ne le croit pas sur parole :
+ * il faut qu'une personne relise l'outil et le confirme. Confirmé, il s'appelle sans carte de
+ * validation. La confirmation vaut pour l'outil tel qu'il est montré ici : si le serveur le change
+ * (description, schéma, lecture seule retirée, destructeur déclaré) ou change d'adresse, elle est
+ * défaite, et la ligne revient à « Confirmer ».
+ */
+function ReadConfirmationRow({
+  confirmation,
+  toolName,
+  busy,
+  onConfirm,
+  onWithdraw,
+}: {
+  confirmation: ConfirmationDeLecture;
+  toolName: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onWithdraw: () => void;
+}) {
+  if (confirmation.etat === "confirmee") {
+    const when = confirmation.le
+      ? new Date(confirmation.le).toLocaleString(intlLocale(), {
+          dateStyle: "long",
+          timeStyle: "short",
+        })
+      : "";
+    return (
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>
+            {t("Confirmé en lecture", "Confirmed as a read")}
+          </ItemTitle>
+          <ItemDescription>
+            {confirmation.par
+              ? t(
+                  `Confirmé par ${confirmation.par}${when ? `, le ${when}` : ""}. `,
+                  `Confirmed by ${confirmation.par}${when ? ` on ${when}` : ""}. `,
+                )
+              : ""}
+            {t(
+              "Il s'appelle sans carte de validation. Si le serveur change cet outil ou son adresse, la confirmation est défaite.",
+              "It's called without an approval card. If the server changes this tool or its address, the confirmation is undone.",
+            )}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Button
+            aria-label={t(
+              `Retirer la confirmation de lecture de ${toolName}`,
+              `Withdraw the read confirmation for ${toolName}`,
+            )}
+            disabled={busy}
+            onClick={onWithdraw}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("Retirer", "Withdraw")}
+          </Button>
+        </ItemActions>
+      </Item>
+    );
+  }
+  if (confirmation.etat === "possible") {
+    return (
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>
+            {t("Confirmer qu'il ne fait que lire", "Confirm it only reads")}
+          </ItemTitle>
+          <ItemDescription>
+            {t(
+              `Le serveur le déclare en lecture seule, mais ${PRODUCT} ne croit pas sur parole une application ajoutée par adresse : l'outil compte comme une action, qui ouvre une carte de validation. Relisez sa description et le schéma de ses arguments. Une fois confirmé, il s'appelle sans carte, et la confirmation est inscrite au registre.`,
+              `The server says it's read-only, but ${PRODUCT} doesn't take an app added by address at its word: the tool counts as an action, which opens an approval card. Review its description and argument schema. Once confirmed, it's called without a card, and the confirmation is written to the audit log.`,
+            )}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Button
+            aria-label={t(
+              `Confirmer que ${toolName} ne fait que lire`,
+              `Confirm that ${toolName} only reads`,
+            )}
+            disabled={busy}
+            onClick={onConfirm}
+            size="sm"
+            type="button"
+          >
+            {t("Confirmer", "Confirm")}
+          </Button>
+        </ItemActions>
+      </Item>
+    );
+  }
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>
+          {t("Lecture non confirmable", "Can't be confirmed as a read")}
+        </ItemTitle>
+        <ItemDescription>
+          {confirmation.etat === "destructive"
+            ? t(
+                "Le serveur déclare que cet outil détruit ou modifie quelque chose : il reste une action, qui ouvre une carte de validation.",
+                "The server says this tool destroys or changes something: it stays an action, which opens an approval card.",
+              )
+            : t(
+                "Le serveur ne déclare pas cet outil en lecture seule : il reste une action, qui ouvre une carte de validation.",
+                "The server doesn't say this tool is read-only: it stays an action, which opens an approval card.",
+              )}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
   );
 }

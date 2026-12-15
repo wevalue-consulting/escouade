@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MINUTES_REQUEST_FR } from "@openbot/shared/meeting-minutes";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "@/components/channels/composer";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
@@ -95,4 +95,63 @@ test("la demande insérée puis envoyée sans retouche arrive mot pour mot", asy
   await user.keyboard("{Enter}");
   expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0]?.[0].text).toBe(MINUTES_REQUEST_FR);
+});
+
+/**
+ * #1504. Un export Markdown de Transcripts, au format exact de `buildTranscriptMarkdown` : `# {titre}`,
+ * puis `**{repère} · Participant {n}** {texte} `, en `MM:SS` puis en `HH:MM:SS`.
+ */
+const exportTranscripts = [
+  "# Conseil du 12 mars",
+  "**00:05 · Participant 1**  Bonjour à tous. ",
+  "**01:27 · Participant 2**  Le vote est reporté. ",
+  "**01:02:03 · Participant 1**  Merci, la séance est levée. ",
+].join("\n\n");
+const piece = (name: string, contenu: string, type: string) => ({
+  destination: "nora",
+  file: new File([contenu], name, { type }),
+  change: mock(() => {}),
+});
+
+for (const [nom, type] of [
+  ["conseil.md", "text/markdown"],
+  ["conseil.txt", "text/plain"],
+  ["conseil.md", ""],
+] as const) {
+  test(`#1504, un export de Transcripts en ${nom} (${type || "sans type"}) propose la demande des SRT`, async () => {
+    const submit = mock((_draft: ComposerDraft) => {});
+    const view = render(
+      <Composer
+        compact
+        firstFile={piece(nom, exportTranscripts, type)}
+        onSubmit={submit}
+      />,
+    );
+    const user = userEvent.setup({ document });
+    const button = await view.findByRole("button", suggestion);
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(view.queryByRole("button", suggestion)).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0].text).toBe(MINUTES_REQUEST_FR);
+  });
+}
+
+test("#1504, un Markdown ordinaire ou un programme de journée n'a pas de bouton, quel que soit son nom", async () => {
+  for (const [nom, contenu] of [
+    ["notes.md", "# Notes\n\nLe vote est reporté.\n\nÀ suivre."],
+    [
+      "programme.md",
+      "# Programme\n\n**09:00 · Accueil** Café.\n\n**10:00 · Séance** Vote.",
+    ],
+    ["transcription.md", "**00:05 · Participant 1** Seul passage."],
+  ] as const) {
+    const view = render(
+      <Composer firstFile={piece(nom, contenu, "text/markdown")} />,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(view.queryByRole("button", suggestion)).toBeNull();
+    view.unmount();
+  }
 });

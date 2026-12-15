@@ -54,6 +54,7 @@ import {
 } from "./db/schema";
 import { catalogueEntry, classifyTool } from "./plugins/catalogue";
 import { initiatorFromColumns } from "./plugins/plugin-store/call-policy";
+import { lecturesQuiTiennent } from "./plugins/plugin-store/lectures-confirmees";
 import { UNATTRIBUTED_ACTOR } from "./plugins/plugin-store/model";
 import {
   type ModelAnswerSchema,
@@ -80,7 +81,7 @@ const PROMPT_PEOPLE = 300;
 export async function readWhatIfVocabulary(
   database: Database,
 ): Promise<WhatIfVocabulary> {
-  const [botRows, peopleRows, groupRows, serverRows, toolRows] =
+  const [botRows, peopleRows, groupRows, serverRows, toolRows, confirmees] =
     await Promise.all([
       database
         .select({
@@ -112,6 +113,8 @@ export async function readWhatIfVocabulary(
         })
         .from(mcpTools)
         .orderBy(asc(mcpTools.serverId), asc(mcpTools.name)),
+      // Escouade (#887) : les lectures confirmées, pour juger un outil comme `callTool` le juge.
+      lecturesQuiTiennent(database),
     ]);
   const toolsByServer = new Map<
     string,
@@ -128,6 +131,7 @@ export async function readWhatIfVocabulary(
           row.name,
           true,
           row.effect,
+          confirmees.has(`${row.server}/${row.name}`),
         ),
         destructive: row.destructive,
       },

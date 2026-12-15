@@ -157,14 +157,15 @@ test("Dr Éclosion crée les collègues IA et les compétences, et l'Assistant g
   const assistant = tenantPackage.agents.find(
     ({ id }) => id === "general-assistant",
   );
-  // Les méthodes du travail courant (#1347), qu'il lit lui-même : ni `bot-creator` ni
-  // `skill-creator`, le travail de Dr Éclosion.
+  // Les méthodes du travail courant (#1347) et la citation d'une donnée publique (#1505), qu'il lit
+  // lui-même : ni `bot-creator` ni `skill-creator`, le travail de Dr Éclosion.
   expect(assistant?.skills).toEqual([
     "compte-rendu-reunion",
     "preparer-reunion",
     "trier-messagerie",
     "proposer-creneau",
     "relancer",
+    "cite-open-data",
   ]);
   expect(assistant?.configuration.loadSkills).toBe(true);
   expect(String(assistant?.configuration.systemPrompt)).toContain(

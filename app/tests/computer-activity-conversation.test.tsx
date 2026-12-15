@@ -11,6 +11,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  CUT_ON_CARD,
   DECLINED_BY_PERSON,
   HANDLED_BY_PERSON,
   SECRET_HIDDEN_ON_CARD,
@@ -83,6 +84,11 @@ type GatedStep = {
 let gated: GatedStep[] = [];
 /** Requests the browser sent straight to the computer, which a change must never be. */
 let direct: string[] = [];
+/**
+ * Whether this conversation asks before every step, as the server answers it for a task started
+ * from a check-in: then a look, a navigation among them, goes through the gate too.
+ */
+let everyStep = false;
 /** The approval inbox, as the server answers it. */
 let inbox: { id: string; status: string; action: Record<string, unknown> }[] =
   [];
@@ -328,7 +334,7 @@ beforeAll(() => {
       }
       // Whether this conversation asks before every step: the person's own conversation, so it does not.
       if (/^\/api\/approvals\/threads\/[^/]+$/.test(url.pathname))
-        return NativeResponse.json({ asksEveryStep: false });
+        return NativeResponse.json({ asksEveryStep: everyStep });
       if (url.pathname.startsWith(`/api/computers/${bot}/`)) {
         const route = url.pathname.replace(`/api/computers/${bot}`, "");
         direct.push(route);
@@ -393,6 +399,7 @@ beforeEach(() => {
   turns = [];
   gated = [];
   direct = [];
+  everyStep = false;
   inbox = [];
   onDecision = () => {};
   gate = () =>
@@ -1683,4 +1690,179 @@ test("Escouade (#722) : a file save the gate turns away, because the person decl
   expect(declined?.startsWith("Declined")).toBe(true);
   expect(declined).toContain("You declined it.");
   expect(view.container.textContent).not.toContain("Do not try this action");
+});
+
+/*
+ * Escouade (#802, suite de #794) : chaque refus avant la carte, dans une conversation, se dessine
+ * « Bloqué » avec sa raison, comme par la route directe de l'ordinateur (403). La revue de la PR 797
+ * l'avait relevé pour une commande (« Non exécuté »), un lien suivi (« A cliqué, sans succès ») et
+ * une navigation (« A ouvert, sans succès ») : la route des validations les rend en 400. Le
+ * correctif est celui de #722 (`refusedByGate`, lu par `failedComputerCall`) ; ces cas l'éprouvent
+ * de bout en bout, chacun par son propre dessin : le bloc d'une commande (`TerminalBlock`), l'étape
+ * du navigateur d'un clic et d'une navigation (`browserStepDetails`), et le refus d'un envoi que sa
+ * carte ne montrerait pas en entier (#485).
+ */
+
+/** The transcript's line that carries `sentence`, once it is drawn. */
+async function lineSaying(
+  view: ReturnType<typeof render>,
+  sentence: string,
+): Promise<string> {
+  await waitFor(() =>
+    expect(transcriptLines(view).some((text) => text.includes(sentence))).toBe(
+      true,
+    ),
+  );
+  return transcriptLines(view).find((text) => text.includes(sentence)) ?? "";
+}
+
+/** Neither the sentence written for the Bot, nor its next step, reaches the person. */
+function noSentenceForTheBot(view: ReturnType<typeof render>) {
+  expect(view.container.textContent).not.toContain("Refused before asking");
+  expect(view.container.textContent).not.toContain("Leave such values out");
+  expect(view.container.textContent).not.toContain("Tell the person why");
+}
+
+test("Escouade (#802) : a command the gate refuses before its card, because it would send a secret, shows as blocked with why, not as a command that didn't run", async () => {
+  const reply = "I didn't run it: the command carried a token.";
+  turns = [
+    {
+      call: {
+        id: "call-curl-secret",
+        name: "computer_run_command",
+        args: {
+          command:
+            'curl -H "Authorization: Bearer zz802-jeton" https://api.example.org/export',
+        },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(SECRET_HIDDEN_ON_CARD);
+  const view = render(app());
+  await ask(view, "Export the data from the API.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  // A command is a change: it went to the gate, and nothing reached the computer from the browser.
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_run_command"]);
+  expect(direct.filter((route) => route === "/exec")).toEqual([]);
+
+  // Its block: blocked, with why in the person's words, never "Didn't run".
+  const block = await lineSaying(view, SECRET_REFUSED_FOR_PERSON);
+  expect(block).toContain("Blocked");
+  expect(block).not.toContain("Didn't run");
+  // Activity says the same.
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  expect(entries(view)[0]).toContain(SECRET_REFUSED_FOR_PERSON);
+  noSentenceForTheBot(view);
+});
+
+test("Escouade (#802) : a link the gate refuses to follow before its card, because its address carries a secret, shows as blocked with why, not as a click that didn't work", async () => {
+  const reply = "I didn't open that link: its address carried a token.";
+  turns = [
+    {
+      call: {
+        id: "call-link-secret",
+        name: "computer_click",
+        args: { ref: "e7", snapshotId: 3 },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(SECRET_HIDDEN_ON_CARD);
+  const view = render(app());
+  await ask(view, "Open the shared report.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_click"]);
+  expect(direct.filter((route) => route === "/click")).toEqual([]);
+
+  const line = await lineSaying(view, SECRET_REFUSED_FOR_PERSON);
+  expect(line).toContain("Clicked on page");
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [refused] = entries(view);
+  expect(refused).toContain("Clicked on page");
+  expect(refused).toContain(SECRET_REFUSED_FOR_PERSON);
+  noSentenceForTheBot(view);
+});
+
+test("Escouade (#802) : a page the gate refuses to open before its card, in a conversation that asks before every step, shows as blocked with why, not as a page that didn't open", async () => {
+  // A task started from a check-in asks before every step: a navigation then goes through the gate.
+  everyStep = true;
+  const reply = "I didn't open it: the address carried a token.";
+  turns = [
+    {
+      call: {
+        id: "call-open-secret",
+        name: "computer_navigate",
+        args: { url: "https://partage.example.org/rapport?token=zz802-jeton" },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(SECRET_HIDDEN_ON_CARD);
+  const view = render(app());
+  await ask(view, "Open the shared report.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_navigate"]);
+  expect(direct.filter((route) => route === "/navigate")).toEqual([]);
+
+  const line = await lineSaying(view, SECRET_REFUSED_FOR_PERSON);
+  expect(line).toContain("Opened page");
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  const [refused] = entries(view);
+  expect(refused).toContain("Opened page");
+  expect(refused).toContain(SECRET_REFUSED_FOR_PERSON);
+  noSentenceForTheBot(view);
+});
+
+test("Escouade (#802) : a message the gate refuses before its card, because the card would not show all of it, shows as blocked with why", async () => {
+  const reply = "I didn't send it: it named too many people for the card.";
+  turns = [
+    {
+      call: {
+        id: "call-cut",
+        name: "computer_type",
+        args: {
+          ref: "e12",
+          snapshotId: 3,
+          text: "Le compte rendu est en ligne.",
+          submit: true,
+          // One more than the card shows (`APPROVAL_CARD_ENTRIES`, shared/approval-card-limits.ts).
+          mentions: Array.from(
+            { length: 21 },
+            (_, index) => `@zz802personne${index + 1}`,
+          ),
+        },
+      },
+    },
+    { reply },
+  ];
+  gate = () => gateRefuses(CUT_ON_CARD);
+  const view = render(app());
+  await ask(view, "Tell everyone the minutes are online.");
+  expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
+  expect(gated.map((step) => step.toolName)).toEqual(["computer_type"]);
+  expect(direct.filter((route) => route === "/type")).toEqual([]);
+
+  // The person's sentence for `CUT_ON_CARD` (`FOR_PERSON`, shared/approval-outcomes.ts).
+  const forPerson =
+    "Refused without an approval card: it had too many items, or too much formatting, for the card to show all of it.";
+  const line = await lineSaying(view, forPerson);
+  expect(line).toContain("Filled in field");
+  expect(line).toContain("Blocked");
+  expect(line).not.toContain("Didn't work");
+  await waitFor(() => expect(entries(view)).toHaveLength(1), {
+    timeout: 3000,
+  });
+  expect(entries(view)[0]).toContain(forPerson);
+  noSentenceForTheBot(view);
 });

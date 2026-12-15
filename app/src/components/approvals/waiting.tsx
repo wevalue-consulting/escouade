@@ -417,8 +417,10 @@ export function ApprovalDetails({
               ? t("Détails de l'événement", "What it would send")
               : t("Ce qui serait envoyé", "What it would send")
         }
+        // Escouade (#822) : `cadre-suite` (styles.css) pose une ombre sur le bord derrière lequel le
+        // texte continue, pour qu'aucune fin ne se cache hors de la vue sans que rien ne le dise.
         className={cn(
-          "max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
+          "cadre-suite max-h-52 overflow-auto rounded bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring",
           className,
         )}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.

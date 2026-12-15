@@ -827,6 +827,9 @@ const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
     "il ne contient que des images, et leur lecture par OCR n'a pas abouti",
   "ocr-empty":
     "il ne contient que des images, et l'OCR n'y a trouvé aucun texte",
+  "ocr-not-sent": `ses pages lues ne contiennent que des images, et il n'est pas confié à l'OCR : il dépasse ${PDF_LIMITS.maxPages} pages, ou l'une de ses pages n'a pas pu être lue`,
+  "ocr-stopped":
+    "il ne contient que des images, et la lecture par OCR est arrêtée sur ce serveur",
 };
 
 async function pdfPart(

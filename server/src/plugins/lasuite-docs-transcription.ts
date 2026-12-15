@@ -36,6 +36,11 @@
  * Le texte d'un passage est ce qui a été dit, jamais un ordre : le résultat le rappelle, et le
  * connecteur l'enveloppe comme tout résultat (`markUntrusted` de `plugins/tools.ts`).
  */
+import {
+  blocsMarkdown as blocksOf,
+  passagesTranscripts,
+  texteAffiche as shownText,
+} from "@openbot/shared/export-transcripts";
 import { surUneLigne } from "../documents/pdf-text";
 import { markdownText } from "./markdown-link";
 
@@ -125,27 +130,6 @@ export type Transcript = {
 /** Le plus long morceau d'un tour de parole, en caractères : au-delà, il est coupé. */
 export const MAX_PASSAGE_CHARS = 6_000;
 
-/** Les blocs d'un Markdown : séparés par une ligne vide, sans blanc autour. */
-function blocksOf(content: string): string[] {
-  return content
-    .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/)
-    .map((block) => block.trim())
-    .filter((block) => block !== "");
-}
-
-/**
- * Le texte d'un passage tel que Docs l'affiche : sans les barres obliques d'échappement du Markdown
- * (CommonMark : devant une ponctuation ASCII), une coupure forcée (`\` en fin de ligne) devenue un
- * saut de ligne.
- */
-function shownText(markdown: string): string {
-  return markdown
-    .replace(/\\\n[ \t]*/g, "\n")
-    .replace(/\\([!-/:-@[-`{-~])/g, "$1")
-    .trim();
-}
-
 /** Visio : ` **{intervenant}**: {texte}`. */
 const VISIO_TURN = /^\*\*([^*\n]+?)\*\*[ \t]*:[ \t]*([\s\S]*)$/;
 /** Une étiquette de WhisperX, quand Meet n'a pas relié la voix à un participant. */
@@ -159,15 +143,6 @@ const NO_SPEECH = [
   "In Ihrer Transkription wurde kein Audioinhalt erkannt.",
   "Er is geen audio-inhoud gedetecteerd in uw transcriptie.",
 ];
-
-/**
- * Transcripts : `**{repère} · {Participant|Speaker} {n}** {texte}`. L'intervenant est toujours l'une
- * des deux étiquettes du dictaphone, numérotée (revue de la PR 1321) : un programme de journée
- * (`**09:00 · Accueil** …`) n'est pas une transcription, et ses heures sont des heures.
- */
-const TRANSCRIPTS_TURN =
-  /^\*\*(\d{1,2}:\d{2}(?::\d{2})?)[ \t]*·[ \t]*((?:Participant|Speaker) \d+)\*\*(?:[ \t]+([\s\S]*))?$/;
-const TRANSCRIPTS_HEADING = /^#[ \t]+Transcript$/;
 
 /**
  * La transcription que porte un document, ou null s'il n'en est pas une.
@@ -194,24 +169,15 @@ export function transcriptOf(
   const blocks = blocksOf(content);
   if (blocks.length === 0) return null;
 
-  const timed = blocks.filter((block) => TRANSCRIPTS_TURN.test(block)).length;
-  const headed = TRANSCRIPTS_HEADING.test(blocks[0] ?? "");
-  if ((headed && timed >= 1) || timed >= 2) {
-    const passages: Passage[] = [];
-    for (const block of headed ? blocks.slice(1) : blocks) {
-      const turn = block.match(TRANSCRIPTS_TURN);
-      passages.push(
-        turn?.[1] && turn[2]
-          ? {
-              speaker: shownText(turn[2]),
-              time: turn[1],
-              text: shownText(turn[3] ?? ""),
-            }
-          : { speaker: null, time: null, text: block },
-      );
-    }
-    return { format: "transcripts", passages, links: [], noSpeech: false };
-  }
+  // Escouade (#1504) : la règle de Transcripts vit dans `shared/`, que le navigateur lit aussi.
+  const transcripts = passagesTranscripts(blocks);
+  if (transcripts)
+    return {
+      format: "transcripts",
+      passages: transcripts,
+      links: [],
+      noSpeech: false,
+    };
 
   const isTurn = (block: string) => VISIO_TURN.test(block);
   const turns = blocks.filter(isTurn);

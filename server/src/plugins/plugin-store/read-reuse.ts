@@ -37,6 +37,8 @@ export const grantOf = (kind: PluginKind, ref: string, agentId: string) =>
 export const advertisedTool = {
   name: mcpTools.name,
   vendorName: vendorNameOf(),
+  // Escouade (#887) : relue par une confirmation de lecture, qui en garde l'empreinte.
+  description: mcpTools.description,
   inputSchema: mcpTools.inputSchema,
   effect: mcpTools.effect,
   destructive: mcpTools.destructive,

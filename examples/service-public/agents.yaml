@@ -59,12 +59,20 @@ agents:
     # `load_skills: true`, son prompt porte une ligne par compétence et il en lit lui-même la méthode
     # (outil `load_skill`) quand une demande s'y rapporte : la personne n'a pas à taper `/`. Cinq
     # méthodes ne tiendraient pas dans les 1 000 caractères de ses consignes.
+    #
+    # Escouade (#1505) : et `cite-open-data`, la citation d'une donnée publique, que Veille et
+    # Documentation tiennent aussi. Sur la première instance, l'application « Données ouvertes » est
+    # accordée à lui seul : il lit les règles de citation de lui-même. Sans les outils de
+    # l'application, `load_skill` lui dit de consulter Veille ou Documentation (`agents/methodes.ts`).
+    # Seule de ses méthodes à déclarer des outils, tous des données ouvertes : choisir une autre
+    # méthode ne retire de son tour que ceux-là (`methodes-travail-courant.test.ts`).
     skills:
       - compte-rendu-reunion
       - preparer-reunion
       - trier-messagerie
       - proposer-creneau
       - relancer
+      - cite-open-data
     load_skills: true
     # Trois propositions au plus, en lecture seule (#1347). Celle du compte rendu ne demande aucune
     # application : une instance sans application la montre aussi.

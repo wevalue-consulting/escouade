@@ -1,9 +1,14 @@
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
-import { mcpTools, pluginGrants, skills } from "../../db/schema";
+import { mcpServers, mcpTools, pluginGrants, skills } from "../../db/schema";
 import { catalogueEntry, classifyTool } from "../catalogue";
 import { competencesRetenuesAuTour } from "../competence-service";
+import {
+  type LectureConfirmeeEnregistree,
+  lectureConfirmeeTient,
+} from "../lecture-confirmee";
 import type { StoreContext } from "./context";
+import { lecturesEnregistrees } from "./lectures-confirmees";
 import {
   type GrantedPlugins,
   grantTargetType,
@@ -275,10 +280,39 @@ export function grantMethods(context: StoreContext) {
               .orderBy(asc(mcpTools.name));
       // A set, so this is a lookup per row rather than a walk of the grants per row.
       const granted = new Set(toolRefs);
+      /*
+       * Escouade (#887) : les serveurs ajoutés par adresse parmi ceux-là, et les confirmations de
+       * lecture, pour que `read` dise ici ce que `callTool` décide. Rien n'est lu sans un tel serveur.
+       */
+      const serveursParAdresse = new Map(
+        grantedServers.length === 0
+          ? []
+          : (
+              await database
+                .select({
+                  id: mcpServers.id,
+                  url: mcpServers.url,
+                  provenance: mcpServers.provenance,
+                })
+                .from(mcpServers)
+                .where(
+                  and(
+                    inArray(mcpServers.id, grantedServers),
+                    eq(mcpServers.provenance, "custom"),
+                  ),
+                )
+            ).map((serveur) => [serveur.id, serveur]),
+      );
+      const confirmees =
+        serveursParAdresse.size > 0
+          ? await lecturesEnregistrees(database)
+          : new Map<string, LectureConfirmeeEnregistree>();
       const grantedTools = toolRows
         .filter((row) => granted.has(`${row.serverId}/${row.name}`))
         .map((row) => {
           const ref = `${row.serverId}/${row.name}`;
+          const entry = catalogueEntry(row.serverId);
+          const serveur = serveursParAdresse.get(row.serverId);
           return {
             ref,
             toolName: toolNameFor(ref),
@@ -288,10 +322,17 @@ export function grantMethods(context: StoreContext) {
             // The same answer `callTool` gates the call on, so a read here is a read there.
             read:
               classifyTool(
-                catalogueEntry(row.serverId),
+                entry,
                 row.name,
                 true,
                 row.effect,
+                serveur !== undefined &&
+                  lectureConfirmeeTient(
+                    confirmees.get(ref),
+                    entry,
+                    serveur,
+                    row,
+                  ),
               ) === "read",
           };
         });

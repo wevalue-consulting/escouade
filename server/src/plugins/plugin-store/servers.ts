@@ -43,6 +43,10 @@ import {
   tokenHeaderFor,
 } from "../catalogue";
 import { sharedAccountOnly } from "../deployment-clients";
+import {
+  type LectureConfirmeeEnregistree,
+  sortedJson,
+} from "../lecture-confirmee";
 import type { ListedTool } from "../mcp";
 import {
   type AccountMode,
@@ -52,6 +56,12 @@ import {
 import { transportFor } from "../transport";
 import type { StoreContext } from "./context";
 import { withdrawalRevocationAsSaid } from "./grant-client";
+import {
+  balayerLecturesConfirmees,
+  confirmationDeLecture,
+  lecturesEnregistrees,
+  retirerLecturesDuServeur,
+} from "./lectures-confirmees";
 import {
   BROKERED_ID_PREFIXES,
   BROKERED_SCREEN_NAMES,
@@ -556,6 +566,12 @@ export function serverMethods(context: StoreContext) {
           ...(entraScope ? { reachedAs: "person", entraScope } : {}),
         },
       });
+      /*
+       * Escouade (#887) : un serveur repris sous le même nom à une autre adresse perd ses
+       * confirmations de lecture, même si la relecture qui suit échoue. L'adresse fait partie de
+       * l'empreinte : elles ne tenaient déjà plus.
+       */
+      await balayerLecturesConfirmees(database, auditStore, input.id, input.by);
 
       await this.refreshTools(
         input.id,
@@ -1537,6 +1553,8 @@ export function serverMethods(context: StoreContext) {
           )
           .returning({ ref: pluginGrants.ref, agentId: pluginGrants.agentId });
         await transaction.delete(mcpServers).where(eq(mcpServers.id, serverId));
+        // Escouade (#887) : ses confirmations de lecture partent avec lui.
+        await retirerLecturesDuServeur(transaction, serverId);
         return removed.sort((left, right) => left.ref.localeCompare(right.ref));
       });
 
@@ -2000,6 +2018,19 @@ export function serverMethods(context: StoreContext) {
         .where(eq(mcpServers.id, serverId));
 
       /*
+       * Escouade (#887) : une confirmation de lecture que cette liste ne laisse plus tenir (outil
+       * retiré, `readOnlyHint` retiré, `destructiveHint` déclaré, description ou schéma changés) est
+       * retirée et dite au registre. Elle était déjà sans effet : chaque décision la relit contre
+       * l'outil enregistré.
+       */
+      await balayerLecturesConfirmees(
+        database,
+        auditStore,
+        serverId,
+        auditActor,
+      );
+
+      /*
        * A grant left pointing at nothing goes in the trail, at the moment it starts pointing at
        * nothing.
        *
@@ -2285,6 +2316,14 @@ export function serverMethods(context: StoreContext) {
         ).map((held) => held.app),
       );
 
+      /*
+       * Escouade (#887) : les confirmations de lecture des outils de serveurs ajoutés par adresse,
+       * lues une fois pour toute la liste, et seulement s'il y a un tel serveur.
+       */
+      const confirmees = rows.some((row) => row.provenance === "custom")
+        ? await lecturesEnregistrees(database)
+        : new Map<string, LectureConfirmeeEnregistree>();
+
       const servers: ServerRecord[] = rows.map((row) => {
         const entry = catalogueEntry(row.id);
         const toolkit = toolkitOfFor(brokerProvider, row.url);
@@ -2362,13 +2401,29 @@ export function serverMethods(context: StoreContext) {
             .filter((tool) => tool.serverId === row.id)
             .map((tool) => {
               const ref = `${tool.serverId}/${tool.name}`;
+              // Escouade (#887) : où en est la confirmation de lecture, pour un serveur ajouté par adresse.
+              const confirmation = confirmationDeLecture(
+                entry,
+                row,
+                tool,
+                confirmees.get(ref),
+              );
               return {
                 serverId: tool.serverId,
                 name: tool.name,
                 description: tool.description,
                 inputSchema: tool.inputSchema as Record<string, unknown>,
                 ref,
-                effect: classifyTool(entry, tool.name, true, tool.effect),
+                effect: classifyTool(
+                  entry,
+                  tool.name,
+                  true,
+                  tool.effect,
+                  confirmation?.etat === "confirmee",
+                ),
+                ...(confirmation
+                  ? { confirmationDeLecture: confirmation }
+                  : {}),
                 destructive: tool.destructive,
                 labelledRead: labelledRead(entry, tool.name, tool),
                 // Escouade (#82) : ce qu'une consultation peut lire, sans `ownCredential`.
@@ -2631,16 +2686,4 @@ function sameListing(
       was.version === tool.version
     );
   });
-}
-
-function sortedJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.entries(inner).sort(([left], [right]) =>
-            left < right ? -1 : left > right ? 1 : 0,
-          ),
-        )
-      : inner,
-  );
 }
