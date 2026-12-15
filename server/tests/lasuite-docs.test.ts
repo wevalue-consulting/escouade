@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
+  accountOf,
   callTool,
   documentIdSegment,
   documentTitle,
@@ -132,6 +133,59 @@ afterAll(() => {
   fake.stop();
   // Aucun test n'a demandé un chemin que le module n'écrit pas : partage, suppression, modification.
   expect(fake.forbiddenRequests).toEqual([]);
+});
+
+/**
+ * #1431 : le compte de la personne, lu au retour d'un consentement. Docs, comme Fichiers (#1415),
+ * refuse (401) le jeton d'une personne qu'il ne connaît pas encore : il ne crée son compte qu'à sa
+ * première visite.
+ */
+describe("le compte de la personne (#74, #1431)", () => {
+  const comptes = startFakeLaSuite({
+    documents: [],
+    emails: { alice: "alice@ministere.test" },
+  });
+  const environnement = comptes.environment();
+  afterAll(() => comptes.stop());
+
+  test("une personne que Docs connaît : son adresse", async () => {
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: comptes.issueAccessToken("alice") },
+        environnement,
+      ),
+    ).toEqual(["alice@ministere.test"]);
+  });
+
+  test("un jeton que Docs refuse : la personne lui est inconnue", async () => {
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: "jeton-inconnu" },
+        environnement,
+      ),
+    ).toBe("unknown_to_vendor");
+  });
+
+  test("une adresse que Docs ne dit pas, ou une connexion vers un autre Docs, ne le disent pas", async () => {
+    // Bruno n'a pas d'adresse connue : `users/me/` répond 404.
+    expect(
+      await accountOf(
+        { url: comptes.docsApiUrl, token: comptes.issueAccessToken("bruno") },
+        environnement,
+      ),
+    ).toBeNull();
+    // Une autre adresse que celle de la configuration : refusée avant le réseau, sans statut.
+    expect(
+      await accountOf(
+        { url: fake.docsApiUrl, token: comptes.issueAccessToken("alice") },
+        environnement,
+      ),
+    ).toBeNull();
+    // Sans jeton : rien ne part.
+    expect(
+      await accountOf({ url: comptes.docsApiUrl, token: "" }, environnement),
+    ).toBeNull();
+  });
 });
 
 describe("lire, avec le jeton de la personne", () => {

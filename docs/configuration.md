@@ -606,9 +606,13 @@ ouvriraient le partage à tout client admis.
 Deux comportements de Docs à connaître :
 
 - **Une personne doit s'être connectée une fois à Docs** avant que son collègue IA puisse l'utiliser :
-  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401, et la connexion de Docs
-  est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte (`users/me/`) pour
-  le comparer à la personne (`mcp.account_refused`, `account_unknown`).
+  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401 à `users/me/`, et la
+  connexion de Docs est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte
+  pour le comparer à la personne (`mcp.account_refused`, `account_unknown`, sans révocation). La
+  personne revient sur **Connexions** (`?connected=first-visit-lasuite-docs`), où elle lit d'ouvrir
+  Docs une fois avec son compte de travail, puis de le connecter de nouveau, avec le lien **Ouvrir
+  Docs** vers l'origine de `LASUITE_DOCS_URL` (#1431). Ses écrans de connexion donnent la même aide
+  avant (#1211). Un autre refus de Docs, ou une panne, garde l'échec ordinaire.
 - **Un document créé avec son contenu est renommé aussitôt** : Docs nomme un document importé
   d'après le fichier envoyé, extension comprise, n'accepte que `.md` ou `.docx`, et ne laisse pas
   choisir un autre titre dans le même appel. Escouade renomme donc le document qu'elle vient de

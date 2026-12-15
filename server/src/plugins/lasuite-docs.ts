@@ -42,6 +42,7 @@ import {
   sansEchappementMarkdown,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
+import type { AccountOfAnswer } from "./transport";
 
 export { documentIdSegment };
 
@@ -574,15 +575,21 @@ async function docs(
  *
  * Docs connaît une personne quand elle s'y est déjà connectée : son adresse vient alors du
  * fournisseur d'identité. Docs ne crée pas de compte depuis l'API externe : sinon il refuse le jeton,
- * et la connexion est refusée faute de compte connu, ce que ferait de toute façon chaque appel. L'action `get_me` doit rester ouverte dans
- * `EXTERNAL_API` (elle l'est par défaut).
+ * et la connexion est refusée faute de compte connu, ce que ferait de toute façon chaque appel.
+ * L'action `get_me` doit rester ouverte dans `EXTERNAL_API` (elle l'est par défaut).
+ *
+ * Escouade (#1431) : ce refus (401) rend `unknown_to_vendor`, comme pour Fichiers (#1415). Le jeton
+ * vient d'être délivré à la personne par le fournisseur d'identité de Docs ; Docs le refuse quand il
+ * ne connaît pas encore cette personne, qui ne l'a jamais ouvert (`refusalFor` lit le 401 de la même
+ * façon). La personne lit alors d'ouvrir Docs une fois, puis de reconnecter. Le 401 « session du
+ * navigateur » de Fichiers (#355) vient de sa recherche indexée, pas de `users/me/` : Docs n'en a pas.
  */
 export async function accountOf(
   connection: Connection,
   environment: Environment = process.env,
-): Promise<readonly string[] | null> {
+): Promise<AccountOfAnswer> {
   const answer = await docs(connection, environment, "GET", "/users/me/");
-  if (!answer.ok) return null;
+  if (!answer.ok) return answer.status === 401 ? "unknown_to_vendor" : null;
   const email = (answer.body as { email?: unknown } | null)?.email;
   return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }

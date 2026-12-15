@@ -52,9 +52,10 @@ export type AccountRefusal = "another_account" | "account_unknown";
 
 /**
  * Escouade (#1415) : ce que rend {@link accountRefusal}. Un refus, ou `unknown_to_vendor` : le
- * fournisseur a refusé le jeton tout neuf parce qu'il ne connaît pas encore la personne (Fichiers, à
- * sa première visite). Pour le registre et la révocation, c'est un compte inconnu
- * ({@link refusalOf}) ; seule la page où revient la personne change ({@link firstVisitUrlFor}).
+ * fournisseur a refusé le jeton tout neuf parce qu'il ne connaît pas encore la personne (Docs et
+ * Fichiers, avant sa première visite ; #1431, #1415). Pour le registre et la révocation, c'est un
+ * compte inconnu ({@link refusalOf}) ; seule la page où revient la personne change
+ * ({@link firstVisitUrlFor}).
  */
 export type AccountCheck = AccountRefusal | "unknown_to_vendor";
 
@@ -135,8 +136,10 @@ export function refusalOf(check: AccountCheck): AccountRefusal {
  * Escouade (#1415) : le code de la page où revient une personne que le fournisseur ne connaît pas
  * encore, pour chaque connecteur qui le dit. L'app a la même liste fermée et en tire sa phrase, avec
  * le lien vers le service (`connections.index.tsx`). Un connecteur absent revient à l'échec ordinaire.
+ * Docs s'y ajoute avec #1431.
  */
 const FIRST_VISIT_CODES: ReadonlyMap<string, string> = new Map([
+  ["lasuite-docs", "first-visit-lasuite-docs"],
   ["lasuite-drive", "first-visit-lasuite-drive"],
 ]);
 
