@@ -2809,18 +2809,26 @@ l'application, par les scripts de `server/sql/registre/` : voir
 
 **Disponible.** **Quand le registre est en panne** (#549). Un changement ne se fait pas sans sa
 trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, supprimer une
-conversation, créer ou réactiver une routine, relier un compte ou une messagerie. La personne lit
-« Ce changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un
-instant, ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
-`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
-lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
-se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
-supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
-messagerie, révoquer un accès. Leur ligne manquée part au journal du serveur, sans la requête ni ses
+conversation, créer ou réactiver une routine, relier un compte ou une messagerie, et, sur
+**Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
+politique réseau (#909). La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a
+pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. »,
+et le journal du serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à
+un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la
+conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un
+collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un collègue IA la
+désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer une permission
+(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire. Une limite
+pour ce dernier : dès qu'une personne qui n'a pas l'authentification unique tient un Recorder, la
+route répond une erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré,
+et l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste (le guide du RSSI
+le détaille). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses
 valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
 refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-fait », et l'écran le montre privé. La connexion se fait aussi, accès de secours
-compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
+fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
+ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
+moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
+secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
 [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
@@ -4227,14 +4235,18 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 [la configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne).
 
 Pour Notion, l'exploitant pose une variable dans `.env`, puis redémarre Escouade :
-`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` s'il ouvre aussi Google Drive). Sans elle,
-Notion est fermé : il n'apparaît pas dans **Administration → Applications**, et ne peut pas être
-ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+`OPENBOT_CATALOGUE_APPS=notion` (`google-drive,notion` ou `google-drive notion` s'il ouvre aussi
+Google Drive). Une clé mal écrite n'ouvre rien, et le journal du démarrage la nomme
+(`catalogue-apps-unknown`). Sans la variable, Notion est fermé : il n'apparaît pas dans
+**Administration → Applications**, et ne peut pas être ajouté (#205). Rien d'autre à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 Une instance qui se sert déjà de Notion pose la variable avant la version qui le ferme. Sinon, sa
 ligne reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont
 refusés avant tout envoi, et vous lisez : « Notion est fermé sur ce déploiement : l'exploitant ne
-l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » La déconnexion d'une personne et
-le retrait du connecteur révoquent encore son jeton chez Notion.
+l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. » Une autre personne qui appuie sur
+« Connecter » lit seulement que Notion n'est pas activé, et qu'il faut le demander à un
+administrateur (#996). Une ligne ajoutée par adresse sur `mcp.notion.com` avant que l'ajout ne le
+refuse est fermée de la même façon. La déconnexion d'une personne et le retrait du connecteur
+révoquent encore son jeton chez Notion.
 
 **Une personne qui se déconnecte, retirer une personne ou le connecteur (#75, #341).** Escouade
 révoque d'abord chez Notion le jeton de chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis

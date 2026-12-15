@@ -58,12 +58,11 @@ prend la place du résultat attendu. À la racine de Fichiers, cette limite ne j
      de relier un compte La Suite dont l'adresse n'est pas celle de la personne
      (`server/src/plugins/account-check.ts`). Le mode à une personne (`dev@openbot.local`) ne
      convient donc pas.
-   - ProConnect d'intégration ne donne pas ces adresses. Il faut une identité d'Escouade qui les
-     donne, ou changer les adresses des deux comptes dans Keycloak pour celles des personnes
-     d'Escouade. Ce changement se fait dans la console Keycloak, avant l'étape 3 : Docs et Fichiers
-     gardent l'adresse de la première visite. Modifier `keycloak/realm-lasuite.json` après le premier
-     démarrage ne change rien, car `--import-realm` ne réimporte pas un realm qui existe déjà. Ce
-     montage n'est pas décrit ici.
+   - ProConnect d'intégration ne donne pas ces adresses. La connexion à Escouade passe par le
+     royaume `escouade-connexion` de la pile, qui les donne : les variables `OKTA_OAUTH_*`,
+     `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS` du [README](README.md#le-env-avec-le-profil-souverain)
+     (#1526). Alice et Bruno s'y connectent avec leurs comptes de test (`alice`, `bruno`, mot de
+     passe `escouade`).
 6. **Administration → Applications** : activer Docs et Fichiers, client OAuth `escouade`. Donner les
    outils Docs et Fichiers à l'Assistant général.
 

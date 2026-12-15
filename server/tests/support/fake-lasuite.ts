@@ -227,6 +227,9 @@ export function startFakeLaSuite(input: {
       input.maxPageSize ?? 200,
     );
     const number = Number(asked.get("page") ?? 1) || 1;
+    // #1539 : comme la pagination de Django REST Framework, une page au-delà de la fin répond 404.
+    if (number > 1 && (number - 1) * size >= items.length)
+      return json(404, { detail: "Invalid page." });
     const shown = items.slice((number - 1) * size, number * size);
     const following = new URL(url.toString());
     following.searchParams.set("page", String(number + 1));

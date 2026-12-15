@@ -60,3 +60,4 @@ done
 echo "Docs : http://localhost:8071 (alice ou bruno, mot de passe « escouade »)."
 echo "Fichiers : http://localhost:8072 (les mêmes)."
 echo "Keycloak : http://localhost:8083 (console : admin / admin)."
+echo "Connexion à Escouade : royaume escouade-connexion (alice ou bruno, mot de passe « escouade »)."

@@ -380,6 +380,62 @@ test("le résumé français nomme une application comme le catalogue, jamais par
   }
 });
 
+test("la lecture d'une compétence se dit par ses mots sur la ligne repliée, pas « utilisé 1 outil » (#1538)", () => {
+  const langue = locale();
+  // Le tour de la démonstration : la méthode lue, puis Données ouvertes cherché et lu.
+  const tour = [
+    call(
+      "methode",
+      "load_skill",
+      { name: "citer-une-donnee-publique" },
+      '"# Citer une donnée publique"',
+    ),
+    call(
+      "cherche",
+      "mcp__donnees-ouvertes__search_datasets",
+      { query: "budget" },
+      '"x"',
+    ),
+    call("lit", "mcp__donnees-ouvertes__get_dataset", { id: "b" }, '"x"'),
+    text("reponse"),
+  ];
+  const ligne = () => {
+    const grouped = groupToolSteps(tour, drawn);
+    expect(grouped.map((item) => item.kind)).toEqual(["tools", "text"]);
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToolActivity group={grouped[0] as ToolGroup} active={false} />
+      </QueryClientProvider>,
+    );
+  };
+  try {
+    setLocale("fr");
+    const fr = ligne();
+    expect(
+      fr.getByText("Lu une compétence et utilisé Données ouvertes"),
+    ).toBeDefined();
+    expect(fr.queryByText(/outil/)).toBeNull();
+    cleanup();
+    setLocale("en");
+    const en = ligne();
+    expect(
+      en.getByText("Read a skill and used Données ouvertes"),
+    ).toBeDefined();
+    expect(en.queryByText(/tool/)).toBeNull();
+    // Deux compétences se comptent ; un autre outil propre reste compté à part.
+    const deux = [
+      tour[0],
+      call("autre", "load_skill", { name: "relire" }, '"# Relire"'),
+      call("liste", "list_skills", {}, '"[]"'),
+    ].map((step) => stepDetails(step as ToolItem));
+    expect(summarise(deux)).toBe("Read 2 skills and used 1 tool");
+    setLocale("fr");
+    expect(summarise(deux)).toBe("Lu 2 compétences et utilisé 1 outil");
+  } finally {
+    setLocale(langue);
+  }
+});
+
 test("les lectures du dossier conservent le nom de Docs dans le résumé français", () => {
   const langue = locale();
   try {

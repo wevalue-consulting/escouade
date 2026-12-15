@@ -109,7 +109,7 @@ et poser un budget ».
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. L'interface prend son nom du paquet donné à la construction de l'image (`docker build --build-arg TENANT_PACKAGE_DIR=...`, même défaut) ; celui monté au démarrage ne change que ce que dit le serveur. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
-| `OPENBOT_CATALOGUE_APPS` | non défini (fermé) | Applications du catalogue que l'exploitant ouvre, par leur clé : `notion`, `google-drive`, séparées par des virgules. Non défini : aucune. Fermées, elles ne sont ni proposées dans Administration → Applications, ni ajoutables ; une ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont refusés avant tout envoi. Ouvertes, c'est encore un administrateur qui les ajoute. Voir [Notion](#notion) et [Google Drive](#google-drive). |
+| `OPENBOT_CATALOGUE_APPS` | non défini (fermé) | Applications du catalogue que l'exploitant ouvre, par leur clé : `notion`, `google-drive`, séparées par des virgules ou des espaces, casse libre (#996). Non défini : aucune. Une clé inconnue n'ouvre rien, et le démarrage la nomme dans un avertissement (`catalogue-apps-unknown`), sans refuser de démarrer. Fermées, elles ne sont ni proposées dans Administration → Applications, ni ajoutables ; une ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un compte sont refusés avant tout envoi. Une ligne ajoutée par adresse sur leur hôte, avant que l'ajout par adresse ne le refuse, est fermée de la même façon. Ouvertes, c'est encore un administrateur qui les ajoute. Voir [Notion](#notion) et [Google Drive](#google-drive). |
 | `OPENBOT_PUBLIC_SOURCES` | non défini (fermé) | Sources publiques de l'État que l'exploitant ouvre, par leur nom, séparées par des virgules. `donnees-ouvertes` ouvre les données ouvertes de l'État : l'application « Données ouvertes » (`donnees-ouvertes`), qu'un administrateur ajoute ensuite ; l'application appelle aussi, par `call_open_api` et `get_api_doc`, les API ouvertes sans clé des producteurs « service public » ou « collectivité territoriale » du catalogue (#876), et, quand l'exploitant a posé leur clé, celles de Sirene de l'INSEE et de Météo-France (#878, variables `DONNEES_OUVERTES_CLE_*` plus bas). L'entrée du serveur MCP officiel de data.gouv.fr (`datagouv-mcp`) est retirée (#879) : la variable ne l'ouvre plus. Non défini : aucune. Ouverte dans `.env.souverain.example`. Ce qui part et vers qui : guide du RSSI, ligne « Données ouvertes de l'État ». |
 | `DONNEES_OUVERTES_ENVIRONNEMENT` | non défini (production) | `demo` : l'application « Données ouvertes » appelle les hôtes d'essai de l'équipe de data.gouv.fr (`demo.data.gouv.fr`, `tabular-api.preprod.data.gouv.fr`, `demo-static.data.gouv.fr`) au lieu de `www.data.gouv.fr`, `tabular-api.data.gouv.fr` et `static.data.gouv.fr` ; les API appelées sont alors celles que donnent les fiches du catalogue d'essai. Toute autre valeur : la production. Relue à chaque appel. |
 | `DONNEES_OUVERTES_CLE_SIRENE` | non défini (fermée) | La clé gratuite de l'API Sirene de l'INSEE, que l'exploitant obtient sur le portail des API de l'INSEE (#878). Posée, l'application « Données ouvertes » appelle par `call_open_api` les API Sirene ouvertes du catalogue (3.11 et 4), avec cette clé dans l'en-tête `X-INSEE-Api-Key-Integration`, vers `https://api.insee.fr` sous `/api-sirene/` seulement, quelle que soit l'adresse que donne la fiche. Absente ou vide : fermée. Un secret : dans le coffre de l'instance, jamais dans un fichier du dépôt. Relue à chaque appel. |
@@ -459,12 +459,16 @@ confirmation lui dit de retirer son consentement dans « Mes applications » de 
 ### Notion
 
 Fermé par défaut (#205) : l'exploitant pose `OPENBOT_CATALOGUE_APPS=notion` dans `.env` (avec
-`google-drive` s'il ouvre aussi Google Drive, séparés par une virgule), puis un administrateur
-l'ajoute dans **Administration → Applications**. Sans la variable, Notion n'y est pas proposé ; une
-ligne déjà en base reste affichée, mais ses appels, la relecture de ses outils et la connexion d'un
-compte sont refusés avant tout appel à `mcp.notion.com`. Seule la révocation du jeton d'une personne
-(déconnexion, retrait) y part encore. Une instance qui se sert de Notion pose la variable avant la
-version qui le ferme.
+`google-drive` s'il ouvre aussi Google Drive, séparés par une virgule ou une espace), puis un
+administrateur l'ajoute dans **Administration → Applications**. Une clé mal écrite (`notoin`) n'ouvre
+rien : le démarrage la nomme dans un avertissement du journal (`catalogue-apps-unknown`). Sans la
+variable, Notion n'y est pas proposé ; une ligne déjà en base reste affichée, mais ses appels, la
+relecture de ses outils et la connexion d'un compte sont refusés avant tout appel à `mcp.notion.com`.
+Une ligne ajoutée par adresse sur `mcp.notion.com`, avant que l'ajout par adresse ne le refuse, est
+refusée de même (#996). « Connecter » répond à un administrateur par la phrase qui nomme la variable,
+et à une autre personne que Notion n'est pas activé, sans la nommer (codes `app.closed_by_operator` et
+`app.closed`). Seule la révocation du jeton d'une personne (déconnexion, retrait) y part encore. Une
+instance qui se sert de Notion pose la variable avant la version qui le ferme.
 
 Rien d'autre à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
 (`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
@@ -501,7 +505,8 @@ l'autre, 10 secondes au plus chacune.
 Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
 Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
 (`drive.readonly`). Fermé par défaut (#205) : l'exploitant le nomme dans `OPENBOT_CATALOGUE_APPS`
-(`google-drive`), comme Notion. Puis l'administrateur pose le client OAuth dans **Administration →
+(`google-drive`), comme Notion. Une ligne ajoutée par adresse sur un hôte de `googleapis.com` est
+fermée avec lui (#996). Puis l'administrateur pose le client OAuth dans **Administration →
 Applications → Google Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
 
 Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses

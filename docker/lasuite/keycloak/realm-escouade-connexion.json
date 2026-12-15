@@ -1,0 +1,65 @@
+{
+  "realm": "escouade-connexion",
+  "displayName": "Connexion à Escouade (test)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "defaultLocale": "fr",
+  "clients": [
+    {
+      "clientId": "escouade-connexion",
+      "name": "Escouade (connexion)",
+      "description": "Escouade : connexion des personnes (fournisseur okta de Better Auth, variables OKTA_OAUTH_*). Donne l'adresse du compte, celle des comptes du royaume lasuite.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "escouade-connexion-test-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "http://localhost:3001/api/auth/callback/okta",
+        "http://localhost:3010/api/auth/callback/okta"
+      ],
+      "webOrigins": []
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@escouade.test",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Martin",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "escouade",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bruno",
+      "email": "bruno@escouade.test",
+      "emailVerified": true,
+      "firstName": "Bruno",
+      "lastName": "Petit",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "escouade",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

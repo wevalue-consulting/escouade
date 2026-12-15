@@ -823,10 +823,12 @@ puis les vingt originaux relus, tous intacts.
 chaque original, sur le contenu qu'il vient de lire : c'est l'état des originaux au moment où vous
 relisez le périmètre. Plus tard, les mêmes fichiers relus dans leur service sont comparés à ce
 relevé, et chaque original est dit **intact** (même contenu), **modifié** (un autre contenu), ou
-**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, ou il ne se lisait pas déjà au relevé.
-Un original non vérifié ne compte jamais comme intact. Un original se retrouve par son service et
-son identifiant, pas par son nom : deux documents de même nom restent distincts, et un document
-renommé entre-temps reste le même. Ce relevé ne garde rien du contenu, et rien n'est écrit.
+**non vérifié** : il n'a pas été relu, il n'a pas pu l'être, il ne se lisait pas déjà au relevé, ou
+il n'a pas été lu par le connecteur de son service. Un original non vérifié ne compte jamais comme
+intact. Un original se retrouve par son service et son identifiant, pas par son nom : deux documents
+de même nom restent distincts, un document renommé entre-temps reste le même, et un même fichier reçu
+deux fois dans le lot compte un seul original. Ce relevé ne garde rien du contenu, et rien n'est
+écrit.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue
@@ -1693,7 +1695,10 @@ qu'il faille un collègue IA par tâche (#1347, décision D12). Il tient cinq m�
 compétences : **Compte rendu de réunion**, **Préparer une réunion**, **Trier la messagerie**,
 **Proposer un créneau** et **Relancer**. Vous n'avez pas à taper `/` : quand votre demande se
 rapporte à l'une d'elles, il la lit d'abord, puis la suit lui-même, sans consulter d'autre collègue.
-Le fil de son travail le montre, avec la ligne **A lu une compétence**. Taper `/compte-rendu-reunion`, par exemple, reste possible.
+Le fil de son travail le montre, avec la ligne **A lu une compétence**. Quand cette lecture se replie
+avec les appels qui la suivent, la ligne résumée la nomme d'abord, par exemple **Lu une compétence et
+utilisé Données ouvertes**, et ne la compte pas comme un outil (#1538). Taper `/compte-rendu-reunion`,
+par exemple, reste possible.
 
 - **Compte rendu de réunion.** À partir de vos notes, d'une transcription ou d'une dictée, jointes
   ou collées, et d'elles seules. Il distingue les décisions, les propositions écartées, les actions
@@ -3094,6 +3099,12 @@ les plus peuplées de Bretagne, avec la source. »
   en servir. La mention ne compare que l'adresse du lien : si la phrase cite le jeu A avec le lien du
   jeu B, le lien porte la mention, et le détail nomme B. Elle n'apparaît que sur la page de la
   conversation, pas dans une conversation de groupe ni dans Slack ou Teams.
+- **Après une consultation** (#1521). Quand l'Assistant général consulte Veille ou Documentation,
+  c'est le collègue consulté qui lit les données ouvertes, dans son propre fil. Escouade joint à sa
+  réponse ce qu'il a lu avec l'application : un lien de la réponse de l'Assistant général vers l'un
+  de ces jeux porte aussi la mention **Lu à la source**. La carte de la consultation montre la
+  réponse du collègue consulté, et s'ouvre sur ses étapes, dont ses lectures dans les données
+  ouvertes.
 - **Veille et Documentation** (#875). Dans le paquet par défaut, ils ne donnent pas de mémoire un
   chiffre public : ils le cherchent dans les données ouvertes, quand l'administrateur leur a accordé
   l'application, et le résultat porte sa référence. Pour des règles plus strictes, tapez
@@ -3119,10 +3130,16 @@ Ce qu'il faut savoir :
   a posé leur clé (#878) ; sinon le collègue IA vous dit laquelle manque. Pour un fichier qu'il ne peut pas lire
   (plus de 2 Mo, un lien vers un autre site, un PDF scanné), il vous donne le lien de la page du
   jeu, où le fichier se consulte.
-- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
+- **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**, ou
+  **Lu une compétence et utilisé Données ouvertes** quand le collègue IA a d'abord lu une méthode,
+  comme **Citer une donnée publique** (#1538). Une
   conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
   **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
-  ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
+  ligne nomme l'application de la même façon, et dit l'appel en français (#1537) : **Rechercher des
+  jeux de données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, **Lire un
+  tableau**, **Compter dans un tableau**, **Lire un fichier du jeu**, **Rechercher des producteurs**,
+  **Rechercher des API publiques**, **Lire la documentation d'une API** et **Appeler une API
+  publique**. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de
   validation nomment l'application du produit comme la navigation, **Tâches programmées** ; le
@@ -3147,6 +3164,12 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
   et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
   Dans les deux cas, évitez de recréer le document.
+- **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
+  compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
+  conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :
+  sous un parent qui en a plus de 25, le dernier compte rendu se trouve à la dernière page. Vous
+  pouvez demander « Lisez la dernière page des sous-pages de Comités Atlas. » Au-delà de 40 pages
+  (1 000 documents), cherchez directement dans Docs.
 - **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
   un document existant. Il s'arrête **à chaque fois** sur la carte **Créer un document dans Docs**.
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.

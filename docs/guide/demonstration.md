@@ -103,11 +103,11 @@ qui part, ce sont les mots de la recherche, jamais votre nom. »
 
 **Ce qui doit s'afficher.**
 
-- **Le fil de son travail**, sous le message : la ligne **A lu une compétence** (il a lu de
-  lui-même la méthode **Citer une donnée publique**, sans que personne tape `/`), puis ses appels,
-  résumés par une ligne qui nomme **Données ouvertes** (« Utilisé Données ouvertes »). Dépliée, elle
-  montre chaque appel : en général `search_datasets`, `get_dataset`, `describe_table`, puis
-  `query_table` ou `count_table`.
+- **Le fil de son travail**, sous le message : une ligne résumée, « Lu une compétence et utilisé
+  Données ouvertes » (#1538). Il a lu de lui-même la méthode **Citer une donnée publique**, sans que
+  personne tape `/`, puis appelé **Données ouvertes**. Dépliée, la ligne montre **A lu une
+  compétence**, puis chaque appel : en général `search_datasets`, `get_dataset`, `describe_table`,
+  puis `query_table` ou `count_table`.
 - **Aucune carte de validation.**
 - **La réponse** donne le chiffre, puis la référence que l'application a écrite, recopiée : une
   ligne « Source : « Titre du jeu », Producteur, Licence, mis à jour le … — lien ». Si la donnée a

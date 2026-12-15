@@ -10,6 +10,10 @@
  * par les mêmes portes ; la phrase de chacun est tenue par
  * `applications-ouvertes-par-l-exploitant.test.ts`.
  *
+ * #996 : une ligne ajoutée par adresse sur l'hôte de Notion, avant que l'ajout par adresse ne le
+ * refuse, n'a pas d'entrée au catalogue. Elle est fermée de la même façon, à l'appel comme à la
+ * relecture.
+ *
  * Chemins réels : le vrai magasin de connecteurs et la vraie table d'audit. Seul le fournisseur est
  * remplacé, par une fonction qui note chaque appel.
  */
@@ -45,6 +49,8 @@ const BOT = `${prefix}-bot`;
 const ACTOR = `${prefix}-person`;
 const APP = "notion";
 const TOOL = "notion-search";
+// #996 : la même adresse, ajoutée à la main avant la règle, sous un autre nom.
+const CUSTOM = `${prefix}-notion-par-adresse`;
 const CLOSED =
   "Notion est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé.";
 
@@ -90,6 +96,23 @@ beforeAll(async () => {
   await database
     .insert(pluginGrants)
     .values({ kind: "mcp", ref: `${APP}/${TOOL}`, agentId: BOT });
+  await database.insert(mcpServers).values({
+    id: CUSTOM,
+    title: "Notion (ancien)",
+    vendor: "Notion",
+    url: "https://mcp.notion.com/mcp",
+    provenance: "custom",
+  });
+  await database.insert(mcpTools).values({
+    serverId: CUSTOM,
+    name: TOOL,
+    vendorName: TOOL,
+    inputSchema: {},
+    effect: "read",
+  });
+  await database
+    .insert(pluginGrants)
+    .values({ kind: "mcp", ref: `${CUSTOM}/${TOOL}`, agentId: BOT });
 });
 
 afterEach(() => {
@@ -99,19 +122,20 @@ afterEach(() => {
 
 afterAll(async () => {
   await database.delete(mcpServers).where(eq(mcpServers.id, APP));
+  await database.delete(mcpServers).where(eq(mcpServers.id, CUSTOM));
   await database.delete(agents).where(eq(agents.id, BOT));
   await database.$client.close();
 });
 
-const call = () =>
+const call = (server: string = APP) =>
   plugins.callTool({
-    ref: `${APP}/${TOOL}`,
+    ref: `${server}/${TOOL}`,
     args: { query: "procédures" },
     botId: BOT,
     actorId: ACTOR,
   });
 
-async function refusals(): Promise<(string | undefined)[]> {
+async function refusals(server: string = APP): Promise<(string | undefined)[]> {
   const rows = await database
     .select()
     .from(auditEvents)
@@ -119,6 +143,7 @@ async function refusals(): Promise<(string | undefined)[]> {
       and(
         eq(auditEvents.eventType, "mcp.call_rejected"),
         sql`${auditEvents.payload} ->> 'bot' = ${BOT}`,
+        sql`${auditEvents.payload} ->> 'server' = ${server}`,
       ),
     );
   return rows.map((row) => (row.payload as { refusal?: string }).refusal);
@@ -148,6 +173,41 @@ describe("l'appel d'un outil", () => {
       CATALOGUE_APPS_VARIABLE,
     );
     expect(await refusals()).toEqual(["vendor_closed"]);
+  });
+});
+
+describe("une ligne ajoutée par adresse sur l'hôte de Notion (#996)", () => {
+  test("fermé : l'appel est refusé avec la phrase de Notion, noté au registre, et rien ne part", async () => {
+    delete process.env[CATALOGUE_APPS_VARIABLE];
+    const error = await call(CUSTOM).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect((error as Error).message).toBe(CLOSED);
+    expect(vendorCalls).toEqual([]);
+    expect(await refusals(CUSTOM)).toEqual(["vendor_closed"]);
+  });
+
+  test("fermé : la relecture ne part pas non plus, et l'administrateur lit la phrase", async () => {
+    delete process.env[CATALOGUE_APPS_VARIABLE];
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      asked.push(String(url instanceof Request ? url.url : url));
+      throw new Error("aucun appel réseau n'était attendu");
+    }) as unknown as typeof fetch;
+    try {
+      await plugins.refreshTools(CUSTOM, ACTOR);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(asked).toEqual([]);
+    const [server] = await database
+      .select({ lastError: mcpServers.lastError })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, CUSTOM));
+    expect(server?.lastError).toBe(CLOSED);
   });
 });
 

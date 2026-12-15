@@ -54,7 +54,7 @@ ligne.
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (**Administration → Applications**) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Lectures en tâche de fond pour la mémoire (sources automatiques) | **Fermées par défaut.** Ouvertes par `OPENBOT_MEMORY_SOURCE_DEFAULTS=true` : chaque application qu'une personne connecte avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond, à son nom. `server/src/sovereign-defaults.ts` écrit `OPENBOT_MEMORY_SOURCE_DEFAULTS=false` quand la variable est absente ou vide ; `true`, `1`, `false` et `0` sont les seules valeurs admises, toute autre refuse le démarrage. Fermées, elles n'arrêtent que les nouvelles sources : celles déjà adoptées restent, et une personne en ajoute une à la main. |
-| Connecteurs du catalogue (Notion, Google Drive) | **Fermés par défaut.** Ouverts quand l'exploitant les nomme dans `OPENBOT_CATALOGUE_APPS`, puis sur décision d'un administrateur. Sans elle, ni l'écran des applications, ni l'ajout, ni l'édition personnelle ne les proposent ; un connecteur déjà présent dans la base reste affiché, mais ses appels, la relecture de ses outils, la connexion d'un compte et son retour sont refusés avant tout envoi (« Notion est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. »). Seule la révocation du jeton d'une personne part encore (quand elle se déconnecte, quand un administrateur révoque son jeton, la retire ou retire le connecteur), pour ne pas laisser valable chez le fournisseur un jeton qu'Escouade efface (#205). Ouverts, avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, quand un administrateur révoque son jeton dans **Identifiants** (#464), ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
+| Connecteurs du catalogue (Notion, Google Drive) | **Fermés par défaut.** Ouverts quand l'exploitant les nomme dans `OPENBOT_CATALOGUE_APPS`, puis sur décision d'un administrateur. Sans elle, ni l'écran des applications, ni l'ajout, ni l'édition personnelle ne les proposent ; un connecteur déjà présent dans la base reste affiché, mais ses appels, la relecture de ses outils, la connexion d'un compte et son retour sont refusés avant tout envoi (« Notion est fermé sur ce déploiement : l'exploitant ne l'a pas nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. »). Une ligne ajoutée par adresse sur leur hôte (`mcp.notion.com`, `googleapis.com`), avant que l'ajout par adresse ne le refuse, est refusée de même à l'appel et à la relecture (#996). Seule la révocation du jeton d'une personne part encore (quand elle se déconnecte, quand un administrateur révoque son jeton, la retire ou retire le connecteur), pour ne pas laisser valable chez le fournisseur un jeton qu'Escouade efface (#205). Ouverts, avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, quand un administrateur révoque son jeton dans **Identifiants** (#464), ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
@@ -3308,12 +3308,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'apparaît pas ailleurs dans la conversation.
   Depuis #524, la ligne `agent.escalation_failed` d'une question tombée après avoir pris l'accord
   ne garde, elle aussi, que le motif `private_share_send_failed` et l'identifiant de l'accord : ni
-  la question, ni son pourquoi, ni l'erreur levée. Une question que seul le propriétaire lit, dont
-  la route tombe, les garde, comme avant ; depuis #560, une question que d'autres liraient ne les
-  garde plus, accord pris ou non (voir plus haut). Un relais que le bureau refuse (`ok: false`, par
-  exemple parce que le tour a déjà sollicité autant de collègues IA que permis) après avoir pris
-  l'accord est traité comme une
-  panne du bureau : la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
+  la question, ni son pourquoi, ni l'erreur levée. Sur une instance sans services, une question
+  que seul le propriétaire lit, dont la route tombe, les garde, comme avant ; depuis #560, une
+  question que d'autres liraient ne les garde plus, accord pris ou non (voir plus haut). Un
+  relais que le bureau refuse (`ok: false`, par exemple parce que le tour a déjà sollicité autant
+  de collègues IA que permis) après avoir pris l'accord est traité comme une panne du bureau :
+  la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
   bureau écrit avec son motif, et le même avis au propriétaire. L'accord n'est pas rendu, car un
   refus `duplicate` dit qu'un relais identique existe déjà. Le collègue IA ne lit plus que le
   propriétaire est averti quand l'avis n'a pas pu partir (la conversation du run n'est plus là, ou
@@ -3513,6 +3513,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     carte de validation, et la confirmation n'existe pas sans sa ligne. La ligne porte l'empreinte
     de l'outil relu. La confirmation fige ce que le serveur annonce, pas ce qu'il fait : confirmer,
     c'est faire confiance à qui exploite le serveur ;
+  - les réglages d'administration (#909) : ouvrir une permission, ou retirer l'interrupteur d'un
+    rôle ou de l'organisation (le niveau du dessous décide alors, et peut l'ouvrir)
+    (`capability.changed`, avec les accords de connexion qu'un changement suspend,
+    `password.grant_suspended`) ; un lot de permissions décrit en une phrase, dès que l'un de ses
+    interrupteurs peut ouvrir : il est alors enregistré entier ou pas du tout, fermetures comprises
+    (la règle « l'arrêt d'abord, le reste en strict » ne s'y applique pas, car à moitié enregistré,
+    « non pour tous, oui pour ces groupes » retirerait la permission à tout le monde) ; un réglage
+    (`enterprise.setting_changed`), quel que soit son sens, car couper l'enregistrement des actions
+    ou une liste autorisée relâche la sécurité, sauf rendre l'authentification unique obligatoire
+    (plus bas) ; une politique réseau posée ou retirée (`network_policy.changed`,
+    `network_policy.removed`), qu'elle resserre ou desserre la sortie : les distinguer demanderait
+    de comparer les règles, et une comparaison qui se tromperait laisserait passer un élargissement
+    sans trace.
 
   Une route refusée répond `503` avec le code `audit.write_failed` ; la personne lit « Ce
   changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. » Un outil répond au
@@ -3525,26 +3538,37 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - **Un geste d'arrêt se fait même quand le registre est en panne** (#549). Mettre en pause un
   collègue IA, arrêter une remise, annuler un suivi, supprimer un collègue IA ou retirer son jeton
   de rappel, supprimer ou désactiver une routine, rendre privé un collègue IA public (les autres
-  personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou
-  révoquer un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter
-  un ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que
-  le serveur a changé l'outil (#887) : le geste est fait et dit fait. Il l'est aussi quand il
-  arrive au milieu d'une modification : un collègue IA qui désactive une routine en la modifiant
-  (`update_routine`), ou une personne qui rend privé un collègue IA en changeant son titre. Le geste
-  d'arrêt se fait d'abord, au mieux ; le reste de la modification suit en strict, et un refus du
-  registre ne défait que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est
-  maintenant privé. Le reste du changement n'a pas été fait » (code `audit.private_rest_refused`),
-  et l'écran le montre privé ; le collègue IA lit que la routine est désactivée et que le reste ne
-  l'est pas. Sa ligne s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
+  personnes perdent le droit de l'utiliser), retirer un lien de messagerie, déconnecter ou révoquer
+  un accès, retirer une application ou une personne (y compris par l'annuaire), arrêter un
+  ordinateur, retirer la confirmation qu'un outil ne fait que lire, ou la voir défaite parce que le
+  serveur a changé l'outil (#887), fermer une permission (« non », ou retirer l'accord d'un groupe,
+  qui ne fait qu'élargir, #909 ; seule ou dans un lot qui ne fait que fermer), rendre
+  l'authentification unique obligatoire (`enterprise.setting_changed`), avec la fin des sessions
+  ouvertes autrement (`auth.sessions_revoked`) : le geste est fait et dit fait. Une limite pour ce
+  dernier : dès qu'une personne qui n'a pas l'authentification unique (hors des adresses de l'accès
+  de secours et de l'administrateur qui enregistre) tient un Recorder, les Recorders finissent
+  d'abord, et leur ligne (`recorder.revoked`) s'écrit encore dans leur transaction. Registre en
+  panne, ils ne finissent pas : la route répond 503 et aucune session ne finit, pour personne. Le
+  réglage, lui, est enregistré, et toute nouvelle connexion passe déjà par l'authentification
+  unique ; l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste. Un lot
+  suivant de #909 traite les Recorders. Un geste d'arrêt est fait aussi quand il arrive au milieu
+  d'une modification : un collègue IA qui désactive une routine en la modifiant (`update_routine`),
+  ou une personne qui rend privé un collègue IA en changeant son titre. Le geste d'arrêt se fait
+  d'abord, au mieux ; le reste de la modification suit en strict, et un refus du registre ne défait
+  que ce reste. La réponse dit les deux : la personne lit « Le collègue IA est maintenant privé. Le
+  reste du changement n'a pas été fait » (code `audit.private_rest_refused`), et l'écran le montre
+  privé ; le collègue IA lit que la routine est désactivée et que le reste ne l'est pas. Sa ligne
+  s'écrit après lui, au mieux ; une ligne manquée part au journal du serveur
   (`bot-audit-write-failed`, `follow-up-audit-write-failed`, `routine-audit-write-failed`,
   `delivery-audit-write-failed`, `credential-revoke-not-recorded`, `enterprise-audit-failed`,
-  `read-confirmation-withdrawal-not-recorded`, `read-confirmation-undone-not-recorded`, entre
-  autres), sans la requête ni aucune de ses valeurs : toutes les lignes d'échec d'écriture au
-  registre, et au journal des actions, ne gardent que la plainte de la base, et aucune ne reçoit
-  l'erreur brute. Un test le vérifie. Un registre en panne n'empêche
-  jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur ligne au
-  mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique chargée,
-  le travail d'une remise en cours) : un refus reste un refus quand le registre est en panne.
+  `admin-audit-write-failed`, `read-confirmation-withdrawal-not-recorded`,
+  `read-confirmation-undone-not-recorded`, entre autres), sans la requête ni aucune de ses valeurs :
+  toutes les lignes d'échec d'écriture au registre, et au journal des actions, ne gardent que la
+  plainte de la base, et aucune ne reçoit l'erreur brute. Un test le vérifie. Un registre en panne
+  n'empêche jamais d'arrêter un collègue IA. Les refus, qui ne changent rien, gardent aussi leur
+  ligne au mieux, comme les évènements que le serveur constate seul (un flux bloqué, une politique
+  chargée, le travail d'une remise en cours) : un refus reste un refus quand le registre est en
+  panne.
 - **Les exceptions : la connexion reste au mieux** (#549, décision de Yacine du 10 décembre
   2026). La connexion (`session.signed_in`) et l'accès de secours (`session.break_glass`) se font
   même quand le registre est en panne : un registre en panne ne doit enfermer personne dehors, ni
@@ -3554,9 +3578,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - **Ce qui n'est pas encore dans la transaction** (#549, questions ouvertes de la PR). L'arrivée
   d'une personne par l'annuaire (`person.provisioned`, écrite par Better Auth hors de toute
   transaction d'Escouade) reste au mieux, avec une ligne au journal
-  (`scim-provision-audit-write-failed`). D'autres changements écrivent leur ligne juste après avoir été validés (rôle d'une
-  personne, réglages d'administration, accès d'un collègue IA à une application, identifiants) :
-  un registre en panne y répond par une erreur, mais le changement est fait.
+  (`scim-provision-audit-write-failed`). D'autres changements écrivent encore leur ligne juste après
+  avoir été validés (#909, en cours), dont le rôle et l'accès d'une personne, les fournisseurs
+  d'identité et l'accès d'un collègue IA à une application : un registre en panne y répond par une
+  erreur, mais le changement est fait. Ce qui reste à classer est tenu à jour sur #909.
 - **Export CSV d'une période entière**, depuis **Administration → Registre**, avec les filtres de la
   liste (#549). Le fichier n'a plus de plafond : il part en flux, page après page, et le serveur n'en
   tient jamais plus d'une page ou deux en mémoire ; le navigateur l'écrit sur le disque au fil de
@@ -3797,7 +3822,8 @@ personne, elle, ne lit par les composants que l'activité des collègues IA qu'e
   la règle des relais. Ses lignes, `agent.escalated` et `agent.escalation_failed`, ne gardent que
   la longueur de la question, de son pourquoi et de ses décisions (`characters`), même quand seule
   la personne de la conversation la lit : la question d'un collègue IA à sa propriétaire, dans sa
-  conversation à elle, reprend ce qu'elle lui a confié. Elles ne gardent ni la question, ni son pourquoi, ni ses décisions, ni l'erreur levée par la
+  conversation à elle, reprend ce qu'elle lui a confié. Elles ne gardent ni la question, ni son
+  pourquoi, ni ses décisions, ni l'erreur levée par la
   route, et ne portent pas la marque `ownerOnly`. Elles gardent le collègue IA, le run, qui a été
   joint (`reached`) ou pourquoi personne ne l'a été (`reason`). La question part entière vers la
   personne : seul le registre ne la garde pas.

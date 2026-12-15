@@ -65,6 +65,7 @@ import { accountArgumentFor } from "../account-argument";
 import { appelArrete, messagerieAnnulee } from "../arret-des-appels";
 import {
   classifyTool,
+  closedAddressRefusal,
   closedEntryRefusal,
   gristDeploymentFor,
   labelledRead,
@@ -392,9 +393,11 @@ export function callMethods(context: StoreContext) {
       /*
        * Escouade : un connecteur dont l'entrée n'est plus offerte n'appelle pas son fournisseur.
        * Refusé ici, avant le coffre, la règle et toute validation : personne n'a à approuver un appel
-       * qui ne partira pas.
+       * qui ne partira pas. Une ligne ajoutée par adresse sur l'hôte de Notion ou de Google Drive,
+       * sans entrée au catalogue, est fermée comme elles (#996).
        */
-      const closed = closedEntryRefusal(entry);
+      const closed =
+        closedEntryRefusal(entry) ?? closedAddressRefusal(row, entry);
       if (closed) {
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",

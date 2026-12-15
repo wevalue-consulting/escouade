@@ -53,6 +53,7 @@ import type { ProactiveAdmin } from "../proactive/contracts";
 import { createOtelEventExporter, type EventExporter } from "../telemetry/otel";
 import { scrubCommand } from "../telemetry/scrub";
 import {
+  auMieux,
   type Inscription,
   inscription,
   ResteRefuseError,
@@ -860,29 +861,6 @@ type DeliveryLike = {
   ): Promise<{ id: string }>;
   removeBinding(owner: string, id: string): Promise<void>;
 };
-
-/**
- * Escouade (#549) : la ligne d'un geste d'arrêt (retirer un lien de messagerie, supprimer ou
- * désactiver une routine), écrite après lui, au mieux : le geste se fait même quand le registre est
- * en panne, et la ligne manquée part au journal du serveur sous `type`. Avant, ces lignes manquées
- * ne laissaient aucune trace.
- */
-function auMieux(
-  auditStore: AuditStore,
-  type: string,
-  input: Parameters<typeof recordAuditEvent>[1],
-): Promise<void> {
-  return recordAuditEvent(auditStore, input).catch((error) =>
-    console.error(
-      JSON.stringify({
-        type,
-        eventType: input.eventType,
-        ...(input.targetId ? { targetId: input.targetId } : {}),
-        error: reasonWithoutStatement(error),
-      }),
-    ),
-  );
-}
 
 /**
  * Refuse a Slack or Teams connection for somebody without "Add Bots to Slack and Teams", and put

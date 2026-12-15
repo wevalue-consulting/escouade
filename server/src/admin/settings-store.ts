@@ -23,6 +23,7 @@ import {
   GRANT_CAPABILITIES,
   suspendGrantsOfClosedCapabilities,
 } from "../passwords/grants";
+import type { Inscription } from "../trace-obligatoire";
 import type { Capability, CapabilityRow, Member } from "./capabilities";
 
 export const ENTERPRISE_TOPIC = "enterprise_settings_changed";
@@ -242,10 +243,15 @@ export function createEnterpriseStore(database: Database) {
       };
     },
 
+    /**
+     * Escouade (#909) : `inscrire`, la trace du changement, écrite en dernier dans sa transaction ;
+     * un refus du registre la défait (`trace-obligatoire.ts`). De même pour les autres réglages.
+     */
     async setSetting<K extends keyof EnterpriseSettings>(
       key: K,
       value: EnterpriseSettings[K],
       by: string,
+      inscrire?: Inscription,
     ): Promise<void> {
       await database.transaction(async (tx) => {
         await tx
@@ -261,6 +267,7 @@ export function createEnterpriseStore(database: Database) {
             set: { value: { value }, updatedBy: by, updatedAt: new Date() },
           });
         await announce(tx);
+        await inscrire?.(tx, undefined);
       });
     },
 
@@ -280,11 +287,13 @@ export function createEnterpriseStore(database: Database) {
     async setCapability(
       row: CapabilitySwitch,
       by: string,
+      inscrire?: Inscription<SuspendedGrants>,
     ): Promise<SuspendedGrants> {
       return database.transaction(async (tx) => {
         await writeCapability(tx, row, by);
         const suspended = await suspendGrantsIfClosed(tx, [row]);
         await announce(tx);
+        await inscrire?.(tx, suspended);
         return suspended;
       });
     },
@@ -297,11 +306,13 @@ export function createEnterpriseStore(database: Database) {
     async setCapabilities(
       rows: readonly CapabilitySwitch[],
       by: string,
+      inscrire?: Inscription<SuspendedGrants>,
     ): Promise<SuspendedGrants> {
       return database.transaction(async (tx) => {
         for (const row of rows) await writeCapability(tx, row, by);
         const suspended = await suspendGrantsIfClosed(tx, rows);
         await announce(tx);
+        await inscrire?.(tx, suspended);
         return suspended;
       });
     },
@@ -384,6 +395,7 @@ export function createEnterpriseStore(database: Database) {
     async setNetworkPolicy(
       row: Omit<NetworkPolicyRow, "updatedBy" | "updatedAt">,
       by: string,
+      inscrire?: Inscription,
     ): Promise<void> {
       await database.transaction(async (tx) => {
         const values = {
@@ -403,12 +415,14 @@ export function createEnterpriseStore(database: Database) {
             set: values,
           });
         await announce(tx);
+        await inscrire?.(tx, undefined);
       });
     },
 
     async removeNetworkPolicy(
       scopeKind: NetworkPolicyRow["scopeKind"],
       scopeId: string,
+      inscrire?: Inscription<boolean>,
     ): Promise<boolean> {
       return database.transaction(async (tx) => {
         const removed = await tx
@@ -421,6 +435,7 @@ export function createEnterpriseStore(database: Database) {
           )
           .returning({ scopeId: networkPolicies.scopeId });
         await announce(tx);
+        await inscrire?.(tx, removed.length > 0);
         return removed.length > 0;
       });
     },

@@ -61,7 +61,9 @@
  *  - l'état des originaux d'un lot (#1520) : un original sans empreinte au relevé, absent de la
  *    relecture ou illisible à la relecture ne passe jamais pour intact, un octet changé le dit
  *    modifié, un original se retrouve par son service et son identifiant, un relevé vide ne dit pas
- *    les originaux intacts, et l'inventaire rend bien son relevé.
+ *    les originaux intacts, et l'inventaire rend bien son relevé ; le relevé et la relecture lisent
+ *    les octets gardés par le connecteur, une source hors connecteur n'est jamais vérifiée, et un
+ *    même fichier reçu deux fois compte un original (#1528).
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -1678,7 +1680,7 @@ const MUTANTS: Mutant[] = [
     name: "un original relu avec un autre contenu n'est pas dit modifié",
     group: "originaux",
     file: ORIGINAUX,
-    from: "    if (lues.some((lue) => lue !== null && !pareille(lue)))",
+    from: "    if (lues.some((lue) => lisible(lue) && !pareille(lue)))",
     to: "    if (false)",
     suites: [ORIGINAUX_SUITE],
   },
@@ -1694,8 +1696,8 @@ const MUTANTS: Mutant[] = [
     name: "une relecture lisible n'est pas comparée à l'empreinte du relevé",
     group: "originaux",
     file: ORIGINAUX,
-    from: "      lue !== null && lue.sha256 === empreinte.sha256;",
-    to: "      lue !== null;",
+    from: "      lisible(lue) && lue.sha256 === empreinte.sha256;",
+    to: "      lisible(lue);",
     suites: [ORIGINAUX_SUITE],
   },
   {
@@ -1721,6 +1723,78 @@ const MUTANTS: Mutant[] = [
     from: "    originaux: releverOriginaux(demande.documents),",
     to: "    originaux: [],",
     suites: [INVENTAIRE_SUITE],
+  },
+  {
+    name: "le relevé et la relecture lisent le tableau rendu par la source, que l'appelant a pu réécrire",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "  return contenu.ok ? empreinteDe(contenu.octets) : null;",
+    to: "  return source.contenu.ok ? empreinteDe(source.contenu.octets) : null;",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "une source de même forme, hors connecteur, est lue comme une autre",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '  const contenu = contenuGarde(source);\n  if (contenu === null) return "non-liee";',
+    to: "  const contenu = contenuGarde(source) ?? source.contenu;",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "le contenu gardé se rend sans copie : qui le modifie change ce qui a été lu",
+    group: "originaux",
+    file: COPIE_MODIFIEE,
+    from: "    ? { ok: true, octets: new Uint8Array(garde.contenu.octets) }",
+    to: "    ? { ok: true, octets: garde.contenu.octets }",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original relevé hors connecteur n'est pas dit non lié",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '    if (!original.sourceLiee) return nonVerifie("source-non-liee");',
+    to: "",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un original relevé hors connecteur passe pour lié",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '      sourceLiee: lues.every((lue) => lue !== "non-liee"),',
+    to: "      sourceLiee: true,",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "une relecture hors connecteur n'est pas dite non liée",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: '    if (lues.includes("non-liee")) return nonVerifie("source-non-liee");',
+    to: "",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un même fichier reçu deux fois compte deux originaux",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "    const cle = cleDe(source.service, source.fichier);\n    const deja = parCle.get(cle);",
+    to: "    const cle = String(parCle.size);\n    const deja = parCle.get(cle);",
+    suites: [ORIGINAUX_SUITE, INVENTAIRE_SUITE],
+  },
+  {
+    name: "un fichier reçu deux fois avec deux contenus garde l'empreinte du premier",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "      lues.every((lue) => lisible(lue) && lue.sha256 === premiere.sha256)",
+    to: "      lues.every(lisible)",
+    suites: [ORIGINAUX_SUITE],
+  },
+  {
+    name: "un fichier reçu deux fois, une fois illisible, garde l'empreinte de l'autre",
+    group: "originaux",
+    file: ORIGINAUX,
+    from: "      lues.every((lue) => lisible(lue) && lue.sha256 === premiere.sha256)",
+    to: "      lues.every((lue) => !lisible(lue) || lue.sha256 === premiere.sha256)",
+    suites: [ORIGINAUX_SUITE],
   },
 ];
 

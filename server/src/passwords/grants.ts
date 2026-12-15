@@ -8,10 +8,9 @@ import {
   type CapabilityRow,
   resolveCapability,
 } from "../admin/capabilities";
-import { hasTeamBotPublication } from "../team-bots/access";
 import { canUseComputer } from "../agents/computer-access";
 import type { AgentActor } from "../agents/profile-types";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditEventInput } from "../audit";
 import type { ComputerSeat } from "../computer/computer-key";
 import type { Database } from "../db/client";
 import {
@@ -23,6 +22,7 @@ import {
 } from "../db/schema";
 import { savedLoginGrants } from "../db/schema/passwords";
 import { teamBotPublications } from "../db/schema/team-bots";
+import { hasTeamBotPublication } from "../team-bots/access";
 
 /**
  * L'accord de connexion (spec 13, §3 à §5 ; issue #225) : ce que le serveur vérifie avant de remplir
@@ -435,24 +435,26 @@ export async function suspendGrantsOfClosedCapabilities(
   return suspended;
 }
 
-/** Le registre d'une suspension par fermeture de capacité, un rang par accord, avec sa raison. */
-export async function recordGrantSuspensions(
-  auditStore: AuditStore | undefined,
+/**
+ * Les lignes d'une suspension par fermeture de capacité, un rang par accord, avec sa raison.
+ * Escouade (#909) : la route du changement de permission les écrit, dans sa transaction quand elle
+ * ouvre, après elle au mieux quand elle ne fait que fermer (`admin/routes.ts`).
+ */
+export function grantSuspensionEvents(
   suspended: readonly { ownerUserId: string; grants: readonly string[] }[],
   actorUserId: string,
-): Promise<void> {
-  if (!auditStore) return;
-  for (const owner of suspended)
-    for (const grant of owner.grants)
-      await recordAuditEvent(auditStore, {
-        eventType: "password.grant_suspended",
-        targetType: "password",
-        targetId: grant,
-        actorUserId,
-        payload: {
-          grant,
-          owner: owner.ownerUserId,
-          reason: "capability_closed",
-        },
-      });
+): AuditEventInput[] {
+  return suspended.flatMap((owner) =>
+    owner.grants.map((grant) => ({
+      eventType: "password.grant_suspended" as const,
+      targetType: "password",
+      targetId: grant,
+      actorUserId,
+      payload: {
+        grant,
+        owner: owner.ownerUserId,
+        reason: "capability_closed",
+      },
+    })),
+  );
 }

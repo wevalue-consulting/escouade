@@ -8,7 +8,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { AuditEventInput, AuditStore } from "../src/audit";
 import {
+  auMieux,
   inscription,
+  inscriptions,
   refusSansTrace,
   TraceRefuseeError,
 } from "../src/trace-obligatoire";
@@ -78,6 +80,102 @@ describe("inscription", () => {
     expect(error).toBeInstanceOf(TraceRefuseeError);
     expect((error as TraceRefuseeError).eventType).toBe("bot.created");
     expect((error as TraceRefuseeError).cause).toBe(cause);
+  });
+});
+
+describe("inscriptions (#909)", () => {
+  test("écrit chaque ligne sur la transaction du changement, dans l'ordre", async () => {
+    const aCote: AuditEventInput[] = [];
+    const dansLaTransaction: AuditEventInput[] = [];
+    const registre: AuditStore = {
+      insert: async (event) => void aCote.push(event),
+      dans: () => ({
+        insert: async (event) => void dansLaTransaction.push(event),
+      }),
+    };
+
+    await inscriptions(registre, (ids: string[]) => ids.map(ligne))(
+      {} as never,
+      ["bot-a", "bot-b"],
+    );
+
+    expect(dansLaTransaction.map((event) => event.targetId)).toEqual([
+      "bot-a",
+      "bot-b",
+    ]);
+    expect(aCote).toEqual([]);
+  });
+
+  test("un refus de l'une lève TraceRefuseeError, qui défait le changement et les autres", async () => {
+    const ecrites: string[] = [];
+    const refus = inscriptions(
+      {
+        insert: async (event) => {
+          if (event.targetId === "bot-b") throw new Error("registre en panne");
+          ecrites.push(event.targetId ?? "");
+        },
+      },
+      () => [ligne("bot-a"), ligne("bot-b"), ligne("bot-c")],
+    )({} as never, undefined);
+
+    const error = await refus.catch((raised: unknown) => raised);
+    expect(error).toBeInstanceOf(TraceRefuseeError);
+    expect(ecrites).toEqual(["bot-a"]);
+  });
+});
+
+describe("auMieux (#909)", () => {
+  test("un refus du registre ne lève rien, et part au journal sous son type, sans la requête", async () => {
+    const journal = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await auMieux(
+        {
+          insert: async () => {
+            throw Object.assign(
+              new Error(
+                'Failed query: insert into "audit_events" params: person-77,{"secret":"x"}',
+              ),
+              {
+                query: 'insert into "audit_events"',
+                params: ["person-77", '{"secret":"x"}'],
+                cause: new Error("registre en panne (test #909)"),
+              },
+            );
+          },
+        },
+        "admin-audit-write-failed",
+        ligne("bot-5"),
+      );
+      const lignes = journal.mock.calls.map((args: unknown[]) =>
+        String(args[0]),
+      );
+      expect(lignes).toHaveLength(1);
+      expect(JSON.parse(lignes[0] as string)).toEqual({
+        type: "admin-audit-write-failed",
+        eventType: "bot.created",
+        targetId: "bot-5",
+        error: "registre en panne (test #909)",
+      });
+      expect(lignes[0]).not.toContain("person-77");
+    } finally {
+      journal.mockRestore();
+    }
+  });
+
+  test("un registre qui écrit reçoit la ligne, et rien ne part au journal", async () => {
+    const lignes: AuditEventInput[] = [];
+    const journal = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await auMieux(
+        { insert: async (event) => void lignes.push(event) },
+        "admin-audit-write-failed",
+        ligne("bot-6"),
+      );
+      expect(lignes.map((event) => event.targetId)).toEqual(["bot-6"]);
+      expect(journal).not.toHaveBeenCalled();
+    } finally {
+      journal.mockRestore();
+    }
   });
 });
 
