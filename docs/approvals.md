@@ -1623,8 +1623,12 @@ Trois règles valent pour la carte d'un envoi reconnu :
     seul, à 25 000, 50 000, 100 000, 150 000 et 200 000 caractères, sur dix-neuf pièges (valeurs
     jamais fermées, répétées, une par ligne, suivies de fermants collés, espacés ou alternés, des
     guillemets ouvrants ou fermants seuls, des masques collés, une valeur suivie d'un opérateur et
-    d'une ligne, répétées, l'opérateur en tête de ligne, un commentaire, des lignes sautées) : 60 ms
-    au plus (52 ms sur `main`).
+    d'une ligne, répétées, l'opérateur en tête de ligne, un commentaire, des lignes sautées) : 42 ms
+    au plus (36 ms sur `main`). Le premier guillemet qui suit un masque est gardé d'un masque à
+    l'autre : chaque ligne se lit une fois, même quand ses masques se suivent de près. Les tests de
+    linéarité comptent le masque seul, et vérifient le refus à part : comptés ensemble, deux pièges
+    dépassaient 150 ms sur une machine de la CI, dont le masque de `main` prend déjà près des deux
+    tiers.
 
     Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 46 tests sur 81 ;
     sur la tête qu'a relue la deuxième revue, les 14 tests de l'opérateur) ; banc

@@ -3385,8 +3385,8 @@ function valeursQuiContinuent(texte: string): (position: number) => boolean {
 
 /**
  * Escouade (#1568) : {@link masquerLaSuiteDesGuillemets} pour une paire de guillemets. Chaque ligne
- * qui porte un masque se lit une fois, et chaque valeur sur {@link LONGUEUR_D_UNE_VALEUR} signes au
- * plus : le masque reste linéaire.
+ * qui porte un masque se lit une fois, la recherche du premier guillemet après chaque masque
+ * comprise, et une valeur a {@link LONGUEUR_D_UNE_VALEUR} signes au plus : le masque reste linéaire.
  */
 function masquerJusquAuFermant(
   texte: string,
@@ -3408,6 +3408,9 @@ function masquerJusquAuFermant(
   let lu = 0;
   let ouverts = 0;
   let fermantsLus = 0;
+  // Le premier guillemet de la ligne, de l'une ou l'autre paire, depuis la valeur du dernier masque
+  // lu, ou la fin de la ligne.
+  let prochainGuillemet = -1;
   for (
     let debut = texte.indexOf(MASQUE);
     debut !== -1;
@@ -3455,12 +3458,21 @@ function masquerJusquAuFermant(
     if (separateur === ">" && texte.charAt(avant - 2) !== "=") continue;
     // La valeur va jusqu'au premier guillemet de la ligne, de l'une ou l'autre paire, qui doit être
     // le fermant de la paire. Elle n'en porte aucun : la masquer ne change pas ce que lit la garde
-    // d'une autre paire, ni celle d'une autre valeur.
+    // d'une autre paire, ni celle d'une autre valeur. Ce guillemet est gardé d'un masque à l'autre :
+    // la ligne se lit une fois, même quand ses masques se suivent de près.
     const debutDeLaValeur = debut + MASQUE.length;
-    let fin = debutDeLaValeur;
-    const limite = Math.min(finDeLaLigne, fin + LONGUEUR_D_UNE_VALEUR);
-    while (fin < limite && !GUILLEMETS_DES_PAIRES.includes(texte.charAt(fin)))
-      fin++;
+    if (prochainGuillemet < debutDeLaValeur) {
+      prochainGuillemet = debutDeLaValeur;
+      while (
+        prochainGuillemet < finDeLaLigne &&
+        !GUILLEMETS_DES_PAIRES.includes(texte.charAt(prochainGuillemet))
+      )
+        prochainGuillemet++;
+    }
+    const fin = Math.min(
+      prochainGuillemet,
+      debutDeLaValeur + LONGUEUR_D_UNE_VALEUR,
+    );
     if (texte.charAt(fin) !== fermant) continue;
     // Ce fermant ferme une citation ouverte avant le masque sur sa ligne, quand les fermants qui le
     // suivent ne suffisent pas à la fermer : « « Le mot de passe : abc pour le wifi » dit-il ».
