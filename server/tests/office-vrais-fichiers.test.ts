@@ -376,8 +376,9 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
  * Félix. Elle a ajouté, par le dictionnaire AppleScript de l'application, un commentaire et une
  * modification suivie dans Word, et une note dans Excel. Puis elle a enregistré en local, avec
  * « Supprimer les informations personnelles de ce fichier à l'enregistrement ». Word et Excel ont
- * réécrit tout le paquet : les parties, les propriétés, les espaces de noms et les identifiants
- * sont les leurs. Voir `fixtures/office/PROVENANCE.md`.
+ * réécrit le paquet : les parties, les propriétés, les espaces de noms et les identifiants sont les
+ * leurs. Il ne reste de LibreOffice que le nom de la palette du thème et une extension `loext` du
+ * classeur. Voir `fixtures/office/PROVENANCE.md`.
  */
 describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16 pour Mac (#1406)", () => {
   const DOCX = "note-service-word.docx";
@@ -583,7 +584,8 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
  * Microsoft PowerPoint 16 pour Mac (#1455). LibreOffice Impress 26.8.3.1 a d'abord enregistré le
  * contenu en `.pptx`, depuis une source en OpenDocument plat gardée hors du dépôt. La session de
  * pilotage a ensuite ouvert le fichier dans PowerPoint, avec l'accord de Félix, et y a ajouté un
- * commentaire moderne et sa réponse. PowerPoint a réécrit tout le paquet. PowerPoint pour Mac n'a
+ * commentaire moderne et sa réponse. PowerPoint a réécrit le paquet, sauf le nom de la palette du
+ * thème. PowerPoint pour Mac n'a
  * pas l'option « Supprimer les informations personnelles » : l'auteur a donc été anonymisé à la
  * main après l'enregistrement, dans `ppt/authors.xml` et `cp:lastModifiedBy` seulement. Voir
  * `fixtures/office/PROVENANCE.md`.

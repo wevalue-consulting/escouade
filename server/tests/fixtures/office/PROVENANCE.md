@@ -80,8 +80,12 @@ Le 15 décembre 2026, avec l'accord de Félix (#1406).
    l'enregistrement » était cochée sur chaque document. Les fichiers ont été enregistrés dans un
    dossier local, hors de OneDrive.
 
-Word et Excel ont réécrit tout le paquet : les parties, les propriétés, les espaces de noms et les
-identifiants. La case cochée se voit dans les fichiers : `<w:removePersonalInformation/>` dans
+Word et Excel ont réécrit le paquet : les parties, les propriétés, les espaces de noms et les
+identifiants sont les leurs. Il reste deux traces de LibreOffice, gardées telles quelles :
+- le nom de la palette de couleurs du thème, « LibreOffice » ;
+- dans le classeur, une extension `loext` de `xl/workbook.xml`.
+
+La revue de la PR 1471 l'a relevé. La case cochée se voit dans les fichiers : `<w:removePersonalInformation/>` dans
 `word/settings.xml`, et `filterPrivacy="1"` dans `xl/workbook.xml`. À la place du nom, Word et
 Excel ont écrit « Auteur » (Word est en français), avec l'initiale « A ». Les fichiers n'ont ni
 `word/people.xml`, ni `xl/persons/`, ni étiquette de confidentialité.
@@ -117,7 +121,8 @@ Le 15 décembre 2026, avec l'accord de Félix (#1455).
 2. **PowerPoint.** La session de pilotage du Mac a ouvert ce fichier dans PowerPoint 16 pour Mac.
    Sur la diapositive 2, elle a ajouté un commentaire moderne et une réponse : PowerPoint les a
    écrits dans `ppt/comments/modernComment_101_0.xml` et `ppt/authors.xml`. Puis elle a enregistré
-   dans un dossier local, hors de OneDrive. PowerPoint a réécrit tout le paquet.
+   dans un dossier local, hors de OneDrive. PowerPoint a réécrit le paquet. Seul le nom de la
+   palette de couleurs du thème, « LibreOffice », est resté.
 3. **L'anonymisation, à la main.** Ce jour-là, PowerPoint pour Mac n'avait pas l'option
    « Supprimer les informations personnelles de ce fichier à l'enregistrement ». La session de
    pilotage l'a cherchée dans les préférences Sécurité, Confidentialité et la recherche. Le
