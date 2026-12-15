@@ -10,6 +10,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
+import { agendaEcriturePourPersonne } from "./agenda-ecriture";
 
 // #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
 // Seul le reçu privé de la validation propose un lien vers l'événement.
@@ -99,6 +100,9 @@ export function withoutUntrustedEnvelope(text: string): string {
  * par Escouade après l’enveloppe ou au refus de relance est pour le modèle.
  */
 export function agendaForPerson(name: string, answer: string | undefined) {
+  // #1524 : l'échéance inscrite, déjà présente ou à importer, dans la langue de la personne.
+  const ecriture = agendaEcriturePourPersonne(name, answer);
+  if (ecriture !== undefined) return ecriture;
   if (
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)

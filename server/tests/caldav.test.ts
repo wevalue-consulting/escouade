@@ -8,20 +8,28 @@ import {
   expect,
   test,
 } from "bun:test";
-import { configurationAgenda } from "../src/plugins/agenda-config";
-import { deposer } from "../src/plugins/caldav-client";
+import {
+  agendaAImporter,
+  agendaDejaInscrite,
+  agendaInscrite,
+  agendaLectureSeule,
+  agendaLigneEntree,
+  agendaReference,
+} from "@openbot/shared/agenda-event";
 import {
   accesAgendaLuSurEntree,
   accesAgendaRefuse,
   entreeAgendaRefusee,
   installerLecteurAgenda,
 } from "../src/plugins/agenda-coffre";
+import { configurationAgenda } from "../src/plugins/agenda-config";
 import {
   callTool,
   ecritureDe,
   listTools,
   readBeforeApproval,
 } from "../src/plugins/caldav";
+import { deposer } from "../src/plugins/caldav-client";
 import {
   catalogueEntry,
   catalogueOffered,
@@ -423,6 +431,42 @@ describe.each(["radicale", "sabre"] as const)(
         puts,
       );
       expect(travail?.objets.size).toBe(avantN + 1);
+    });
+
+    test("#1524 : le modèle lit les phrases que le fil relit, mot pour mot", async () => {
+      const args = {
+        ...RAPPEL,
+        title: "Comité [budget] · suivi",
+        start: "2026-12-30T10:00:00+01:00",
+        end: "2026-12-30T10:30:00+01:00",
+      };
+      const r = await appel("create_reminder", args);
+      const uid = r.text.match(/uid (escouade-[0-9a-f]{40})/)?.[1] ?? "";
+      const [tete, ligne, reference, ...reste] = r.text.split("\n");
+      expect(tete).toBe(agendaInscrite("reminder", "travail"));
+      expect(ligne).toBe(
+        agendaLigneEntree(
+          "Comité \\[budget\\] · suivi",
+          "2026-12-30T10:00+01:00",
+          "2026-12-30T10:30+01:00",
+          [],
+        ),
+      );
+      expect(reference?.startsWith(agendaReference(uid, ""))).toBe(true);
+      expect(reste).toEqual([]);
+      const reprise = await appel("create_reminder", args);
+      expect(reprise.text.split("\n")[0]).toBe(
+        agendaDejaInscrite("reminder", "travail"),
+      );
+      const seule = await appel("create_reminder", {
+        ...args,
+        calendar: "service",
+      });
+      expect(
+        seule.text.startsWith(
+          `${agendaAImporter(agendaLectureSeule("service"), "service")}\n\n\`\`\`ics\nBEGIN:VCALENDAR`,
+        ),
+      ).toBe(true);
     });
 
     test("un dépôt qui trouve l'objet déjà là (412) relit, sans écraser", async () => {
