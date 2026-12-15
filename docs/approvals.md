@@ -1504,55 +1504,89 @@ Trois règles valent pour la carte d'un envoi reconnu :
     un traitement de texte, restait lisible : le masque d'un nom lit la valeur jusqu'à l'espace, et
     ne prenait que le guillemet ouvrant. « Mot de passe : « Soleil2024 » » devenait « Mot de passe :
     [private value] Soleil2024 » », de même `token: « abc123def »`, « mot de passe = « … » », avec
-    des espaces insécables ou fines, et `password: “ hunter2 ”` (guillemets anglais espacés). Le
-    texte, qui portait un masque, était refusé avant la carte, mais le mot de passe se lisait au
+    des espaces insécables, fines ou non, et `password: “ hunter2 ”` (guillemets anglais espacés).
+    Le texte, qui portait un masque, était refusé avant la carte, mais le mot de passe se lisait au
     registre, dans le texte envoyé au modèle et sur les cartes qui montrent la cible masquée.
 
-    Un dernier masque (`masquerLaSuiteDesGuillemets`) prend la suite : un masque qui suit un
-    séparateur (`:`, `=`, `=>`) et ses blancs, suivi sur sa ligne de la valeur et du guillemet qui
-    la ferme (`»` ou `”`), à 200 signes au plus et sans autre guillemet ouvrant entre eux, devient
-    un seul masque : « Mot de passe : [private value] », « Mot de passe : [private value] pour
-    demain ». Une phrase de passe, deux valeurs sur une ligne, un en-tête (`Authorization: « Bearer
-    … »`) et une citation qui porte la valeur (« « Le mot de passe : « Soleil2024 » », dit-il »)
-    sont masqués de même. **Ce qui reste comme avant** : le fermant d'une citation ouverte avant le
-    masque sur sa ligne, que les fermants qui le suivent ne ferment pas (« « Le mot de passe : abc
-    pour le wifi » dit-il » garde « pour le wifi » lisible) ; un guillemet qui ouvre une autre
-    citation (`token=abc et « la suite »`) ; un fermant à la ligne suivante ; un masque qui suit un
-    mot et non un séparateur (un jeton, une clé ou une carte dans une phrase, puis la fin d'une
-    citation : « la carte 4970 … est bloquée. » »). « MDP « Soleil2024 » » et « le mot de passe est
-    « … » » l'étaient déjà (#928, #844).
+    Un dernier masque (`masquerLaSuiteDesGuillemets`) prend la suite. Il lit un masque qui suit un
+    séparateur (`:`, `=`, `=>`) et ses blancs, puis, sur sa ligne et à 200 signes au plus, la valeur
+    jusqu'au premier guillemet de l'une ou l'autre paire (`«`, `»`, `“`, `”`), qui doit être le
+    fermant de la paire. La valeur devient un masque, et le fermant :
+    - **part avec elle** quand ne le suivent sur sa ligne ni un autre fermant ni un masque :
+      « Mot de passe : [private value] », « Mot de passe : [private value] pour demain » ;
+    - **reste**, après le blanc qui le sépare de la valeur, quand un autre fermant ou un masque le
+      suit : « Mot de passe : [private value] » ; token: [private value] », « Mot de passe :
+      [private value] » pour demain » et le reste ». Le masque ne se prolonge donc pas d'un fermant
+      à l'autre (revue de la PR 1640, qui a trouvé un masque prolongé jusqu'au dernier `»` de la
+      ligne, un passage par fermant, et un texte de 119 caractères masqué en entier) ;
+    - **laisse tout comme avant** quand il est collé à la valeur et que d'autres le suivent
+      (« Mot de passe : « a1» b» c» ») : le masque d'un nom relirait `[private value]»` comme une
+      valeur, jusqu'au fermant suivant.
+
+    La valeur n'a jamais de guillemet : la masquer ne change ni ce que lit la garde d'une autre
+    paire, ni le dernier fermant de la ligne, et le texte rendu ne se relit pas comme une valeur à
+    masquer. Une phrase de passe, plusieurs valeurs sur une ligne, un en-tête (`Authorization:
+    « Bearer … »`) et une citation qui porte la valeur (« « Le mot de passe : « Soleil2024 » »,
+    dit-il ») sont masqués de même. **Ce qui reste comme avant** : le fermant d'une citation ouverte
+    avant le masque sur sa ligne, que les fermants qui le suivent ne ferment pas (« « Le mot de
+    passe : abc pour le wifi » dit-il » garde « pour le wifi » lisible) ; un guillemet qui ouvre une
+    autre citation (`token=abc et « la suite »`) ; un fermant à la ligne suivante ; un masque qui
+    suit un mot et non un séparateur (un jeton, une clé ou une carte dans une phrase, puis la fin
+    d'une citation : « la carte 4970 … est bloquée. » ») ; un masque suivi d'un fermant seul
+    (« Mot de passe : [private value] » dit-il », qui n'est pas refusé). « MDP « Soleil2024 » » et
+    « le mot de passe est « … » » l'étaient déjà (#928, #844).
+
+    **Masqué en plus, dans un texte déjà refusé.** Le masque d'avant a pris le guillemet ouvrant :
+    il rend le même texte pour une valeur sans guillemet suivie d'un fermant sur sa ligne, que ce
+    masque lit donc de même. `password: abc et puis il a dit » fin` devient `password: [private
+    value] fin`. La garde compte comme fermant de la citation celui d'une autre valeur plus loin sur
+    la ligne : « « le token=abc est faux » et le mot de passe : « X1 » » perd « est faux ». Un
+    fermant qui part avec la valeur et que suit un mot collé (« « Soleil2024 »x ») ou un opérateur
+    en fin de ligne (`||`) laisse le masque d'un nom relire ce mot, ou la ligne suivante, au passage
+    d'après. Le texte du dépôt n'a aucune de ces formes. Lire le texte d'origine pour les écarter
+    est exclu : une ligne du registre écrite avant ce changement n'a plus le guillemet ouvrant
+    (ci-dessous).
 
     **Après tous les autres**, comme ceux de #907 et de #928 : il ne lit qu'un texte que tous les
     masques d'avant laissent tel quel (`stable`), où le guillemet ouvrant est déjà masqué. Le masque
     de `main` atteint donc son texte d'abord, et celui-ci n'y ajoute que des `[private value]`. Lu
     dans chaque passage, il retirait la suite de la valeur avant que le masque de #907 y lise un nom
     échappé (`mot de passe : « pass\": » hunter2-Secret`) : le banc plus bas en trouvait 75 à
-    84 par graine de 54 500 textes, et deux sont des tests. Il n'ajoute un masque qu'à un texte qui en porte
-    déjà un, donc déjà refusé : rien n'est refusé en plus, sauf un texte qui porte lui-même
+    84 par graine de 54 500 textes, et deux sont des tests. Il n'ajoute un masque qu'à un texte qui
+    en porte déjà un, donc déjà refusé : rien n'est refusé en plus, sauf un texte qui porte lui-même
     `[private value]` suivi d'une valeur et d'un fermant. C'est le cas d'une ligne du registre écrite
     avant lui : remasquée à la lecture, « Mot de passe : [private value] Soleil2024 » » se lit
     « Mot de passe : [private value] », comme le texte entier masqué aujourd'hui, et l'essai d'une
-    règle rapproche toujours la ligne de sa demande. Il coûte un passage de plus : au-delà de 100 000
-    caractères, un texte qui porte cette forme peut être masqué en entier, comme pour #928.
+    règle rapproche toujours la ligne de sa demande. Il coûte un passage de plus, deux quand le
+    masque d'un nom relit ce qu'il a changé : au-delà de 100 000 caractères, un texte qui porte
+    cette forme peut être masqué en entier, comme pour #928.
 
     Banc de hasard contre `main` (219faf3), cinq graines (11, 907, 2026, 1 et 1568), 268 000 textes
-    distincts chacune, faits de morceaux tirés au hasard et collés : des noms de secret (noms,
-    en-têtes, options, phrases, noms échappés), tous les séparateurs, des guillemets ouvrants et
-    fermants français, anglais, droits, échappés, avec des espaces simples, insécables ou fines, ou
-    sans, des valeurs simples, en plusieurs mots, déjà masquées, des jetons, des cartes, des clés
-    d'AWS, des citations ouvertes avant, fermées après ou à la ligne. Pour chaque graine : aucun
-    refus perdu, aucun texte non idempotent, aucun secret que `main` masquait devenu lisible, aucun
-    refus en plus pour un texte qui ne porte pas `[private value]`, et chaque sortie se déduit de
-    celle de `main` en remplaçant des morceaux par `[private value]`. Avec la graine 11, 57 356
-    textes changent ; sur 174 558 secrets plantés lisibles sur `main`, 40 606 sont masqués. Temps,
-    masque seul, à 25 000, 50 000, 100 000, 150 000 et 200 000 caractères, sur dix pièges (valeurs
-    jamais fermées, répétées, une par ligne, des guillemets ouvrants ou fermants seuls, des masques
-    collés, un seul fermant au bout) : 44 ms au plus (34 ms sur `main`).
+    distincts chacune de un à cinq morceaux, et trois graines de 144 000 textes de un à douze
+    morceaux, tirés au hasard et collés : des noms de secret (noms, en-têtes, options, phrases, noms
+    échappés), tous les séparateurs, des guillemets ouvrants et fermants français, anglais, droits,
+    échappés, avec des espaces simples, insécables ou fines, ou sans, des valeurs simples, en
+    plusieurs mots, déjà masquées, des jetons, des cartes, des clés d'AWS, des citations ouvertes
+    avant, fermées après ou à la ligne, des fermants seuls. Pour chaque graine : aucun refus perdu,
+    aucun texte non idempotent, aucun secret que `main` masquait devenu lisible, aucun refus en
+    plus pour un texte qui ne porte pas `[private value]`, aucun texte masqué en entier que `main`
+    ne masquait pas en entier, et chaque sortie se déduit de celle de `main` en remplaçant des
+    morceaux par `[private value]`. Ce masque change le texte une fois par appel ; deux fois dans
+    0 à 4 textes par graine, quand le masque d'un nom relit, après un fermant parti avec la valeur,
+    un opérateur et la ligne suivante. Avec la graine 11, 37 577 textes changent, dont 5 923 sans
+    guillemet ouvrant `«` ni `“` (le guillemet simple `‘` ou `‹`, ou un fermant seul, ci-dessus) ;
+    sur 174 558 secrets plantés lisibles sur `main`, 26 730 sont masqués. Un second banc, de
+    250 000 textes, met après une valeur de cinq à trente fermants des deux paires, collés ou non,
+    puis une ligne sans secret : elle ne change jamais, aucun texte n'est masqué en entier, et le
+    masque ne change le texte qu'une fois. Temps, masque seul, à 25 000, 50 000, 100 000, 150 000
+    et 200 000 caractères, sur quatorze pièges (valeurs jamais fermées, répétées, une par ligne,
+    suivies de fermants collés, espacés ou alternés, des guillemets ouvrants ou fermants seuls, des
+    masques collés) : 55 ms au plus (34 ms sur `main`).
 
-    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 22 tests sur 48) ;
-    banc `server/scripts/mutants-guillemets-1568.ts`, 15 mutants tués. Un seizième, qui laisse la
-    valeur passer à la ligne, est équivalent : la garde de la citation ne compte que les fermants de
-    la ligne du masque, et en refuse un qui vient après.
+    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 31 tests sur 63) ;
+    banc `server/scripts/mutants-guillemets-1568.ts`, 23 mutants tués. Un vingt-quatrième, qui
+    laisse la valeur passer à la ligne, est équivalent : la garde de la citation ne compte que les
+    fermants de la ligne du masque, et en refuse un qui vient après.
   - **Reste ouvert.**
     - Le masque ne prend que ce qui a la forme d'un secret : un nom de secret, `Bearer`, un
       en-tête, une option, une adresse, une phrase ou un jeton d'une forme connue (#844). Une
@@ -1600,14 +1634,12 @@ Trois règles valent pour la carte d'un envoi reconnu :
       après eux, ils ne se reconnaissent plus. Après un nom entre guillemets doublés de PowerShell
       (`""password"":""…""`), la valeur se masque jusqu'à la fin de la ligne, comme sur `main`.
     - Après #1568 restent lisibles, comme sur `main`, la suite d'une valeur entre guillemets
-      espacés jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; après une option
-      (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un séparateur ; entre `‹ ›` ou
-      `‘ ’` (`’` est aussi l'apostrophe) ; dans une citation ouverte avant le masque sur sa ligne et
-      jamais fermée ; et la partie d'une valeur qui précède un nom échappé dont le masque a pris le
-      fermant (`Mot de passe : « voir \"password\": » …`). Le fermant d'une citation ouverte à
-      une ligne d'avant, quand il suit sur sa ligne la valeur d'un nom (une citation qui finit par
-      « le mot de passe : abc pour toi » »), est lu comme celui de la valeur : ce qui les sépare est
-      masqué aussi, dans un texte déjà refusé.
+      espacés jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; collée à son
+      fermant quand d'autres fermants ou un masque le suivent sur la ligne (« Mot de passe : « a1»
+      b» ») ; après une option (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un
+      séparateur ; entre `‹ ›` ou `‘ ’` (`’` est aussi l'apostrophe) ; dans une citation ouverte
+      avant le masque sur sa ligne et jamais fermée ; et la partie d'une valeur qui précède un nom
+      échappé dont le masque a pris le fermant (`Mot de passe : « voir \"password\": » …`).
     - La carte d'une touche ou d'un clic qui envoie, après une frappe à part, ne montre toujours pas
       le texte déjà dans le champ. Seule la carte de la frappe l'a montré, quand elle s'est ouverte,
       en entier depuis #804 (voir « La carte d'une action d'un ordinateur »).

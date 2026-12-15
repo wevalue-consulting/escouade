@@ -8,9 +8,11 @@
  * lisait au registre, dans le texte envoyé au modèle et sur les cartes qui montrent la cible
  * masquée. Le dernier masque (`masquerLaSuiteDesGuillemets`) prend la suite, jusqu'au guillemet qui
  * la ferme : le texte devient « Mot de passe : [private value] », refusé, et le masque reste
- * idempotent. Il ne lit que le texte que les autres masques laissent tel quel : ce qu'ils masquaient
- * le reste. Ce qui n'est pas la suite d'une valeur reste comme avant : une citation ouverte avant le
- * masque, un guillemet qui ouvre une autre citation, un fermant à la ligne suivante. Les mutants de
+ * idempotent. Le fermant part avec la valeur quand rien ne le suit sur sa ligne, reste après un
+ * blanc sinon : le masque ne se prolonge pas d'un fermant à l'autre (revue de la PR 1640). Il ne lit
+ * que le texte que les autres masques laissent tel quel : ce qu'ils masquaient le reste. Ce qui
+ * n'est pas la suite d'une valeur reste comme avant : une citation ouverte avant le masque, un
+ * guillemet qui ouvre une autre citation, un fermant à la ligne suivante. Les mutants de
  * `server/scripts/mutants-guillemets-1568.ts` font échouer au moins un de ces tests chacun.
  */
 import { describe, expect, test } from "bun:test";
@@ -29,9 +31,13 @@ const resteLisible = (texte: string) => {
   expect(hidesSecret({ command: texte })).toBe(false);
 };
 
-/** L'espace insécable, et l'espace fine insécable que met un traitement de texte devant « : ». */
+/**
+ * L'espace insécable, l'espace fine insécable que met un traitement de texte devant « : », et
+ * l'espace fine sécable.
+ */
 const NB = "\u00a0";
 const FINE = "\u202f";
+const FINE_SECABLE = "\u2009";
 
 describe("#1568 : une valeur entre guillemets espacés après un nom est masquée en entier, et le texte refusé", () => {
   test.each([
@@ -52,6 +58,10 @@ describe("#1568 : une valeur entre guillemets espacés après un nom est masqué
       `mot de passe${NB}=${NB}«${NB}Soleil2024${NB}»`,
       `mot de passe${NB}=${NB}[private value]`,
     ],
+    [
+      `Mot de passe${FINE_SECABLE}:${FINE_SECABLE}«${FINE_SECABLE}Soleil2024${FINE_SECABLE}»`,
+      `Mot de passe${FINE_SECABLE}:${FINE_SECABLE}[private value]`,
+    ],
     // Une espace d'un seul côté, ou deux.
     ["Mot de passe : « Soleil2024» fin", "Mot de passe : [private value] fin"],
     ["Mot de passe : «  Soleil2024  »", "Mot de passe : [private value]"],
@@ -62,10 +72,10 @@ describe("#1568 : une valeur entre guillemets espacés après un nom est masqué
       "Mot de passe : « Soleil 2024 » pour demain",
       "Mot de passe : [private value] pour demain",
     ],
-    // Deux valeurs sur une ligne.
+    // Deux valeurs sur une ligne : le fermant de la première reste, car un autre le suit.
     [
       "Mot de passe : « Soleil2024 » ; token: « abc123 »",
-      "Mot de passe : [private value] ; token: [private value]",
+      "Mot de passe : [private value] » ; token: [private value]",
     ],
     // Une ligne par valeur, fins de ligne de Windows comprises.
     [
@@ -82,7 +92,7 @@ describe("#1568 : une valeur entre guillemets espacés après un nom est masqué
     // Une citation qui porte la valeur : le fermant qui suit ferme la citation.
     [
       "« Le mot de passe : « Soleil2024 » », dit-il",
-      "« Le mot de passe : [private value] », dit-il",
+      "« Le mot de passe : [private value] » », dit-il",
     ],
     // Une citation fermée avant la valeur sur sa ligne.
     [
@@ -110,6 +120,59 @@ describe("#1568 : une valeur entre guillemets espacés après un nom est masqué
       "Mot de passe : [private value]",
     );
   });
+});
+
+describe("#1568 : le masque ne se prolonge pas d'un fermant à l'autre (revue de la PR 1640)", () => {
+  test.each([
+    // Un fermant de plus sur la ligne : celui de la valeur reste, et la suite aussi.
+    [
+      "Mot de passe : « Soleil2024 » pour demain » et le reste",
+      "Mot de passe : [private value] » pour demain » et le reste",
+    ],
+    [
+      "Mot de passe : « a1 » b » c » d » e » f » g\nligne sans secret",
+      "Mot de passe : [private value] » b » c » d » e » f » g\nligne sans secret",
+    ],
+    // Des fermants des deux paires, en alternance.
+    [
+      "Mot de passe : « a1 » b ” c » d ” e » f ” g » h ” i » j ” k » l ” m\nligne sans secret",
+      "Mot de passe : [private value] » b ” c » d ” e » f ” g » h ” i » j ” k » l ” m\nligne sans secret",
+    ],
+    ["token: « a1 » x ” b", "token: [private value] » x ” b"],
+    // Trois valeurs sur une ligne.
+    [
+      "token: « x1 » password: « y2 » api_key: « z3 »",
+      "token: [private value] » password: [private value] » api_key: [private value]",
+    ],
+    // Un fermant collé à la valeur, que d'autres suivent : relu avec le masque par celui d'un nom,
+    // il prolongerait le masque jusqu'au suivant. La valeur reste comme avant ; la dernière part.
+    [
+      "Mot de passe : « a1» b» c» d» e» f»\nligne sans secret",
+      "Mot de passe : [private value] a1» b» c» d» e» f»\nligne sans secret",
+    ],
+    [
+      "token: « x1» password: « y2» api_key: « z3»\nligne sans secret",
+      "token: [private value] x1» password: [private value] y2» api_key: [private value]\nligne sans secret",
+    ],
+  ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
+
+  test("un texte qui porte un masque suivi d'un fermant seul n'est pas refusé", () => {
+    resteLisible("Mot de passe : [private value] » dit-il");
+    resteLisible("Il a écrit « [private value] » hier");
+  });
+
+  // Le masque d'avant a pris le guillemet ouvrant : il rend le même texte pour une valeur sans
+  // guillemet suivie d'un fermant sur sa ligne, que ce masque lit donc de même. Le texte, qui porte
+  // déjà un masque, est déjà refusé.
+  test.each([
+    ["password: abc et puis il a dit » fin", "password: [private value] fin"],
+    [
+      "« le token=abc est faux » et le mot de passe : « X1 »",
+      "« le token=[private value] » et le mot de passe : [private value]",
+    ],
+  ])("masqué en plus, dans un texte déjà refusé : %s", (texte, masque) =>
+    masqueEtRefuse(texte, masque),
+  );
 });
 
 describe("#1568 : ce qui n'est pas la suite d'une valeur entre guillemets reste comme avant", () => {
@@ -230,6 +293,19 @@ describe("#1568 : le masque reste linéaire sur les textes pièges des guillemet
   test.each<[string, (taille: number) => string]>([
     ["token: «  répété, jamais fermé", (n) => `${repete("token: « ", n)}»`],
     ["token: « a »  répété", (n) => repete("token: « a » ", n)],
+    [
+      "une valeur, puis des fermants",
+      (n) => `Mot de passe : « a1 »${repete(" b »", n)}\nligne`,
+    ],
+    [
+      "une valeur, puis des fermants collés",
+      (n) => `Mot de passe : « a1»${repete(" b»", n)}\nligne`,
+    ],
+    [
+      "une valeur, puis des fermants des deux paires",
+      (n) => `Mot de passe : « a1 »${repete(" b ” c »", n)}\nligne`,
+    ],
+    ["des valeurs collées, répétées", (n) => repete("token: « x1» ", n)],
     ["une valeur par ligne", (n) => repete("token: « a »\n", n)],
     [
       "un masque puis un mot, répétés, et un seul fermant",

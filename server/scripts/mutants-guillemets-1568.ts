@@ -5,7 +5,9 @@
  * « Mot de passe : « Soleil2024 » », dont le masque d'un nom ne prenait que le guillemet ouvrant,
  * masqué en entier par `masquerLaSuiteDesGuillemets` (`server/src/approvals/repere-secret.ts`), lu en
  * dernier sur le texte que les autres masques laissent tel quel, après un séparateur, sur sa ligne,
- * sauf quand le fermant ferme une citation ouverte avant le masque.
+ * sauf quand le fermant ferme une citation ouverte avant le masque ; le fermant part avec la valeur
+ * quand rien ne le suit, reste après un blanc sinon, et le masque ne se prolonge pas d'un fermant à
+ * l'autre (revue de la PR 1640).
  *
  *   bun server/scripts/mutants-guillemets-1568.ts         # depuis la racine
  *   bun server/scripts/mutants-guillemets-1568.ts 2 5     # seulement ces numéros
@@ -49,8 +51,72 @@ const MUTANTS: Mutant[] = [
     name: "une autre citation ouverte après la valeur s'y ajoute : « token=abc et « la suite » » perd « la suite »",
     group: "masque",
     file: REPERE_SECRET,
-    from: "      texte.charAt(fin) !== fermant &&\n      texte.charAt(fin) !== ouvrant\n",
-    to: "      texte.charAt(fin) !== fermant\n",
+    from: "    while (fin < limite && !GUILLEMETS_DES_PAIRES.includes(texte.charAt(fin)))\n",
+    to: "    while (fin < limite && !FERMANTS_ESPACES.includes(texte.charAt(fin)))\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la lecture d'une paire passe les guillemets de l'autre : « token: « a1 » x ” b » perd le fermant gardé et « x », et le masque se prolonge d'une paire à l'autre",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "    while (fin < limite && !GUILLEMETS_DES_PAIRES.includes(texte.charAt(fin)))\n",
+    to: "    while (\n      fin < limite &&\n      texte.charAt(fin) !== fermant &&\n      texte.charAt(fin) !== ouvrant\n    )\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "le dernier fermant ne compte que ceux de sa paire : « token: « a1 » x ” b » perd « » x ” »",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "        if (FERMANTS_ESPACES.includes(car)) dernierFermant = i;\n",
+    to: "        if (car === fermant) dernierFermant = i;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "un masque après le fermant ne le garde plus : les valeurs collées d'une ligne partent l'une après l'autre, un passage chacune",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "    const dernier = fin === dernierFermant && dernierMasque < fin;\n",
+    to: "    const dernier = fin === dernierFermant;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "un fermant collé à la valeur, que d'autres suivent, est gardé : le masque d'un nom le relit avec le masque, et le masque se prolonge jusqu'au fermant suivant",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "    if (!dernier && finDeLaValeur === fin) continue;\n",
+    to: "",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "une valeur vide se masque : « Mot de passe : [private value] » dit-il » est refusé",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      finDeLaValeur--;\n    if (finDeLaValeur === debutDeLaValeur) continue;\n",
+    to: "      finDeLaValeur--;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "le fermant part toujours avec la valeur : « Mot de passe : « Soleil2024 » pour demain » et le reste » se masque d'un fermant à l'autre",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "    copie = dernier ? fin + 1 : finDeLaValeur;\n",
+    to: "    copie = fin + 1;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "le dernier fermant reste : « Mot de passe : « Soleil2024 » » devient « Mot de passe : [private value] » »",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "    copie = dernier ? fin + 1 : finDeLaValeur;\n",
+    to: "    copie = finDeLaValeur;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "l'espace fine sécable n'est plus un blanc : « Mot de passe : « Soleil2024 » » écrit avec elle laisse lisible Soleil2024",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "const BLANC_SUR_LA_LIGNE = /[^\\S\\n\\r\\u2028\\u2029]/;\n",
+    to: "const BLANC_SUR_LA_LIGNE = new RegExp(BLANCS);\n",
     suites: [SECRETS_1568_SUITE],
   },
   {
@@ -129,7 +195,7 @@ const MUTANTS: Mutant[] = [
     name: "les blancs entre le séparateur et le masque ne se sautent plus : « Mot de passe : « Soleil2024 » » laisse lisible Soleil2024",
     group: "masque",
     file: REPERE_SECRET,
-    from: "    while (avant > 0 && BLANC_D_UNE_PHRASE.test(texte.charAt(avant - 1)))\n      avant--;\n",
+    from: "    while (avant > 0 && BLANC_SUR_LA_LIGNE.test(texte.charAt(avant - 1)))\n      avant--;\n",
     to: "",
     suites: [SECRETS_1568_SUITE],
   },
