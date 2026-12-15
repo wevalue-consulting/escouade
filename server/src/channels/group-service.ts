@@ -18,8 +18,8 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
  *   tous, même pour qui en fait encore partie dans l'annuaire, tant qu'il n'est pas déclaré de nouveau ;
  * - `no_common_service` : ses membres n'avaient aucun service en commun au passage à plusieurs
  *   services. Lecture seule pour tous, pour toujours ;
- * - `left_service` : la personne qui lit ne fait plus partie du service du groupe. Lecture seule pour
- *   elle seule.
+ * - `left_service` : la personne qui lit ne fait plus partie du service du groupe (ou n'est pas
+ *   membre du groupe, ce que `list()` refuse avant). Lecture seule pour elle seule.
  */
 export type GroupReadOnlyReason =
   | "service_retired"

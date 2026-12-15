@@ -182,7 +182,7 @@ const RETIRED =
 const NOBODY =
   "Nobody can write in it, leave it, take anyone out or delete it any more, so it stays in every member's groups.";
 const UNTIL_DECLARED =
-  "Until this service is declared again, nobody can write in it, leave it, take anyone out or delete it, so it stays in every member's groups.";
+  "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it, so it stays in every member's groups.";
 
 /*
  * Escouade (#944) : la raison vient du serveur. Sans elle (`undefined`), l'écran retombe sur la règle

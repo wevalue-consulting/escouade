@@ -311,14 +311,14 @@ test.each([
     "service_retired",
     "me",
     'The service "Finances" is no longer declared: the group is read-only for all its members.',
-    "Until this service is declared again, nobody can write in it, leave it, take anyone out or delete it",
+    "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it",
   ],
   [
     "Finances",
     "service_retired",
     "autre",
     'The service "Finances" is no longer declared: the group is read-only for all its members.',
-    "Until this service is declared again, nobody can write in it, leave it, take anyone out or delete it",
+    "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it",
   ],
 ] as const)(
   "#628, #701, #944 : le groupe en lecture seule %s (raison %s, créé par %s) garde son historique sans commandes, et dit pourquoi, pour qui et pourquoi il reste",
@@ -380,7 +380,7 @@ test("#944 : en français, le service retiré se nomme « (service retiré) » e
     const ligne = (await view.findByText(/Vous pouvez relire la conversation/))
       .textContent;
     expect(ligne).toBe(
-      "Le service « Finances » n'est plus déclaré : le groupe est en lecture seule pour tous ses membres. Vous pouvez relire la conversation. Tant que ce service n'est pas déclaré de nouveau, personne ne peut y écrire, le quitter, en retirer quelqu'un ni le supprimer : il reste dans les groupes de chaque membre.",
+      "Le service « Finances » n'est plus déclaré : le groupe est en lecture seule pour tous ses membres. Vous pouvez relire la conversation. Tant que ce service n'est pas déclaré de nouveau, personne ne peut écrire dans ce groupe, le quitter, en retirer quelqu'un ni le supprimer : il reste dans les groupes de chaque membre.",
     );
   } finally {
     setLocale(avant);

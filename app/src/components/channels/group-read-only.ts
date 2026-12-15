@@ -81,8 +81,8 @@ export function readOnlyGroupNotice(
   const reason = reasonOf(group);
   if (reason === "service_retired")
     return t(
-      "Tant que ce service n'est pas déclaré de nouveau, personne ne peut y écrire, le quitter, en retirer quelqu'un ni le supprimer : il reste dans les groupes de chaque membre.",
-      "Until this service is declared again, nobody can write in it, leave it, take anyone out or delete it, so it stays in every member's groups.",
+      "Tant que ce service n'est pas déclaré de nouveau, personne ne peut écrire dans ce groupe, le quitter, en retirer quelqu'un ni le supprimer : il reste dans les groupes de chaque membre.",
+      "Until this service is declared again, nobody can write in this group, leave it, take anyone out or delete it, so it stays in every member's groups.",
     );
   if (reason === "no_common_service")
     return t(
