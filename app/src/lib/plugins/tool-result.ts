@@ -11,6 +11,7 @@ import {
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
 import { agendaEcriturePourPersonne } from "./agenda-ecriture";
+import { messagerieEcriturePourPersonne } from "./messagerie-ecriture";
 
 // #1270. Les anciens résultats peuvent contenir une adresse non vérifiée.
 // Seul le reçu privé de la validation propose un lien vers l'événement.
@@ -103,6 +104,9 @@ export function agendaForPerson(name: string, answer: string | undefined) {
   // #1524 : l'échéance inscrite, déjà présente ou à importer, dans la langue de la personne.
   const ecriture = agendaEcriturePourPersonne(name, answer);
   if (ecriture !== undefined) return ecriture;
+  // #1542 : de même, le brouillon enregistré et le courriel déplacé par la messagerie.
+  const courriel = messagerieEcriturePourPersonne(name, answer);
+  if (courriel !== undefined) return courriel;
   if (
     name !== "mcp__microsoft-365__list_events" ||
     !answer?.endsWith(REPLI_AGENDA)
