@@ -1188,7 +1188,7 @@ const MUTANTS: Mutant[] = [
     suites: [PRESENTATIONS_SUITE],
   },
   {
-    name: "une forme qu'Impress ou Writer masque par l'extension de LibreOffice (drawooo:display) est lue",
+    name: "une forme que LibreOffice masque par son extension (drawooo:display) est lue, dans Impress comme dans Writer",
     group: "présentations",
     file: OFFICE_MARKDOWN,
     from: '  if (displayHidesShape(attributes["drawooo:display"])) return true;',
