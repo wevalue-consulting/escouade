@@ -16,7 +16,12 @@ import {
   VTT_MIME,
   XLSX_MIME,
 } from "@openbot/shared/attachments";
-import { TYPES_EXPORT_TRANSCRIPTS } from "@openbot/shared/export-transcripts";
+import {
+  DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  debutEstExportTranscripts,
+  EXPORT_TRANSCRIPTS_HEADER,
+  TYPES_EXPORT_TRANSCRIPTS,
+} from "@openbot/shared/export-transcripts";
 import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
@@ -1627,6 +1632,41 @@ function spreadsheetCut(read: OfficeText | null): string | null {
 }
 
 /**
+ * Escouade (#1514) : les premiers octets d'une pièce qui peut être un export de Transcripts, ou null.
+ *
+ * Le `HEAD` n'a pas le droit de lire le fichier entier (voir la branche `HEAD` plus bas) : il ne lit
+ * que {@link DEBUT_EXPORT_TRANSCRIPTS_OCTETS}, et seulement pour un `text/markdown` ou un
+ * `text/plain`. Une image, un PDF ou un classeur ne fait lire aucun octet. Postgres découpe un
+ * `bytea` hors ligne sans le lire en entier.
+ */
+function debutTexteSiExportPossible() {
+  const types = sql.join(
+    [...TYPES_EXPORT_TRANSCRIPTS].map((type) => sql`${type}`),
+    sql`, `,
+  );
+  return sql<Uint8Array | null>`case when ${attachments.mimeType} in (${types}) then substring(${attachments.bytes} from 1 for ${sql.raw(String(DEBUT_EXPORT_TRANSCRIPTS_OCTETS))}) end`;
+}
+
+/**
+ * Escouade (#1514) : la pièce est-elle un export de Transcripts, à signaler par
+ * {@link EXPORT_TRANSCRIPTS_HEADER} ? Le `HEAD` et le `GET` posent la même question au même début du
+ * fichier, par la même règle (`debutEstExportTranscripts`), pour ne jamais se contredire. Rien du texte
+ * ne sort : l'en-tête ne vaut que `1`, et la route a déjà fait son contrôle d'accès.
+ */
+function exportTranscriptsSignale(
+  mimeType: string,
+  octets: unknown,
+  taille: number,
+): boolean {
+  if (!TYPES_EXPORT_TRANSCRIPTS.has(mimeType)) return false;
+  if (!(octets instanceof Uint8Array)) return false;
+  return debutEstExportTranscripts(
+    octets.subarray(0, DEBUT_EXPORT_TRANSCRIPTS_OCTETS),
+    taille <= DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  );
+}
+
+/**
  * The headers a stored attachment is served under — by `GET` and by `HEAD` alike, from one place,
  * because a probe that disagreed with the fetch about the type or the disposition would be worse
  * than no probe at all.
@@ -1634,10 +1674,12 @@ function spreadsheetCut(read: OfficeText | null): string | null {
 function attachmentHeaders(
   row: { name: string; mimeType: string; spreadsheetCut: string | null },
   etag: string,
+  exportTranscripts: boolean,
 ): Record<string, string> {
   const kind = classifyAttachment(row.mimeType);
   const cut = row.spreadsheetCut;
   return {
+    ...(exportTranscripts ? { [EXPORT_TRANSCRIPTS_HEADER]: "1" } : {}),
     ...((row.mimeType === XLSX_MIME || row.mimeType === ODS_MIME) &&
     cut &&
     readSpreadsheetCut(cut)
@@ -1916,6 +1958,9 @@ export function createAttachmentRoutes(
             mimeType: attachments.mimeType,
             sizeBytes: attachments.sizeBytes,
             spreadsheetCut: attachments.spreadsheetCut,
+            // #1514. Le début d'un texte seulement, jamais `bytes` entier : voir
+            // {@link debutTexteSiExportPossible}.
+            debutTexte: debutTexteSiExportPossible(),
           })
           .from(attachments)
           .where(visibleToActor(database, actor.id, id)),
@@ -1927,8 +1972,13 @@ export function createAttachmentRoutes(
       const metadata = probed[0];
       if (!metadata) return noSuchAttachment(context);
 
+      const exportTranscripts = exportTranscriptsSignale(
+        metadata.mimeType,
+        metadata.debutTexte,
+        metadata.sizeBytes,
+      );
       return context.body(null, 200, {
-        ...attachmentHeaders(metadata, etag),
+        ...attachmentHeaders(metadata, etag, exportTranscripts),
         "Content-Length": String(metadata.sizeBytes),
       });
     }
@@ -1999,7 +2049,15 @@ export function createAttachmentRoutes(
       row.bytes.byteLength,
     );
 
-    return context.body(bytes, 200, attachmentHeaders(row, etag));
+    return context.body(
+      bytes,
+      200,
+      attachmentHeaders(
+        row,
+        etag,
+        exportTranscriptsSignale(row.mimeType, bytes, bytes.byteLength),
+      ),
+    );
   });
 
   routes.delete("/:id", requireUser, async (context) => {

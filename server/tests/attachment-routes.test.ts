@@ -8,6 +8,10 @@ import {
   MAX_IMAGE_BYTES,
 } from "@openbot/shared/attachments";
 import {
+  DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+  EXPORT_TRANSCRIPTS_HEADER,
+} from "@openbot/shared/export-transcripts";
+import {
   DEFAULT_PRODUCT_NAME,
   setProductName,
 } from "@openbot/shared/product-name";
@@ -2152,6 +2156,105 @@ describe("GET /:id", () => {
     );
     expect((await fetcher.request(`http://test/${id}`)).status).toBe(200);
     expect(fetched.flat()).toContain("bytes");
+  });
+
+  /*
+   * #1514. LA TUILE D'UN `.md` OU D'UN `.txt` DÉCIDE DE « RELIRE » SUR LE HEAD.
+   *
+   * Le navigateur téléchargeait le fichier entier, à chaque affichage, pour savoir s'il s'agit d'un
+   * export de Transcripts. La route le dit maintenant par un en-tête, posé par la règle partagée sur
+   * le début du fichier, au HEAD comme au GET, et seulement après le contrôle d'accès.
+   */
+  test("#1514, a Transcripts export is flagged by a header on the HEAD and the GET alike, and nothing else is", async () => {
+    const {
+      database: db,
+      channelId,
+      memberId,
+      member,
+      stranger,
+    } = await harness();
+    const exportMd = [
+      "# Conseil du 12 mars",
+      "**00:05 · Participant 1**  Bonjour à tous. ",
+      "**01:27 · Participant 2**  Le vote est reporté à septembre. ",
+    ].join("\n\n");
+    const exportLong = [
+      exportMd,
+      ...Array.from(
+        { length: 2000 },
+        (_, i) => `**02:00:00 · Participant 1**  Point ${i}, sans décision. `,
+      ),
+    ].join("\n\n");
+    const notesLongues = `# Notes\n\n${"Le vote est reporté. ".repeat(4000)}`;
+    expect(new TextEncoder().encode(exportLong).length).toBeGreaterThan(
+      DEBUT_EXPORT_TRANSCRIPTS_OCTETS,
+    );
+    expect(new TextEncoder().encode(exportLong).length).toBeLessThanOrEqual(
+      MAX_FILE_BYTES,
+    );
+
+    for (const [texte, mimeType, signale] of [
+      [exportMd, "text/markdown", true],
+      [exportMd, "text/plain", true],
+      [exportLong, "text/markdown", true],
+      ["# Notes\n\nLe vote est reporté.", "text/markdown", false],
+      [notesLongues, "text/plain", false],
+      // Le même texte sous un autre type n'est pas lu : un CSV ne propose pas la relecture.
+      [exportMd, "text/csv", false],
+    ] as const) {
+      const id = await uploadBytes(db, {
+        channelId,
+        uploadedBy: memberId,
+        name: "conseil.md",
+        mimeType,
+        bytes: new TextEncoder().encode(texte),
+        attachedAt: new Date(),
+      });
+      const app = attachmentApp(db, member);
+      const head = await app.request(`http://test/${id}`, { method: "HEAD" });
+      const get = await app.request(`http://test/${id}`);
+      expect([mimeType, head.status, get.status]).toEqual([mimeType, 200, 200]);
+      const attendu = signale ? "1" : null;
+      expect([mimeType, head.headers.get(EXPORT_TRANSCRIPTS_HEADER)]).toEqual([
+        mimeType,
+        attendu,
+      ]);
+      expect([mimeType, get.headers.get(EXPORT_TRANSCRIPTS_HEADER)]).toEqual([
+        mimeType,
+        attendu,
+      ]);
+      expect((await head.arrayBuffer()).byteLength).toBe(0);
+      expect(await get.text()).toBe(texte);
+
+      // Hors du sujet, la réponse reste le 404 de toujours, sans l'en-tête.
+      const refus = await attachmentApp(db, stranger).request(
+        `http://test/${id}`,
+        { method: "HEAD" },
+      );
+      expect(refus.status).toBe(404);
+      expect(refus.headers.get(EXPORT_TRANSCRIPTS_HEADER)).toBeNull();
+    }
+  });
+
+  test("#1514, the HEAD of a text reads its start, never the whole column", async () => {
+    const { database: db, channelId, memberId, member } = await harness();
+    const id = await uploadBytes(db, {
+      channelId,
+      uploadedBy: memberId,
+      name: "notes.md",
+      mimeType: "text/markdown",
+      bytes: new Uint8Array(MAX_FILE_BYTES).fill(0x61),
+      attachedAt: new Date(),
+    });
+    const probed: string[][] = [];
+    const head = await attachmentApp(
+      databaseRecordingSelections(db, probed),
+      member,
+    ).request(`http://test/${id}`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("Content-Length")).toBe(String(MAX_FILE_BYTES));
+    expect(probed.flat()).not.toContain("bytes");
+    expect(probed.flat()).toContain("debutTexte");
   });
 
   /*

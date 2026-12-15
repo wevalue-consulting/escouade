@@ -85,3 +85,45 @@ export const TYPES_EXPORT_TRANSCRIPTS: ReadonlySet<string> = new Set([
   "text/markdown",
   "text/plain",
 ]);
+
+/**
+ * Escouade (#1514) : l'en-tête que la route d'une pièce jointe pose, au `HEAD` comme au `GET`, sur une
+ * pièce `text/markdown` ou `text/plain` dont le texte est un export de Transcripts. Le navigateur s'en
+ * sert pour proposer **Relire** et **Préparer le compte rendu** sans télécharger le fichier. Sa seule
+ * valeur est `1` ; absent, la pièce n'est pas un export.
+ */
+export const EXPORT_TRANSCRIPTS_HEADER = "X-Escouade-Transcripts-Export";
+
+/**
+ * Les premiers octets que la route lit pour poser {@link EXPORT_TRANSCRIPTS_HEADER}. Un export de
+ * Transcripts commence par son titre et ses premiers tours : deux tours horodatés tiennent bien avant
+ * 32 Kio. Le `HEAD` reste léger : il ne lit jamais le fichier entier.
+ */
+export const DEBUT_EXPORT_TRANSCRIPTS_OCTETS = 32 * 1024;
+
+/**
+ * Le début d'un fichier dit-il un export de Transcripts ? `entier` dit si `debut` est le fichier
+ * entier : la règle est alors exactement {@link estExportTranscripts}. Sinon, le dernier bloc, peut-être
+ * coupé, est écarté, et la règle porte sur les blocs complets. Les blocs complets du début sont ceux du
+ * fichier entier, et la suite ne fait qu'ajouter des blocs : un « oui » sur le début vaut pour le
+ * fichier entier. Un export dont les premiers tours seraient au-delà de
+ * {@link DEBUT_EXPORT_TRANSCRIPTS_OCTETS} n'est pas signalé.
+ *
+ * Le décodage est celui de la relecture dans le navigateur (UTF-8 strict, marque d'ordre retirée) : un
+ * octet invalide donne « non », un caractère coupé à la fin du début est mis de côté.
+ */
+export function debutEstExportTranscripts(
+  debut: Uint8Array,
+  entier: boolean,
+): boolean {
+  let texte: string;
+  try {
+    texte = new TextDecoder("utf-8", { fatal: true }).decode(debut, {
+      stream: !entier,
+    });
+  } catch {
+    return false;
+  }
+  if (entier) return estExportTranscripts(texte);
+  return passagesTranscripts(blocsMarkdown(texte).slice(0, -1)) !== null;
+}
