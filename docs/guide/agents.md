@@ -1321,6 +1321,11 @@ l'agenda indiqué sur la carte et cherchez l'objet à la date prévue avant tout
 nouvelle demande. La même demande, autorisée une seconde fois, ne crée pas de
 deuxième entrée.
 
+Quand une action vous revient et que vous avez choisi **Je l'ai fait moi-même**, le bilan
+indique **Fait par vous** : le collègue IA ne l'a pas faite, et rien n'est à vérifier de son côté.
+Pour un courriel, le fil dit aussi **Vous avez traité le courriel vous-même** : le collègue IA
+n'a envoyé aucun courriel.
+
 Si vous avez demandé un brouillon dans Messagerie ou Outlook, retrouvez sa carte
 dans le bilan. **Brouillon enregistré** signifie que cette étape a placé le message
 dans votre dossier **Brouillons** sans l’envoyer. Vérifiez le contenu, les adresses
