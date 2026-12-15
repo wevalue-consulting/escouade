@@ -1024,7 +1024,9 @@ différer de ceux de la réunion.
     **Bilan des actions**, qui restent réservés au SRT et au VTT. Un fichier Markdown ordinaire,
     ou un programme de journée aux heures en gras (`**09:00 · Accueil**`), n'est pas un export.
     Le serveur le reconnaît à ses premières interventions : afficher la conversation ne télécharge
-    pas le fichier.
+    pas le fichier. Réenregistré en Windows-1252 (« ANSI »), par exemple en « Texte brut » depuis
+    Word, il garde **Préparer le compte rendu** et **Relire**, et **Relire** montre ses accents
+    (#1618).
   - **JSON (`.json`)** est lu comme un texte, sans rien de plus.
 
 Si le texte manque, si le traitement a échoué ou si l'accès est refusé, demandez à l'organisateur
