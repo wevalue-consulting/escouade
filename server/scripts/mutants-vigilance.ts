@@ -304,6 +304,8 @@ const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const CARD_LIMITS_FILE = "shared/approval-card-limits.ts";
 const OUTCOMES = "shared/approval-outcomes.ts";
 const WHAT_IF = "server/src/what-if.ts";
+/** Escouade (#749) : le catalogue des refus que « Ce qui se passerait » lit, sorti de `what-if.ts`. */
+const REFUS_CONSIGNES = "server/src/refus-consignes.ts";
 const HOST_BROKER = "server/src/host-access/broker.ts";
 const HOST_TOOLS = "server/src/host-access/tools.ts";
 const ACTIVITY = "server/src/activity/activity.ts";
@@ -1409,7 +1411,7 @@ const MUTANTS: MutantDeVigilance[] = [
   {
     name: "« Ce qui se passerait » ne connaît plus le refus d'un envoi que la carte couperait",
     group: "refus",
-    file: WHAT_IF,
+    file: REFUS_CONSIGNES,
     from: "  cut_on_card: {\n",
     to: "  cut_on_card_oublie: {\n",
     suites: [SEND_WHOLE_SUITE],
