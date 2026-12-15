@@ -1057,7 +1057,10 @@ Si la citation reste introuvable, essayez quelques mots dans la même fenêtre.
 La recherche reste accessible depuis **Relire** sur la pièce envoyée. Au clavier, appuyez sur
 Entrée pour ouvrir la fenêtre, puis sur Échap pour la fermer. Un lecteur d'écran annonce
 **Copier le passage** et **Voir le contexte** avec le numéro du passage, suivi de son repère
-s'il en a un.
+s'il en a un. Après chaque recherche, il annonce le résultat (« Un passage retrouvé »,
+« Citation introuvable… ») sans quitter le champ. Avec **Suivant** ou **Précédent**, il annonce
+aussi la page atteinte. Dans une transcription lue dans Docs, la recherche suit la frappe :
+le nombre de passages est annoncé après une courte pause.
 
 1. Dans **Citation ou extrait**, collez quelques mots du brouillon, en gardant les majuscules
    et les accents. Essayez « La proposition de report à septembre est écartée. »

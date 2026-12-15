@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -214,10 +215,13 @@ function Resultats({
   source,
   recherche,
   changerPage,
+  region,
 }: {
   source: SourceALire;
   recherche: Recherche;
   changerPage: (page: number) => void;
+  /** #1569. La région polie de la recherche, montée avant ce résultat. */
+  region: HTMLElement | null;
 }) {
   const [lecture, afficher] = useState<Awaited<
     ReturnType<typeof relire>
@@ -269,11 +273,13 @@ function Resultats({
     };
   }, [source, recherche, lire, ouvert]);
 
-  if (!lecture)
-    return <p role="status">{t("Lecture en cours…", "Reading…")}</p>;
+  // #1569. L'attente reste visible, sans être annoncée (Modern Web Guidance : pas de région
+  // vivante pour un état d'attente). Le résultat, lui, s'écrit dans la région polie déjà montée.
+  if (!lecture) return <p>{t("Lecture en cours…", "Reading…")}</p>;
+  if (!region) return null;
   if ("erreur" in lecture)
-    return (
-      <p role="status">
+    return createPortal(
+      <p>
         {lecture.erreur === "partielle"
           ? t(
               "Copie incomplète. Relancez la recherche ou vérifiez le fichier d'origine.",
@@ -283,55 +289,72 @@ function Resultats({
               "Lecture impossible. Vérifiez votre connexion et votre accès à la pièce, puis relancez la recherche.",
               "Cannot read the file. Check your connection and access, then try the search again.",
             )}
-      </p>
+      </p>,
+      region,
     );
   const { nombre, page, incomplet, limiteModele, decale, contexte } = lecture;
   const filtre = Boolean(recherche.citation || recherche.debut);
+  const pages = Math.ceil(nombre / parPage);
   return (
     <>
-      <div role="status" className="space-y-1">
-        {incomplet && (
+      {createPortal(
+        <>
+          {incomplet && (
+            <p className="font-medium">
+              {t(
+                "La transcription semble incomplète. Vérifiez le fichier d'origine.",
+                "The transcript appears incomplete. Check the original file.",
+              )}
+            </p>
+          )}
+          {limiteModele && (
+            <p>
+              {t(
+                "La copie jointe dépasse 120 000 caractères. Le collègue a pu ne lire que le début.",
+                "The attached copy exceeds 120,000 characters. The agent may only have read the beginning.",
+              )}
+            </p>
+          )}
           <p className="font-medium">
-            {t(
-              "La transcription semble incomplète. Vérifiez le fichier d'origine.",
-              "The transcript appears incomplete. Check the original file.",
-            )}
-          </p>
-        )}
-        {limiteModele && (
-          <p>
-            {t(
-              "La copie jointe dépasse 120 000 caractères. Le collègue a pu ne lire que le début.",
-              "The attached copy exceeds 120,000 characters. The agent may only have read the beginning.",
-            )}
-          </p>
-        )}
-        <p className="font-medium">
-          {nombre === 0
-            ? recherche.citation
-              ? t(
-                  "Citation introuvable dans les passages lus.",
-                  "Quote not found in the passages read.",
-                )
-              : t("Aucun passage à ce repère.", "No passage at this timestamp.")
-            : nombre === 1
-              ? t("Un passage retrouvé", "One matching passage")
-              : filtre
+            {nombre === 0
+              ? recherche.citation
                 ? t(
-                    `${nombre} passages possibles. Comparez leurs repères et leur contenu.`,
-                    `${nombre} possible passages. Compare the times and text.`,
+                    "Citation introuvable dans les passages lus.",
+                    "Quote not found in the passages read.",
                   )
-                : t(`${nombre} passages`, `${nombre} passages`)}
-        </p>
-        {decale && (
-          <p>
-            {t(
-              "Le début indiqué ne correspond pas à la citation.",
-              "The start time does not match the quote.",
-            )}
+                : t(
+                    "Aucun passage à ce repère.",
+                    "No passage at this timestamp.",
+                  )
+              : nombre === 1
+                ? t("Un passage retrouvé", "One matching passage")
+                : filtre
+                  ? t(
+                      `${nombre} passages possibles. Comparez leurs repères et leur contenu.`,
+                      `${nombre} possible passages. Compare the times and text.`,
+                    )
+                  : t(`${nombre} passages`, `${nombre} passages`)}
           </p>
-        )}
-      </div>
+          {decale && (
+            <p>
+              {t(
+                "Le début indiqué ne correspond pas à la citation.",
+                "The start time does not match the quote.",
+              )}
+            </p>
+          )}
+          {pages > 1 && (
+            // Au changement de page, le focus revient sur Rechercher : la page atteinte se dit ici.
+            <p className="sr-only">
+              {t(
+                `Page ${recherche.page + 1} sur ${pages}.`,
+                `Page ${recherche.page + 1} of ${pages}.`,
+              )}
+            </p>
+          )}
+        </>,
+        region,
+      )}
       {page.length > 0 && (
         <ol className="divide-y rounded-lg border px-3">
           {page.map((p) => (
@@ -418,7 +441,7 @@ function Resultats({
             {t("Précédent", "Previous")}
           </Button>
           <span>
-            {recherche.page + 1} / {Math.ceil(nombre / parPage)}
+            {recherche.page + 1} / {pages}
           </span>
           <Button
             type="button"
@@ -462,6 +485,7 @@ export function RechercheTranscription({
     [pieceId],
   );
   const bouton = useRef<HTMLButtonElement>(null);
+  const [region, poserRegion] = useState<HTMLDivElement | null>(null);
   const [citation, saisir] = useState(citationInitiale);
   const [debut, placer] = useState(debutInitial);
   const [recherche, chercher] = useState<Recherche>({
@@ -561,6 +585,19 @@ export function RechercheTranscription({
           </p>
         )}
       </form>
+      {/*
+       * #1569. Une seule région polie pour toute la recherche, montée avec elle et jamais remontée :
+       * `Resultats` y écrit le résultat de chaque lecture. Une région qui naît avec son texte n'est
+       * souvent pas lue. Vide, elle ne garde pas l'écart de la colonne (`empty:-mb-4`), sans sortir
+       * de l'arbre d'accessibilité comme le ferait `display: none`.
+       */}
+      <div
+        ref={poserRegion}
+        aria-atomic="true"
+        aria-live="polite"
+        className="space-y-1 empty:-mb-4"
+        data-slot="resultat-recherche"
+      />
       {visible &&
         recherche.citation === citation.trim() &&
         recherche.debut === debut.trim() && (
@@ -568,6 +605,7 @@ export function RechercheTranscription({
             key={`${source.id}:${source.type}:${source.taille}:${lecture}`}
             source={source.type ? source : obtenir}
             recherche={recherche}
+            region={region}
             changerPage={(page) => {
               bouton.current?.focus();
               chercher({ ...recherche, page });

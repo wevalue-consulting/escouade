@@ -1654,3 +1654,133 @@ test("#1504, un autre compte reçoit un refus sans texte, et un texte qui n'est 
   await autre.findByText(/Lecture impossible/);
   expect(autre.queryByText(/Le vote/)).toBeNull();
 });
+
+/** #1569. Ce qu'un lecteur d'écran lit : les régions vivantes du rendu. */
+function regionsVivantes(racine: ParentNode) {
+  return [
+    ...racine.querySelectorAll('[role="status"], [role="alert"], [aria-live]'),
+  ].filter((region) => region.getAttribute("aria-live") !== "off");
+}
+
+test("#1569, le résultat de chaque recherche et de chaque page s'écrit dans une seule région polie montée avant lui", async () => {
+  let repondre: (reponse: Response) => void = () => {};
+  envoyer = () =>
+    new Promise<Response>((resolve) => {
+      repondre = resolve;
+    });
+  const user = userEvent.setup({ document });
+  const vue = render(<RechercheTranscription source={source} />);
+  const region = vue.container.querySelector(
+    '[data-slot="resultat-recherche"]',
+  ) as HTMLElement;
+  // La région existe, vide, avant la première lecture ; l'attente n'est pas annoncée.
+  expect(region.getAttribute("aria-live")).toBe("polite");
+  expect(region.getAttribute("aria-atomic")).toBe("true");
+  expect(region.textContent).toBe("");
+  const attente = await vue.findByText("Lecture en cours…");
+  expect(regionsVivantes(vue.container)).toEqual([region]);
+  expect(region.contains(attente)).toBe(false);
+  await waitFor(() => expect(appels).toHaveLength(1));
+  repondre(reponse(srt.repeat(3)));
+  const nombre = await vue.findByText("15 passages");
+  expect(region.contains(nombre)).toBe(true);
+  expect(region.textContent).toEndWith("15 passagesPage 1 sur 2.");
+  // Les messages de copie gardent leur région, vide : aucune autre ne double le résultat.
+  for (const autre of regionsVivantes(vue.container))
+    expect(autre === region || autre.textContent === "").toBe(true);
+
+  envoyer = () => reponse(srt.repeat(3));
+  await user.click(vue.getByRole("button", { name: "Suivant" }));
+  await vue.findByText("2 / 2");
+  expect(vue.container.querySelector('[data-slot="resultat-recherche"]')).toBe(
+    region,
+  );
+  expect(region.textContent).toEndWith("15 passagesPage 2 sur 2.");
+
+  const champ = vue.getByLabelText("Citation ou extrait");
+  await user.type(champ, "site Nord");
+  // Tant que la recherche n'est pas lancée, l'ancien résultat n'est plus dit.
+  expect(region.textContent).toBe("");
+  await user.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(region.textContent).toEndWith(
+      "3 passages possibles. Comparez leurs repères et leur contenu.",
+    ),
+  );
+
+  envoyer = () => reponse(srt, SRT_MIME, 404);
+  await user.clear(champ);
+  await user.type(champ, "budget{Enter}");
+  await waitFor(() =>
+    expect(region.textContent).toMatch(/^Lecture impossible/),
+  );
+  expect(vue.container.querySelector('[data-slot="resultat-recherche"]')).toBe(
+    region,
+  );
+});
+
+test("#1569, dans Docs, le nombre de passages s'annonce après une pause de frappe, même quand un seul correspond", async () => {
+  envoyer = () =>
+    Response.json({
+      title: "Comité du 14",
+      passages: [
+        { number: 4, speaker: null, text: "Avant la décision", time: null },
+        {
+          number: 5,
+          speaker: "Léa",
+          text: "Je rends la grille le 16.",
+          time: null,
+        },
+        { number: 6, speaker: "Zoé", text: "Après la décision", time: null },
+      ],
+    });
+  const user = userEvent.setup({ document });
+  const client = new QueryClient();
+  const vue = render(
+    <QueryClientProvider client={client}>
+      <RelireTranscription
+        source={{
+          type: "docs",
+          id: "/api/threads/thread-1/docs-transcripts/source",
+          hasTimestamps: false,
+        }}
+        nom="Transcription Docs"
+        reponse="Confirmer la date [5]."
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(
+    await vue.findByRole("button", {
+      name: "Relire [5] dans Transcription Docs",
+    }),
+  );
+  const fenetre = await vue.findByRole("dialog");
+  const region = fenetre.querySelector(
+    '[data-slot="annonce-polie"]',
+  ) as HTMLElement;
+  expect(region.getAttribute("aria-live")).toBe("polite");
+  await within(fenetre).findByText("Comité du 14");
+  // Le passage [5] ouvert depuis la réponse est dit, comme toute recherche saisie.
+  await waitFor(() => expect(region.textContent).toBe("Un passage retrouvé."));
+  const champ = within(fenetre).getByLabelText(
+    "Passage, repère ou mots prononcés",
+  );
+  await user.clear(champ);
+  await user.type(champ, "décision");
+  // Rien n'est dit pendant la frappe ; la pause passée, le nombre l'est.
+  expect(region.textContent).toBe("Un passage retrouvé.");
+  await waitFor(() =>
+    expect(region.textContent).toBe("2 passages correspondent."),
+  );
+  await user.type(champ, " finale");
+  await waitFor(() =>
+    expect(region.textContent).toBe(
+      "Aucun passage ne correspond dans la partie lue.",
+    ),
+  );
+  expect(fenetre.querySelector('[data-slot="annonce-polie"]')).toBe(region);
+  // Le texte visible n'est pas une seconde région vivante.
+  expect(regionsVivantes(fenetre).filter((r) => r.textContent !== "")).toEqual([
+    region,
+  ]);
+});
