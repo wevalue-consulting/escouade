@@ -1010,8 +1010,8 @@ Le profil souverain (`.env.souverain.example`) la pose. Avec elle :
 - au démarrage, chaque adresse de modèle écrite doit être dans l'Union européenne :
   `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `GOOGLE_GENERATIVE_AI_BASE_URL`,
   `OPENAI_CONTAINER_BASE_URL`, `TRANSCRIPTION_BASE_URL`, `OCR_BASE_URL`, `VOICE_BASE_URL`. La voix
-  de xAI (`VOICE_PROVIDER=xai-realtime`) et le relais `OPENBOT_MODEL_OAUTH_FILE`, qui appellent
-  Google ou xAI, sont refusés. **Une adresse locale ou privée n'est admise que si vous la déclarez
+  de xAI (`VOICE_PROVIDER=xai-realtime`), qui appelle xAI, est refusée. Le relais
+  `OPENBOT_MODEL_OAUTH_FILE` ne l'est pas : le démarrage le retire et l'ignore. **Une adresse locale ou privée n'est admise que si vous la déclarez
   dans `MODELES_HOTES_UE`** : vous attestez ainsi que rien n'en sort hors de l'Union européenne.
   Par exemple, pour Ollama dans la composition et une passerelle sur l'hôte :
 
