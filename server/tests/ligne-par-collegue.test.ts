@@ -2,6 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import {
+  roleParDefautConnecte,
+  roleParDefautIntegre,
+} from "@openbot/shared/role-par-defaut";
+import {
   type AloneConversation,
   type ColleagueFacts,
   type ColleagueProfile,
@@ -405,7 +409,13 @@ describe("la recherche par le rôle (#1448)", () => {
       }),
       { withoutSubject: true },
     );
-    for (const typed of ["textes publiés", "TEXTES PUBLIES", "réglementaire"])
+    for (const typed of [
+      "textes publiés",
+      "TEXTES PUBLIES",
+      "réglementaire",
+      // Le rôle a ses blancs ramenés à une espace : le texte cherché aussi.
+      "textes  publiés",
+    ])
       expect(colleaguesFound(rows, typed).map((row) => row.agentId)).toEqual([
         "veille",
       ]);
@@ -511,5 +521,59 @@ describe("la recherche par le rôle (#1448)", () => {
     expect(colleaguesFound(rows, "répond").map((row) => row.agentId)).toEqual([
       "ici",
     ]);
+  });
+
+  test("« Fonctionne avec » ne part qu'en tête du sous-titre ou d'une phrase, avec sa majuscule", () => {
+    // Écrit par une personne, au fil d'une phrase : il dit ce que fait le collègue IA.
+    expect(
+      roleText("Comptes rendus, fonctionne avec l'agenda des réunions", ""),
+    ).toBe("Comptes rendus, fonctionne avec l'agenda des réunions");
+    expect(roleText("Notes de réunion Powered by Docs", "")).toBe(
+      "Notes de réunion Powered by Docs",
+    );
+  });
+
+  test("les phrases que « Nouveau collègue IA » écrit sans consignes ne sont pas lues, quel que soit le nom", () => {
+    for (const phrase of [
+      roleParDefautIntegre("Albert"),
+      roleParDefautConnecte("LangChain"),
+    ]) {
+      expect(roleText("", phrase.fr)).toBe("");
+      expect(roleText("", phrase.en)).toBe("");
+    }
+    // Renommé après sa création : sa phrase garde l'ancien nom, elle part quand même.
+    expect(
+      roleText("Courrier", roleParDefautIntegre("Ancien nom de 2025").fr),
+    ).toBe("Courrier");
+    // Ce que la personne a écrit autour reste.
+    expect(
+      roleText(
+        "",
+        `${roleParDefautIntegre("Albert").fr}\nPrépare les réunions du lundi.`,
+      ),
+    ).toBe("Prépare les réunions du lundi.");
+    const rows = colleagueRows(
+      facts({
+        profiles: new Map([
+          [
+            "sans-consignes",
+            profile({
+              name: "Albert",
+              role: roleText("", roleParDefautIntegre("Albert").fr),
+            }),
+          ],
+          [
+            "connecte",
+            profile({
+              name: "Bérénice",
+              role: roleText("", roleParDefautConnecte("LangChain").fr),
+            }),
+          ],
+        ]),
+      }),
+      { withoutSubject: true },
+    );
+    for (const typed of ["sujet", "réponses", "langchain", "connecté"])
+      expect(colleaguesFound(rows, typed)).toEqual([]);
   });
 });

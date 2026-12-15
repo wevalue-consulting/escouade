@@ -4,6 +4,10 @@ import {
   WEB_HARNESSES,
 } from "@openbot/shared/harnesses";
 import {
+  roleParDefautConnecte,
+  roleParDefautIntegre,
+} from "@openbot/shared/role-par-defaut";
+import {
   IconInfoCircle,
   IconLock,
   IconPlugConnected,
@@ -189,17 +193,13 @@ export function poweredBy(runtime: Runtime): string {
 function defaultInstructions(name: string, runtime: Runtime): string {
   // Escouade (#188) : dans la langue de l'interface à la création. Pour un collègue IA intégré, c'est
   // aussi sa consigne système (`server/src/agents/routes.ts`) : créé en français, il la lit en
-  // français, au vouvoiement comme le paquet `service-public`.
-  if (runtime.kind === "builtin") {
-    return t(
-      `Vous êtes ${name}. Aidez les personnes avec qui vous travaillez, quel que soit le sujet, avec des réponses claires et brèves.`,
-      `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`,
-    );
-  }
-  return t(
-    `Connecté depuis ${frameworkName(runtime)}.`,
-    `Connected from ${frameworkName(runtime)}.`,
-  );
+  // français, au vouvoiement comme le paquet `service-public`. Escouade (#1448) : les phrases
+  // viennent de `shared/role-par-defaut.ts`, d'où la recherche de la barre sait les écarter.
+  const phrase =
+    runtime.kind === "builtin"
+      ? roleParDefautIntegre(name)
+      : roleParDefautConnecte(frameworkName(runtime));
+  return t(phrase.fr, phrase.en);
 }
 
 /**

@@ -1124,7 +1124,7 @@ const MUTANTS: Mutant[] = [
     name: "le rôle n'est pas cherché (#1448)",
     group: "recherche",
     file: REGLES,
-    from: '      folded(row.role ?? "").includes(needle),',
+    from: '      folded(row.role ?? "").includes(spaced),',
     to: "      false,",
     suites: [PUR, BASE],
   },
@@ -1132,8 +1132,8 @@ const MUTANTS: Mutant[] = [
     name: "le rôle se compare avec sa casse et ses accents (#1448)",
     group: "recherche",
     file: REGLES,
-    from: '      folded(row.role ?? "").includes(needle),',
-    to: '      (row.role ?? "").includes(needle),',
+    from: '      folded(row.role ?? "").includes(spaced),',
+    to: '      (row.role ?? "").includes(spaced),',
     suites: [PUR, BASE],
   },
   {
@@ -1165,9 +1165,9 @@ const MUTANTS: Mutant[] = [
     group: "recherche",
     file: REGLES,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: '  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`',
+    from: '  return `${title.replace(RUNS_ON, " ")} ${said}`',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    to: "  return `${roleDescription}`",
+    to: "  return `${said}`",
     suites: [PUR, BASE],
   },
   {
@@ -1175,17 +1175,17 @@ const MUTANTS: Mutant[] = [
     group: "recherche",
     file: REGLES,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    from: '  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`',
+    from: '  return `${title.replace(RUNS_ON, " ")} ${said}`',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le passage du source, tel qu'il est écrit.
-    to: "  return `${title} ${roleDescription}`",
+    to: "  return `${title} ${said}`",
     suites: [PUR],
   },
   {
     name: "les blancs du rôle ne sont pas ramenés à une espace (#1448)",
     group: "recherche",
     file: REGLES,
-    from: '    .replace(/\\s+/gu, " ")\n',
-    to: "",
+    from: '`.replace(/\\s+/gu, " ").trim();',
+    to: "`.trim();",
     suites: [PUR, BASE],
   },
   {
@@ -1203,6 +1203,30 @@ const MUTANTS: Mutant[] = [
     from: "  role: _role,\n",
     to: "",
     suites: [BASE],
+  },
+  {
+    name: "les phrases que « Nouveau collègue IA » écrit sans consignes sont lues (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: '    (text, phrase) => text.replace(phrase, " "),',
+    to: "    (text) => text,",
+    suites: [PUR],
+  },
+  {
+    name: "« Fonctionne avec » part aussi au milieu d'une phrase (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: "const RUNS_ON = /(?:^|(?<=\\.\\s+))(?:Powered by",
+    to: "const RUNS_ON = /(?:Powered by",
+    suites: [PUR],
+  },
+  {
+    name: "le texte cherché garde ses blancs pour le rôle (#1448)",
+    group: "recherche",
+    file: REGLES,
+    from: '  const spaced = needle.replace(/\\s+/gu, " ");',
+    to: "  const spaced = needle;",
+    suites: [PUR],
   },
 ];
 

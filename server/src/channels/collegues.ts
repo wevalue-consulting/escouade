@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { ROLES_PAR_DEFAUT } from "@openbot/shared/role-par-defaut";
+
 /**
  * Escouade (#506, spec 15 §3) : une ligne par collègue IA dans la barre de gauche.
  *
@@ -180,11 +182,13 @@ export function colleaguesFound(
   const needle = folded(text);
   if (!needle) return [];
   const byName = rows.filter((row) => folded(row.name).includes(needle));
+  // Le rôle a ses blancs ramenés à une espace (`roleText`) : le texte cherché aussi.
+  const spaced = needle.replace(/\s+/gu, " ");
   const byRole = rows.filter(
     (row) =>
       row.active &&
       !byName.includes(row) &&
-      folded(row.role ?? "").includes(needle),
+      folded(row.role ?? "").includes(spaced),
   );
   return [...byName, ...byRole];
 }
@@ -193,18 +197,24 @@ export function colleaguesFound(
  * Escouade (#1448) : ce qui part de son sous-titre quand il ne dit que ce qui le fait tourner, la
  * forme que la fiche « Nouveau collègue IA » écrit (`productSubtitle`) ou celle d'un cadre
  * (`withCurrentFrameworkNames`) : « fonctionne » ne trouve pas tous les collègues IA créés ici.
+ * Seulement en tête du sous-titre ou d'une de ses phrases, et avec sa majuscule : « Comptes rendus,
+ * fonctionne avec l'agenda des réunions », écrit par une personne, reste entier.
  */
-const RUNS_ON = /(?:Powered by|Fonctionne avec)\s[^.]*\.?/giu;
+const RUNS_ON = /(?:^|(?<=\.\s+))(?:Powered by|Fonctionne avec)\s[^.]*\.?/gu;
 
 /**
  * Escouade (#1448) : le rôle d'un collègue IA, ce que la recherche lit en plus de son nom : son
- * sous-titre, que montre Collègues IA, et ce qu'il fait, que montre sa fiche. Les blancs ramenés à
- * une espace : un saut de ligne entre deux mots ne les sépare pas pour la recherche.
+ * sous-titre, que montre Collègues IA, et ce qu'il fait, que montre sa fiche. Sans les phrases que
+ * « Nouveau collègue IA » écrit quand la personne ne donne aucune consigne (`ROLES_PAR_DEFAUT`).
+ * Les blancs ramenés à une espace : un saut de ligne entre deux mots ne les sépare pas pour la
+ * recherche.
  */
 export function roleText(title: string, roleDescription: string): string {
-  return `${title.replace(RUNS_ON, " ")} ${roleDescription}`
-    .replace(/\s+/gu, " ")
-    .trim();
+  const said = ROLES_PAR_DEFAUT.reduce(
+    (text, phrase) => text.replace(phrase, " "),
+    roleDescription,
+  );
+  return `${title.replace(RUNS_ON, " ")} ${said}`.replace(/\s+/gu, " ").trim();
 }
 
 /**

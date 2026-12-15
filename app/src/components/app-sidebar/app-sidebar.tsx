@@ -274,8 +274,8 @@ function SectionTitle({ id, children }: { id: string; children: string }) {
 
 /**
  * Escouade (#506, spec 15 §3) : ce que trouve la recherche, sur le serveur : les collègues IA par leur
- * nom, qui mènent à leur sujet en cours, puis les sujets et les groupes par leur titre ou leurs
- * premiers mots, qui mènent à la conversation trouvée.
+ * nom, puis par leur rôle (#1448), qui mènent à leur sujet en cours, puis les sujets et les groupes
+ * par leur titre ou leurs premiers mots, qui mènent à la conversation trouvée.
  */
 function SearchResults({
   text,

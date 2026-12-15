@@ -2533,10 +2533,16 @@ sujets s'ouvrent en lecture.
 Un collègue IA se trouve aussi par son rôle (#1448) : son sous-titre, que montre **Collègues IA**, et
 **Ce qu'il fait**, que montre sa page. Sur le paquet par défaut, « textes publiés » trouve Veille et
 « réglementaire » aussi. Les collègues IA trouvés par leur nom viennent d'abord, puis ceux trouvés par
-leur rôle. Le sous-titre « Fonctionne avec … » ou « Powered by … », qui dit seulement ce qui fait
-tourner un collègue IA, n'est pas cherché. Un collègue IA que vous ne pouvez plus utiliser se trouve
-encore par son nom, s'il a des sujets avec vous, jamais par son rôle. Ses consignes ne sont pas
-cherchées.
+leur rôle. Un collègue IA que vous ne pouvez plus utiliser se trouve encore par son nom, s'il a des
+sujets avec vous, jamais par son rôle.
+Pour un collègue IA créé ici par **Nouveau collègue IA**, **Ce qu'il fait** est aussi sa consigne :
+la recherche la lit, comme sa page la montre à qui peut l'utiliser. Ne sont pas cherchés :
+
+- ce qu'écrit **Nouveau collègue IA** quand on ne lui donne ni sous-titre ni consignes : le
+  sous-titre « Fonctionne avec … » (« Powered by … »), et les phrases « Vous êtes … Aidez les
+  personnes… » ou « Connecté depuis … ». Elles disent ce qui le fait tourner, pas ce qu'il fait ;
+- les consignes d'un collègue IA du paquet ou du catalogue, et celles que l'administration ajoute.
+
 Les majuscules et les accents ne comptent pas : « reunion » trouve « Réunion du lundi », « œuvre »
 trouve « ŒUVRE COMMUNE » et « hay » trouve « L'Haÿ-les-Roses ». Les autres écritures se cherchent
 comme elles s'écrivent : « 한글 » trouve « 한글 회의 », et « が » trouve « がんばる », que « か » ne

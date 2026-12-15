@@ -2233,9 +2233,10 @@ export function createChannelRoutes(
 
   /*
    * Escouade (#506, spec 15 §3) : la recherche de la barre de gauche, sur le serveur, au-delà des
-   * lignes chargées : les collègues IA par leur nom, puis par leur rôle (#1448), les conversations (sujets et groupes) par leur
-   * titre ou leurs premiers mots, les plus récentes d'abord. Pas le texte des messages (question 13).
-   * Avant `/:channelId`, qui lirait « search » comme un identifiant.
+   * lignes chargées : les collègues IA par leur nom, puis par leur rôle (#1448), les conversations
+   * (sujets et groupes) par leur titre ou leurs premiers mots, les plus récentes d'abord. Pas le
+   * texte des messages (question 13). Avant `/:channelId`, qui lirait « search » comme un
+   * identifiant.
    */
   routes.get("/search", requireUser, async (context) => {
     /*
