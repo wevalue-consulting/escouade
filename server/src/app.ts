@@ -1478,26 +1478,23 @@ export function createApp(
         to: role,
       });
       /*
-       * Escouade (#909) : retirer le rôle d'administrateur ne fait que fermer, c'est un geste
-       * d'arrêt : fait même registre en panne, sa ligne écrite après lui au mieux. Nommer
-       * administrateur ouvre, c'est un changement : le rôle et sa ligne dans la même transaction,
-       * ou rien, et la route répond 503 `audit.write_failed`.
+       * Escouade (#909) : un changement de rôle, dans un sens comme dans l'autre, est un
+       * changement : le rôle et sa ligne dans la même transaction, ou rien, et la route répond 503
+       * `audit.write_failed`. Nommer administrateur ouvre. Retirer ce rôle peut ouvrir aussi : les
+       * permissions se règlent par rôle, et une permission fermée au seul rôle administrateur
+       * s'ouvre à la personne qui redevient membre (revue de la PR 1645). Le geste d'arrêt, c'est
+       * retirer la personne (route suivante).
        */
-      if (role === "user") {
-        await peopleStore.setRole(userId, role);
-        await auMieux(auditStore, "admin-audit-write-failed", ligne);
-      } else {
-        try {
-          await peopleStore.setRole(
-            userId,
-            role,
-            inscription(auditStore, () => ligne),
-          );
-        } catch (error) {
-          const refus = refusSansTrace(context, error);
-          if (refus) return refus;
-          throw error;
-        }
+      try {
+        await peopleStore.setRole(
+          userId,
+          role,
+          inscription(auditStore, () => ligne),
+        );
+      } catch (error) {
+        const refus = refusSansTrace(context, error);
+        if (refus) return refus;
+        throw error;
       }
     }
 
@@ -1543,6 +1540,12 @@ export function createApp(
       return context.json({ error: "You cannot remove your own access." }, 409);
     }
 
+    /*
+     * Escouade (#909) : la ligne `person.access_revoked` que le registre a refusée, comptée avec
+     * celles du retrait de ses accès dans `notRecorded` (#522 : un registre en échec se dit à part,
+     * jamais en silence).
+     */
+    let ligneManquee = 0;
     if (person.revoked !== revoked) {
       /*
        * Escouade (#645) : le retrait met en pause les tâches programmées de la personne, et la
@@ -1558,11 +1561,12 @@ export function createApp(
        */
       if (revoked) {
         const payload = await peopleStore.revoke(userId, context.var.actor.id);
-        await auMieux(
+        const ecrite = await auMieux(
           auditStore,
           "admin-audit-write-failed",
           personEvent(context, "person.access_revoked", person, payload),
         );
+        if (!ecrite) ligneManquee = 1;
       } else {
         try {
           await peopleStore.restore(
@@ -1601,7 +1605,9 @@ export function createApp(
          * l'échec, sans la requête ni ses valeurs.
          */
         const missed =
-          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;
+          (error instanceof RetirementNotRecordedError
+            ? error.notRecorded
+            : 0) + ligneManquee;
         console.error(
           JSON.stringify({
             type: "person-retire-failed",
@@ -1619,7 +1625,7 @@ export function createApp(
         );
       }
     }
-    const notRecorded = retirement?.notRecorded;
+    const notRecorded = (retirement?.notRecorded ?? 0) + ligneManquee;
 
     return context.json({
       person: await peopleStore.find(userId),

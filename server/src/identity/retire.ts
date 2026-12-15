@@ -66,7 +66,9 @@ async function revokeIfLive(
  * writeLink (an OAuth link) into a realm the person had no link in when the realms were read. Both
  * need a callback already past its session check, since the person's sessions are gone by then.
  *
- * Returns how many links changed; a second call returns 0 and writes no audit rows.
+ * Returns how many links changed (`retired`); a second call returns 0 and writes no audit rows.
+ * Escouade (#909) : `notRecorded`, les lignes que le registre a refusées, quand il y en a, pour que
+ * le retrait d'une personne le dise à l'administrateur (#522).
  */
 export async function retireIdentityLinks(
   database: Database,
@@ -74,7 +76,7 @@ export async function retireIdentityLinks(
   auditFor: (executor: Database) => AuditStore,
   userId: string,
   by: string,
-): Promise<number> {
+): Promise<{ retired: number; notRecorded?: number }> {
   const rows: AuditEventInput[] = [];
   await database.transaction(async (transaction) => {
     await identityUserLock(transaction, userId);
@@ -136,9 +138,11 @@ export async function retireIdentityLinks(
   });
   // Escouade (#909) : après la validation, au mieux, chacune la sienne.
   const auditStore = auditFor(database);
+  let notRecorded = 0;
   for (const row of rows)
-    await auMieux(auditStore, "identity-audit-write-failed", row);
-  return rows.length;
+    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))
+      notRecorded += 1;
+  return { retired: rows.length, ...(notRecorded > 0 ? { notRecorded } : {}) };
 }
 
 /**
@@ -159,15 +163,17 @@ export async function retireIdentityLinks(
  */
 export async function retireOwnedAccounts(retirers: {
   plugins: () => Promise<{ retired: number; notRecorded?: number }>;
-  identities: () => Promise<number>;
+  /** Escouade (#909) : `notRecorded`, les lignes `identity.link_retired` que le registre a refusées. */
+  identities: () => Promise<{ retired: number; notRecorded?: number }>;
   /** The person's browsers' Recorders, signed out with them. Absent where there is no Recorder. */
   recorders?: () => Promise<void>;
 }): Promise<{ retired: number; notRecorded?: number }> {
   const failures: Array<{ part: string; error: unknown }> = [];
   let retired = 0;
   /*
-   * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, qui
-   * est allé au bout quand même. Rendu à l'administrateur avec le reste.
+   * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, et
+   * depuis #909 des comptes reliés, qui est allé au bout quand même. Rendu à l'administrateur avec
+   * le reste.
    */
   let notRecorded = 0;
   try {
@@ -178,7 +184,9 @@ export async function retireOwnedAccounts(retirers: {
     failures.push({ part: "plugins", error });
   }
   try {
-    retired += await retirers.identities();
+    const identities = await retirers.identities();
+    retired += identities.retired;
+    notRecorded += identities.notRecorded ?? 0;
   } catch (error) {
     failures.push({ part: "linked accounts", error });
   }
@@ -208,7 +216,8 @@ export async function retireOwnedAccounts(retirers: {
 
 /**
  * Escouade (#559) : le retrait des comptes d'une personne a échoué, et le registre n'a pas pu
- * inscrire `notRecorded` étapes du retrait de ses connecteurs, qui ont bien eu lieu.
+ * inscrire `notRecorded` étapes du retrait de ses connecteurs ou, depuis #909, de ses comptes
+ * reliés, qui ont bien eu lieu.
  *
  * L'échec reste un échec : la route des personnes le dit comme tel (500), avec le nombre à côté, et
  * rien n'est dit fait qui ne l'est pas. Le premier échec, ou l'AggregateError de tous, est en
@@ -220,7 +229,7 @@ export class RetirementNotRecordedError extends Error {
 
   constructor(failure: unknown, notRecorded: number) {
     super(
-      `${messageOf(failure)} (the audit trail also missed ${notRecorded} of the connector retirements, which did happen)`,
+      `${messageOf(failure)} (the audit trail also missed ${notRecorded} of the retirement steps, which did happen)`,
       { cause: failure },
     );
     this.name = "RetirementNotRecordedError";

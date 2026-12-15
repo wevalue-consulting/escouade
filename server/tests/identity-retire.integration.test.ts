@@ -100,7 +100,7 @@ test("retiring a removed person's links revokes their tokens and keeps the rows"
       userId,
       ADMIN,
     ),
-  ).toBe(1);
+  ).toEqual({ retired: 1 });
 
   expect(await vault.isLive(credential.id)).toBe(false);
   const row = await statusOf(linkId);
@@ -135,7 +135,7 @@ test("retiring a removed person's links revokes their tokens and keeps the rows"
       userId,
       ADMIN,
     ),
-  ).toBe(0);
+  ).toEqual({ retired: 0 });
   expect(audit.rows).toHaveLength(1);
 });
 
@@ -162,7 +162,7 @@ test("a link without a credential is also marked needs_reconnect, and audited wi
       userId,
       ADMIN,
     ),
-  ).toBe(1);
+  ).toEqual({ retired: 1 });
 
   const row = await statusOf(linkId);
   expect(row?.userId).toBe(userId);
@@ -216,7 +216,7 @@ test("a credential revoked before the removal is not reported as revoked by it",
       userId,
       ADMIN,
     ),
-  ).toBe(1);
+  ).toEqual({ retired: 1 });
 
   expect((await statusOf(linkId))?.credentialId).toBeNull();
   expect(audit.rows[0]?.payload).toMatchObject({ credentialRevoked: false });
@@ -298,7 +298,7 @@ test("an audit row that fails to write does not stop the retirement: every link 
   try {
     expect(
       await retireIdentityLinks(database, vault, () => failing, userId, ADMIN),
-    ).toBe(2);
+    ).toEqual({ retired: 2, notRecorded: 1 });
   } finally {
     console.error = before;
   }
@@ -320,7 +320,7 @@ test("an audit row that fails to write does not stop the retirement: every link 
   // Nothing left to retire, and nothing written twice.
   expect(
     await retireIdentityLinks(database, vault, () => failing, userId, ADMIN),
-  ).toBe(0);
+  ).toEqual({ retired: 0 });
   expect(attempts).toBe(2);
 });
 
@@ -345,7 +345,7 @@ test("the audit trail's own store writes one row for each link retired", async (
       userId,
       ADMIN,
     ),
-  ).toBe(1);
+  ).toEqual({ retired: 1 });
 
   const rows = await database
     .select()
@@ -413,7 +413,7 @@ test("retirement waits on the per-person identity lock that issuing a code takes
   expect(finished).toBe(false);
   release();
   await holder;
-  expect(await retiring).toBe(0);
+  expect(await retiring).toEqual({ retired: 0 });
 });
 
 test("a plugin refusal still retires identity links, and is rethrown", async () => {
@@ -427,7 +427,7 @@ test("a plugin refusal still retires identity links, and is rethrown", async () 
       },
       identities: async () => {
         ran.push("identities");
-        return 2;
+        return { retired: 2 };
       },
     }),
   ).rejects.toBe(refusal);
@@ -474,7 +474,7 @@ test("both succeeding counts both", async () => {
   expect(
     await retireOwnedAccounts({
       plugins: async () => ({ retired: 2 }),
-      identities: async () => 3,
+      identities: async () => ({ retired: 3 }),
     }),
   ).toEqual({ retired: 5 });
 });
@@ -485,7 +485,17 @@ test("the audit lines the plugin half could not write are counted beside what it
   expect(
     await retireOwnedAccounts({
       plugins: async () => ({ retired: 2, notRecorded: 1 }),
-      identities: async () => 3,
+      identities: async () => ({ retired: 3 }),
     }),
   ).toEqual({ retired: 5, notRecorded: 1 });
+});
+
+// Escouade (#909) : les lignes `identity.link_retired` refusées s'ajoutent à celles des connecteurs.
+test("the audit lines the linked-account half could not write are counted with the plugin half's", async () => {
+  expect(
+    await retireOwnedAccounts({
+      plugins: async () => ({ retired: 2, notRecorded: 1 }),
+      identities: async () => ({ retired: 3, notRecorded: 2 }),
+    }),
+  ).toEqual({ retired: 5, notRecorded: 3 });
 });

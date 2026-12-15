@@ -2834,17 +2834,19 @@ trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, sup
 conversation, créer ou réactiver une routine, relier un compte ou une messagerie, et, sur
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
 politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
-ou lui rendre l'accès (#909). La personne lit « Ce changement n'a pas été fait : le registre d'audit
-n'a pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se
-reproduit. », et le journal du serveur porte `changement-refuse-sans-trace`. Un collègue IA qui
-passe du travail à un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une
-ligne de la conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou
-supprimer un collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un
-collègue IA la désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer
-une permission (« non », ou retirer l'accord d'un groupe), rendre l'authentification unique
-obligatoire, retirer à une personne le rôle d'administrateur, retirer une personne avec ses comptes
-reliés, retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite, les
-Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
+ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909). La personne lit « Ce
+changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant,
+ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
+`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
+lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
+se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
+supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
+messagerie, révoquer un accès, fermer une permission (« non », ou retirer l'accord d'un groupe),
+rendre l'authentification unique obligatoire, retirer une personne avec ses comptes reliés (les
+lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la page, comme pour ses
+connecteurs), retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite,
+les Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
 l'authentification unique tient un Recorder, rendre l'authentification unique obligatoire répond une
 erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
 de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un

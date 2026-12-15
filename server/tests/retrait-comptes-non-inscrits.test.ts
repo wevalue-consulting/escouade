@@ -40,7 +40,7 @@ describe("#559 : le nombre que le registre a manqué part avec l'échec d'une au
     expect((error as Error).cause).toBe(failure);
     // Le retrait par l'annuaire écrit `String(error)` au journal du serveur : l'échec et le nombre.
     expect(String(error)).toContain("vault down");
-    expect(String(error)).toContain("1 of the connector retirements");
+    expect(String(error)).toContain("1 of the retirement steps");
   });
 
   test("les Recorders échouent aussi : les deux échecs partent ensemble, avec le nombre", async () => {

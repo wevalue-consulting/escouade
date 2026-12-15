@@ -13,11 +13,11 @@
  * transaction, c'est le refus de `PANNE` qui le prouve : il défait le changement. Il est retiré à
  * la fin.
  *
- * Pour chaque changement (nommer une personne administratrice, lui rendre l'accès) : 503
- * `audit.write_failed`, et rien n'a changé dans la base. Pour chaque geste d'arrêt (retirer le rôle
- * d'administrateur, retirer une personne avec ses comptes reliés, retirer un fournisseur d'identité,
- * délier son propre compte) : le geste est fait, la réponse le dit, et la ligne manquée part au
- * journal du serveur, sans la requête.
+ * Pour chaque changement (nommer une personne administratrice, lui retirer ce rôle, lui rendre
+ * l'accès) : 503 `audit.write_failed`, et rien n'a changé dans la base. Pour chaque geste d'arrêt
+ * (retirer une personne avec ses comptes reliés, retirer un fournisseur d'identité, délier son propre
+ * compte) : le geste est fait, la réponse le dit, et la ligne manquée part au journal du serveur,
+ * sans la requête ; le retrait d'une personne compte ses lignes manquées (`notRecorded`).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -270,20 +270,19 @@ describe("le rôle d'une personne, registre en panne", () => {
     expect(await estAdministratrice(MEMBRE)).toBe(false);
   });
 
-  test("lui retirer le rôle d'administrateur est un geste d'arrêt : fait, et la ligne manquée au journal", async () => {
-    const { resultat, lignes: journalise } = await journal(() =>
-      appFor(PANNE)(`/api/admin/people/${ADJOINTE}/role`, "POST", {
-        role: "user",
-      }),
+  /*
+   * Les permissions se règlent par rôle : une permission fermée au seul rôle administrateur
+   * s'ouvre à la personne qui redevient membre. Retirer ce rôle peut donc ouvrir, et reste un
+   * changement (revue de la PR 1645).
+   */
+  test("lui retirer le rôle d'administrateur est un changement aussi : 503, et elle le reste", async () => {
+    const reponse = await appFor(PANNE)(
+      `/api/admin/people/${ADJOINTE}/role`,
+      "POST",
+      { role: "user" },
     );
-    expect(resultat.status).toBe(200);
-    expect(
-      ((await resultat.json()) as { person: { role: string } }).person.role,
-    ).toBe("user");
-    expect(await estAdministratrice(ADJOINTE)).toBe(false);
-    expect(journalise).toContain("admin-audit-write-failed");
-    expect(journalise).toContain("person.role_changed");
-    expect(journalise).not.toContain("insert into");
+    await refuse(reponse);
+    expect(await estAdministratrice(ADJOINTE)).toBe(true);
   });
 
   test("registre en marche, la ligne du rôle voit le rôle qu'elle nomme", async () => {
@@ -320,10 +319,13 @@ describe("l'accès d'une personne, registre en panne", () => {
       }),
     );
     expect(resultat.status).toBe(200);
-    expect(
-      ((await resultat.json()) as { person: { revoked: boolean } }).person
-        .revoked,
-    ).toBe(true);
+    const corps = (await resultat.json()) as {
+      person: { revoked: boolean };
+      notRecorded?: number;
+    };
+    expect(corps.person.revoked).toBe(true);
+    // Les deux lignes manquées, la sienne et celle de son compte relié, dites à l'administrateur.
+    expect(corps.notRecorded).toBe(2);
     expect(await estRetiree(PARTANTE)).toBe(true);
     expect(
       await database

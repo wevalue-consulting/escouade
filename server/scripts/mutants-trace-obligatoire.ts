@@ -30,10 +30,11 @@
  *   personnes, aucune ligne du journal ne recopie la requête ni ses valeurs, qu'elle suive une
  *   écriture au registre ou non : le retrait par l'annuaire (`offboard-retire-failed`), l'arrêt de
  *   ses ordinateurs, la lecture des réglages, la porte des permissions, la date d'une connexion.
- * - **personnes et identité** (#909, deuxième lot) : nommer une personne administratrice et lui
- *   rendre l'accès sont des changements, écrits avec leur trace, après eux ; lui retirer le rôle
- *   d'administrateur, la retirer avec ses comptes reliés, retirer un fournisseur d'identité (par
- *   l'écran comme par la bibliothèque) et délier son propre compte sont des gestes d'arrêt.
+ * - **personnes et identité** (#909, deuxième lot) : nommer une personne administratrice, lui
+ *   retirer ce rôle et lui rendre l'accès sont des changements, écrits avec leur trace, après eux ;
+ *   la retirer avec ses comptes reliés, retirer un fournisseur d'identité (par l'écran comme par la
+ *   bibliothèque) et délier son propre compte sont des gestes d'arrêt ; les lignes manquées du
+ *   retrait d'une personne sont comptées à l'administrateur (`notRecorded`).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts        # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-trace-obligatoire.ts 1 4    # seulement ces numéros
@@ -677,34 +678,34 @@ const MUTANTS: Mutant[] = [
     suites: [PERSONNES],
   },
   {
-    name: "retirer le rôle d'administrateur attend le registre",
+    name: "retirer le rôle d'administrateur passe pour un arrêt, sans sa trace",
     group: "personnes et identité",
     file: APP,
-    from: '      if (role === "user") {',
-    to: '      if (role === "user" && !userId) {',
+    from: "          inscription(auditStore, () => ligne),",
+    to: '          role === "user" ? undefined : inscription(auditStore, () => ligne),',
     suites: [PERSONNES],
   },
   {
     name: "nommer une personne administratrice passe pour un arrêt, sans sa trace",
     group: "personnes et identité",
     file: APP,
-    from: '      if (role === "user") {',
-    to: '      if (role === "user" || role === "admin") {',
+    from: "          inscription(auditStore, () => ligne),",
+    to: '          role === "admin" ? undefined : inscription(auditStore, () => ligne),',
     suites: [PERSONNES],
   },
   {
     name: "retirer une personne attend le registre, et ses comptes reliés restent",
     group: "personnes et identité",
     file: APP,
-    from: '        await auMieux(\n          auditStore,\n          "admin-audit-write-failed",\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
-    to: '        await auditStore?.insert(\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
+    from: '        const ecrite = await auMieux(\n          auditStore,\n          "admin-audit-write-failed",\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
+    to: '        const ecrite = true;\n        await auditStore?.insert(\n          personEvent(context, "person.access_revoked", person, payload),\n        );',
     suites: [PERSONNES],
   },
   {
     name: "les comptes reliés d'une personne retirée attendent le registre",
     group: "personnes et identité",
     file: RETRAIT_DES_LIENS_SOURCE,
-    from: '    await auMieux(auditStore, "identity-audit-write-failed", row);',
+    from: '    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))\n      notRecorded += 1;',
     to: "    await auditStore.insert(row);",
     suites: [PERSONNES, RETRAIT_DES_LIENS],
   },
@@ -731,6 +732,31 @@ const MUTANTS: Mutant[] = [
     from: '    await auMieux(auditStore, "identity-audit-write-failed", {\n      eventType: "identity.unlinked",',
     to: '    await auditStore?.insert({\n      eventType: "identity.unlinked",',
     suites: [PERSONNES],
+  },
+  // Revue de la PR 1645 : un registre en échec se dit à part, jamais en silence (#522).
+  {
+    name: "la ligne manquée du retrait d'une personne n'est pas comptée à l'administrateur",
+    group: "personnes et identité",
+    file: APP,
+    from: "        if (!ecrite) ligneManquee = 1;",
+    to: "        void ecrite;",
+    suites: [PERSONNES],
+  },
+  {
+    name: "les lignes manquées de ses comptes reliés ne sont pas comptées",
+    group: "personnes et identité",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: '    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))\n      notRecorded += 1;',
+    to: '    await auMieux(auditStore, "identity-audit-write-failed", row);',
+    suites: [PERSONNES, RETRAIT_DES_LIENS],
+  },
+  {
+    name: "le retrait d'une personne perd le compte des lignes manquées de ses comptes reliés",
+    group: "personnes et identité",
+    file: RETRAIT_DES_LIENS_SOURCE,
+    from: "    notRecorded += identities.notRecorded ?? 0;\n",
+    to: "",
+    suites: [PERSONNES, RETRAIT_DES_LIENS],
   },
 ];
 

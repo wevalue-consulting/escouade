@@ -125,13 +125,16 @@ export function inscriptions<T = void>(
  * Escouade (#909) : la ligne d'un geste d'arrêt, écrite après lui, au mieux. Le geste est déjà fait :
  * un refus du registre ne le défait pas et ne fait pas échouer la réponse. La ligne manquée part au
  * journal du serveur sous `type`, avec la raison de la base, sans la requête ni ses valeurs.
+ *
+ * Rend `false` quand la ligne a manqué, pour l'appelant qui doit le dire à part : le retrait d'une
+ * personne compte ses lignes manquées dans `notRecorded` (#522, « jamais en silence »).
  */
 export async function auMieux(
   auditStore: AuditStore | undefined,
   type: string,
   event: AuditEventInput,
-): Promise<void> {
-  if (!auditStore) return;
+): Promise<boolean> {
+  if (!auditStore) return true;
   try {
     await recordAuditEvent(auditStore, event);
   } catch (error) {
@@ -143,7 +146,9 @@ export async function auMieux(
         error: reasonWithoutStatement(error),
       }),
     );
+    return false;
   }
+  return true;
 }
 
 /** Si `error` est un refus du registre : la raison au journal, sans la requête. */
