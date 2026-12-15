@@ -162,6 +162,13 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 ALBERT_API_KEY=<jeton> bash scripts/albert-models.sh
 ```
 
+**Le modèle vérifié au démarrage** (#1578). Le serveur lit une fois la liste des modèles de la clé
+(`<OPENAI_BASE_URL>/models`). Si elle ne contient pas le modèle des collègues IA, le journal porte
+une ligne `model-unavailable`, en français, qui dit quoi changer : `BOT_MODEL` quand il est posé,
+puisqu'il passe devant `default_model` du paquet et que changer `model.yaml` n'y ferait rien ; sinon
+`BOT_MODEL` ou `default_model`. Derrière Albert, elle renvoie à `scripts/albert-models.sh`. Une clé
+refusée donne `model-credential-rejected`, une liste qui ne répond pas `model-check-unreadable`.
+
 Les noms de modèles sont transmis tels quels. Le fichier `shared/model-providers.json` fixe le
 fournisseur et le modèle par défaut de chaque collègue IA à framework ; l'ordre de résolution est :
 l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle par défaut du fournisseur.

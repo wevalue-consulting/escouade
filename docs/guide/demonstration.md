@@ -40,6 +40,8 @@ une démonstration.
   (`BOT_MODEL`, liste par `scripts/albert-models.sh`, voir `.env.souverain.example`). Notez-le pour
   le rejeu. Ce que l'équipe a vérifié de chaque modèle est dans [Modèles](modeles.md) : un modèle
   dont le premier compte rendu y est « Essayée, sans succès » ne convient pas au troisième temps.
+  Si Albert ne propose pas ce modèle à la clé, le journal du serveur le dit au démarrage
+  (`model-unavailable`, #1578) : changez `BOT_MODEL`, qui passe devant `default_model` du paquet.
 - **Un compte de test** (décision D9 du [journal des décisions](../decisions.md)), qui ne s'est
   jamais connecté : l'écran d'accueil ne s'affiche qu'à la première connexion. Pour une démonstration
   suivante, prenez un autre compte de test, ou passez par **Découvrir** (premier temps).

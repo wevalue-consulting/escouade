@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { runtimeModelForEnvironment } from "../src/copilot";
 import {
+  type ListingAnswer,
+  listingOutcome,
   modelCheckOutcome,
   reportModelAvailability,
 } from "../src/model-availability-check";
@@ -226,5 +229,206 @@ describe("asking at boot", () => {
       "model-check-unreadable",
     );
     expect(JSON.parse(lines[0] ?? "{}").reason).toContain("ENOTFOUND");
+  });
+});
+
+/**
+ * Escouade (#1578) : la ligne du démarrage dit en français quoi changer. Avec `BOT_MODEL` posé,
+ * `runtimeModelForEnvironment` le prend et ignore `default_model` du paquet : la ligne d'un modèle
+ * refusé nomme `BOT_MODEL`, et ne renvoie pas à `model.yaml`, qui n'y changerait rien. Derrière
+ * Albert, elle renvoie à `scripts/albert-models.sh`.
+ */
+describe("Escouade (#1578) : la ligne du démarrage, en français", () => {
+  const ALBERT = "https://albert.api.etalab.gouv.fr/v1";
+  const ALBERT_HOST = "albert.api.etalab.gouv.fr";
+  const PACKAGE = { provider: "openai" as const, defaultModel: "albert-large" };
+
+  /** Le câblage de `server/src/index.ts`, devant une liste d'Albert simulée. */
+  async function bootLine(input: {
+    environment: Record<string, string | undefined>;
+    answer: ListingAnswer | undefined;
+  }) {
+    const runtimeModel = runtimeModelForEnvironment(PACKAGE, input.environment);
+    const lines: string[] = [];
+    const outcome = await reportModelAvailability({
+      provider: runtimeModel.provider,
+      model: runtimeModel.defaultModel,
+      pinned: runtimeModel.pinned === true,
+      apiKey: async () => KEY,
+      environment: input.environment,
+      fetch: (async () => {
+        throw new Error("rien d'autre n'est demandé");
+      }) as unknown as typeof fetch,
+      log: (line) => lines.push(line),
+      listing: async () => input.answer,
+    });
+    expect(lines).toHaveLength(1);
+    return { outcome, line: JSON.parse(lines[0] ?? "{}") };
+  }
+
+  test("BOT_MODEL posé et absent de la liste d'Albert : la ligne nomme BOT_MODEL et albert-models.sh, jamais model.yaml", async () => {
+    const { line } = await bootLine({
+      environment: { OPENAI_BASE_URL: ALBERT, BOT_MODEL: "mistral-small" },
+      answer: { status: 200, ids: ["albert-large", "albert-small"] },
+    });
+    expect(line).toMatchObject({
+      type: "model-unavailable",
+      endpoint: ALBERT_HOST,
+      model: "mistral-small",
+    });
+    expect(line.fix).toBe(
+      "albert.api.etalab.gouv.fr ne propose pas mistral-small à la clé de ce déploiement : " +
+        "chaque tour d'un collègue IA sur ce modèle échouera. Prenez une clé qui l'a, ou écrivez dans " +
+        "BOT_MODEL un modèle que la clé propose (BOT_MODEL passe devant default_model du paquet). " +
+        "Les modèles que la clé propose : scripts/albert-models.sh.",
+    );
+    expect(line.fix).not.toContain("model.yaml");
+  });
+
+  test("sans BOT_MODEL, la ligne nomme BOT_MODEL ou default_model du paquet", async () => {
+    const { line } = await bootLine({
+      environment: { OPENAI_BASE_URL: ALBERT },
+      answer: { status: 200, ids: ["albert-small"] },
+    });
+    expect(line).toMatchObject({
+      type: "model-unavailable",
+      model: "albert-large",
+    });
+    expect(line.fix).toBe(
+      "albert.api.etalab.gouv.fr ne propose pas albert-large à la clé de ce déploiement : " +
+        "chaque tour d'un collègue IA sur ce modèle échouera. Prenez une clé qui l'a, ou choisissez " +
+        "un modèle que la clé propose, dans BOT_MODEL ou dans default_model du fichier model.yaml du " +
+        "paquet. Les modèles que la clé propose : scripts/albert-models.sh.",
+    );
+  });
+
+  test("un autre point d'accès compatible ne renvoie pas à albert-models.sh", () => {
+    const outcome = listingOutcome({
+      endpoint: "passerelle.exemple.fr",
+      model: "mistral-small",
+      answer: { status: 200, ids: [] },
+      pinned: true,
+    });
+    if (outcome.kind !== "warning") throw new Error("expected a warning");
+    expect(outcome.line.fix).toContain("BOT_MODEL");
+    expect(outcome.line.fix).not.toContain("albert-models.sh");
+    expect(outcome.line.fix).not.toContain("model.yaml");
+  });
+
+  test("OpenAI en direct, BOT_MODEL posé : la ligne d'un 404 nomme BOT_MODEL, jamais model.yaml", async () => {
+    const { fetcher } = fakeFetch(404);
+    const environment = { ...OPENAI_DIRECT, BOT_MODEL: "gpt-x" };
+    const runtimeModel = runtimeModelForEnvironment(
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      environment,
+    );
+    const lines: string[] = [];
+    await reportModelAvailability({
+      provider: runtimeModel.provider,
+      model: runtimeModel.defaultModel,
+      pinned: runtimeModel.pinned === true,
+      apiKey: async () => KEY,
+      environment,
+      fetch: fetcher,
+      log: (line) => lines.push(line),
+    });
+    expect(JSON.parse(lines[0] ?? "{}").fix).toBe(
+      "La clé OpenAI de ce déploiement ne peut pas appeler gpt-x : chaque tour d'un collègue IA sur " +
+        "ce modèle échouera. Donnez à la clé l'accès à gpt-x (une clé de projet peut limiter ses " +
+        "modèles), prenez une clé qui l'a, ou écrivez dans BOT_MODEL un modèle que la clé peut appeler " +
+        "(BOT_MODEL passe devant default_model du paquet).",
+    );
+  });
+
+  test("OpenAI en direct, sans BOT_MODEL : la ligne d'un 404 nomme BOT_MODEL ou default_model", () => {
+    const outcome = modelCheckOutcome({
+      provider: "openai",
+      model: "gpt-5.6-terra",
+      status: 404,
+    });
+    if (outcome.kind !== "warning") throw new Error("expected a warning");
+    expect(outcome.line.fix).toBe(
+      "La clé OpenAI de ce déploiement ne peut pas appeler gpt-5.6-terra : chaque tour d'un collègue " +
+        "IA sur ce modèle échouera. Donnez à la clé l'accès à gpt-5.6-terra (une clé de projet peut " +
+        "limiter ses modèles), prenez une clé qui l'a, ou choisissez un modèle que la clé peut appeler, " +
+        "dans BOT_MODEL ou dans default_model du fichier model.yaml du paquet.",
+    );
+  });
+
+  test("une clé refusée se dit en français", () => {
+    const albert = listingOutcome({
+      endpoint: ALBERT_HOST,
+      model: "albert-large",
+      answer: { status: 401, ids: [] },
+    });
+    const direct = modelCheckOutcome({
+      provider: "anthropic",
+      model: "claude-x",
+      status: 403,
+    });
+    if (albert.kind !== "warning" || direct.kind !== "warning")
+      throw new Error("expected warnings");
+    expect(albert.line.type).toBe("model-credential-rejected");
+    expect(albert.line.fix).toBe(
+      "albert.api.etalab.gouv.fr a refusé la clé du modèle (OPENAI_API_KEY, ou la clé de genre " +
+        "« Modèle » d'Administration > Identifiants) : chaque tour d'un collègue IA échouera tant " +
+        "qu'elle n'est pas remplacée.",
+    );
+    expect(direct.line.type).toBe("model-credential-rejected");
+    expect(direct.line.fix).toBe(
+      "Anthropic a refusé la clé du modèle (ANTHROPIC_API_KEY, ou l'identifiant enregistré dans " +
+        "Escouade) : chaque tour d'un collègue IA échouera tant qu'elle n'est pas remplacée.",
+    );
+  });
+
+  test("une réponse illisible se dit en français", async () => {
+    const fix = (outcome: ReturnType<typeof listingOutcome>) => {
+      if (outcome.kind !== "warning") throw new Error("expected a warning");
+      expect(outcome.line.type).toBe("model-check-unreadable");
+      return outcome.line.fix;
+    };
+    expect(
+      fix(
+        listingOutcome({
+          endpoint: ALBERT_HOST,
+          model: "albert-large",
+          answer: undefined,
+        }),
+      ),
+    ).toBe(
+      "albert.api.etalab.gouv.fr n'a pas répondu à la lecture de la liste des modèles. C'est souvent passager.",
+    );
+    expect(
+      fix(
+        listingOutcome({
+          endpoint: ALBERT_HOST,
+          model: "albert-large",
+          answer: { status: 500, ids: [] },
+        }),
+      ),
+    ).toBe(
+      "albert.api.etalab.gouv.fr n'a pas dit si albert-large est disponible (HTTP 500). C'est souvent passager.",
+    );
+    expect(
+      fix(
+        modelCheckOutcome({ provider: "openai", model: "gpt-x", status: 503 }),
+      ),
+    ).toBe(
+      "OpenAI n'a pas dit si gpt-x est disponible (HTTP 503). C'est souvent passager.",
+    );
+    const lines: string[] = [];
+    await reportModelAvailability({
+      provider: "anthropic",
+      model: "claude-x",
+      apiKey: async () => KEY,
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
+      fetch: (async () => {
+        throw new Error("getaddrinfo ENOTFOUND api.anthropic.com");
+      }) as unknown as typeof fetch,
+      log: (line) => lines.push(line),
+    });
+    expect(JSON.parse(lines[0] ?? "{}").fix).toBe(
+      "Impossible de demander à Anthropic si claude-x est disponible. C'est souvent passager.",
+    );
   });
 });
