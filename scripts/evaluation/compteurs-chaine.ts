@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { SQL } from "bun";
+import { ADMINISTRATEUR_UNIQUE } from "./mesures";
 
 // Sur un banc réservé à une demande. Les bornes sont prises avant l'envoi
 // et après le dernier compteur enregistré, titre compris. Ne pas prendre
@@ -171,7 +172,11 @@ export async function compteurs(sql: SQL, entree: unknown) {
             OR payload #> '{outcome,review,failedClosed}' = 'true' THEN 'incertain'
           ELSE 'sur' END
       END AS appel
-      FROM audit_events WHERE actor_user_id = ${p.personne}
+      FROM audit_events WHERE (actor_user_id = ${p.personne}
+          -- Le routage n'inscrit pas l'administrateur unique (DEV_ACTOR_EMAIL, routing/service.ts) :
+          -- sa ligne n'a pas de personne. Elle n'est à lui que sur une instance à administrateur unique.
+          OR (${p.personne === ADMINISTRATEUR_UNIQUE}::boolean AND actor_user_id IS NULL
+            AND event_type = 'channel.routed'))
         AND created_at >= ${p.debut}::timestamptz AND created_at < ${p.fin}::timestamptz
         AND event_type IN ('channel.routed', 'mcp.tools_discovered', 'approval.evaluated')
     )
@@ -240,8 +245,9 @@ export async function compteurs(sql: SQL, entree: unknown) {
     lignes_titre_a_part: nombre(r.lignes_titre),
     entree_titre_a_part: r.titres_complets ? nombre(r.entree_titre) : null,
     sortie_titre_a_part: r.titres_complets ? nombre(r.sortie_titre) : null,
-    // Hors des sommes et de l'état, comme le titre. Leurs jetons ne sont relevés nulle part ici :
-    // un appel sûr peut cacher une seconde requête (autre modèle, relance sans schéma).
+    // Hors des sommes et de l'état, comme le titre. Leurs jetons ne sont relevés nulle part ici.
+    // Un routage sûr peut cacher une seconde requête : le modèle du déploiement après une erreur
+    // HTTP de ROUTER_MODEL. Le choix des outils et la relecture n'en font qu'une.
     appels_annexes_sans_jetons: {
       routage: {
         surs: nombre(r.routage_surs),

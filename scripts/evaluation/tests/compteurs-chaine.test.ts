@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { CHAINE_PROP } from "../../../shared/chaine";
 import { compteurs } from "../compteurs-chaine";
+import { ADMINISTRATEUR_UNIQUE } from "../mesures";
 
 const passage = {
   personne: "privé-personne",
@@ -538,7 +539,7 @@ async function registre(
   evenement: string,
   charge: unknown,
   date = debut,
-  qui = personne,
+  qui: string | null = personne,
 ) {
   await sql`INSERT INTO pg_temp.audit_events (actor_user_id, event_type, payload, created_at)
     VALUES (${qui}, ${evenement}, ${JSON.stringify(charge)}::text::jsonb, ${date}::timestamptz)`;
@@ -652,4 +653,40 @@ test("sans trace au registre, aucun appel annexe n'est compté, et le titre rest
   });
   expect(r.lignes_titre_a_part).toBe(1);
   expect(r.entree_observee).toBe(100);
+});
+
+test("sur une instance à administrateur unique, le routage inscrit sans personne lui revient, à lui seul", async () => {
+  const admin = {
+    ...passage,
+    personne: ADMINISTRATEUR_UNIQUE,
+    fil: "privé-fil-admin",
+  };
+  const premier = { fil: admin.fil, id: admin.execution, agent: "privé-chef" };
+  await sql`INSERT INTO pg_temp.local_threads (id, owner_id, messages)
+    VALUES (${admin.fil}, ${ADMINISTRATEUR_UNIQUE}, '[]')`;
+  await execution(premier, [depart(premier, autre), finMesuree(110)]);
+  await mesure(premier, 100, 10, "privé-modele", debut, ADMINISTRATEUR_UNIQUE);
+  await execution(racine, [depart(racine), finMesuree(110)]);
+  await mesure(racine, 100, 10);
+  // Ce que routing/service.ts écrit pour l'administrateur unique : aucune personne.
+  await registre("channel.routed", routage(null), debut, null);
+  await registre("channel.routed", routage("unreachable"), debut, null);
+  await registre("channel.routed", routage(null), fin, null);
+  // Les autres appels annexes portent toujours la personne : une ligne sans elle n'est à personne.
+  await registre("mcp.tools_discovered", { reason: "selected" }, debut, null);
+  await registre("approval.evaluated", decision({}), debut, null);
+
+  const r = await compteurs(sql, admin);
+  expect(r.appels_annexes_sans_jetons).toEqual({
+    routage: { surs: 1, incertains: 1 },
+    choix_des_outils: { surs: 0, incertains: 0 },
+    relecture_automatique: { surs: 0, incertains: 0 },
+  });
+  expect(r.entree_observee).toBe(100);
+  expect(r.etat).toBe("a_rapprocher_du_fournisseur");
+  const autrePersonne = await compteurs(sql, passage);
+  expect(autrePersonne.appels_annexes_sans_jetons.routage).toEqual({
+    surs: 0,
+    incertains: 0,
+  });
 });
