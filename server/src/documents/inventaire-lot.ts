@@ -24,7 +24,9 @@
  *  4. la table : un document qu'elle ne nomme pas (numéro manquant), ou qu'elle nomme avec deux
  *     numéros, ou dont le nom est porté par deux documents de contenus différents (numéro ambigu).
  *     Les noms sont comparés sous la même forme Unicode (NFC) et sans les espaces autour : un nom
- *     venu d'un Mac (NFD) retrouve sa ligne.
+ *     venu d'un Mac (NFD) retrouve sa ligne ;
+ *  5. passé la table, le document est à traiter ; une image ou un objet dans un en-tête ou un pied
+ *     de page lui ajoute un avertissement, sans l'écarter (plus bas, #1444).
  *
  * OÙ LA MENTION EST CHERCHÉE (#1434) : dans le texte rendu au modèle, et dans le texte de recherche
  * que le lecteur isolé rend, dans la même lecture des mêmes octets (`OfficeText.searchText`) : le

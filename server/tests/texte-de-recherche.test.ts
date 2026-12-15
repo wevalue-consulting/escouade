@@ -174,7 +174,7 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     expect(vue(lu, "accepted", "header")).toContain("Direction fictive");
     // Ni image ni objet : aucun avertissement, pas même une clé vide (#1444).
     expect(lu.searchText?.images).toEqual(AUCUNE_IMAGE);
-    expect(await inventaireDe(bytes)).toEqual({
+    expect(await inventaireDe(bytes)).toStrictEqual({
       nom: "a.docx",
       fichier: "fictif",
       statut: "a-traiter",
@@ -388,7 +388,7 @@ describe("une image ou un objet dont le texte ne se lit pas (#1444)", () => {
     expect(lu.searchText?.images).toEqual({ ...AUCUNE_IMAGE, header: true });
     // Le texte de remplacement de l'image n'est pas lu non plus.
     expect(vue(lu, "accepted")).not.toContain("Emblème");
-    expect(await inventaireDe(bytes)).toEqual({
+    expect(await inventaireDe(bytes)).toStrictEqual({
       nom: "a.docx",
       fichier: "fictif",
       statut: "a-traiter",
@@ -423,6 +423,13 @@ describe("une image ou un objet dont le texte ne se lit pas (#1444)", () => {
         decision: "a-traiter, à vérifier (pied-de-page)",
       });
     }
+    // Et la phrase du bilan dit le pied de page, pas l'en-tête.
+    const d = await inventaireDe(
+      document(CORPS, [{ kind: "footer", n: 1, inner: LOGO }]),
+    );
+    expect(d?.statut === "a-traiter" && d.avertissement?.texte).toBe(
+      "Une image ou un objet, dans un pied de page de ce document, peut porter la mention, et son texte n'est pas lu.",
+    );
   });
 
   test("un objet incorporé dans un en-tête : à vérifier", async () => {

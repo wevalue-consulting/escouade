@@ -1576,6 +1576,14 @@ const MUTANTS: Mutant[] = [
     to: "    () => false,",
     suites: [INVENTAIRE_SUITE],
   },
+  {
+    name: "l'avertissement d'une image en pied de page la dit en en-tête",
+    group: "image en en-tête",
+    file: INVENTAIRE,
+    from: '        : "dans un pied de page";',
+    to: '        : "dans un en-tête";',
+    suites: [TEXTE_RECHERCHE_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, {

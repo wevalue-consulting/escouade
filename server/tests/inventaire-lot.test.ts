@@ -88,7 +88,7 @@ describe("le jeu fictif de vingt fiches, par le faux Fichiers", () => {
     ]);
     for (let n = 1; n <= NOMBRE_DE_FICHES; n++)
       if (!pieges.has(n))
-        expect(de(n)).toEqual({
+        expect(de(n)).toStrictEqual({
           nom: nomDeFiche(n),
           fichier: expect.any(String),
           statut: "a-traiter",
