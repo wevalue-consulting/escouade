@@ -61,6 +61,7 @@ import {
   nouveauCompteur,
   remettreAZero,
 } from "./run-usage";
+import { signaleLaReponseCoupee } from "./reponse-coupee";
 import { type LimiteSilence, SilenceModele } from "./silence-modele";
 import { oneMessagePerStep } from "./step-messages";
 
@@ -355,9 +356,14 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     commencerLaRemise(this.remise, input.threadId, input.messages);
     // Escouade (#429) : une réaction de cette exécution vise un message de son fil.
     commencerLesReactions(this.reactions, input.threadId, input.messages);
-    const compte = completerUsage(
-      this.runCounted(this.hooks.answerOnly ? { ...input, tools: [] } : input),
-      this.jetons,
+    // Escouade (#1575) : une réponse coupée à sa longueur maximale le dit, l'usage complété.
+    const compte = signaleLaReponseCoupee(
+      completerUsage(
+        this.runCounted(
+          this.hooks.answerOnly ? { ...input, tools: [] } : input,
+        ),
+        this.jetons,
+      ),
     );
     return rendLaRemiseInterrompue(
       this.silence ? this.silence.surveiller(compte, this.jetons) : compte,

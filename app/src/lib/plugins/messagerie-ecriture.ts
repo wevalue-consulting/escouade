@@ -25,9 +25,10 @@ const ENVELOPPE =
 
 /**
  * Le texte du connecteur et s'il est une erreur, sans l'enveloppe du contenu extérieur ; undefined
- * pour un refus. Un texte sans enveloppe (le connecteur appelé directement) se lit tel quel.
+ * pour un refus. Un texte sans enveloppe (le connecteur appelé directement) se lit tel quel. Sert
+ * aussi au brouillon de Microsoft 365 (`microsoft-brouillon.ts`, #1543).
  */
-function texteDuConnecteur(
+export function texteDuConnecteur(
   reponse: string,
 ): { texte: string; erreur: boolean } | undefined {
   const texte = reponse.trim();

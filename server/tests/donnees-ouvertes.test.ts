@@ -15,6 +15,7 @@
  * - l'ouverture par l'exploitant (`OPENBOT_PUBLIC_SOURCES`) ; l'entrée du serveur MCP officiel, qui
  *   partageait l'interrupteur, est retirée (#879).
  */
+
 import {
   afterEach,
   beforeEach,
@@ -23,11 +24,14 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   MARQUE_SOURCES_LUES,
   sourcesLuesDuFil,
   sourcesLuesDuResultat,
 } from "@openbot/shared/sources-lues";
+import { officeFileRefusal } from "../src/documents/office-text";
 import {
   catalogueEntry,
   catalogueOffered,
@@ -55,6 +59,12 @@ import { vendorAnswer } from "../src/plugins/tools";
 import { applySovereignDefaults } from "../src/sovereign-defaults";
 import { docx, zip } from "./fixtures/office";
 import { pdfFixtures } from "./fixtures/pdf";
+
+/** Un fichier fictif de `fixtures/office/` (#1555), tel qu'Office l'a écrit (voir PROVENANCE.md). */
+const fichierOffice = (nom: string) =>
+  new Uint8Array(
+    readFileSync(join(import.meta.dir, "fixtures", "office", nom)),
+  );
 
 // --- Les réponses enregistrées ------------------------------------------------------------------
 
@@ -1423,6 +1433,33 @@ describe("lire un fichier hors tableau (#877)", () => {
     const r = await appel("read_file", { resource: RID_FICHIER });
     expect(r.isError).toBe(false);
     expect(r.text).toContain("Rapport annuel de la commune");
+  });
+
+  test("un classeur protégé par un mot de passe est dit protégé ; un vrai ancien format reste un ancien format (#1555)", async () => {
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "budget-excel-chiffre.xlsx",
+      format: "xlsx",
+      mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    sert(fichierOffice("budget-excel-chiffre.xlsx"));
+    const chiffre = await appel("read_file", { resource: RID_FICHIER });
+    expect(chiffre.isError).toBe(true);
+    expect(chiffre.text).toContain(
+      officeFileRefusal("encrypted", "budget-excel-chiffre.xlsx"),
+    );
+    expect(chiffre.text).not.toContain("ancien format");
+    oublierLesFiches();
+    fichesEnPlus[RID_FICHIER] = ficheHebergee({
+      title: "ancien-textutil.doc",
+      format: "doc",
+      mime: "application/msword",
+    });
+    sert(fichierOffice("ancien-textutil.doc"));
+    const ancien = await appel("read_file", { resource: RID_FICHIER });
+    expect(ancien.isError).toBe(true);
+    expect(ancien.text).toContain(
+      officeFileRefusal("legacy", "ancien-textutil.doc"),
+    );
   });
 
   test("un lien vers un autre site n'est jamais appelé", async () => {
