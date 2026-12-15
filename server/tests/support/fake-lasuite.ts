@@ -189,9 +189,31 @@ export function startFakeLaSuite(input: {
     created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
     updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
   });
-  const page = (items: FakeDocument[], url?: URL) => {
+  /**
+   * #1430 : l'ordre d'une liste, comme l'`OrderingFilter` de Docs v6.1.1 : `ordering` parmi
+   * `created_at`, `updated_at` et `title`, `-` devant pour l'ordre inverse. Absent ou inconnu, la
+   * liste garde l'ordre où elle arrive (à la racine, le plus récemment modifié d'abord).
+   */
+  const ordered = (items: FakeDocument[], url?: URL) => {
+    const asked = url?.searchParams.get("ordering") ?? "";
+    const field = asked.replace(/^-/, "");
+    const known = ["created_at", "updated_at", "title"].includes(field);
+    const key = (document: FakeDocument) =>
+      field === "created_at"
+        ? (document.createdAt ?? "2026-12-01T09:00:00Z")
+        : field === "title"
+          ? document.title
+          : (document.updatedAt ?? "2026-12-01T09:00:00Z");
+    if (!known) return items;
+    const descending = asked.startsWith("-");
+    return [...items].sort(
+      (a, b) => (descending ? -1 : 1) * key(a).localeCompare(key(b)),
+    );
+  };
+  const page = (unordered: FakeDocument[], url?: URL) => {
     if (listFailure !== null)
       return json(listFailure, { detail: "Service unavailable." });
+    const items = ordered(unordered, url);
     const asked = url?.searchParams;
     if (!asked || (!asked.has("page_size") && !asked.has("page")))
       return json(200, {

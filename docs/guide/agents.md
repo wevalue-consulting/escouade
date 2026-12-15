@@ -2978,9 +2978,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   partage actuel. Revenir au partage d'avant ne réactive pas l'ancien accord.
 - **Coupure pendant la création** (#1417) : si Escouade est coupé pendant une création (un
   redémarrage, par exemple), il ne la refait pas, et la conversation dit qu'il a été coupé.
-  Vérifiez dans Docs avant de redemander : le document peut déjà exister, sous un titre provisoire,
-  le nom de son fichier, qui finit par `.md`. Créé sous un parent, il est parmi les sous-pages de ce
-  parent, pas dans les documents récents. Renommez-le dans Docs plutôt que d'en créer un second.
+  Vérifiez dans Docs avant de redemander : le document peut déjà exister. Créé avec un contenu, il
+  peut porter un titre provisoire, le nom de son fichier, qui finit par `.md`. Créé sous un parent,
+  il est parmi les sous-pages de ce parent, pas dans les documents récents. Renommez-le dans Docs
+  plutôt que d'en créer un second.
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
@@ -2988,9 +2989,12 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   Ouvrez-le pour le compléter, ou demandez un autre titre (avec la date, par exemple) si vous voulez
   vraiment un second document. Une reprise après une coupure ou un refus ne recrée donc pas un
   compte rendu déjà déposé. La casse ne compte pas, une barre `/` vaut un tiret, et un titre qui
-  finit par `.md` compte aussi. Si Docs n'a pas laissé lire toute la liste (plus de 1 000 documents
-  au même endroit, ou un service indisponible), la carte l'annonce en tête, sous **Vérification du
-  titre** : vérifiez dans Docs avant d'autoriser.
+  finit par `.md` compte aussi. Si Docs n'a pas laissé lire toute la liste à temps (plus de 1 000
+  documents au même endroit, un service indisponible ou trop lent), la carte l'annonce en tête, sous
+  **Vérification du titre** : vérifiez dans Docs avant d'autoriser. Votre accord vaut pour la carte
+  que vous avez lue (#1430) : si Docs répond autrement quand la création reprend (la liste revenue,
+  ou de nouveau indisponible), elle se fait quand même. Seul un document de ce titre apparu entre
+  votre accord et la création l'arrête : rien n'est créé, et le collègue IA vous en donne le lien.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
   titre du document qu'il vient de créer, au moment de le créer.
 
