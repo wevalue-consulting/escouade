@@ -104,6 +104,19 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 25;
 
 /**
+ * Escouade (#1539) : la dernière page qu'une liste lit, soit 1 000 documents. Au-delà, la personne
+ * cherche dans Docs.
+ */
+const MAX_LIST_PAGE = 40;
+
+/** Escouade (#1539) : l'argument `page` des trois listes, que le modèle reprend de la note. */
+const LIST_PAGE_SCHEMA = {
+  type: "integer",
+  description:
+    "The page of this list to read, from 1, as given by the note of the previous page. Omit for the first page.",
+} as const;
+
+/**
  * Le plus long titre accepté : Docs en garde 255 caractères, et un document créé avec son contenu
  * prend d'abord pour titre le nom du fichier envoyé, extension `.md` comprise (voir
  * {@link markdownFileName}), avant d'être renommé (#637).
@@ -125,6 +138,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "Words to look for in document titles.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["query"],
     },
@@ -133,7 +147,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     name: "list_recent_documents",
     description:
       "List the Docs documents the person can open, most recently updated first, with titles, links and documentId. Only top-level documents are listed; use list_child_documents for the documents under one. Reads only.",
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: { type: "object", properties: { page: LIST_PAGE_SCHEMA } },
   },
   {
     name: "read_document",
@@ -167,6 +181,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "The parent document's id.",
         },
+        page: LIST_PAGE_SCHEMA,
       },
       required: ["documentId"],
     },
@@ -745,26 +760,129 @@ function listedDocuments(body: unknown): ListedDocument[] {
   return [];
 }
 
+/**
+ * Escouade (#1539) : la page demandée d'une liste, de 1 à {@link MAX_LIST_PAGE}, ou null. Absente,
+ * la première.
+ */
+function listPageOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,3}$/.test(value.trim())
+      ? Number(value.trim())
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_LIST_PAGE
+    ? number
+    : null;
+}
+
+/** Le nombre de documents que Docs annonce pour toute la liste, ou null. */
+function listedCount(body: unknown): number | null {
+  if (body === null || typeof body !== "object" || Array.isArray(body))
+    return null;
+  const count = (body as { count?: unknown }).count;
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    ? count
+    : null;
+}
+
+/** Docs annonce une page suivante : seule sa présence compte, son adresse n'est jamais suivie. */
+function hasNextPage(body: unknown): boolean {
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    text((body as { next?: unknown }).next) !== null
+  );
+}
+
+type ListTool =
+  | "search_documents"
+  | "list_recent_documents"
+  | "list_child_documents";
+
+/**
+ * Une liste de Docs, une page à la fois.
+ *
+ * Escouade (#1539) : Docs pagine ses listes (20 par défaut dans Docs 6.1.1). La page est demandée
+ * avec sa taille ({@link PAGE_SIZE}) ; quand Docs annonce une suite, le modèle le lit dans la note,
+ * avec l'appel qui lit la page suivante, et ne conclut pas qu'un document manque. Sous un parent,
+ * Docs rend les sous-pages de la plus ancienne à la plus récente (voir {@link homonyme}) : la note
+ * le dit, et nomme la dernière page. L'adresse `next` de Docs n'est jamais suivie : la page suivante
+ * est redemandée ici, sur le même chemin.
+ */
 async function listResult(
   connection: Connection,
   environment: Environment,
+  tool: ListTool,
   path: string,
   query: Record<string, string>,
   empty: string,
+  pageArgument: unknown,
 ): Promise<McpCallResult> {
-  const result = await docs(connection, environment, "GET", path, { query });
-  if (!result.ok) return failure(result.message);
+  const page = listPageOf(pageArgument);
+  if (page === null)
+    return failure(
+      `page must be a whole number from 1 to ${MAX_LIST_PAGE}, as given by the note of the previous page.`,
+    );
+  const result = await docs(connection, environment, "GET", path, {
+    query: { ...query, page_size: String(PAGE_SIZE), page: String(page) },
+  });
+  if (!result.ok) {
+    // Docs répond 404 (« Invalid page. ») à une page au-delà de la fin de la liste.
+    if (page > 1 && result.status === 404)
+      return failure(
+        `This list has no page ${page}: it ends before. Call ${tool} again without page to read it from the start. Do not assume a document is absent.`,
+      );
+    return failure(result.message);
+  }
   const origin = laSuiteFor(environment)?.docsOrigin ?? "";
   const { lines, ids, meetings, titles } = documentLines(
     origin,
     listedDocuments(result.body),
   );
-  if (lines.length === 0) return asResult(empty);
+  const more = hasNextPage(result.body);
+  if (lines.length === 0 && !more)
+    return asResult(
+      page === 1
+        ? empty
+        : `Page ${page} of this list has no document. Call ${tool} again without page to read it from the start.`,
+    );
   const note = sameRoomNote(meetings);
   if (note) lines.push("", note);
   const titleNote = sameTitleNote(titles);
   if (titleNote) lines.push("", titleNote);
-  return { ...asResult(lines.join("\n")), identifiers: { documentIds: ids } };
+  const answer = {
+    ...asResult(
+      lines.length
+        ? lines.join("\n")
+        : "No document could be shown on this page.",
+    ),
+    ...(ids.length ? { identifiers: { documentIds: ids } } : {}),
+  };
+  if (!more) return answer;
+  const count = listedCount(result.body);
+  const pages =
+    count !== null && count > 0 ? Math.ceil(count / PAGE_SIZE) : null;
+  const where =
+    pages !== null
+      ? `This is page ${page} of ${pages} (${count} documents in all).`
+      : `This is page ${page}.`;
+  const order =
+    tool !== "list_child_documents"
+      ? ""
+      : ` Docs lists sub-pages from the oldest to the most recent: the most recent are on ${pages !== null ? `page ${pages}` : "the last page"}.`;
+  const next =
+    page < MAX_LIST_PAGE
+      ? ` To read on, call ${tool} with the same arguments and page ${page + 1}.`
+      : " No further page is read here: the person checks the rest in Docs.";
+  return {
+    ...answer,
+    truncated: true,
+    note: `Partial Docs list. Do not assume a document is absent. ${where}${order}${next}`,
+  };
 }
 
 /**
@@ -1233,9 +1351,11 @@ async function appeler(
     return await listResult(
       connection,
       environment,
+      toolName,
       "/documents/",
       { title: query.slice(0, 200), ordering: "-updated_at" },
       "No title match among Docs documents the person has direct access to. A sub-page accessible only through its parent may still exist. If the parent is known, use list_child_documents on it. Otherwise, ask the person which parent to check. Do not recreate the document.",
+      args.page,
     );
   }
 
@@ -1243,9 +1363,11 @@ async function appeler(
     return await listResult(
       connection,
       environment,
+      toolName,
       "/documents/",
       { ordering: "-updated_at" },
       "The person has no Docs document yet.",
+      args.page,
     );
   }
 
@@ -1258,9 +1380,11 @@ async function appeler(
     return await listResult(
       connection,
       environment,
+      toolName,
       `/documents/${id}/children/`,
       {},
       "This document has no sub-pages.",
+      args.page,
     );
   }
 

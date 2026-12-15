@@ -3137,6 +3137,12 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   le parent à vérifier. Vous pouvez demander « Consultez les sous-pages de la Note de cadrage
   et ouvrez Annexe budgétaire. » Si Docs refuse l'accès au parent, vérifiez vos droits.
   Dans les deux cas, évitez de recréer le document.
+- **Longues listes** (#1539) : une liste de Docs se lit par pages de 25 documents. Quand elle en
+  compte davantage, le collègue IA sait qu'il n'en a lu qu'une partie et lit la page suivante, sans
+  conclure qu'un document manque. Docs range les sous-pages de la plus ancienne à la plus récente :
+  sous un parent qui en a plus de 25, le dernier compte rendu se trouve à la dernière page. Vous
+  pouvez demander « Lisez la dernière page des sous-pages de Comités Atlas. » Au-delà de 40 pages
+  (1 000 documents), cherchez directement dans Docs.
 - **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
   un document existant. Il s'arrête **à chaque fois** sur la carte **Créer un document dans Docs**.
   Vérifiez la destination, le titre et le contenu avant de choisir **Autoriser une fois** ou **Refuser**.
