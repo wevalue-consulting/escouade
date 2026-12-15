@@ -3017,10 +3017,36 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     200 000 caractères (#924). Le détail, et ce qui reste lisible comme avant, est dans
     `docs/approvals.md`, « Un secret entre guillemets échappés ». Vérifié par
     `server/tests/repere-secret-907.test.ts`.
+  - **Un mot de passe sans séparateur, une clé d'AWS nue et un numéro de carte** (#928). Ces trois
+    formes restaient lisibles au registre, sur la carte et dans le texte envoyé au modèle. Sont
+    masqués et refusés désormais :
+    - un nom de mot de passe suivi de sa valeur après un blanc (« MDP hunter2-Secret »,
+      `password 1234`, `PASSWORD 'hunter2'` en SQL), quand la valeur est entre guillemets ou a la
+      forme d'un mot de passe : une lettre et un chiffre, quatre chiffres ou plus, ou un signe comme
+      `@` ou `#` ;
+    - une clé secrète d'AWS seule : quarante signes de base64, avec capitales, minuscules et
+      chiffres, et la variété d'une clé tirée au hasard ;
+    - un numéro de carte de paiement : seize chiffres (quinze pour American Express), d'un bloc ou
+      groupés, qui commencent comme une carte et dont la clé de Luhn est juste.
+
+    Restent lisibles : « MDP oublié », « mot de passe incorrect », `password reset`, l'empreinte
+    d'un commit, un chemin ou un nom de code de quarante signes, un SIRET (sa clé de Luhn est juste,
+    mais il a quatorze chiffres), un IBAN, un numéro de dossier qui commence par une année et un
+    nombre dont la clé de Luhn est fausse, même après le mot « carte ». Contreparties assumées : un
+    numéro de dossier de seize chiffres qui commence par 4, 5 ou 6 et dont la clé tombe juste est
+    refusé, comme une carte ; le collègue IA ne peut plus taper un numéro de carte dans une page de
+    paiement, la personne le fait elle-même ; un mot de passe fait de mots seuls (« MDP Soleil »)
+    et une clé collée à une apostrophe entre deux lettres restent lisibles. Ce que le masque
+    cachait le reste : sur près de 1 400 000 textes tirés au hasard, aucun secret que `main` masquait ne
+    devient lisible, aucun refus n'est perdu, et le masque reste idempotent et linéaire
+    (200 000 caractères en moins de 70 ms). Le détail est dans `docs/approvals.md`, « Un mot de
+    passe sans séparateur, une clé secrète d'AWS nue et un numéro de carte ». Vérifié par
+    `server/tests/repere-secret-928.test.ts`.
   - **Reste.** Le masque ne prend que ce qui a la forme d'un secret (un nom, `Bearer`, un en-tête,
     une option, une adresse, une phrase, un jeton d'une forme connue) : une suite de lettres et de
     chiffres sans rien de tout cela, comme un jeton nu dans une adresse (`/partage/3f9c…`), reste
-    lisible, au registre comme sur la carte. Une règle tapée garde sa portée, et la ligne
+    lisible, au registre comme sur la carte. Seules une clé secrète d'AWS et un numéro de carte se
+    lisent à leur forme exacte, sans nom (#928). Une règle tapée garde sa portée, et la ligne
     d'un autre type que celles d'une action (une demande d'aide, une question tapée dans « Ce qui
     se passerait ») garde son texte tel qu'il a été écrit.
 

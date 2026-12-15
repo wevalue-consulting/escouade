@@ -2211,6 +2211,15 @@ Dans le doute, l'action est refusée : un texte comme « Le mot de passe : 12 ca
 ou une adresse d'exemple `postgres://user:password@localhost` l'est aussi. Demandez au collègue IA
 de reformuler, d'écrire le fichier par son outil d'écriture de fichier, ou faites-le vous-même.
 
+Depuis #928, trois formes de plus sont masquées et refusées d'avance : un nom de mot de passe suivi
+de sa valeur sans deux-points ni « est » (« MDP hunter2-Secret », `PASSWORD 'hunter2'`), une clé
+secrète d'AWS seule (quarante signes comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`) et un numéro
+de carte de paiement (seize chiffres, ou quinze pour American Express, dont la clé de contrôle est
+juste). Le collègue IA ne peut donc plus taper un numéro de carte dans une page de paiement : saisissez-le
+vous-même. « MDP oublié », un SIRET, un IBAN, un numéro de dossier et l'empreinte d'un commit passent
+comme avant. Un mot de passe fait de mots seuls (« MDP Soleil ») reste lisible : n'écrivez pas de
+mot de passe dans une conversation.
+
 Restent refusés une adresse dont le paramètre s'appelle seulement `token` (le `token=…` d'un lien
 de désinscription) et un lien de téléchargement S3 qui porte un jeton de session
 (`X-Amz-Security-Token=…`), même quand c'est la page qui l'a mis dans le lien : le collègue IA

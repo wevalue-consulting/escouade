@@ -150,8 +150,12 @@
  * et aux mots de l'action mais pas dans ses arguments, sauf « Envoyez-nous » ; l'heure d'un envoi
  * programmé dite par un délai, « plus tard aujourd'hui », midi, minuit, « 9 a.m. » ou « 08.00 »,
  * mais pas une date à points ni un jour sans heure ; une publication programmée par un clic ; et la
- * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués en
- * dernier).
+ * carte qui nomme le dialogue ou le menu de l'élément cliqué (#816, `MUTANTS_816`, joués après
+ * `MUTANTS_978`) ; enfin, un nom de mot de passe suivi de sa valeur sans séparateur, une clé
+ * secrète d'AWS nue et un numéro de carte de paiement, masqués au registre et refusés avant la
+ * carte, sans qu'un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes le soient, et sans rien faire perdre aux
+ * masques d'avant (#928, `MUTANTS_928`, joués en dernier).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -245,6 +249,7 @@ const SECRETS_869_SUITE = "server/tests/repere-secret-869.test.ts";
 const SECRETS_891_SUITE = "server/tests/repere-secret-891.test.ts";
 const SECRETS_898_SUITE = "server/tests/repere-secret-898.test.ts";
 const SECRETS_907_SUITE = "server/tests/repere-secret-907.test.ts";
+const SECRETS_928_SUITE = "server/tests/repere-secret-928.test.ts";
 const OUTCOMES_SUITE = "shared/approval-outcomes.test.ts";
 const GATE_REFUSAL_APP_SUITE = "app/tests/refus-de-la-porte.test.ts";
 const GATE_REFUSAL_CONVERSATION_SUITE =
@@ -5448,8 +5453,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "les jetons d'une forme connue ne se masquent plus : un JWT ou une clé d'AWS dans une phrase passe en clair",
     group: "refus",
     file: REPERE_SECRET,
-    from: "  return masquerLesJetons(rendu);",
-    to: "  return rendu;",
+    // Escouade (#928) : les masques de #928 passent après les jetons, dans le même retour.
+    from: "    masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu))),\n",
+    to: "    masquerLesClesNues(masquerLesCartes(rendu)),\n",
     suites: [SECRETS_844_SUITE],
   },
   {
@@ -7316,6 +7322,155 @@ const MUTANTS_816: MutantDeVigilance[] = [
   },
 ];
 
+/**
+ * Escouade (#928, revue de la PR 925) : un nom de mot de passe suivi de sa valeur sans séparateur
+ * (« MDP hunter2-Secret »), une clé secrète d'AWS nue et un numéro de carte de paiement, masqués et
+ * refusés ; un SIRET, un numéro de dossier, un IBAN, une clé de Luhn fausse, l'empreinte d'un
+ * commit, un chemin ou un nom de code de quarante signes, « MDP oublié », lisibles ; et les textes
+ * du banc de hasard où un nouveau masque arrêtait celui d'avant. À part, joués en dernier : deux PR
+ * qui ajoutent des mutants au banc en même temps ne se touchent pas.
+ */
+const MUTANTS_928: MutantDeVigilance[] = [
+  {
+    name: "un numéro de carte n'est plus masqué : « le code de la carte est 4970 1012 3456 7893 » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    numeroDeCarte(numero) ? MASQUE : numero,\n",
+    to: "    numero,\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la clé de Luhn n'est plus vérifiée : « 4970 1012 3456 7890 », qui n'est pas une carte, est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return debut.test(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le début d'une carte n'est plus vérifié : un numéro de dossier qui commence par une année, à la clé juste, est masqué (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return debut.test(chiffres) && cleDeLuhn(chiffres);\n",
+    to: "  return cleDeLuhn(chiffres);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un groupe de chiffres avant le numéro ne l'écarte plus : la fin d'un plus long nombre est masquée comme une carte (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?<!\\\\p{N}${SUITE_D_UN_NOMBRE})",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un groupe de chiffres après le numéro ne l'écarte plus : le début d'un plus long nombre est masqué comme une carte (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "(?!${SUITE_D_UN_NOMBRE}\\\\p{N})",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une clé secrète d'AWS nue n'est plus masquée : wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu))),\n",
+    to: "    masquerLesCartes(masquerLesJetons(rendu)),\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la variété d'une clé n'est plus vérifiée : un nom de code de quarante signes fait de mots est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    variete(cle) >= VARIETE_D_UNE_CLE\n",
+    to: "    true\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une capitale n'est plus exigée : quarante minuscules et chiffres tirés au hasard sont pris pour une clé d'AWS (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    CAPITALE.test(cle) &&\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une clé collée à une apostrophe entre deux lettres est masquée : l'apostrophe devient un guillemet, et le secret qui suit reste lisible (#928, banc de hasard)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    cleSecreteDAws(cle) && !colleAUneApostrophe(texte, debut, debut + 40)\n",
+    to: "    cleSecreteDAws(cle)\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le nom suivi d'un blanc ne se lit plus : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return masquerApresUnBlanc(\n    masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu))),\n    formesPermises,\n  );\n",
+    to: "  return masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu)));\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "le mot de passe se lit avant la carte : « password 4970 1012 3456 7893 » ne masque que le premier groupe (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return masquerApresUnBlanc(\n    masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu))),\n    formesPermises,\n  );\n",
+    to: "  return masquerLesClesNues(\n    masquerLesCartes(masquerApresUnBlanc(masquerLesJetons(rendu), formesPermises)),\n  );\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la carte se lit en tête du passage : la phrase ne prolonge plus sa valeur au-delà du guillemet collé, et le secret qui suit reste lisible (#928, banc de hasard)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    masquerApresUnNom(texte, formesPermises),\n",
+    to: "    masquerApresUnNom(masquerLesCartes(texte), formesPermises),\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "un mot fait de lettres seules a la forme d'un mot de passe : « MDP oublié » est masqué et refusé (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  return LETTRE_OU_CHIFFRE.test(mot) && SIGNE_DANS_LE_MOT.test(mot);\n",
+    to: "  return LETTRE_OU_CHIFFRE.test(mot);\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une lettre et un chiffre ne font plus un mot de passe : « MDP hunter2-Secret » passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "  if (LETTRE.test(mot) && CHIFFRE.test(mot)) return true;\n",
+    to: "",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "la valeur sans guillemet prend `:` et `=` : elle emporte le nom collé à elle (`2782token:`), et le secret qui suit reste lisible (#928, banc de hasard)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "const MOT_SANS_GUILLEMET = /[^\\s\"'`«»“”‘’:=]+/y;\n",
+    to: "const MOT_SANS_GUILLEMET = /[^\\s\"'`«»“”‘’]+/y;\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur entre guillemets doit aussi avoir la forme d'un mot de passe : PASSWORD 'abc' passe en clair (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (!guillemet && !formeDUnMotDePasse(texte.slice(debut, finDuMot)))\n",
+    to: "    if (!formeDUnMotDePasse(texte.slice(debut, finDuMot)))\n",
+    suites: [SECRETS_928_SUITE],
+  },
+  {
+    name: "une valeur dans laquelle commence un masque se reprend : « MDP x1[private value] » devient « MDP [private value] value] » (#928)",
+    group: "refus",
+    file: REPERE_SECRET,
+    from: "    if (fin === -1 || texte.slice(debut, fin + MASQUE.length).includes(MASQUE))\n",
+    to: "    if (fin === -1)\n",
+    suites: [SECRETS_928_SUITE],
+  },
+];
+
 await jouerLesMutants(
   [
     ...MUTANTS,
@@ -7324,6 +7479,7 @@ await jouerLesMutants(
     ...MUTANTS_811,
     ...MUTANTS_978,
     ...MUTANTS_816,
+    ...MUTANTS_928,
   ],
   {
     needsDatabase: NEEDS_DATABASE,

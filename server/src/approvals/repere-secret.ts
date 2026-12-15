@@ -86,6 +86,13 @@
  * les autres, qui le lisent comme avant, laissent tel quel ({@link stable}) : il ne fait qu'ajouter
  * des masques au texte qu'ils rendaient.
  *
+ * Escouade (#928) : trois formes qui n'ont pas de nom de secret devant elles, ou pas de
+ * séparateur. Un nom de mot de passe suivi de sa valeur après un blanc (« MDP hunter2-Secret »,
+ * `PASSWORD 'hunter2'`, {@link masquerApresUnBlanc}), une clé secrète d'AWS nue
+ * ({@link masquerLesClesNues}) et un numéro de carte de paiement à la clé de Luhn juste
+ * ({@link masquerLesCartes}). Ils passent en dernier dans chaque passage : les masques d'avant
+ * lisent le texte que lisait `main`.
+ *
  * Le masque est idempotent par construction (#818) : il se repasse jusqu'à ce que le texte ne
  * change plus ({@link masquerLesSecrets}). Il reste linéaire. Le masque du registre et le refus
  * avant la carte lisent ce même repérage.
@@ -2605,6 +2612,135 @@ export function masquerLesPhrases(
 }
 
 /**
+ * Escouade (#928) : un nom de mot de passe, au singulier, suivi de sa valeur après un blanc, sans
+ * verbe, `:` ni `=` : « MDP hunter2-Secret », « mot de passe Xyz123 », `PASSWORD 'hunter2'` (SQL).
+ * Les noms sont ceux d'une phrase française ({@link NOMS_FRANCAIS_DANS_UNE_PHRASE}), et `password`,
+ * `passphrase` et `passcode`. Ni `pwd` ni `passwd`, qui sont aussi des commandes. Un tiret ou une
+ * lettre collés au nom en font un autre mot (« password-protected », « passwords »). Le groupe 1
+ * est le guillemet qui ouvre la valeur, s'il y en a un.
+ */
+const NOM_PUIS_UN_BLANC = new RegExp(
+  `(?<![\\p{L}\\p{N}_-])(?:${NOMS_FRANCAIS_DANS_UNE_PHRASE}|password|passphrase|passcode)(?![\\p{L}\\p{N}_-])${BLANCS}+([«“"'‘]${BLANCS}*)?`,
+  "giu",
+);
+/** Escouade (#928) : un signe de mot de passe, après le premier signe du mot (« P@ss », « a#1 »). */
+const SIGNE_DANS_LE_MOT = /.[!@#$%^&*+=?~|]/u;
+/** Escouade (#928) : une lettre ou un chiffre, de n'importe quelle écriture. */
+const LETTRE_OU_CHIFFRE = /[\p{L}\p{N}]/u;
+/** Escouade (#928) : un chiffre, de n'importe quelle écriture. */
+const CHIFFRE = /\p{N}/u;
+/** Escouade (#928) : quatre chiffres ou plus, et rien d'autre (un code, « MDP 1234 »). */
+const CHIFFRES_SEULS = /^\p{N}{4,}$/u;
+
+/**
+ * Escouade (#928) : vrai quand le mot qui suit un nom de mot de passe, sans verbe ni séparateur, a
+ * la forme d'un mot de passe. Il mêle une lettre et un chiffre (« hunter2-Secret », « Xyz123 »),
+ * n'a que des chiffres, quatre au moins (« 1234 »), ou porte un signe de mot de passe après son
+ * premier signe (« P@ssword »). Les mots qui ne l'ont pas restent lisibles : « MDP oublié », « mot
+ * de passe incorrect », `password reset`, `password manager`, « mot de passe 8 caractères »,
+ * `password && ls`. Un mot de passe fait de mots seuls (« MDP Soleil ») aussi : le masque ne peut
+ * pas le distinguer d'un mot de la phrase.
+ */
+function formeDUnMotDePasse(mot: string): boolean {
+  if (LETTRE.test(mot) && CHIFFRE.test(mot)) return true;
+  if (CHIFFRES_SEULS.test(mot)) return true;
+  return LETTRE_OU_CHIFFRE.test(mot) && SIGNE_DANS_LE_MOT.test(mot);
+}
+
+/** Escouade (#928) : un mot sans blanc, guillemet, `:` ni `=`, lu d'un coup. */
+const MOT_SANS_GUILLEMET = /[^\s"'`«»“”‘’:=]+/y;
+/** Escouade (#928) : ce qui peut suivre une valeur, ou le guillemet qui la ferme : un blanc ou un fermant. */
+const APRES_UNE_VALEUR = /[\s;,.!?)\]}»”’]/;
+/** Escouade (#928) : la longueur d'une valeur entre guillemets, au plus, sur sa ligne. */
+const LONGUEUR_D_UNE_VALEUR = 200;
+
+/**
+ * Escouade (#928) : la fin de la valeur qui commence à `debut`, ou -1 quand elle n'a pas une forme
+ * simple. Après un guillemet ouvrant, jusqu'au guillemet qui le ferme, sur la même ligne, à
+ * {@link LONGUEUR_D_UNE_VALEUR} signes au plus, suivi d'un blanc, d'un fermant ou de la fin du
+ * texte. Sans guillemet, un mot sans guillemet, `:` ni `=` ({@link MOT_SANS_GUILLEMET}), suivi de
+ * même. Une autre valeur (« MDP P@ss'word », `password abc1:def`, `password 'abc'def`) reste à
+ * lire aux autres masques : prise ici, elle pouvait emporter le nom d'un autre secret collé à elle
+ * (`5121-…2782token: …`), ou un guillemet, et le masque de ce secret ne se prolongeait plus, au
+ * passage suivant, comme sur `main` (banc de hasard).
+ */
+function finDUneValeurSimple(
+  texte: string,
+  debut: number,
+  fermant: string,
+): number {
+  let fin = -1;
+  if (fermant) {
+    const limite = Math.min(texte.length, debut + LONGUEUR_D_UNE_VALEUR);
+    for (let i = debut; i < limite; i++) {
+      const car = texte.charAt(i);
+      if (car === "\n") return -1;
+      if (car === fermant) {
+        fin = i;
+        break;
+      }
+    }
+    if (fin <= debut) return -1;
+  } else {
+    MOT_SANS_GUILLEMET.lastIndex = debut;
+    if (!MOT_SANS_GUILLEMET.test(texte)) return -1;
+    fin = MOT_SANS_GUILLEMET.lastIndex;
+  }
+  const suivant = texte.charAt(fermant ? fin + 1 : fin);
+  return suivant === "" || APRES_UNE_VALEUR.test(suivant) ? fin : -1;
+}
+
+/**
+ * Escouade (#928) : la valeur qui suit un nom de mot de passe après un blanc, sans verbe, `:` ni `=`
+ * ({@link NOM_PUIS_UN_BLANC}), que {@link masquerLesPhrases} et {@link masquerApresUnNom} ne lisent
+ * pas : « MDP hunter2-Secret » restait lisible, quand « MDP : hunter2 » et « le MDP est hunter2 »
+ * étaient masqués. Une valeur entre guillemets est masquée quelle qu'elle soit (`WITH PASSWORD
+ * 'hunter2'`) ; sans guillemet, seulement si elle a la forme d'un mot de passe
+ * ({@link formeDUnMotDePasse}). La valeur a une forme simple ({@link finDUneValeurSimple}), et ne
+ * porte pas déjà un masque. Une forme permise passe (`password $DB_PASSWORD`), comme dans une
+ * phrase ; sans `formesPermises`, elle ne passe pas. La ponctuation qui finit un mot reste lisible
+ * (« MDP hunter2. »).
+ */
+export function masquerApresUnBlanc(
+  texte: string,
+  formesPermises = true,
+): string {
+  let rendu = "";
+  let copie = 0;
+  const finDuReste = restesSansSecret(texte);
+  for (const trouve of texte.matchAll(NOM_PUIS_UN_BLANC)) {
+    if (trouve.index < copie) continue;
+    const guillemet = trouve[1];
+    const debut = trouve.index + trouve[0].length;
+    const fermant = guillemet
+      ? (GUILLEMETS_FERMANTS[guillemet.trim()] ?? "")
+      : "";
+    if (texte.startsWith(MASQUE, debut)) continue;
+    const fin = finDUneValeurSimple(texte, debut, fermant);
+    // Une valeur qui porte un masque, ou dans laquelle il commence (« x1[private value] »).
+    if (fin === -1 || texte.slice(debut, fin + MASQUE.length).includes(MASQUE))
+      continue;
+    // Entre guillemets, les blancs avant le fermant restent (« « hunter2 » ») ; sans guillemet, la
+    // ponctuation qui finit le mot (« MDP hunter2. »).
+    let finDuMot = fin;
+    while (
+      finDuMot > debut &&
+      (guillemet
+        ? /\s/.test(texte.charAt(finDuMot - 1))
+        : PONCTUATION_DE_FIN.includes(texte.charAt(finDuMot - 1)))
+    )
+      finDuMot--;
+    if (finDuMot === debut) continue;
+    if (!guillemet && !formeDUnMotDePasse(texte.slice(debut, finDuMot)))
+      continue;
+    if (formesPermises && finDuReste(debut, false) !== -1) continue;
+    rendu += `${texte.slice(copie, debut)}${MASQUE}`;
+    copie = finDuMot;
+  }
+  return rendu + texte.slice(copie);
+}
+
+/**
  * Une balise ouvrante : son nom (groupe 1), ses attributs, puis `>`. Les attributs sont bornés :
  * chaque balise se lit en un temps borné, et le masque reste linéaire. Escouade (#891, revue de la
  * PR 896) : les attributs peuvent aller à la ligne, comme dans une transformation de `Web.config`
@@ -2928,6 +3064,166 @@ export function masquerLesJetons(texte: string): string {
   return rendu + texte.slice(copie);
 }
 
+/** Escouade (#928) : ce qui sépare les groupes d'un numéro de carte : une espace, insécable ou non, ou un tiret. */
+const SEPARATEUR_DE_CARTE = "[ \\u00a0\\u202f-]";
+/**
+ * Escouade (#928) : ce qui, collé à un nombre, en fait un plus long : un chiffre après un séparateur
+ * de groupes, un point ou une virgule (un IBAN, un numéro de téléphone, une décimale).
+ */
+const SUITE_D_UN_NOMBRE = "[ \\u00a0\\u202f.,-]";
+/**
+ * Escouade (#928) : un numéro qui a la forme d'une carte de paiement. Seize chiffres, d'un bloc ou en
+ * quatre groupes de quatre (Visa, Mastercard, CB, Discover, JCB, UnionPay), ou quinze, d'un bloc ou
+ * en groupes de quatre, six et cinq (American Express). Ni une lettre, ni un chiffre, ni `_` collés,
+ * et ni un autre groupe de chiffres avant ou après lui : un IBAN (`FR76 3000 6000 0112 3456 7890
+ * 189`), un UUID, une décimale (`0.4970101234567896`) ou un nombre plus long ne sont pas une carte.
+ * Le SIRET (quatorze chiffres) non plus : il a lui aussi une clé de Luhn. Le reste se vérifie au
+ * numéro ({@link numeroDeCarte}).
+ */
+const NUMERO_DE_CARTE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?<!\\p{N}${SUITE_D_UN_NOMBRE})(?:\\d{4}(?:${SEPARATEUR_DE_CARTE}?\\d{4}){3}|\\d{4}${SEPARATEUR_DE_CARTE}?\\d{6}${SEPARATEUR_DE_CARTE}?\\d{5})(?![\\p{L}\\p{N}_])(?!${SUITE_D_UN_NOMBRE}\\p{N})`,
+  "gu",
+);
+/**
+ * Escouade (#928) : le début d'un numéro de carte de seize chiffres : 4 (Visa, CB), 5 (Mastercard,
+ * Maestro), 6 (Discover, UnionPay, Maestro), 2221 à 2720 (Mastercard) ou 35 (JCB). Un numéro de
+ * dossier qui commence par une année (« 2026 0012 … ») n'en est pas un.
+ */
+const DEBUT_D_UNE_CARTE =
+  /^(?:[456]|35|2(?:22[1-9]|2[3-9]\d|[3-6]\d\d|7[01]\d|720))/;
+/** Escouade (#928) : le début d'un numéro d'American Express, de quinze chiffres : 34 ou 37. */
+const DEBUT_D_UNE_CARTE_AMEX = /^3[47]/;
+
+/** Escouade (#928) : vrai quand la clé de Luhn de ces chiffres est juste. */
+function cleDeLuhn(chiffres: string): boolean {
+  let somme = 0;
+  for (let rang = 0; rang < chiffres.length; rang++) {
+    let chiffre = chiffres.charCodeAt(chiffres.length - 1 - rang) - 48;
+    if (rang % 2 === 1) {
+      chiffre *= 2;
+      if (chiffre > 9) chiffre -= 9;
+    }
+    somme += chiffre;
+  }
+  return somme % 10 === 0;
+}
+
+/**
+ * Escouade (#928) : vrai quand ce numéro, à la forme d'une carte ({@link NUMERO_DE_CARTE}), en est
+ * une : il commence comme une carte de sa longueur ({@link DEBUT_D_UNE_CARTE},
+ * {@link DEBUT_D_UNE_CARTE_AMEX}), et sa clé de Luhn est juste ({@link cleDeLuhn}). Un numéro de
+ * seize chiffres pris au hasard a une chance sur dix d'avoir une clé juste : le début de la carte
+ * écarte ceux qui commencent par 0, 1, 7, 8, 9, une année, et la plupart de ceux qui commencent par
+ * 2 ou 3.
+ */
+function numeroDeCarte(numero: string): boolean {
+  const chiffres = numero.replace(/\D/g, "");
+  const debut =
+    chiffres.length === 15 ? DEBUT_D_UNE_CARTE_AMEX : DEBUT_D_UNE_CARTE;
+  return debut.test(chiffres) && cleDeLuhn(chiffres);
+}
+
+/**
+ * Escouade (#928) : un numéro de carte de paiement, où qu'il soit : « le code de la carte est 4970
+ * 1012 3456 7898 », `4970-1012-3456-7898`, `4970101234567898`. Il n'a aucun nom de secret devant
+ * lui, et restait lisible. Seul un numéro qui a la forme d'une carte, son début et sa clé de Luhn
+ * est masqué ({@link numeroDeCarte}) : un SIRET, un numéro de dossier, un IBAN ou un nombre de seize
+ * chiffres qui n'est pas une carte restent lisibles. Un numéro dont la clé est fausse aussi, même
+ * après le mot « carte » : il n'est pas celui d'une carte.
+ */
+export function masquerLesCartes(texte: string): string {
+  return texte.replace(NUMERO_DE_CARTE, (numero) =>
+    numeroDeCarte(numero) ? MASQUE : numero,
+  );
+}
+
+/**
+ * Escouade (#928) : une clé secrète d'AWS nue, sans nom devant elle : quarante signes de base64
+ * (`[A-Za-z0-9+/]`), ni plus ni moins, comme `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`. Ni un de ces
+ * signes, ni `_` ou `-` ne la touchent, ni `=` ne la suit : une fenêtre de quarante signes dans un
+ * plus long bloc de base64, ou dans un nom, n'en est pas une. Un `=` peut la précéder
+ * (`?k=…`), un point la suivre, à la fin d'une phrase. Le reste se vérifie à la clé
+ * ({@link cleSecreteDAws}).
+ */
+const CLE_SECRETE_NUE =
+  /(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/g;
+/** Escouade (#928) : une capitale, une minuscule, un chiffre (ASCII). */
+const CAPITALE = /[A-Z]/;
+const MINUSCULE = /[a-z]/;
+const CHIFFRE_ASCII = /[0-9]/;
+/**
+ * Escouade (#928) : la variété des signes d'une clé tirée au hasard, en bits par signe (entropie de
+ * Shannon de ses quarante signes). Une clé secrète d'AWS en a 4,78 en médiane, et moins de 4,4
+ * une fois sur deux cents environ ; l'exemple de la documentation d'AWS, 4,66. Un chemin ou un nom
+ * de code de quarante signes, fait de mots (`Users/felix/Documents/Projet2026/NotesAB`,
+ * `AbstractSingletonProxyFactoryBean2Helper`), en a de 4,1 à 4,3.
+ */
+const VARIETE_D_UNE_CLE = 4.4;
+
+/** Escouade (#928) : l'entropie de Shannon d'un texte, en bits par signe. */
+function variete(texte: string): number {
+  const comptes = new Map<string, number>();
+  for (const signe of texte) comptes.set(signe, (comptes.get(signe) ?? 0) + 1);
+  let bits = 0;
+  for (const compte of comptes.values()) {
+    const part = compte / texte.length;
+    bits -= part * Math.log2(part);
+  }
+  return bits;
+}
+
+/**
+ * Escouade (#928) : vrai quand ces quarante signes ({@link CLE_SECRETE_NUE}) sont une clé secrète
+ * d'AWS : une capitale, une minuscule et un chiffre au moins, et la variété d'une clé tirée au
+ * hasard ({@link VARIETE_D_UNE_CLE}). L'empreinte d'un commit (quarante signes hexadécimaux, sans
+ * capitale ni minuscule selon l'écriture) n'en est pas une, ni un chemin ou un nom fait de mots.
+ */
+function cleSecreteDAws(cle: string): boolean {
+  return (
+    CAPITALE.test(cle) &&
+    MINUSCULE.test(cle) &&
+    CHIFFRE_ASCII.test(cle) &&
+    variete(cle) >= VARIETE_D_UNE_CLE
+  );
+}
+
+/**
+ * Escouade (#928) : vrai quand le texte de `debut` à `fin` est collé à une apostrophe entre deux
+ * lettres (`x'wJalr…`, `…KEY'https`). Masqué, il ne finirait plus par une lettre : l'apostrophe
+ * deviendrait un guillemet ({@link ouvreUneChaine}), et le passage suivant ne lirait plus les mêmes
+ * chaînes que `main`. Le masque d'une valeur qui se prolongeait sur `main` jusqu'à la fin de sa
+ * ligne s'y arrêtait, et laissait lisible ce qui la suivait (banc de hasard).
+ */
+function colleAUneApostrophe(
+  texte: string,
+  debut: number,
+  fin: number,
+): boolean {
+  return (
+    (texte.charAt(fin) === "'" &&
+      LETTRE.test(texte.charAt(fin - 1)) &&
+      LETTRE.test(texte.charAt(fin + 1))) ||
+    (texte.charAt(debut - 1) === "'" &&
+      LETTRE.test(texte.charAt(debut)) &&
+      LETTRE.test(texte.charAt(debut - 2)))
+  );
+}
+
+/**
+ * Escouade (#928) : une clé secrète d'AWS nue, où qu'elle soit ({@link cleSecreteDAws}). Son nom
+ * (`aws_secret_access_key = …`) la faisait déjà masquer ; seule, elle restait lisible. Elle passe
+ * après les jetons d'une forme connue ({@link masquerLesJetons}) : un morceau d'un JWT, déjà masqué,
+ * ne se relit pas. Collée à une apostrophe entre deux lettres, elle reste lisible
+ * ({@link colleAUneApostrophe}).
+ */
+export function masquerLesClesNues(texte: string): string {
+  return texte.replace(CLE_SECRETE_NUE, (cle, debut: number) =>
+    cleSecreteDAws(cle) && !colleAUneApostrophe(texte, debut, debut + 40)
+      ? MASQUE
+      : cle,
+  );
+}
+
 /**
  * Les passages du masque, puis ceux du repli. Sur le corpus et 300 000 textes tirés au hasard, aucun
  * texte n'a changé plus de deux fois : un troisième passage le confirme, et le quatrième est une
@@ -2972,6 +3268,15 @@ function masquerLesGuillemetsEchappes(
  * passe avant les masques de #844 : l'un d'eux qui prendrait le mot `Bearer` laisserait lisible le
  * jeton qui le suit. Sans `formesPermises`, aucun reste n'est permis. Le dernier masque de #907
  * ({@link masquerLesGuillemetsEchappes}) n'en fait pas partie : il passe après ({@link stable}).
+ *
+ * Escouade (#928) : puis un numéro de carte ({@link masquerLesCartes}), une clé secrète d'AWS nue
+ * ({@link masquerLesClesNues}) et un nom de mot de passe suivi de sa valeur sans séparateur
+ * ({@link masquerApresUnBlanc}), en dernier : les masques d'avant lisent le texte que lisait `main`,
+ * et un passage suivant y prolonge leurs valeurs comme sur `main`. Lus en premier, ils masquaient
+ * le début d'une valeur dont le guillemet collé faisait prolonger, au passage suivant, le masque
+ * d'un nom ou d'une phrase jusqu'à la fin de sa ligne : la suite restait lisible (banc de hasard).
+ * Le numéro de carte passe avant le mot de passe : « password 4970 1012 3456 7893 » se masque en
+ * entier, et non son premier groupe.
  */
 function unPassage(texte: string, formesPermises: boolean): string {
   let rendu = masquerApresBearer(
@@ -2986,7 +3291,10 @@ function unPassage(texte: string, formesPermises: boolean): string {
     masquerLesBalises,
   ])
     rendu = masquer(rendu, formesPermises);
-  return masquerLesJetons(rendu);
+  return masquerApresUnBlanc(
+    masquerLesClesNues(masquerLesCartes(masquerLesJetons(rendu))),
+    formesPermises,
+  );
 }
 
 /**
