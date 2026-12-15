@@ -175,6 +175,72 @@ describe("#1568 : le masque ne se prolonge pas d'un fermant à l'autre (revue de
   );
 });
 
+describe("#1568 : un opérateur ne fait pas passer le masque de ligne en ligne (deuxième revue de la PR 1640)", () => {
+  // Le fermant parti, le masque d'un nom relisait « [private value] || » et la ligne suivante comme
+  // une seule valeur, jusqu'à son dernier fermant, que le dernier masque prenait à son tour : de
+  // ligne en ligne, tout le texte devenait « [private value] ». Le fermant reste : la valeur est
+  // masquée, les lignes qui suivent restent lisibles.
+  test("le texte de 91 signes de la revue : seule la valeur est masquée", () => {
+    const texte =
+      "password: « abc » ||\nnext0 foo0 » ||\nnext1 foo1 » ||\nnext2 foo2 » ||\nfin propre\nautre ligne";
+    expect(texte.length).toBe(91);
+    masqueEtRefuse(
+      texte,
+      "password: [private value] » ||\nnext0 foo0 » ||\nnext1 foo1 » ||\nnext2 foo2 » ||\nfin propre\nautre ligne",
+    );
+  });
+
+  test("l'opérateur en tête de la ligne suivante", () =>
+    masqueEtRefuse(
+      "password: « abc »\n|| next0 foo0 »\n|| next1 foo1 »\n|| next2 foo2 »\nfin propre",
+      "password: [private value] »\n|| next0 foo0 »\n|| next1 foo1 »\n|| next2 foo2 »\nfin propre",
+    ));
+
+  const LIGNES = ["next0 foo0", "next1 foo1", "next2 foo2"];
+  test.each(["&&", "|", "+", "?", "??", "or", "and", ".", "//"])(
+    "« %s » en fin de ligne ou en tête de la suivante",
+    (operateur) => {
+      const enFin = LIGNES.map((l) => `${l} » ${operateur}`).join("\n");
+      masqueEtRefuse(
+        `Mot de passe : « Soleil2024 » ${operateur}\n${enFin}\nfin propre`,
+        `Mot de passe : [private value] » ${operateur}\n${enFin}\nfin propre`,
+      );
+      const enTete = LIGNES.map((l) => `${operateur} ${l} »`).join("\n");
+      masqueEtRefuse(
+        `Mot de passe : « Soleil2024 »\n${enTete}\nfin propre`,
+        `Mot de passe : [private value] »\n${enTete}\nfin propre`,
+      );
+    },
+  );
+
+  test.each([
+    // Une affectation qui suit : le masque d'un nom la prend avec la ligne d'après.
+    [
+      "password: « abc » =\nnext0 foo0 » =\nnext1 foo1 » =\nfin propre",
+      "password: [private value] » =\nnext0 foo0 » =\nnext1 foo1 » =\nfin propre",
+    ],
+    // Un commentaire, que le masque d'un nom prend jusqu'à la fin de sa ligne.
+    [
+      "Mot de passe : « Soleil2024 » # le wifi du bureau",
+      "Mot de passe : [private value] » # le wifi du bureau",
+    ],
+    // Sans opérateur, le fermant part toujours avec la valeur, même suivi d'un mot.
+    [
+      "Mot de passe : « Soleil2024 » fin\n|",
+      "Mot de passe : [private value] fin\n|",
+    ],
+    [
+      "Mot de passe : « Soleil2024 »\nfin ||",
+      "Mot de passe : [private value]\nfin ||",
+    ],
+    // Collé à la valeur et suivi d'un opérateur, il ne partirait qu'avec elle : rien ne change.
+    [
+      "Mot de passe : « Soleil2024» ||\nsuite » ||\nfin propre",
+      "Mot de passe : [private value] Soleil2024» ||\nsuite » ||\nfin propre",
+    ],
+  ])("%s", (texte, masque) => masqueEtRefuse(texte, masque));
+});
+
 describe("#1568 : ce qui n'est pas la suite d'une valeur entre guillemets reste comme avant", () => {
   test.each([
     // Une citation ouverte avant le masque : son fermant ne suit pas une valeur.
@@ -320,6 +386,15 @@ describe("#1568 : le masque reste linéaire sur les textes pièges des guillemet
     [
       "des masques collés, et un fermant",
       (n) => `${repete("[private value]", n)} »`,
+    ],
+    // La garde de l'opérateur (deuxième revue de la PR 1640) lit la ligne suivante une fois.
+    [
+      "une valeur, un opérateur, une ligne, répétés",
+      (n) => repete("password: « a » ||\nsuite b » ||\n", n),
+    ],
+    [
+      "une valeur, des lignes sautées, puis un opérateur",
+      (n) => `token: « a »${repete("\n# c »", n)}\n|| b »`,
     ],
   ])(
     "%s : masqué et refusé en moins de 150 ms à chaque taille",

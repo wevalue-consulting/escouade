@@ -3362,6 +3362,28 @@ function finDeLigne(car: string): boolean {
 }
 
 /**
+ * Escouade (#1568, deuxième revue de la PR 1640) : pour un texte, vrai quand ce qui suit `position`
+ * prolonge la valeur d'un masque qui finirait là, comme le lit {@link finDuMasque} : une affectation
+ * ({@link AFFECTATION_QUI_SUIT}), un opérateur sur la ligne ({@link OPERATEUR_QUI_CONTINUE}), une
+ * ligne suivante qui la continue ({@link lignesQuiSuivent}), ou un commentaire, que le masque prend
+ * jusqu'au `\n` ({@link COMMENTAIRE_EN_FIN}).
+ */
+function valeursQuiContinuent(texte: string): (position: number) => boolean {
+  const ligneSuivante = lignesQuiSuivent(texte);
+  return (position) => {
+    AFFECTATION_QUI_SUIT.lastIndex = position;
+    OPERATEUR_QUI_CONTINUE.lastIndex = position;
+    COMMENTAIRE_EN_FIN.lastIndex = position;
+    return (
+      AFFECTATION_QUI_SUIT.test(texte) ||
+      OPERATEUR_QUI_CONTINUE.test(texte) ||
+      COMMENTAIRE_EN_FIN.test(texte) ||
+      ligneSuivante(position) !== -1
+    );
+  };
+}
+
+/**
  * Escouade (#1568) : {@link masquerLaSuiteDesGuillemets} pour une paire de guillemets. Chaque ligne
  * qui porte un masque se lit une fois, et chaque valeur sur {@link LONGUEUR_D_UNE_VALEUR} signes au
  * plus : le masque reste linéaire.
@@ -3373,6 +3395,7 @@ function masquerJusquAuFermant(
 ): string {
   let rendu = "";
   let copie = 0;
+  const valeurContinuee = valeursQuiContinuent(texte);
   // La ligne du masque lu : sa fin (l'indice de sa fin de ligne, ou la longueur du texte), le
   // nombre de ses fermants de la paire, son dernier guillemet fermant, de l'une ou l'autre paire, et
   // le début de son dernier masque.
@@ -3456,7 +3479,15 @@ function masquerJusquAuFermant(
     // fermant plus loin sur la ligne ne prolonge pas le masque. Collé à la valeur, il serait relu
     // avec le masque par celui d'un nom, jusqu'au fermant suivant : la valeur reste comme avant.
     // Le masque qu'il laisse suit les fermants d'avant : aucun ne devient le dernier.
-    const dernier = fin === dernierFermant && dernierMasque < fin;
+    // Sauf quand ce qui le suit continue la valeur d'un nom (deuxième revue de la PR 1640) : un
+    // opérateur qui finit la ligne (`password: « abc » ||`) ou commence la suivante (`|| …`). Le
+    // masque d'un nom relirait le masque et la ligne suivante comme une seule valeur, jusqu'à son
+    // dernier fermant, que ce masque prendrait à son tour : de ligne en ligne, tout le texte. Le
+    // fermant reste alors, comme un autre ; collé à la valeur, rien ne change.
+    const dernier =
+      fin === dernierFermant &&
+      dernierMasque < fin &&
+      !valeurContinuee(fin + 1);
     if (!dernier && finDeLaValeur === fin) continue;
     rendu += `${texte.slice(copie, debut)}${MASQUE}`;
     copie = dernier ? fin + 1 : finDeLaValeur;

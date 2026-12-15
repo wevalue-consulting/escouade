@@ -7,7 +7,7 @@
  * dernier sur le texte que les autres masques laissent tel quel, après un séparateur, sur sa ligne,
  * sauf quand le fermant ferme une citation ouverte avant le masque ; le fermant part avec la valeur
  * quand rien ne le suit, reste après un blanc sinon, et le masque ne se prolonge pas d'un fermant à
- * l'autre (revue de la PR 1640).
+ * l'autre (revue de la PR 1640), ni de ligne en ligne quand un opérateur le continue (deuxième revue).
  *
  *   bun server/scripts/mutants-guillemets-1568.ts         # depuis la racine
  *   bun server/scripts/mutants-guillemets-1568.ts 2 5     # seulement ces numéros
@@ -75,8 +75,56 @@ const MUTANTS: Mutant[] = [
     name: "un masque après le fermant ne le garde plus : les valeurs collées d'une ligne partent l'une après l'autre, un passage chacune",
     group: "masque",
     file: REPERE_SECRET,
-    from: "    const dernier = fin === dernierFermant && dernierMasque < fin;\n",
-    to: "    const dernier = fin === dernierFermant;\n",
+    from: "      dernierMasque < fin &&\n",
+    to: "",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "le fermant part aussi devant un opérateur : le texte de 91 signes de la deuxième revue de la PR 1640 passe de ligne en ligne et devient « [private value] »",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      dernierMasque < fin &&\n      !valeurContinuee(fin + 1);\n",
+    to: "      dernierMasque < fin;\n",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la garde lit le fermant au lieu de ce qui le suit : elle ne voit jamais l'opérateur",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "!valeurContinuee(fin + 1)",
+    to: "!valeurContinuee(fin)",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la garde ne lit plus une affectation : « password: « abc » = » puis des lignes passe de ligne en ligne",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      AFFECTATION_QUI_SUIT.test(texte) ||\n",
+    to: "",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la garde ne lit plus un opérateur en fin de ligne : « password: « abc » || » puis des lignes passe de ligne en ligne",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      OPERATEUR_QUI_CONTINUE.test(texte) ||\n",
+    to: "",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la garde ne lit plus un commentaire : « Mot de passe : « Soleil2024 » # le wifi du bureau » perd son commentaire",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      COMMENTAIRE_EN_FIN.test(texte) ||\n",
+    to: "",
+    suites: [SECRETS_1568_SUITE],
+  },
+  {
+    name: "la garde ne lit plus la ligne suivante : « password: « abc » » puis des lignes « || … » passe de ligne en ligne",
+    group: "masque",
+    file: REPERE_SECRET,
+    from: "      ligneSuivante(position) !== -1\n",
+    to: "      false\n",
     suites: [SECRETS_1568_SUITE],
   },
   {

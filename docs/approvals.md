@@ -1519,9 +1519,20 @@ Trois règles valent pour la carte d'un envoi reconnu :
       [private value] » pour demain » et le reste ». Le masque ne se prolonge donc pas d'un fermant
       à l'autre (revue de la PR 1640, qui a trouvé un masque prolongé jusqu'au dernier `»` de la
       ligne, un passage par fermant, et un texte de 119 caractères masqué en entier) ;
+    - **reste aussi** quand ce qui le suit prolonge la valeur pour le masque d'un nom, comme le lit
+      `finDuMasque` : une affectation ou un opérateur sur la ligne (`=`, `||`, `&&`, `|`, `+`, `?`,
+      `.`, `or`…), un commentaire (`# …`), ou une ligne suivante qui commence par un opérateur.
+      Parti, il laissait `[private value] ||` en fin de ligne : le masque d'un nom relisait le masque
+      et la ligne suivante comme une seule valeur, jusqu'à son dernier fermant, que ce masque
+      prenait à son tour. De ligne en ligne, deux passages par ligne, « password: « abc » || »
+      suivi de trois lignes « nextN fooN » || » (91 caractères) devenait `[private value]` en entier,
+      lignes sans secret comprises, et de même avec l'opérateur en tête de chaque ligne (deuxième
+      revue de la PR 1640). Il devient « password: [private value] » || », et les lignes qui
+      suivent restent lisibles ;
     - **laisse tout comme avant** quand il est collé à la valeur et que d'autres le suivent
-      (« Mot de passe : « a1» b» c» ») : le masque d'un nom relirait `[private value]»` comme une
-      valeur, jusqu'au fermant suivant.
+      (« Mot de passe : « a1» b» c» »), ou qu'un opérateur le suit (« Mot de passe : « Soleil2024»
+      || ») : le masque d'un nom relirait `[private value]»` comme une valeur, jusqu'au fermant
+      suivant.
 
     La valeur n'a jamais de guillemet : la masquer ne change ni ce que lit la garde d'une autre
     paire, ni le dernier fermant de la ligne, et le texte rendu ne se relit pas comme une valeur à
@@ -1541,9 +1552,10 @@ Trois règles valent pour la carte d'un envoi reconnu :
     masque lit donc de même. `password: abc et puis il a dit » fin` devient `password: [private
     value] fin`. La garde compte comme fermant de la citation celui d'une autre valeur plus loin sur
     la ligne : « « le token=abc est faux » et le mot de passe : « X1 » » perd « est faux ». Un
-    fermant qui part avec la valeur et que suit un mot collé (« « Soleil2024 »x ») ou un opérateur
-    en fin de ligne (`||`) laisse le masque d'un nom relire ce mot, ou la ligne suivante, au passage
-    d'après. Le texte du dépôt n'a aucune de ces formes. Lire le texte d'origine pour les écarter
+    fermant qui part avec la valeur et que suit un mot collé (« « Soleil2024 »x ») laisse le masque
+    d'un nom relire ce mot au passage d'après. Quand le masque d'un nom a lui-même joint la ligne
+    suivante à la valeur, par un opérateur (`“abc”` puis, à la ligne, `+= suite »`), ce masque
+    prend la suite jusqu'au fermant, une fois. Le texte du dépôt n'a aucune de ces formes. Lire le texte d'origine pour les écarter
     est exclu : une ligne du registre écrite avant ce changement n'a plus le guillemet ouvrant
     (ci-dessous).
 
@@ -1558,12 +1570,14 @@ Trois règles valent pour la carte d'un envoi reconnu :
     avant lui : remasquée à la lecture, « Mot de passe : [private value] Soleil2024 » » se lit
     « Mot de passe : [private value] », comme le texte entier masqué aujourd'hui, et l'essai d'une
     règle rapproche toujours la ligne de sa demande. Il coûte un passage de plus, deux quand le
-    masque d'un nom relit ce qu'il a changé : au-delà de 100 000 caractères, un texte qui porte
-    cette forme peut être masqué en entier, comme pour #928.
+    masque d'un nom relit ce qui suivait un fermant parti avec la valeur : au-delà de 100 000
+    caractères, un texte qui porte cette forme peut être masqué en entier, comme pour #928. Comme
+    le fermant reste devant un opérateur (plus haut), le masque ne passe plus de ligne en ligne :
+    aucun texte des bancs ci-dessous n'est masqué en entier.
 
-    Banc de hasard contre `main` (219faf3), cinq graines (11, 907, 2026, 1 et 1568), 268 000 textes
-    distincts chacune de un à cinq morceaux, et trois graines de 144 000 textes de un à douze
-    morceaux, tirés au hasard et collés : des noms de secret (noms, en-têtes, options, phrases, noms
+    Banc de hasard contre `main` (219faf3, dont `repere-secret.ts` n'a pas changé depuis), cinq
+    graines (11 à 15), 268 000 textes distincts chacune de un à cinq morceaux, et trois graines (21
+    à 23) de 144 000 textes de un à douze morceaux, tirés au hasard et collés : des noms de secret (noms, en-têtes, options, phrases, noms
     échappés), tous les séparateurs, des guillemets ouvrants et fermants français, anglais, droits,
     échappés, avec des espaces simples, insécables ou fines, ou sans, des valeurs simples, en
     plusieurs mots, déjà masquées, des jetons, des cartes, des clés d'AWS, des citations ouvertes
@@ -1572,19 +1586,30 @@ Trois règles valent pour la carte d'un envoi reconnu :
     plus pour un texte qui ne porte pas `[private value]`, aucun texte masqué en entier que `main`
     ne masquait pas en entier, et chaque sortie se déduit de celle de `main` en remplaçant des
     morceaux par `[private value]`. Ce masque change le texte une fois par appel ; deux fois dans
-    0 à 4 textes par graine, quand le masque d'un nom relit, après un fermant parti avec la valeur,
-    un opérateur et la ligne suivante. Avec la graine 11, 37 577 textes changent, dont 5 923 sans
-    guillemet ouvrant `«` ni `“` (le guillemet simple `‘` ou `‹`, ou un fermant seul, ci-dessus) ;
-    sur 174 558 secrets plantés lisibles sur `main`, 26 730 sont masqués. Un second banc, de
-    250 000 textes, met après une valeur de cinq à trente fermants des deux paires, collés ou non,
-    puis une ligne sans secret : elle ne change jamais, aucun texte n'est masqué en entier, et le
-    masque ne change le texte qu'une fois. Temps, masque seul, à 25 000, 50 000, 100 000, 150 000
-    et 200 000 caractères, sur quatorze pièges (valeurs jamais fermées, répétées, une par ligne,
-    suivies de fermants collés, espacés ou alternés, des guillemets ouvrants ou fermants seuls, des
-    masques collés) : 55 ms au plus (34 ms sur `main`).
+    aucun texte des graines de cinq morceaux, et dans 0 à 2 textes des graines de douze, quand le
+    masque d'un nom relit ce qui suivait un fermant parti avec la valeur. Avec la graine 11,
+    37 378 textes changent, dont 5 880 sans guillemet ouvrant `«` ni `“` (le guillemet simple `‘`
+    ou `‹`, ou un fermant seul, ci-dessus) ; sur 174 558 secrets plantés lisibles sur `main`,
+    26 572 sont masqués. Un second banc, de 250 000 textes, met après une valeur de cinq à trente
+    fermants des deux paires, collés ou non, puis une ligne sans secret : elle ne change jamais,
+    aucun texte n'est masqué en entier, et le masque ne change le texte qu'une fois. Un troisième,
+    de 300 000 textes (cinq graines de 60 000), met après une valeur d'une à huit lignes sans nom,
+    finies chacune par un fermant et reliées par l'un de 29 opérateurs, affectations ou
+    commentaires, en fin de ligne ou en tête de la suivante, avec des blancs, des fins de ligne
+    `\r\n`, `\r` ou U+2028, des lignes vides ou de commentaire. Sur la tête qu'a relue la deuxième
+    revue, 6 809 textes sur 40 000 y étaient masqués en entier ; ici aucun, aucun secret ne devient
+    lisible, aucun refus n'est perdu, la ligne sans secret qui finit le texte ne change jamais, le
+    masque ne change le texte qu'une fois, et une ligne qui suit la valeur n'est masquée que si le
+    masque d'un nom l'a lui-même jointe à la valeur (72 à 101 lignes par graine). Temps, masque
+    seul, à 25 000, 50 000, 100 000, 150 000 et 200 000 caractères, sur dix-neuf pièges (valeurs
+    jamais fermées, répétées, une par ligne, suivies de fermants collés, espacés ou alternés, des
+    guillemets ouvrants ou fermants seuls, des masques collés, une valeur suivie d'un opérateur et
+    d'une ligne, répétées, l'opérateur en tête de ligne, un commentaire, des lignes sautées) : 60 ms
+    au plus (52 ms sur `main`).
 
-    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 31 tests sur 63) ;
-    banc `server/scripts/mutants-guillemets-1568.ts`, 23 mutants tués. Un vingt-quatrième, qui
+    Vérifié par `server/tests/repere-secret-1568.test.ts` (rouge sur `main` : 46 tests sur 81 ;
+    sur la tête qu'a relue la deuxième revue, les 14 tests de l'opérateur) ; banc
+    `server/scripts/mutants-guillemets-1568.ts`, 29 mutants tués. Un trentième, qui
     laisse la valeur passer à la ligne, est équivalent : la garde de la citation ne compte que les
     fermants de la ligne du masque, et en refuse un qui vient après.
   - **Reste ouvert.**
@@ -1636,7 +1661,8 @@ Trois règles valent pour la carte d'un envoi reconnu :
     - Après #1568 restent lisibles, comme sur `main`, la suite d'une valeur entre guillemets
       espacés jamais fermée, fermée à la ligne d'après ou de plus de 200 signes ; collée à son
       fermant quand d'autres fermants ou un masque le suivent sur la ligne (« Mot de passe : « a1»
-      b» ») ; après une option (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un
+      b» »), ou un opérateur, une affectation, un commentaire ou une ligne qui continue la valeur
+      (« Mot de passe : « Soleil2024» || ») ; après une option (`--password « abc def »`) ou `Bearer`, qui ne suivent pas un
       séparateur ; entre `‹ ›` ou `‘ ’` (`’` est aussi l'apostrophe) ; dans une citation ouverte
       avant le masque sur sa ligne et jamais fermée ; et la partie d'une valeur qui précède un nom
       échappé dont le masque a pris le fermant (`Mot de passe : « voir \"password\": » …`).
