@@ -743,7 +743,7 @@ describe("LibreOffice Impress : un .odp enregistré par Impress, avec une forme 
         ].join("\n"),
         "## Diapositive 4 sur 4 (diapositive masquée)",
         "### Diapositive masquée : brouillon",
-        "Brouillon fictif, masqué à la projection.",
+        "- Brouillon fictif, masqué à la projection.\n- À relire avant la séance suivante.",
         "[Cette présentation contient 1 forme masquée, qui n'a pas été lue.]",
       ].join("\n\n"),
     );

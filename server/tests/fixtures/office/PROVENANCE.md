@@ -160,7 +160,7 @@ PowerPoint place la liste des réponses (`p188:replyLst`) avant le texte du comm
 
 Le 15 décembre 2026. Le contenu est écrit à la main en OpenDocument plat :
 `sources/presentation-libreoffice.fodp`. Il compte quatre diapositives, chacune avec un titre :
-- la première et la deuxième ont un corps à puces ;
+- la première, la deuxième et la quatrième ont un corps à puces ;
 - la troisième a un tableau ;
 - la quatrième est masquée.
 

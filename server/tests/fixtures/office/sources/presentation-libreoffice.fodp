@@ -136,7 +136,12 @@
      <draw:text-box><text:p>Diapositive masquée : brouillon</text:p></draw:text-box>
     </draw:frame>
     <draw:frame presentation:style-name="pr2" presentation:class="outline" svg:x="2cm" svg:y="4cm" svg:width="24cm" svg:height="8cm">
-     <draw:text-box><text:p>Brouillon fictif, masqué à la projection.</text:p></draw:text-box>
+     <draw:text-box>
+      <text:list text:style-name="Puces">
+       <text:list-item><text:p>Brouillon fictif, masqué à la projection.</text:p></text:list-item>
+       <text:list-item><text:p>À relire avant la séance suivante.</text:p></text:list-item>
+      </text:list>
+     </draw:text-box>
     </draw:frame>
    </draw:page>
   </office:presentation>

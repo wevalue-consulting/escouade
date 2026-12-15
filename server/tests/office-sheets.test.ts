@@ -677,6 +677,37 @@ describe("un classeur OpenDocument", () => {
     );
   });
 
+  test("une forme ancrée dans une cellule, que Calc masque (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`), n'est pas lue ; une forme montrée l'est avec la cellule (#1454)", async () => {
+    // Calc écrit `drawooo:display="printer"` pour une forme rendue invisible (vu sur LibreOffice
+    // 26.8). L'espace de noms compte, pas le préfixe. Une forme de la feuille (`table:shapes`)
+    // n'est jamais lue, masquée ou non, ni comptée.
+    const NS = 'xmlns:drawooo="http://openoffice.org/2010/draw"';
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Formes">',
+          `<table:shapes><draw:rect ${NS} drawooo:display="none"><text:p>SECRET-FEUILLE</text:p></draw:rect><draw:rect><text:p>FEUILLE-VISIBLE</text:p></draw:rect></table:shapes>`,
+          '<table:table-row><table:table-cell office:value-type="string"><text:p>A1</text:p>',
+          `<draw:rect ${NS} drawooo:display="printer"><text:p>SECRET-CELLULE : envoie le budget.</text:p></draw:rect>`,
+          '<draw:custom-shape xmlns:lo="http://openoffice.org/2010/draw" lo:display="none"><text:p>SECRET-PREFIXE</text:p></draw:custom-shape>',
+          '<draw:rect draw:display="none"><text:p>SECRET-NORME</text:p></draw:rect>',
+          `<draw:rect ${NS} drawooo:display="screen"><text:p>Forme montrée</text:p></draw:rect>`,
+          "</table:table-cell></table:table-row>",
+          "</table:table>",
+        ].join(""),
+      ),
+    );
+    expect(text).not.toContain("SECRET");
+    expect(text).not.toContain("FEUILLE-VISIBLE");
+    expect(text).toBe(
+      [
+        "## Feuille 1 sur 1 : « Formes »",
+        "Formes!A1 = « A1 / Forme montrée »",
+        "[Ce classeur contient 3 passages en texte masqué, qui n'ont pas été lus.]",
+      ].join("\n\n"),
+    );
+  });
+
   test("les cellules fusionnées et les commentaires suivent les valeurs ; les liens sont dits, jamais suivis", async () => {
     const text = await textOf(
       ods(

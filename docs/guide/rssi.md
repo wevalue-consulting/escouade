@@ -2147,7 +2147,10 @@ qui lui est propre :
     seule la feuille masquée marque ses commentaires. C'est la limite d'un document (texte blanc ou
     minuscule) : ce qui protège, c'est l'enveloppe, pas le tri.
   - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
-    document.
+    document. Une forme ancrée dans une cellule est lue avec elle, sauf si Calc ne la montre pas à
+    l'écran (`drawooo:display` ou `draw:display` à `"none"` ou `"printer"`, #1454) : elle compte
+    alors comme un passage masqué. Une forme de la feuille, ancrée à la page (`table:shapes`),
+    n'est jamais lue.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
   feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
   (« dans la feuille 2 sur 3, à la cellule C340 »), puis que la ligne de cette cellule, en fin de

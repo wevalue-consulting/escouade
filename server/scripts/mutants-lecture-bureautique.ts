@@ -45,7 +45,7 @@
  *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
  *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ; une
  *    forme que LibreOffice masque par son extension (`drawooo:display`, #1454) n'est lue ni dans
- *    une présentation ni dans un document ;
+ *    une présentation, ni dans un document, ni dans une cellule d'un classeur ;
  *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
  *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter » ;
  *  - le texte de recherche d'un document Word (#1434) : chaque en-tête et pied de page est lu, pas
@@ -1202,6 +1202,14 @@ const MUTANTS: Mutant[] = [
     from: '  "http://openoffice.org/2010/draw": "drawooo",',
     to: "",
     suites: [PRESENTATIONS_SUITE, OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une forme masquée ancrée dans une cellule d'un classeur OpenDocument (Calc) est lue",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '      this.cellAttributes &&\n      name.startsWith("draw:") &&',
+    to: '      this.cellAttributes &&\n      name.startsWith("jamais:") &&',
+    suites: [SHEETS_SUITE],
   },
   {
     name: "une forme masquée d'un document OpenDocument (Writer) est lue",

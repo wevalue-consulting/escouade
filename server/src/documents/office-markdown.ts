@@ -3638,6 +3638,18 @@ class OdsReader implements XmlHandler {
         this.annotation.text.push(" / ");
       return;
     }
+    // Escouade (#1454) : une forme ancrée dans une cellule, que Calc ne montre pas à l'écran
+    // (`drawooo:display`, l'extension de LibreOffice, ou `draw:display`), n'est pas lue avec la
+    // cellule, comme un texte masqué. Une forme de la feuille (`table:shapes`) n'est jamais lue.
+    if (
+      this.cellAttributes &&
+      name.startsWith("draw:") &&
+      isHiddenOdfShape(attributes)
+    ) {
+      this.hiddenText++;
+      this.skip = 1;
+      return;
+    }
     switch (name) {
       case "table:table-source":
         // Une feuille liée à un autre fichier : comptée au premier passage, jamais suivie.
