@@ -28,7 +28,8 @@ Ce guide a trois parties, une par public :
 | RSSI : vous évaluez et homologuez | [Guide du RSSI](rssi.md) |
 
 L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md). Ce que
-l'équipe a vérifié de chaque modèle est dans [Modèles : ce qui est vérifié](modeles.md).
+l'équipe a vérifié de chaque modèle est dans [Modèles : ce qui est vérifié](modeles.md). Pour
+montrer Escouade en cinq minutes, sans préparation le jour même : [Démonstration](demonstration.md).
 
 ## Après une réunion, diffuser un compte rendu de Docs
 
