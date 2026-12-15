@@ -48,6 +48,7 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner, TurnTimedOutError } from "@openbot/toolkit/run-turn";
 import { ligneDeLaPersonne } from "@openbot/shared/consultation";
 import { z } from "zod";
+import { CADRE_SOUS_AGENT } from "../approvals/destinataires-ecrits";
 import {
   hasReadOutsideContent,
   OUTSIDE_CONTENT_INHERITED,
@@ -161,7 +162,8 @@ type TurnOptions = Parameters<typeof createTurnRunner>[0];
  */
 function framed(task: string, answer: string, inherited: boolean): string {
   return [
-    "You are a subagent: you were given one part of a larger piece of work, to do on your own. Nobody is watching this run and you cannot ask the person anything. Do the work with your tools, then reply with the answer asked for and nothing else.",
+    // Écrite par le serveur : la carte d'un courriel la reconnaît (approvals/destinataires-ecrits.ts).
+    CADRE_SOUS_AGENT,
     "If an action needs the person's approval, it is handed back to the main conversation; do not look for another way to do it.",
     // Écrite par le serveur, jamais par un modèle : la règle des lectures web la retrouve dans la
     // conversation du sous-agent (approvals/outside-content.ts).

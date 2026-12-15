@@ -1915,6 +1915,7 @@ export async function decideAction(
   return nommerDestinataires(await decideClosings(input), {
     candidate: input.candidate,
     messages: input.messages,
+    initiator: input.initiator,
   });
 }
 

@@ -2170,10 +2170,19 @@ d'un courriel demande, sa raison nomme aussi les adresses que la personne n'a pa
   que la conversation a reçu de l'extérieur, le résultat d'un outil (courriel, fichier, page) ou la
   part d'un message de la personne que le serveur y a mise (texte d'un fichier joint, enveloppe d'un
   contenu tiers, transcription d'un groupe, héritage d'un sous-agent, réponse rapportée par un
-  relais, reconnue à son identifiant `bot-answer:`) ;
+  relais, reconnue à son identifiant `bot-answer:`). Dans un run lancé par un transfert (initiateur
+  `handoff`), chaque message de la personne compte ainsi, et le message du transfert
+  (`handoff-<run>`) partout : le serveur y met la demande de l'autre collègue IA et, pour un transfert
+  vers l'avant, toute la conversation d'où elle vient, tours du modèle compris
+  (`agents/handoff-delivery.ts`). Comme pour la lecture du web (`hasReadOutsideContent`), un travail
+  transmis par un autre collègue IA est un contenu tiers (revue de la PR 1497) ;
 - « Adresse proposée par le collègue IA, que vous n'avez pas écrite : … » : elle n'est ni dans le
   texte tapé par la personne, ni dans un contenu reçu. Une adresse que le collègue IA a écrite
-  lui-même dans sa réponse compte ici.
+  lui-même dans sa réponse compte ici, comme celle de la tâche qu'un modèle confie à un sous-agent ou
+  à un collègue consulté : le serveur l'écrit dans un cadre qu'il reconnaît (`CADRE_SOUS_AGENT`,
+  `CADRE_CONSULTATION`), et elle n'est pas le texte de la personne. Quand la conversation qui l'a
+  lancé avait lu un contenu tiers, le cadre porte l'héritage (`OUTSIDE_CONTENT_INHERITED`) et
+  l'adresse est dite lue.
 
 Une adresse que la personne a tapée dans un message de la conversation, hors fichier joint et hors
 enveloppe, n'est pas nommée. L'adresse se compare comme le reçu SMTP la compare (`key`, `mail.ts`) :
@@ -2196,12 +2205,16 @@ pilote (#1050, recette #1292). Comme les sites nommés, la phrase entre au regis
 d'une action que personne n'a relue (`approval.evaluated`) ; les destinataires d'un envoi y étaient
 déjà, dans la ligne de l'envoi (`identifiers.recipients`).
 
-**Les limites, dans le sens prudent.** Une adresse tapée dans un message qui porte aussi une
-enveloppe, ou dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu
-reçu ». Une adresse tapée avec une autre casse avant `@` est nommée. Sans conversation connue (un
-appel qui arrive sans elle), rien n'est nommé : rien ne dit alors d'où vient l'adresse. Un message
-de la personne peut recopier un texte écrit par un modèle (tâche issue d'une proposition) : ses
-adresses comptent comme écrites par elle. Vérifié par `server/tests/destinataires-ecrits.test.ts`
+**Ce qui est nommé de trop.** Une adresse tapée dans un message qui porte aussi une enveloppe, ou
+dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu reçu ». Une
+adresse tapée avec une autre casse avant `@` est nommée.
+
+**Ce qui n'est pas nommé.** Sans conversation connue (un appel qui arrive sans elle), rien n'est
+nommé : rien ne dit alors d'où vient l'adresse. Deux messages de la personne reprennent un texte
+écrit par un modèle, et leurs adresses comptent comme écrites par elle : sa réponse à une question
+du collègue IA, qui cite la question (`questionResponseMessage`, `questions.ts`), et une tâche issue
+d'une proposition qu'elle a acceptée. Dans les deux cas, elle a eu ce texte sous les yeux avant de
+répondre ou d'accepter. Vérifié par `server/tests/destinataires-ecrits.test.ts`
 et, avec la messagerie de test, par `server/tests/messagerie.integration.test.ts` (après un
 `read_mail` qui cite `tiers@…`, la carte d'un envoi vers Bob et `tiers@…` ne nomme que `tiers@…`, et
 « Autoriser une fois » envoie comme avant).

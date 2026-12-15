@@ -10,6 +10,7 @@ import {
   GROUP_TRANSCRIPT,
   OUTSIDE_CONTENT_INHERITED,
 } from "./outside-content";
+import type { AuditInitiator } from "../audit";
 import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
 
 /**
@@ -26,8 +27,13 @@ import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
  * - **lue dans un contenu reçu** : l'adresse n'est que dans ce que la conversation a reçu de
  *   l'extérieur, le résultat d'un outil (courriel, fichier, page) ou la part d'un message `user` que
  *   le serveur y a mise (fichier joint, enveloppe, transcription d'un groupe, héritage d'un sous-agent,
- *   réponse rapportée par un relais) ;
- * - **proposée par le collègue IA** : elle n'est dans aucun des deux.
+ *   réponse rapportée par un relais). Dans un run lancé par un transfert (initiateur `handoff`), chaque
+ *   message `user` compte ainsi : le serveur y met le message de l'autre collègue IA, et pour un
+ *   transfert vers l'avant toute sa conversation (`agents/handoff-delivery.ts`) ;
+ * - **proposée par le collègue IA** : elle n'est dans aucun des deux. La tâche qu'un modèle confie à
+ *   un sous-agent ou à un collègue consulté ({@link CADRE_SOUS_AGENT}, {@link CADRE_CONSULTATION})
+ *   n'est pas le texte de la personne : une adresse qui n'est que là est proposée, ou lue quand la
+ *   conversation qui l'a lancé avait lu un contenu tiers (`OUTSIDE_CONTENT_INHERITED`).
  *
  * Seulement pour `messagerie/send_mail`, `messagerie/create_draft` et `microsoft-365/create_draft`,
  * et pas pour une réponse Outlook (`replyToMessageId`), qui ne part qu'à l'expéditeur du message
@@ -42,6 +48,21 @@ import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
  * ou avec une autre casse avant `@`, est nommée. Une conversation inconnue (`messages` absent) ne nomme
  * rien : rien ne dit alors d'où vient l'adresse.
  */
+
+/**
+ * Le début du seul message d'un sous-agent (`framed`, `agents/subagent.ts`), écrit par le serveur
+ * autour d'une tâche que le modèle a écrite. Le retrouver dans un message suffit à savoir que ce n'est
+ * pas le texte de la personne.
+ */
+export const CADRE_SOUS_AGENT =
+  "You are a subagent: you were given one part of a larger piece of work, to do on your own. Nobody is watching this run and you cannot ask the person anything. Do the work with your tools, then reply with the answer asked for and nothing else.";
+
+/**
+ * Ce qui suit le nom du collègue qui consulte, en tête du seul message d'un collègue consulté
+ * (`messageDeConsultation`, `agents/equipe.ts`). Même rôle que {@link CADRE_SOUS_AGENT}.
+ */
+export const CADRE_CONSULTATION =
+  "un collègue IA, te consulte. Tu ne vois pas sa conversation : seulement la tâche ci-dessous.";
 
 /** D'où vient l'adresse d'un destinataire. */
 export type OrigineDestinataire = "ecrite" | "lue" | "proposee";
@@ -65,15 +86,23 @@ function ecritUnCourriel(toolRef: string): boolean {
   return toolRef === "messagerie/send_mail" || isMailDraft(toolRef);
 }
 
-/** Une réponse Outlook : `replyToMessageId` présent et non nul, comme `estUneReponse` (./service.ts). */
-function estUneReponse(args: unknown): boolean {
+/**
+ * #1151 : une réponse Outlook, à la même condition que le connecteur (`microsoft-graph.ts`) :
+ * `replyToMessageId` présent et non nul. `null` est un message neuf. Lue aussi par la vérification
+ * des accès Docs (./service.ts).
+ */
+export function estUneReponse(args: unknown): boolean {
   const reponseA = (args as { replyToMessageId?: unknown } | null)
     ?.replyToMessageId;
   return reponseA !== undefined && reponseA !== null;
 }
 
-/** Les destinataires tels que la carte les montre : `to`, puis `cc`, sans blancs des bords ni doublon. */
-function destinataires(args: unknown): string[] {
+/**
+ * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans blancs
+ * des bords ni doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message
+ * d'origine ({@link estUneReponse}). Lus aussi par la vérification des accès Docs (./service.ts).
+ */
+export function destinatairesDe(args: unknown): string[] {
   const { to, cc } = (args ?? {}) as { to?: unknown; cc?: unknown };
   const adresses: string[] = [];
   for (const champ of [to, cc])
@@ -111,10 +140,22 @@ function misParLeServeur(texte: string): boolean {
   );
 }
 
-/** La réponse d'un autre collègue IA, rapportée par un relais sous son identifiant (`answerMessageId`). */
-function reponseRapportee(message: Message): boolean {
+/**
+ * Un message `user` que le serveur a écrit en entier : la réponse d'un autre collègue IA, rapportée
+ * par un relais (`answerMessageId`), ou le message d'un transfert (`handoff-<run>`,
+ * `agents/handoff-delivery.ts`).
+ */
+function ecritParLeServeur(message: Message): boolean {
   const { id } = message as { id?: unknown };
-  return typeof id === "string" && id.startsWith(ANSWER_ID_PREFIX);
+  return (
+    typeof id === "string" &&
+    (id.startsWith(ANSWER_ID_PREFIX) || id.startsWith("handoff-"))
+  );
+}
+
+/** La tâche qu'un modèle confie à un sous-agent ou à un collègue consulté, dans le cadre du serveur. */
+function tacheDUnModele(texte: string): boolean {
+  return texte.includes(CADRE_SOUS_AGENT) || texte.includes(CADRE_CONSULTATION);
 }
 
 /**
@@ -154,8 +195,11 @@ function adressesDe(texte: string, dans: Set<string>) {
 export function origineDesDestinataires(input: {
   candidate: Pick<ApprovalCandidate, "toolRef" | "args">;
   messages?: readonly Message[] | undefined;
+  /** Qui a lancé le run : sous un transfert (`handoff`), aucun message `user` n'est de la personne. */
+  initiator?: AuditInitiator | undefined;
 }): { adresse: string; origine: OrigineDestinataire }[] | undefined {
   const { candidate, messages } = input;
+  const transfert = input.initiator?.kind === "handoff";
   if (!ecritUnCourriel(candidate.toolRef) || estUneReponse(candidate.args))
     return undefined;
   if (!messages) return undefined;
@@ -167,11 +211,14 @@ export function origineDesDestinataires(input: {
       continue;
     }
     if (message.role !== "user") continue;
-    const rapportee = reponseRapportee(message);
-    for (const texte of textesDe(message))
-      adressesDe(texte, rapportee || misParLeServeur(texte) ? lues : ecrites);
+    const recu = transfert || ecritParLeServeur(message);
+    for (const texte of textesDe(message)) {
+      if (recu || misParLeServeur(texte)) adressesDe(texte, lues);
+      // La tâche d'un sous-agent sans héritage : écrite par un modèle, ni lue ni de la personne.
+      else if (!tacheDUnModele(texte)) adressesDe(texte, ecrites);
+    }
   }
-  return destinataires(candidate.args).map((adresse) => {
+  return destinatairesDe(candidate.args).map((adresse) => {
     const cle = key(adresse);
     const origine: OrigineDestinataire = ecrites.has(cle)
       ? "ecrite"
@@ -226,6 +273,7 @@ export function nommerDestinataires(
   input: {
     candidate: Pick<ApprovalCandidate, "toolRef" | "args">;
     messages?: readonly Message[] | undefined;
+    initiator?: AuditInitiator | undefined;
   },
 ): ApprovalPolicyOutcome {
   if (outcome.behaviour !== "ask") return outcome;

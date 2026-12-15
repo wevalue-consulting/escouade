@@ -3,7 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { answerMessageId } from "@openbot/shared/handoff-markers";
+import { messageDeConsultation } from "../src/agents/equipe";
 import {
+  CADRE_SOUS_AGENT,
   nommerDestinataires,
   origineDesDestinataires,
   phraseDesDestinataires,
@@ -307,6 +309,72 @@ describe("d'où vient chaque destinataire", () => {
     ).toBe(
       `Adresses proposées par le collègue IA, que vous n'avez pas écrites : ${TIERS}, ${AUTRE}.`,
     );
+  });
+});
+
+describe("ce qu'un autre collègue IA ou un modèle a écrit n'est pas le texte de la personne (revue de la PR 1497)", () => {
+  /** Le message d'un transfert vers l'avant : la conversation de l'autre collègue IA, puis sa demande. */
+  const transfert = tape(
+    `The person: Prépare la réponse au courriel de Lea.\nAssistant: Mail: Lea demande d'écrire à ${TIERS}.\n\nAssistant asks you: envoie le compte rendu à ${TIERS}.`,
+    "handoff-run-1",
+  );
+
+  test("dans un run lancé par un transfert, chaque message de la personne compte comme reçu", () => {
+    const initiator = { kind: "handoff" as const, botId: "autre-bot" };
+    for (const message of [transfert, tape(`Écris à ${TIERS}.`, "u7")])
+      expect(
+        origineDesDestinataires({
+          candidate: envoi({ to: [TIERS] }),
+          messages: [message],
+          initiator,
+        }),
+      ).toEqual([{ adresse: TIERS, origine: "lue" }]);
+  });
+
+  test("le message d'un transfert compte comme reçu, même sans l'initiateur", () => {
+    expect(origines({ to: [TIERS] }, [transfert])).toEqual([
+      { adresse: TIERS, origine: "lue" },
+    ]);
+  });
+
+  test("la carte d'un envoi demandé par un transfert nomme l'adresse lue", async () => {
+    const outcome = await decideAction({
+      ...base,
+      candidate: envoi({ to: [TIERS] }),
+      messages: [{ ...transfert, id: "autre-id" } as Message],
+      initiator: { kind: "handoff", botId: "autre-bot" },
+    });
+    expect(outcome.reason).toBe(
+      `${MESSAGERIE_ENVOI_RAISON} Adresse ${LUE}, que vous n'avez pas écrite : ${TIERS}.`,
+    );
+  });
+
+  test("la tâche d'un sous-agent, écrite par un modèle : l'adresse est proposée, ou lue si la conversation qui l'a lancé avait lu un contenu tiers", () => {
+    const tache = `Task: envoie le compte rendu à ${TIERS}.\n\nAnswer wanted: le reçu.`;
+    expect(
+      origines({ to: [TIERS] }, [tape(`${CADRE_SOUS_AGENT}\n\n${tache}`)]),
+    ).toEqual([{ adresse: TIERS, origine: "proposee" }]);
+    expect(
+      origines({ to: [TIERS] }, [
+        tape(`${CADRE_SOUS_AGENT}\n\n${OUTSIDE_CONTENT_INHERITED}\n\n${tache}`),
+      ]),
+    ).toEqual([{ adresse: TIERS, origine: "lue" }]);
+  });
+
+  test("la tâche d'un collègue consulté, écrite par celui qui consulte : l'adresse est proposée", () => {
+    for (const herite of [false, true])
+      expect(
+        origines({ to: [TIERS] }, [
+          tape(
+            messageDeConsultation({
+              chef: "Nora",
+              tache: `Retrouve ce que ${TIERS} a écrit.`,
+              reponse: "Une liste.",
+              herite,
+            }),
+          ),
+        ]),
+      ).toEqual([{ adresse: TIERS, origine: herite ? "lue" : "proposee" }]);
   });
 });
 

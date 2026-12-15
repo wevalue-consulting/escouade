@@ -60,6 +60,7 @@ import {
   reviewedMail,
   usesMailSender,
 } from "./mail";
+import { destinatairesDe, estUneReponse } from "./destinataires-ecrits";
 import { directLinksInText } from "./outside-content";
 import {
   decideAction,
@@ -931,8 +932,8 @@ export function createApprovalService(
        * ni `to` ni `cc`, et les arguments ne nomment pas cet expéditeur. Rien à comparer : la carte
        * dit que les destinataires n'ont pas été vérifiés.
        */
-      const reponse = estUneReponse(action);
-      const adresses = reponse ? [] : destinatairesDe(action);
+      const reponse = estUneReponse(action.args);
+      const adresses = reponse ? [] : destinatairesDe(action.args);
       if (!reponse && !adresses.length) return null;
       return {
         documentIds: documentIds.slice(0, MAX_DOCUMENTS_VERIFIES),
@@ -1512,34 +1513,6 @@ function documentsCites(action: ApprovalAction, origin: string | undefined) {
     if (id && !ids.includes(id)) ids.push(id);
   }
   return ids;
-}
-
-/**
- * #1151 : une réponse Outlook, à la même condition que le connecteur (`microsoft-graph.ts`) :
- * `replyToMessageId` présent et non nul. `null` est un message neuf.
- */
-function estUneReponse(action: ApprovalAction) {
-  const reponseA = (action.args as { replyToMessageId?: unknown } | null)
-    ?.replyToMessageId;
-  return reponseA !== undefined && reponseA !== null;
-}
-
-/**
- * #1151 : les destinataires d'un courriel tels que la carte les montre (`to`, puis `cc`), sans
- * doublon. Pas pour une réponse Outlook, qui ne part qu'à l'expéditeur du message d'origine
- * ({@link estUneReponse}).
- */
-function destinatairesDe(action: ApprovalAction) {
-  const args = (action.args ?? {}) as { to?: unknown; cc?: unknown };
-  const adresses: string[] = [];
-  for (const champ of [args.to, args.cc]) {
-    for (const valeur of Array.isArray(champ) ? champ : [champ]) {
-      if (typeof valeur !== "string") continue;
-      const adresse = valeur.trim();
-      if (adresse && !adresses.includes(adresse)) adresses.push(adresse);
-    }
-  }
-  return adresses;
 }
 
 // #1309. Les anciens résultats ne distinguent pas une redirection de

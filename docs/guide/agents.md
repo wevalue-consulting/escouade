@@ -3541,7 +3541,8 @@ tâche programmée lancée sans vous ne l'ouvre pas.
 - **Les adresses que vous n'avez pas écrites** (#1491) : sur la carte d'un envoi, et d'un brouillon
   qui vous est soumis, la raison nomme chaque destinataire dont vous n'avez pas tapé l'adresse
   dans la conversation. « Adresse lue dans un contenu reçu » : le collègue IA l'a trouvée dans un
-  courriel, un fichier joint, une transcription ou une page. « Adresse proposée par le collègue IA » :
+  courriel, un fichier joint, une transcription ou une page, ou un autre collègue IA la lui a
+  transmise. « Adresse proposée par le collègue IA » :
   elle n'apparaît nulle part ailleurs, il l'a écrite lui-même. Un texte reçu peut glisser une adresse
   dans une demande : si vous n'attendiez pas ce destinataire, choisissez **Refuser** et précisez à
   qui écrire. Une adresse que vous avez tapée n'est pas nommée, même avec une autre casse après `@`.
