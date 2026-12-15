@@ -3741,6 +3741,11 @@ vous lui parlez : une tâche programmée lancée sans vous ne l'ouvre pas.
   Une adresse indiquée dans un courriel ne prouve pas l’identité de son auteur. Si la recherche
   est partielle, précisez la période ou ajoutez un mot. Pour relire un message après l’avoir
   déplacé, cherchez-le dans son nouveau dossier.
+- **Les non lus d'une période** (#1610). La recherche peut ne garder que les courriels que vous
+  n'avez pas encore lus, seuls ou avec une date, une adresse ou un mot : « Triez mes courriels non
+  lus des sept derniers jours » ne lui fait plus ranger comme non lus ceux que vous avez déjà
+  ouverts. C'est ce que demandent la proposition **Trier mes courriels de la semaine** de
+  l'Assistant général et sa méthode **Trier la messagerie**. Chercher ne marque rien comme lu.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Un courriel écrit seulement en
   HTML, même accompagné d'une pièce jointe ou d'un logo dans la signature, est lu par son texte,
