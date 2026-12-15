@@ -7,6 +7,12 @@
  * result exists.
  */
 
+import {
+  type ConnectPrompt,
+  connectAppRefusal,
+  readConnectPrompt,
+} from "./connect-prompt";
+
 /** What the model is offered. One name, so a transcript can find every subagent by searching for it. */
 export const SUBAGENT_TOOL = "run_subagent";
 
@@ -25,7 +31,39 @@ export type ConsultationFields = {
    * un arrêt avant une lecture à valider. Voir `./consultation.ts`.
    */
   personne?: string;
+  /**
+   * Escouade (#1584) : les applications que le collègue consulté n'a pas pu utiliser faute d'un geste
+   * de la personne (connecter son compte, le reconnecter, demander l'accès), une par application, au
+   * nom de ce collègue. Relevées par le serveur dans le fil du collègue, que personne ne regarde :
+   * la conversation de la personne en dessine la carte de connexion. Absent pour un sous-agent.
+   */
+  aConnecter?: ConnectPrompt[];
 };
+
+/**
+ * Escouade (#1584) : les cartes de connexion d'un résultat, chacune relue comme une carte bien formée
+ * (`readConnectPrompt`), au nom du collègue consulté ; ce qui ne l'est pas est écarté, une par
+ * application.
+ */
+function cartesDeConnexion(valeur: unknown, collegue: string): ConnectPrompt[] {
+  if (!Array.isArray(valeur)) return [];
+  const parApplication = new Map<string, ConnectPrompt>();
+  for (const entree of valeur) {
+    if (!entree || typeof entree !== "object" || Array.isArray(entree))
+      continue;
+    const { message } = entree as { message?: unknown };
+    const carte = readConnectPrompt(
+      connectAppRefusal({
+        ...(entree as ConnectPrompt),
+        message: typeof message === "string" ? message : "",
+        // La carte est celle du collègue consulté, quoi qu'en dise l'entrée.
+        agentId: collegue,
+      }),
+    );
+    if (carte) parApplication.set(carte.serverId, carte);
+  }
+  return [...parApplication.values()];
+}
 
 /** What a subagent hands back to the Bot that started it, and what its card is drawn from. */
 export type SubagentResult = ConsultationFields &
@@ -80,7 +118,7 @@ export function readSubagentResult(text: string): SubagentResult | null {
       typeof result.next === "string");
   if (!known) return null;
   // Escouade (#82) : les champs d'une consultation, gardés seulement quand ils sont bien formés.
-  const { colleague, personne, ...rest } = result;
+  const { colleague, personne, aConnecter, ...rest } = result;
   const consulted =
     colleague &&
     typeof colleague === "object" &&
@@ -93,10 +131,15 @@ export function readSubagentResult(text: string): SubagentResult | null {
           },
         }
       : {};
+  // Escouade (#1584) : seulement pour une consultation, qui nomme son collègue.
+  const cartes = consulted.colleague
+    ? cartesDeConnexion(aConnecter, consulted.colleague.id)
+    : [];
   return {
     ...rest,
     ...consulted,
     ...(typeof personne === "string" && personne.trim() ? { personne } : {}),
+    ...(cartes.length ? { aConnecter: cartes } : {}),
   } as SubagentResult;
 }
 

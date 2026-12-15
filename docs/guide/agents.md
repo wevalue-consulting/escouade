@@ -1907,6 +1907,14 @@ Si une lecture demande votre validation, le spécialiste s'arrête avant, sans r
 le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » **Demander à
 Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
+**Une application à connecter.** Si le spécialiste n'a pas pu lire une de ses applications parce
+que vous ne l'avez pas encore connectée (par exemple Docs, la première fois que l'Assistant général
+consulte Documentation), que votre compte est à reconnecter, ou que son compte d'équipe n'est pas
+connecté, la carte de cette application s'affiche sous la ligne des étapes, sans rien déplier, avec
+son bouton : **Connecter Docs**, **Reconnecter** ou **Demander l'accès**. Elle vaut pour ce
+spécialiste, et dit ce qui est vrai au moment où vous la lisez. Une fois l'application connectée,
+redemandez au collègue IA de la conversation : il consulte à nouveau (#1584).
+
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
 programmée. Une seconde consultation du même collègue compte dans les cinq. Un collègue en pause, ou
 relié à un agent externe, n'est pas consulté. Sur certains déploiements, un collègue IA créé dans
