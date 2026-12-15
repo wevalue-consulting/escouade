@@ -83,7 +83,10 @@
  * touche par ref en échec, ou la note du focus en échec, qui perd le focus du siège : la touche sans
  * ref qui presserait l'élément au focus est refusée, sans être jugée sur la marque d'avant, jusqu'à
  * un instantané demandé après l'échec ou une frappe notée après lui, et une prise réentrante du
- * tour comptée une fois au journal (#841, mutants 416 et suivants) ; puis, un instantané qui prend
+ * tour comptée une fois au journal (#841, mutants 416 et suivants ; et, après la revue de la PR 843,
+ * le refus qui dit vrai quand seule la note du focus a échoué, un instantané que la base
+ * n'enregistre pas qui ne rend pas le focus connu, et un refus de l'ordinateur qui le perd comme un
+ * échec, #846, `MUTANTS_846`, ajoutés à la fin de la liste) ; puis, un instantané qui prend
  * son tour sur le siège, avant ou après une frappe ou une touche et jamais pendant, dans la file du
  * processus seulement, sans requête au verrou de Postgres, qu'Arrêter interrompt en attendant, et
  * l'heure de sa demande lue avant son tour (#845, mutants 427 et suivants) ; enfin, le repérage
@@ -6566,6 +6569,49 @@ const MUTANTS: MutantDeVigilance[] = [
 ];
 
 /**
+ * Escouade (#846, suites de la revue de la PR 843) : le refus d'une touche sans ref au focus perdu
+ * qui dit vrai quand seule la note du focus a échoué, un instantané que la base n'enregistre pas qui
+ * ne rend pas le focus connu, et un refus de l'ordinateur, alors que rien n'a atteint la page, qui
+ * perd le focus comme un échec (point 4, gardé). À part, ajoutés à la fin de la liste : deux PR qui
+ * ajoutent des mutants au banc en même temps ne se touchent pas, et les numéros déjà sur `main` ne
+ * bougent pas.
+ */
+const MUTANTS_846: MutantDeVigilance[] = [
+  {
+    name: "le refus au focus perdu dit qu'une frappe a échoué quand seule sa note a échoué : le collègue IA recommence une frappe faite, et envoie deux fois avec Entrée (#846)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "either failed after it may have reached the page, or was done but where it left the focus could not be recorded.",
+    to: "failed after it may have reached the page.",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un instantané rend le focus connu avant d'être enregistré : la base ne répond pas, l'instantané gardé marque encore « Rechercher », et Entrée sans ref s'y juge, sans carte, après une frappe en échec dans « Message » (#846)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "    await snapshots.save(seatText(seat), {\n",
+    to: "    if ((focusLost.get(seatText(seat)) ?? asked) < asked)\n      focusLost.delete(seatText(seat));\n    await snapshots.save(seatText(seat), {\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "un refus de l'ordinateur pour une ref périmée, ou pour l'instantané qu'il exige après la main rendue, ne perd plus le focus : la passerelle croit sur parole que son 409 vient d'avant le `fill` (#846, point 4)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      if (focusOn) focusLost.set(seatText(seat), ++focusClock);\n",
+    to: "      if (focusOn && !(error instanceof StaleSnapshotError))\n        focusLost.set(seatText(seat), ++focusClock);\n",
+    suites: [FAILED_ACTION_SUITE],
+  },
+  {
+    name: "une personne aux commandes ne perd plus le focus : la passerelle croit sur parole que le refus de l'ordinateur vient d'avant le `fill` (#846, point 4)",
+    group: "défaut",
+    file: GATEWAY,
+    from: "      if (focusOn) focusLost.set(seatText(seat), ++focusClock);\n",
+    to: '      if (focusOn && (error as Error).name !== "HumanHasControlError")\n        focusLost.set(seatText(seat), ++focusClock);\n',
+    suites: [FAILED_ACTION_SUITE],
+  },
+];
+
+/**
  * Escouade (#835) : les suites de la revue de la PR 833. À part, joués après tous les autres, comme
  * ceux de #811 (`MUTANTS_811`, PR 971) : deux PR qui ajoutent des mutants au banc en même temps ne
  * se touchent pas. Quand les deux tableaux sont là, `MUTANTS_811` passe après ceux-ci, fusionnés
@@ -7324,6 +7370,7 @@ await jouerLesMutants(
     ...MUTANTS_811,
     ...MUTANTS_978,
     ...MUTANTS_816,
+    ...MUTANTS_846,
   ],
   {
     needsDatabase: NEEDS_DATABASE,
