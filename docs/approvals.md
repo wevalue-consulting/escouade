@@ -1462,14 +1462,35 @@ l'action entière :
 Contrepartie : une carte peut être longue. Ses détails défilent dans leur cadre (`ApprovalDetails`,
 `app/src/components/approvals/waiting.tsx`), comme ceux d'un long courriel (#232).
 
+**Slack, Teams et la suite du cadre (#822).** Deux surfaces restaient en dehors :
+- **Slack et Teams** coupent leur carte à dix lignes de 300 caractères (`shownWholeInChat`,
+  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrivait coupée, et « Autoriser une
+  fois » y lançait l'action entière. Depuis #822, `notDecidedInChat`
+  (`delivery/opentag-agent.ts`) vaut pour toute action d'un ordinateur, fermée ou non, avec le même
+  prédicat `ownApprovalTool` : si leur carte ne la montre pas en entier (l'adresse d'un lien suivi
+  comprise, lue dans la cible), elle n'y arrive pas en carte, et un message renvoie à Escouade, dont
+  la carte la montre en entier. Une carte plus ancienne ne l'autorise pas, « Toujours » compris ;
+  la refuser reste possible. Ce n'est pas un refus avant la carte, comme #485 : pour les raisons
+  plus haut, l'action reste décidable dans Escouade. Une action ordinaire d'une application
+  connectée garde le choix de #104 : même coupée, elle arrive en carte et s'y autorise (#750, plus
+  étroit, vise les envois d'une catégorie rouverte). Une adresse que l'aperçu masquerait n'y arrive
+  pas non plus, mais une telle navigation est de toute façon refusée avant la carte (#794).
+- **Le cadre de ce qui partira** (`ApprovalDetails`) défilait sans rien signaler, et des retours à
+  la ligne pouvaient repousser la fin hors de la vue ; une barre de défilement superposée (macOS) ne
+  se voit qu'au défilement. Il porte maintenant `cadre-suite` (`app/src/styles.css`) : une ombre se
+  pose sur le bord derrière lequel le texte continue, et disparaît quand on atteint ce bord. Modern
+  Web Guidance (`scrollability-affordance-hints`) préfère des requêtes d'état de défilement ou une
+  animation liée au défilement ; Firefox 121 et Safari 17.4 n'ont ni l'une ni l'autre, et le guide
+  donne pour eux des arrière-plans attachés (`local` pour les caches, `scroll` pour les ombres), qui
+  valent sans script sur le fond plein du cadre. Toutes les cartes qui montrent ce cadre l'ont : la
+  conversation, la page du collègue IA, « Vous attendent », la relecture d'un ajout Grist.
+
+Tests : `server/tests/delivery-routes.test.ts` (#822) et `app/tests/cadre-suite.test.tsx`. happy-dom
+ne fait pas de mise en page : le test de l'app tient la classe de chaque cadre et la règle de la
+feuille compilée, pas l'ombre à l'écran. Banc de mutants : `server/scripts/mutants-lasuite.ts`
+(la garde de la messagerie) et `server/scripts/mutants-lien-suivi.ts` (l'adresse d'un lien suivi).
+
 **Reste ouvert.**
-- Slack et Teams gardent leur limite (dix lignes de 300 caractères, `shownWholeInChat`,
-  `delivery/opentag.ts`). Une action ordinaire de l'ordinateur y arrive coupée et s'y autorise
-  (choix de #104, `server/tests/delivery-routes.test.ts`) ; une action fermée qu'ils ne montrent pas
-  en entier se décide dans Escouade. Voir « Limite connue de Slack et Teams » dans le guide des
-  administrateurs.
-- Rien ne signale, dans le cadre de ce qui partira, qu'il reste une suite plus bas : une barre de
-  défilement superposée (macOS) ne se voit qu'au défilement.
 - Le relecteur automatique ne lit que les 6 000 premiers caractères d'une action (`reviewPrompt`,
   `approvals/policy.ts`, #820).
 
@@ -1504,11 +1525,11 @@ adresse peut emporter vers ce site ce qu'il a lu ». Avant, cette carte ne montr
   (`publicApproval`). Une navigation dont l'adresse cache un secret, lien suivi compris, est de toute
   façon refusée avant la carte (#794, `SECRET_HIDDEN_ON_CARD`).
 - **Slack et Teams.** Leur carte montre la même ligne (`approvalFields`, `delivery/opentag.ts`), la
-  cible passée par l'aperçu qui masque. La carte fermée d'un lien suivi (celle d'un contenu tiers)
-  ne s'y autorise que si l'adresse y tient en entier : 300 caractères au plus, rien de masqué
-  (`shownWholeInChat`, `notDecidedInChat` dans `delivery/opentag-agent.ts`). Sinon, la messagerie
-  dit de décider dans Escouade, comme pour toute action fermée qu'elle couperait (#104). Une carte
-  ordinaire y garde sa limite, coupée et marquée « … ».
+  cible passée par l'aperçu qui masque. La carte d'un lien suivi, fermée (celle d'un contenu tiers)
+  ou, depuis #822, ordinaire, ne s'y autorise que si l'adresse y tient en entier : 300 caractères au
+  plus, rien de masqué (`shownWholeInChat`, `notDecidedInChat` dans `delivery/opentag-agent.ts`).
+  Sinon, la messagerie dit de décider dans Escouade, comme pour toute action fermée qu'elle
+  couperait (#104).
 - **Pas de carte par courriel.** Escouade n'envoie aucune validation par courriel. Hors d'un échange
   en cours, une notification (Slack, Teams, SMS, appareil) ne porte que la phrase de l'action et
   renvoie à la page du collègue IA (`approvals/wiring.ts`), sans détails : rien n'y change.

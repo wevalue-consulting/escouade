@@ -6,7 +6,7 @@
  * jamais ceux d'un appelant ou de la base ; le jeton ne part que vers l'API de Docs, sans suivre de
  * redirection ; la création d'un document est une écriture, soumise à la personne à chaque fois ; un
  * appel ne part jamais sur le compte d'une autre personne ; une carte Slack ou Teams qui coupe une
- * action fermée ne l'autorise pas.
+ * action fermée, ou une action d'un ordinateur fermée ou non (#822), ne l'autorise pas.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts 3 7    # seulement ces numéros
@@ -386,6 +386,29 @@ const MUTANTS: Mutant[] = [
     file: CHAT_AGENT,
     from: "  if (resume.confirmed && notDecidedInChat(record.action))",
     to: "  if (false)",
+    suite: CHAT_SUITE,
+  },
+  // #822 : une action d'un ordinateur, fermée ou non, que la carte Slack couperait n'y arrive pas en
+  // carte, et une carte plus ancienne ne l'autorise pas.
+  {
+    name: "une action d'un ordinateur que Slack couperait y arrive en carte et s'y autorise",
+    file: CHAT_AGENT,
+    from: "  if (ownApprovalTool(action.toolRef))\n    return !shownWholeInChat(",
+    to: "  if (false)\n    return !shownWholeInChat(",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "la garde vaut pour l'ordinateur d'un collègue IA, plus pour un dossier de l'ordinateur de l'agent",
+    file: CHAT_AGENT,
+    from: "  if (ownApprovalTool(action.toolRef))\n",
+    to: '  if (action.toolRef.startsWith("computer_"))\n',
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "une action d'un ordinateur se décide toujours dans Escouade, même quand la carte Slack la montre en entier",
+    file: CHAT_AGENT,
+    from: "    return !shownWholeInChat(\n      action.args,",
+    to: "    return true || !shownWholeInChat(\n      action.args,",
     suite: CHAT_SUITE,
   },
   {

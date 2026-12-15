@@ -7,7 +7,15 @@
  * (`target.pageUrl`), en entier, dans la conversation, sur la page du collègue IA et dans « Vous
  * attendent », sans la répéter quand un argument la montre déjà et sans la montrer pour un clic qui
  * reste un clic. Slack et Teams montrent la même ligne, la cible passée par l'aperçu qui masque un
- * secret, et la carte fermée d'un lien suivi ne s'y autorise que si l'adresse y tient en entier.
+ * secret, et la carte d'un lien suivi, fermée ou non (#822), ne s'y autorise que si l'adresse y tient
+ * en entier.
+ *
+ * Escouade (#822) : une adresse que l'aperçu masquerait n'arrive plus sur une carte de la messagerie
+ * (`shownWholeInChat` la lit dans la cible brute, et toute action d'un ordinateur passe par cette
+ * garde). Le mutant « la carte Slack reçoit la cible sans l'aperçu » ne changeait donc plus rien
+ * qu'une suite puisse voir : il est retiré, et l'aperçu de la cible reste dans `approvalCard` comme
+ * seconde ligne de défense. De même, « la garde de l'adresse vaut pour une carte ordinaire » est
+ * devenu la règle.
  *
  * Les mutants de la carte de #804 sont dans `mutants-vigilance.ts` (276 et suivants) ; ceux de la
  * garde de Slack et Teams pour une action fermée (#104), dans `mutants-lasuite.ts`. Ce banc-ci ne
@@ -153,14 +161,6 @@ const MUTANTS: Mutant[] = [
     suites: [CHAT_SUITE],
   },
   {
-    name: "la carte Slack reçoit la cible sans l'aperçu : un jeton dans l'adresse y passe en clair",
-    group: "messagerie",
-    file: CHAT_AGENT,
-    from: "      approvalPreview(record.action.target),\n",
-    to: "      record.action.target,\n",
-    suites: [CHAT_SUITE],
-  },
-  {
     name: "une adresse que la carte Slack masquerait passe pour montrée en entier",
     group: "messagerie",
     file: CHAT,
@@ -177,19 +177,11 @@ const MUTANTS: Mutant[] = [
     suites: [UNIT_SUITE, CHAT_SUITE],
   },
   {
-    name: "la carte fermée d'un lien suivi s'autorise depuis Slack même quand son adresse n'y tient pas",
+    name: "la garde de la messagerie ne lit plus la cible : un lien suivi dont l'adresse n'y tient pas s'y autorise",
     group: "messagerie",
     file: CHAT_AGENT,
-    from: "    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)\n",
-    to: "    false\n",
-    suites: [CHAT_SUITE],
-  },
-  {
-    name: "la garde de l'adresse vaut pour une carte ordinaire : un lien suivi à l'adresse longue n'arrive plus en carte",
-    group: "messagerie",
-    file: CHAT_AGENT,
-    from: "undefined &&\n    action.policy?.closed === true &&\n    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)\n",
-    to: "undefined &&\n    !shownWholeInChat(action.args, action.toolRef, undefined, action.target)\n",
+    from: "      action.toolRef,\n      undefined,\n      action.target,\n    );\n",
+    to: "      action.toolRef,\n    );\n",
     suites: [CHAT_SUITE],
   },
 ];
