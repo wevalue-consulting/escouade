@@ -3114,7 +3114,11 @@ Ce qu'il faut savoir :
 - **Dans la conversation**, ses appels se résument en une ligne, **Utilisé Données ouvertes**. Une
   conversation d'avant le retrait du serveur de l'équipe de data.gouv.fr (#879) garde ses appels, sous
   **Utilisé data.gouv.fr (serveur MCP)**. Dépliée, chaque
-  ligne nomme l'application de la même façon. C'est le nom que l'administration lui donne, comme pour
+  ligne nomme l'application de la même façon, et dit l'appel en français (#1537) : **Rechercher des
+  jeux de données**, **Lire la fiche d'un jeu de données**, **Décrire un tableau**, **Lire un
+  tableau**, **Compter dans un tableau**, **Lire un fichier du jeu**, **Rechercher des producteurs**,
+  **Rechercher des API publiques**, **Lire la documentation d'une API** et **Appeler une API
+  publique**. C'est le nom que l'administration lui donne, comme pour
   toute application du catalogue (**Fichiers**, **Collections Albert**…), dans la conversation, le
   registre et les cartes de validation (#1390). En français, la conversation et les cartes de
   validation nomment l'application du produit comme la navigation, **Tâches programmées** ; le
