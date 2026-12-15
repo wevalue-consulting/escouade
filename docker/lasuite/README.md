@@ -24,12 +24,13 @@ main : [le scénario de recette](scenario-recette.md) (#1419).
 | Docs (`frontend`) | http://localhost:8071 | L'interface de Docs et son API, dont l'API externe `/external_api/v1.0`. |
 | Fichiers (`drive-nginx`) | http://localhost:8072 | L'interface de Fichiers, son API externe `/external_api/v1.0` et la route des fichiers `/media/`. |
 | MinIO | http://localhost:9002 | Le stockage objet, où Fichiers fait déposer le contenu des fichiers (seau `drive-media-storage`). |
-| Keycloak | http://localhost:8083 | Le royaume `lasuite` : les personnes, les clients `docs`, `drive` et `escouade`. Console : `admin` / `admin`. |
+| Keycloak | http://localhost:8083 | Le royaume `lasuite` : les personnes, les clients `docs`, `drive` et `escouade`. Le royaume `escouade-connexion` : la connexion à Escouade elle-même. Console : `admin` / `admin`. |
 | `backend`, `yhub`, `y-provider` | interne | Le serveur Django de Docs, le service de collaboration (contenu des documents) et la conversion (Markdown). |
 | `drive-backend`, `drive-celery`, `drive-frontend` | interne | Le serveur Django de Fichiers, ses tâches (analyse des fichiers déposés) et son interface. |
 | `postgresql`, `drive-postgresql`, `redis`, `yhub-valkey`, `minio` | interne | Bases, caches et stockage. |
 
-Deux personnes de test : `alice` et `bruno`, mot de passe `escouade`.
+Deux personnes de test : `alice` et `bruno`, mot de passe `escouade`, dans les deux royaumes, aux
+mêmes adresses (`alice@escouade.test`, `bruno@escouade.test`).
 
 ## Démarrer
 
@@ -75,7 +76,7 @@ Le client `escouade` du royaume accepte les retours vers `http://localhost:3001`
 
 Un `.env` fait de `.env.example` et des lignes de `.env.souverain.example` (voir le
 [README](../../README.md) d'Escouade), plus les variables ci-dessus, ne démarre pas tel quel sur
-cette pile. Deux réglages manquent :
+cette pile. Deux réglages changent, puis il faut la connexion à Escouade (plus bas) :
 
 ```bash
 # Le profil remplit PROCONNECT_DOMAIN (intégration) et laisse vides l'identifiant et le secret.
@@ -95,16 +96,47 @@ OPENBOT_SERVICES=instance
 
 Il faut aussi un fournisseur d'identité pour se connecter à Escouade, et il doit donner l'adresse
 du compte Keycloak de la personne : Escouade refuse de relier un compte Docs ou Fichiers dont
-l'adresse n'est pas celle de la personne (`server/src/plugins/account-check.ts`). Ce fournisseur
-n'est pas dans cette pile. Le rejeu de la recette du 15/12/2026 a pris un second royaume Keycloak,
-avec le fournisseur Okta de Better Auth (`OKTA_OAUTH_CLIENT_ID`, `OKTA_OAUTH_CLIENT_SECRET`,
-`OKTA_OAUTH_ISSUER`), plus `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS` du profil remplis. Le
-[scénario de recette](scenario-recette.md) en dit les conditions. Sans aucun fournisseur, retirer
-`PROCONNECT_DOMAIN` ne suffit pas : le `BETTER_AUTH_URL` du profil fait refuser le démarrage
-(« BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity provider is »). Le mode à une
-personne (`OPENBOT_SINGLE_USER=true`, sans `BETTER_AUTH_URL`) démarre, mais sa personne,
-`dev@openbot.local`, n'est pas celle d'un compte Keycloak : la connexion à Docs et à Fichiers est
-refusée.
+l'adresse n'est pas celle de la personne (`server/src/plugins/account-check.ts`). La pile le livre :
+le royaume `escouade-connexion` (`keycloak/realm-escouade-connexion.json`), avec `alice` et `bruno`
+aux mêmes adresses que dans le royaume `lasuite`. Escouade s'y branche par le fournisseur Okta de
+Better Auth, qui ne demande à Okta que la découverte OIDC, que Keycloak sert aussi (#1526) :
+
+```bash
+# La connexion à Escouade : le royaume escouade-connexion de la pile.
+OKTA_OAUTH_ISSUER=http://localhost:8083/realms/escouade-connexion
+OKTA_OAUTH_CLIENT_ID=escouade-connexion
+OKTA_OAUTH_CLIENT_SECRET=escouade-connexion-test-secret
+# Alice administre l'instance.
+INITIAL_ADMIN_EMAILS=alice@escouade.test
+```
+
+- **`BETTER_AUTH_SECRET`**, que le profil laisse vide : le remplir, comme `KEY_ENCRYPTION_KEY`, avec
+  `openssl rand -base64 32`. Sans lui, le serveur refuse de démarrer (« Sign-in requires
+  BETTER_AUTH_SECRET »).
+- **`BETTER_AUTH_URL`** reste celui du profil, `http://localhost:3001`. Le client
+  `escouade-connexion` accepte les retours vers `http://localhost:3001` et `http://localhost:3010`,
+  au chemin `/api/auth/callback/okta`.
+
+Démarrez Escouade (`bash scripts/start.sh`, voir le [README](../../README.md) d'Escouade) et ouvrez
+http://localhost:3010 : **S'identifier avec Okta** mène à la page de connexion du royaume
+`escouade-connexion`, où Alice se connecte (`alice`, `escouade`). Elle est administratrice. Les
+étapes qui suivent relient ensuite ses comptes Docs et Fichiers ; Keycloak lui demande alors de se
+connecter au royaume `lasuite`, l'autre royaume.
+
+Un royaume à part plutôt qu'un client de plus dans `lasuite` : Keycloak importe au démarrage un
+royaume qui n'existe pas encore, même sur une pile déjà démarrée, mais ne réimporte jamais
+`lasuite`. Une pile démarrée avant ce royaume le reçoit en relançant `docker/lasuite/demarrer.sh`.
+Les personnes y sont écrites deux fois : un changement d'adresse se fait dans les deux royaumes.
+
+La déconnexion d'Escouade ne ferme pas la session du royaume `escouade-connexion` : pour changer de
+personne dans le même navigateur, se déconnecter aussi sur
+http://localhost:8083/realms/escouade-connexion/account, ou prendre un autre profil de navigateur.
+
+Sans fournisseur d'identité, retirer `PROCONNECT_DOMAIN` ne suffit pas : le `BETTER_AUTH_URL` du
+profil fait refuser le démarrage (« BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity
+provider is »). Le mode à une personne (`OPENBOT_SINGLE_USER=true`, sans `BETTER_AUTH_URL`) démarre,
+mais sa personne, `dev@openbot.local`, n'est pas celle d'un compte Keycloak : la connexion à Docs et
+à Fichiers est refusée.
 
 1. **Administration → Applications → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
    identifiant `escouade`, secret `escouade-test-secret`.
