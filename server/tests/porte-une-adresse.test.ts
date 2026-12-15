@@ -1573,6 +1573,49 @@ describe("un sosie du point ou un point encodé : lu comme le point (#1037)", ()
       tuCommeAvant(message, `fetch failed: ${ADRESSE_RETIREE}`);
   });
 
+  test("un nom en sosies ou en points encodés juste après un caractère encodé (`%3D`, `%22`, `%40`, `%20`, `%26`), une lettre encodée ou un `%` seul : le modèle n'en lit rien, le registre garde la cause", () => {
+    for (const p of POINTS)
+      for (const avant of [
+        "next%3D",
+        "%22",
+        "user%40",
+        "%20",
+        "a%26next%3D",
+        "next%253D",
+        "100%",
+      ])
+        for (const apres of [
+          `stockage${p}ministere${p}test%2Fx%3Fsig%3Djeton-nu`,
+          `stockage${p}ministere${p}test/x?${SIGNATURE}`,
+          `stockage${p}ministere${p}test${p}%3Fsig%3Djeton-nu`,
+        ])
+          nonRecopie("invalid redirect:", `${avant}${apres}`);
+    for (const p of POINTS)
+      nonRecopie(
+        "fetch failed:",
+        `%73tockage${p}ministere${p}test/x?${SIGNATURE}`,
+      );
+  });
+
+  test("un nom en sosies ou en points encodés juste après un caractère encodé qui finit par le dernier octet d'un sosie encodé (`あ`, `ノ`, `ァ`, `т`, `¡`), ou après ses deux premiers octets sans le `%` : le modèle n'en lit rien", () => {
+    // Seul le `%` du dernier octet d'un point encodé garde le temps (`DANS_UN_NOM`) : `%E3%81%82`
+    // finit par `%82` comme `%E3%80%82`, mais n'est pas un point.
+    for (const p of POINTS)
+      for (const avant of [
+        "%E3%81%82",
+        "%E3%83%8E",
+        "%E3%82%A1",
+        "%D1%82",
+        "%C2%A1",
+        "%2582",
+        "xe3%80%82",
+      ])
+        nonRecopie(
+          "invalid redirect:",
+          `${avant}stockage${p}ministere${p}test/x?${SIGNATURE}`,
+        );
+  });
+
   test("le point initial d'un nom (#1040) écrit en sosie ou encodé : `URL` le lit comme le point", () => {
     for (const point of POINTS.filter((p) => !p.startsWith("%25")))
       expect({
@@ -1644,22 +1687,21 @@ describe("un sosie du point ou un point encodé : lu comme le point (#1037)", ()
       recopie(message);
   });
 
-  test("recopié, limite acceptée : une coupure dans les octets encodés d'un sosie", () => {
-    // Coupé dans `%2E`, le reste du nom en est un, et il est lu seul (`2Eministere%2Etest/x?…`).
+  test("une coupure dans les octets encodés d'un point : le reste du nom en est un, lu seul, et tu (revue de la PR 1042)", () => {
+    // Coupé dans `%2E`, le reste du nom est lu seul (`Eministere%2Etest/x?…`). Coupé dans un sosie
+    // encodé, aussi : le `%` qui suit la fin de ligne n'est plus celui du dernier octet d'un point
+    // encodé, et un nom commence derrière lui (`82ministere%E3%80%82test/x?…`).
     for (const [avant, apres] of [
+      ["stockage%2", `Eministere%2Etest/x?${SIGNATURE}`],
       ["stockage%E3%80", `%82ministere%E3%80%82test/x?${SIGNATURE}`],
       ["stockage%E3", `%80%82ministere%E3%80%82test/x?${SIGNATURE}`],
       ["stockage%EF%BC", `%8Eministere%EF%BC%8Etest/x?${SIGNATURE}`],
-    ]) {
-      const message = `fetch failed: ${avant}\n${apres}`;
-      const lu = `fetch failed: ${markdownText(avant)} ${markdownText(apres)}`;
-      expect({ message, porte: porte(message) }).toEqual({
-        message,
-        porte: false,
-      });
-      expect(messageDuReseau(new TypeError(message))).toBe(lu);
-      expect(failureForTheTrail(new TypeError(message))).toBe(lu);
-    }
+      ["stockage%EF%BD", `%A1ministere%EF%BD%A1test/x?${SIGNATURE}`],
+    ])
+      tuCommeAvant(
+        `fetch failed: ${avant}\n${apres}`,
+        `fetch failed: ${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      );
   });
 
   test("tu à tort, limite acceptée : chaque famille d'avant quand un sosie ou un point encodé tient la place d'un point ; plus de quatre nombres séparés par des sosies", () => {
@@ -1807,6 +1849,27 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `x ${suite("a:99 .")} y`,
       `x ${suite("[::1] .")} y`,
       `x ${suite("1.2.3.4/5 .")} y`,
+      // #1040. Longues étiquettes, points initiaux et coupures, sans requête.
+      suite("ａ.Ｂ2.３."),
+      suite("ａ"),
+      suite(".ａ.test/chemin "),
+      suite(" .ａ.ｔｅｓｔ "),
+      `.stockage.ｔｅｓｔ\n#jeton ${suite("ｂ.１. ")}`,
+    ]) {
+      const erreur = new TypeError(texte);
+      for (const siAdresse of ["taire", "couper"] as const) {
+        const ms = duree(() => messageDuReseau(erreur, siAdresse));
+        expect({
+          texte: texte.slice(0, 30),
+          siAdresse,
+          lent: ms >= 50,
+        }).toEqual({ texte: texte.slice(0, 30), siAdresse, lent: false });
+      }
+    }
+  });
+
+  test("des sosies et des points encodés (#1037), et des noms après un caractère encodé (revue de la PR 1042)", () => {
+    for (const texte of [
       // #1037 : des étiquettes suivies d'un sosie ou d'un point encodé, que la règle relirait depuis
       // chacune sans la garde de `DANS_UN_NOM`, des sosies seuls, des `%`, puis les formes d'avant
       // avec un sosie à la place du point.
@@ -1830,12 +1893,21 @@ describe("0,4 Mo de blancs, de contrôles, de U+FFFD ou de VT : moins de 50 ms a
       `x ${suite(" %2Ea%2Efr ")} y`,
       `x ${suite(" a:b@%2Ea%2Eaa")} y`,
       `x ${suite("(%2E")} y`,
-      // #1040. Longues étiquettes, points initiaux et coupures, sans requête.
-      suite("ａ.Ｂ2.３."),
-      suite("ａ"),
-      suite(".ａ.test/chemin "),
-      suite(" .ａ.ｔｅｓｔ "),
-      `.stockage.ｔｅｓｔ\n#jeton ${suite("ｂ.１. ")}`,
+      // Le `%` du dernier octet d'un point encodé, avec ou sans `25` : un nom à point ne
+      // commence pas derrière lui (`DANS_UN_NOM`).
+      `a${suite("a%EF%BC%8E")}b`,
+      `a${suite("a%EF%BD%A1")}b`,
+      `a${suite("a%25E3%2580%2582")}b`,
+      `a${suite("a%25EF%25BC%258E")}b`,
+      `a${suite("a%25EF%25BD%25A1")}b`,
+      // Un nom à point commence après le `%` d'un autre caractère encodé, ou après celui du
+      // premier ou du deuxième octet d'un sosie encodé.
+      `a${suite("%3Da%2E")}b`,
+      `a${suite("%3Da%E3%80%82")}b`,
+      `a${suite("%22a\u3002")}b`,
+      `a${suite("%E3%81%82a\u3002")}b`,
+      `a${suite("%E3%80a%2E")}b`,
+      `a${suite("%E3%80%E3%80%82a")}b`,
     ]) {
       const erreur = new TypeError(texte);
       for (const siAdresse of ["taire", "couper"] as const) {

@@ -30,13 +30,18 @@
  * sosies du point que `URL` ramène à `.` (U+3002, U+FF0E, U+FF61) et le point encodé en
  * pourcentages (`%2E`, `%E3%80%82`, `%EF%BC%8E`, `%EF%BD%A1`, une fois ou plus) sont lus comme un
  * point, à chaque forme qui lit un nom, une adresse IPv4 ou un point final ; un nom ne commence ni
- * après un `%` ni après un sosie qui suit une lettre ou un chiffre, sauf un nom à points simples
- * (la garde du temps linéaire).
+ * derrière le `%` du dernier octet d'un point encodé ni après un sosie qui suit une lettre ou un
+ * chiffre, sauf un nom à points simples (la garde du temps linéaire).
  * Depuis #1040, les lettres et chiffres pleine chasse se lisent aussi en ASCII. Un nom à
  * plusieurs étiquettes précédé d'un point est lu devant une requête, une ancre ou le port
  * d'un compte avec secret.
  * Depuis la fusion de #1037 avec #1040 : ce point initial se lit aussi en sosie ou encodé
  * (`%2Estockage%2Eministere%2Etest/x?sig=…`, `nom:secret@。proxy。test:3128`).
+ * Depuis la revue de la PR 1042 : derrière le `%` de tout autre caractère encodé, un nom à sosies
+ * ou à points encodés commence (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`,
+ * `%E3%81%82stockage%2Eministere%2Etest/x?sig=…`), et une coupure dans les octets encodés d'un
+ * sosie est lue ; chaque branche de la garde, et chaque `25` qu'elle lit, est tenue par un test de
+ * temps.
  *
  * Sans mutant : la borne du registre, qui ne coupe en morceaux que les `2 * MAX_LU` premières
  * unités (`messageDuReseau`). Le premier morceau qui porte une adresse commence avant `MAX_LU`, et
@@ -1281,11 +1286,11 @@ const MUTANTS: Mutant[] = [
     suites: [PORTE_TESTS],
   },
   {
-    name: "temps : un nom à point commence après un `%`, et 0,4 Mo de `a%2E` prennent plus de 50 ms",
+    name: "temps : un nom à point commence après le `%` du dernier octet d'un point encodé, et 0,4 Mo de `a%2E` prennent plus de 50 ms",
     group: "sosies du point (#1037)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    from: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "const DANS_UN_NOM = `(?:[a-z0-9_-][${SOSIES_DU_POINT}])`;",
     suites: [PORTE_TESTS],
@@ -1295,8 +1300,9 @@ const MUTANTS: Mutant[] = [
     group: "sosies du point (#1037)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
-    to: "const DANS_UN_NOM = `(?:%)`;",
+    from: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET})`;",
     suites: [PORTE_TESTS],
   },
   {
@@ -1304,9 +1310,9 @@ const MUTANTS: Mutant[] = [
     group: "sosies du point (#1037)",
     file: REGLE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: "const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
+    from: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[a-z0-9_-][${SOSIES_DU_POINT}])`;",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    to: "const DANS_UN_NOM = `(?:%|[${SOSIES_DU_POINT}])`;",
+    to: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[${SOSIES_DU_POINT}])`;",
     suites: [PORTE_TESTS],
   },
   {
@@ -1316,6 +1322,119 @@ const MUTANTS: Mutant[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     from: "|(?<=${DANS_UN_NOM})${NOM_A_POINTS_SIMPLES})",
     to: ")",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "un nom à sosies ne commence plus derrière le `%` d'un caractère encodé, et `next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…` est recopié",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|",
+    to: "const DANS_UN_NOM = `(?:%|",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "le `%` d'un caractère encodé qui finit par le dernier octet d'un sosie encodé garde aussi le temps, et `%E3%81%82stockage%E3%80%82ministere%E3%80%82test/x?sig=…` est recopié",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `%(?=(?:25)*(?:2e|82|8e|a1))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le `%` de `%2E` ne garde plus, et 0,4 Mo de `a%2E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le `%` de `%252E` ne garde plus, et 0,4 Mo de `a%252E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le `%` du dernier octet de `%E3%80%82` ne garde plus, et 0,4 Mo de `a%E3%80%82` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le `%` du dernier octet de `%EF%BC%8E` ne garde plus, et 0,4 Mo de `a%EF%BC%8E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*bd%(?=(?:25)*a1))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : le `%` du dernier octet de `%EF%BD%A1` ne garde plus, et 0,4 Mo de `a%EF%BD%A1` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*bc%(?=(?:25)*8e))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `E3` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25E3%2580%2582` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `80` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25E3%2580%2582` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `82` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25E3%2580%2582` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `EF` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25EF%25BC%258E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `BC` et `BD` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25EF%25BC%258E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `8E` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25EF%25BC%258E` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=8e)|d%(?=(?:25)*a1)))`;",
+    suites: [PORTE_TESTS],
+  },
+  {
+    name: "temps : un `25` devant `A1` n'est plus lu dans un sosie encodé, et 0,4 Mo de `a%25EF%25BD%25A1` prennent plus de 50 ms",
+    group: "après un caractère encodé (revue de la PR 1042)",
+    file: REGLE,
+    from: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;",
+    to: "const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=a1)))`;",
     suites: [PORTE_TESTS],
   },
   {

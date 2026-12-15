@@ -833,7 +833,15 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         `。ministere。test/x?sig=…`. Avant, le message entier arrivait au modèle et au registre. Le
         nom seul, ou avec son port, reste recopié (`getaddrinfo ENOTFOUND docs。exemple。fr`). Une
         suite de sosies, de points encodés et de blancs se lit en temps linéaire : 0,4 Mo en
-        moins de 50 ms, au modèle comme au registre ;
+        moins de 50 ms, au modèle comme au registre. Pour cela, un nom à sosies ou à points
+        encodés ne commence pas derrière le `%` du dernier octet d'un point encodé ; derrière
+        celui de tout autre caractère encodé, il commence (revue de la PR 1042). Une adresse à
+        sosies que `encodeURIComponent` a écrite dans une requête imbriquée
+        (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`,
+        `%40`, `%20`, un caractère encodé (`%E3%81%82stockage%2Eministere%2Etest/x?sig=…`) ou un
+        `%` seul, est tue. Une coupure dans les octets encodés d'un point aussi : `stockage%E3%80`,
+        une fin de ligne, puis `%82ministere%E3%80%82test/x?sig=…`, comme `stockage%2`, une fin de
+        ligne, puis `Eministere%2Etest/x?sig=…` ; le registre garde `stockage%E3%80` ;
       - depuis #1040, les lettres et chiffres pleine chasse se lisent aussi comme leurs
         équivalents ASCII, par exemple dans `ｓｔｏｃｋａｇｅ.ministere.ｔｅｓｔ/x?sig=…`, `sto１.test#jeton`
         ou `１０.0.0.５/x`. Escouade vérifie d'abord le texte d'origine pour détecter les adresses
@@ -1028,9 +1036,12 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     d'adresse, séparés par des blancs, des points, des sosies ou des points encodés, 29 814 de
     plus, tous dans ces familles : chacun est tu par `main` quand une partie de ses sosies ou de
     ses points encodés est écrite `.`. Le point initial en sosie ou encodé en tait de plus 1 665
-    et 1 572 sur deux tirages de 300 000 messages plus chargés en points encodés, chacun tu par
-    `main` quand ses sosies et ses points encodés sont écrits `.`. Restent recopiés : `retry:1/3 #2`, `attempt #2`,
-    `retrying #2`, `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`,
+    et 1 572 sur deux tirages de 300 000 messages plus chargés en points encodés, et le nom qui
+    suit un caractère encodé (revue de la PR 1042), 5 152 et 5 148 sur deux tirages de 150 000
+    messages de noms, de sosies, de points encodés et de caractères encodés. Chacun est tu par
+    `main` quand ses sosies et ses points encodés sont écrits `.`. Restent recopiés :
+    `retry:1/3 #2`, `attempt #2`, `retrying #2`, `v1.2 issue#42`,
+    `Did you mean rapport.pdf? Try again.`,
     `is it config.json? (y/n)`, `SyntaxError: // TODO here`,
     `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `upload failed for rapport.pdf. Retry #2`,
     `listening on minio:9000 ./src/x.ts#L12`. La cause qui précède reste au registre.
@@ -1069,10 +1080,6 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     - plusieurs points finaux (`hôte.fr../x?sig=…`, `10.0.0.5..#…`, `minio..:9000/x#…`, ou
       `hôte.fr.`, une fin de ligne, puis `./x#…`, revue de la PR 1036) : `URL` les accepte, mais
       aucun hôte ne se résout ainsi (Bun répond `getaddrinfo ENOTFOUND localhost..`) ;
-    - une coupure dans les octets encodés d'un sosie du point (`stockage%E3%80`, une fin de
-      ligne, puis `%82ministere%E3%80%82test/x?sig=…`, #1037) : la lire demanderait une forme pour
-      chaque place d'une coupure dans chaque sosie encodé, comme dans un `%25`. Coupé dans `%2E`,
-      le reste du nom en est un (`2Eministere%2Etest/x?sig=…`), et il est tu ;
     - un nom sans point et sans port, suivi ou non de son point final, puis d'un chemin et d'une
       requête (`minio/x?sig=…`, `minio./x?sig=…`, revue de la PR 1036) : rien ne le distingue d'un
       mot suivi d'un chemin (`Done./x?y=1`) ;

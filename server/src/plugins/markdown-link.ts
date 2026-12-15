@@ -162,16 +162,31 @@ const NOM_D_HOTE = `(?:[a-z0-9_-]+${POINT})+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
 const NOM_A_POINTS_SIMPLES = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
 
 /**
- * Ce qui, juste devant un caractère, en fait la suite d'un nom ou d'un caractère encodé (#1037) :
- * un sosie du point après une lettre, un chiffre, `_` ou `-` (`stockage。`), comme un point
- * ({@link DEBUT_D_HOTE}), ou un `%` (`%2E`, `%E3%80%82`). Un nom à point ({@link NOM_D_HOTE}) ne
- * commence pas là : sans quoi `a。a。a。…` ou `a%2Ea%2E…` le relirait depuis chaque étiquette, et
- * 20 000 unités prendraient des secondes. Un nom à points simples y commence encore
- * ({@link NOM_A_POINTS_SIMPLES}), comme avant #1037 : `100%stockage.ministere.test/x?sig=…` reste
- * tu. Un sosie qui suit un autre caractère finit une phrase, japonaise ou chinoise, et un nom peut
- * commencer après lui (`接続できません。stockage。ministere。test/x?sig=…`).
+ * Le `%` du dernier octet d'un point encodé ({@link POINT_ENCODE}), lu juste devant cet octet
+ * (#1037) : `%` devant `2E`, ou devant `82`, `8E` ou `A1` quand les deux premiers octets du même
+ * sosie le précèdent (`%E3%80%`, `%EF%BC%`, `%EF%BD%`), avec ou sans `25`. Le `%` d'un autre
+ * caractère encodé n'en est pas un, même s'il finit par le même octet : `%3D`, `%22`, `%40`, le
+ * `%82` de `あ` (`%E3%81%82`) ou celui de `т` (`%D1%82`).
  */
-const DANS_UN_NOM = `(?:%|[a-z0-9_-][${SOSIES_DU_POINT}])`;
+const POURCENT_DU_DERNIER_OCTET = `(?:%(?=(?:25)*2e)|%(?:25)*e3%(?:25)*80%(?=(?:25)*82)|%(?:25)*ef%(?:25)*b(?:c%(?=(?:25)*8e)|d%(?=(?:25)*a1)))`;
+
+/**
+ * Ce qui, juste devant un caractère, en fait la suite d'un nom (#1037) : un sosie du point après
+ * une lettre, un chiffre, `_` ou `-` (`stockage。`), comme un point ({@link DEBUT_D_HOTE}), ou le
+ * `%` du dernier octet d'un point encodé ({@link POURCENT_DU_DERNIER_OCTET}, `stockage%2E`,
+ * `stockage%E3%80%82`). Un nom à point ({@link NOM_D_HOTE}) ne commence pas là : sans quoi
+ * `a。a。a。…` ou `a%2Ea%2E…` le relirait depuis chaque étiquette, et 20 000 unités prendraient
+ * des secondes. Un nom à points simples y commence encore ({@link NOM_A_POINTS_SIMPLES}), comme
+ * avant #1037. Le `%` d'un autre caractère encodé laisse un nom commencer derrière lui, comme
+ * devant `.` : une adresse à sosies que `encodeURIComponent` a écrite dans une requête imbriquée
+ * (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`, `%40`, `%20`
+ * ou un `%` seul (`100%stockage%2Eministere%2Etest/x?sig=…`), est tue (revue de la PR 1042). Il
+ * ne fait rien relire : derrière le `%` du premier ou du deuxième octet d'un sosie encodé,
+ * l'étiquette (`E3`, `80`) est suivie d'un `%` qui n'ouvre pas un point, et le nom s'arrête
+ * aussitôt. Un sosie qui suit un autre caractère finit une phrase, japonaise ou chinoise, et un nom
+ * peut commencer après lui (`接続できません。stockage。ministere。test/x?sig=…`).
+ */
+const DANS_UN_NOM = `(?:${POURCENT_DU_DERNIER_OCTET}|[a-z0-9_-][${SOSIES_DU_POINT}])`;
 
 /**
  * Le point final d'un nom, celui de la racine du DNS (#1031) : `stockage.ministere.test.` désigne
@@ -540,9 +555,12 @@ const AVANT_UN_POINT_FINAL = String.raw`(?=[.${SOSIES_DU_POINT}%\w\[:])(?:${POIN
  * secret séparés de leur hôte, deux coupures ou plus, une requête sans hôte ni chemin coupée avant
  * une clé, un nom sans point coupé devant un chiffre (`minio`, une fin de ligne, puis
  * `2:9000/x?…`, qui a la forme de `slot 10:30/11:30`), une barre encodée deux fois coupée dans son
- * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`), une coupure dans les octets encodés
- * d'un sosie du point (`stockage%E3%80`, une fin de ligne, puis
- * `%82ministere%E3%80%82test/x?sig=…`, #1037).
+ * `%25` (`%252F%2`, une fin de ligne, puis `52Fminio%252F…`). Une coupure dans les octets encodés
+ * d'un point est lue sans forme à elle (revue de la PR 1042) : le reste du nom en est un, et le
+ * `%` qui suit la fin de ligne n'est plus celui du dernier octet d'un point encodé
+ * ({@link DANS_UN_NOM}) : `stockage%E3%80`, une fin de ligne, puis
+ * `%82ministere%E3%80%82test/x?sig=…`, comme `stockage%2`, une fin de ligne, puis
+ * `Eministere%2Etest/x?sig=…`.
  */
 const SUITE_A_LA_LIGNE = [
   `${FIN_D_HOTE}${COUPURE}:?\\d{0,5}${REQUETE_OU_ANCRE}`,
@@ -692,7 +710,12 @@ const PEUT_PORTER_UNE_ADRESSE = avecPleineChasse(OUVRE);
  *   `%EF%BC%8E`, `%EF%BD%A1` (#1037, {@link POINT}). `stockage。ministere。test/x?sig=…`,
  *   `stockage%2Eministere%2Etest/x?sig=…`, `10．0．0．5/x#…`, `minio｡:9000/x#…`,
  *   `stockage.ministere.test%2E/x?sig=…`, avec ou sans fin de ligne. Le nom, seul ou avec son port,
- *   reste recopié comme avec le point (`getaddrinfo ENOTFOUND docs。exemple。fr`).
+ *   reste recopié comme avec le point (`getaddrinfo ENOTFOUND docs。exemple。fr`). Il commence
+ *   aussi derrière le `%` d'un caractère encodé qui n'est pas un point, comme devant `.` (revue de
+ *   la PR 1042, {@link DANS_UN_NOM}) :
+ *   `next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`, que `encodeURIComponent`
+ *   écrit dans une requête imbriquée, `%22stockage。ministere。test/x?…`,
+ *   `%E3%81%82stockage%2Eministere%2Etest/x?…`, `100%stockage%2Eministere%2Etest/x?…`.
  *
  * #1040. Un point peut précéder un nom à plusieurs étiquettes si une requête ou une ancre
  * suit (`.stockage.test/x?sig=…`), ou devant le port d'un compte avec secret. Un chemin seul
