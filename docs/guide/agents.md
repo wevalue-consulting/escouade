@@ -1077,7 +1077,9 @@ d'origine.
   qui encadrent le trou, ou une numérotation qui revient en arrière ;
 - un passage qui commence avant celui qui le précède : des passages remis dans le désordre ;
 - un horaire sans paroles ;
-- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul.
+- un fichier qui s'arrête au milieu d'un passage, après un numéro ou un horaire seul, ou un
+  horaire coupé. Une ligne de texte après le dernier passage, comme « Fin de la transcription »,
+  ne compte pas comme une fin coupée.
 
 Le collègue IA doit alors dire dans sa réponse où la transcription est incomplète, sans deviner
 ce qui manque. Escouade ne voit pas les silences, ni un passage qui chevauche le suivant,
