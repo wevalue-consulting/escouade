@@ -19,6 +19,8 @@ export { OPENBOT_WAITING_METADATA };
 
 type Assistant = Extract<Message, { role: "assistant" }>;
 type PendingStep = {
+  /** Escouade (#1463) : l'appel que ce pas a admis. */
+  toolCallId: string;
   messages: Message[];
   peers: Set<string>;
   collecting: boolean;
@@ -162,6 +164,7 @@ export async function executeNativeApprovalTool<T>(
   // Keep the admission snapshot. Calls still open, even under a different parent,
   // can join it at their END. Results that come later stay out of this snapshot.
   const step: PendingStep = {
+    toolCallId,
     messages: messages.map((message) =>
       message.role === "assistant"
         ? { ...message, toolCalls: message.toolCalls?.slice() }
@@ -367,9 +370,56 @@ class NativeApprovalMiddleware extends MiddlewareSansPerte {
           // Unsubscribing alone cannot cancel a database transaction: another call may still be
           // opening an approval. A subagent withdraws those requests after this terminal event.
           subscription?.unsubscribe();
-          await Promise.allSettled(run.pending.keys());
+          const started = [...run.pending.entries()];
+          const settled = await Promise.allSettled(
+            started.map(([pending]) => pending),
+          );
           if (subscriber.closed) return;
           interrupt();
+          /*
+           * Escouade (#1463) : LA RÉPONSE D'UN VOISIN TERMINÉ ENTRE DANS LA CONVERSATION. Arrêter le
+           * fournisseur fait tomber le signal de tous les appels du pas (le démontage de l'agent
+           * intégré) : une création dans Docs encore dans sa lecture d'avant la carte est alors
+           * refusée, sans carte, et rien n'est écrit. Sa réponse revenait ici, mais le fournisseur,
+           * désabonné, ne la publiait plus : le fil, puis la reprise (`notRunBeside`), la disaient
+           * « peut-être exécutée ». Elle est publiée comme l'agent intégré l'aurait fait
+           * (`JSON.stringify` de ce que l'outil rend), avant l'attente et la fin du tour.
+           *
+           * Seulement un appel dont la fin est publiée, qui n'est pas celui qui attend, et dont
+           * l'outil a rendu une réponse. Un voisin en échec, ou qui attend lui aussi sa carte, reste
+           * sans réponse, comme avant.
+           */
+          const waitingId =
+            error.waiting.continuation &&
+            typeof error.waiting.continuation === "object" &&
+            "toolCallId" in error.waiting.continuation
+              ? error.waiting.continuation.toolCallId
+              : undefined;
+          settled.forEach((outcome, index) => {
+            const step = started[index]?.[1];
+            if (
+              !step ||
+              outcome.status !== "fulfilled" ||
+              step.toolCallId === waitingId ||
+              !captured.has(step.toolCallId) ||
+              open.has(step.toolCallId)
+            )
+              return;
+            let content: string | undefined;
+            try {
+              content = JSON.stringify(outcome.value);
+            } catch {
+              content = `[Unserializable tool result from ${step.toolCallId}]`;
+            }
+            if (content === undefined) return;
+            publish({
+              type: EventType.TOOL_CALL_RESULT,
+              role: "tool",
+              messageId: crypto.randomUUID(),
+              toolCallId: step.toolCallId,
+              content,
+            });
+          });
           subscriber.next({
             type: EventType.CUSTOM,
             name: "openbot.headless.waiting",
