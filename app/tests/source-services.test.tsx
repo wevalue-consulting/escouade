@@ -253,6 +253,11 @@ test("un service retiré se distingue d'une source jamais classée, et l'adminis
   }) as HTMLButtonElement[];
   expect(boutons[0]?.disabled).toBe(true);
   fireEvent.change(select, { target: { value: "common" } });
+  // Tant que le choix n'est pas enregistré, la lecture reste refusée, et l'écran le dit encore.
+  expect(view.getByRole("status").textContent).toContain(
+    "n'est pas enregistré",
+  );
+  expect(view.getAllByText(/n'est plus déclaré/)).toHaveLength(1);
   if (!boutons[0]) throw new Error("Bouton d'enregistrement absent.");
   fireEvent.click(boutons[0]);
   await waitFor(() => {

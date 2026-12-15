@@ -122,6 +122,7 @@ function SourceField({
     return () => changed?.(source.toolName, false);
   }, [source.toolName, dirty, changed]);
   // Un service retiré de la déclaration reste nommé : la source n'est pas « jamais classée » (#687).
+  // La phrase reste jusqu'à l'enregistrement d'un autre choix : d'ici là, la lecture est refusée.
   const departed =
     source.scope?.kind === "service" && !services.includes(source.scope.name)
       ? source.scope.name
@@ -139,7 +140,6 @@ function SourceField({
             `Service de la collection Albert ${collectionId}`,
             `Service for Albert collection ${collectionId}`,
           );
-  const stale = departed !== null && value === saved;
   const save = () => {
     const name = services.find((one) => `service:${one}` === value);
     if (name !== undefined) mutation.mutate({ kind: "service", name });
@@ -154,7 +154,9 @@ function SourceField({
       <div className="flex flex-wrap items-center gap-2">
         <select
           id={id}
-          aria-describedby={stale ? `${id}-retire ${id}-aide` : `${id}-aide`}
+          aria-describedby={
+            departed !== null ? `${id}-retire ${id}-aide` : `${id}-aide`
+          }
           className="rounded-md border bg-background px-2 py-1 text-sm"
           disabled={mutation.isPending}
           value={value}
@@ -193,7 +195,7 @@ function SourceField({
             : t("Enregistrer le service", "Save service")}
         </Button>
       </div>
-      {stale && (
+      {departed !== null && (
         <p id={`${id}-retire`} className="text-sm">
           {t(
             `Le service « ${departed} » n'est plus déclaré : la lecture reste refusée. Choisissez un service actuel, ou « Commune à tous les services ».`,
