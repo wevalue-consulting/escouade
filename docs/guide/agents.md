@@ -1151,7 +1151,9 @@ pour remplir le message sans l'envoyer. Si vous avez déjà saisi du texte, mett
 de côté et videz le champ pour retrouver le bouton.
 
 Relisez la demande et envoyez-la telle quelle pour obtenir un premier brouillon
-sans appel à vos applications. La demande lui fait rapporter ce que la réunion
+sans appel à vos applications. Si vous avez choisi le collègue IA en tapant
+`@Assistant général` avant de joindre le fichier, la mention peut rester devant la
+demande : le brouillon reste sans application (#1554). La demande lui fait rapporter ce que la réunion
 décide, y compris qui reçoit le texte intégral ou un extrait et qui le valide. Elle
 lui fait séparer les décisions, les propositions écartées, les actions, la diffusion
 et les points à confirmer, et écrire « à confirmer » quand la transcription ne donne

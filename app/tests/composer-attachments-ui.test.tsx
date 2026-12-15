@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { MINUTES_REQUEST_EN } from "@openbot/shared/meeting-minutes";
 import {
   cleanup,
   fireEvent,
@@ -14,8 +15,9 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { chip } from "prompt-area/helpers";
+import { chip, resolveChip, text } from "prompt-area/helpers";
 import { Composer } from "@/components/channels/composer/composer";
+import { agentTrigger } from "@/components/channels/composer/triggers";
 import { carryFollowUp } from "@/lib/channels/follow-up";
 import { settleReactWork } from "./settle-react-work";
 
@@ -172,6 +174,38 @@ test("la demande de compte rendu conserve le collègue IA mentionné", async () 
   );
   fireEvent.click(view.getByLabelText("Send message"));
   await waitFor(() => expect(recipients).toEqual(["nora"]));
+});
+
+test("#1554. après une mention choisie dans la liste, la demande part avec une seule espace", async () => {
+  const agent = { id: "nora", name: "Nora", avatarSeed: "nora" };
+  // L'état que laisse un choix dans la liste : la puce, puis une espace.
+  const { segments } = resolveChip(
+    [text("@No")],
+    { config: agentTrigger([agent]), startOffset: 0, query: "No" },
+    { value: agent.id, displayText: agent.name },
+  );
+  expect(segments.at(-1)).toEqual(text(" "));
+  carryFollowUp("/channel/channel-1", segments, () => {});
+  serverSniffs("application/x-subrip");
+  const sent: string[] = [];
+  const view = render(
+    <Composer
+      channelId="channel-1"
+      agents={[agent]}
+      compact
+      onSubmit={(draft) => {
+        sent.push(draft.text);
+      }}
+    />,
+  );
+  const file = new File(["exemple"], "conseil.srt", { type: "text/plain" });
+  drop(view.container.querySelector("form")!, [file]);
+  await uploaded(view, file.name);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Draft meeting minutes" }),
+  );
+  fireEvent.click(view.getByLabelText("Send message"));
+  await waitFor(() => expect(sent).toEqual([`@Nora ${MINUTES_REQUEST_EN}`]));
 });
 
 test("a composer with a channel offers a file picker behind the plus button", () => {

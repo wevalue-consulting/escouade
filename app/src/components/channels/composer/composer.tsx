@@ -1899,7 +1899,11 @@ export function Composer({
           if (!editor) return;
           const request = t(MINUTES_REQUEST_FR, MINUTES_REQUEST_EN);
           editor.focus();
-          editor.appendText(draft.agentId ? ` ${request}` : request);
+          // #1554. Une mention choisie dans la liste est déjà suivie d'une espace : une seconde
+          // ferait partir « @Nom  demande », que le serveur ne reconnaît pas.
+          const last = value.at(-1);
+          const blank = last?.type === "text" && /\s$/.test(last.text);
+          editor.appendText(draft.agentId && !blank ? ` ${request}` : request);
         }}
       >
         <IconPencil aria-hidden="true" />

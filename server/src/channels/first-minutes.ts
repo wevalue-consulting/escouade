@@ -10,9 +10,23 @@ import { isMinutesRequest } from "@openbot/shared/meeting-minutes";
 import type { Observable } from "rxjs";
 import { attachmentIdsIn } from "./attachment-parts";
 
+/**
+ * #1554. La demande du bouton, seule ou après la mention du collègue IA du sujet : sur l'accueil,
+ * `@Nom` choisit le destinataire de la pièce, le bouton ajoute sa demande après, et le navigateur
+ * aplatit la mention dans le texte. Une autre mention, ou d'autres mots, ne sont pas la demande.
+ */
+function demandeDuBouton(text: string, agentName: string | undefined) {
+  const mention = agentName ? `@${agentName} ` : undefined;
+  return isMinutesRequest(
+    mention && text.startsWith(mention) ? text.slice(mention.length) : text,
+  );
+}
+
 /** #1303. Reconnaître la demande avant de résoudre le contenu non fiable de la pièce. */
 export function minutesAttachment(
   input: Pick<RunAgentInput, "messages" | "resume">,
+  /** #1554. Le nom du collègue IA qui répond, tel que sa mention l'écrit. */
+  agentName?: string,
 ) {
   if (input.resume?.length) return;
   const [first, second] = input.messages;
@@ -33,7 +47,7 @@ export function minutesAttachment(
     // Une source peut remplacer même une partie texte lors de la lecture des pièces.
     "source" in request ||
     // #1292. Un onglet d'avant la mise à jour garde l'ancienne demande.
-    !isMinutesRequest(request.text) ||
+    !demandeDuBouton(request.text, agentName) ||
     file?.type !== "document"
   )
     return;
