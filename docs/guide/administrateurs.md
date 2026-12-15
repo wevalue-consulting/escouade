@@ -5431,6 +5431,21 @@ redémarrez Escouade. » Deux issues :
 Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur ni service nommé) peut garder son
 ordinateur partagé.
 
+**La case « Isolé » d'un collègue IA qui n'est pas le vôtre** (#704). Un administrateur peut
+modifier la case « Isolé » d'un collègue IA privé qui appartient à une autre personne, dans
+**Configuration**, sur la page de ce collègue IA. Sur une instance à services, si ce collègue IA est
+publié, la fiche explique sous la case ce que font ses deux positions, comme au propriétaire :
+
+- **cochée**, chaque membre admis à la publication travaille avec les outils de son propre
+  ordinateur ;
+- **décochée**, les membres peuvent toujours discuter avec le collègue IA. Seuls son propriétaire et
+  les administrateurs gardent les outils de leur propre ordinateur.
+
+Quand la fiche ne parvient pas à savoir si le collègue IA est publié, elle le dit au conditionnel.
+Elle parle du propriétaire et des administrateurs, et ne présente pas ce collègue IA comme le vôtre.
+Le réglage garde ses droits : cocher la case reste refusé si le propriétaire n'a pas droit aux
+collègues IA isolés.
+
 ### L'écran Ordinateurs
 
 **Administration → Ordinateurs** a trois parties :

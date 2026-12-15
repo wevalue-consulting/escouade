@@ -390,8 +390,14 @@ function IsolatedRow({
     !agent.systemOwned &&
     (agent.isolated || (available && allowed));
 
-  const privateOnServices =
-    servicesEnabled === true && !isPublic && agent.mine && editable;
+  /*
+   * Escouade (#704) : `editable` suppose déjà `canManage`, donc le propriétaire ou un administrateur.
+   * L'administrateur qui modifie le collègue IA d'une autre personne a la même case, et lit la même
+   * explication : elle nomme le propriétaire et les administrateurs, jamais « vous » pour l'un d'eux.
+   */
+  const privateOnServices = servicesEnabled === true && !isPublic && editable;
+  // « Votre ordinateur » n'est vrai que pour le propriétaire d'un collègue IA privé.
+  const ownPrivateBot = !isPublic && agent.mine;
   // Pour un profil privé, le motif « services » confirme déjà la publication.
   const publications = useQuery({
     ...teamBotsQueryOptions(),
@@ -417,7 +423,7 @@ function IsolatedRow({
           )
         : t(
             "Les personnes admises à la publication peuvent discuter avec ce collègue IA. Seuls son propriétaire et les administrateurs ont accès aux outils de leur ordinateur. Cochez cette case pour que chaque membre puisse utiliser les outils de son propre ordinateur.",
-            "Members of the publication can chat with this Bot. Currently, only you and admins can use your own computer tools. Turn this on so each member can use their own computer tools.",
+            "Members of the publication can chat with this Bot. Only its owner and admins can use their own computer tools. Turn this on so each member can use their own computer tools.",
           );
     }
   }
@@ -436,12 +442,12 @@ function IsolatedRow({
             ? ISOLATION_GONE
             : agent.isolationOffReason === "services"
               ? isolatedOnServices()
-              : sharedSummary(isPublic)
+              : sharedSummary(ownPrivateBot)
       : !available
         ? ISOLATION_UNAVAILABLE
         : !allowed && agent.canManage
           ? ISOLATION_NOT_ALLOWED
-          : sharedSummary(isPublic);
+          : sharedSummary(ownPrivateBot);
 
   /*
    * Escouade (#705) : l'alerte annonce l'échec à son apparition ; la description de la case la cite
@@ -506,16 +512,20 @@ function IsolatedRow({
   );
 }
 
-/** Where a Bot without a computer of its own runs: on the computer of whoever is using it. */
-function sharedSummary(isPublic: boolean): string {
-  return isPublic
+/**
+ * Where a Bot without a computer of its own runs: on the computer of whoever is using it. Said as
+ * "your computer" only to the owner of a private Bot; an administrator reading somebody else's
+ * private Bot is not its owner, and those are not their other Bots (#704).
+ */
+function sharedSummary(ownPrivateBot: boolean): string {
+  return ownPrivateBot
     ? t(
-        "S'exécute sur l'ordinateur de la personne qui l'utilise.",
-        "Runs on the computer of whoever is using it.",
-      )
-    : t(
         "S'exécute sur votre ordinateur, avec vos autres collègues IA.",
         "Runs on your computer, alongside your other Bots.",
+      )
+    : t(
+        "S'exécute sur l'ordinateur de la personne qui l'utilise.",
+        "Runs on the computer of whoever is using it.",
       );
 }
 
