@@ -1654,8 +1654,11 @@ export function unreadableKeySetting(
   };
 }
 
-/** Escouade (#1006) : ce que la porte ne sait pas d'une combinaison illisible, en anglais. */
-const UNKNOWN_ELEMENT =
+/**
+ * Escouade (#1006) : ce que la porte ne sait pas d'une combinaison illisible, en anglais. « Pourquoi ? »
+ * le reprend (`what-if-check.ts`).
+ */
+export const UNKNOWN_ELEMENT =
   "This key combination presses its keys one after another, and the element that receives them after the first one isn't known.";
 
 /**

@@ -61,6 +61,7 @@ import {
   safetyRequirement,
   stricterSetting,
   strictestRule,
+  UNKNOWN_ELEMENT,
   unreadableKey,
   unreadableKeySetting,
 } from "./approvals/policy";
@@ -446,8 +447,6 @@ async function approvalLayers(
     if (safety && unreadableKey(candidate)) {
       const setting = unreadableKeySetting(safety.id, also, actionKinds);
       const settingWords = SAFETY_WORDS[setting.kind ?? safety.id] ?? "this";
-      const pressed =
-        "This key combination presses its keys one after another, so the element that receives them after the first one isn't known.";
       const extra = {
         page: "/admin/approvals" as const,
         basis: "Actions that ask first",
@@ -457,11 +456,11 @@ async function approvalLayers(
           "safety",
           "hands_off",
           setting.reasonId === "key_element_unknown_yours"
-            ? `${pressed} It could be ${settingWords}, which the team set to be left to the person.`
+            ? `${UNKNOWN_ELEMENT} It could be ${settingWords}, which the team set to be left to the person.`
             : `The team set ${settingWords} to be left to the person.`,
           extra,
         );
-      const asks = `${pressed} It asks every time, with Allow once and Deny only, whatever the team opened.`;
+      const asks = `${UNKNOWN_ELEMENT} It asks every time, with Allow once and Deny only, whatever the team opened.`;
       if (outcome.behaviour === "hand_off" && outcome.ruleId)
         return layer(
           "safety",

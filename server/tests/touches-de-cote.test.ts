@@ -884,8 +884,8 @@ describe("« Pourquoi ? » sur une combinaison illisible (#1006)", () => {
     };
   };
 
-  const PRESSE =
-    "This key combination presses its keys one after another, so the element that receives them after the first one isn't known.";
+  // La même phrase que la carte (`UNKNOWN_ELEMENT`, `policy.ts`).
+  const PRESSE = INCONNU;
 
   test("les suppressions laissées aux membres : la porte la laisse à la personne, et la couche le dit", async () => {
     expect(await pourquoi("Tab+Enter", { deleting: "hand_off" })).toMatchObject(
