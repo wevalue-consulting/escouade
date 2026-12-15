@@ -5751,9 +5751,10 @@ réglage nommé est le plus strict des deux, celui qu'Escouade applique, y compr
 Sur une ligne de **Administration → Registre** qu'un contrôle a jugée (un appel d'application ou
 une action sur l'ordinateur d'un collègue IA), **Pourquoi ?** pose la même question sur les faits de
 la ligne. Le dialogue dit d'abord ce que la ligne a consigné (**À l'époque**), puis ce que chaque
-contrôle en dit avec les réglages d'aujourd'hui. Une ligne refusée se lit toujours **Refusé** :
-chaque code de refus du registre a sa phrase (`server/src/refus-consignes.ts`), et un code que la
-page ne connaît pas se lit refusé, sans contrôle nommé (#749). Un refus qui ne vient d'aucun des
-contrôles listés, comme une carte qui n'aurait pas tout montré, un appel hors de la conversation ou
-le compte d'une autre personne, n'est pas rejoué : si les contrôles d'aujourd'hui le laissent
-passer, le dialogue le dit, sans prétendre qu'un réglage a changé.
+contrôle en dit avec les réglages d'aujourd'hui. Une ligne refusée se lit **Refusé** : chaque code
+de refus du registre a sa phrase (`server/src/refus-consignes.ts`), et un code que la page ne
+connaît pas se lit refusé, sans contrôle nommé (#749). Seule exception, une règle d'action à l'essai
+qui aurait refusé et a laissé passer : la ligne se lit **Autorisé**, et la phrase le dit. Un refus
+qui ne vient d'aucun des contrôles listés, comme une carte qui n'aurait pas tout montré, un appel
+hors de la conversation ou le compte d'une autre personne, n'est pas rejoué : si les contrôles
+d'aujourd'hui le laissent passer, le dialogue le dit, sans prétendre qu'un réglage a changé.
