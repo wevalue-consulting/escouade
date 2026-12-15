@@ -425,8 +425,8 @@ chacune de ses étapes, et en tient compte pour la suite sans attendre la fin du
   🙏 « Merci » ou ⏳ « Je m'en occupe », à côté de 👀. Votre lecteur d'écran la lit par son libellé
   suivi du nom du collègue IA, par exemple « D'accord, réaction de Démarches ». Elle paraît sans
   recharger la page, ici et sur vos autres onglets ou appareils. Il en pose une au plus par message :
-  une nouvelle remplace la précédente. Elle reste avec la conversation, et part avec elle quand elle
-  est supprimée.
+  une nouvelle remplace la précédente. Elle reste avec la conversation, et reste en base quand la
+  conversation est supprimée (voir [Supprimer une conversation](#supprimer-une-conversation)).
   - Il réagit au dernier message que vous lui avez envoyé pendant son tour. Sans message de votre
     part pendant ce tour, il réagit à celui qui l'a lancé, si c'est vous qui l'avez lancé. Dans une
     tâche programmée, un relais ou un point de suivi, il ne réagit qu'à un message que vous lui
@@ -528,14 +528,15 @@ arrive comme d'habitude. Avant, il échouait sans rien vous dire. Il n'a pas d'a
 tour à lui échoue, aucun avis ne vous arrive.
 
 Un message en attente est effacé du serveur dès qu'il est dans la conversation, ou quand vous le
-retirez. Sinon, il reste avec la conversation et part avec elle quand elle est supprimée. Dans une
+retirez. Sinon, il reste avec la conversation, et reste en base quand elle est supprimée (voir
+[Supprimer une conversation](#supprimer-une-conversation)). Dans une
 conversation de groupe, un message envoyé pendant qu'un collègue IA répond attend son tour, dans la
 conversation de groupe (voir
 [Écrire pendant qu'un collègue IA travaille](#écrire-pendant-quun-collègue-ia-travaille)).
 
 **Limite connue** : si un second collègue IA rejoint la conversation pendant que des messages y
-attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation et
-partent avec elle quand elle est supprimée.
+attendent, ces messages ne partent plus et ne se voient plus. Ils restent avec la conversation, et
+restent en base quand elle est supprimée.
 
 ### Hors ligne
 
