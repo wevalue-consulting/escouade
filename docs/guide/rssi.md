@@ -3051,7 +3051,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     paiement, la personne le fait elle-même ; un nom de produit de six signes ou plus, lettres et
     chiffres, après « mot de passe » (« le mot de passe Windows2022 », `password PBKDF2`), une
     adresse électronique juste après le nom, un libellé entre guillemets (`password "Show"`) et du
-    code qui colle deux chaînes sur une ligne (`"Mot de passe " + etat`) sont refusés. Restent lisibles
+    code qui colle des chaînes sur une ligne (`"Mot de passe " + etat + " !"`) sont refusés. Restent lisibles
     un mot de passe fait de mots seuls (« MDP Soleil ») ou plus court que six signes, deux numéros
     de carte qui se suivent, un numéro précédé d'un autre nombre (« n° 1 4970 … ») et une clé d'AWS
     sur deux cents environ. Ces trois masques passent après tous les autres, sur le texte qu'ils
