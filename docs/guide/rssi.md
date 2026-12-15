@@ -2078,7 +2078,8 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   formé, la lecture échoue. Une vue coupée à la limite, une partie annoncée par une relation qui
   manque, ou une partie qui ne se lit pas (la borne de décompression atteinte en la relisant) le
   rendent incomplet, sans faire échouer la lecture du document : l'absence de la mention n'est
-  alors pas prouvée, et le document est écarté.
+  alors pas prouvée, et le document est écarté. Le délai et la mémoire, eux, valent pour toute la
+  lecture, relecture comprise : les dépasser fait refuser la lecture, et la copie est suspendue.
 
 ### Les classeurs
 

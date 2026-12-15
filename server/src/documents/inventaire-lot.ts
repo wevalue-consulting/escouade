@@ -91,6 +91,11 @@ export type DecisionInventaire =
       doublonDe?: string;
       /** Pour une mention déjà présente : où elle a été trouvée (#1434). */
       lieu?: LieuMention;
+      /**
+       * Pour une mention déjà présente : `true` quand elle n'y est plus que dans une modification
+       * suivie qui la retire, pas encore acceptée. Le document est écarté, du côté sûr.
+       */
+      retiree?: true;
     };
 
 /**
@@ -246,6 +251,7 @@ export async function inventaireAvantTraitement(
         cause?: CopieModifieeCause;
         doublonDe?: string;
         lieu?: LieuMention;
+        retiree?: true;
       } = {},
     ): DecisionInventaire => ({
       nom,
@@ -320,17 +326,20 @@ export async function inventaireAvantTraitement(
       continue;
     }
 
-    // 3. La mention, dans les deux vues de chaque partie du texte de recherche, puis dans le texte
-    // lu. Un texte lu en partie, ou un texte de recherche absent ou incomplet, ne prouve pas son
-    // absence.
+    // 3. La mention, d'abord dans la vue acceptée de chaque partie du texte de recherche, puis dans
+    // sa vue d'origine (une mention qu'une modification suivie retire compte encore), puis dans le
+    // texte lu. Un texte lu en partie, ou un texte de recherche absent ou incomplet, ne prouve pas
+    // son absence.
     const recherche = lecture.value.searchText;
     const contient = (texte: string) =>
       texteComparable(texte).includes(mention);
-    const trouveeDans = (partie: OfficeSearchPart) =>
-      recherche !== undefined &&
-      (contient(recherche.parts[partie].accepted) ||
-        contient(recherche.parts[partie].original));
-    const partie = OFFICE_SEARCH_PARTS.find(trouveeDans);
+    const dansLaVue = (vue: "accepted" | "original") =>
+      recherche === undefined
+        ? undefined
+        : OFFICE_SEARCH_PARTS.find((p) => contient(recherche.parts[p][vue]));
+    const acceptee = dansLaVue("accepted");
+    const retiree = acceptee === undefined ? dansLaVue("original") : undefined;
+    const partie = acceptee ?? retiree;
     // Trouvée dans le texte lu seulement (un texte de recherche absent ou coupé) : dans son texte.
     const lieu: LieuMention | null =
       partie !== undefined
@@ -339,11 +348,15 @@ export async function inventaireAvantTraitement(
           ? "corps"
           : null;
     if (lieu !== null) {
+      const ou =
+        retiree === undefined
+          ? DANS[lieu]
+          : `${DANS[lieu]}, mais dans une modification suivie qui la retire, pas encore acceptée`;
       decisions.push(
         ecarte(
           "mention-deja-presente",
-          `Écarté : la mention figure déjà dans ce document (${DANS[lieu]}). Rien n'y est ajouté.`,
-          { lieu },
+          `Écarté : la mention figure déjà dans ce document (${ou}). Rien n'y est ajouté.`,
+          retiree === undefined ? { lieu } : { lieu, retiree: true },
         ),
       );
       continue;

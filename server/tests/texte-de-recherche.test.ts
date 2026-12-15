@@ -106,7 +106,8 @@ async function decision(
   );
   const d: DecisionInventaire | undefined = decisions[0];
   if (d?.statut !== "ecarte") return d?.statut ?? "aucune";
-  return d.lieu === undefined ? d.motif : `${d.motif} (${d.lieu})`;
+  if (d.lieu === undefined) return d.motif;
+  return `${d.motif} (${d.lieu}${d.retiree ? ", retirée" : ""})`;
 }
 
 /** Une vue du texte de recherche, d'une partie, ou de toutes les parties à la suite. */
@@ -194,7 +195,58 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     const lu = await lire(bytes);
     expect(vue(lu, "original", "body")).toContain(M);
     expect(vue(lu, "accepted")).not.toContain("FEDER-ESSAI");
-    expect(await decision(bytes)).toBe("mention-deja-presente (corps)");
+    expect(await decision(bytes)).toBe(
+      "mention-deja-presente (corps, retirée)",
+    );
+  });
+
+  test("une mention qu'une modification suivie retire d'un pied de page : vue d'origine seulement, et le bilan le dit", async () => {
+    const bytes = document(CORPS, [
+      {
+        kind: "footer",
+        n: 1,
+        inner: `<w:p><w:del w:id="1" w:author="A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText xml:space="preserve">${M}</w:delText></w:r></w:del></w:p>`,
+      },
+    ]);
+    const lu = await lire(bytes);
+    // Le texte lu pour le modèle ne la contient pas : seule la vue d'origine du pied de page la voit.
+    expect(lu.text).not.toContain("FEDER-ESSAI");
+    expect(vue(lu, "original", "footer")).toContain(M);
+    expect(vue(lu, "accepted")).not.toContain("FEDER-ESSAI");
+    expect(await decision(bytes)).toBe(
+      "mention-deja-presente (pied-de-page, retirée)",
+    );
+    const { decisions } = await inventaireAvantTraitement({
+      documents: [
+        {
+          nom: "a.docx",
+          source: sourceLue({
+            service: "fichiers",
+            fichier: "fictif",
+            droits: { etat: "modifiable", service: "fichiers" },
+            contenu: { ok: true, octets: bytes },
+          }),
+        },
+      ],
+      table: [{ document: "a.docx", numero: "DOS-1" }],
+      mention: M,
+    });
+    expect(decisions[0]).toMatchObject({
+      texte:
+        "Écarté : la mention figure déjà dans ce document (dans un pied de page, mais dans une modification suivie qui la retire, pas encore acceptée). Rien n'y est ajouté.",
+    });
+  });
+
+  test("une tabulation d'alignement (w:ptab) vaut une espace, comme une tabulation", async () => {
+    const coupe = M.indexOf(" par ");
+    const bytes = document(CORPS, [
+      {
+        kind: "footer",
+        n: 1,
+        inner: `<w:p><w:r><w:t xml:space="preserve">${M.slice(0, coupe)}</w:t></w:r><w:r><w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/></w:r><w:r><w:t xml:space="preserve">${M.slice(coupe + 1)}</w:t></w:r></w:p>`,
+      },
+    ]);
+    expect(await decision(bytes)).toBe("mention-deja-presente (pied-de-page)");
   });
 
   test("une mention coupée par la marque d'un commentaire, ou par l'appel d'une note : lue d'un tenant", async () => {
@@ -272,10 +324,14 @@ describe("le texte de recherche d'un document Word (#1434)", () => {
     const note = document(CORPS, [], {
       endnotes: `<w:endnote w:id="1">${wp(M)}</w:endnote>`,
     });
+    const basDePage = document(CORPS, [], {
+      footnotes: `<w:footnote w:id="1">${wp(M)}</w:footnote>`,
+    });
     expect(await decision(commentaire)).toBe(
       "mention-deja-presente (commentaire)",
     );
     expect(await decision(note)).toBe("mention-deja-presente (note)");
+    expect(await decision(basDePage)).toBe("mention-deja-presente (note)");
   });
 });
 

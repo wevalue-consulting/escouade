@@ -309,7 +309,8 @@ export type VerificationCopieModifiee = {
  * sont pas modifiés. Une source qui ne vient pas de son connecteur suspend la copie, sans lecture.
  * `texteDeRecherche` (#1434) demande au lecteur, dans la même lecture des mêmes octets, le texte de
  * recherche d'un document Word (`OfficeText.searchText`) : l'inventaire d'un lot y cherche la
- * mention. Il ne change pas la décision.
+ * mention. Il ne change pas la décision, sauf quand sa relecture fait dépasser le délai ou la mémoire
+ * de la lecture : celle-ci est alors refusée, et la copie suspendue, du côté sûr.
  */
 export async function verifierAvantCopieModifiee(
   source: SourceLue,

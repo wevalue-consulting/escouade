@@ -1450,6 +1450,7 @@ class WordSearchReader implements XmlHandler {
         this.fallback++;
         return;
       case "w:tab":
+      case "w:ptab":
         this.add(" ", this.view());
         return;
       case "w:br":
@@ -4752,11 +4753,9 @@ export function sheetStartOf(index: number, cell: string): SheetStart | null {
 
 /**
  * Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. `start` (#658) ne
- * vaut que pour un classeur : un document se lit toujours depuis son début.
- */
-/**
- * Lit un document. `search` (#1434) demande en plus le texte de recherche d'un document Word
- * ({@link WordSearchText}) ; il est sans effet sur les autres formats et sur le texte rendu.
+ * vaut que pour un classeur : un document se lit toujours depuis son début. `search` (#1434)
+ * demande en plus le texte de recherche d'un document Word ({@link WordSearchText}) ; il est sans
+ * effet sur les autres formats et sur le texte rendu.
  */
 export function readOfficeDocument(
   bytes: Uint8Array,
