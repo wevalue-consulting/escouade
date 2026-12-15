@@ -27,8 +27,8 @@ import {
 import { restrictionNote } from "../documents/restriction-modification";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
-import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { avecLaNoteTranscripts } from "./export-transcripts";
+import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
 import { avecLesTrous } from "./trous-transcription";
