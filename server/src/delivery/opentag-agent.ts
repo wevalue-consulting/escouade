@@ -626,7 +626,9 @@ async function link(
  * Escouade (#471) : c'est aussi toute action dont la raison porte un avertissement à lire avant de
  * décider (`readReasonFirst`), car la carte de la messagerie ne montre pas la raison. Aujourd'hui, la
  * carte d'un partage privé dont un même contenu a peut-être déjà été envoyé : l'autoriser d'ici
- * pourrait le faire partir une seconde fois sans que la personne en soit prévenue.
+ * pourrait le faire partir une seconde fois sans que la personne en soit prévenue. Escouade (#1492) :
+ * et celle d'un envoi de la messagerie dont un même courriel est parti, ou peut-être parti, qui ne se
+ * décide déjà pas ici (`usesMailSender`).
  *
  * Escouade (#819) : l'adresse qu'ouvrira un lien suivi compte aussi, car la carte la montre
  * (`followedAddress`). La carte fermée d'un lien suivi après un contenu tiers, vers un site pas encore

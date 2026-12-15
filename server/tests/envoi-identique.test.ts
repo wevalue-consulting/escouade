@@ -316,8 +316,8 @@ describe("la carte d'un envoi identique, à la lecture (#1492)", () => {
   });
 
   test("seul un « Autoriser une fois » compte, comme dans l'index du magasin", async () => {
-    // La base refuse les autres réponses durables pour un envoi ; une demande qui en porterait une
-    // n'avertit pas, comme `servedLike` ne la rendrait pas.
+    // Un envoi n'accepte pas d'autre réponse que « Autoriser une fois » ou « Refuser » ; une demande
+    // qui en porterait une autre n'avertit pas, comme `servedLike` ne la rendrait pas.
     for (const decision of ["allow_conversation", "allow_always"] as const) {
       const attente = demande();
       expect(await carte(attente, [envoye(accepte, { decision })])).toBe(
@@ -343,6 +343,24 @@ describe("la carte d'un envoi identique, à la lecture (#1492)", () => {
     expect(
       (await carte(sansSuite, [envoye(accepte)])).action.policy?.reasonMore,
     ).toBe(COURRIEL_DEJA_PARTI);
+  });
+
+  test("une carte enregistrée sans raison reçoit la phrase seule, fermée, et `readReasonFirst`", async () => {
+    const fabriquee = demande();
+    const { policy: _sansRaison, ...action } = fabriquee.action;
+    const sansRaison = { ...fabriquee, action };
+    expect(sansRaison.action).not.toHaveProperty("policy");
+    for (const [autre, phrase] of [
+      [envoye(accepte), COURRIEL_DEJA_PARTI],
+      [envoye(uncertainMail(), {}, "coupé"), COURRIEL_PEUT_ETRE_PARTI],
+    ] as const)
+      expect((await carte(sansRaison, [autre])).action.policy).toEqual({
+        behaviour: "ask",
+        source: "safety",
+        closed: true,
+        reason: phrase,
+        readReasonFirst: true,
+      });
   });
 
   test("au-delà des 100 dernières demandes : le magasin retrouve l'envoi par son index", async () => {

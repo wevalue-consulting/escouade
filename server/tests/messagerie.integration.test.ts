@@ -2684,32 +2684,40 @@ describe("la carte d'un envoi identique dit qu'il est déjà parti, ou peut-êtr
     );
   };
 
+  /** La raison d'une carte, qui doit en avoir une : une carte sans raison fait échouer le test. */
+  const raisonDe = <P extends { reason: string }>(
+    carte: { action: { policy?: P } } | undefined,
+  ): P => {
+    const policy = carte?.action.policy;
+    if (!policy) throw new Error("une carte avec sa raison était attendue");
+    return policy;
+  };
+
   const avertie = async (
     continuation: ApprovalContinuation,
     phrase: string,
     autre: string,
   ) => {
-    const policy = (await lue(continuation)).action.policy;
-    expect(policy?.reason.startsWith(MESSAGERIE_ENVOI_RAISON)).toBe(true);
-    expect(policy?.reason.endsWith(` ${phrase}`)).toBe(true);
-    expect(policy?.reason).not.toContain(autre);
+    const policy = raisonDe(await lue(continuation));
+    expect(policy.reason.startsWith(MESSAGERIE_ENVOI_RAISON)).toBe(true);
+    expect(policy.reason.endsWith(` ${phrase}`)).toBe(true);
+    expect(policy.reason).not.toContain(autre);
     for (const auDela of [false, true]) {
-      const decidee = (await luePourDecider(continuation, auDela)).action
-        .policy;
-      expect(decidee?.readReasonFirst).toBe(true);
-      expect(decidee?.reason).toBe(policy?.reason);
+      const decidee = raisonDe(await luePourDecider(continuation, auDela));
+      expect(decidee.readReasonFirst).toBe(true);
+      expect(decidee.reason).toBe(policy.reason);
     }
   };
 
   const sansAvertissement = async (continuation: ApprovalContinuation) => {
-    const policy = (await lue(continuation)).action.policy;
-    expect(policy?.reason).not.toContain(COURRIEL_DEJA_PARTI);
-    expect(policy?.reason).not.toContain(COURRIEL_PEUT_ETRE_PARTI);
+    const policy = raisonDe(await lue(continuation));
+    expect(policy.reason.startsWith(MESSAGERIE_ENVOI_RAISON)).toBe(true);
+    expect(policy.reason).not.toContain(COURRIEL_DEJA_PARTI);
+    expect(policy.reason).not.toContain(COURRIEL_PEUT_ETRE_PARTI);
     for (const auDela of [false, true]) {
-      const decidee = (await luePourDecider(continuation, auDela)).action
-        .policy;
-      expect(decidee?.readReasonFirst).toBeUndefined();
-      expect(decidee?.reason).toBe(policy?.reason);
+      const decidee = raisonDe(await luePourDecider(continuation, auDela));
+      expect(decidee).not.toHaveProperty("readReasonFirst");
+      expect(decidee.reason).toBe(policy.reason);
     }
   };
 
@@ -2735,10 +2743,10 @@ describe("la carte d'un envoi identique dit qu'il est déjà parti, ou peut-êtr
     );
     // Rien n'est écrit : la demande garde la raison de son ouverture.
     const [enregistree] = await cardsFor(second.continuation);
-    expect(enregistree?.action.policy?.reason).not.toContain(
-      COURRIEL_DEJA_PARTI,
-    );
-    expect(enregistree?.action.policy?.readReasonFirst).toBeUndefined();
+    const ouverte = raisonDe(enregistree);
+    expect(ouverte.reason.startsWith(MESSAGERIE_ENVOI_RAISON)).toBe(true);
+    expect(ouverte.reason).not.toContain(COURRIEL_DEJA_PARTI);
+    expect(ouverte).not.toHaveProperty("readReasonFirst");
 
     // Le même courriel dans une autre conversation, ou un autre texte dans la même : rien.
     const ailleurs = await ouvrir(args);
