@@ -2291,8 +2291,11 @@ propre :
 - **Diapositive par diapositive**, dans l'ordre de la présentation (`p:sldIdLst` de PowerPoint,
   l'ordre des `draw:page` d'OpenDocument) : un titre « Diapositive 3 sur 12 », le titre de la
   diapositive, le texte de ses zones, ses listes et ses tableaux. Une cellule couverte par une
-  fusion porte la marque de sa fusion dans un tableau d'OpenDocument (`table:covered-table-cell`,
-  #1475), pas encore dans un tableau de PowerPoint (`hMerge`, `vMerge`, #1485).
+  fusion porte la marque de sa fusion : dans un tableau d'OpenDocument (`table:covered-table-cell`,
+  #1475) comme dans un tableau de PowerPoint (#1485). PowerPoint écrit chaque cellule couverte à
+  part : `hMerge` à droite de la première cellule, « de gauche », et `vMerge` dessous, « au-dessus »,
+  qui l'emporte quand elle a les deux. Le texte qu'une cellule couverte garde n'est pas lu :
+  PowerPoint ne le montre pas.
   Une diapositive que la liste ne
   nomme pas n'est pas lue ; nommée deux fois, elle l'est une fois. Les puces et la numérotation que
   la diapositive n'écrit pas elle-même (celles du masque) ne sont pas lues dans le masque : seules

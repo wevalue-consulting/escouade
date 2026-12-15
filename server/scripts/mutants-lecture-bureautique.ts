@@ -45,7 +45,8 @@
  *    OpenDocument masquées sont dites ou tues, jusque dans les notes ; un commentaire « moderne »
  *    garde son texte quand il a des réponses ; l'ancien PowerPoint est refusé sur son type ; une
  *    forme que LibreOffice masque par son extension (`drawooo:display`, #1454) n'est lue ni dans
- *    une présentation, ni dans un document, ni dans une cellule d'un classeur ;
+ *    une présentation, ni dans un document, ni dans une cellule d'un classeur ; une cellule
+ *    couverte d'un tableau PowerPoint dit sa fusion, sans lire son texte (#1485) ;
  *  - l'inventaire avant traitement d'un lot (#1401) : un doublon, la mention déjà présente, un texte
  *    lu en partie, un numéro ambigu ou vide, une mention vide ne passent jamais pour « à traiter » ;
  *  - le texte de recherche d'un document Word (#1434) : chaque en-tête et pied de page est lu, pas
@@ -1218,6 +1219,38 @@ const MUTANTS: Mutant[] = [
     from: '    if (name.startsWith("draw:") && isHiddenOdfShape(attributes)) {',
     to: '    if (name.startsWith("jamais:") && isHiddenOdfShape(attributes)) {',
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une cellule PowerPoint couverte par le dessus (vMerge) arrive vide, ou avec son texte caché",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "  if (ooxmlTrue(attributes.vMerge)) return FUSION_DESSUS;",
+    to: "",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une cellule PowerPoint couverte par la gauche (hMerge) arrive vide, ou avec son texte caché",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "  if (ooxmlTrue(attributes.hMerge)) return FUSION_GAUCHE;",
+    to: "",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "une cellule PowerPoint couverte des deux façons se dit à gauche au lieu de dessous",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: "  if (ooxmlTrue(attributes.vMerge)) return FUSION_DESSUS;\n  if (ooxmlTrue(attributes.hMerge)) return FUSION_GAUCHE;",
+    to: "  if (ooxmlTrue(attributes.hMerge)) return FUSION_GAUCHE;\n  if (ooxmlTrue(attributes.vMerge)) return FUSION_DESSUS;",
+    suites: [PRESENTATIONS_SUITE],
+  },
+  {
+    name: "la marque d'une cellule PowerPoint couverte est perdue : son texte caché est lu",
+    group: "présentations",
+    file: OFFICE_MARKDOWN,
+    from: '        if (cell) this.tables.at(-1)?.addCell(fusion ?? cell.inline("<br>"));',
+    to: '        if (cell) this.tables.at(-1)?.addCell(cell.inline("<br>") || (fusion ?? ""));',
+    suites: [PRESENTATIONS_SUITE],
   },
   {
     name: "une forme masquée dans les notes d'une page OpenDocument est lue",

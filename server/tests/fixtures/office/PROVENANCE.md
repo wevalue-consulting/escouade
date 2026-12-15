@@ -152,6 +152,11 @@ Le 15 décembre 2026, avec l'accord de Félix (#1455).
 Avant l'anonymisation, aucune autre partie ne portait le nom ni le compte. Le fichier n'a pas de
 vignette.
 
+Le 15 décembre 2026, la session de pilotage a rouvert ce fichier anonymisé (celui de `main`) dans
+PowerPoint 16 pour Mac. AppleScript y comptait une présentation ouverte, quatre diapositives et une
+seule fenêtre de document, sans boîte de réparation. macOS n'a pas rendu de capture de la fenêtre :
+la preuve tient à cet état, lu par AppleScript.
+
 Ce que le fichier montre, et que nos fixtures écrites par programme ne montraient pas :
 PowerPoint place la liste des réponses (`p188:replyLst`) avant le texte du commentaire
 (`p188:txBody`). C'est l'ordre du schéma [MS-PPTX] que la revue de #1407 avait imposé.
