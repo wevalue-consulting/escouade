@@ -11,12 +11,14 @@
  * - **Un geste d'arrêt** (pause, arrêt, révocation, suppression d'un collègue IA, d'un accès ou d'une
  *   règle) se fait même quand le registre est en panne. Sa ligne est écrite après le geste, « au
  *   mieux », et une ligne manquée part au journal du serveur. Un registre en panne n'empêche jamais
- *   d'arrêter un collègue IA. Ces écritures ne passent pas par ici.
+ *   d'arrêter un collègue IA. Depuis #909, {@link auMieux} écrit ces lignes ; les plus anciennes
+ *   ont encore la leur.
  *
  * L'inventaire, et le classement de chaque écriture, sont dans la PR de cette décision et dans
  * `docs/guide/rssi.md` (« Le registre d'audit »). Depuis #909, les réglages d'administration
- * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission est un
- * geste d'arrêt ({@link auMieux}), tout le reste un changement.
+ * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission (« non »,
+ * ou retirer l'accord d'un groupe) et rendre l'authentification unique obligatoire sont des gestes
+ * d'arrêt, tout le reste des changements.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même

@@ -79,6 +79,10 @@ let controls: EnterpriseControls;
 
 beforeAll(async () => {
   await seedPeople(database, [PANNE, TEMOIN]);
+  // Le groupe de ce fichier existe pour un lot de permissions, qui ne nomme qu'un groupe connu.
+  await database.execute(
+    sql`update users set groups = array[${GROUPE}]::text[] where id = ${PANNE}`,
+  );
   interrupteurAvant = await database
     .select({
       capability: capabilitySettings.capability,
@@ -336,13 +340,21 @@ describe("une permission, registre en panne", () => {
   });
 
   test("un lot qui ne fait que fermer est un geste d'arrêt : fait, la ligne manquée au journal", async () => {
+    // L'accord d'un groupe, posé à la main : le lot le retire, ce qui ne peut que fermer.
+    await database
+      .insert(capabilitySettings)
+      .values({ ...groupe, capability: "passwordManager", allowed: true });
     const { resultat, lignes } = await journal(() =>
       appFor(panne)("/capabilities/batch", "POST", {
-        changes: [{ ...ROLE, capability: "proactive", allowed: false }],
+        changes: [
+          { ...ROLE, capability: "proactive", allowed: false },
+          { ...groupe, capability: "passwordManager", allowed: null },
+        ],
       }),
     );
     expect(resultat.status).toBe(200);
     expect(await interrupteur(ROLE, "proactive")).toBe(false);
+    expect(await interrupteur(groupe, "passwordManager")).toBeUndefined();
     expect(lignes).toContain("admin-audit-write-failed");
     expect(lignes).not.toContain("insert into");
   });
@@ -434,6 +446,8 @@ describe("l'authentification unique, registre en panne", () => {
   });
 
   test("la rendre facultative est un changement : 503, et elle reste obligatoire", async () => {
+    // Obligatoire avant, posée à la main : ce cas ne dépend pas du précédent.
+    await controls.store.setSetting("ssoRequired", true, temoin.email);
     const reponse = await appFor(panne)("/settings/ssoRequired", "PUT", {
       value: false,
     });

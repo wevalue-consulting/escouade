@@ -449,6 +449,14 @@ const MUTANTS: Mutant[] = [
     suites: [ADMINISTRATION],
   },
   {
+    name: "un lot qui retire l'accord d'un groupe attend le registre",
+    group: "administration",
+    file: LOT_DE_PERMISSIONS,
+    from: "    if (parsed.changes.every(neFaitQueFermer)) {",
+    to: "    if (parsed.changes.every((change) => change.allowed === false)) {",
+    suites: [ADMINISTRATION],
+  },
+  {
     name: "un lot qui ouvre et ferme passe pour un arrêt, sans ses traces",
     group: "administration",
     file: LOT_DE_PERMISSIONS,
