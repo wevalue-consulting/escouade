@@ -245,8 +245,9 @@ export type OfficeText = {
    * (`searchText: true`) : partie par partie, le corps, tous les en-têtes et pieds de page, les
    * commentaires et les notes, texte masqué compris, sans marque, en deux vues (modifications
    * suivies acceptées, ou refusées). `complete` est faux si une vue a dépassé la limite de
-   * caractères, ou si une partie manque ou ne se lit pas. Il ne sert qu'à chercher une mention
-   * (`inventaire-lot.ts`) : il ne va jamais au modèle.
+   * caractères, ou si une partie manque ou ne se lit pas. `images` dit, partie par partie, si elle
+   * porte une image ou un objet dont le texte ne se lit pas (#1444). Il ne sert qu'à chercher une
+   * mention (`inventaire-lot.ts`) : il ne va jamais au modèle.
    */
   searchText?: OfficeSearchText;
 };
@@ -265,6 +266,8 @@ export type OfficeSearchPart = (typeof OFFICE_SEARCH_PARTS)[number];
 export type OfficeSearchText = {
   complete: boolean;
   parts: Record<OfficeSearchPart, { accepted: string; original: string }>;
+  /** Escouade (#1444) : les parties qui portent une image ou un objet dont le texte ne se lit pas. */
+  images: Record<OfficeSearchPart, boolean>;
 };
 
 export type OfficeRefusal =
@@ -308,17 +311,20 @@ function outputCeiling(limits: OfficeReaderLimits, search: boolean): number {
 
 /**
  * Escouade (#1434) : le texte de recherche revérifié, ou `null` s'il ne tient pas : chaque partie
- * attendue, deux chaînes, et chaque vue, toutes parties confondues, sous la limite de caractères.
+ * attendue, deux chaînes, et chaque vue, toutes parties confondues, sous la limite de caractères ;
+ * pour chaque partie aussi, un booléen qui dit si elle porte une image (#1444).
  */
 function searchTextOf(
   value: unknown,
   limits: OfficeReaderLimits,
 ): OfficeSearchText | null {
   if (typeof value !== "object" || value === null) return null;
-  const { complete, parts } = value as Record<string, unknown>;
+  const { complete, parts, images } = value as Record<string, unknown>;
   if (typeof complete !== "boolean") return null;
   if (typeof parts !== "object" || parts === null) return null;
+  if (typeof images !== "object" || images === null) return null;
   const checked = {} as OfficeSearchText["parts"];
+  const withImages = {} as OfficeSearchText["images"];
   let accepted = 0;
   let original = 0;
   for (const part of OFFICE_SEARCH_PARTS) {
@@ -332,10 +338,13 @@ function searchTextOf(
     accepted += kept.length;
     original += before.length;
     checked[part] = { accepted: kept, original: before };
+    const image = (images as Record<string, unknown>)[part];
+    if (typeof image !== "boolean") return null;
+    withImages[part] = image;
   }
   if (accepted > limits.maxCharacters || original > limits.maxCharacters)
     return null;
-  return { complete, parts: checked };
+  return { complete, parts: checked, images: withImages };
 }
 
 const MEMORY_POLL_MS = 50;

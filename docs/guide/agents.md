@@ -779,11 +779,23 @@ un document cumule plusieurs raisons, la première de cette liste est celle qui 
    différents portent le même nom. Aucune référence n'est inventée. Le même document reçu deux fois
    n'est traité qu'une fois.
 
-Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre, puis le nombre de
-documents à traiter et écartés. Un essai reproductible, sur vingt fiches fictives et leurs cinq
-pièges (mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en
-charge), se lance par `cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, 5
-écartés, aucun original modifié.
+**Une image en en-tête ou en pied de page** (#1444). Le texte d'une image ou d'un objet n'est jamais
+lu : il n'y a pas de reconnaissance de caractères. Cela vaut pour un logo, un emblème collé avec sa
+mention, un filigrane, une forme, un objet incorporé ou un contenu importé d'un autre fichier. Si un
+en-tête ou un pied de page en porte un et que la mention n'est pas trouvée en texte, le document
+reste **à traiter**. Le récapitulatif le signale alors à part, sous « À vérifier avant de valider » :
+regardez cet en-tête ou ce pied de page avant de valider. Beaucoup de documents ont un logo en
+en-tête : les écarter tous pourrait vider le lot. Une image dans le texte, un commentaire ou une
+note ne donne pas d'avertissement. Une zone de texte compte comme une image, même si son texte, lui,
+est lu : l'avertissement vient alors en trop, du côté sûr.
+
+Le récapitulatif compte autant de lignes que de documents reçus, dans leur ordre. Viennent ensuite
+les documents à vérifier avant de valider, s'il y en a, puis le nombre de documents à traiter (dont
+à vérifier) et écartés. Un essai reproductible porte sur vingt fiches fictives et leurs cinq pièges :
+mention déjà présente, numéro manquant, doublon, fichier protégé, format non pris en charge. Une
+fiche a aussi un emblème en image dans son en-tête. L'essai se lance par
+`cd server && bun scripts/inventaire-lot-fictif.ts` : 15 à traiter, dont 1 à vérifier, 5 écartés,
+aucun original modifié.
 
 Une mention qui n'est que dans un commentaire, ou qu'une modification suivie retire, compte comme
 présente : le document est écarté. Ce que lit cette recherche ne s'ajoute jamais à ce que le collègue

@@ -2076,8 +2076,13 @@ PDF, point par point. Ce qui est propre aux classeurs et aux présentations est 
   en-têtes et pieds de page, les commentaires et les notes, texte masqué compris, sans marque, en
   deux vues (modifications suivies acceptées, ou refusées), chacune bornée par la limite de
   caractères, toutes parties confondues ; le contenu de repli d'une zone de texte (`mc:Fallback`)
-  n'y est pas lu deux fois. Le serveur ne le reprend que demandé, d'un document Word, et revérifié
-  (chaque partie attendue, des chaînes, un booléen, les totaux bornés) : demandé et absent ou mal
+  n'y est pas lu deux fois. Il dit aussi, partie par partie, si elle porte une image ou un objet dont
+  le texte ne se lit pas (`w:drawing`, `w:pict`, `w:object`, `w:altChunk`, #1444). Seule leur
+  présence est notée : rien de plus n'est décompressé ni lu, ni l'image, ni son texte de
+  remplacement, ni celui d'un filigrane. L'inventaire en tire un avertissement pour un en-tête ou un
+  pied de page, et le document reste à traiter : la personne vérifie avant de valider. Le serveur ne
+  le reprend que demandé, d'un document Word, et revérifié (chaque partie attendue, des chaînes, un
+  booléen d'images par partie, un booléen d'ensemble, les totaux bornés) : demandé et absent ou mal
   formé, la lecture échoue. Une vue coupée à la limite, une partie annoncée par une relation qui
   manque, ou une partie qui ne se lit pas (la borne de décompression atteinte en la relisant) le
   rendent incomplet, sans faire échouer la lecture du document : l'absence de la mention n'est
@@ -2252,11 +2257,12 @@ restriction de modification d'un document Word et la décision avant une copie m
 Drive simulé, #1381), `inventaire-lot.test.ts` (l'inventaire avant un traitement par lot, sur vingt
 fiches fictives rangées dans le faux Fichiers, #1401), `texte-de-recherche.test.ts` (le texte où
 l'inventaire cherche la mention : en-têtes et pieds de page, texte masqué, modifications suivies,
-#1434), et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
-`server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
-par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
-temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur, restriction de
-modification, droits sur la source, inventaire d'un lot, texte de recherche) :
+#1434 ; une image en en-tête ou en pied de page, #1444), et les suites de Fichiers et de Google
+Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`, selon
+les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits par `textutil` de macOS, sont dans
+`server/tests/fixtures/office/`. Les mutants des gardes (taille, temps, mémoire, sortie, réseau,
+macro, enveloppe, voie, texte masqué, tableur, restriction de modification, droits sur la source,
+inventaire d'un lot, texte de recherche, image en en-tête) :
 `server/scripts/mutants-lecture-bureautique.ts`.
 
 ### Les présentations
