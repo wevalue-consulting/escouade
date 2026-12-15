@@ -11,6 +11,7 @@ import {
 } from "../db/schema";
 import { declaredMembership } from "../identity/service-declaration";
 import type { ServiceDirectory } from "../identity/services";
+import type { Inscription } from "../trace-obligatoire";
 
 /**
  * Everybody who has signed in, and what an administrator may do about them.
@@ -75,7 +76,15 @@ export type PeopleStore = {
    * joined to their roles, accounts and sessions, on every render of the admin screen.
    */
   list: (query?: PeopleQuery) => Promise<PeoplePage>;
-  setRole: (userId: string, role: OpenBotRole) => Promise<void>;
+  /**
+   * Escouade (#909) : `inscrire`, la ligne du registre d'un changement de rôle, écrite dans la
+   * transaction qui pose le rôle (`trace-obligatoire.ts`).
+   */
+  setRole: (
+    userId: string,
+    role: OpenBotRole,
+    inscrire?: Inscription,
+  ) => Promise<void>;
   /**
    * Escouade (#645) : `routinesPaused`, les tâches programmées que ce retrait a mises en pause, pour
    * la ligne du registre.
@@ -92,7 +101,11 @@ export type PeopleStore = {
     userId: string,
     revokedBy: string,
   ) => Promise<{ notRecorded?: number }>;
-  restore: (userId: string) => Promise<void>;
+  /**
+   * Escouade (#909) : rendre l'accès est un changement ; `inscrire`, sa ligne du registre, s'écrit
+   * dans la transaction qui lève le retrait, et un refus du registre le laisse retiré.
+   */
+  restore: (userId: string, inscrire?: Inscription) => Promise<void>;
   find: (
     userId: string,
     connection?: Pick<Database, "select">,
@@ -328,8 +341,8 @@ export function createPeopleStore(
     list,
     find,
 
-    async setRole(userId, role) {
-      await setRole(database, userId, role);
+    async setRole(userId, role, inscrire) {
+      await setRole(database, userId, role, inscrire);
     },
 
     /**
@@ -394,7 +407,7 @@ export function createPeopleStore(
         : {};
     },
 
-    async restore(userId) {
+    async restore(userId, inscrire) {
       const [user] = await database
         .select({ email: users.email })
         .from(users)
@@ -402,9 +415,12 @@ export function createPeopleStore(
         .limit(1);
       if (!user) return;
 
-      await database
-        .delete(revokedAccess)
-        .where(eq(revokedAccess.email, normalize(user.email)));
+      await database.transaction(async (tx) => {
+        await tx
+          .delete(revokedAccess)
+          .where(eq(revokedAccess.email, normalize(user.email)));
+        await inscrire?.(tx, undefined);
+      });
     },
 
     isRevoked: (email) => isAccessRevoked(database, email),

@@ -2853,24 +2853,36 @@ l'application, par les scripts de `server/sql/registre/` : voir
 trace : créer ou modifier un collègue IA, le reprendre, le réinitialiser, supprimer une
 conversation, créer ou réactiver une routine, relier un compte ou une messagerie, et, sur
 **Administration → Contrôles**, ouvrir une permission, changer un réglage, poser ou retirer une
-politique réseau (#909). La personne lit « Ce changement n'a pas été fait : le registre d'audit n'a
-pas pu l'inscrire. Réessayez dans un instant, ou prévenez un administrateur si cela se reproduit. »,
-et le journal du serveur porte `changement-refuse-sans-trace`. Un collègue IA qui passe du travail à
-un autre ne le passe pas : il lit que rien n'est parti, et dans un groupe une ligne de la
-conversation le dit. Les gestes d'arrêt se font quand même : mettre en pause ou supprimer un
-collègue IA, le rendre privé, désactiver ou supprimer une routine (aussi quand un collègue IA la
-désactive en la modifiant), retirer un lien de messagerie, révoquer un accès, fermer une permission
-(« non », ou retirer l'accord d'un groupe), rendre l'authentification unique obligatoire. Une limite
-pour ce dernier : dès qu'une personne qui n'a pas l'authentification unique tient un Recorder, la
-route répond une erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré,
-et l'enregistrer de nouveau à « oui », une fois le registre revenu, finit le geste (le guide du RSSI
-le détaille). La ligne manquée d'un geste d'arrêt part au journal du serveur, sans la requête ni ses
-valeurs. Quand un tel geste arrive avec d'autres changements, il est fait, et seul le reste est
-refusé : la personne lit « Le collègue IA est maintenant privé. Le reste du changement n'a pas été
-fait », et l'écran le montre privé. Un lot de permissions décrit en une phrase fait exception : s'il
-ferme et ouvre à la fois, il est enregistré entier ou pas du tout, fermetures comprises, car à
-moitié enregistré il retirerait la permission à tout le monde. La connexion se fait aussi, accès de
-secours compris : un registre en panne n'enferme personne dehors. La liste complète est dans le
+politique réseau (#909), et, sur **Administration → Personnes**, nommer une personne administratrice
+ou lui retirer ce rôle (les permissions se règlent par rôle : redevenue membre, elle peut avoir ce
+qui était fermé aux seuls administrateurs), ou lui rendre l'accès (#909). La personne lit « Ce
+changement n'a pas été fait : le registre d'audit n'a pas pu l'inscrire. Réessayez dans un instant,
+ou prévenez un administrateur si cela se reproduit. », et le journal du serveur porte
+`changement-refuse-sans-trace`. Un collègue IA qui passe du travail à un autre ne le passe pas : il
+lit que rien n'est parti, et dans un groupe une ligne de la conversation le dit. Les gestes d'arrêt
+se font quand même : mettre en pause ou supprimer un collègue IA, le rendre privé, désactiver ou
+supprimer une routine (aussi quand un collègue IA la désactive en la modifiant), retirer un lien de
+messagerie, révoquer un accès, fermer une permission (« non », ou retirer l'accord d'un groupe),
+rendre l'authentification unique obligatoire, retirer une personne avec ses comptes reliés (les
+lignes que le registre n'a pas pu inscrire sont comptées dans l'alerte de la page, comme pour ses
+connecteurs), retirer un fournisseur d'identité, délier son propre compte relié (#909). Une limite,
+les Recorders : registre en panne, ils ne finissent pas encore. Dès qu'une personne qui n'a pas
+l'authentification unique tient un Recorder, rendre l'authentification unique obligatoire répond une
+erreur et aucune session ne finit, pour personne ; le réglage, lui, est enregistré, et l'enregistrer
+de nouveau à « oui », une fois le registre revenu, finit le geste. Retirer une personne qui tient un
+Recorder répond l'alerte d'un retrait qui échoue en partie : son accès, ses sessions, ses
+connecteurs et ses comptes reliés sont retirés, pas ses Recorders. Quand l'instance connecte
+elle-même ses personnes, le serveur refuse déjà chacune de leurs requêtes, puisqu'elle est retirée.
+**Retirer**, que sa ligne propose encore jusqu'au rechargement de la page, finit le geste une fois
+le registre revenu ; après un rechargement, la ligne propose **Rétablir**, et rétablir puis retirer
+la personne refait tout le retrait (le guide du RSSI le détaille). La ligne manquée d'un geste
+d'arrêt part au journal du serveur, sans la requête ni ses valeurs. Quand un tel geste arrive avec
+d'autres changements, il est fait, et seul le reste est refusé : la personne lit « Le collègue IA
+est maintenant privé. Le reste du changement n'a pas été fait », et l'écran le montre privé. Un lot
+de permissions décrit en une phrase fait exception : s'il ferme et ouvre à la fois, il est
+enregistré entier ou pas du tout, fermetures comprises, car à moitié enregistré il retirerait la
+permission à tout le monde. La connexion se fait aussi, accès de secours compris : un registre en
+panne n'enferme personne dehors. La liste complète est dans le
 [guide du RSSI](rssi.md#le-registre-daudit).
 
 **Disponible.** Sur une instance à services (#631), le registre ne rend le texte d'aucun relais,
@@ -4363,25 +4375,28 @@ va au bout : chaque accès est révoqué, même quand le registre ne peut pas in
 page **Personnes**, ou celle du connecteur, le dit alors à part, en alerte : « Le registre n'a pas
 pu inscrire N étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
 registre n'a pas pu écrire. » Le journal du serveur porte une ligne par étape manquée
-(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse.
-Recommencer le retrait n'est pas nécessaire : rien n'est resté en place. Avant #522, le retrait
-s'arrêtait au premier échec du registre, et les accès suivants restaient valables. Une réserve,
-pour le retrait d'un connecteur seulement : les applications sœurs qu'un courtier ferme avec lui,
-quand elles partagent une connexion chez lui (Arcade), sont inscrites par un autre chemin ; un
-registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
-en a pas.
+(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse. Depuis
+#909, le nombre d'un retrait de personne compte aussi la ligne du retrait lui-même et celles de ses
+comptes reliés, écrites après eux au mieux (`admin-audit-write-failed`,
+`identity-audit-write-failed` au journal du serveur). Recommencer le retrait n'est pas nécessaire :
+rien n'est resté en place. Avant #522, le retrait s'arrêtait au premier échec du registre, et les
+accès suivants restaient valables. Une réserve, pour le retrait d'un connecteur seulement : les
+applications sœurs qu'un courtier ferme avec lui, quand elles partagent une connexion chez lui
+(Arcade), sont inscrites par un autre chemin ; un registre qui y échoue arrête encore le retrait,
+qu'un second retrait finit. Chez Composio, il n'y en a pas.
 
 **Un retrait de personne qui échoue en partie (#559).** **Retirer**, dans **Personnes**, retire
 d'abord l'accès de la personne, puis ses connecteurs, ses comptes reliés et ses Recorders. Chaque
-partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : « L'accès
-de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être retirée.
-Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore **Retirer**
-jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le retrait de
-ses connecteurs a manqué des étapes au registre, la page le dit aussi, à part, avec leur nombre,
-comme pour un retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec
-l'échec, et la page ne montrait que « Impossible de modifier cette personne ». Le journal du serveur
-porte une ligne `person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans
-requête ni valeurs, et `notRecorded` quand le registre a manqué des étapes.
+partie va au bout, même quand une autre échoue. Si l'une échoue, la page le dit en alerte : «
+L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté n'a pas pu être
+retirée. Réessayez dans un instant, ou consultez le journal du serveur. » Sa ligne propose encore
+**Retirer** jusqu'au rechargement de la page : choisissez-le de nouveau pour finir le retrait. Si le
+registre a manqué des étapes du retrait (ses connecteurs, et depuis #909 la ligne du retrait
+lui-même et ses comptes reliés), la page le dit aussi, à part, avec leur nombre, comme pour un
+retrait réussi : ces étapes ont eu lieu. Avant #559, ce nombre se perdait avec l'échec, et la page
+ne montrait que « Impossible de modifier cette personne ». Le journal du serveur porte une ligne
+`person-retire-failed` : l'identifiant de la personne, la raison de l'échec sans requête ni valeurs,
+et `notRecorded` quand le registre a manqué des étapes.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi

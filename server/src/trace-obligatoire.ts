@@ -18,7 +18,10 @@
  * `docs/guide/rssi.md` (« Le registre d'audit »). Depuis #909, les réglages d'administration
  * (permissions, réglages, politique réseau) suivent la même règle : fermer une permission (« non »,
  * ou retirer l'accord d'un groupe) et rendre l'authentification unique obligatoire sont des gestes
- * d'arrêt, tout le reste des changements.
+ * d'arrêt, tout le reste des changements. Les personnes et l'identité aussi (deuxième lot) : nommer
+ * administrateur, retirer ce rôle et rendre l'accès sont des changements ; retirer une personne,
+ * avec ses comptes reliés, retirer un fournisseur d'identité et délier un compte relié sont des
+ * gestes d'arrêt.
  *
  * POURQUOI LA MÊME TRANSACTION, ET PAS « LA TRACE D'ABORD ». Une trace écrite avant le changement
  * dirait un changement qui peut encore échouer ; écrite après, elle peut manquer. Dans la même
@@ -125,13 +128,16 @@ export function inscriptions<T = void>(
  * Escouade (#909) : la ligne d'un geste d'arrêt, écrite après lui, au mieux. Le geste est déjà fait :
  * un refus du registre ne le défait pas et ne fait pas échouer la réponse. La ligne manquée part au
  * journal du serveur sous `type`, avec la raison de la base, sans la requête ni ses valeurs.
+ *
+ * Rend `false` quand la ligne a manqué, pour l'appelant qui doit le dire à part : le retrait d'une
+ * personne compte ses lignes manquées dans `notRecorded` (#522, « jamais en silence »).
  */
 export async function auMieux(
   auditStore: AuditStore | undefined,
   type: string,
   event: AuditEventInput,
-): Promise<void> {
-  if (!auditStore) return;
+): Promise<boolean> {
+  if (!auditStore) return true;
   try {
     await recordAuditEvent(auditStore, event);
   } catch (error) {
@@ -143,7 +149,9 @@ export async function auMieux(
         error: reasonWithoutStatement(error),
       }),
     );
+    return false;
   }
+  return true;
 }
 
 /** Si `error` est un refus du registre : la raison au journal, sans la requête. */

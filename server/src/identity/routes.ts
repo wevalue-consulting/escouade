@@ -1,8 +1,9 @@
 import { personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { auMieux } from "../trace-obligatoire";
 import {
   githubAuthorizationUrl,
   githubRedirectUri,
@@ -116,23 +117,21 @@ export function identityRoutes(
     if (!removed)
       return context.json(personError("identity_link_not_found"), 404);
     /*
-     * After the removal, and not caught: the same order and the same failure as the connected-account
-     * disconnect (`mcp.account_disconnected`), where an audit write that throws fails the request.
-     * The audit is written after the unlink commits, so such a failure leaves the link already gone
-     * and the request failed; a retry answers 404 and writes no audit row.
+     * Escouade (#909) : délier un compte est un geste d'arrêt (#549, « déconnecter un accès ») : le
+     * lien est retiré, et son jeton révoqué, même registre en panne. Sa ligne s'écrit après lui, au
+     * mieux ; une ligne manquée part au journal du serveur (`identity-audit-write-failed`), sans la
+     * requête. Avant, un registre en panne faisait échouer la requête, le lien déjà retiré.
      *
      * Names the link and its provider only. The subject, realm and credential id stay out of the
      * trail, as they stay out of every response here.
      */
-    if (auditStore) {
-      await recordAuditEvent(auditStore, {
-        eventType: "identity.unlinked",
-        targetType: "identity_link",
-        targetId: id,
-        actorUserId: actorId,
-        payload: { actor: actorId, provider: removed.provider },
-      });
-    }
+    await auMieux(auditStore, "identity-audit-write-failed", {
+      eventType: "identity.unlinked",
+      targetType: "identity_link",
+      targetId: id,
+      actorUserId: actorId,
+      payload: { actor: actorId, provider: removed.provider },
+    });
     return context.body(null, 204);
   });
 

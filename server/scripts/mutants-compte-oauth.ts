@@ -1254,8 +1254,8 @@ const MUTANTS: Mutant[] = [
     name: "#559 : la route des personnes laisse l'échec du retrait sans code ni nombre",
     group: "#559",
     file: APP,
-    from: "        const missed =\n          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;\n",
-    to: "        if (error) throw error;\n        const missed =\n          error instanceof RetirementNotRecordedError ? error.notRecorded : 0;\n",
+    from: "        const missed =\n          (error instanceof RetirementNotRecordedError\n            ? error.notRecorded\n            : 0) + ligneManquee;\n",
+    to: "        if (error) throw error;\n        const missed =\n          (error instanceof RetirementNotRecordedError\n            ? error.notRecorded\n            : 0) + ligneManquee;\n",
     suites: [PEOPLE_ROUTES_SUITE, OFFBOARDING_SUITE],
   },
   {

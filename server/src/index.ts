@@ -652,7 +652,8 @@ const peopleStore = createPeopleStore(
    * and that one needs the vault and the policy. `pluginStore` is read only when the closure runs —
    * an administrator or the directory removing somebody, never during module initialisation — so by
    * then the binding is there. The linked-account half writes its audit rows through a store made
-   * on its own transaction, so it reads no later binding (`bootAuditStore` included).
+   * when it runs, after its transaction (#909 : au mieux), so it reads no later binding
+   * (`bootAuditStore` included).
    */
   (userId, by) =>
     retireOwnedAccounts({

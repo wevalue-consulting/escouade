@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditEventInput, AuditStore } from "../audit";
 import {
   type CredentialExecutor,
   CredentialRefusedError,
@@ -8,6 +8,7 @@ import {
 import type { Database } from "../db/client";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { identityLinkChallenges, identityLinks } from "../db/schema";
+import { auMieux } from "../trace-obligatoire";
 import { identityRealmLock, identityUserLock } from "./store";
 
 /** Revokes a live credential; false when there is none or it was already revoked. */
@@ -37,12 +38,14 @@ async function revokeIfLive(
  * into an unlinked guest. The person's pending link challenges are deleted, so a code issued before
  * the removal cannot be redeemed into a fresh active link afterwards.
  *
- * One transaction, the audit rows included: `auditFor` is handed the transaction and returns the
- * store that writes into it (`createAuditStore(transaction)`, as approvals do), so a link is retired
- * exactly when its `identity.link_retired` row is written. A failure anywhere, an audit row
- * included, rolls the whole retirement back and a retry starts over and audits every link; writing
- * the rows after the commit instead lost the rest for good when one failed, because the retry found
- * every link already retired.
+ * One transaction for the retirement; a failure anywhere in it rolls it back, and a retry starts over.
+ *
+ * Escouade (#909) : retirer les comptes reliés d'une personne retirée est un geste d'arrêt (#549) :
+ * il se fait même registre en panne. Ses lignes `identity.link_retired` s'écrivent après la
+ * validation, au mieux (`trace-obligatoire.ts`), sur le registre que rend `auditFor(database)` : une
+ * ligne refusée part au journal du serveur (`identity-audit-write-failed`, sans la requête), et les
+ * suivantes s'écrivent quand même. Avant, elles s'écrivaient dans la transaction : un registre en
+ * panne défaisait le retrait, et les jetons de la personne retirée restaient vivants.
  *
  * One row per link that changed, shaped like `retireConnectionsFor`'s `mcp.account_disconnected`
  * rows: target the link id; payload `actor` (the remover, `by`), `owner` (the removed person),
@@ -63,7 +66,9 @@ async function revokeIfLive(
  * writeLink (an OAuth link) into a realm the person had no link in when the realms were read. Both
  * need a callback already past its session check, since the person's sessions are gone by then.
  *
- * Returns how many links changed; a second call returns 0 and writes no audit rows.
+ * Returns how many links changed (`retired`); a second call returns 0 and writes no audit rows.
+ * Escouade (#909) : `notRecorded`, les lignes que le registre a refusées, quand il y en a, pour que
+ * le retrait d'une personne le dise à l'administrateur (#522).
  */
 export async function retireIdentityLinks(
   database: Database,
@@ -71,9 +76,9 @@ export async function retireIdentityLinks(
   auditFor: (executor: Database) => AuditStore,
   userId: string,
   by: string,
-): Promise<number> {
-  return database.transaction(async (transaction) => {
-    const auditStore = auditFor(transaction as unknown as Database);
+): Promise<{ retired: number; notRecorded?: number }> {
+  const rows: AuditEventInput[] = [];
+  await database.transaction(async (transaction) => {
     await identityUserLock(transaction, userId);
     await transaction
       .delete(identityLinkChallenges)
@@ -102,7 +107,6 @@ export async function retireIdentityLinks(
       .orderBy(asc(identityLinks.id))
       .for("update");
 
-    let changed = 0;
     for (const link of links) {
       if (!link.credentialId && link.status === "needs_reconnect") continue;
       const credentialRevoked = await revokeIfLive(
@@ -118,7 +122,7 @@ export async function retireIdentityLinks(
           updatedAt: new Date(),
         })
         .where(eq(identityLinks.id, link.id));
-      await recordAuditEvent(auditStore, {
+      rows.push({
         eventType: "identity.link_retired",
         targetType: "identity_link",
         targetId: link.id,
@@ -130,10 +134,15 @@ export async function retireIdentityLinks(
           credentialRevoked,
         },
       });
-      changed += 1;
     }
-    return changed;
   });
+  // Escouade (#909) : après la validation, au mieux, chacune la sienne.
+  const auditStore = auditFor(database);
+  let notRecorded = 0;
+  for (const row of rows)
+    if (!(await auMieux(auditStore, "identity-audit-write-failed", row)))
+      notRecorded += 1;
+  return { retired: rows.length, ...(notRecorded > 0 ? { notRecorded } : {}) };
 }
 
 /**
@@ -154,15 +163,17 @@ export async function retireIdentityLinks(
  */
 export async function retireOwnedAccounts(retirers: {
   plugins: () => Promise<{ retired: number; notRecorded?: number }>;
-  identities: () => Promise<number>;
+  /** Escouade (#909) : `notRecorded`, les lignes `identity.link_retired` que le registre a refusées. */
+  identities: () => Promise<{ retired: number; notRecorded?: number }>;
   /** The person's browsers' Recorders, signed out with them. Absent where there is no Recorder. */
   recorders?: () => Promise<void>;
 }): Promise<{ retired: number; notRecorded?: number }> {
   const failures: Array<{ part: string; error: unknown }> = [];
   let retired = 0;
   /*
-   * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, qui
-   * est allé au bout quand même. Rendu à l'administrateur avec le reste.
+   * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, et
+   * depuis #909 des comptes reliés, qui est allé au bout quand même. Rendu à l'administrateur avec
+   * le reste.
    */
   let notRecorded = 0;
   try {
@@ -173,7 +184,9 @@ export async function retireOwnedAccounts(retirers: {
     failures.push({ part: "plugins", error });
   }
   try {
-    retired += await retirers.identities();
+    const identities = await retirers.identities();
+    retired += identities.retired;
+    notRecorded += identities.notRecorded ?? 0;
   } catch (error) {
     failures.push({ part: "linked accounts", error });
   }
@@ -203,7 +216,8 @@ export async function retireOwnedAccounts(retirers: {
 
 /**
  * Escouade (#559) : le retrait des comptes d'une personne a échoué, et le registre n'a pas pu
- * inscrire `notRecorded` étapes du retrait de ses connecteurs, qui ont bien eu lieu.
+ * inscrire `notRecorded` étapes du retrait de ses connecteurs ou, depuis #909, de ses comptes
+ * reliés, qui ont bien eu lieu.
  *
  * L'échec reste un échec : la route des personnes le dit comme tel (500), avec le nombre à côté, et
  * rien n'est dit fait qui ne l'est pas. Le premier échec, ou l'AggregateError de tous, est en
@@ -215,7 +229,7 @@ export class RetirementNotRecordedError extends Error {
 
   constructor(failure: unknown, notRecorded: number) {
     super(
-      `${messageOf(failure)} (the audit trail also missed ${notRecorded} of the connector retirements, which did happen)`,
+      `${messageOf(failure)} (the audit trail also missed ${notRecorded} of the retirement steps, which did happen)`,
       { cause: failure },
     );
     this.name = "RetirementNotRecordedError";
