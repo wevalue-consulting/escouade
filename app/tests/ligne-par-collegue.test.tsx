@@ -52,6 +52,7 @@ import {
   colleaguesQueryOptions,
 } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { settleReactWork } from "./settle-react-work";
 
@@ -967,14 +968,43 @@ describe("la recherche, sur le serveur", () => {
       }),
       "zzz",
     );
-    expect(
-      await view.findByText("No conversations match your search"),
-    ).toBeTruthy();
+    expect(await view.findByText("No results for “zzz”")).toBeTruthy();
     expect(
       view.getByText(
-        "No Bot has “zzz” in its name or role, and no topic or group in its title or first words.",
+        "No Bot has this text in its name or role, and no topic or group in its title or first words.",
       ),
     ).toBeTruthy();
+    // #1557 : la recherche porte aussi sur les collègues IA, le titre ne parle pas que de conversations.
+    expect(view.queryByText(/conversation/i)).toBeNull();
+  });
+
+  test("rien ne correspond, en français : un titre qui couvre les collègues IA, les sujets et les groupes (#1557)", async () => {
+    setLocale("fr");
+    try {
+      answer = (call) =>
+        call.url.startsWith("/api/channels/search")
+          ? Response.json({ colleagues: [], channels: [], more: false })
+          : undefined;
+      const { view, user } = renderSidebar([colleague("courrier")]);
+      await user.type(
+        await view.findByRole("searchbox", {
+          name: "Rechercher un collègue IA, par son nom ou son rôle, un sujet ou un groupe",
+        }),
+        "juriste",
+      );
+      expect(
+        await view.findByText("Aucun résultat pour « juriste »"),
+      ).toBeTruthy();
+      expect(
+        view.getByText(
+          "Aucun collègue IA n'a ce texte dans son nom ou son rôle, ni aucun sujet ni aucun groupe dans son titre ou ses premiers mots.",
+        ),
+      ).toBeTruthy();
+      expect(view.getByText("Aucun résultat.")).toBeTruthy();
+      expect(view.queryByText(/Aucune conversation/)).toBeNull();
+    } finally {
+      setLocale("en");
+    }
   });
 
   test("l'état vide n'apparaît qu'avec la réponse, ni pendant la frappe ni pendant la recherche (#790)", async () => {
@@ -993,7 +1023,7 @@ describe("la recherche, sur le serveur", () => {
       "zzz",
     );
     // La frappe n'est pas encore arrêtée : rien n'est parti.
-    expect(view.queryByText("No conversations match your search")).toBeNull();
+    expect(view.queryByText("No results for “zzz”")).toBeNull();
     // La recherche est partie, sa réponse pas encore arrivée.
     await waitFor(() =>
       expect(
@@ -1001,13 +1031,11 @@ describe("la recherche, sur le serveur", () => {
       ).toBe(true),
     );
     await settleReactWork();
-    expect(view.queryByText("No conversations match your search")).toBeNull();
+    expect(view.queryByText("No results for “zzz”")).toBeNull();
     act(() =>
       respond(Response.json({ colleagues: [], channels: [], more: false })),
     );
-    expect(
-      await view.findByText("No conversations match your search"),
-    ).toBeTruthy();
+    expect(await view.findByText("No results for “zzz”")).toBeTruthy();
   });
 
   test("une recherche qui échoue le dit, et dit quoi faire", async () => {

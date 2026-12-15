@@ -3,13 +3,13 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../db/client";
 import { mcpTools, sourceServiceScopes } from "../../db/schema";
-import { collectionIdOf } from "../albert-collections";
+import { collectionIdOf, collectionNameOf } from "../albert-collections";
+import { sourceGroup, sourceMemberships } from "../group-source";
 import {
   decideSourceService,
   hiddenCollectionRefs,
   sourceServiceKey,
 } from "../source-service";
-import { sourceGroup, sourceMemberships } from "../group-source";
 import type { StoreContext } from "./context";
 import { CatalogueEntryUnknownError } from "./model";
 
@@ -141,21 +141,32 @@ export function sourceScopeMethods({
 }: StoreContext) {
   const services = options.declaredSourceServices ?? [];
 
-  async function sourcesOf(serverId: string) {
+  /** Une collection Albert porte son nom (#687) ; une application se nomme par sa page. */
+  async function sourcesOf(serverId: string): Promise<{
+    id: string;
+    sources: { toolName: string | null; title: string | null }[];
+  }> {
     const { row, access, app } = await requireServer(serverId);
     const id = app?.id ?? row.id;
     const accountMode = app?.accountMode ?? row.accountMode;
     if (access.transport === "albert-collections") {
       const tools = await database
-        .select({ name: mcpTools.name })
+        .select({ name: mcpTools.name, description: mcpTools.description })
         .from(mcpTools)
         .where(eq(mcpTools.serverId, serverId))
         .orderBy(mcpTools.name);
       return {
         id,
-        names: tools
-          .map((tool) => tool.name)
-          .filter((name) => collectionIdOf(name) !== null),
+        sources: tools.flatMap((tool) =>
+          collectionIdOf(tool.name) === null
+            ? []
+            : [
+                {
+                  toolName: tool.name,
+                  title: collectionNameOf(tool.name, tool.description),
+                },
+              ],
+        ),
       };
     }
     const key = sourceServiceKey(
@@ -164,14 +175,22 @@ export function sourceScopeMethods({
       "",
       app?.authScheme ?? row.authScheme,
     );
-    return { id, names: key ? [key.toolName] : [] };
+    return {
+      id,
+      sources: key ? [{ toolName: key.toolName, title: null }] : [],
+    };
   }
 
   return {
     getSourceServiceScope: (serverId: string, toolName: string | null) =>
       readSourceServiceScope(database, serverId, toolName),
+    /**
+     * Le classement tel qu'il est enregistré. Un service retiré de `OPENBOT_SERVICES` reste nommé
+     * (#687) : l'écran le distingue d'une source jamais classée, la lecture reste refusée
+     * (`decideSourceService`), et un nouvel enregistrement n'accepte qu'un service déclaré.
+     */
     async listSourceServiceScopes(serverId: string) {
-      const { id, names } = await sourcesOf(serverId);
+      const { id, sources } = await sourcesOf(serverId);
       const rows = await database
         .select()
         .from(sourceServiceScopes)
@@ -181,16 +200,11 @@ export function sourceScopeMethods({
       );
       return {
         services,
-        sources: names.map((toolName) => {
-          const scope = scopes.get(toolName ?? "") ?? null;
-          return {
-            toolName,
-            scope:
-              scope?.kind === "service" && !services.includes(scope.name)
-                ? null
-                : scope,
-          };
-        }),
+        sources: sources.map(({ toolName, title }) => ({
+          toolName,
+          title,
+          scope: scopes.get(toolName ?? "") ?? null,
+        })),
       };
     },
     async setSourceServiceScope(
@@ -198,8 +212,8 @@ export function sourceScopeMethods({
       toolName: string | null,
       scope: unknown,
     ) {
-      const { id, names } = await sourcesOf(serverId);
-      if (!names.some((name) => name === toolName))
+      const { id, sources } = await sourcesOf(serverId);
+      if (!sources.some((source) => source.toolName === toolName))
         throw new SourceServiceScopeError(
           "Cette source ne peut pas être classée.",
         );

@@ -321,16 +321,18 @@ function SearchResults({
         <div className="py-4">
           <Empty className="border border-dashed min-h-[40dvh]">
             <EmptyHeader>
-              <EmptyTitle>
+              {/* #1557 : la recherche porte aussi sur les collègues IA ; le titre ne parle donc pas que de
+                  conversations. Le texte cherché y est redit, coupé où il faut s'il est d'un seul tenant. */}
+              <EmptyTitle className="wrap-anywhere">
                 {t(
-                  "Aucune conversation ne correspond à votre recherche",
-                  "No conversations match your search",
+                  `Aucun résultat pour « ${typed} »`,
+                  `No results for “${typed}”`,
                 )}
               </EmptyTitle>
               <EmptyDescription className="text-pretty">
                 {t(
-                  `Aucun collègue IA ne contient « ${typed} » dans son nom ou son rôle, ni aucun sujet ni aucun groupe dans son titre ou ses premiers mots.`,
-                  `No Bot has “${typed}” in its name or role, and no topic or group in its title or first words.`,
+                  "Aucun collègue IA n'a ce texte dans son nom ou son rôle, ni aucun sujet ni aucun groupe dans son titre ou ses premiers mots.",
+                  "No Bot has this text in its name or role, and no topic or group in its title or first words.",
                 )}
               </EmptyDescription>
             </EmptyHeader>

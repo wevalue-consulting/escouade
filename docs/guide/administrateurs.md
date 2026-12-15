@@ -1072,7 +1072,8 @@ pas proposée.
    ses collègues IA.
 
    **Sur une instance à plusieurs services**, choisissez le service de la collection avant de
-   l'accorder. Choisissez **Commune à tous les services** si tous les services peuvent lire son contenu. Une collection
+   l'accorder. Chaque choix nomme la collection et son numéro, par exemple « Service de la
+   collection Albert « Notes de service » (n° 12) ». Choisissez **Commune à tous les services** si tous les services peuvent lire son contenu. Une collection
    sans classement reste fermée. Chaque recherche demande à la fois un droit du collègue IA sur la
    collection et le droit de la personne de lire cette source. La règle vaut aussi pour un
    administrateur. Elle s'applique dès la liste des outils. Dans une conversation, le collègue IA
@@ -2216,6 +2217,12 @@ utilisent ses nouveaux droits. Un refus est inscrit au registre sous `mcp.call_r
 le motif `other_service`. Les sources de mémoire ajoutées à la main avec un compte partagé suivent
 la même règle. Pour Grist, l'exploitant déclare les organisations et leurs comptes dans la
 configuration du serveur. Voir [Brancher Grist](#brancher-grist).
+
+Si vous retirez un service de `OPENBOT_SERVICES`, les sources qui lui appartenaient restent
+fermées. L'écran affiche encore leur ancien service, suivi de « (service retiré) », pour qu'elles
+ne se confondent pas avec une source jamais classée. Choisissez un service actuel ou **Commune à
+tous les services**, puis cliquez sur **Enregistrer le service**. L'ancien service ne peut plus
+être choisi.
 
 ## Autorisations
 

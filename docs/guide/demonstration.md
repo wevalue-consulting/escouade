@@ -140,6 +140,11 @@ sur la première instance (#874). Visez moins d'une minute de réponse.
 - **Aucun jeu trouvé, ou data.gouv.fr limite les appels** : il le dit, avec le délai à attendre.
   Envoyez à la place la demande essayée le 14 décembre : « Cherchez des jeux publics sur la qualité
   de l'air, puis montrez cinq lignes d'un tableau, en citant le jeu et sa source. »
+- **Il dit que la réponse de data.gouv.fr n'a pas la forme attendue** : data.gouv.fr a changé une
+  réponse, son API des tableaux est encore en bêta. L'application n'en tire rien, ni « aucun jeu »,
+  ni un chiffre, et la réponse ne cite aucune source : c'est voulu (#1560). Ce n'est pas une absence
+  de donnée. Passez au troisième temps et ouvrez une issue avec l'outil en cause, que la ligne
+  dépliée du fil nomme.
 - **Plus d'une minute trente** : laissez-le finir en commentant le fil de son travail, puis notez la
   durée dans le rejeu.
 
