@@ -814,11 +814,34 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         point ne passait ni pour un port ni pour un chemin, et le message entier arrivait au modèle
         et au registre. Le nom suivi de son point, seul ou avec son port, reste recopié comme le
         nom (`getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
-        `connect ECONNREFUSED minio.:9000`). Un point au début d'une ligne n'est lu qu'après un
-        nom à point ou une adresse IPv4 sans port, ou après un segment de chiffres, qu'il
-        continue (revue de la PR 1036) : après un port ou une adresse IPv6, il ne peut pas finir
-        un hôte (`URL` refuse `minio:9000./x` et `[fd00::1]./x`), et
-        `listening on minio:9000 ./src/x.ts#L12` reste recopié ;
+        `connect ECONNREFUSED minio.:9000`). Un point au début d'une ligne, suivi d'un chemin,
+        d'une requête ou d'une ancre, n'est lu qu'après un nom à point ou une adresse IPv4 sans
+        port, ou après un segment de chiffres, qu'il continue (revue de la PR 1036) : après un
+        port ou une adresse IPv6, il ne peut pas finir un hôte (`URL` refuse `minio:9000./x` et
+        `[fd00::1]./x`), et `listening on minio:9000 ./src/x.ts#L12` reste recopié. Suivi d'un
+        port, il se lit seul, avec ce port au début d'un mot, quel que soit le mot d'avant :
+        `listening on minio:9000 .:80/x#y` est tu (#1037) ;
+      - depuis #1037, chacune de ces formes quand un point du nom ou de l'adresse IPv4, ou le
+        point final, est l'un des trois sosies du point que `URL` ramène à `.` (U+3002 `。`,
+        U+FF0E `．`, U+FF61 `｡`), ou un point encodé en pourcentages, une fois ou plus (`%2E`, ou
+        les octets d'un sosie : `%E3%80%82`, `%EF%BC%8E`, `%EF%BD%A1`) : `fetch` lit
+        `stockage。ministere。test` et `stockage%2Eministere%2Etest` comme
+        `stockage.ministere.test`. Avec ou sans fin de ligne :
+        `fetch failed: stockage。ministere。test/x?X-Amz-Signature=…`,
+        `stockage%E3%80%82ministere%E3%80%82test/x?sig=…`, `10．0．0．5/x#…`, `minio｡:9000/x#…`,
+        `stockage.ministere.test%2E/x?sig=…` ; `stockage`, une fin de ligne, puis
+        `。ministere。test/x?sig=…`. Avant, le message entier arrivait au modèle et au registre. Le
+        nom seul, ou avec son port, reste recopié (`getaddrinfo ENOTFOUND docs。exemple。fr`). Une
+        suite de sosies, de points encodés et de blancs se lit en temps linéaire : 0,4 Mo en
+        moins de 50 ms, au modèle comme au registre. Pour cela, un nom à sosies ou à points
+        encodés ne commence pas derrière le `%` du dernier octet d'un point encodé ; derrière
+        celui de tout autre caractère encodé, il commence (revue de la PR 1042). Une adresse à
+        sosies que `encodeURIComponent` a écrite dans une requête imbriquée
+        (`next%3Dstockage%E3%80%82ministere%E3%80%82test%2Fx%3Fsig%3D…`), ou qui suit `%22`,
+        `%40`, `%20`, un caractère encodé (`%E3%81%82stockage%2Eministere%2Etest/x?sig=…`) ou un
+        `%` seul, est tue. Une coupure dans les octets encodés d'un point aussi : `stockage%E3%80`,
+        une fin de ligne, puis `%82ministere%E3%80%82test/x?sig=…`, comme `stockage%2`, une fin de
+        ligne, puis `Eministere%2Etest/x?sig=…` ; le registre garde `stockage%E3%80` ;
       - depuis #1040, les lettres et chiffres pleine chasse se lisent aussi comme leurs
         équivalents ASCII, par exemple dans `ｓｔｏｃｋａｇｅ.ministere.ｔｅｓｔ/x?sig=…`, `sto１.test#jeton`
         ou `１０.0.0.５/x`. Escouade vérifie d'abord le texte d'origine pour détecter les adresses
@@ -826,7 +849,11 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
         d'origine de la cause. Un point peut aussi précéder un nom à plusieurs étiquettes
         devant une requête ou une ancre (`.stockage.ministere.test/x?sig=…`, `.stockage.test#jeton`)
         ou dans l'adresse d'un mandataire avec son compte, son secret et son port
-        (`nom:secret@.proxy.test:3128`) ;
+        (`nom:secret@.proxy.test:3128`). Ce point initial se lit aussi en sosie ou encodé
+        (#1037), que `URL` ramène de même à `.` : `%2Estockage%2Eministere%2Etest/x?sig=…`,
+        `%E3%80%82stockage%E3%80%82test#jeton`, `nom:secret@。proxy。test:3128`,
+        `nom:secret@%2Eproxy%2Etest:3128`. Avant, ces messages arrivaient entiers au modèle et
+        au registre ;
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -972,6 +999,20 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       Après un port ou une adresse IPv6, ce chemin reste recopié
       (`listening on minio:9000 ./src/x.ts#L12`, `listening on [::1]:5432 ./src/x.ts#L12`).
 
+    Depuis #1037, un sosie du point ou un point encodé tait comme le point :
+    - chaque famille d'avant quand l'un d'eux tient la place d'un point
+      (`設定ファイル app.ts。#L12`, `ファイル report.pdf。 #2`, `バージョン 4．2．1．0/x64`,
+      `Error。Retry/x`, `this.state。#count`, `invalid name report%2Epdf/x`) ;
+    - plus de quatre nombres séparés par des sosies, puis une barre
+      (`バージョン 1。2。3。4。5/x64`) : un sosie après un chiffre n'empêche pas une adresse IPv4 de
+      commencer, comme un sosie qui finit une phrase japonaise ou chinoise
+      (`接続できません。10.0.0.5/x?…`, que `main` taisait déjà), et `1。2.3.4.5/x64` était déjà
+      tu ;
+    - le point initial d'un nom (#1040) écrit en sosie, puis un chemin seul
+      (`file missing 。config。local/build`) : le sosie peut finir une phrase, et le nom qui suit
+      se lit comme `config.local/build`, déjà tu ; écrit encodé, puis une ancre
+      (`%2Econfig%2Elocal/build#L12`), comme `.config.local/build#L12`.
+
     Depuis #1038, la règle retire aussi les chemins introduits par une barre inverse après
     un hôte (`stockage.exemple.fr\x`, `stockage.exemple.fr%5Cx`), les ports vides devant
     un chemin, une requête ou une ancre (`stockage.exemple.fr:/x`) et les chemins relatifs
@@ -990,11 +1031,20 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     `main` recopie sont tus ; sur 54 messages réels d'une panne, 7. Le point final (#1031) n'en tait
     aucun de plus sur ces corpus ; sur 300 000 messages tirés au hasard où des noms finissent une
     phrase par un point et où des chemins relatifs suivent un nom, 3 148 de plus, tous dans les
-    familles plus haut. Restent recopiés : `retry:1/3 #2`, `attempt #2`, `retrying #2`,
-    `v1.2 issue#42`, `Did you mean rapport.pdf? Try again.`, `is it config.json? (y/n)`,
-    `SyntaxError: // TODO here`, `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`,
-    `upload failed for rapport.pdf. Retry #2`, `listening on minio:9000 ./src/x.ts#L12`.
-    La cause qui précède reste au registre.
+    familles plus haut. Les sosies et les points encodés (#1037) n'en taisent aucun de plus sur
+    ces corpus ; sur 300 000 messages tirés au hasard de mots ordinaires, japonais, chinois et
+    d'adresse, séparés par des blancs, des points, des sosies ou des points encodés, 29 814 de
+    plus, tous dans ces familles : chacun est tu par `main` quand une partie de ses sosies ou de
+    ses points encodés est écrite `.`. Le point initial en sosie ou encodé en tait de plus 1 665
+    et 1 572 sur deux tirages de 300 000 messages plus chargés en points encodés, et le nom qui
+    suit un caractère encodé (revue de la PR 1042), 5 152 et 5 148 sur deux tirages de 150 000
+    messages de noms, de sosies, de points encodés et de caractères encodés. Chacun est tu par
+    `main` quand ses sosies et ses points encodés sont écrits `.`. Restent recopiés :
+    `retry:1/3 #2`, `attempt #2`, `retrying #2`, `v1.2 issue#42`,
+    `Did you mean rapport.pdf? Try again.`,
+    `is it config.json? (y/n)`, `SyntaxError: // TODO here`,
+    `getaddrinfo ENOTFOUND docs.exemple.fr. Retrying`, `upload failed for rapport.pdf. Retry #2`,
+    `listening on minio:9000 ./src/x.ts#L12`. La cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
     - un hôte sans schéma séparé de son seul chemin, sans requête ni ancre, avec ou sans port, par
@@ -1007,7 +1057,8 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
       une ancre jusqu'à 2 048 caractères après la barre. Une suite encodée comme `%2F`
       suffit également. Elle exige au moins deux étiquettes après le point initial
       pour laisser lisibles les chemins comme `.github/workflows/ci.yml`. Ainsi,
-      `.stockage/x?sig=…` seul reste lisible ;
+      `.stockage/x?sig=…` seul reste lisible. De même avec un point initial encodé
+      (`%2Econfig%2Elocal/build`, #1037) ; en sosie, le nom est tu (plus haut) ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test`, ou séparés de leur hôte par une
       fin de ligne (`nom`, une fin de ligne, puis `:secret@proxy.exemple.fr:3128`, #1002) ;
@@ -1043,7 +1094,7 @@ serveur complet, `server/tests/lieu-des-modeles.integration.test.ts` ; banc de m
     règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
 
     Vérifié par `server/tests/porte-une-adresse.test.ts` et `server/tests/registre-echec-outil.test.ts` ;
-    banc de mutants des cas de #558, #1002, #1031, #1038 et #1040 :
+    banc de mutants des cas de #558, #1002, #1031, #1037, #1038 et #1040 :
     `server/scripts/mutants-regle-adresses.ts`.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
