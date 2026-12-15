@@ -15,6 +15,10 @@
  * groupe et non ses valeurs non vides, ne laisse pas rejouer un 429, et cherche chez les producteurs
  * « service public » par défaut.
  *
+ * Puis une réponse de data.gouv.fr d'une autre forme (#1560) : sans la liste, le total ou le champ
+ * calculé qu'un outil lit, elle est dite telle, jamais lue comme « aucun jeu », « aucune ligne » ou
+ * un chiffre « ? » cité avec sa source ; une liste vide ou un champ calculé nul restent un résultat.
+ *
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
  * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
  *
@@ -187,6 +191,127 @@ const MUTANTS: Mutant[] = [
     file: OUTILS,
     from: "    ...(lu.statut === 429 ? { definitive: true as const } : {}),\n",
     to: "",
+    suites: [APPLICATION],
+  },
+  // #1560 : une réponse d'une autre forme est dite telle, jamais lue comme une réponse vide.
+  {
+    name: "une recherche de jeux sans liste se lit « Aucun jeu trouvé »",
+    group: "forme",
+    file: OUTILS,
+    from: '  const trouves = listeAttendue(corps.data);\n  if (trouves === null)\n    return formeInattendue("pas de liste « data » des jeux");\n',
+    to: "  const trouves = liste(corps.data);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une recherche de jeux dont aucun ne se lit se dit « Aucun jeu trouvé »",
+    group: "forme",
+    file: OUTILS,
+    from: "  if (lignes.length === 0 && trouves.length > 0)\n    return formeInattendue(\"aucun jeu de la liste n'a d'identifiant lisible\");\n",
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une liste de jeux vide est dite d'une autre forme",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (lignes.length === 0 && trouves.length > 0)\n    return formeInattendue("aucun jeu',
+    to: '  if (lignes.length === 0 && trouves.length >= 0)\n    return formeInattendue("aucun jeu',
+    suites: [APPLICATION],
+  },
+  {
+    name: "une recherche de producteurs sans liste se lit « Aucun producteur trouvé »",
+    group: "forme",
+    file: OUTILS,
+    from: '  const trouves = listeAttendue(corps.data);\n  if (trouves === null)\n    return formeInattendue("pas de liste « data » des producteurs");\n',
+    to: "  const trouves = liste(corps.data);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une recherche d'API sans liste se lit « Aucune API trouvée »",
+    group: "forme",
+    file: OUTILS,
+    from: '  const trouves = listeAttendue(corps.data);\n  if (trouves === null) return formeInattendue("pas de liste « data » des API");\n',
+    to: "  const trouves = liste(corps.data);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une fiche de jeu sans liste de fichiers se lit « Aucun fichier »",
+    group: "forme",
+    file: OUTILS,
+    from: '  const fichiers = listeAttendue(ressources.data);\n  if (fichiers === null)\n    return formeInattendue("pas de liste « data » des fichiers du jeu", {\n      dataset: jeu.id,\n    });\n',
+    to: "  const fichiers = liste(ressources.data);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "la fiche d'un fichier sans « resource » se lit « pas un tableau »",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (typeof ressource.id !== "string")\n    return { ok: false, raison: phraseDeForme("pas de fiche « resource »") };\n',
+    to: "",
+    suites: [APPLICATION],
+  },
+  {
+    name: "des lignes sans liste se lisent « Aucune ligne »",
+    group: "forme",
+    file: OUTILS,
+    from: "  const lues = listeAttendue(corps.data);\n  if (lues === null)\n",
+    to: "  const lues = liste(corps.data);\n  if (lues === null)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un profil sans colonnes se lit « 0 colonne »",
+    group: "forme",
+    file: OUTILS,
+    from: '  if (noms.length === 0)\n    return formeInattendue("ni « header » ni « columns » dans le profil", {\n',
+    to: '  if (noms.length < 0)\n    return formeInattendue("ni « header » ni « columns » dans le profil", {\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un compte sans total se cite « ? » avec sa source",
+    group: "forme",
+    file: OUTILS,
+    from: '    if (typeof total !== "number" || !Number.isFinite(total))\n      return formeInattendue("pas de nombre « meta.total »", {\n',
+    to: '    if (total === undefined)\n      return formeInattendue("pas de nombre « meta.total »", {\n',
+    suites: [APPLICATION],
+  },
+  {
+    name: "un calcul de data.gouv.fr sans liste se lit « aucune valeur »",
+    group: "forme",
+    file: OUTILS,
+    from: "    const calculees = listeAttendue(corps.data);\n",
+    to: "    const calculees = liste(corps.data);\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un calcul de data.gouv.fr sans le champ calculé se lit « 0 groupe »",
+    group: "forme",
+    file: OUTILS,
+    from: "        !calculees.some((brut) => Object.hasOwn(objet(brut), nomCalcule)))\n",
+    to: "        false)\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un champ calculé nul est dit d'une autre forme",
+    group: "forme",
+    file: OUTILS,
+    from: "        !calculees.some((brut) => Object.hasOwn(objet(brut), nomCalcule)))\n",
+    to: "        !calculees.some((brut) => enNombre(objet(brut)[nomCalcule]) !== null))\n",
+    suites: [APPLICATION],
+  },
+  {
+    name: "une page suivante d'une autre forme fait échouer tout le calcul",
+    group: "forme",
+    file: OUTILS,
+    from: "      if (numero === 1)\n        return formeInattendue(`pas de champ",
+    to: "      if (numero >= 1)\n        return formeInattendue(`pas de champ",
+    suites: [APPLICATION],
+  },
+  {
+    name: "un calcul d'Escouade sans liste de lignes se lit « aucune valeur »",
+    group: "forme",
+    file: OUTILS,
+    from: "      const lignes = listeAttendue(corps.data);\n      if (lignes === null) {\n",
+    to: "      const lignes = liste(corps.data);\n      if (lignes === null) {\n",
     suites: [APPLICATION],
   },
   {

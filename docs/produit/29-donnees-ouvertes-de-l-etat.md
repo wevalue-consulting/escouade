@@ -394,7 +394,7 @@ s'ajoute à elle pour ce qui lui manque (question 8). Tranché : elle la remplac
 | Les mots de recherche révèlent un dossier (un nom, une adresse). | La ligne du guide du RSSI le dit ; la compétence demande de chercher des catégories, pas des personnes ; l'exploitant peut ne pas ouvrir la source ; le registre ne garde pas les mots. |
 | Une API du catalogue pointe vers un hôte hostile. | Seules les API `open` de producteurs « service public » ou « collectivité territoriale », nom résolu et adresse publique vérifiée, https, GET, `path` borné, aucune redirection vers un autre hôte. |
 | data.gouv.fr limite ou refuse nos appels. | 10 appels par seconde au plus pour l'instance, délai de 15 s, 429 dit au modèle sans réessai. |
-| L'API tabulaire, en bêta, change. | Un test d'intégration sur `demo.data.gouv.fr`, hors de la CI ordinaire, et des réponses enregistrées dans les tests unitaires. |
+| L'API tabulaire, en bêta, change. | Un test d'intégration sur `demo.data.gouv.fr`, hors de la CI ordinaire, et des réponses enregistrées dans les tests unitaires. Une réponse d'une autre forme est dite telle au modèle, sans source, jamais lue comme une réponse vide (#1560). |
 | Un chiffre ancien cité comme actuel. | La date de dernière mise à jour est dans chaque référence ; la compétence demande de dire l'âge d'une donnée de plus d'un an. |
 | Une donnée personnelle dans un jeu (un nom dans un tableau publié). | Elle est publique par décision de son producteur ; la règle d'Escouade sur la mémoire vaut : le collègue IA n'en garde rien. |
 | Un résultat trop long sature le contexte. | 10 jeux ou 50 lignes par page, descriptions coupées, 20 000 caractères au plus. |
