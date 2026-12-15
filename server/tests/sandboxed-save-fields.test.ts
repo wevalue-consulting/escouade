@@ -51,7 +51,7 @@ function harness() {
 
   const hono = new Hono().route(
     "/api/sandboxed",
-    createSandboxedRoutes(store, requireUser),
+    createSandboxedRoutes(store, requireUser, { inConversations: false }),
   );
   return { saved, hono };
 }

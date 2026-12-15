@@ -736,6 +736,13 @@ export function createApp(
        */
       generativeHtml: config.generativeHtml,
       /*
+       * Escouade (#1041) : les composants du banc d'essai (`custom_*`) dans les conversations
+       * (`OPENBOT_SANDBOXED_COMPONENTS`, fermé). Le navigateur ne les propose ni ne les dessine que
+       * sur ce champ (`app/src/lib/copilot/sandboxed-tools.tsx`) ; `/api/sandboxed/published` n'en
+       * rend aucun quand il est faux. Un booléen.
+       */
+      sandboxedComponents: config.sandboxedComponents,
+      /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist
        * (`app/src/lib/auth/sign-out-offered.ts`, `app/src/lib/setup/queries.ts`). Escouade : l'accueil
@@ -2716,7 +2723,10 @@ export function createApp(
   if (sandboxedStore) {
     app.route(
       "/api/sandboxed",
-      createSandboxedRoutes(sandboxedStore, requireUser),
+      // Escouade (#1041) : fermé, aucun composant publié n'est rendu aux conversations.
+      createSandboxedRoutes(sandboxedStore, requireUser, {
+        inConversations: config.sandboxedComponents,
+      }),
     );
   }
 
