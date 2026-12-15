@@ -514,7 +514,8 @@ const WORD_MAIN_TYPES: ReadonlySet<string> = new Set([
 /** Les éléments dont rien n'est lu, avec tout ce qu'ils contiennent. */
 const WORD_SKIPPED: ReadonlySet<string> = new Set([
   "mc:Fallback",
-  "w:instrText",
+  // `w:instrText` n'est pas lu non plus, mais `WordReader` en garde le début : il dit quel champ
+  // s'ouvre (#1651, voir `GENERATED_FIELD`).
   "w:delInstrText",
   "w:sectPr",
   "w:tblPrChange",
@@ -533,6 +534,21 @@ const WORD_SKIPPED: ReadonlySet<string> = new Set([
   "w:fldData",
   "w:object",
 ]);
+
+/*
+ * Escouade (#1651) : les champs Word qui génèrent une table ou un index à partir du reste du
+ * document : la table des matières et celle des illustrations (`TOC`), l'index (`INDEX`), la table
+ * des références (`TOA`). Leur résultat répète des titres et des mots du texte, avec des numéros de
+ * page figés à la dernière mise à jour de la table : il n'est pas lu, comme dans un document
+ * OpenDocument (`ODT_SKIPPED`). Les autres champs (un lien, une date, une référence) se lisent.
+ */
+const GENERATED_FIELD = /^\s*(?:TOC|INDEX|TOA)(?![A-Z0-9_])/i;
+
+/** Ce qu'on garde de l'instruction d'un champ : de quoi reconnaître son nom. */
+const FIELD_INSTRUCTION_KEPT = 32;
+
+/** Un champ Word ouvert (`w:fldChar`) : le début de son instruction, et s'il en est au résultat. */
+type WordField = { instruction: string; result: boolean; generated: boolean };
 
 type WordStyle = {
   basedOn?: string;
@@ -821,6 +837,14 @@ class WordReader implements XmlHandler {
   /** Le style de chaque tableau ouvert, du plus extérieur au plus intérieur. */
   private readonly tableStyles: (string | undefined)[] = [];
   private inText = false;
+  /**
+   * #1651 : les champs ouverts, du plus extérieur au plus intérieur. Un champ peut couvrir plusieurs
+   * paragraphes, et en contenir d'autres (les `PAGEREF` d'une table des matières).
+   */
+  private readonly fields: WordField[] = [];
+  /** Les champs ouverts dont le résultat est une table générée (`GENERATED_FIELD`), qui ne se lit pas. */
+  private generated = 0;
+  private inInstruction = false;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
   private pending = "";
   private container: {
@@ -845,6 +869,7 @@ class WordReader implements XmlHandler {
   }
 
   private append(text: string): void {
+    if (this.generated > 0) return;
     const change = this.changes.at(-1);
     if (change) {
       change.text += text;
@@ -1035,23 +1060,42 @@ class WordReader implements XmlHandler {
           date: dayOf(attributes["w:date"]),
           text: "",
         };
-        this.mark(this.annexes.addChange(change));
+        // #1651 : une modification dans une table générée (Word suit la mise à jour d'une table des
+        // matières) n'est pas listée : son texte, comme celui de la table, n'est pas lu.
+        if (this.generated === 0) this.mark(this.annexes.addChange(change));
         this.changes.push(change);
         return;
       }
       case "w:commentRangeStart":
       case "w:commentReference":
-        if (!this.part)
+        if (!this.part && this.generated === 0)
           this.mark(this.annexes.commentMarker(attributes["w:id"] ?? ""));
         return;
       case "w:footnoteReference":
-        if (!this.part)
+        if (!this.part && this.generated === 0)
           this.mark(this.annexes.footnoteMarker(attributes["w:id"] ?? ""));
         return;
       case "w:endnoteReference":
-        if (!this.part)
+        if (!this.part && this.generated === 0)
           this.mark(this.annexes.endnoteMarker(attributes["w:id"] ?? ""));
         return;
+      case "w:instrText": {
+        // Le début de l'instruction du champ en cours, pour savoir quel champ c'est ; jamais son texte.
+        const field = this.fields.at(-1);
+        if (field && !field.result) this.inInstruction = true;
+        else this.skip = 1;
+        return;
+      }
+      case "w:fldChar":
+        this.fieldChar(attributes["w:fldCharType"]);
+        return;
+      case "w:fldSimple": {
+        // Un champ simple : son instruction en attribut, son résultat dans ses passages.
+        const generated = GENERATED_FIELD.test(attributes["w:instr"] ?? "");
+        this.fields.push({ instruction: "", result: true, generated });
+        if (generated) this.generated++;
+        return;
+      }
       case "w:tbl":
         this.tables.push(new Table(this.room));
         this.tableStyles.push(undefined);
@@ -1085,7 +1129,14 @@ class WordReader implements XmlHandler {
   }
 
   text(text: string): void {
-    if (this.skip > 0 || !this.inText || !this.run) return;
+    if (this.skip > 0) return;
+    if (this.inInstruction) {
+      const field = this.fields.at(-1);
+      if (field && field.instruction.length < FIELD_INSTRUCTION_KEPT)
+        field.instruction += text.slice(0, FIELD_INSTRUCTION_KEPT);
+      return;
+    }
+    if (!this.inText || !this.run || this.generated > 0) return;
     if (this.runHidden()) {
       if (!this.run.counted && text.trim() !== "") {
         this.run.counted = true;
@@ -1144,6 +1195,12 @@ class WordReader implements XmlHandler {
       case "w:delText":
         this.inText = false;
         return;
+      case "w:instrText":
+        this.inInstruction = false;
+        return;
+      case "w:fldSimple":
+        this.closeField();
+        return;
       case "w:ins":
       case "w:moveTo":
       case "w:del":
@@ -1188,6 +1245,32 @@ class WordReader implements XmlHandler {
       default:
         return;
     }
+  }
+
+  /**
+   * #1651 : un `w:fldChar`. `begin` ouvre un champ, `separate` passe de son instruction à son
+   * résultat, `end` le ferme. Le résultat d'un champ qui génère une table (`GENERATED_FIELD`) n'est
+   * pas lu, jusqu'à la fin du champ, même quelques paragraphes plus loin.
+   */
+  private fieldChar(type: string | undefined): void {
+    if (type === "begin") {
+      this.fields.push({ instruction: "", result: false, generated: false });
+      return;
+    }
+    if (type === "end") {
+      this.closeField();
+      return;
+    }
+    const field = this.fields.at(-1);
+    if (type !== "separate" || !field || field.result) return;
+    field.result = true;
+    field.generated = GENERATED_FIELD.test(field.instruction);
+    if (field.generated) this.generated++;
+  }
+
+  private closeField(): void {
+    const field = this.fields.pop();
+    if (field?.generated) this.generated--;
   }
 
   /** Le titre ou la liste d'un paragraphe Word, d'après ses propriétés et son style. */

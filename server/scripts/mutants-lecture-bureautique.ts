@@ -75,7 +75,10 @@
  *    la limite d'un appel ; la note dit d'où reprendre, hors de l'enveloppe, et ne promet pas de
  *    reprise au plafond ; une part coupée finit sur une fin de ligne ; le départ est borné, passé au
  *    lecteur par les trois connecteurs, et refusé sans téléchargement pour un classeur, un texte ou
- *    un PDF.
+ *    un PDF ;
+ *  - les tables générées d'un document Word (#1651) : ni le texte, ni un passage masqué, ni une
+ *    modification suivie d'une table des matières ne sont lus ; un champ qui commence seulement par
+ *    `TOC` se lit.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -2064,6 +2067,38 @@ const MUTANTS: Mutant[] = [
     from: "    !claimsToBeSpreadsheet(claimedType, name)\n",
     to: "    true\n",
     suites: [SUITE_DOCUMENT_SUITE],
+  },
+  {
+    name: "le texte d'une table des matières d'un document Word arrive au modèle (#1651)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "  private append(text: string): void {\n    if (this.generated > 0) return;\n",
+    to: "  private append(text: string): void {\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un passage masqué d'une table des matières est compté parmi les passages masqués (#1651)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "    if (!this.inText || !this.run || this.generated > 0) return;\n",
+    to: "    if (!this.inText || !this.run) return;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une modification suivie dans la table des matières est listée au modèle (#1651)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "        if (this.generated === 0) this.mark(this.annexes.addChange(change));\n",
+    to: "        this.mark(this.annexes.addChange(change));\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un champ dont le nom commence par TOC passe pour une table des matières (#1651)",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: "const GENERATED_FIELD = /^\\s*(?:TOC|INDEX|TOA)(?![A-Z0-9_])/i;\n",
+    to: "const GENERATED_FIELD = /^\\s*(?:TOC|INDEX|TOA)/i;\n",
+    suites: [OFFICE_TEXT_SUITE],
   },
 ];
 

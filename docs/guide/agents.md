@@ -715,7 +715,10 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
 
 Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style, et une forme ou
 une zone de texte que LibreOffice ne montre pas à l'écran (le collègue IA est prévenu qu'il y en a),
-les images, les macros, les tables des matières et les index (qui répètent le texte), et tout ce
+les images, les macros, les tables des matières, des illustrations et des références, et les index
+(ils répètent le texte, avec des numéros de page figés à leur dernière mise à jour ; dans un
+document Word, depuis #1651, seul le titre posé au-dessus de la table, « Sommaire » par exemple, se
+lit encore), et tout ce
 qu'un document désigne hors de lui-même (un modèle distant, une image ou un objet liés, un document
 inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
 Word ni pour LibreOffice : il est lu, comme le reste.

@@ -181,6 +181,115 @@ describe("un document Word", () => {
     expect(text).toBe("Voir le site\n\nDans la zone");
   });
 
+  /*
+   * Escouade (#1651) : une table des matières, un index ou une table des références sont des champs
+   * dont Word écrit le résultat en texte ordinaire. Ils répétaient les titres au modèle, avec des
+   * numéros de page figés à la dernière mise à jour de la table. Comme dans un document OpenDocument,
+   * ils ne sont plus lus ; les autres champs, si.
+   */
+  describe("#1651 : les tables générées par un champ ne sont pas lues", () => {
+    const run = (text: string) =>
+      `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const field = (instruction: string, result: string) =>
+      [
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>',
+        `<w:r><w:instrText xml:space="preserve">${instruction}</w:instrText></w:r>`,
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+        result,
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+      ].join("");
+    const entry = (anchor: string, title: string, page: string) =>
+      `<w:p><w:pPr><w:pStyle w:val="TM1"/></w:pPr><w:hyperlink w:anchor="${anchor}" w:history="1">${run(title)}<w:r><w:tab/></w:r>${field(` PAGEREF ${anchor} \\h `, run(page))}</w:hyperlink></w:p>`;
+    // Comme Word l'écrit : le champ TOC s'ouvre dans la première entrée et se ferme dans un
+    // paragraphe à lui, plus bas ; chaque numéro de page est un champ PAGEREF dans le champ TOC.
+    const toc = [
+      '<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>',
+      `<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr>${run("Sommaire")}</w:p>`,
+      '<w:p><w:pPr><w:pStyle w:val="TM1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r>',
+      '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" </w:instrText></w:r><w:r><w:instrText xml:space="preserve">\\h \\z \\u </w:instrText></w:r>',
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+      `<w:hyperlink w:anchor="_Toc1" w:history="1">${run("Le contexte")}<w:r><w:tab/></w:r>${field(" PAGEREF _Toc1 \\h ", run("4"))}</w:hyperlink></w:p>`,
+      entry("_Toc2", "Le budget", "7"),
+      '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>',
+      "</w:sdtContent></w:sdt>",
+    ].join("");
+
+    test("une table des matières : ni ses entrées ni leurs numéros de page ; le titre et le texte se lisent", async () => {
+      const text = await textOf(
+        docx(
+          [
+            toc,
+            wp("Le contexte", '<w:outlineLvl w:val="0"/>'),
+            wp("Le texte du contexte."),
+            wp("Le budget", '<w:outlineLvl w:val="0"/>'),
+            wp("Le texte du budget."),
+          ].join(""),
+        ),
+      );
+      expect(text).toBe(
+        [
+          "Sommaire",
+          "# Le contexte",
+          "Le texte du contexte.",
+          "# Le budget",
+          "Le texte du budget.",
+        ].join("\n\n"),
+      );
+    });
+
+    test("un index, une table des références et une table des illustrations en champ simple ne sont pas lus", async () => {
+      const text = await textOf(
+        docx(
+          [
+            wp("Avant."),
+            `<w:p>${field(' INDEX \\e "\t" ', `${run("Budget")}<w:r><w:tab/></w:r>${run("3, 9")}`)}</w:p>`,
+            `<w:p>${field(" TOA \\h \\c 1 ", run("Loi du 2 mars 1982\t5"))}</w:p>`,
+            `<w:p><w:fldSimple w:instr=" TOC \\c &quot;Figure&quot; ">${run("Figure 1 : les recettes\t6")}</w:fldSimple></w:p>`,
+            wp("Après."),
+          ].join(""),
+        ),
+      );
+      expect(text).toBe("Avant.\n\nAprès.");
+    });
+
+    test("une modification suivie, un commentaire ou une note dans la table ne sont pas listés", async () => {
+      const text = await textOf(
+        docx(
+          [
+            `<w:p>${field(
+              " TOC \\o ",
+              `<w:del w:id="1" w:author="Agent A" w:date="2026-12-01T10:00:00Z"><w:r><w:delText>Ancien titre</w:delText></w:r></w:del><w:ins w:id="2" w:author="Agent A" w:date="2026-12-01T10:00:00Z">${run("Nouveau titre")}</w:ins><w:commentRangeStart w:id="7"/>${run("\t2")}<w:r><w:commentReference w:id="7"/></w:r>`,
+            )}</w:p>`,
+            wp("Le texte."),
+          ].join(""),
+          { comments: COMMENTS },
+        ),
+      );
+      expect(text).toBe("Le texte.");
+    });
+
+    test("ni une tabulation, ni un saut de ligne, ni un passage masqué de la table ne s'ajoutent au paragraphe qui la porte", async () => {
+      const text = await textOf(
+        docx(
+          `<w:p>${run("Le texte ")}${field(" TOC \\o ", `<w:r><w:rPr><w:vanish/></w:rPr><w:t>Annexe masquée</w:t></w:r><w:r><w:tab/></w:r><w:r><w:br/></w:r>`)}${run("qui suit la table.")}</w:p>`,
+        ),
+      );
+      expect(text).toBe("Le texte qui suit la table.");
+    });
+
+    test("les autres champs se lisent : un lien, une date, un champ simple ; un mot qui commence par TOC n'est pas une table", async () => {
+      const text = await textOf(
+        docx(
+          [
+            `<w:p>${run("Voir ")}${field(' HYPERLINK "http://127.0.0.1/" ', run("le site"))}${run(", le ")}${field(" DATE \\@ dd/MM/yyyy ", run("15/12/2026"))}${run(".")}</w:p>`,
+            `<w:p><w:fldSimple w:instr=" PAGE ">${run("3")}</w:fldSimple>${run(" ; ")}${field(" TOCTOU ", run("garde"))}</w:p>`,
+          ].join(""),
+        ),
+      );
+      expect(text).toBe("Voir le site, le 15/12/2026.\n\n3 ; garde");
+    });
+  });
+
   // Escouade (#1475) : une cellule couverte par une fusion n'est plus laissée vide.
   test("les cellules fusionnées disent leur fusion ; un tableau dans une cellule tient sur une ligne", async () => {
     const cell = (text: string, properties = "") =>
