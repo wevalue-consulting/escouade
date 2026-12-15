@@ -1567,3 +1567,87 @@ describe("#1413 · un document de même titre au même endroit", () => {
     ]);
   });
 });
+
+/*
+ * Escouade (#1417) : une création dont la réponse est perdue a peut-être abouti. Le texte dit où la
+ * chercher : sous un parent, la liste de ses enfants, que la liste des documents récents ne voit pas ;
+ * à la racine, les documents récents. Une lecture coupée ne le dit pas.
+ */
+describe("#1417 · où chercher une création dont la réponse est perdue", () => {
+  const PARENT = "cccccccc-7777-4777-8777-cccccccccccc";
+  const coupee = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id": '));
+        },
+        pull(controller) {
+          controller.error(new Error("socket hang up"));
+        },
+      }),
+      { status: 201 },
+    );
+  const creer = async (
+    args: Record<string, unknown>,
+    answer: () => Response | Promise<Response>,
+  ) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => answer()) as unknown as typeof fetch;
+    try {
+      return await callTool(alice(), "create_document", args, ENVIRONMENT);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const sousLeParent = `list the documents under its parent (list_child_documents with documentId ${PARENT})`;
+
+  test("sous un parent, une réponse coupée renvoie aux enfants du parent", async () => {
+    const result = await creer(
+      { title: "Relevé", content: "- a", parentId: PARENT },
+      coupee,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `The connection to Docs was lost while reading its answer. If this was a creation, ${sousLeParent} before trying again: it may have been created.`,
+    );
+    expect(result.text).not.toContain("recent documents");
+  });
+
+  test("sous un parent, une écriture restée sans réponse le dit aussi", async () => {
+    const result = await creer(
+      { title: "Relevé", content: "- a", parentId: PARENT },
+      () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    );
+    expect(result.text).toBe(
+      `Docs did not answer in time. If this was a creation, ${sousLeParent} before trying again: it may have been created.`,
+    );
+  });
+
+  test("à la racine, la réponse coupée renvoie aux documents récents", async () => {
+    const result = await creer({ title: "Relevé", content: "- a" }, coupee);
+    expect(result.text).toContain(
+      "If this was a creation, list the recent documents before trying again: it may have been created.",
+    );
+    expect(result.text).not.toContain("list_child_documents");
+  });
+
+  test("une lecture restée sans réponse ne parle pas de création", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    try {
+      const result = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(result.text).toBe("Docs did not answer in time.");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});

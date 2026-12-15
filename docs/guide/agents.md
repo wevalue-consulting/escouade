@@ -2976,6 +2976,11 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   entre la carte et votre accord, rien n'est créé. La ligne **Document non créé** le dit. Relisez
   le partage du parent dans Docs, puis redemandez la création : une nouvelle carte montre le
   partage actuel. Revenir au partage d'avant ne réactive pas l'ancien accord.
+- **Coupure pendant la création** (#1417) : si Escouade est coupé pendant une création (un
+  redémarrage, par exemple), il ne la refait pas, et la conversation dit qu'il a été coupé.
+  Vérifiez dans Docs avant de redemander : le document peut déjà exister, sous un titre provisoire,
+  le nom de son fichier, qui finit par `.md`. Créé sous un parent, il est parmi les sous-pages de ce
+  parent, pas dans les documents récents. Renommez-le dans Docs plutôt que d'en créer un second.
 - **Pas de second document au même titre** (#1413) : si un document porte déjà ce titre là où le
   nouveau serait créé (sous le même parent, ou à votre racine parmi les documents que vous y avez
   créés), aucune carte n'est présentée et rien n'est créé. Le collègue IA vous donne le lien du
