@@ -3816,9 +3816,10 @@ la carte précise le nombre d'accès nommés (personnes ou équipes) et qui d'au
 document par son lien. Docs compte les accès du parent et de ses ancêtres. Une personne nommée
 à deux niveaux compte donc deux fois. Escouade lit ce parent avec le compte de la personne juste
 avant la carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
-refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). La même lecture, refaite
-à la reprise d'un accord, se consigne en `refusal: after_approval_read` quand elle refuse (#1439). Elle n'offre que
-**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). La même lecture,
+refaite à la reprise d'un accord, se consigne en `refusal: after_approval_read` quand elle refuse
+(#1439). La carte n'offre que **Autoriser une fois** et **Refuser**. Elle coupe un texte au-delà de
+2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
 document dans Docs avant de le partager.
 

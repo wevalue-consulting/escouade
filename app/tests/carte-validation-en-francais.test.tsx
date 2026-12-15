@@ -2419,6 +2419,11 @@ test("#1439, un échec de connecteur qui n'est pas exactement la phrase du serve
         result={`${erreurDeConnecteur(CREATION_SANS_IDENTIFIANT)} autre contenu`}
       />
       <ServerToolLine name={name} result={enveloppe(CREATION_SANS_CONTENU)} />
+      {/* Revue de la PR 1445 : le préfixe d'une erreur autour d'une enveloppe de résultat. */}
+      <ServerToolLine
+        name={name}
+        result={`The vendor reported an error:\n${enveloppe(CREATION_SANS_IDENTIFIANT)}`}
+      />
       <ServerToolLine
         name="mcp__lasuite-drive__upload_file"
         result={erreurDeConnecteur(CREATION_SANS_CONTENU)}
