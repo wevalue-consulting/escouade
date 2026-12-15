@@ -3313,6 +3313,9 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   le destinataire et le texte cité avant de l'envoyer. Outlook détermine les destinataires et l'objet
   à partir du message d'origine. Si le collègue IA propose aussi des adresses ou un objet, la carte
   précise qu'Outlook les ignore.
+  Pour un nouveau message, si une règle vous soumet le brouillon, la carte nomme aussi chaque
+  adresse que vous n'avez pas écrite dans la conversation (#1491), comme pour la
+  [messagerie IMAP](#messagerie-imap).
 - **Agenda**. Le collègue IA lit votre agenda et propose des créneaux libres pour vous et vos
   collègues. Si Microsoft 365 refuse l’accès à la liste de vos rendez-vous ou si sa lecture
   dépasse 30 secondes, les créneaux restent à vérifier. Pour organiser votre semaine, le
@@ -3535,6 +3538,14 @@ tâche programmée lancée sans vous ne l'ouvre pas.
   Un envoi perd les mêmes barres
   obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
   recevront (#412 ; jusque-là, un envoi les gardait).
+- **Les adresses que vous n'avez pas écrites** (#1491) : sur la carte d'un envoi, et d'un brouillon
+  qui vous est soumis, la raison nomme chaque destinataire dont vous n'avez pas tapé l'adresse
+  dans la conversation. « Adresse lue dans un contenu reçu » : le collègue IA l'a trouvée dans un
+  courriel, un fichier joint, une transcription ou une page. « Adresse proposée par le collègue IA » :
+  elle n'apparaît nulle part ailleurs, il l'a écrite lui-même. Un texte reçu peut glisser une adresse
+  dans une demande : si vous n'attendiez pas ce destinataire, choisissez **Refuser** et précisez à
+  qui écrire. Une adresse que vous avez tapée n'est pas nommée, même avec une autre casse après `@`.
+  Écrite avec une autre casse avant `@`, elle est nommée.
 - **Copie dans vos envoyés** (#1402) : après un envoi accepté, Escouade dépose le courriel tel
   qu'il est parti dans votre dossier des messages envoyés, comme le fait votre logiciel de
   messagerie. Vous l'y retrouvez avec ses destinataires, son objet et son heure, et le collègue IA

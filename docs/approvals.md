@@ -2159,6 +2159,53 @@ manque, la navigation n'a pas lieu et repasse par la route des validations, qui 
   d'Escouade (`/api/agent-tools/call`), par exemple.
 - La requête d'une recherche, qui part chez le prestataire de recherche.
 
+## Les destinataires d'un courriel que la personne n'a pas écrits
+
+Escouade (#1491, case 2 de #1050). Un courriel reçu, une transcription jointe ou une page peuvent
+citer une adresse, et le collègue IA peut la reprendre dans un envoi ou un brouillon. La carte
+montrait déjà chaque destinataire, sans dire d'où venait son adresse. Depuis #1491, quand la carte
+d'un courriel demande, sa raison nomme aussi les adresses que la personne n'a pas écrites :
+
+- « Adresse lue dans un contenu reçu, que vous n'avez pas écrite : … » : l'adresse n'est que dans ce
+  que la conversation a reçu de l'extérieur, le résultat d'un outil (courriel, fichier, page) ou la
+  part d'un message de la personne que le serveur y a mise (texte d'un fichier joint, enveloppe d'un
+  contenu tiers, transcription d'un groupe, héritage d'un sous-agent, réponse rapportée par un
+  relais, reconnue à son identifiant `bot-answer:`) ;
+- « Adresse proposée par le collègue IA, que vous n'avez pas écrite : … » : elle n'est ni dans le
+  texte tapé par la personne, ni dans un contenu reçu. Une adresse que le collègue IA a écrite
+  lui-même dans sa réponse compte ici.
+
+Une adresse que la personne a tapée dans un message de la conversation, hors fichier joint et hors
+enveloppe, n'est pas nommée. L'adresse se compare comme le reçu SMTP la compare (`key`, `mail.ts`) :
+le domaine sans casse, la partie locale exacte. Une adresse qui en contient une autre
+(`alice.bob@…`, `bob@….fr`) ne la fait pas écrire.
+
+**Où.** `messagerie/send_mail`, `messagerie/create_draft` et `microsoft-365/create_draft`, lus comme
+la carte les montre (`to`, puis `cc`). Rien pour une réponse Outlook (`replyToMessageId`), qui ne part
+qu'à l'expéditeur du message d'origine. Le module est `server/src/approvals/destinataires-ecrits.ts` ;
+`decideAction` (`policy.ts`) l'applique à toute décision qui demande, quelle que soit la couche :
+l'envoi de la messagerie, toujours soumis, un brouillon qu'une règle ou la vigilance renforcée
+soumet. La phrase s'ajoute à `reason`, et à `reasonMore` quand la raison a son identifiant, après les
+sites que nomme la lecture d'un contenu tiers (`naming`) : la carte française la montre après la
+phrase de l'identifiant.
+
+**Ce qui ne change pas.** C'est une information, pas une règle : aucune carte n'est ajoutée là où
+rien ne demande, les réponses offertes sont les mêmes, et l'empreinte de l'action (`actionDigest`)
+ne lit pas la décision. La consigne par défaut sur les adresses lues dans un texte reçu reste au
+pilote (#1050, recette #1292). Comme les sites nommés, la phrase entre au registre avec la raison
+d'une action que personne n'a relue (`approval.evaluated`) ; les destinataires d'un envoi y étaient
+déjà, dans la ligne de l'envoi (`identifiers.recipients`).
+
+**Les limites, dans le sens prudent.** Une adresse tapée dans un message qui porte aussi une
+enveloppe, ou dans un tour de groupe (la transcription partagée), est nommée « lue dans un contenu
+reçu ». Une adresse tapée avec une autre casse avant `@` est nommée. Sans conversation connue (un
+appel qui arrive sans elle), rien n'est nommé : rien ne dit alors d'où vient l'adresse. Un message
+de la personne peut recopier un texte écrit par un modèle (tâche issue d'une proposition) : ses
+adresses comptent comme écrites par elle. Vérifié par `server/tests/destinataires-ecrits.test.ts`
+et, avec la messagerie de test, par `server/tests/messagerie.integration.test.ts` (après un
+`read_mail` qui cite `tiers@…`, la carte d'un envoi vers Bob et `tiers@…` ne nomme que `tiers@…`, et
+« Autoriser une fois » envoie comme avant).
+
 ## Ce qui ne demande pas
 
 Sans vigilance renforcée, un collègue IA lit et fait des modifications ordinaires sans demander :

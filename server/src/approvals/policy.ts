@@ -5,6 +5,7 @@ import { ENTER_NAMES, readKey, SPACE_NAMES } from "@openbot/shared/touches";
 import { z } from "zod";
 import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
+import { nommerDestinataires } from "./destinataires-ecrits";
 import { outsideContentAsks } from "./outside-content";
 import type {
   ActionKind,
@@ -1903,8 +1904,22 @@ export function stricterSetting(
  * (`personalRuleBeating`), et pour toute carte quand les règles personnelles sont désactivées : les
  * couches plus bas écartent alors les règles personnelles et les autorisations de conversation, et
  * aucune réponse durable de la personne ne compte.
+ *
+ * Escouade (#1491) : une carte qui demande, quelle que soit la couche, nomme les destinataires d'un
+ * courriel que la personne n'a pas écrits (`nommerDestinataires`, ./destinataires-ecrits.ts). Rien
+ * d'autre ne change : ni la décision, ni les réponses offertes, ni l'empreinte de l'action.
  */
 export async function decideAction(
+  input: Parameters<typeof decideLayers>[0],
+): Promise<ApprovalPolicyOutcome> {
+  return nommerDestinataires(await decideClosings(input), {
+    candidate: input.candidate,
+    messages: input.messages,
+  });
+}
+
+/** {@link decideAction} sans la phrase des destinataires. */
+async function decideClosings(
   input: Parameters<typeof decideLayers>[0],
 ): Promise<ApprovalPolicyOutcome> {
   const outcome = await decideLayers(input);

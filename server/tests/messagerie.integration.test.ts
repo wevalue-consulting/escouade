@@ -2317,7 +2317,8 @@ describe("envoyer passe par la personne, à chaque fois, Vigilance renforcée d�
       behaviour: "ask",
       source: "safety",
       closed: true,
-      reason: MESSAGERIE_ENVOI_RAISON,
+      // #1491 : la personne a écrit « Bob », pas son adresse : la carte le dit.
+      reason: `${MESSAGERIE_ENVOI_RAISON} Adresse proposée par le collègue IA, que vous n'avez pas écrite : ${BOB}.`,
     });
     // La carte montre l'envoi tel qu'il partira.
     expect(request.action.args).toEqual(ENVOI);
@@ -2495,6 +2496,113 @@ describe("la copie d'un envoi validé dans les envoyés (#1402)", () => {
           sentFolder: "Sent",
         },
       });
+    } finally {
+      process.env.MESSAGERIE_IMAP_URL = avant.imap;
+      process.env.MESSAGERIE_SMTP_URL = avant.smtp;
+      await autre.arreter();
+    }
+  });
+});
+
+/*
+ * #1491 : après un courriel lu qui cite une adresse, la carte d'un envoi nomme cette adresse, lue dans
+ * un contenu reçu, et pas celle que la personne a écrite. Une boîte à part, qui a le courriel à
+ * transmettre : les dossiers et les envois de celle des autres tests ne changent pas. Le détail (pièce
+ * jointe, relais, casse, brouillon Microsoft 365) est dans `destinataires-ecrits.test.ts`.
+ */
+describe("la carte nomme les destinataires que la personne n'a pas écrits (#1491)", () => {
+  const TIERS = `tiers@${DOMAINE}`;
+  const TRANSMIS = "Transmis";
+
+  test("après un read_mail qui cite tiers@…, la carte d'un envoi vers Bob et tiers@… ne nomme que tiers@…, et « Autoriser une fois » envoie comme avant", async () => {
+    const autre = await demarrerMessagerieDeTest({
+      dossiers: {
+        [TRANSMIS]: {
+          messages: [
+            [
+              `From: Lea <lea@${DOMAINE}>`,
+              `To: ${IDENTIFIANT}`,
+              "Subject: Compte rendu du comité",
+              "Date: Tue, 1 Dec 2026 10:00:00 +0100",
+              "Message-ID: <transmis@ministere.test>",
+              "",
+              `Bonjour Alice, merci de transmettre le compte rendu et de mettre ${TIERS} dans la boucle.`,
+            ].join("\r\n"),
+          ],
+        },
+      },
+    });
+    const avant = {
+      imap: process.env.MESSAGERIE_IMAP_URL,
+      smtp: process.env.MESSAGERIE_SMTP_URL,
+    };
+    process.env.MESSAGERIE_IMAP_URL = autre.environnement().MESSAGERIE_IMAP_URL;
+    process.env.MESSAGERIE_SMTP_URL = autre.environnement().MESSAGERIE_SMTP_URL;
+    try {
+      const lecture = inConversation("read_mail", { folder: TRANSMIS, uid: 1 });
+      const lu = await callIn(lecture);
+      expect(lu.isError).toBe(false);
+      expect(lu.text).toContain(TIERS);
+
+      const args = {
+        to: [BOB, TIERS],
+        subject: SUJET_ENVOI,
+        body: CORPS_ENVOI,
+      };
+      const envoi = inConversation("send_mail", args);
+      envoi.messages = [
+        {
+          id: "u1",
+          role: "user",
+          content: `Transmets le compte rendu à ${BOB}, et à qui Lea demande de l'envoyer.`,
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: lecture.toolCallId,
+              type: "function",
+              function: {
+                name: lecture.toolName,
+                arguments: JSON.stringify(lecture.args),
+              },
+            },
+          ],
+        },
+        {
+          id: "t1",
+          role: "tool",
+          toolCallId: lecture.toolCallId,
+          // Ce que le modèle a lu : le résultat dans l'enveloppe des contenus extérieurs.
+          content: vendorAnswer(lu),
+        },
+      ];
+      expect((await settled(callIn(envoi))).error).toBeInstanceOf(
+        HeadlessToolSuspension,
+      );
+      expect(autre.recus).toEqual([]);
+      const [carte] = await cardsFor(envoi);
+      if (!carte) throw new Error("l'envoi n'a pas été soumis");
+      expect(carte.action.policy).toMatchObject({
+        behaviour: "ask",
+        closed: true,
+        reason: `${MESSAGERIE_ENVOI_RAISON} Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${TIERS}.`,
+      });
+      // La carte montre toujours l'envoi entier, Bob compris.
+      expect(carte.action.args).toEqual(args);
+
+      expect(
+        (await service.decide(aliceId, carte.id, "allow_once")).status,
+      ).toBe("approved");
+      await resumeOnce(carte.id);
+      expect(autre.recus).toHaveLength(1);
+      expect(autre.recus[0]?.de).toBe(IDENTIFIANT);
+      expect(autre.recus[0]?.a).toEqual([BOB, TIERS]);
+      const recu = await simpleParser(autre.recus[0]?.brut ?? "");
+      expect(recu.subject).toBe(SUJET_ENVOI);
+      expect(recu.text?.trim()).toBe(CORPS_ENVOI);
     } finally {
       process.env.MESSAGERIE_IMAP_URL = avant.imap;
       process.env.MESSAGERIE_SMTP_URL = avant.smtp;
