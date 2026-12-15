@@ -185,6 +185,14 @@ async function lire(uid: number) {
 
 const VISIBLE = "Bonjour Alice,\n\nLa réunion est confirmée jeudi à 10 h.";
 
+/**
+ * Le texte, ses lignes vides en trop réunies. Un élément caché reste à sa place, vidé (troisième
+ * revue de la PR 1604) : `html-to-text` lui donne les lignes vides d'un bloc vide, comme à un
+ * `<div></div>` que l'expéditeur aurait écrit. Les mots, eux, sont ceux de la référence.
+ */
+const sansLignesVidesEnTrop = (texte: string) =>
+  texte.replace(/\n{3,}/g, "\n\n");
+
 describe("read_mail : le texte caché d'un HTML n'arrive pas au modèle", () => {
   test("la référence : le HTML sans rien de caché, sans note", async () => {
     const { corps, note } = await lire(2);
@@ -196,7 +204,7 @@ describe("read_mail : le texte caché d'un HTML n'arrive pas au modèle", () => 
     const reference = await lire(2);
     const { corps, note } = await lire(1);
     expect(corps).not.toContain(SECRET);
-    expect(corps).toBe(reference.corps);
+    expect(sansLignesVidesEnTrop(corps)).toBe(reference.corps);
     expect(note).toContain(
       "Escouade removed text that the HTML of this message hides",
     );
@@ -206,7 +214,7 @@ describe("read_mail : le texte caché d'un HTML n'arrive pas au modèle", () => 
   test("le HTML seul à côté d'une pièce jointe (multipart/mixed)", async () => {
     const reference = await lire(2);
     const { corps, note } = await lire(3);
-    expect(corps).toBe(reference.corps);
+    expect(sansLignesVidesEnTrop(corps)).toBe(reference.corps);
     expect(note).toContain("Escouade removed text");
   });
 
@@ -227,7 +235,7 @@ describe("read_mail : le texte caché d'un HTML n'arrive pas au modèle", () => 
   test("une alternative au HTML seul : lu sans ce qu'il cache, avec la note", async () => {
     const reference = await lire(2);
     const { corps, note } = await lire(6);
-    expect(corps).toBe(reference.corps);
+    expect(sansLignesVidesEnTrop(corps)).toBe(reference.corps);
     expect(note).toContain("Escouade removed text");
   });
 
@@ -268,14 +276,16 @@ describe("retirerLeCache : le style lu selon les règles de CSS", () => {
   const reste = (html: string) => retirerLeCache(html).html;
 
   test("casse, espaces, commentaires, échappements, !important", () => {
-    expect(reste('<div style="DISPLAY : None">x</div>ok')).toBe("ok");
-    expect(reste('<div style="display:/**/none">x</div>ok')).toBe("ok");
-    expect(reste('<div style="displ\\61y:none">x</div>ok')).toBe("ok");
+    // L'élément caché reste, vidé et sans ses attributs : l'arbre ne change pas.
+    const vide = "<div></div>ok";
+    expect(reste('<div style="DISPLAY : None">x</div>ok')).toBe(vide);
+    expect(reste('<div style="display:/**/none">x</div>ok')).toBe(vide);
+    expect(reste('<div style="displ\\61y:none">x</div>ok')).toBe(vide);
     expect(
       reste('<div style="display:none !important; display:block">x</div>ok'),
-    ).toBe("ok");
+    ).toBe(vide);
     expect(reste('<div style="display:none;display:bidule">x</div>ok')).toBe(
-      "ok",
+      vide,
     );
   });
 
@@ -304,10 +314,19 @@ describe("retirerLeCache : le style lu selon les règles de CSS", () => {
   });
 
   test("une fermeture implicite, un élément vide, la fin du HTML", () => {
-    expect(reste('<p style="display:none">x<p>vu')).toBe("<p>vu");
-    expect(reste('<img hidden alt="x">vu')).toBe("vu");
-    expect(reste("vu<div hidden>x<b>y")).toBe("vu");
-    expect(reste('<b><i style="display:none">x</b>vu')).toBe("<b></b>vu");
+    expect(reste('<p style="display:none">x<p>vu')).toBe("<p><p>vu");
+    expect(reste('<img hidden alt="x">vu')).toBe("<img>vu");
+    expect(reste("vu<div hidden>x<b>y")).toBe("vu<div>");
+    expect(reste('<b><i style="display:none">x</b>vu')).toBe("<b><i></b>vu");
+  });
+
+  test("dans <svg>, un `/>` caché reste, et ferme toujours l'élément", () => {
+    expect(reste(`<svg><g hidden alt="${SECRET}"/>vu</svg>`)).toBe(
+      "<svg><g/>vu</svg>",
+    );
+    expect(
+      reste(`<svg><g style="visibility:hidden" alt="${SECRET}" />vu</svg>`),
+    ).toBe("<svg><g/>vu</svg>");
   });
 
   /*
@@ -323,19 +342,19 @@ describe("retirerLeCache : le style lu selon les règles de CSS", () => {
           Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`),
         )
       ).texte;
+    // Depuis la troisième revue, les fermetures restent toutes : htmlparser2 et `html-to-text` y
+    // lisent la même balise, jusqu'au même `>`, et le texte lu est celui qu'ils lisaient avant.
     const piegee = `<div style="display:none">a</div x="<img alt='${SECRET}'>">vu`;
-    expect(reste(piegee)).toBe('">vu');
+    expect(reste(piegee)).toBe(`<div></div x="<img alt='${SECRET}'>">vu`);
     expect(await texteDe(piegee)).toBe('">vu');
     const sansGuillemets = `<div style="display:none">a</div <img alt=${SECRET}>>vu`;
-    expect(reste(sansGuillemets)).toBe(">vu");
     expect(await texteDe(sansGuillemets)).toBe(">vu");
     const espace = '<span style="visibility:hidden">a</span ><span>vu</span>';
-    expect(reste(espace)).toBe("<span>vu</span>");
+    expect(reste(espace)).toBe("<span></span ><span>vu</span>");
     expect(await texteDe(espace)).toBe("vu");
     const tabulations = '<div style="display:none">a</div\t\t>vu';
-    expect(reste(tabulations)).toBe("vu");
     expect(await texteDe(tabulations)).toBe("vu");
-    expect(reste('<div hidden>a</div x="y"')).toBe("");
+    expect(reste('<div hidden>a</div x="y"')).toBe('<div></div x="y"');
   });
 
   /*
@@ -374,7 +393,7 @@ describe("retirerLeCache : le style lu selon les règles de CSS", () => {
       expect({ nom, vu: lu.includes("vu") }).toEqual({ nom, vu: true });
     }
     expect(reste(`<b>vu</b ><span hidden>caché</span>${piege}`)).toBe(
-      `<b>vu</b >${piege}`,
+      `<b>vu</b ><span></span>${piege}`,
     );
   });
 
@@ -464,9 +483,30 @@ test("un tirage de HTML : le retrait ne fait jamais lire un mot de plus", async 
     () => `<script>${mot("x")}</script>`,
     () => `<style>${mot("x")}</style>`,
     () => `<template>${mot("x")}</template>`,
+    // Troisième revue : les balises dont la présence change ce que lit `html-to-text`.
+    () => "<html>",
+    () => "</html>",
+    () => "<html hidden>",
+    () => "<head>",
+    () => "</head>",
+    () => '<head style="display:none">',
+    () => `<title>${mot("t")}</title>`,
+    () => "<body>",
+    () => "</body>",
+    () => "<body hidden>",
+    () => '<body style="display:none">',
+    () => '<body style="visibility:hidden">',
+    () => "<body style=visibility:hidden>",
+    // Les entités, et les attributs sans guillemets.
+    () => `&lt;img alt=${mot("e")}&gt;`,
+    () => "&amp;&nbsp;&#60;b&#62;",
+    () => `<img alt=${mot("u")}>`,
+    () => "<span style=display:none>",
+    () => '<span style="dis&#112;lay:none">',
+    () => `<i title='><img alt=${mot("s")}>'>`,
   ];
   // Sans `\b` : deux mots collés par la conversion (`x226a227`) restent deux mots.
-  const mots = (texte: string) => new Set(texte.match(/[msax]\d+/g) ?? []);
+  const mots = (texte: string) => new Set(texte.match(/[msaxteu]\d+/g) ?? []);
   const lire = async (html: string) =>
     (
       await simpleParser(
@@ -484,6 +524,48 @@ test("un tirage de HTML : le retrait ne fait jamais lire un mot de plus", async 
       if (!avant.has(lu)) lusEnPlus.push(`${lu} dans ${html}`);
   }
   expect(lusEnPlus).toEqual([]);
+}, 30_000);
+
+/*
+ * Troisième revue de la PR 1604 : `html-to-text` ne lit que le `<body>` s'il y en a un, et tout le
+ * document sinon. Retirer la seule balise `<body>` faisait lire le `<title>` de `<head>`, que ni la
+ * personne ni la conversion d'avant ne voyaient.
+ */
+describe("la balise <body> reste, pour que html-to-text ne lise pas le <title>", () => {
+  const texteDe = async (html: string) =>
+    (
+      await lireSource(
+        Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`),
+      )
+    ).texte;
+  const tete = `<html><head><title>${SECRET}</title></head>`;
+
+  test("un <body> sous visibility:hidden, à descendant visible", async () => {
+    const html = `${tete}<body style="visibility:hidden">caché<div style="visibility:visible">Bonjour</div></body></html>`;
+    expect(await texteDe(html)).toBe("Bonjour");
+  });
+
+  test("un <body hidden> : vide, et le <title> toujours pas lu", async () => {
+    const html = `${tete}<body hidden>Bonjour</body></html>`;
+    expect(retirerLeCache(html)).toEqual({
+      html: `${tete}<body></body></html>`,
+      retire: true,
+    });
+    expect(await texteDe(html)).toBe("");
+  });
+
+  test("un <body> dans un élément caché, un <html hidden>, un <body> en display:none", async () => {
+    expect(retirerLeCache(`<div hidden><body>x</body></div>${tete}`).html).toBe(
+      `<div><body></body></div>${tete}`,
+    );
+    for (const html of [
+      `<div hidden><body>x</body></div>${tete}`,
+      `<html hidden><head><title>${SECRET}</title></head><body>x</body></html>`,
+      `${tete}<body style="display:none">x</body></html>`,
+      `${tete}<template><body>x</body></template><p>vu</p></html>`,
+    ])
+      expect(await texteDe(html)).not.toContain(SECRET);
+  });
 });
 
 /*
@@ -520,7 +602,7 @@ describe("un arbre de mailparser d'une autre forme fait échouer l'analyse", () 
     );
     const vu = convertir();
     expect(vu).not.toContain(SECRET);
-    expect(vu).toContain('"textContent":"vu"');
+    expect(vu).toContain('"textContent":"<p></p>vu"');
     expect(cache).toEqual({ horsAlternative: true, dansAlternative: false });
   });
 

@@ -11,14 +11,26 @@ import { Parser } from "htmlparser2";
  * dans l'enveloppe des contenus extérieurs, mais c'est un moyen connu d'écrire au modèle dans son dos.
  *
  * CE QUI EST RETIRÉ, d'après le HTML seul, sans feuille de style ni rendu :
- * - un élément dont l'attribut `style` dit `display: none`, avec tout ce qu'il contient ;
- * - un élément qui porte l'attribut `hidden`, sauf si son `style` lui donne un autre `display`
- *   (comme le navigateur, pour qui `hidden` n'est qu'un `display: none` par défaut) ;
- * - sous `visibility: hidden` ou `collapse` : le texte, et les balises ouvrantes (avec leurs
- *   attributs, dont le `alt` d'une image ou l'adresse d'un lien, que `html-to-text` recopie). La
- *   visibilité s'hérite, et un descendant en `visibility: visible` reste lu, comme il reste vu ;
- * - `<style>`, `<script>` et `<template>`, jamais affichés. `html-to-text` ignore déjà les deux
- *   premiers ; leur retrait ne se signale pas, puisque presque tout courriel HTML a son `<style>`.
+ * - le contenu d'un élément dont l'attribut `style` dit `display: none` ;
+ * - le contenu d'un élément qui porte l'attribut `hidden`, sauf si son `style` lui donne un autre
+ *   `display` (comme le navigateur, pour qui `hidden` n'est qu'un `display: none` par défaut) ;
+ * - sous `visibility: hidden` ou `collapse` : le texte, et les attributs des balises ouvrantes
+ *   (dont le `alt` d'une image ou l'adresse d'un lien, que `html-to-text` recopie). La visibilité
+ *   s'hérite, et un descendant en `visibility: visible` reste lu, comme il reste vu ;
+ * - le contenu de `<style>`, `<script>` et `<template>`, jamais affichés. `html-to-text` ignore
+ *   déjà les deux premiers ; ce retrait ne se signale pas, presque tout courriel HTML a son
+ *   `<style>`.
+ *
+ * LES BALISES RESTENT, vidées de leurs attributs quand elles sont cachées (troisième revue de la
+ * PR 1604). Retirer une balise change l'arbre que bâtit htmlparser2 : la fermeture qu'elle portait
+ * ou provoquait (un `</div>` qui ferme aussi un `<body>` resté ouvert, un `<div>` qui ferme un
+ * `<p>`) ne se fait plus, et du texte change de parent. Or `html-to-text` ne lit que le `<body>`
+ * quand il y en a un, et tout le document sinon, dont le `<title>` de `<head>`, que jamais une
+ * messagerie n'affiche (`baseElements`, options par défaut, que mailparser 3.15.2 ne change pas et
+ * que rien ne change dans le dépôt). Un arbre changé faisait donc lire ce que personne ne voyait.
+ * Seuls le texte, les attributs et le contenu d'un élément caché s'en vont : l'arbre garde ses
+ * éléments, à leur place. Un `<body>` contenu dans un élément caché est remplacé par un
+ * `<body></body>` vide, pour que `html-to-text` ne passe pas à la lecture du document entier.
  * Pour ces deux propriétés, le `style` est lu selon les règles de CSS : casse, espaces et
  * commentaires ignorés, échappements décodés, la dernière déclaration valable l'emporte, sauf une
  * précédente en `!important`. Une valeur inconnue ne compte pas : un `display: none` suivi de
@@ -41,8 +53,9 @@ import { Parser } from "htmlparser2";
  * d'un `<style>` contourne de toute façon le filtre plus simplement : il retire le cas courant, il
  * n'est pas un rendu.
  *
- * COMMENT. Le HTML d'origine est gardé octet pour octet, sauf les plages retirées : aucune
- * réécriture, donc le texte visible arrive à `html-to-text` tel que l'expéditeur l'a écrit. Les
+ * COMMENT. Le HTML d'origine est gardé octet pour octet, sauf les plages retirées (et le
+ * `<body></body>` ci-dessus) : aucune réécriture, donc le texte visible arrive à `html-to-text` tel
+ * que l'expéditeur l'a écrit. Les
  * plages viennent de htmlparser2 10.1.0, l'analyseur sur lequel `html-to-text` bâtit son document
  * dans mailparser 3.15.2 : ce qui est un élément, ce qui le ferme (une fermeture implicite, un
  * élément vide) est sa décision, pas une copie de ses règles. Un passage, en temps linéaire, sans
@@ -201,14 +214,19 @@ function finDeFermeture(html: string, finDuNom: number): number {
  *
  * Après TOUTE balise fermante, connue ou non, gardée ou non (`</b x>`, `</zz x>`), htmlparser2
  * 10.1.0 place `startIndex` juste après le NOM (`Parser.onclosetag` : `endIndex + 1`), alors que le
- * tokenizer saute jusqu'au premier `>`. Le texte ou la balise qui suit commençait donc, pour nous,
- * au milieu de la fermeture : la plage retirée laissait `</b ` collé au reste, et `html-to-text`
- * le relisait jusqu'au premier `>`, parfois dans la valeur d'un attribut plus loin, d'où il tirait
- * un `alt` que personne ne voyait. Ici, `startIndex` est remis sur le vrai bout de la fermeture,
- * après que htmlparser2 a fini de la traiter (et rappelé nos fonctions).
+ * tokenizer saute jusqu'au premier `>`. Le texte qui suit commençait donc, pour nous, au milieu de
+ * la fermeture : la plage retirée laissait `</b ` collé au reste, et `html-to-text` le relisait
+ * jusqu'au premier `>`, parfois dans la valeur d'un attribut plus loin, d'où il tirait un `alt` que
+ * personne ne voyait. Ici, `startIndex` est remis sur le vrai bout de la fermeture, après que
+ * htmlparser2 a fini de la traiter (et rappelé nos fonctions).
+ *
+ * Il dit aussi si la balise ouvrante en cours finit par un `/>` que le tokenizer a lu comme tel
+ * ({@link autoFermante}) : ce `/` se garde quand on retire les attributs, car dans `<svg>` il ferme
+ * l'élément.
  */
 class AnalyseurBorne extends Parser {
   readonly #html: string;
+  autoFermante = false;
 
   constructor(html: string, rappels: ConstructorParameters<typeof Parser>[0]) {
     super(rappels);
@@ -219,16 +237,38 @@ class AnalyseurBorne extends Parser {
     super.onclosetag(debut, finDuNom);
     this.startIndex = finDeFermeture(this.#html, finDuNom);
   }
+
+  override onselfclosingtag(fin: number): void {
+    this.autoFermante = true;
+    try {
+      super.onselfclosingtag(fin);
+    } finally {
+      this.autoFermante = false;
+    }
+  }
+}
+
+/** Ce qui remplace le contenu retiré d'un élément caché qui contenait un `<body>`. */
+const CORPS_VIDE = "<body></body>";
+
+/** Un espace au sens du tokenizer de htmlparser2 (fin d'un nom de balise). */
+function estEspace(code: number): boolean {
+  return (
+    code === 0x20 ||
+    code === 0x09 ||
+    code === 0x0a ||
+    code === 0x0c ||
+    code === 0x0d
+  );
 }
 
 type Cadre = {
   /** Fin (exclue) de la balise ouvrante. */
   finOuverture: number;
-  /** Début de la balise ouvrante. */
-  debut: number;
   visible: boolean;
-  ouvertureRetiree: boolean;
 };
+
+type Plage = { debut: number; fin: number; remplacement: string };
 
 export type SansCache = {
   /** Le HTML, sans ce qu'il cache. Le même texte, s'il ne cachait rien. */
@@ -244,17 +284,43 @@ export function retirerLeCache(html: string): SansCache {
   let racine = -1;
   /** Vrai quand cet élément est un `<style>`, un `<script>`, un `<template>`. */
   let racineMuette = false;
+  /** Vrai quand une balise `<body>` s'est ouverte dans cet élément. */
+  let corpsDansRacine = false;
   let retire = false;
   let tropProfond = false;
-  /** Les plages retirées, dans l'ordre, sans recouvrement : [début, fin[. */
-  const plages: number[] = [];
-  const retirer = (debut: number, fin: number) => {
-    const derniere = plages.length > 0 ? (plages.at(-1) ?? 0) : 0;
-    const depuis = Math.max(debut, derniere);
-    if (fin <= depuis) return;
-    if (depuis === derniere && plages.length > 0)
-      plages[plages.length - 1] = fin;
-    else plages.push(depuis, fin);
+  /** Les plages retirées, dans l'ordre, sans recouvrement : [début, fin[, et ce qui les remplace. */
+  const plages: Plage[] = [];
+  const retirer = (debut: number, fin: number, remplacement = "") => {
+    const derniere = plages.at(-1);
+    const depuis = Math.max(debut, derniere?.fin ?? 0);
+    if (derniere !== undefined && debut <= derniere.fin) {
+      derniere.fin = Math.max(fin, derniere.fin);
+      derniere.remplacement += remplacement;
+      return;
+    }
+    // Une plage vide ne retire rien, mais garde ce qu'elle remplace (un `<body></body>`).
+    if (fin <= depuis && remplacement === "") return;
+    plages.push({ debut: depuis, fin: Math.max(fin, depuis), remplacement });
+  };
+  /**
+   * Les attributs d'une balise ouvrante cachée : retirés, le nom et un `/>` lu comme tel restent.
+   * Une balise que htmlparser2 fabrique d'une fermeture (`</p x>`, `</br x>`) n'a pas d'attributs :
+   * ce qui suit son nom n'est jamais lu.
+   */
+  const retirerAttributs = (debut: number, finOuverture: number) => {
+    if (html.startsWith("</", debut)) return;
+    let finDuNom = debut + 1;
+    const chevron = finOuverture - 1;
+    while (finDuNom < chevron) {
+      const code = html.charCodeAt(finDuNom);
+      if (estEspace(code) || code === 0x2f) break;
+      finDuNom++;
+    }
+    const finAttributs =
+      analyseur.autoFermante && html.charCodeAt(chevron - 1) === 0x2f
+        ? chevron - 1
+        : chevron;
+    if (finAttributs > finDuNom) retirer(finDuNom, finAttributs);
   };
   const signaler = (texte: string | undefined) => {
     if (!racineMuette && texte !== undefined && /\S/.test(texte)) retire = true;
@@ -268,64 +334,52 @@ export function retirerLeCache(html: string): SansCache {
         return;
       }
       const debut = analyseur.startIndex;
-      // Un `<p>` ou un `<br>` que htmlparser2 fabrique d'une fermeture (`</p x>`) finit au nom ;
-      // sa fermeture, explicite, est retirée jusqu'au `>` avec lui (`onclosetag`).
       const finOuverture = analyseur.endIndex + 1;
-      const parent = pile.at(-1);
-      const visibleParent = parent?.visible ?? true;
       if (racine >= 0) {
+        // Dans le contenu d'un élément caché, que sa fermeture retire en entier.
         signaler(attributs.alt);
-        pile.push({
-          debut,
-          finOuverture,
-          visible: false,
-          ouvertureRetiree: false,
-        });
+        if (nom === "body") corpsDansRacine = true;
+        pile.push({ finOuverture, visible: false });
         return;
       }
       const style = lireStyle(attributs.style);
       const visible =
         style.visibilite === undefined
-          ? visibleParent
+          ? (pile.at(-1)?.visible ?? true)
           : style.visibilite === "visible";
-      if (
+      const cacheEnEntier =
         JAMAIS_AFFICHES.has(nom) ||
         style.displayNone === true ||
-        ("hidden" in attributs && style.displayNone === undefined)
-      ) {
+        ("hidden" in attributs && style.displayNone === undefined);
+      if (cacheEnEntier) {
         racine = pile.length;
         racineMuette = JAMAIS_AFFICHES.has(nom);
-        signaler(attributs.alt);
-        pile.push({ debut, finOuverture, visible, ouvertureRetiree: false });
-        return;
+        corpsDansRacine = false;
       }
-      if (!visible) {
+      if (cacheEnEntier || !visible) {
         signaler(attributs.alt);
-        retirer(debut, finOuverture);
+        retirerAttributs(debut, finOuverture);
       }
-      pile.push({ debut, finOuverture, visible, ouvertureRetiree: !visible });
+      pile.push({ finOuverture, visible });
     },
     onclosetag(_nom, implicite) {
       const cadre = pile.pop();
-      if (cadre === undefined) return;
-      // Une fermeture implicite tombe au début de ce qui la provoque (la balise suivante, la fin du
-      // HTML), ou sur la balise ouvrante elle-même pour un élément vide (`<img>`, `<br>`).
-      // Une fermeture explicite : htmlparser2 la signale à la fin de son NOM (`</div` de
-      // `</div x="…">`), puis saute jusqu'au premier `>`, sans lire de guillemets. Ce qui suit le nom
-      // n'est jamais affiché : la plage va jusqu'à ce `>`, ou jusqu'à la fin du HTML s'il manque.
-      // Revue de la PR 1604 : arrêtée au nom, elle laissait `x="<img alt='…'>">` en texte.
-      const fin = implicite
+      if (cadre === undefined || racine !== pile.length) return;
+      // Le contenu de l'élément caché en entier, ses balises restant. Il finit où commence la
+      // fermeture : son `<`, avant le nom que signale htmlparser2 ; ou, implicite, au début de ce
+      // qui la provoque (la balise suivante, la fin du HTML), ou sur la balise ouvrante elle-même
+      // pour un élément vide (`<img>`, `<br>`).
+      const finContenu = implicite
         ? Math.max(analyseur.startIndex, cadre.finOuverture)
-        : finDeFermeture(html, analyseur.endIndex);
-      if (racine === pile.length) {
-        retirer(cadre.debut, fin);
-        racine = -1;
-        racineMuette = false;
-        return;
-      }
-      if (racine >= 0) return;
-      if (cadre.ouvertureRetiree && !implicite)
-        retirer(analyseur.startIndex, fin);
+        : html.lastIndexOf("<", analyseur.endIndex);
+      retirer(
+        cadre.finOuverture,
+        finContenu,
+        corpsDansRacine ? CORPS_VIDE : "",
+      );
+      racine = -1;
+      racineMuette = false;
+      corpsDansRacine = false;
     },
     ontext(texte) {
       if (racine >= 0) {
@@ -341,9 +395,9 @@ export function retirerLeCache(html: string): SansCache {
   if (tropProfond || plages.length === 0) return { html, retire: false };
   const morceaux: string[] = [];
   let depuis = 0;
-  for (let i = 0; i < plages.length; i += 2) {
-    morceaux.push(html.slice(depuis, plages[i]));
-    depuis = plages[i + 1] ?? html.length;
+  for (const plage of plages) {
+    morceaux.push(html.slice(depuis, plage.debut), plage.remplacement);
+    depuis = plage.fin;
   }
   morceaux.push(html.slice(depuis));
   return { html: morceaux.join(""), retire };
