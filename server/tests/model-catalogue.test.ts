@@ -1227,7 +1227,7 @@ describe("the catalogue a deployment offers", () => {
     expect(read.default).toBe("smart");
   });
 
-  test("derrière Albert, un modèle que sa liste dit d'embeddings, de reclassement ou de transcription n'est ni proposé ni autorisable (#1657)", async () => {
+  test("derrière Albert, un modèle que sa liste dit d'embeddings, de reclassement, de transcription ou d'OCR n'est ni proposé ni autorisable (#1657)", async () => {
     // La liste d'Albert (OpenGateLLM) dit la nature de chaque modèle dans `type`. Le nom de bge-m3 et
     // celui des modèles de reclassement ne disent pas qu'ils ne conversent pas.
     const data = [
@@ -1237,7 +1237,10 @@ describe("the catalogue a deployment offers", () => {
       ["openweight-rerank", "text-classification"],
       ["BAAI/bge-reranker-v2-m3", "text-classification"],
       ["openweight-asr", "automatic-speech-recognition"],
-      // Un type qu'Escouade ne connaît pas ne retire rien.
+      // L'OCR (`/v1/ocr`) ne converse pas, et son nom ne contient pas « image ».
+      ["mistral-ocr-2512", "image-to-text"],
+      // `text-to-code` n'est pas un type d'OpenGateLLM : il est inventé exprès, pour qu'un type
+      // inconnu d'Escouade ne retire rien.
       ["albert-code", "text-to-code"],
     ].map(([id, type]) => ({
       id,

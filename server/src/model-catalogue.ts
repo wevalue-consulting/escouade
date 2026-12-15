@@ -585,21 +585,23 @@ function anthropicEfforts(capabilities: unknown): string[] | undefined {
 
 /**
  * Escouade (#1657) : les types qu'Albert (OpenGateLLM) écrit dans sa liste pour un modèle qui ne
- * converse pas : embeddings (`bge-m3`), reclassement (`bge-reranker`) et transcription. Leur nom ne
- * le dit pas toujours, et `NEVER_CHAT` ne lit que le nom. Un autre type ne change rien : Anthropic
- * écrit `"type": "model"` pour chacun de ses modèles.
+ * converse pas : embeddings (`bge-m3`), reclassement (`bge-reranker`), transcription et OCR
+ * (`image-to-text`, qui n'ouvre que `/v1/ocr`). Leur nom ne le dit pas toujours, et `NEVER_CHAT` ne
+ * lit que le nom. Un autre type ne change rien : Anthropic écrit `"type": "model"` pour chacun de ses
+ * modèles.
  */
 const NOT_CHAT_TYPES: ReadonlySet<string> = new Set([
   "text-embeddings-inference",
   "text-classification",
   "automatic-speech-recognition",
+  "image-to-text",
 ]);
 
 /**
  * Reads a listing in any of the shapes the sources answer with: `data[]` (OpenAI, Anthropic, any
  * gateway, the ChatGPT plan's harness) or `models[]` (xAI's language models, Google's native list),
  * keeping whatever each says about thinking, price and retirement. Skips anything without an id.
- * A model Albert types as embeddings, reranking or transcription is kept, but cannot chat (#1657).
+ * A model Albert types as embeddings, reranking, transcription or OCR is kept, but cannot chat (#1657).
  */
 export function parseListing(body: unknown, now: number): Entry[] {
   const record =
