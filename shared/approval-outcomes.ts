@@ -3,12 +3,17 @@ import {
   APPROVAL_CARD_ENTRIES,
 } from "./approval-card-limits";
 import {
+  CONTENU_NON_MONTRE,
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
   encadree,
+  encadreeNombre,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
   PARTAGE_PARENT_CHANGE,
   SOUS_PARENT_INTERDIT,
 } from "./lasuite-docs";
+import { DOSSIER_NON_MONTRE } from "./lasuite-drive";
 import { policyRefusalForPerson } from "./policy-refusal";
 
 /**
@@ -467,6 +472,21 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Vous pouvez ouvrir le document parent, mais pas créer de document sous lui : rien n'a été demandé ni créé. Choisissez un autre emplacement, ou demandez l'accès dans Docs.",
     },
   ],
+  // Escouade (#1439) : deux échecs de la création Docs que le connecteur écrit lui-même.
+  [
+    CREATION_SANS_CONTENU,
+    {
+      en: "This Docs instance does not accept content when a document is created. No document was created. Tell whoever runs Docs, or tell the Bot how to proceed.",
+      fr: "Cette instance de Docs n'accepte pas de contenu à la création d'un document. Aucun document créé. Prévenez la personne qui administre Docs, ou dites au collègue IA comment procéder.",
+    },
+  ],
+  [
+    CREATION_SANS_IDENTIFIANT,
+    {
+      en: "Docs did not return the new document's id: it may have been created. Check in Docs before asking again.",
+      fr: "Docs n'a pas rendu l'identifiant du nouveau document : il a peut-être été créé. Vérifiez dans Docs avant de redemander la création.",
+    },
+  ],
   // Escouade (#1416) : à la reprise, le partage du parent n'est plus celui que la carte a montré.
   [
     notDoneOnRecheck(PARTAGE_PARENT_CHANGE),
@@ -488,6 +508,34 @@ const PARENT_ILLISIBLE_POUR_PERSONNE: Readonly<
   en: "The parent document could not be opened with your account: nothing was asked or created. Check it in Docs, or choose another place.",
   fr: "Le document parent n'a pas pu être ouvert avec votre compte : rien n'a été demandé ni créé. Vérifiez-le dans Docs, ou choisissez un autre emplacement.",
 };
+
+/**
+ * Escouade (#1439) : les refus d'avant la carte d'une création Docs sous un parent, ou d'un dépôt
+ * dans un dossier de Fichiers, que la carte ne montrerait pas en entier. La phrase du serveur porte
+ * une limite du produit (un nombre) : seuls son début et sa fin sont reconnus, avec un nombre seul
+ * entre les deux (`encadreeNombre`).
+ */
+const NON_MONTRE_POUR_PERSONNE: ReadonlyArray<
+  readonly [
+    { readonly debut: string; readonly fin: string },
+    Readonly<Record<OutcomeLanguage, string>>,
+  ]
+> = [
+  [
+    CONTENU_NON_MONTRE,
+    {
+      en: "Under a parent document, the card must show all of the content, uncut and unmasked: everyone who can open the parent reads it at once. This content did not allow it (too long, or with hidden characters). Nothing was asked or created. Tell the Bot whether to choose another place, shorten or split the text.",
+      fr: "Sous un document parent, la carte doit montrer tout le contenu, sans coupure ni masque : toutes les personnes qui ouvrent le parent le liront aussitôt. Ce contenu ne le permettait pas (trop long, ou avec des caractères cachés). Rien n'a été demandé ni créé. Dites au collègue IA s'il faut choisir un autre emplacement, raccourcir ou découper le texte.",
+    },
+  ],
+  [
+    DOSSIER_NON_MONTRE,
+    {
+      en: "In a folder, the file is readable by other people at once: the card must show all of it, and this upload did not allow it (text too long, too many items, or a value that looks like a secret). No file was uploaded. Tell the Bot how to proceed before changing the folder or the content.",
+      fr: "Dans un dossier, le fichier est aussitôt lisible par d'autres personnes : la carte doit le montrer en entier, et ce dépôt ne le permettait pas (texte trop long, trop d'éléments, ou une valeur qui ressemble à un secret). Aucun fichier déposé. Dites au collègue IA comment procéder avant de changer de dossier ou de contenu.",
+    },
+  ],
+];
 
 /**
  * Escouade : les raisons connues d'un « Not done: <why> » ou « Not run: <why> », en français. Celles
@@ -596,6 +644,8 @@ export function outcomeForPerson(
   if (known) return known[language];
   if (encadree(text.trim(), PARENT_ILLISIBLE))
     return PARENT_ILLISIBLE_POUR_PERSONNE[language];
+  for (const [forme, dit] of NON_MONTRE_POUR_PERSONNE)
+    if (encadreeNombre(text.trim(), forme)) return dit[language];
   // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.
   if (isMaybeRun(text)) return maybeRunForPerson(text.trim(), language);
   // Escouade (#835) : en anglais aussi, pour la précision d'un refus jugé au focus.

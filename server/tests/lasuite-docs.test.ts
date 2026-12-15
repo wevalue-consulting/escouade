@@ -878,6 +878,10 @@ describe("créer, au nom de la personne", () => {
       );
       expect(result.isError).toBe(true);
       expect(result.text).toContain("CONVERSION_UPLOAD_ENABLED");
+      // #1439 : la phrase, écrite dans `shared/`, reste mot pour mot celle que le collègue IA lisait.
+      expect(result.text).toBe(
+        "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.",
+      );
     } finally {
       fake.setConversionUploadEnabled(true);
     }
@@ -1859,4 +1863,29 @@ describe("#1430 · la liste lue avant la carte", () => {
       "string",
     );
   });
+});
+
+/*
+ * Escouade (#1439) : la phrase d'une création à laquelle Docs a répondu sans identifiant, écrite dans
+ * `shared/`, reste mot pour mot celle que le collègue IA lisait.
+ */
+test("#1439 : Docs répond à la création sans identifiant, la phrase ne change pas", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ title: "Relevé" }), {
+      status: 201,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
+  try {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Relevé", content: "- a" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe("Docs answered without the new document's id.");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

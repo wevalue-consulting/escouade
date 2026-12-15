@@ -8,6 +8,9 @@ import {
   notDoneOnRecheck,
 } from "@openbot/shared/approval-outcomes";
 import {
+  CONTENU_NON_MONTRE,
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
   NOTE_RENOMMAGE,
   PARENT_ILLISIBLE,
   PARENT_INVALIDE,
@@ -17,6 +20,7 @@ import {
 import {
   DEPOT_A_VERIFIER,
   DEPOT_CONTREDIT,
+  DOSSIER_NON_MONTRE,
   REFUS_DEPOT,
   REFUS_STOCKAGE,
 } from "@openbot/shared/lasuite-drive";
@@ -2323,7 +2327,14 @@ test("#1416, une création Docs non faite parce que le partage du parent a chang
   // La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée (`failedCall`).
   const view = draw(
     <>
-      {[refus, JSON.stringify(refus), `Refused. ${refus}`].map((result) => (
+      {[
+        refus,
+        JSON.stringify(refus),
+        `Refused. ${refus}`,
+        // #1439 : changé entre la revérification et l'exécution, le motif arrive seul.
+        PARTAGE_PARENT_CHANGE,
+        `Refused. ${PARTAGE_PARENT_CHANGE}`,
+      ].map((result) => (
         <ServerToolLine
           key={result}
           name="mcp__lasuite-docs__create_document"
@@ -2333,7 +2344,7 @@ test("#1416, une création Docs non faite parce que le partage du parent a chang
     </>,
   );
   const lignes = view.getAllByText("Document non créé");
-  expect(lignes).toHaveLength(3);
+  expect(lignes).toHaveLength(5);
   const user = userEvent.setup({ document });
   for (const ligne of lignes) {
     await user.click(ligne);
@@ -2347,4 +2358,75 @@ test("#1416, une création Docs non faite parce que le partage du parent a chang
     <ServerToolLine name="mcp__lasuite-drive__upload_file" result={refus} />,
   );
   expect(within(autre.container).queryByText("Document non créé")).toBeNull();
+});
+
+/*
+ * Escouade (#1439) : deux refus d'avant la carte (un contenu que la carte ne montrerait pas en entier,
+ * sous un parent dans Docs ou dans un dossier de Fichiers) et deux échecs de la création Docs, écrits
+ * pour le collègue IA, se lisent en français une fois la ligne dépliée.
+ */
+const erreurDeConnecteur = (texte: string) =>
+  `The vendor reported an error:\n${enveloppe(texte).replaceAll(
+    "connector result",
+    "connector error",
+  )}`;
+const ANGLAIS_1439 =
+  /Refused before|Ask the person|UTF-16|folderId|upload_file|CONVERSION_UPLOAD_ENABLED|answered without|vendor reported/;
+for (const [cas, name, result, etiquette, mots] of [
+  [
+    "un long compte rendu sous un parent",
+    "mcp__lasuite-docs__create_document",
+    `Refused. ${CONTENU_NON_MONTRE.debut}65536${CONTENU_NON_MONTRE.fin}`,
+    "Bloqué : Créer un document",
+    "Sous un document parent, la carte doit montrer tout le contenu",
+  ],
+  [
+    "un dépôt dans un dossier",
+    "mcp__lasuite-drive__upload_file",
+    `Refused. ${DOSSIER_NON_MONTRE.debut}2000${DOSSIER_NON_MONTRE.fin}`,
+    "Bloqué : Déposer un fichier",
+    "Dans un dossier, le fichier est aussitôt lisible par d'autres personnes",
+  ],
+  [
+    "Docs qui refuse le contenu à la création",
+    "mcp__lasuite-docs__create_document",
+    erreurDeConnecteur(CREATION_SANS_CONTENU),
+    "Document non créé",
+    "Cette instance de Docs n'accepte pas de contenu à la création d'un document",
+  ],
+  [
+    "Docs qui répond sans identifiant",
+    "mcp__lasuite-docs__create_document",
+    erreurDeConnecteur(CREATION_SANS_IDENTIFIANT),
+    "Création à vérifier",
+    "Docs n'a pas rendu l'identifiant du nouveau document : il a peut-être été créé",
+  ],
+] as const)
+  test(`#1439, ${cas} : la ligne dépliée le dit en français`, async () => {
+    const view = draw(<ServerToolLine name={name} result={result} />);
+    const ligne = view.getByText(etiquette);
+    const user = userEvent.setup({ document });
+    await user.click(ligne);
+    const volet = ligne.closest("details")!;
+    expect(volet.textContent).toContain(mots);
+    expect(volet.textContent).not.toMatch(ANGLAIS_1439);
+  });
+
+test("#1439, un échec de connecteur qui n'est pas exactement la phrase du serveur ne se traduit pas", () => {
+  const name = "mcp__lasuite-docs__create_document";
+  const view = draw(
+    <>
+      <ServerToolLine
+        name={name}
+        result={`${erreurDeConnecteur(CREATION_SANS_IDENTIFIANT)} autre contenu`}
+      />
+      <ServerToolLine name={name} result={enveloppe(CREATION_SANS_CONTENU)} />
+      <ServerToolLine
+        name="mcp__lasuite-drive__upload_file"
+        result={erreurDeConnecteur(CREATION_SANS_CONTENU)}
+      />
+    </>,
+  );
+  expect(view.queryByText("Création à vérifier")).toBeNull();
+  expect(view.queryByText("Document non créé")).toBeNull();
 });

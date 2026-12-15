@@ -1,5 +1,20 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import {
+  APPROVAL_CARD_DEPTH,
+  APPROVAL_CARD_ENTRIES,
+} from "./approval-card-limits";
+
+/**
+ * #1439 : avant la carte, un dépôt dans un dossier que la carte ne montrerait pas en entier
+ * (`notShownWholeRefusal`, `server/src/approvals/always-ask.ts`). Entre les deux, la longueur d'un
+ * texte sur la carte (`APPROVAL_PREVIEW_CHARS`). Écrite pour le collègue IA, en anglais.
+ */
+export const DOSSIER_NON_MONTRE = {
+  debut:
+    "Refused before asking the person: with folderId, what upload_file creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ",
+  fin: ` characters, at most ${APPROVAL_CARD_ENTRIES} fields, at most ${APPROVAL_CARD_ENTRIES} entries in a list and at most ${APPROVAL_CARD_DEPTH} levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Ask the person how to proceed before changing the destination or content.`,
+} as const;
 
 /** #1244. Le stockage a accepté le contenu, mais le dépôt reste à vérifier dans Fichiers. */
 export const DEPOT_A_VERIFIER =

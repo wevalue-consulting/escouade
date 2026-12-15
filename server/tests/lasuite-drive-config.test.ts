@@ -453,6 +453,10 @@ describe("déposer un fichier est soumis à la personne, à chaque fois", () => 
         "Ask the person how to proceed before changing the destination or content.",
       );
       expect(refus).not.toContain("leave folderId out");
+      // #1439 : la phrase, écrite dans `shared/`, reste mot pour mot celle que le collègue IA lisait.
+      expect(refus).toBe(
+        "Refused before asking the person: with folderId, what upload_file creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to 2000 characters, at most 20 fields, at most 20 entries in a list and at most 4 levels of nesting (anything nested deeper is left out), and hides anything that looks like a password, a key or a token. Ask the person how to proceed before changing the destination or content.",
+      );
     }
     // À la racine, seule la personne ouvre le fichier : rien n'est refusé.
     expect(

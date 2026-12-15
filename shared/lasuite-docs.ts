@@ -48,6 +48,41 @@ export function encadree(
 }
 
 /**
+ * #1439 : vrai pour une phrase qui commence et finit comme `forme` avec, entre les deux, un nombre
+ * seul : une limite du produit, jamais un texte venu d'un tiers.
+ */
+export function encadreeNombre(
+  texte: string,
+  forme: { readonly debut: string; readonly fin: string },
+): boolean {
+  return (
+    encadree(texte, forme) &&
+    /^[0-9]+$/.test(
+      texte.slice(forme.debut.length, texte.length - forme.fin.length),
+    )
+  );
+}
+
+/**
+ * #1439 : avant la carte, sous un parent, la carte ne montrerait pas tout le contenu
+ * (`notShownWholeRefusal`, `server/src/approvals/always-ask.ts`). Entre les deux, la longueur
+ * maximale d'un texte (`MAX_STRING_LENGTH`).
+ */
+export const CONTENU_NON_MONTRE = {
+  debut:
+    "Refused before asking the person: under a parent document the approval card must show everything, including the entire content (at most ",
+  fin: " UTF-16 code units), without cutting or masking any field. Long documents also require every field to be readable unchanged, with no hidden characters or direction overrides that would be filtered on readback. Nothing was created. Ask the person before changing the destination, editing or splitting the text.",
+} as const;
+
+/** #1439 : l'instance de Docs refuse un contenu à la création (`CONVERSION_UPLOAD_ENABLED` coupé). */
+export const CREATION_SANS_CONTENU =
+  "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Do not create an empty document. Ask the person how to proceed.";
+
+/** #1439 : Docs a répondu à la création sans l'identifiant du document : il existe peut-être. */
+export const CREATION_SANS_IDENTIFIANT =
+  "Docs answered without the new document's id.";
+
+/**
  * #1416 : à la reprise d'une création validée sous un parent, qui peut lire ce parent n'est plus ce
  * que la carte a montré. Rien n'est créé. En français pour le collègue IA comme pour la personne,
  * comme les motifs d'un dépôt dans Fichiers (`shared/lasuite-drive.ts`) ; le serveur l'envoie dans

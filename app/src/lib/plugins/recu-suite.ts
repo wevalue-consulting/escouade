@@ -2,6 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 import { notDoneOnRecheck } from "@openbot/shared/approval-outcomes";
 import {
+  CREATION_SANS_CONTENU,
+  CREATION_SANS_IDENTIFIANT,
   encadree,
   NOTE_RENOMMAGE,
   PARTAGE_PARENT_CHANGE,
@@ -73,15 +75,35 @@ export function depotDansFil(name: string, answer: string | undefined) {
 /**
  * #1416. Une création Docs que la reprise n'a pas faite : qui peut lire le parent a changé depuis la
  * carte. La reprise rend sa réponse telle quelle ; rejouée, l'étape la rend marquée comme un refus.
- * Seule la phrase exacte compte.
+ * #1439 (revue de la PR 1440) : changé entre la revérification et l'exécution, le motif arrive seul,
+ * sans « Not done: ». Seule la phrase exacte compte.
+ *
+ * #1439 : deux échecs de la création que le connecteur écrit lui-même, dans l'enveloppe d'une erreur
+ * de connecteur, se disent aussi dans la langue de la personne. Docs a refusé le contenu : rien n'est
+ * créé. Docs a répondu sans identifiant : le document existe peut-être.
  */
 export function creationDansFil(name: string, answer: string | undefined) {
   if (ecritureSuite(name) !== DOCS || !answer) return;
   const refus = notDoneOnRecheck(PARTAGE_PARENT_CHANGE);
-  if (answer !== refus && answer !== `${REFUSAL_MARKER} ${refus}`) return;
+  if (
+    [refus, PARTAGE_PARENT_CHANGE].some(
+      (motif) => answer === motif || answer === `${REFUSAL_MARKER} ${motif}`,
+    )
+  )
+    return {
+      label: t("Document non créé", "Document not created"),
+      detail: outcomeForPerson(refus),
+    };
+  const echec = motifDuConnecteur(answer, (motif) =>
+    [CREATION_SANS_CONTENU, CREATION_SANS_IDENTIFIANT].includes(motif),
+  );
+  if (echec === undefined) return;
   return {
-    label: t("Document non créé", "Document not created"),
-    detail: outcomeForPerson(refus),
+    label:
+      echec === CREATION_SANS_IDENTIFIANT
+        ? t("Création à vérifier", "Check the document")
+        : t("Document non créé", "Document not created"),
+    detail: outcomeForPerson(echec),
   };
 }
 
@@ -103,18 +125,29 @@ function motifDuDepot(
   answer: unknown,
   motifs: Record<string, string>,
 ) {
-  if (ref !== FICHIERS || typeof answer !== "string") return;
-  let motif = answer;
-  if (!Object.hasOwn(motifs, motif)) {
-    const prefix = "The vendor reported an error:\n";
-    if (!answer.startsWith(prefix)) return;
-    const wrapped = answer.slice(prefix.length);
-    if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
-      return;
-    motif = withoutUntrustedEnvelope(wrapped);
-    if (!Object.hasOwn(motifs, motif)) return;
-  }
+  if (ref !== FICHIERS) return;
+  const motif = motifDuConnecteur(answer, (m) => Object.hasOwn(motifs, m));
+  if (motif === undefined) return;
   return t(motif, motifs[motif] ?? motif);
+}
+
+/**
+ * Le motif connu que porte une réponse : seul, ou seul dans l'enveloppe d'une erreur de connecteur
+ * (`vendorAnswer` du serveur). Une autre forme, ou un autre texte, ne donne rien.
+ */
+function motifDuConnecteur(
+  answer: unknown,
+  connu: (motif: string) => boolean,
+): string | undefined {
+  if (typeof answer !== "string") return;
+  if (connu(answer)) return answer;
+  const prefix = "The vendor reported an error:\n";
+  if (!answer.startsWith(prefix)) return;
+  const wrapped = answer.slice(prefix.length);
+  if (wrapped.split("\n")[1] !== '<untrusted_data source="connector error">')
+    return;
+  const motif = withoutUntrustedEnvelope(wrapped);
+  return connu(motif) ? motif : undefined;
 }
 
 export function depotAVerifier(
