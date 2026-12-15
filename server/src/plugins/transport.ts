@@ -23,8 +23,8 @@ import * as searxng from "./searxng";
  * quand le fournisseur ne les dit pas, ou `unknown_to_vendor` quand il refuse (401) le jeton d'accès
  * que l'échange du code vient de rendre : le fournisseur d'identité l'a délivré à la personne, et le
  * service ne la connaît pas encore. Fichiers ne crée le compte d'une personne qu'à sa première visite
- * dans son interface. Seul Fichiers le rend ; le retour le traite comme un compte inconnu, et seule la
- * phrase lue par la personne change (`account-check.ts`).
+ * dans son interface, et Docs de même. Docs (#1431) et Fichiers (#1415) le rendent ; le retour le
+ * traite comme un compte inconnu, et seule la phrase lue par la personne change (`account-check.ts`).
  */
 export type AccountOfAnswer = readonly string[] | null | "unknown_to_vendor";
 

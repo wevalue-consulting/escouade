@@ -341,17 +341,18 @@ export function otherAccountNoticeFor(
 }
 
 /**
- * Escouade (#1415) : le retour d'un consentement que le fournisseur a refusé parce qu'il ne connaît
- * pas encore la personne (Fichiers, avant sa première visite ; `firstVisitUrlFor` côté serveur).
- * Comme {@link OTHER_ACCOUNT_NOTICES} : une liste fermée de codes, lue par `keyedLookup` ; un code
- * inconnu ne dessine rien.
+ * Escouade (#1415, #1431) : le retour d'un consentement que le fournisseur a refusé parce qu'il ne
+ * connaît pas encore la personne (Docs ou Fichiers, avant sa première visite ; `firstVisitUrlFor`
+ * côté serveur). Comme {@link OTHER_ACCOUNT_NOTICES} : une liste fermée de codes, lue par
+ * `keyedLookup` ; un code inconnu ne dessine rien.
  */
 const FIRST_VISIT_APPS: ReadonlyMap<string, FirstVisitApp> = new Map([
+  ["first-visit-lasuite-docs", "lasuite-docs"],
   ["first-visit-lasuite-drive", "lasuite-drive"],
 ]);
 
 /** Les applications dont le retour sait dire qu'elles ne connaissent pas encore la personne. */
-type FirstVisitApp = Extract<SuiteApp, "lasuite-drive">;
+type FirstVisitApp = SuiteApp;
 
 /** L'application à ouvrir une première fois, pour un code que le retour a envoyé, ou null. */
 export function firstVisitAppFor(
@@ -361,12 +362,17 @@ export function firstVisitAppFor(
   return keyedLookup(FIRST_VISIT_APPS, outcome) ?? null;
 }
 
-/** La phrase du retour de Fichiers, écrite au moment où la page la dessine. */
-export function firstVisitNotice(): string {
-  return t(
-    `Fichiers n'a pas reconnu votre compte : rien n'a été enregistré. Si vous n'avez jamais utilisé Fichiers, ouvrez-le une fois avec votre compte de travail, puis revenez dans ${PRODUCT} et connectez de nouveau Fichiers. Si le message revient, prévenez l'administrateur.`,
-    `Drive didn't recognize your account, so nothing was saved. If you haven't used Drive before, open it once with your work account, then return to ${PRODUCT} and connect Drive again. If this keeps happening, ask an admin.`,
-  );
+/** La phrase du retour de Docs ou de Fichiers, écrite au moment où la page la dessine. */
+export function firstVisitNotice(app: FirstVisitApp): string {
+  return app === "lasuite-docs"
+    ? t(
+        `Docs n'a pas reconnu votre compte : rien n'a été enregistré. Si vous n'avez jamais utilisé Docs, ouvrez-le une fois avec votre compte de travail, puis revenez dans ${PRODUCT} et connectez de nouveau Docs. Si le message revient, prévenez l'administrateur.`,
+        `Docs didn't recognize your account, so nothing was saved. If you haven't used Docs before, open it once with your work account, then return to ${PRODUCT} and connect Docs again. If this keeps happening, ask an admin.`,
+      )
+    : t(
+        `Fichiers n'a pas reconnu votre compte : rien n'a été enregistré. Si vous n'avez jamais utilisé Fichiers, ouvrez-le une fois avec votre compte de travail, puis revenez dans ${PRODUCT} et connectez de nouveau Fichiers. Si le message revient, prévenez l'administrateur.`,
+        `Drive didn't recognize your account, so nothing was saved. If you haven't used Drive before, open it once with your work account, then return to ${PRODUCT} and connect Drive again. If this keeps happening, ask an admin.`,
+      );
 }
 
 /** The same marks the admin connector list uses: these are the same vendors seen from your side. */
@@ -604,7 +610,7 @@ function RouteComponent() {
        */}
       {firstVisitApp ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {firstVisitNotice()}{" "}
+          {firstVisitNotice(firstVisitApp)}{" "}
           <OpenSuiteLink
             app={firstVisitApp}
             origin={

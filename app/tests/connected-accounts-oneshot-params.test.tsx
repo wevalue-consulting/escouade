@@ -238,17 +238,79 @@ test("sans l'adresse de Fichiers dans le catalogue, la phrase seule, sans lien i
   expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
 });
 
+/*
+ * Escouade (#1431) : Docs, comme Fichiers, ne connaît une personne qu'après sa première visite. Son
+ * propre code, sa propre phrase et le lien vers son instance, jamais celui de Fichiers.
+ */
+const DOCS = {
+  key: "lasuite-docs",
+  title: "Docs",
+  vendor: "La Suite numérique",
+  summary: "Vos documents.",
+  auth: "user-oauth",
+  docsOrigin: "https://docs.ministere.test",
+};
+
+test("#1431 · ?connected=first-visit-lasuite-docs dit d'ouvrir Docs une fois, avec le lien, puis de reconnecter", async () => {
+  setLocale("fr");
+  try {
+    const { view, router } = renderScreen(
+      "?connected=first-visit-lasuite-docs",
+      [DOCS, FICHIERS],
+    );
+    const notice = await view.findByRole("alert");
+    const text = notice.textContent ?? "";
+    expect(text).toContain("Docs n'a pas reconnu votre compte");
+    expect(text).toContain("rien n'a été enregistré");
+    expect(text).toContain(
+      "Si vous n'avez jamais utilisé Docs, ouvrez-le une fois avec votre compte de travail",
+    );
+    expect(text).toContain("connectez de nouveau Docs");
+    expect(text).not.toContain("Fichiers");
+    const link = await view.findByRole("link", { name: /Ouvrir Docs/ });
+    expect(notice.contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe("https://docs.ministere.test");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    // Le lien de Fichiers n'apparaît pas, même si Fichiers est au catalogue.
+    expect(view.queryByRole("link", { name: /Ouvrir Fichiers/ })).toBeNull();
+    // Une seule phrase : pas l'échec ordinaire en plus.
+    expect(view.queryByText(/Impossible de connecter ce compte/)).toBeNull();
+    await waitFor(() => expect(searchOf(router)).toEqual({}));
+    // La phrase survit au nettoyage de l'adresse.
+    expect(
+      view.queryByText(/Docs n'a pas reconnu votre compte/),
+    ).not.toBeNull();
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("#1431 · sans l'adresse de Docs dans le catalogue, la phrase seule, sans lien inventé", async () => {
+  const { view } = renderScreen("?connected=first-visit-lasuite-docs", [
+    { ...DOCS, docsOrigin: undefined },
+    FICHIERS,
+  ]);
+  await view.findByText(/Docs didn't recognize your account/);
+  expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
+  expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+});
+
 test("un code de première visite que cette version ne connaît pas ne dessine rien", async () => {
   for (const code of [
-    "first-visit-lasuite-docs",
     "first-visit-ailleurs",
+    "first-visit-google-drive",
     "toString",
     "__proto__",
   ]) {
-    const { view, router } = renderScreen(`?connected=${code}`, [FICHIERS]);
+    const { view, router } = renderScreen(`?connected=${code}`, [
+      DOCS,
+      FICHIERS,
+    ]);
     await waitFor(() => expect(searchOf(router)).toEqual({}));
     expect(view.queryByText(/didn't recognize your account/)).toBeNull();
     expect(view.queryByRole("link", { name: /Open Drive/ })).toBeNull();
+    expect(view.queryByRole("link", { name: /Open Docs/ })).toBeNull();
     cleanup();
   }
 });

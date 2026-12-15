@@ -295,8 +295,8 @@ export function mountOAuthCallbackRoute({
         });
         if (check) {
           /*
-           * Escouade (#1415) : un compte que le fournisseur ne connaît pas encore (Fichiers, avant la
-           * première visite) est inscrit et réglé comme un compte inconnu. Seule la page où revient
+           * Escouade (#1415, #1431) : un compte que le fournisseur ne connaît pas encore (Docs ou
+           * Fichiers, avant la première visite) est inscrit et réglé comme un compte inconnu. Seule la page où revient
            * la personne change : elle y lit d'ouvrir le service une fois, puis de reconnecter.
            */
           const refusal = refusalOf(check);

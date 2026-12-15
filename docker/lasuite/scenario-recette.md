@@ -81,7 +81,7 @@ profil de navigateur.
 | Alice, avant de connecter quoi que ce soit : « Cherche la note de cadrage » | Rien ne part vers Docs : il n'est pas connecté pour elle. La conversation montre la carte **Connecter**. | « une personne qui n'a pas connecté son compte est refusée avant le réseau » (Docs et Fichiers, tests d'intégration). |
 | Alice, **Votre compte → Connecter** Docs, puis Fichiers | Keycloak ne demande que le consentement : Alice a déjà sa session depuis sa première visite. **Connexions** montre Docs et Fichiers connectés, avec `openid offline_access`, plus les portées que Keycloak ajoute (comme `email` ou `profile`, qui ne sont pas un écart). | Non couvert par un test de bout en bout (OAuth réel). Le jeton tourne et reste chiffré : « le jeton de rafraîchissement tourne, et le nouveau est gardé chiffré » (`lasuite-docs-connection.integration.test.ts`). |
 | **Bruno**, avant sa première visite, **Connecter** Fichiers | Keycloak demande sa connexion, puis le consentement. La page de première visite de Fichiers lui dit d'ouvrir Fichiers une fois ; rien n'est rangé ni révoqué (#1415). | « un 401 de Fichiers : la page de la première visite, rien de rangé ni de révoqué » (`oauth-callback-account.test.ts`). |
-| **Bruno**, avant sa première visite, **Connecter** Docs | Aujourd'hui, l'échec ordinaire (« Impossible de connecter ce compte. »), sans l'aide de première visite. **Écart connu : #1431**, ouverte, doit dire d'ouvrir Docs une fois. | « Docs garde l'échec ordinaire sur le même 401 » (`oauth-callback-account.test.ts`). |
+| **Bruno**, avant sa première visite, **Connecter** Docs | La page de première visite de Docs lui dit d'ouvrir Docs une fois, avec le lien **Ouvrir Docs** ; rien n'est rangé ni révoqué (#1431). | « #1431 · un 401 de Docs : la page de la première visite de Docs, rien de rangé ni de révoqué » (`oauth-callback-account.test.ts`). |
 | Bruno ouvre Docs et Fichiers une fois, puis les connecte | Connectés, comme pour Alice. | Comme la deuxième ligne. |
 | Alice partage : le premier « Comités Atlas » avec `bruno` en lecture (Docs, **Partager**, rôle Lecteur), et le dossier « Culture » avec `bruno` en lecture. Le second « Comités Atlas », « Note de cadrage Atlas » et « Finances » restent privés. | Bruno voit le document et le dossier partagés dans son interface. | Docs et Fichiers seuls : pas de test d'Escouade. |
 | **Bruno** relie le compte d'Alice | Refusé. Ce pas se joue en dernier : « Pour finir : le poste partagé ». | Voir cette section. |
@@ -243,8 +243,6 @@ montage, sont dans les commentaires de #1049.
 
 Avec une issue :
 
-- Docs : la connexion d'une personne qui n'a jamais ouvert Docs échoue sans l'aide de première
-  visite (opération 1) : #1431.
 - « Pourquoi ? » ne connaît pas les codes de refus `not_shown_whole`, `before_approval_read` et
   `after_approval_read` (`REFUSALS`, `server/src/what-if.ts`). Sur ces refus, l'écran dit
   « Autorisé », suivi d'une phrase anglaise selon laquelle tous les contrôles ont laissé passer

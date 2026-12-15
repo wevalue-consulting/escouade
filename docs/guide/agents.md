@@ -2937,7 +2937,9 @@ Ce qu'il faut savoir :
 **Disponible en test**, si votre administration l'a branché. Si vous n'avez jamais utilisé Docs,
 ouvrez-le avec votre compte de travail. Le lien **Ouvrir Docs**, s'il est proposé,
 ouvre l'instance de votre administration dans un nouvel onglet. Revenez dans Escouade, cliquez sur
-**Connecter** et validez l'accès avec ce même compte.
+**Connecter** et validez l'accès avec ce même compte. Si vous connectez Docs avant de l'avoir
+ouvert, la page **Connexions** vous dit qu'il n'a pas reconnu votre compte et que rien n'a été
+enregistré : ouvrez Docs une fois, puis connectez-le de nouveau (#1431).
 
 Le collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escouade vérifie que le compte
 connecté est bien le vôtre : si une autre personne était restée connectée dans ce navigateur, la

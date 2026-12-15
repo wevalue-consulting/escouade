@@ -745,10 +745,12 @@ describe("les connecteurs par personne", () => {
  * #1415 : Fichiers ne crée le compte d'une personne qu'à sa première visite dans son interface. Avant,
  * il refuse (401) le jeton que le fournisseur d'identité vient de lui délivrer. La personne revient
  * alors sur une page qui lui dit d'ouvrir Fichiers une fois, puis de reconnecter. Pour le registre et
- * la révocation, rien ne change : un compte inconnu, inscrit, ni rangé ni révoqué.
+ * la révocation, rien ne change : un compte inconnu, inscrit, ni rangé ni révoqué. #1431 : Docs de
+ * même, avec sa propre page.
  */
-describe("#1415 : Fichiers ne connaît pas encore la personne", () => {
+describe("#1415, #1431 : Docs ou Fichiers ne connaît pas encore la personne", () => {
   const FIRST_VISIT = `${APP}/connections?connected=first-visit-lasuite-drive`;
+  const FIRST_VISIT_DOCS = `${APP}/connections?connected=first-visit-lasuite-docs`;
   const answer = (status: number, body: unknown) => () =>
     new Response(JSON.stringify(body), {
       status,
@@ -821,49 +823,108 @@ describe("#1415 : Fichiers ne connaît pas encore la personne", () => {
     }
   });
 
-  test("Docs garde l'échec ordinaire sur le même 401", async () => {
-    const { location, refused, revoked } = await comeBack("lasuite-docs", {
-      account: "bruno@ministere.example",
-      laSuiteMe: noAccount,
-    });
-    expect(location).toBe(FAILED);
+  /*
+   * #1431 : Docs, comme Fichiers, ne crée le compte d'une personne qu'à sa première visite. Son 401
+   * sur `users/me/` mène à sa propre page ; tout autre échec garde l'échec ordinaire.
+   */
+  test("#1431 · un 401 de Docs : la page de la première visite de Docs, rien de rangé ni de révoqué", async () => {
+    const { location, recorded, refused, revoked, leftLive } = await comeBack(
+      "lasuite-docs",
+      { account: "bruno@ministere.example", laSuiteMe: noAccount },
+    );
+    expect(location).toBe(FIRST_VISIT_DOCS);
+    expect(recorded).toEqual([]);
     expect(refused).toEqual([
       { serverId: "lasuite-docs", userId: "bruno", reason: "account_unknown" },
     ]);
+    // Le compte est celui de Bruno : révoquer ferait tomber aussi sa connexion à Fichiers (Keycloak).
     expect(revoked).toEqual([]);
+    expect(leftLive).toEqual([
+      { serverId: "lasuite-docs", userId: "bruno", why: "account_unknown" },
+    ]);
   });
 
-  test("sans jeton d'accès, ou sans adresse de la personne, l'échec reste l'ordinaire", async () => {
-    const withoutToken = await comeBack("lasuite-drive", {
-      accessToken: null,
-      account: "bruno@ministere.example",
-      laSuiteMe: noAccount,
-    });
-    expect(withoutToken.location).toBe(FAILED);
-    expect(
-      withoutToken.asked.some((request) => request.url === FICHIERS_ACCOUNT),
-    ).toBe(false);
-    const withoutAddress = await comeBack(
-      "lasuite-drive",
-      { account: "bruno@ministere.example", laSuiteMe: noAccount },
-      { personEmail: null },
-    );
-    expect(withoutAddress.location).toBe(FAILED);
-    for (const outcome of [withoutToken, withoutAddress]) {
-      expect(outcome.recorded).toEqual([]);
-      expect(outcome.revoked).toEqual([]);
+  test("#1431 · un autre refus de Docs, une panne ou une redirection gardent l'échec ordinaire", async () => {
+    const others = {
+      "403": answer(403, {
+        type: "client_error",
+        errors: [
+          { code: "permission_denied", detail: "Forbidden", attr: null },
+        ],
+      }),
+      "500": answer(500, { error: "unavailable" }),
+      "302": () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://ailleurs.example/" },
+        }),
+    };
+    for (const [name, laSuiteMe] of Object.entries(others)) {
+      const { location, recorded, refused, revoked } = await comeBack(
+        "lasuite-docs",
+        { account: "bruno@ministere.example", laSuiteMe },
+      );
+      expect({ name, location }).toEqual({ name, location: FAILED });
+      expect(recorded).toEqual([]);
+      expect(refused).toEqual([
+        {
+          serverId: "lasuite-docs",
+          userId: "bruno",
+          reason: "account_unknown",
+        },
+      ]);
+      expect(revoked).toEqual([]);
     }
   });
 
-  test("la page de la première visite n'existe que pour Fichiers", () => {
+  test("sans jeton d'accès, ou sans adresse de la personne, l'échec reste l'ordinaire, pour Docs comme pour Fichiers", async () => {
+    for (const [serverId, accountUrl] of [
+      ["lasuite-drive", FICHIERS_ACCOUNT],
+      ["lasuite-docs", DOCS_ACCOUNT],
+    ] as const) {
+      const withoutToken = await comeBack(serverId, {
+        accessToken: null,
+        account: "bruno@ministere.example",
+        laSuiteMe: noAccount,
+      });
+      expect({ serverId, location: withoutToken.location }).toEqual({
+        serverId,
+        location: FAILED,
+      });
+      expect(
+        withoutToken.asked.some((request) => request.url === accountUrl),
+      ).toBe(false);
+      const withoutAddress = await comeBack(
+        serverId,
+        { account: "bruno@ministere.example", laSuiteMe: noAccount },
+        { personEmail: null },
+      );
+      expect({ serverId, location: withoutAddress.location }).toEqual({
+        serverId,
+        location: FAILED,
+      });
+      for (const outcome of [withoutToken, withoutAddress]) {
+        expect(outcome.recorded).toEqual([]);
+        expect(outcome.revoked).toEqual([]);
+      }
+    }
+  });
+
+  test("la page de la première visite n'existe que pour Docs et Fichiers", () => {
     expect(firstVisitUrlFor(APP, "lasuite-drive")).toBe(FIRST_VISIT);
-    expect(firstVisitUrlFor(APP, "lasuite-drive")).toBe(
-      connectedAccountsUrlFor(APP, { failed: true }).replace(
-        "connected=failed",
-        "connected=first-visit-lasuite-drive",
-      ),
-    );
-    for (const serverId of ["lasuite-docs", "google-drive", "toString", "x"]) {
+    expect(firstVisitUrlFor(APP, "lasuite-docs")).toBe(FIRST_VISIT_DOCS);
+    for (const [serverId, code] of [
+      ["lasuite-drive", "first-visit-lasuite-drive"],
+      ["lasuite-docs", "first-visit-lasuite-docs"],
+    ]) {
+      expect(firstVisitUrlFor(APP, serverId)).toBe(
+        connectedAccountsUrlFor(APP, { failed: true }).replace(
+          "connected=failed",
+          `connected=${code}`,
+        ),
+      );
+    }
+    for (const serverId of ["google-drive", "toString", "x"]) {
       expect(firstVisitUrlFor(APP, serverId)).toBe(FAILED);
     }
   });
