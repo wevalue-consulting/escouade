@@ -85,6 +85,7 @@ import {
   type ComponentCatalog,
   type TurnAdmission,
 } from "./ports";
+import { estReponseCoupee } from "./reponse-coupee";
 import {
   observeDetachedRun,
   type StopRecorder,
@@ -656,6 +657,12 @@ export type TurnEvidence = {
   stoppedBySomebody?: boolean;
   /** The waiting the run announced through its `openbot.headless.waiting` event. */
   waiting?: HeadlessToolSuspension;
+  /**
+   * Escouade (#1575) : la phrase du RUN_ERROR d'une réponse coupée à sa longueur maximale. Le tour
+   * n'est pas un échec : il a répondu en partie, et le relancer serait coupé au même endroit. La
+   * phrase suit la réponse partielle. Absent : la réponse n'est pas coupée.
+   */
+  coupee?: string;
   /** The messages this run added to the agent. */
   added: Message[];
   /** What was streamed, for when nothing was added. */
@@ -696,7 +703,11 @@ export function settle(evidence: TurnEvidence): TurnOutcome {
   const said = evidence.added
     .map(assistantText)
     .filter((text): text is string => text !== undefined);
-  const replyText = (said.length > 0 ? said : evidence.chunks).join("\n\n");
+  const partielle = (said.length > 0 ? said : evidence.chunks).join("\n\n");
+  const replyText =
+    evidence.coupee && partielle.length > 0
+      ? `${partielle}\n\n${evidence.coupee}`
+      : partielle;
 
   // The waiting details, when the CUSTOM event did not survive the trip, ride on the interrupt.
   const carried = evidence.pendingInterrupts
@@ -1186,6 +1197,8 @@ export function createTurnRunner(options: {
     let stopped = false;
     /** Set when the run's promise rejected, so it can be reported after the lock is released. */
     let failed: { error: unknown } | undefined;
+    /** Escouade (#1575) : la phrase d'une réponse coupée à sa longueur maximale. Voir `settle`. */
+    let coupee: string | undefined;
     /**
      * `stopCanonicalRun`'s shape (`channel-manager.mjs:222-229`): one promise for the whole turn,
      * not one per caller. Both the heartbeat-reject path and the deadline path call `stopTurn`, and
@@ -1312,6 +1325,14 @@ export function createTurnRunner(options: {
                   value,
                 );
               }
+              // Escouade (#1575) : une réponse coupée n'est pas un échec à relancer. Voir `settle`.
+              if (estReponseCoupee(event)) {
+                coupee =
+                  "message" in event && typeof event.message === "string"
+                    ? event.message
+                    : undefined;
+                return;
+              }
               if (event.type !== EventType.RUN_ERROR || terminal) return;
               const message =
                 "message" in event && typeof event.message === "string"
@@ -1404,6 +1425,7 @@ export function createTurnRunner(options: {
       stopped,
       stoppedBySomebody,
       ...(waiting ? { waiting } : {}),
+      ...(coupee ? { coupee } : {}),
       added: agent.messages.filter((message) => !before.has(message.id)),
       chunks,
       pendingInterrupts: agent.pendingInterrupts,

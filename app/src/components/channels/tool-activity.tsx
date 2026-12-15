@@ -98,6 +98,7 @@ import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import {
   CONSULTED_FACE,
+  ConnexionsDesConsultations,
   etatDeLaConsultation,
   SubtaskStep,
 } from "./subtask-step";
@@ -1440,6 +1441,7 @@ export function ToolActivity({
       <PendingApprovals
         toolCallIds={group.steps.map((step) => step.toolCall.id)}
       />
+      {consulte ? <ConnexionsDesConsultations steps={steps} /> : null}
     </>
   );
 }

@@ -8,12 +8,14 @@ import {
   MAYBE_STILL_RUNNING,
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
+import { personMessageText } from "@openbot/shared/person-messages";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "@openbot/toolkit/headless-tools";
 import { maybeRunAnswerId } from "@openbot/toolkit/history-sanitize";
 import { ThreadLockLostError } from "@openbot/toolkit/lease";
+import { REPONSE_COUPEE } from "@openbot/toolkit/reponse-coupee";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
   ANALYTICS_CONTEXT_PROP,
@@ -1353,6 +1355,40 @@ describe("a RUN_ERROR through next", () => {
     });
 
     await expect(run()).rejects.toThrow("the model refused");
+    expect(calls.cleaned).toHaveLength(1);
+  });
+
+  /*
+   * Escouade (#1575) : une réponse coupée à sa longueur maximale n'est pas un échec à relancer. Une
+   * tâche confiée, une routine, la messagerie et une consultation gardent la réponse partielle, suivie
+   * de la phrase qui le dit, au lieu de rejeter : rejeté, le tour était relancé (deux fois pour une
+   * tâche) et coupé au même endroit, ou la messagerie n'envoyait rien.
+   */
+  test("#1575 une réponse coupée rend sa partie écrite et la phrase, sans échec", async () => {
+    const coupee = personMessageText(REPONSE_COUPEE, {}, "fr");
+    const { run, calls } = harness({
+      drive: ({ agent, observer }) => {
+        agent.messages = [
+          ...agent.messages,
+          {
+            id: "assistant_1",
+            role: "assistant",
+            content: "Décisions : le départ du samedi est avancé à",
+          },
+        ] as typeof agent.messages;
+        observer.next({
+          type: EventType.RUN_ERROR,
+          code: REPONSE_COUPEE,
+          message: coupee,
+        } as never);
+        observer.complete();
+      },
+    });
+
+    expect(await run()).toEqual({
+      replyText: `Décisions : le départ du samedi est avancé à\n\n${coupee}`,
+    });
+    expect(calls.runs).toHaveLength(1);
     expect(calls.cleaned).toHaveLength(1);
   });
 });

@@ -20,7 +20,8 @@
  * un chiffre « ? » cité avec sa source ; une liste vide ou un champ calculé nul restent un résultat.
  *
  * Puis les fichiers hors tableau (#877) : read_file ne lit que sur l'hôte des fichiers, sous
- * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus.
+ * `/resources/`, sans la requête de la fiche, un fichier hébergé et annoncé à 2 Mo au plus. Un
+ * classeur protégé par un mot de passe y est dit protégé, pas d'un ancien format (#1555).
  *
  * Puis les API ouvertes de l'État (#876, spec 29 §5) : call_open_api n'appelle qu'une API ouverte
  * sans clé d'un producteur « service public » ou « collectivité territoriale », à une adresse publique
@@ -563,6 +564,15 @@ const MUTANTS: Mutant[] = [
     from: "  const texte = cle ? sansLesCles(brut, cle.entetes) : brut;\n",
     to: "  const texte = brut;\n",
     suites: [CLES],
+  },
+  // #1555 : rangé en fin de liste, pour que son numéro ne croise pas ceux qu'une autre PR insère.
+  {
+    name: "un classeur protégé par un mot de passe est dit dans un ancien format (#1555)",
+    group: "fichiers",
+    file: OUTILS,
+    from: "      raison: officeFileRefusal(compoundFileRefusal(octets), nom),\n",
+    to: '      raison: officeFileRefusal("legacy", nom),\n',
+    suites: [APPLICATION],
   },
 ];
 
